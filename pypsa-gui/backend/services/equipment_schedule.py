@@ -16,6 +16,9 @@ its capex:
 
 A declared rating below the chosen one is reported as ``declared_rating``
 with ``flag = "declared_below_chosen"``; the campus file is never changed.
+A transformer group or cable that may be part of one connection with another
+(``cs.UNSTATED``) is listed without a rating or a price, ``flag =
+"not_judged"`` and the reason in ``governing``.
 Capex is the library price of the chosen rating times the quantity; a
 rating the library does not price has capex None, never zero.
 
@@ -776,6 +779,28 @@ def _filters(run: Path) -> tuple[list, list]:
     return out, [assumption]
 
 
+def _not_judged(run: Path, rows: list) -> list:
+    """``rows`` with no rating or price on a transformer group or cable that
+    may be part of one connection, as the run recorded it (``cs.UNSTATED``;
+    a run from before it was recorded reads out of date)."""
+    path = run / cs.CAMPUS_MANIFEST
+    unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
+    for r in rows if unstated else ():
+        # a group is its transformers' names joined by "+"
+        pair = {
+            x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated
+        }
+        if r["kind"] in ("transformer", "cable") and pair:
+            r.update(
+                rating=None,
+                library_id=None,
+                capex_eur=None,
+                flag="not_judged",
+                governing=f"{cs.UNJUDGED_NOTE}{cs.unstated_reason(pair)}",
+            )
+    return rows
+
+
 def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     """The schedule of the study in ``run_dir`` (module docstring). A run
     from before ratings existed has no switchgear or cable rows; its
@@ -797,7 +822,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         rows += _switchgear(run, spec) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
-    rows += _units(spec)
+    rows = _not_judged(run, rows) + _units(spec)
     if not expand and (run / LAYOUT_USED_FILE).is_file():
         rows = _fold(rows)
     for r in rows:

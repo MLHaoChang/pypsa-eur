@@ -416,7 +416,8 @@ def run_unstated(run_dir) -> dict:
 def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataFrame:
     """The sizing table with no group called adequate that has a transformer
     of ``unstated`` (``run_unstated``): ``adequate`` is empty and the added
-    ``note`` says why. A group that is too small stays so, with the note."""
+    ``note`` says why. A group that is too small stays so, with the note. No
+    unit size is recommended for either."""
     if not unstated or sizing.empty:
         return sizing
     out = sizing.assign(adequate=sizing["adequate"].astype(object), note="")
@@ -425,6 +426,7 @@ def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataF
         if pair:
             fits = bool(sizing.at[i, "adequate"])
             out.at[i, "note"] = f"{UNJUDGED_NOTE if fits else SPLIT_FAIL_NOTE}{unstated_reason(pair)}"
+            out.at[i, "recommended_unit_mva"] = math.nan
             if fits:
                 out.at[i, "adequate"] = None
     return out
@@ -449,7 +451,10 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     for detail, statuses in details.items():
         out[detail] = out[detail].fillna("").astype(object)
         for i in out.index[judged | (out["check"] == "switchgear")]:
-            was, said = set(compliance.loc[i, statuses]), out.at[i, detail]
+            was = set(compliance.loc[i, statuses])
+            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ...")
+            said = "; ".join(x for x in out.at[i, detail].split("; ")
+                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated)))
             if not judged[i]:
                 out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
@@ -2574,7 +2579,7 @@ def strength_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) ->
         why = f"{UNJUDGED_NOTE}{unstated_reason(unstated)}"
         for table in (per_poc, groups):
             judged = [c for c in table.columns if c.startswith(STRENGTH_JUDGED)]
-            table[judged] = table[judged].astype(object).where(False, None)
+            table[judged] = None
             table["note"] = why
     _write_text_atomic(run_dir / STRENGTH_CSV, per_poc.to_csv(index=False))
     _write_text_atomic(run_dir / STRENGTH_GROUPS_CSV, groups.to_csv(index=False))

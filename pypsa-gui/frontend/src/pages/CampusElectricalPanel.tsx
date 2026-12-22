@@ -66,6 +66,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
+import { sentence } from '../components/series/SeriesKit'
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
@@ -662,7 +663,12 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  a placeholder), the group is planned, and the verdict is shown as context. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
   // Its transformers may be parts of one connection: the note says which links to settle.
-  if (t.adequate == null) return <><Tag tone="neutral">not judged</Tag>{t.note && <span className="ml-1 text-muted">{t.note.replace(/^Not judged: /, '')}</span>}</>
+  if (t.note) return (
+    <>
+      {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
+      <span className="text-muted">{sentence(t.note.replace(/^Not judged: /, ''))}</span>
+    </>
+  )
   const verdict = t.adequate ? 'adequate' : 'undersized'
   if (!bought) return <Tag tone={t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
   return (
@@ -1012,7 +1018,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.recommended_unit_mva == null ? '—' : `${t.units} × ${num(t.recommended_unit_mva)} MVA`}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
                 </tr>
               ))}

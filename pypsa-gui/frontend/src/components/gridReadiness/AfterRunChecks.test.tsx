@@ -23,6 +23,12 @@ describe('AfterRunChecks', () => {
       .toBe('The after-run checks could not be read. Try again in a moment.'))
     expect(screen.queryByTestId('gr-after-run-empty')).toBeNull()
   })
+  it('a check that is not judged keeps its row and never reads pass', async () => {
+    useUIStore.setState({ currentProject: 'P' })
+    vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{ check: 'transformer_loading', status_as_is: 'unknown', status_with_measures: 'unknown' }] } } as never)
+    mount('ready')
+    await waitFor(() => expect(screen.getByTestId('gr-after-run-transformer_loading').textContent).toContain('not checked'))
+  })
   it('an unknown check reads generically, not as its key', async () => {
     useUIStore.setState({ currentProject: 'P' })
     vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{ check: 'x_new', status_as_is: 'pass', status_with_measures: 'pass' }] } } as never)

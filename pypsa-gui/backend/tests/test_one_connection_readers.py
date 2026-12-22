@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+Every reader of a campus run whose project does not say whether two opposite
+links are one connection (integrated design, issue 24, condition 9): none
+counts "unknown" or "not judged" as a pass, buys or prices a possible half,
+or leaves its row out.
+"""
+
+import json
+
+import pandas as pd
+import pytest
+
+from services import campus_electrical_service as ce
+from services import control_strategy as cst
+from services import equipment_schedule as es
+from services import project_registry, run_actions
+from services.adequacy import grid_readiness as G
+from services.results_workbook import views_grid as V
+from tests.test_campus_electrical_service import hub, hub_network, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_scan_and_grid_code_since_run import _publish
+from tests.test_grid_readiness_motor_start import _site
+
+LINKS = "“grid_export” and “grid_import”"
+
+
+def _study(project, texts=None):
+    """The campus study, with the investment step, of the hub with an export link beside its import link."""
+    n = hub_network(priced=True)
+    n.links.loc["grid_import", "p_nom"] = 60.0
+    n.add("Link", "grid_export", bus0=n.links.at["grid_import", "bus1"], bus1=n.links.at["grid_import", "bus0"],
+          carrier=n.links.at["grid_import", "carrier"], p_nom=60.0)
+    n.links_t.p0["grid_export"] = n.links_t.p1["grid_export"] = 0.0
+    if texts:
+        n.links["physical_connection"] = ""
+        n.links.loc[["grid_import", "grid_export"], "physical_connection"] = list(texts)
+    n.export_to_netcdf(str(project_registry.ensure_project_dir(project) / "network.nc"))
+    _publish(project, scr_min={"value": 0.01, "clause": "demo clause 1.2", "source": "code"})
+    ce.draft(project)
+    ce.run(project, {"k": 1, "invest": True, "profile": "pq_test"})
+    return ce.campus_dir(project) / "run"
+
+
+@pytest.fixture
+def open_run(hub):  # noqa: F811
+    return hub, _study(hub)
+
+
+def _pair(table, column="group"):
+    return table[table[column].astype(str).str.contains("GRID_IMPORT|GRID_EXPORT", regex=True)]
+
+
+def test_every_reader_shows_the_open_question_and_none_reads_a_pass(open_run):
+    project, run = open_run
+    state = ce.get_state(project)["results"]
+
+    # the scorecard: the outage check and the three strength rows
+    d = ce.campus_dir(project).parent
+    card = {r["id"]: r for r in G.grid_readiness(d, _site(), "pq_test", profile_dirs=(ce.grid_codes_dir(project),))["rows"]}
+    assert card[G.PLANNING_ID]["verdict"] in ("unknown", "fail") and LINKS in card[G.PLANNING_ID]["note"]
+    for rid in ("campus_scr", "campus_escr", "campus_wscr"):
+        assert card[rid]["verdict"] == "unknown" and card[rid]["project_value"] is None
+        assert LINKS in card[rid]["note"] and card[rid]["target"]["field"] == "physical_connection"
+
+    # the count of checks after the run: the open ones are not passes, and are counted
+    rows = state["compliance_invested"]
+    late = G.readiness_count({k: 0 for k in ("pass", "warn", "fail", "unknown", "red_flags", "assumed",
+                                             "pass_after_mitigation")}, rows)["after_run"]
+    held = [r["check"] for r in rows if r["status_with_measures"] == "unknown"]
+    assert "transformer_loading" in held
+    assert late["judged"] + late["without_limit"] + late["not_checked"] == len(rows)
+    assert late["pass"] == sum(r["status_with_measures"] == "pass" for r in rows)
+
+    # the control strategy proposes nothing and says why
+    prop = cst.proposal(project)
+    assert prop["state"] == "incomplete" and prop["rows"] == [] and LINKS in prop["reason"]
+
+    # the state the app and the chat read: every group is there, the pair is not judged, nothing is bought for it
+    pair = _pair(pd.DataFrame(state["transformers"]))
+    assert len(pair) == 1 and pair["adequate"].isna().all() and pair["recommended_unit_mva"].isna().all()
+    assert LINKS in pair["note"].item()
+    assert any(LINKS in u["reason"] for u in state["unresolved"])
+    bought = _pair(pd.DataFrame(state["investment"]), "need")
+    assert set(bought["status"]) == {"unresolved"} and bought["capex_eur"].sum() == 0
+
+
+def test_the_planning_contingency_read_has_no_evidence_on_two_halves(open_run):
+    """The SH-10b read: a check that is not judged is no evidence, never a pass."""
+    project, run = open_run
+    revision = 3
+    task = {"run": {"stages": {run_actions.CAMPUS: {}}}}
+    step = {"status": "completed", "frozen": {"grid_code": {}}, "result": {
+        "run_files": run_actions.run_files(run), "network_revision": revision}}
+    used = ce._profile_used(run)
+    step["frozen"]["grid_code"] = {"id": used["profile"], "digest": used["sha256"]}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(run_actions, "latest", lambda t, name: step)
+        got = run_actions.contingency(project, task, revision)
+    assert got["state"] == "not_evaluated" and "failing" not in got
+
+
+def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
+    project, run = open_run
+    schedule = es.for_project(project)
+    rows = _pair(pd.DataFrame(schedule["rows"]), "asset")
+    assert len(rows) >= 1                                     # shown, not left out
+    assert rows["rating"].isna().all() and rows["capex_eur"].isna().all() and rows["library_id"].isna().all()
+    assert set(rows["flag"]) == {"not_judged"} and rows["governing"].str.contains(LINKS).all()
+    assert es.to_xlsx(schedule)
+
+
+def test_the_equipment_schedule_of_a_stated_connection_is_sized(hub):  # noqa: F811
+    _study(hub, texts=("a", "b"))
+    rows = _pair(pd.DataFrame(es.for_project(hub)["rows"]), "asset")
+    assert rows["rating"].notna().all() and "not_judged" not in set(rows["flag"])
+
+
+def test_the_workbook_keeps_the_rows_and_counts_no_pass(open_run):
+    project, run = open_run
+    state = ce.get_state(project)["results"]
+    table = V._records("Transformers", "MVA", state["transformers"]).frame
+    assert len(_pair(table)) == 1 and _pair(table)["adequate"].isna().all() and LINKS in _pair(table)["note"].item()
+    rows = state["compliance"]
+    held = [r for r in rows if r["status_as_is"] == "unknown"]
+    assert held and V._count(rows, "status_as_is", "pass") + len(held) <= len(rows)
+    assert len(V._records("PCC compliance", "", rows).frame) == len(rows)
+
+
+def test_the_strength_summary_is_kept_with_its_reason(open_run):
+    _, run = open_run
+    meta = json.loads((run / ce.STRENGTH_META).read_text())
+    assert LINKS in meta["unstated_connections"]["reason"]

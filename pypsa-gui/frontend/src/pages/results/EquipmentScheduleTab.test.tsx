@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import type { EquipmentFlag, EquipmentSchedule, EquipmentScheduleRow } from '../../api/campusElectrical'
 import EquipmentScheduleTab from './EquipmentScheduleTab'
-import { FLAG_WORDS, FlagCell, OTHER_FLAG } from './equipmentSchedule'
+import { FLAG_WORDS, FlagCell, OTHER_FLAG, ratingText } from './equipmentSchedule'
 
 const api = vi.hoisted(() => ({ equipmentSchedule: vi.fn(), equipmentScheduleXlsx: vi.fn() }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
@@ -129,7 +129,7 @@ describe('Hand-off › Equipment schedule', () => {
 
 describe('the flag word map', () => {
   const FLAGS: EquipmentFlag[] = ['declared_below_chosen', 'beyond_ladder', 'not_evaluated', 'not_rated',
-    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated']
+    'no_library_cable', 'withstand_not_evaluated', 'partly_evaluated', 'not_judged']
   it('covers every flag the backend sends, each in words', () => {
     expect(Object.keys(FLAG_WORDS).sort()).toEqual([...FLAGS].sort())
     for (const f of FLAGS) {
@@ -139,6 +139,10 @@ describe('the flag word map', () => {
     }
     expect(FLAG_WORDS.declared_below_chosen.words(row({ declared_rating: 25, declared_unit: 'kA' })))
       .toBe('Declared 25 kA is below the chosen 31.5 kA')
+  })
+
+  it('a possible half of one connection has no rating, and says so', () => {
+    expect(ratingText(row({ rating: null, flag: 'not_judged' }))).toBe('Not judged')
   })
 
   it('several flags joined by "; " show one chip each, most severe first', () => {
