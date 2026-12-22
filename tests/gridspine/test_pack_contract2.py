@@ -32,6 +32,7 @@ from gridspine.readback.pack import (
     KNOWN_CONTRACT_VERSIONS,
     NO_CONNECTED,
     judge_pack,
+    status_counts,
 )
 from gridspine.schema.contracts import ContractError
 from tests.gridspine.test_pack import (
@@ -398,3 +399,179 @@ def test_a_written_v2_emt_pack_reads_connected(tmp_path):
     assert j["header"]["connected"] == CONNECTED_READ
     sc = _rows(_by_id(j)[fault])["stays_connected"]
     assert sc["status"] == "fail" and f"disconnected at {trip:g} s" in sc["detail"]
+
+
+# --- a record that ends before the case does (WALK-FIX-1, issue 05) ---------------------------------------------
+
+P_STEP = _case(P_STEP_ID, "p_step", {"step_pu": 0.1}, "06")
+
+
+def _cut(tmp_path, case, channels, end, trip=None):
+    """The judgment of ``case`` (t_end_s 1.5 s) on a record that stops at ``end``."""
+    pack = _pack2(tmp_path, [case])
+    status = np.ones_like(T) if trip is None else np.where(T >= trip, 0.0, 1.0)
+    keep = T <= end + 1e-9
+    _csv(
+        pack / "results" / f"{case.case_id}.csv",
+        {
+            k: (u, np.asarray(v)[keep])
+            for k, (u, v) in {**channels, "connected": ("status", status)}.items()
+        },
+        T[keep],
+    )
+    return judge_pack(pack, PROFILE, RATINGS)
+
+
+def _recovering(took):
+    """A ride-through whose active power is back ``took`` s after clearing (90 % at 0.9 of it)."""
+    ch = _ride_through(connected=False)
+    p = np.where(T < 0.2, 100.0, 100.0 * np.clip((T - 0.35) / took, 0.0, 1.0))
+    return {**ch, "p_poc_mw": ("MW", p)}
+
+
+def _p_step(rate):
+    return {"p_poc_mw": ("MW", 50.0 + 10.0 * np.clip((T - 0.2) * rate, 0.0, 1.0))}
+
+
+def test_a_plant_that_trips_after_the_cut_is_unknown_not_pass(tmp_path):
+    full = _cut(tmp_path / "a", FAULT, _recovering(0.03), 1.5, trip=0.5)
+    assert full["cases"][0]["status"] == "fail"
+    cut = _cut(tmp_path / "b", FAULT, _recovering(0.03), 0.4, trip=0.5)
+    case = cut["cases"][0]
+    assert case["status"] == "unknown"
+    assert "record ends at 0.4 s" in case["detail"] and "1.5 s" in case["detail"]
+    row = _rows(case)["stays_connected"]
+    assert row["status"] == "unknown" and "record ends at 0.4 s" in row["detail"]
+    assert status_counts(cut) == {"pass": 0, "fail": 0, "unknown": 1}
+
+
+def test_a_good_plant_cut_before_its_recovery_limit_is_unknown_not_fail(tmp_path):
+    ch = _recovering(0.2)  # 90 % at 0.18 s, the limit is 0.25 s
+    assert _cut(tmp_path / "a", FAULT, ch, 1.5)["cases"][0]["status"] == "pass"
+    case = _cut(tmp_path / "b", FAULT, ch, 0.4)["cases"][0]
+    assert case["status"] == "unknown"
+    assert _rows(case)["active_power_recovery"]["status"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "took, end, trip, check",
+    [
+        (0.03, 0.6, 0.5, "stays_connected"),  # trips inside the record
+        (
+            2.0,
+            0.6,
+            None,
+            "active_power_recovery",
+        ),  # the 0.25 s are over exactly at the cut
+        (
+            0.4,
+            0.8,
+            None,
+            "active_power_recovery",
+        ),  # back after 0.36 s: measured, too late
+    ],
+    ids=["trip", "limit-over", "late"],
+)
+def test_a_violation_seen_before_the_cut_stays_fail(tmp_path, took, end, trip, check):
+    j = _cut(tmp_path, FAULT, _recovering(took), end, trip)
+    assert j["cases"][0]["status"] == "fail"
+    assert _rows(j["cases"][0])[check]["status"] == "fail"
+    assert status_counts(j)["fail"] == 1
+
+
+def test_a_recovery_limit_one_sample_past_the_cut_is_unknown(tmp_path):
+    case = _cut(tmp_path, FAULT, _recovering(2.0), 0.599)["cases"][0]
+    assert _rows(case)["active_power_recovery"]["status"] == "unknown"
+    assert case["status"] == "unknown"
+
+
+def test_a_missing_ramp_is_unknown_when_the_record_is_cut(tmp_path, monkeypatch):
+    ramp = {**PROFILE["active_power_recovery"], "ramp_min_pu_per_s": 0.1}
+    monkeypatch.setitem(PROFILE, "active_power_recovery", ramp)
+    full = _cut(tmp_path / "a", FAULT, _recovering(9.0), 1.5)["cases"][0]
+    assert _rows(full)["active_power_ramp"]["status"] == "fail"
+    cut = _cut(tmp_path / "b", FAULT, _recovering(9.0), 0.4)["cases"][0]
+    assert _rows(cut)["active_power_ramp"]["status"] == "unknown"
+
+
+def test_reactive_current_not_reached_before_clearing_stays_fail(tmp_path):
+    ch = {**_recovering(0.03), "iq_pu": ("pu", np.zeros_like(T))}
+    case = _cut(tmp_path, FAULT, ch, 0.4)["cases"][0]
+    assert _rows(case)["reactive_current_rise"]["status"] == "fail"
+    assert case["status"] == "fail"
+
+
+@pytest.mark.parametrize(
+    "rate, end, rise, settling",
+    [
+        (18.0, 1.5, "pass", "pass"),
+        (18.0, 0.35, "unknown", "unknown"),  # done, but the rest was not recorded
+        (1.0, 0.35, "unknown", "unknown"),  # neither limit (0.2 s, 0.3 s) is over
+        (
+            1.0,
+            0.42,
+            "fail",
+            "unknown",
+        ),  # the rise limit is over, the settling limit is not
+        (1.0, 0.6, "fail", "fail"),
+    ],
+)
+def test_a_step_cut_short_fails_only_on_a_limit_that_is_over(
+    tmp_path, monkeypatch, rate, end, rise, settling
+):
+    limits = {"rise_time_s": 0.2, "settling_time_s": 0.3}
+    env = {**PROFILE["setpoint_step_response"], **limits}
+    monkeypatch.setitem(PROFILE, "setpoint_step_response", env)
+    rows = _rows(_cut(tmp_path, P_STEP, _p_step(rate), end)["cases"][0])
+    assert (rows["rise_time"]["status"], rows["settling_time"]["status"]) == (
+        rise,
+        settling,
+    )
+
+
+@pytest.mark.parametrize("p_after", [35.0, 45.0], ids=["pass", "fail"])
+def test_a_droop_read_off_a_cut_record_is_unknown(tmp_path, p_after):
+    ch = _f_step_channels()
+    ch["p_poc_mw"] = ("MW", np.where(T < 0.2, 50.0, p_after))
+    full = _rows(_cut(tmp_path / "a", F_STEP, ch, 1.5)["cases"][0])["droop"]
+    assert full["status"] == ("pass" if p_after == 35.0 else "fail")
+    cut = _cut(tmp_path / "b", F_STEP, ch, 0.8)["cases"][0]
+    assert _rows(cut)["droop"]["status"] == "unknown" and cut["status"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "end, status", [(1.5, "pass"), (1.499, "pass"), (1.498, "unknown")]
+)
+def test_a_record_up_to_one_step_short_keeps_its_verdict(tmp_path, end, status):
+    case = _cut(tmp_path, FAULT, _recovering(0.03), end)["cases"][0]
+    assert case["status"] == status
+    assert case["detail"] == "" if status == "pass" else "record ends" in case["detail"]
+
+
+def test_the_step_is_the_records_own(tmp_path):
+    """Sampled every 10 ms the same record may stop 10 ms short, and not 20 ms."""
+    for end, status in ((1.49, "pass"), (1.48, "unknown")):
+        pack = _pack2(tmp_path / str(end), [FAULT])
+        keep = (np.arange(T.size) % 10 == 0) & (T <= end + 1e-9)
+        ch = {**_recovering(0.03), "connected": ("status", np.ones_like(T))}
+        _csv(
+            pack / "results" / f"{FAULT_ID}.csv",
+            {k: (u, v[keep]) for k, (u, v) in ch.items()},
+            T[keep],
+        )
+        assert judge_pack(pack, PROFILE, RATINGS)["cases"][0]["status"] == status
+
+
+@pytest.mark.parametrize("samples", [0, 1])
+@pytest.mark.parametrize("case", [FAULT, P_STEP, F_STEP], ids=lambda c: c.kind)
+def test_a_record_without_a_step_is_unknown_by_name(tmp_path, case, samples):
+    pack = _pack2(tmp_path, [case])
+    channels = {**_ride_through(), "f_hz": ("Hz", np.full_like(T, 50.0))}
+    _csv(
+        pack / "results" / f"{case.case_id}.csv",
+        {k: (u, v[:samples]) for k, (u, v) in channels.items()},
+        T[:samples],
+    )
+    got = judge_pack(pack, PROFILE, RATINGS)["cases"][0]
+    assert got["status"] == "unknown" and got["rows"] == []
+    assert f"needs at least two time points, got {samples}" in got["detail"]

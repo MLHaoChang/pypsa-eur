@@ -1,0 +1,8 @@
+check,status_as_is,status_with_measures,value,limit,unit,worst_period,worst_hour,clause,source,detail,worst_case,limit_min,limit_max
+pcc_reactive,pass,pass,12.0,19.2,Mvar,2030,2.0,DCC Art. 15(1)(a): ...,code,"inverters supply up to 3.0 Mvar; compensation recommended: 0 Mvar capacitive, 0 Mvar inductive",,,
+pcc_voltage,pass,pass,1.0,0.9,pu,2030,1.0,"DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited",code,worst at PCC (intact); code band at the connection point; band 0.9-1.118 pu,intact,0.9,1.118
+campus_voltage,pass,pass,1.0,0.9,pu,2030,1.0,not set by RfG/DCC below 110 kV; +/-10 % used,assumed,"worst at MV1 (intact); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu",intact,0.9,1.1
+transformer_loading,pass,pass,50.0,100.0,%,2030,1.0,equipment rating (not a grid-code clause),assumed,worst TR1 (intact),intact,,
+switchgear,pass,pass,15.0,31.5,kA,2030,,"equipment rating (IEC 62271-1 peak ratio, assumed)",assumed,"every rated bus within its rating (worst bus PCC: 31.5 kA, source: not recorded)",,,
+pcc_q_band,pass,pass,12.0,25.0,Mvar,2030,2.0,c,code,worst at P 40.00 MW (0.800 pu); band −25.000 to 25.000 Mvar there,,-25.0,25.0
+pcc_power_factor,pass,pass,0.9578262852211513,0.5,,2030,2.0,c,code,"lagging at P 40.00 MW, Q 12.00 Mvar; no leading limit set",,,

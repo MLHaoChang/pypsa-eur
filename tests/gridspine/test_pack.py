@@ -783,7 +783,18 @@ def test_a_written_emt_pack_is_read_and_judged(tmp_path):
     ids = manifest["case_ids"]
     fault = next(i for i in ids if i.startswith("fault_3ph_"))
     (p / "results").mkdir(exist_ok=True)
-    _csv(p / "results" / f"{fault}.csv", _ride_through())
+    # the written battery runs to 10 s: hold the last values to its end
+    t_end = next(
+        c["t_end_s"]
+        for c in json.loads((p / "battery.json").read_text())["cases"]
+        if c["case_id"] == fault
+    )
+    times = np.round(np.arange(0.0, t_end + 1e-9, 1e-3), 10)
+    held = {
+        n: (u, np.pad(v, (0, times.size - T.size), mode="edge"))
+        for n, (u, v) in _ride_through().items()
+    }
+    _csv(p / "results" / f"{fault}.csv", held, times)
     j = judge_pack(p, PROFILE, RATINGS)
     cases = _by_id(j)
     assert set(cases) == set(ids)

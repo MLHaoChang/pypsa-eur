@@ -2,9 +2,53 @@
 Manual flow: import the .raw in PowerFactory, run Newton-Raphson LF,
 export bus results per the fixture README, drop the CSV, run the test."""
 
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+
+#: The compared quantities of each export: every row needs a finite number.
+BUS_VALUES = ("vm_pu", "va_degree")
+BRANCH_VALUES = ("p_from_mw", "q_from_mvar")
+
+
+def _label(pf_csv) -> str:
+    """The file's name in a refusal; a buffer has none."""
+    return Path(pf_csv).name if isinstance(pf_csv, (str, Path)) else "PowerFactory CSV"
+
+
+def read_pf_csv(pf_csv, **kw) -> pd.DataFrame:
+    """A PowerFactory export as a table, or a ContractError naming the file."""
+    try:
+        return pd.read_csv(pf_csv, **kw)
+    except UnicodeError as exc:
+        raise ContractError(f"{_label(pf_csv)} is not UTF-8 text: export it again as a UTF-8 CSV") from exc
+    except pd.errors.EmptyDataError as exc:
+        raise ContractError(f"{_label(pf_csv)} is empty") from exc
+    except pd.errors.ParserError as exc:
+        raise ContractError(f"{_label(pf_csv)} is not a readable CSV: {exc}") from exc
+
+
+def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> None:
+    """Refuse a row without a name, or without a finite number in a compared
+    column, naming the file, the row and the column. A blank is refused, never
+    skipped: a quantity that was not exported was not compared. Columns that are
+    absent are the caller's to refuse."""
+    for col in (c for c in key if c in pf.columns):
+        blank = np.flatnonzero(pf[col].isna())
+        if blank.size:
+            raise ContractError(f"{label}: {col} is blank in data row {blank[0] + 1}")
+    for col in (c for c in values if c in pf.columns):
+        number = pd.to_numeric(pf[col], errors="coerce").astype(float)
+        bad = np.flatnonzero(~np.isfinite(number))
+        if bad.size:
+            given = pf[col].iloc[bad[0]]
+            where = ", ".join(str(pf[c].iloc[bad[0]]) for c in key if c in pf.columns)
+            what = "blank" if pd.isna(given) else f"{str(given)!r}, not a finite number"
+            more = f" (and {bad.size - 1} more)" if bad.size > 1 else ""
+            raise ContractError(f"{label}: {col} at {where} (data row {bad[0] + 1}) is {what}{more}")
 
 
 def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
@@ -12,13 +56,21 @@ def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
     # below as a bus-set mismatch and blame the fixture.
     if not lf.converged:
         raise ContractError("LF result not converged — nothing to compare")
-    pf = pd.read_csv(pf_csv)
+    pf = read_pf_csv(pf_csv)
     missing = [c for c in ("bus_name", "vm_pu", "va_degree") if c not in pf.columns]
     if missing:
         # A hand-exported CSV with the wrong header otherwise fails as a bare
         # KeyError naming only the first column pandas happened to reach.
         raise ContractError(f"PowerFactory CSV missing required columns: {missing}")
+    label = _label(pf_csv)
+    check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
     pf = pf.set_index("bus_name")
+    twice = pf.index[pf.index.duplicated()].unique()
+    if len(twice):
+        raise ContractError(f"{label}: bus_name {', '.join(map(str, twice))} is listed more than once")
+    zero = pf.index[pf["vm_pu"] == 0]
+    if len(zero):  # the relative error has no value there
+        raise ContractError(f"{label}: vm_pu at {zero[0]} is 0: a de-energised bus cannot be compared")
     if set(pf.index) != set(lf.bus.index):
         raise ContractError(
             f"bus set mismatch: only-pandapower={sorted(set(lf.bus.index) - set(pf.index))} "
@@ -93,7 +145,9 @@ def compare_branch_flows(lf, pf_csv, p_tol=0.01, q_tol_mvar=5.0) -> pd.DataFrame
     # fixture for what is really a failed load flow.
     if not lf.converged:
         raise ContractError("LF result not converged — nothing to compare")
-    pf = _branch_indexed(pd.read_csv(pf_csv), "PowerFactory")
+    pf = read_pf_csv(pf_csv)
+    check_pf_rows(pf, BRANCH_KEY, BRANCH_VALUES, _label(pf_csv))
+    pf = _branch_indexed(pf, "PowerFactory")
     pp_ = _branch_indexed(lf.branch_flow, "pandapower")
     if set(pf.index) != set(pp_.index):
         raise ContractError(

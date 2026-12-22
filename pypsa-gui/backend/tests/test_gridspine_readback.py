@@ -136,6 +136,38 @@ def test_the_router_uploads_and_reads_back_end_to_end(client, _auth_db, seeded_i
     assert bad.status_code == 422 and "missing required columns" in bad.json()["detail"]
 
 
+def test_an_imperfect_export_is_a_named_422_over_http_and_the_figure_still_answers(client, _auth_db, seeded_identity):
+    """Each of these answered 500: the file's own fault reached the client as a crash."""
+    resp = client.post("/api/gridspine/projects", json={"name": "Imperfect Readback", "config": CONFIG})
+    assert resp.status_code == 200, resp.text
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        bundle = make_bundle(gs.run_dir(db.get(Project, uuid.UUID(resp.json()["id"]))))
+    base = "/api/gridspine/Imperfect Readback"
+    good = {"bus": ("b.csv", BUS_OK, "text/csv")}
+    assert client.post(f"{base}/readback/19", files=good).json()["bus"]["n_ok"] == 2
+    for bus, words in (
+        (BUS_OK.replace(b"0.9846", b"----"), ("vm_pu", "BUS_02", "----")),
+        (BUS_OK.replace(b"0.9846", b""), ("vm_pu", "BUS_02", "blank")),
+        (BUS_OK + b"BUS_02,0.9846,-5.15\n", ("BUS_02", "more than once")),
+        (BUS_OK.decode().encode("utf-16"), ("UTF-8",)),
+        (b"", ("empty",)),
+    ):
+        got = client.post(f"{base}/readback/19", files={"bus": ("pf.csv", bus, "text/csv")})
+        assert got.status_code == 422, (bus, got.text)
+        for word in ("pf.csv", *words):
+            assert word in got.json()["detail"]
+    got = client.post(f"{base}/readback/19", files={**good, "branches": ("br.csv", BRANCH_OK.replace(b"120.5", b"----"))})
+    assert got.status_code == 422 and "br.csv" in got.json()["detail"] and "p_from_mw" in got.json()["detail"]
+    assert client.get(f"{base}/figures/19/vm").json()["available"] is True       # the good read-back is still there
+
+    stored = pd.read_csv(bundle / "readback_bus.csv")                            # one recorded before blanks were refused
+    stored.loc[1, ["vm_pu_pf", "vm_rel_err"]] = float("nan")
+    stored.to_csv(bundle / "readback_bus.csv", index=False)
+    got = client.get(f"{base}/figures/19/vm")
+    assert got.status_code == 422 and "BUS_02" in got.json()["detail"] and "vm_pu" in got.json()["detail"]
+
+
 def test_the_read_back_route_caps_its_two_files_together(client, _auth_db, seeded_identity, monkeypatch):
     """Each CSV fits the cap alone; together they do not. One request, one cap."""
     import services.upload_guard as ug

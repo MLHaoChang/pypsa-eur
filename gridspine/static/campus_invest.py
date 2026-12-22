@@ -195,7 +195,15 @@ from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
-from gridspine.static.campus_compliance import ADDED, CHECKS, Q_TOL, campus_compliance, no_pass_without_limit
+from gridspine.static.campus_compliance import (
+    ADDED,
+    CHECKS,
+    Q_TOL,
+    campus_compliance,
+    no_pass_without_limit,
+    unsolved_cases,
+    withdraw_unsolved,
+)
 from gridspine.static.campus_flow import (
     SizingCriteria,
     held_transformers,
@@ -460,6 +468,8 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     cable = {"check": "cable_loading", "status_as_is": status, "status_with_measures": status, "value": peak,
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
+    if len(line):
+        withdraw_unsolved(cable, unsolved_cases(study.q, _pcc_table(study)))
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 

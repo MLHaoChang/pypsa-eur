@@ -133,6 +133,100 @@ def test_a_bad_export_is_refused_and_an_earlier_read_back_survives(run_dir, tmp_
 
 
 # --------------------------------------------------------------------------
+# an imperfect export: a refusal that names the file, the row and the column
+# --------------------------------------------------------------------------
+
+BUS_HEADER = "bus_name,vm_pu,va_degree\n"
+GOOD_BUS = BUS_HEADER + "BUS_01,1.0305,0.01\nBUS_02,0.9846,-5.15\nBUS_03,1.0098,3.3\n"
+BRANCH_HEADER = "from_bus,to_bus,ckt,p_from_mw,q_from_mvar,loading_percent\n"
+GOOD_BRANCH = BRANCH_HEADER + "BUS_01,BUS_02,1,120.5,11.0,40.2\nBUS_02,BUS_03,1,-40.2,-2.0,15.1\n"
+
+
+@pytest.mark.parametrize("content, words", [
+    (GOOD_BUS.replace("0.9846", "----"), ("vm_pu", "BUS_02", "'----'")),
+    (GOOD_BUS.replace("-5.15", "n.c."), ("va_degree", "BUS_02", "'n.c.'")),
+    (GOOD_BUS.replace("0.9846", "inf"), ("vm_pu", "BUS_02", "finite")),
+    (GOOD_BUS.replace("1.0098", ""), ("vm_pu", "BUS_03", "blank")),
+    (GOOD_BUS.replace("3.3", ""), ("va_degree", "BUS_03", "blank")),
+    (GOOD_BUS.replace("0.9846", "0"), ("vm_pu", "BUS_02", "0")),
+    (GOOD_BUS + "BUS_02,0.9846,-5.15\n", ("BUS_02", "more than once")),
+    (GOOD_BUS.replace("BUS_02,", ","), ("bus_name", "row 2", "blank")),
+    ("", ("empty",)),
+    (GOOD_BUS + "BUS_04,1.0,0.0,9\n", ("not a readable CSV",)),
+    (GOOD_BUS.encode("utf-16"), ("UTF-8",)),
+    (GOOD_BUS.replace("BUS_02", "B\u00dcS").encode("latin-1"), ("UTF-8",)),
+], ids=["dashes", "text", "inf", "blank-vm", "blank-va", "zero-vm", "duplicate", "blank-name", "empty", "ragged",
+        "utf-16", "latin-1"])
+def test_an_imperfect_bus_export_is_refused_by_file_bus_and_column(run_dir, tmp_path, content, words):
+    b = run_dir / "bundle_h19"
+    first = read_back(b, pf_bus(tmp_path / "bus.csv"))
+    bad = tmp_path / "from_pf.csv"
+    bad.write_bytes(content if isinstance(content, bytes) else content.encode())
+    with pytest.raises(ContractError) as exc:
+        read_back(b, bad)
+    for word in ("from_pf.csv", *words):
+        assert word in str(exc.value)
+    assert readback_summary(b) == first                  # and the earlier read-back survives
+
+
+@pytest.mark.parametrize("content, words", [
+    (GOOD_BRANCH.replace("-40.2", "----"), ("p_from_mw", "BUS_02", "BUS_03", "'----'")),
+    (GOOD_BRANCH.replace("-2.0", ""), ("q_from_mvar", "BUS_02", "BUS_03", "blank")),
+    (GOOD_BRANCH.replace("120.5", "-inf"), ("p_from_mw", "BUS_01", "BUS_02", "finite")),
+    ("", ("empty",)),
+    (GOOD_BRANCH.encode("utf-16"), ("UTF-8",)),
+], ids=["dashes", "blank", "inf", "empty", "utf-16"])
+def test_an_imperfect_branch_export_is_refused_by_file_branch_and_column(run_dir, tmp_path, content, words):
+    bad = tmp_path / "br_pf.csv"
+    bad.write_bytes(content if isinstance(content, bytes) else content.encode())
+    with pytest.raises(ContractError) as exc:
+        read_back(run_dir / "bundle_h19", pf_bus(tmp_path / "bus.csv"), bad)
+    for word in ("br_pf.csv", *words):
+        assert word in str(exc.value)
+    assert not (run_dir / "bundle_h19" / READBACK_JSON).exists()
+
+
+@pytest.mark.parametrize("bus, branch", [
+    ("\ufeff" + GOOD_BUS, "\ufeff" + GOOD_BRANCH),
+    (GOOD_BUS.replace("\n", "\r\n"), GOOD_BRANCH.replace("\n", "\r\n")),
+    (GOOD_BUS + "\n\n", GOOD_BRANCH + "\n"),
+    (GOOD_BUS.replace(",0.9846", ", 0.9846"), GOOD_BRANCH),
+    (GOOD_BUS, GOOD_BRANCH.replace("15.1", "")),           # loading_percent is carried, never judged
+    (GOOD_BUS, GOOD_BRANCH.replace("15.1", "----")),
+], ids=["bom", "crlf", "blank-line", "space", "blank-loading", "dashed-loading"])
+def test_exports_that_were_accepted_before_still_are(run_dir, tmp_path, bus, branch):
+    (tmp_path / "b.csv").write_bytes(bus.encode())
+    (tmp_path / "br.csv").write_bytes(branch.encode())
+    summary = read_back(run_dir / "bundle_h19", tmp_path / "b.csv", tmp_path / "br.csv")
+    assert summary["pass"] is True and summary["bus"]["n_ok"] == 3 and summary["branches"]["n_ok"] == 2
+
+
+def test_the_worst_bus_is_the_one_that_cannot_be_judged(run_dir, tmp_path):
+    """A bus the bundle's own load flow left blank (de-energised) fails; it was
+    counted as failed but `worst` named the first bus of the file."""
+    b = run_dir / "bundle_h19"
+    lf = pd.read_csv(b / "lf_bus.csv")
+    lf.loc[lf["bus"] == "BUS_03", "vm_pu"] = float("nan")
+    lf.to_csv(b / "lf_bus.csv", index=False)
+    summary = read_back(b, pf_bus(tmp_path / "bus.csv"))
+    assert summary["pass"] is False and summary["bus"]["n_ok"] == 2
+    assert summary["bus"]["worst"] == "BUS_03"
+
+
+def test_a_figure_of_a_read_back_stored_with_a_blank_is_refused_by_name(run_dir, tmp_path):
+    """Read-backs recorded before blanks were refused are still on disk."""
+    b = run_dir / "bundle_h19"
+    read_back(b, pf_bus(tmp_path / "bus.csv"))
+    cmp = pd.read_csv(b / "readback_bus.csv")
+    cmp.loc[cmp["bus"] == "BUS_02", ["vm_pu_pf", "vm_rel_err"]] = float("nan")
+    cmp.to_csv(b / "readback_bus.csv", index=False)
+    with pytest.raises(ContractError) as exc:
+        readback_figure(b, "vm")
+    assert "BUS_02" in str(exc.value) and "vm_pu" in str(exc.value) and "hour 19" in str(exc.value)
+    assert readback_figure(b, "va")["available"] is True   # the angles are complete
+
+
+# --------------------------------------------------------------------------
 # figures: the comparison as data
 # --------------------------------------------------------------------------
 

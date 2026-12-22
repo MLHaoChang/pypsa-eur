@@ -24,9 +24,18 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from gridspine.readback.pf_compare import compare_branch_flows, compare_lf
+from gridspine.readback.pf_compare import (
+    BRANCH_KEY,
+    BRANCH_VALUES,
+    BUS_VALUES,
+    check_pf_rows,
+    compare_branch_flows,
+    compare_lf,
+    read_pf_csv,
+)
 from gridspine.schema.contracts import ContractError
 
 READBACK_JSON = "readback.json"
@@ -89,7 +98,7 @@ def _source(path) -> dict | None:
 def _bus_summary(cmp: pd.DataFrame) -> dict:
     worst = (cmp["vm_rel_err"] / BUS_TOLERANCE["vm_rel_err"]).combine(
         cmp["va_abs_err_deg"] / BUS_TOLERANCE["va_abs_err_deg"], max
-    )
+    ).fillna(np.inf)  # an element that cannot be judged is the worst one
     return {
         "n": int(len(cmp)),
         "n_ok": int(cmp["ok"].sum()),
@@ -103,7 +112,7 @@ def _bus_summary(cmp: pd.DataFrame) -> dict:
 def _branch_summary(cmp: pd.DataFrame) -> dict:
     worst = (cmp["p_rel_err"] / BRANCH_TOLERANCE["p_rel_err"]).combine(
         cmp["q_abs_err_mvar"] / BRANCH_TOLERANCE["q_abs_err_mvar"], max
-    )
+    ).fillna(np.inf)
     return {
         "n": int(len(cmp)),
         "n_ok": int(cmp["ok"].sum()),
@@ -139,7 +148,8 @@ def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
     if not names_path.is_file():
         return lf, bus_csv, branch_csv, None
     bus_map, branch_map = dgs_name_map(pd.read_csv(names_path, dtype=str, keep_default_na=False))
-    pf = pd.read_csv(bus_csv, dtype={"bus_name": str})  # a DGS name like "001" stays text
+    pf = read_pf_csv(bus_csv, dtype={"bus_name": str})  # a DGS name like "001" stays text
+    check_pf_rows(pf, ["bus_name"], BUS_VALUES, Path(bus_csv).name)
     bus = lf.bus
     if "bus_name" in pf.columns:
         key = pf["bus_name"].astype(str).str.strip()
@@ -152,7 +162,9 @@ def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
     bus_buf = io.StringIO(pf.to_csv(index=False))
     if branch_csv is None:
         return dataclasses.replace(lf, bus=bus), bus_buf, None, not_compared
-    br = pd.read_csv(branch_csv, dtype={DGS_BRANCH_COL: str, "ckt": str})
+    br = read_pf_csv(branch_csv, dtype={DGS_BRANCH_COL: str, "ckt": str})
+    check_pf_rows(br, [DGS_BRANCH_COL] if DGS_BRANCH_COL in br.columns else BRANCH_KEY, BRANCH_VALUES,
+                  Path(branch_csv).name)
     flow = lf.branch_flow
     if DGS_BRANCH_COL in br.columns:
         key = br.pop(DGS_BRANCH_COL).astype(str).str.strip()
@@ -177,7 +189,8 @@ def read_back(bundle_dir, bus_csv, branch_csv=None) -> dict:
     absent the branches are NOT judged and the summary says so (`None`), rather
     than passing by default. The overall `pass` is the AND of what was judged.
     Raises `ContractError` — and writes nothing — when the bundle's load flow
-    did not converge, a column is missing, or the element sets disagree.
+    did not converge, a column is missing, a compared value is blank or not a
+    finite number, an element is listed twice, or the element sets disagree.
 
     A PowerFactory (DGS) bundle carries ``dgs_names.csv``: the export's
     ``bus_name`` is then the DGS terminal name, and a branch row may name its
@@ -230,7 +243,15 @@ def readback_summary(bundle_dir) -> dict | None:
     return json.loads(path.read_text()) if path.is_file() else None
 
 
-def _rows(cmp: pd.DataFrame, pp_col: str, pf_col: str, err_col: str, label) -> list:
+def _rows(cmp: pd.DataFrame, pp_col: str, pf_col: str, err_col: str, label, hour: int) -> list:
+    """The figure's rows. A value that is no finite number cannot be drawn or
+    sent, so the figure is refused naming the element (a read-back recorded
+    before blanks were refused, or a bus the load flow itself left blank)."""
+    for col in (pp_col, pf_col, err_col):
+        bad = np.flatnonzero(~np.isfinite(cmp[col].astype(float)))
+        if bad.size:
+            fix = ": upload the PowerFactory results again with every value filled in" if col == pf_col else ""
+            raise ContractError(f"the read-back of hour {hour} has no {col} for {label(cmp.index[bad[0]])}{fix}")
     return [
         {"element": label(idx), "pandapower": float(r[pp_col]), "powerfactory": float(r[pf_col]),
          "err": float(r[err_col]), "ok": bool(r["ok"])}
@@ -253,7 +274,7 @@ def readback_figure(bundle_dir, name: str) -> dict:
     if name in ("vm", "va"):
         cmp = pd.read_csv(bundle_dir / READBACK_BUS_CSV).set_index("bus")
         col, tol_key = ("vm_pu", "vm_rel_err") if name == "vm" else ("va_degree", "va_abs_err_deg")
-        rows = _rows(cmp, f"{col}_pp", f"{col}_pf", tol_key, str)
+        rows = _rows(cmp, f"{col}_pp", f"{col}_pf", tol_key, str, hour)
         tolerance = {tol_key: BUS_TOLERANCE[tol_key]}
     else:
         if not (bundle_dir / READBACK_BRANCHES_CSV).is_file():
@@ -261,6 +282,6 @@ def readback_figure(bundle_dir, name: str) -> dict:
                     "reason": f"no PowerFactory branch export uploaded for hour {hour}"}
         cmp = pd.read_csv(bundle_dir / READBACK_BRANCHES_CSV, dtype={"ckt": str}).set_index(["from_bus", "to_bus", "ckt"])
         col, tol_key = ("p_from_mw", "p_rel_err") if name == "branch_p" else ("q_from_mvar", "q_abs_err_mvar")
-        rows = _rows(cmp, f"{col}_pp", f"{col}_pf", tol_key, lambda k: f"{k[0]}→{k[1]} ({k[2]})")
+        rows = _rows(cmp, f"{col}_pp", f"{col}_pf", tol_key, lambda k: f"{k[0]}→{k[1]} ({k[2]})", hour)
         tolerance = {tol_key: BRANCH_TOLERANCE[tol_key]}
     return {"available": True, "name": name, "hour": hour, "tolerance": tolerance, "rows": rows}
