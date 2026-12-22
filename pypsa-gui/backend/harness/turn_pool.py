@@ -56,14 +56,21 @@ def _limit(name: str, default: int) -> int:
 MAX_TURNS: int = _limit("PYPSA_GUI_CHAT_MAX_TURNS", 100)
 MAX_TURNS_PER_USER: int = _limit("PYPSA_GUI_CHAT_MAX_TURNS_PER_USER", 20)
 
-SERVER_FULL = (
-    "The assistant is busy with other chats, so your message was not sent. "
-    "Try again in a moment."
-)
-USER_FULL = (
-    "You already have as many chats running as one user can have at once, so "
-    "your message was not sent. Wait for one to finish or stop it, then try again."
-)
+SERVER_FULL = "The assistant is busy with other chats. Try again in a moment."
+
+
+def user_full() -> str:
+    """The sentence for a user who has no place left of their own."""
+    if MAX_TURNS_PER_USER == 1:
+        return (
+            "You already have a chat running, the most one user can have at once. "
+            "Wait for it to finish, or stop it, then try again."
+        )
+    return (
+        f"You already have {MAX_TURNS_PER_USER} chats running, the most one user can "
+        "have at once. Wait for one to finish, or stop one, then try again."
+    )
+
 
 # Taken only by `take`. Giving a place back must not need it: that can happen
 # in a finalizer, on a thread that is inside `take` at that moment.
@@ -90,7 +97,7 @@ def take(user_id: str | None, *, share: bool = True) -> Place:
     with _TAKING:
         held = in_use()
         if share and held[user_id] >= MAX_TURNS_PER_USER:
-            raise NoPlace(USER_FULL)
+            raise NoPlace(user_full())
         if held.total() >= MAX_TURNS:
             raise NoPlace(SERVER_FULL)
         place = Place(user_id)

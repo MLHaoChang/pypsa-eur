@@ -156,6 +156,8 @@ export interface ChatErrorState {
   // The agent emitted an error frame — display in the panel header.
   error_kind: string
   message: string
+  /** Replaces the kind's own title when it does not fit what was refused. */
+  title?: string
 }
 
 // The EUR cost estimate lived here and was deleted deliberately: it derived

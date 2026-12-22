@@ -215,7 +215,11 @@ def test_one_users_share_is_not_everybodys(
     mine = [senders.submit(send, client, f"mine-{i}") for i in range(2)]
     until(lambda: blocked.waiting == 2, "the first user's turns")
 
-    assert_refused(send(client, "mine-3"), turn_pool.USER_FULL)
+    assert_refused(
+        send(client, "mine-3"),
+        "You already have 2 chats running, the most one user can have at once. "
+        "Wait for one to finish, or stop one, then try again.",
+    )
     theirs = senders.submit(send, other_org_client, "theirs-1")
     until(lambda: blocked.waiting == 3, "the second user's turn")
     assert_refused(send(other_org_client, "theirs-2"), turn_pool.SERVER_FULL)
@@ -229,6 +233,16 @@ def test_one_users_share_is_not_everybodys(
         "session_done",
         {"reason": "complete"},
     )
+
+
+def test_a_limit_of_one_chat_reads_as_one_chat(monkeypatch):
+    monkeypatch.setattr(turn_pool, "MAX_TURNS_PER_USER", 1)
+    place = turn_pool.take("u")
+    try:
+        with pytest.raises(turn_pool.NoPlace, match="already have a chat running"):
+            turn_pool.take("u")
+    finally:
+        place.release()
 
 
 def test_the_desktop_user_may_use_every_place(

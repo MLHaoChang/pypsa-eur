@@ -1038,8 +1038,7 @@ function ErrorBanner({
       data-error-kind={error.error_kind}
     >
       <div className="font-medium text-rose-400 mb-1">
-        {error.error_kind in KIND_COPY && KIND_COPY[error.error_kind].title}
-        {!(error.error_kind in KIND_COPY) && error.error_kind}
+        {error.title ?? copy?.title ?? error.error_kind}
       </div>
       <div className="text-muted whitespace-pre-wrap">{error.message}</div>
       {body && (
@@ -3114,14 +3113,18 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
               messages: st.messages.map((m) => (m.id === messageId ? { ...m, neverSent: true } : m)) }))
           }
           // Nothing a card queued behind it may run ahead of it.
-          if (useChatStore.getState().requestQueue.length > 0) {
-            useChatStore.setState({ requestQueue: [] })
-            toast('The requests waiting behind this message were not sent either.')
-          }
+          const waiting = useChatStore.getState().requestQueue.length
+          useChatStore.setState({ requestQueue: [] })
           if (opts?.continuation) {
             useChatStore.setState((st) => ({ messages: st.messages.slice(0, -1) }))
             continuationRefusedRef.current(opts.continuation)
           }
+          handleFrame(frame)
+          setError({ error_kind: 'chat_server_busy',
+            ...(opts?.continuation ? { title: 'The plan did not continue' } : {}),
+            message: [frame.data.message, waiting === 1 ? 'The request waiting behind it was not sent either.'
+              : waiting > 1 ? 'The requests waiting behind it were not sent either.' : ''].filter(Boolean).join(' ') })
+          return
         }
         handleFrame(frame)
       },
@@ -3403,12 +3406,23 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     if (useUIStore.getState().currentProject !== project || useChatStore.getState().newChatSeq !== sequence
       || streamGenerationRef.current !== generation) return false
     useChatStore.setState((st) => ({
-      messages: st.messages.slice(0, userIdx),
+      // The server has no refused message, so taking one out leaves the rest,
+      // and taking out a sent one leaves the refused ones after it.
+      messages: st.messages.filter((m, i) => (neverSent ? i !== userIdx : i < userIdx || m.neverSent)),
       toolProgress: {},
       error: null,
     }))
     return true
   }, [])
+
+  // A refused message exists only here, so a reload would lose it: let the browser ask first.
+  const holdsUnsent = messages.some((m) => m.neverSent)
+  useEffect(() => {
+    if (!holdsUnsent) return
+    const ask = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [holdsUnsent])
 
   const onCopyMessage = useCallback((m: ChatMessage) => {
     // The raw markdown, not the rendered text: a copied answer is usually
@@ -3483,7 +3497,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     if (refused?.opts?.resend?.checked && !checksAvailable) {
       // Said before the message is taken out of the transcript, so it is not lost.
       setError({ error_kind: 'assurance_unavailable',
-        message: 'Answer checks are unavailable, so your message was not sent again.' })
+        message: 'Your message was not sent again. To send it without checks, select Edit under it and turn off Check answers.' })
       return
     }
     if (!await withdrawTurn(idx)) return
@@ -4124,6 +4138,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
                 This turn did not finish ({m.interrupted.replace(/_/g, ' ')}). It is
                 shown for reference; the assistant does not see it on later turns.
               </div>
+            )}
+            {m.neverSent && (
+              <div className="mt-1 text-[10px] text-muted" data-testid="chat-not-sent">Not sent</div>
             )}
             {m.role === 'user' && m.turnCheck === 'unchecked' && (
               <div className="mt-1 text-[10px] text-muted" data-testid="chat-turn-check-unchecked"

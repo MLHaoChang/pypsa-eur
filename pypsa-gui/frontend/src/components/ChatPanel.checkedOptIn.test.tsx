@@ -482,6 +482,31 @@ it('edits an older refused message without dropping the answered turn before it'
   expect(postChatRewind).not.toHaveBeenCalled()
 })
 
+it('marks a refused message as not sent, keeps it and later turns apart, and guards a reload', async () => {
+  mount(); await screen.findByRole('checkbox', { name: 'Check answers' })
+  const reloadAsks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  send('refused one')
+  act(() => useChatStore.getState().sendRequest('From a card', { source: 'hub-card' }))
+  refuse()
+  expect(screen.getByTestId('chat-error-banner').textContent)
+    .toContain('The assistant is busy. The request waiting behind it was not sent either.')
+  expect(screen.getAllByTestId('chat-not-sent')).toHaveLength(1)
+  expect(reloadAsks()).toBe(true)
+
+  send('answered one')
+  emit('session_init', { session_id: 'pilot-session', model: 'test' })
+  emit('token', { delta: 'An answer.' }); emit('turn_done', {})
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit this question' })[0])
+  await waitFor(() => expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['answered one', 'An answer.']))
+  expect(postChatRewind).not.toHaveBeenCalled()
+  expect(reloadAsks()).toBe(false)
+
+  send('refused two'); refuse()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this answer' }))
+  await waitFor(() => expect(postChatRewind).toHaveBeenCalledWith('pilot-session', 1))
+  await waitFor(() => expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['refused two', 'answered one']))
+})
+
 it('keeps a refused checked message when checks have become unavailable', async () => {
   mount(); await optIn(); send(); refuse()
   capabilities = { ...capabilities, mode: 'disabled' }

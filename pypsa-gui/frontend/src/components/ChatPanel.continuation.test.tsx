@@ -141,7 +141,7 @@ it('offers a refused continuation again and never resends it by itself', async (
   await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(1))
   await busy(0)()
 
-  expect(screen.getByText('Your message was not sent')).toBeTruthy()
+  expect(screen.getByText('The plan did not continue')).toBeTruthy()
   expect(useChatStore.getState().streaming).toBe(false)
   // The "continuing" marker is gone, and re-checking what is due sends nothing.
   expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['Raise L1 and L2'])

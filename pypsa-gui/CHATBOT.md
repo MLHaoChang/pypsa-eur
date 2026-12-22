@@ -382,7 +382,7 @@ default is used. They are read when the server starts.
 
 When no place is free, the message is refused with
 `error_kind='chat_server_busy'` before a session is created and before anything
-is recorded, and the panel offers "Try again".
+is recorded. The panel marks it "Not sent" and offers "Try again".
 
 ## Error flows
 
