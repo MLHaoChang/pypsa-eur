@@ -70,8 +70,21 @@ EI prices are in 2022 SEK and include transport, foundation, cable terminations,
 - [DEA] contradicts itself: table 9 rests on a 50 % rise until 2025, its text and table 8 say 20 %. With 20 % transformers would have the right-hand column. In 2035 that is 4 % of the price.
 - Range: plus or minus 30 % ([DEA] page 63).
 
+**From 2022 to today.** The figures above are in 2025 money already: the library's factor holds Eurostat's producer price index for electric motors, generators, transformers and switchgear (NACE C27.1, euro area). Read again on 22 December 2026, 2022 = 100:
+
+| Index | 2025 | Latest month | Latest against 2025 |
+|---|---|---|---|
+| Eurostat `sts_inppd_a` / `sts_inppd_m`, C27.1, EA20, domestic, 2021 = 100: 109.2, 120.2, 124.2 | 110.1 | 113.7 (October 2026) | +3.3 % |
+| same, C27.11 without switchgear: 111.1, 120.3, 124.3 | 108.3 | 111.9 (October 2026) | +3.3 % |
+| US producer prices, power, distribution and special transformers only, [PCU335311335311](https://fred.stlouisfed.org/series/PCU335311335311): 396.3, 442.7, 482.7 | 111.7 | 121.8 (November 2026) | +9.0 % |
+
+- **Recommended:** keep one money year, 2025, as everywhere in the library, and let issue 29 bring it to the project's year. Not a second index for transformers alone: that would break the one conversion of 2 % a year (owner). For the finance gatekeeper to decide.
+- **Beside the figure:** "price list of 2022, in 2025 money by Eurostat's index". In October 2026 money the 80 MVA unit is EUR 1.71 million, with the US index 1.80 million in November 2026 (the US index only for its rise from 2025).
+- The library's note gives 108.6 and 119.8 (factor 1.1031); today's table gives 1.1007. Eurostat has revised it; 0.2 %, no change needed.
+- Eurostat has no index for transformers alone in these tables, and motors and generators sit in it too. It rose 23 % from 2019 to 2024 (C27.1 and C27.11), [IEA] says about 75 % for power transformers. So the index may understate large units.
+
 **Checks and risk.**
 
-- [IEA] page 8: power transformers about 75 % dearer than in 2019, in real terms; page 26: single units up to 2.6 times, with the sharp rise since 2022. [EI] is from 2022 and the conversion adds 10 %, so **today's price may be higher than these.** An offer from a supplier replaces them; the user can enter it.
+- [IEA] page 8: power transformers about 75 % dearer than in 2019, in real terms; page 26: single units up to 2.6 times, with the sharp rise since 2022. [EI] is from 2022 and the index above adds only 10 % to 2025, so **today's price may be higher than these.** An offer from a supplier replaces them; the user can enter it.
 - [ACER] 2023, page 42, table 11: 150/60 kV EUR 1.21 million on average (3 units); 2026, table I.3: 150/50 kV 1.52 million (5 units). Same order; the sizes are not given.
 - [NEP] page 2: 220/110 kV EUR 18,000 per MVA, 380/110 kV 21,000. Much larger units, not usable at 80 MVA. A 110 kV transformer bay EUR 2.0 million, against 343,600 in the library ([EI] bay with control): a wide gap that is not explained here; the scope may differ.

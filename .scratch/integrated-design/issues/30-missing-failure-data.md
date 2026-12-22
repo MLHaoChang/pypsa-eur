@@ -20,3 +20,33 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
 5. No good source: say so. The result then stays "not decided"; no value is made up.
 6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
+
+## What each template lacks (22 December 2026)
+
+Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid connection's value is on `claude/grid-connection-outage-data` @ba7aa942 (OUTAGE-DATA-4). "Lacks" means no value at all; a library value marked assumed counts. "Read" means a published value is in `published-values.md` on that branch, but not in the template yet.
+
+| Template | Units without any failure data | What brings them | After that |
+|---|---|---|---|
+| Data centre | rooftop solar 4 MW | this issue; value read | as shipped "not reached" already now (35 h/yr against 3); the design found can be decided |
+| Data centre, staged | the same | the same | the same |
+| Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one diesel can be decided, see below |
+| Microgrid, staged | the same, and new wind and solar of each year | the same | the same |
+| Hydrogen hub | public grid, wind, solar, hydrogen store | grid: the data centre's published value, a small addition; wind, solar: read; store: nothing found | needs its yearly-amount goal too (issue 03) |
+| Hydrogen hub, staged | the same | the same | the same |
+| Ammonia, staged | the same, ammonia synthesis, ammonia tank | synthesis: read, but for a whole gas-fed plant; tank: nothing found | the same |
+| Concentrator, staged | public grid, new solar, crusher, three mills, flotation (two), stockpiles, concentrate shed | grid and solar as above; **crusher, mills, flotation, stockpiles: nothing usable found** | stays "not decided" for its yearly amount |
+| Hybrid plant | public grid, wind, solar | as above, all read | needs its delivery goal too (issue 03) |
+
+- **The microgrid's sea cable needs none:** it is normally open and supplies nothing. A unit that cannot supply in the run must not count as "without data".
+- **Batteries** have the library's 2 % and 24 h, marked as sparse. Gensets, diesels, electrolysers and fuel cells have a value without a source: allowed, marked assumed.
+- **Microgrid with one diesel, one feeder, fuel store counted** (`../repro/example_wind_solar_outage.py`, 100,000 draws, goal 3, wind and solar each failing as a whole):
+
+  | Wind out | Solar out | h/yr |
+  |---|---|---|
+  | never | never | 2.7 (2.6 to 2.8) |
+  | 0.31 %, 14 h (best survey) | 0.034 %, 9 h | 2.7 (2.6 to 2.8) |
+  | 2.71 %, 158 h (worst survey) | 0.034 %, 9 h | 2.8 (2.7 to 2.8) |
+  | 2.71 %, 158 h | 1 %, 72 h (made up, to test) | 2.8 (2.7 to 2.9) |
+
+  So both ends of the surveys give the same answer: reached. The factor of nine between them does not matter here. The margin is small: a shared switchgear (0.30) is not in it and would bring it to about 3.1.
+- **Order:** solar and wind first (all nine), then the public grid, then the stores, then crusher, mills and flotation.
