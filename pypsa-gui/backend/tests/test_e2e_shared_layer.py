@@ -210,6 +210,16 @@ def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
     assert _names(owner) == []
 
 
+def test_the_stale_tab_refusal_leaves_ordinary_saves_alone(shared):
+    owner = shared["owner"]
+    assert (
+        owner.post("/api/projects/Shared", params={"expect": "Shared"}).status_code
+        == 200
+    )
+    assert owner.post("/api/projects/Copy", params={"rebind": True}).status_code == 200
+    assert sorted(_names(owner)) == ["Copy", "Shared"]
+
+
 def test_a_cascade_delete_respects_a_childs_edit_lock(shared, monkeypatch):
     owner, editor = shared["owner"], shared["editor"]
     assert (
