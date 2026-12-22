@@ -1053,6 +1053,24 @@ def test_a_typed_kind_leaves_the_hourly_balance_as_it_was():
         assert list(hourly.loc[hourly["unit_id"] == "PV", "p_mw"]) == [3.0, 1.0]
 
 
+@pytest.mark.parametrize("low", [-1.0, -2e-3, -5e-4, 0.0])
+def test_a_typed_kind_is_refused_when_the_solved_hours_take_power(low):
+    old, n = draft(pv=8.0), solved(pv=8.0)
+    n.generators_t.p["pv"] = [3.0, low]
+    mine = copy.deepcopy(old)
+    kind("PV", "wind")(mine)
+    follow_solve(n, old, old)  # the project's own kind is not refused
+    if low >= -5e-4:  # nothing, or the solver's noise
+        assert follow_solve(n, old, mine).campus["units"]["PV"]["kind"] == "wind"
+        return
+    with pytest.raises(
+        CampusMergeRefused,
+        match="The kind of “pv” is wind in the campus file and solar PV in the solved project, and it takes power "
+        "in some of its solved hours. Change its kind in the campus file.",
+    ):
+        follow_solve(n, old, mine)
+
+
 def test_a_genset_of_a_link_cannot_be_typed_as_solar():
     n = solved()
     n.add("Bus", "gas", carrier="gas")

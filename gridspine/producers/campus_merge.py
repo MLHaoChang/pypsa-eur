@@ -25,7 +25,7 @@ Rules beyond that:
   follows the solve, its short-circuit data and island block are the file's.
   Refused by name when the project's kind changed too, without a record, where
   nothing says which one moved, and when the solved hours of the project's kind
-  cannot be read as the typed one's (``_same_hours``).
+  cannot be read as the typed one's (``_same_hours``) or take power.
 * A unit the user drew in shares stays as drawn, unless the app had split it.
 * Without a record nothing says what is new. A file that holds a rating of the
   app gets the units and branches whose buses it has, and what it cannot take
@@ -72,6 +72,7 @@ from gridspine.producers.campus import (
     TIE_X,
     TYPICAL_SK_MVA,
     _find,
+    _injection,
     _never_conducts,
     _trafo_class,
     balance_note,
@@ -393,6 +394,7 @@ def _under_kind(target, was, el) -> tuple:
 
 
 _NOT_READ = "the checks cannot read its solved hours as those of the kind in the file"
+_TAKES_POWER = "it takes power in some of its solved hours"
 
 
 def _refuse_kind(name, mine, now, why) -> str:
@@ -1015,16 +1017,24 @@ def follow_solve(
 
 
 def _check_tables(n, merge) -> None:
-    """Refuse a kept kind that the unit's own table of the project cannot hold."""
+    """
+    Refuse a kept kind that the unit's own table of the project cannot hold,
+    or whose solved hours take power (a generator with a negative minimum).
+    """
     for x in merge.notes:
         if x["what"] == "kept" and x["field"] == "kind":
-            unit = merge.campus["units"][x["id"]]
+            name, kind = merge.campus["units"][x["id"]]["pypsa_name"], x["from"]
             try:
-                _find(n, unit["pypsa_name"], unit["kind"], x["id"])
+                table = _find(n, name, kind, x["id"])
             except ContractError as exc:
                 raise CampusMergeRefused(
-                    _refuse_kind(x["name"], x["from"], x["to"], _NOT_READ)
+                    _refuse_kind(x["name"], kind, x["to"], _NOT_READ)
                 ) from exc
+            hours = _injection(n, *table, name, x["id"], solved=True, kind=kind)
+            if (hours < -ABOVE_TOL_MW).any():
+                raise CampusMergeRefused(
+                    _refuse_kind(x["name"], kind, x["to"], _TAKES_POWER)
+                )
 
 
 def _above(n, spec, notes) -> list:
