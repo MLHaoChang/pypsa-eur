@@ -12,7 +12,7 @@ import pypsa
 import pytest
 
 from services.results.cfe_converters import _electricity_per_unit, _storage_cost
-from services.results.cfe_score import _names, compute_cfe_score
+from services.results.cfe_score import _names, compute_cfe_score, definition
 from services.solver import cfe_constraint as CC
 from services.solver_service import SolverConfig
 from tests.test_cfe_constraint import COMMERCIAL, _solve
@@ -443,6 +443,48 @@ def test_a_storage_unit_that_never_gives_back_leaves_the_way_back_alone():
     n = _site(1)
     n.add("StorageUnit", "sink", bus="h2", efficiency_dispatch=0.0, p_nom=1.0)
     assert _storage_cost(n) == {}
+
+
+def test_a_link_without_an_electric_port_is_no_converter():
+    """A gas boiler changes neither the share nor the target's rows, so a plan with one stays current."""
+    from services.solver import solve_rules as R
+
+    n = _site(1)
+    for b, c in (("gas", "gas"), ("heat", "heat")):
+        n.add("Bus", b, carrier=c)
+    n.add("Link", "boiler", bus0="gas", bus1="heat", efficiency=0.9, p_nom=1.0)
+    n.add(
+        "Link",
+        "engine_feed",
+        bus0="site",
+        bus1="gas",
+        efficiency=1.0,
+        p_nom=1.0,
+        active=False,
+    )
+    n.add("Load", "mill", bus="site", p_set=1.0)
+    cfg = SolverConfig(commercial=COMMERCIAL, min_cfe_share=0.5)
+    assert definition(n, CC._commercial(cfg)).converters.electric == {}
+    assert R.outdated(n, cfg) == ()
+
+
+def test_power_a_link_from_outside_takes_on_site_counts():
+    """A compressor on hydrogen delivered from outside: 0.5 MW of site power per MW."""
+    n = _site(1)
+    n.add("Bus", "pipeline", carrier="H2")
+    n.add(
+        "Link",
+        "compressor",
+        bus0="pipeline",
+        bus1="h2",
+        bus2="site",
+        efficiency=1.0,
+        efficiency2=-0.5,
+        p_nom=9.0,
+    )
+    n.add("Load", "mill", bus="site", p_set=1.0)
+    _dispatch(n, gen={"pv": 2.0}, links={"compressor": 2.0}, loads={"mill": 1.0})
+    assert _score(n)["load_mwh"] == pytest.approx(2.0)
 
 
 def test_an_inactive_converter_is_not_one():

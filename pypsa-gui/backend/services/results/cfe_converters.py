@@ -111,9 +111,7 @@ def converters(n, c, site_buses) -> Converters:
     links: dict = {}
     ways: list = []
     for link in map(str, n.links.index):
-        if link in skip or str(n.links.at[link, "bus0"]) not in site_buses:
-            continue
-        if not _active(n.links, link):
+        if link in skip or not _active(n.links, link):
             continue
         ports = _ports(n, link, site_buses)
         products = [(b, v) for b, v in ports if not electric(b)]

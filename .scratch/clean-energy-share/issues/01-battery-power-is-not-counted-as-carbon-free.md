@@ -37,7 +37,7 @@ The microgrids gain most: they buy nothing, so what is left after tracing is the
 3. What comes out carries the mix of that moment. It counts up to the use not yet matched in that hour.
 4. The store starts with the mix it ends with.
 
-With a battery that took a proportional part of each hour's supply (step 1), the traced figures would be different. That was not calculated.
+**If the battery takes a proportional part of each hour's supply instead of the leftovers** (step 1), the concentrator, staged, would read 36.5 / 49.7 / 56.4 % instead of 36.5 / 49.2 / 55.9 %. The other three calculated (hydrogen hub, hydrogen hub staged, microgrid) stay the same to a tenth of a point: their batteries charge almost only while all supply is carbon-free.
 
 ## What the standards say
 
@@ -53,7 +53,7 @@ The two hydrogen rules and both certificate schemes accept stored carbon-free po
 ## Open questions before anything is built
 
 1. **The method.** Weighted average or first in first out. Recommended: weighted average, since it is physical and needs no list of charges.
-2. **What charges the battery.** The surplus first, or a proportional part of the hour's supply. This moves the figures; calculate both before choosing.
+2. **What charges the battery.** The surplus first, or a proportional part of the hour's supply. On the four templates calculated both ways this moves the share by at most 0.5 points.
 3. **The target.** A mix in a store is a product of two unknowns, which the linear optimisation cannot hold. One way out: a second, separate content per battery for the carbon-free part, with its own charge and discharge. The target could then choose which part to discharge, so a rule is needed that keeps the reported share at or above the target.
 4. **Fuel cells.** The share takes off what a fuel cell gives back, as for a battery today. If batteries are traced, hydrogen storage needs the same rule.
 5. **Old plans.** Those made with a target need a new version of the rule in `services/solver/solve_rules.py`.
