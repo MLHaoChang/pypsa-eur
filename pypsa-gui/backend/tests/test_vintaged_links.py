@@ -8,6 +8,7 @@ unit, six hours per period, so 10 MW is short in every hour.
 
 The records of before the fix come from master (`fixtures/vintaged_links_master.json`)."""
 
+# ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
 import ast
@@ -27,6 +28,7 @@ from services.adequacy import mc as M
 from services.adequacy import portfolio as P
 from services.adequacy.link_supply import sampled_fleet
 from services.adequacy.private_study import RULE_STAMPS
+from tests.test_compare_eh_study import baseline, eh_base, studied  # noqa: F401
 from tests.vintaged_link_fixtures import (
     HOURS,
     PERIODS,
@@ -314,6 +316,54 @@ def test_a_stamped_record_reads_as_its_basis_says(old):
 def test_a_study_that_reads_no_per_period_link_capacity_is_not_marked(study):
     entry = {**MASTER["campaign_entry"], "study": study}
     assert _edited(entry, import_site()) is False
+
+
+def test_compare_reads_a_saved_study_of_before_the_fix_by_its_own_network(
+    client, studied
+):
+    """`studied` stores a record without a stamp, as master did. Each project's
+    card reads that project's saved network, not the open one."""
+    from tests.test_compare_eh_study import _child, _study
+
+    assert _study(client, "Tool Baseline")["state"] == "current"
+    _child(client)
+    studied.ctx.network = import_site()
+    _save_same_revision(client, studied)
+    assert _study(client, "Tool Baseline")["state"] == "out_of_date"
+    assert _study(client, "Tool What If")["state"] == "current"
+    studied.ctx.solver_state["eh_study"].update(RULE_STAMPS)
+    _save_same_revision(client, studied)
+    assert _study(client, "Tool Baseline")["state"] == "current"
+
+
+def _save_same_revision(client, studied):
+    record = studied.ctx.solver_state["eh_study"]
+    record["network_revision"] = int(studied.ctx.network_revision or 0)
+    response = client.post("/api/projects/Tool Baseline")
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("steps, state", [(STEPS, "stale"), (None, "fresh")])
+def test_the_figure_trace_reads_an_old_study_by_the_projects_network(
+    install_network, steps, state
+):
+    """`why does this figure read so`: the edge from the study to the network
+    it ran on."""
+    from services.provenance_graph import eh_study as S
+    from services.provenance_graph.explain import explain_study_figure
+    from services.pypsa_service import PyPSAService
+    from tests import test_provenance_graph_eh_study as T
+
+    install_network(import_site(steps=steps))
+    ctx = PyPSAService.get_active_context()
+    T._goal(ctx)
+    record = ctx.solver_state["eh_study"] = T._record(ctx)
+    assert A.CAPACITY_RULE_KEY not in record
+    out = explain_study_figure("expected_shortfall")
+    assert T._step(out, S.RUN)["state"] == state
+    record.update(RULE_STAMPS)
+    out = explain_study_figure("expected_shortfall")
+    assert T._step(out, S.RUN)["state"] == "fresh"
 
 
 # ── new records carry the stamp ─────────────────────────────────────────────
