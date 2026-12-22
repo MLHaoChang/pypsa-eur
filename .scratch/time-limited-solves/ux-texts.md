@@ -1,11 +1,11 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E8-10: texts agreed with UX (65), 2026-12-22
+# E8-10: texts and shots agreed with UX (67), 2026-12-22
 
 1. Failure card "Solver iteration limit reached": "The solver stopped at the configured iteration limit before finishing, so there is no result. Raise or remove the iteration limit in the solver settings and re-run."
 2. Failure card "Solver stopped at a limit": "The solver stopped at one of its configured limits (such as nodes, solutions or memory) before finishing, so there is no result. Raise or remove that limit in the solver settings and re-run."
-3. Cost curve row, stopped: "no result: the solve hit the time limit"; "no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less" (second half only with a gap below 100 %; the wording is ours, sent to UX (65), no objection yet).
+3. Cost curve row, stopped: "no result: the solve hit the time limit"; "no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less than the one it had found" (second half only with a gap below 100 %, also after "hit the time limit").
 4. Cost curve row, not proven: "no result: the solver found no plan, and did not prove that none exists".
 5. Under the cost curve: "1 target has no result. That says nothing about whether a plan can meet it." / "2 targets have no result. That says nothing about whether a plan can meet them." Only for a limit, then: "Raise or remove the limit in the solver settings and run the cost curve again."
 6. Loop row: "no result: hit the time limit".

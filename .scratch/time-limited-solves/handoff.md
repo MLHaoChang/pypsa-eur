@@ -47,9 +47,9 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 
 Every review finding of the third session is fixed. Also fixed since: the CO2 price of a stopped LP, the sizing loop's relaxed rounds (`solve_once`), and the rolling judge as a solve site (`judged_windows` repairs the link port frames first).
 
-- Tests (`priority-tests.txt`): 346 suites on cca30bf0, all passed but `test_link_port_frames.py`, which this branch had broken and which passes since 0fbe7838. 75 suites on 8eafa57c, all passed. No code changed after 8eafa57c. `tsc` clean. Ruff: no new finding.
+- Tests (`priority-tests.txt`): 346 suites on cca30bf0, all passed but `test_link_port_frames.py`, which this branch had broken and which passes since 0fbe7838. 75 suites on 8eafa57c, all passed. After 8eafa57c only the text of cost curve row 3 changed (`solveWords.ts`, its tests pass). `tsc` clean. Ruff: no new finding.
 - Mutants: NOT done. A run was stopped after the first few; start again.
-- Texts: `ux-texts.md`, agreed with UX (65) apart from the wording of row 3, which is ours and had no objection. PR text: `pr-body.md` (fill in `MUTANTS_AND_SUITES`).
+- Texts: `ux-texts.md`, all agreed with UX (67), and in the code. PR text: `pr-body.md` (fill in `MUTANTS_AND_SUITES`).
 - The gatekeeper's conditions are T1 to T10 only. `suboptimal` is refused in `optimum_only`, with a test per caller. The loops still read `infeasible_or_unbounded` as infeasible: that is A13 in the E8-06 to E8-09 hand-off.
 
 ## Next

@@ -49,7 +49,7 @@ describe('noPointWords', () => {
       .toBe('no result: the solver found no plan, and did not prove that none exists')
     expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit')
     expect(noPointWords('terminated_by_limit (gap 0.31)'))
-      .toBe('no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less')
+      .toBe('no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less than the one it had found')
     expect(noPointWords('no_report')).toBe('no result: the solve reported no reliability figures')
     expect(noPointWords('cost_not_established')).toBe('no result: the cost is not established')
   })

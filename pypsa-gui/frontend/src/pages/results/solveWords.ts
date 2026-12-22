@@ -30,7 +30,7 @@ export function stopWords(condition: string | null | undefined): string | null {
   const gap = Number(/\(gap ([^)]+)\)/.exec(condition ?? '')?.[1] ?? NaN)
   // A gap of 100 % or more says nothing about the cost.
   const at = gap > 0 && gap < 1
-    ? `, and the cheapest plan may cost up to ${Number((100 * gap).toPrecision(2))} % less` : ''
+    ? `, and the cheapest plan may cost up to ${Number((100 * gap).toPrecision(2))} % less than the one it had found` : ''
   return `${REFERENCE_CONDITION_WORDS[limit]}${at}`
 }
 
