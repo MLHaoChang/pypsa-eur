@@ -421,6 +421,7 @@ def proposal(project) -> dict:
         )
         return out
     try:
+        spec = _spec(project)  # an unreadable file is refused, not called stale
         used = ce._profile_used(run)
         stale = (
             used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
@@ -439,7 +440,7 @@ def proposal(project) -> dict:
             "campus_sha256": m.get("campus_sha256"),
             "network_sha256": m.get("network_sha256"),
         }
-        spec = _spec(project)["campus"]
+        spec = spec["campus"]
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
         strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})

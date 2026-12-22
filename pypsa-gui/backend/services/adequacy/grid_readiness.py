@@ -3316,8 +3316,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
                                               project_registry.project_dir(project) / ce.NETWORK_FILE)):
                 return None, False, True
             try:
+                ce.load_yaml((d / ce.CAMPUS_FILE).read_bytes())    # ``ce._stale`` calls an unreadable one stale
                 return rows, ce._stale(project, d), False
-            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+            except Exception:  # noqa: BLE001 - a corrupt manifest or campus file is a named unreadable state, not a crash
                 return None, False, True
     return None, False, False
 
