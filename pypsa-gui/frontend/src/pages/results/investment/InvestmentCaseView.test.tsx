@@ -605,6 +605,21 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(useUIStore.getState().resultsTabRequest).toBe('electrical_design')
   })
 
+  it('an hour without a load flow solution is said beside the unmet needs, not as one of them', async () => {
+    const lost = { need: 'load flow', reason: 'the re-solve did not converge at (period, hour) [(2030, 1)]' }
+    const says = /^The load flow found no solution in at least one studied hour, so the grid study does not confirm this equipment or its cost\./
+    await renderCampus({ campus_study: { study_method: 'least_cost', unresolved: [lost] } }, ['campus_needs_unresolved'])
+    const note = screen.getByTestId('ic-campus-load-flow')
+    expect(note.textContent).toMatch(says)
+    expect(within(note).getByRole('button', { name: 'See Electrical design ›' })).toBeTruthy()
+    expect(screen.queryByTestId('ic-campus-unresolved')).toBeNull()
+    cleanup()
+    await renderCampus({ campus_study: { study_method: 'least_cost',
+                                         unresolved: [lost, { need: 'reactive', reason: 'why' }] } }, ['campus_needs_unresolved'])
+    expect(screen.getByTestId('ic-campus-load-flow').textContent).toMatch(says)
+    expect(screen.getByTestId('ic-campus-unresolved').textContent).toMatch(/no equipment for 1 need,/)
+  })
+
   it('in Guided, unmet needs point to Grid study and Guided stays Guided', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     await renderCampus({ extra_assets: [], campus_study: { study_method: 'least_cost',

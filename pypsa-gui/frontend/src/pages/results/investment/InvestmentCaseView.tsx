@@ -253,11 +253,17 @@ function CampusLinkButton({ link }: { link: CampusLink }) {
  *  freshness line of its own (the report's stale line names the campus study). */
 const MAX_NEEDS_LISTED = 20
 
+/** The need under which the grid study lists hours without a load flow solution (`campus_invest.py`). */
+const LOAD_FLOW_NEED = 'load flow'
+
 function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload }) {
   const expert = useUIStore(st => st.uiMode) !== 'guided'
   const c = campusEquipment(report)
   if (!c) return null
-  const n = c.unresolved.length
+  // an hour without a load flow solution is no missing equipment, and proves no miss of the grid code
+  const unsolved = c.unresolved.filter(u => u.need === LOAD_FLOW_NEED)
+  const needs = c.unresolved.filter(u => u.need !== LOAD_FLOW_NEED)
+  const n = needs.length
   return (
     <section className="space-y-1" data-testid="ic-campus">
       <h3 className="text-[11px] font-semibold">Campus electrical equipment</h3>
@@ -301,12 +307,19 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       {c.lifeNotes.map((t, i) => (
         <p key={i} className="text-muted" data-testid="ic-campus-life">{t}</p>
       ))}
+      {unsolved.length > 0 && (
+        <div role="note" className="text-warn" data-testid="ic-campus-load-flow">
+          <p>The load flow found no solution in at least one studied hour, so the grid study does not
+            {' '}confirm this equipment or its cost.</p>
+          {n === 0 && <p><CampusLinkButton link={unmetNeedsLink(expert)} /></p>}
+        </div>
+      )}
       {n > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-unresolved">
           <p>The grid study found no equipment for {n === 1 ? '1 need' : `${n} needs`}, so by this
             {' '}screening the design does not meet the grid-code profile:</p>
           <ul className="pl-3 list-disc">
-            {c.unresolved.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
+            {needs.slice(0, MAX_NEEDS_LISTED).map((u, i) => <li key={i}>{u.need}: {u.reason}</li>)}
             {n > MAX_NEEDS_LISTED && <li>+{n - MAX_NEEDS_LISTED} more</li>}
           </ul>
           <p><CampusLinkButton link={unmetNeedsLink(expert)} /></p>
