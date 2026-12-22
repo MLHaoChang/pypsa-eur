@@ -292,7 +292,7 @@ export const projectsApi = {
   // (Save-As, clone, first save). Without it, the backend stays bound to the
   // prior project and every subsequent save of the new name 409s until reload.
   // Save-a-Copy leaves it false so the original stays the active binding.
-  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false) =>
+  save: (name: string, force = false, clearUndo = true, expect?: string, rebind = false, background = false) =>
     client.post<SaveResult>(`/projects/${encodeURIComponent(name)}`, null, {
       params: {
         ...(force ? { force: true } : {}),
@@ -300,6 +300,7 @@ export const projectsApi = {
         ...(expect ? { expect } : {}),
         ...(rebind ? { rebind: true } : {}),
       },
+      ...(background ? { background: true } : {}),
     }).then(r => r.data),
   load: (name: string) => client.get<ImportSummary & AccessFields>(`/projects/${encodeURIComponent(name)}`).then(r => { useUIStore.getState().setProjectAccess(r.data); return r.data }),
   // B8 instant in-memory switch: make `name` the active backend context. No

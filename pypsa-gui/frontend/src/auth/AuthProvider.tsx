@@ -15,6 +15,10 @@ function isUnauthorized(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 401
 }
 
+// Waits between two tries to read the signed-in user: 2 s, 4 s, 8 s … 30 s at most.
+const RETRY_FIRST_MS = 2_000
+const RETRY_MAX_MS = 30_000
+
 /** Drops the cached data of the user who was signed in, so the next user never sees it (SC-07 J5). */
 export function dropUserScopedQueries(qc: QueryClient): void {
   USER_SCOPED_ROOTS.forEach(root => qc.removeQueries({ queryKey: [root] }))
@@ -36,7 +40,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc])
   const [status, setStatus] = useState<AuthStatus>('loading')
 
-  const refresh = useCallback(async (): Promise<AuthUser | null> => {
+  // One retry at a time. Every read, sign-in and sign-out takes the next number,
+  // so an answer to an older read never overwrites what came after it.
+  const latest = useRef(0)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const begin = useCallback((): number => {
+    clearTimeout(retryTimer.current)
+    return ++latest.current
+  }, [])
+
+  const read = useCallback(async (wait: number): Promise<AuthUser | null> => {
+    const turn = begin()
     if (!authEnabled) {
       // A synthetic admin, not null. `null` made hasAdminConsoleAccess(null)
       // false, so /admin/* bounced to /projects — but a local user owns their
@@ -49,16 +63,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       const nextUser = await authApi.me()
+      if (turn !== latest.current) return null
       setUser(nextUser)
       setStatus('authenticated')
       return nextUser
     } catch (error) {
-      setUser(null)
-      setStatus('unauthenticated')
-      if (isUnauthorized(error)) return null
+      if (turn !== latest.current) return null
+      if (isUnauthorized(error)) {
+        setUser(null)
+        setStatus('unauthenticated')
+        return null
+      }
+      // Only a 401 says that nobody is signed in. A server that is busy or
+      // restarting says nothing about it: keep the state and ask again.
+      retryTimer.current = setTimeout(() => {
+        void read(Math.min(wait * 2, RETRY_MAX_MS))
+      }, wait)
       return null
     }
-  }, [authEnabled, setUser])
+  }, [authEnabled, begin, setUser])
+
+  const refresh = useCallback(() => read(RETRY_FIRST_MS), [read])
+
+  useEffect(() => () => { begin() }, [begin])
 
   useEffect(() => {
     if (!authModeReady) {
@@ -70,12 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
     const response = await loginWithPassword(email, password)
+    begin()
     setUser(response.user)
     setStatus('authenticated')
     return response.user
-  }, [setUser])
+  }, [begin, setUser])
 
   const logout = useCallback(async (): Promise<void> => {
+    begin()
     try {
       if (authEnabled) {
         await authApi.logout()
@@ -84,7 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setStatus(authEnabled ? 'unauthenticated' : 'authenticated')
     }
-  }, [authEnabled, setUser])
+  }, [authEnabled, begin, setUser])
 
   const value = useMemo<AuthContextValue>(() => ({
     user,

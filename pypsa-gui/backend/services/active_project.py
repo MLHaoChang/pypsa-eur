@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Project, Session as SessionRow
@@ -84,6 +85,46 @@ def _authorized_active_project(db: DBSession, session: SessionRow) -> Project | 
     return project
 
 
+def _project_context(
+    db: DBSession, session: SessionRow, project: Project
+) -> tuple[ProjectContext, str] | None:
+    """`project`'s resident context, loaded from disk if needed; None when it has no files."""
+    key = project_registry.registry_key(project)
+    resident = PyPSAService.get_context(key)
+    if resident is not None:
+        return resident, key
+
+    src = project_registry.project_dir(project)
+    networkless_study = (project.project_kind == "planning_dynamics"
+                        and (src / "gridspine" / "config.json").is_file())
+    if not (src / "network.nc").exists() and not networkless_study:
+        # Pointed at a project whose blob is gone (deleted behind the app's
+        # back). Drop the pointer so the next request starts clean instead
+        # of re-failing the same hydrate forever.
+        session.active_project_id = None
+        db.commit()
+        return None
+
+    from routers.projects import _hydrate_context_from_disk
+
+    # This function runs TWICE per authenticated request on EVERY route
+    # (the middleware in `main` and the dependency in `deps`), so it
+    # is the highest-frequency context builder in the process and the
+    # one whose race the 1.5 s queue poll makes ordinary rather than
+    # exotic. Lock order: hydrate -> _registry_lock -> solve_queue._lock.
+    with PyPSAService.hydrate_or_adopt(key) as adopted:
+        if adopted is not None:
+            return adopted, key
+        ctx = PyPSAService.build_context()
+        if networkless_study:
+            _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
+        else:
+            _hydrate_context_from_disk(ctx, src, project.name)
+        project_registry.bind_context(ctx, project)
+        PyPSAService.register(key, ctx)
+        return ctx, key
+
+
 def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectContext, str]:
     """
     Return ``(context, registry_key)`` for this session's active project.
@@ -99,45 +140,21 @@ def resolve_for_session(db: DBSession, session: SessionRow) -> tuple[ProjectCont
     """
     project = _authorized_active_project(db, session)
     if project is not None:
-        key = project_registry.registry_key(project)
-        resident = PyPSAService.get_context(key)
-        if resident is not None:
-            return resident, key
-
-        src = project_registry.project_dir(project)
-        networkless_study = (project.project_kind == "planning_dynamics"
-                            and (src / "gridspine" / "config.json").is_file())
-        if (src / "network.nc").exists() or networkless_study:
-            from routers.projects import _hydrate_context_from_disk
-
-            # This function runs TWICE per authenticated request on EVERY route
-            # (main.py:525 and the constructor dependency at deps.py:78), so it
-            # is the highest-frequency context builder in the process and the
-            # one whose race the 1.5 s queue poll makes ordinary rather than
-            # exotic. Lock order: hydrate -> _registry_lock -> solve_queue._lock.
-            with PyPSAService.hydrate_or_adopt(key) as adopted:
-                if adopted is not None:
-                    return adopted, key
-                ctx = PyPSAService.build_context()
-                try:
-                    if networkless_study:
-                        _hydrate_context_from_disk(ctx, src, project.name, allow_networkless=True)
-                    else:
-                        _hydrate_context_from_disk(ctx, src, project.name)
-                    project_registry.bind_context(ctx, project)
-                    PyPSAService.register(key, ctx)
-                    return ctx, key
-                except Exception:  # noqa: BLE001 — a corrupt project must not 500 every route
-                    logger.exception(
-                        "active-project hydrate failed for %s; falling back to scratch",
-                        project.id,
-                    )
-        else:
-            # Pointed at a project whose blob is gone (deleted behind the app's
-            # back). Drop the pointer so the next request starts clean instead
-            # of re-failing the same hydrate forever.
-            session.active_project_id = None
-            db.commit()
+        try:
+            found = _project_context(db, session, project)
+        except SQLAlchemyError:
+            # The database could not answer, which says nothing about the
+            # project: the caller refuses the request, and the next one tries
+            # again. The draft is only for a project that cannot be opened.
+            raise
+        except Exception:  # noqa: BLE001 — a corrupt project must not lock its user out
+            logger.exception(
+                "active-project hydrate failed for %s; falling back to scratch",
+                project.id,
+            )
+            found = None
+        if found is not None:
+            return found
 
     key = scratch_key(session)
     # The scratch branch races the same way: two requests for one session can

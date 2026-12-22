@@ -126,3 +126,32 @@ describe('autosave while the tab and the backend disagree', () => {
     expect(toast.error).not.toHaveBeenCalled()
   })
 })
+
+describe('a save the server refuses because it cannot look up the project', () => {
+  const refusal = () => Object.assign(new Error('Request failed with status code 503'), {
+    response: { status: 503, data: { code: 'project_lookup_unavailable', detail: 'not carried out' } },
+  })
+
+  const OLD = '2026-01-01T00:00:00.000Z'
+  const lastSaved = () => useUIStore.getState().lastSavedByProject.demo
+
+  it('autosave leaves the project unsaved and saves it at the next tick', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    useUIStore.setState({ lastSavedByProject: { demo: OLD } })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1, unsaved: true } as never)
+    vi.mocked(projectsApi.save).mockRejectedValueOnce(refusal())
+    renderSidebar()
+    await waitFor(() => expect(networkApi.getMeta).toHaveBeenCalled())
+    // The polls are refused too, and keep what they last read.
+    vi.mocked(networkApi.getMeta).mockRejectedValue(refusal())
+    vi.mocked(networkApi.undoInfo).mockRejectedValue(refusal())
+    await tickAutosave()
+    await waitFor(() => expect(projectsApi.save).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(projectsApi.save).mock.calls[0][5]).toBe(true) // sent by the page itself
+    expect(lastSaved()).toBe(OLD)
+    expect(screen.getByText(/^Unsaved · last save/)).toBeTruthy()
+    await tickAutosave()
+    await waitFor(() => expect(projectsApi.save).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(lastSaved()).not.toBe(OLD))
+  })
+})

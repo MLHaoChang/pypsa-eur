@@ -65,7 +65,14 @@ import local_mode
 import security
 import static_gate
 from db import session as db_session_module
-from deps import bind_active_project, resolve_request_session, resolve_request_user
+from deps import (
+    ProjectLookupUnavailable,
+    bind_active_project,
+    is_logout,
+    project_lookup_refusal,
+    resolve_request_session,
+    resolve_request_user,
+)
 from services import project_write_gate
 from services import active_project
 from services.app_version import APP_VERSION
@@ -145,6 +152,16 @@ _UNDO_PREFIXES = ("/api/network/", "/api/io/")
 # Exact paths that must never trigger a snapshot (the undo endpoint itself,
 # and the info probe which is a GET anyway but listed for safety).
 _UNDO_EXCLUDE = {"/api/network/undo", "/api/network/undo/info"}
+
+
+def _authentication_required() -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "Authentication required"},
+        # Nudge stale Cursor preview sessions to drop cached SPA modules
+        # so the next real navigation picks up the login gate.
+        headers={"Clear-Site-Data": '"cache"'},
+    )
 
 
 def _bump_request_inputs() -> None:
@@ -811,6 +828,12 @@ async def _scene_error_as_its_status(request: Request, exc: SceneError):
     never an unclassified 500."""
     return JSONResponse(status_code=exc.status, content=exc.to_body())
 
+
+@app.exception_handler(ProjectLookupUnavailable)
+async def _project_lookup_unavailable(request: Request, exc: ProjectLookupUnavailable):
+    return project_lookup_refusal()
+
+
 def _csrf_rejection(request: Request) -> JSONResponse | None:
     """
     Refuse a state-changing request that cannot prove same-origin intent.
@@ -963,27 +986,19 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 )
             return JSONResponse(status_code=503, content={"detail": detail})
         if request.state.auth_user is None:
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "Authentication required"},
-                # Nudge stale Cursor preview sessions to drop cached SPA modules
-                # so the next real navigation picks up the login gate.
-                headers={"Clear-Site-Data": '"cache"'},
-            )
+            return _authentication_required()
 
-        # ── Session-bound active project, MIDDLEWARE-LOCAL half (Step 0b) ──
-        # The binding the ENDPOINT sees is made in `deps.bind_active_project`,
-        # an app-level dependency: `BaseHTTPMiddleware` runs the downstream app
-        # in a task spawned by its own task group, and that task does not
-        # inherit contextvars set here.
+        # ── Session-bound active project (Step 0b) ─────────────────────────
+        # Bound here for the whole request: for this middleware's own code (the
+        # gates, the undo snapshot push, the dispatch-invalidation probe) and
+        # for the endpoint, which runs in a task that starts with a copy of
+        # this context. `deps.bind_active_project` binds the same project again
+        # and refuses if this binding did not arrive.
         #
-        # But this middleware ALSO runs code of its own against "the active
-        # network" — the undo snapshot push and the dispatch-invalidation probe
-        # below — and that code executes in THIS context. Without the binding
-        # here, both silently operated on the process foreground: undo stopped
-        # recording, and a topology edit no longer cleared stale solver
-        # dispatch, so the Results tab kept showing numbers for a network that
-        # had changed. Hence both bindings; they are not redundant.
+        # No binding, no request: a signed-in request whose project cannot be
+        # looked up is refused here, before any gate, undo snapshot or route.
+        # The one exemption is signing out (`deps.LOGOUT`): it needs no project
+        # and must work while lookups fail, so nothing is looked up for it.
         try:
             # Local re-import, deliberately. Later in THIS function several
             # blocks do `from services.pypsa_service import PyPSAService`, which
@@ -995,18 +1010,24 @@ async def undo_snapshot_middleware(request: Request, call_next):
             # to prevent. Keep this import, or hoist every other one.
             from services.pypsa_service import PyPSAService
 
-            with db_session_module.SessionLocal() as db:
-                session_row = resolve_request_session(request, db)
-                if session_row is not None:
-                    ctx, slot = active_project.resolve_for_session(db, session_row)
-                    # Context, P33b box (shared with the handler's context
-                    # copy, so the edit-counter bump below lands on the ctx
-                    # the request ENDED on), registry slot and scratch slot.
-                    PyPSAService.bind_request_scope(
-                        ctx, slot, active_project.scratch_key(session_row)
-                    )
+            if not is_logout(request):
+                with db_session_module.SessionLocal() as db:
+                    session_row = resolve_request_session(request, db)
+                    if session_row is not None:
+                        ctx, slot = active_project.resolve_for_session(db, session_row)
+                        # Context, P33b box (shared with the handler's context
+                        # copy, so the edit-counter bump below lands on the ctx
+                        # the request ENDED on), registry slot and scratch slot.
+                        PyPSAService.bind_request_scope(
+                            ctx, slot, active_project.scratch_key(session_row)
+                        )
+                    elif not local_mode.is_local_mode():
+                        # The session ended between the two lookups. The desktop
+                        # app has no session and works on the process network.
+                        return _authentication_required()
         except Exception:  # noqa: BLE001
             logger.exception("could not bind the session's active project")
+            return project_lookup_refusal()
 
     # ── Shutting-down gate (workstream H, step 1) ─────────────────────
     # Set before the quit confirmation is even shown, and cleared again if the

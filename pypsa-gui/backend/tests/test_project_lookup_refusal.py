@@ -1,0 +1,284 @@
+"""A request whose project cannot be looked up is refused.
+
+Every case drives `main.app`: the middleware, the app-level dependency and the
+route together. The lookup is broken with the pool's own timeout.
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import exc as sa_exc
+from starlette.requests import Request
+
+import deps
+import main
+from db.models import ProjectLock
+from db.models import Session as SessionRow
+from services import project_registry
+from services.pypsa_service import PyPSAService
+
+BUSES = "/api/network/buses"
+REFUSAL = {
+    "code": "project_lookup_unavailable",
+    "detail": (
+        "Your project could not be looked up just now, so this request was not "
+        "carried out. Try again in a moment."
+    ),
+}
+
+
+def _timeout(*_a, **_k):
+    raise sa_exc.TimeoutError("QueuePool limit of size 5 overflow 10 reached")
+
+
+def _no_row(*_a, **_k):
+    return None
+
+
+def _break(monkeypatch, where: str, how=_timeout) -> None:
+    if where in ("both", "middleware"):
+        monkeypatch.setattr(main, "resolve_request_session", how)
+    if where in ("both", "dependency"):
+        monkeypatch.setattr(deps, "resolve_request_session", how)
+
+
+def _open(client, api_project, name="alpha") -> None:
+    api_project(name)
+    _activate(client, name)
+
+
+def _activate(client, name) -> None:
+    assert client.post(f"/api/projects/{name}/activate").status_code == 200
+
+
+def _read(client):
+    return client.get(BUSES)
+
+
+def _write(client, name="NEW"):
+    return client.post(BUSES, json={"name": name, "v_nom": 380.0})
+
+
+def _names(response) -> set[str]:
+    assert response.status_code == 200, response.text
+    return {b["name"] for b in response.json()}
+
+
+def _refused(response) -> None:
+    assert response.status_code == 503, response.text
+    assert response.json() == REFUSAL
+    assert response.headers["Retry-After"] == "5"
+
+
+def _state(session_local, ctx) -> tuple:
+    """What a refused request must leave as it was."""
+    with session_local() as db:
+        pointers = sorted((str(s.id), str(s.active_project_id)) for s in db.query(SessionRow))
+        locks = sorted(
+            (str(k.project_id), str(k.holder_user_id), str(k.expires_at))
+            for k in db.query(ProjectLock)
+        )
+    return (
+        ctx.network_revision, len(ctx.undo.stack), sorted(ctx.network.buses.index), pointers, locks,
+    )
+
+
+@pytest.mark.parametrize("where", ["both", "middleware"])
+def test_a_failed_lookup_refuses_and_changes_nothing(
+    client, api_project, monkeypatch, where, session_ctx, _auth_db
+):
+    _open(client, api_project)
+    assert _write(client, "KEPT").status_code == 201  # something to undo
+    mine = session_ctx(client)
+    before = _state(_auth_db[1], mine)
+    with monkeypatch.context() as m:
+        _break(m, where)
+        _refused(_read(client))
+        _refused(_write(client))
+    assert session_ctx(client) is mine
+    assert _state(_auth_db[1], mine) == before
+    assert _write(client).status_code == 201  # and the next one goes through
+
+
+def test_the_refusal_comes_before_the_solver_gate(client, api_project, monkeypatch):
+    _open(client, api_project)
+    monkeypatch.setattr("routers.simulation._solver_in_flight", lambda *_a, **_k: True)
+    assert _write(client).status_code == 409
+    _break(monkeypatch, "middleware")
+    _refused(_write(client))
+
+
+@pytest.mark.parametrize("where", ["both", "middleware"])
+def test_a_session_that_ended_between_the_lookups_is_401(
+    client, api_project, monkeypatch, where
+):
+    _open(client, api_project)
+    _break(monkeypatch, where, _no_row)
+    for response in (_read(client), _write(client)):
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Authentication required"}
+
+
+@pytest.mark.parametrize("how", [_timeout, _no_row])
+def test_the_middlewares_binding_reaches_the_route(
+    client, api_project, monkeypatch, session_ctx, how
+):
+    _open(client, api_project)
+    mine = session_ctx(client)
+    _break(monkeypatch, "dependency", how)
+    assert _names(_read(client)) == set(mine.network.buses.index)
+    assert _write(client).status_code == 201
+    assert "NEW" in mine.network.buses.index
+
+
+@pytest.mark.parametrize("how", [_timeout, _no_row])
+def test_a_request_that_arrives_without_a_binding_is_refused(
+    client, api_project, monkeypatch, session_ctx, how
+):
+    _open(client, api_project)
+    mine = session_ctx(client)
+    monkeypatch.setattr(PyPSAService, "bind_request_scope", lambda *_a: None)
+    _break(monkeypatch, "dependency", how)
+    _refused(_read(client))
+    _refused(_write(client))
+    assert "NEW" not in mine.network.buses.index
+
+
+@pytest.mark.parametrize("error", [
+    sa_exc.TimeoutError("pool"),
+    sa_exc.OperationalError("select 1", {}, Exception("gone")),
+])
+def test_a_database_error_while_the_project_loads_is_refused(
+    client, api_project, monkeypatch, error
+):
+    _open(client, api_project)
+    PyPSAService._contexts.clear()
+    real = project_registry.bind_context
+
+    def fail(*_a, **_k):
+        raise error
+
+    monkeypatch.setattr(project_registry, "bind_context", fail)
+    _refused(_read(client))
+    assert not PyPSAService._contexts  # nothing half loaded, no draft
+    monkeypatch.setattr(project_registry, "bind_context", real)
+    assert _names(_read(client)) == {"B1"}
+
+
+@pytest.mark.parametrize("target", [
+    "routers.projects._hydrate_context_from_disk",  # an unreadable file
+    "services.project_registry.project_dir",  # an unreadable directory
+])
+def test_a_project_that_cannot_be_opened_does_not_lock_its_user_out(
+    client, api_project, monkeypatch, target
+):
+    _open(client, api_project, "beta")
+    _open(client, api_project, "alpha")
+    PyPSAService._contexts.clear()
+
+    def fail(*_a, **_k):
+        raise PermissionError("denied")
+
+    with monkeypatch.context() as m:
+        m.setattr(target, fail)
+        assert "B1" not in _names(_read(client))  # the draft
+    PyPSAService._contexts.clear()
+    real = main.active_project._project_context
+
+    def only_alpha_fails(db, session, project):
+        if project.name == "alpha":
+            fail()
+        return real(db, session, project)
+
+    monkeypatch.setattr(main.active_project, "_project_context", only_alpha_fails)
+    _activate(client, "beta")
+    assert _names(_read(client)) == {"B1"}
+
+
+def test_no_draft_either_is_refused(client, monkeypatch):
+    PyPSAService._contexts.clear()
+    monkeypatch.setattr(PyPSAService, "_active", None)
+
+    def fail(*_a, **_k):
+        raise RuntimeError("no memory")
+
+    monkeypatch.setattr(PyPSAService, "build_context", fail)
+    _refused(_read(client))
+
+
+# ── Signing out ──────────────────────────────────────────────────────────────
+
+def test_signing_out_works_and_touches_no_network(client, api_project, monkeypatch):
+    _open(client, api_project)
+    _break(monkeypatch, "both")
+    monkeypatch.setattr(PyPSAService, "bind_request_scope", _timeout)
+    monkeypatch.setattr(PyPSAService, "_ensure_active", _timeout)
+    response = client.post("/api/auth/logout")
+    assert response.status_code == 200
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    monkeypatch.undo()
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_signing_out_clears_the_cookie_of_a_session_that_just_ended(client, monkeypatch):
+    _break(monkeypatch, "both", _no_row)
+    response = client.post("/api/auth/logout")
+    assert response.status_code == 200
+    assert "Max-Age=0" in response.headers["set-cookie"]
+
+
+def test_signing_out_is_the_only_exemption():
+    exempt = []
+    for path, methods in main.app.openapi()["paths"].items():
+        for method in methods:
+            scope = {"type": "http", "method": method.upper(), "path": path,
+                     "headers": [], "query_string": b"", "server": ("testserver", 80),
+                     "scheme": "http"}
+            if deps.is_logout(Request(scope)):
+                exempt.append((method.upper(), path))
+    assert exempt == [("POST", "/api/auth/logout")]
+
+
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/api/auth/me"), ("GET", "/api/auth/account"),
+    ("POST", "/api/auth/change-password"), ("GET", "/api/projects/"),
+    ("GET", "/api/simulation/status"),
+])
+def test_everything_else_is_refused(client, monkeypatch, method, path):
+    _break(monkeypatch, "both")
+    _refused(client.request(method, path, json={} if method == "POST" else None))
+
+
+# ── The desktop app ──────────────────────────────────────────────────────────
+
+def test_the_desktop_app_works_without_a_session(anon_client, _auth_db, monkeypatch):
+    import local_mode
+
+    monkeypatch.setenv("PYPSAGUI_LOCAL_MODE", "1")
+    with _auth_db[1]() as db:
+        local_mode.ensure_local_identity(db)
+    try:
+        assert _write(anon_client).status_code == 201
+        assert "NEW" in _names(_read(anon_client))
+    finally:
+        with _auth_db[1]() as db:
+            local_mode.remove_local_identity(db)
+
+
+# ── Two users ────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("first", ["one", "other"])
+def test_two_users_at_once(client, other_org_client, monkeypatch, session_ctx, first):
+    pair = [client, other_org_client] if first == "one" else [other_org_client, client]
+    for user, bus in zip(pair, ("A", "B")):
+        assert _write(user, bus).status_code == 201
+    contexts = [session_ctx(user) for user in pair]
+    with monkeypatch.context() as m:
+        _break(m, "both")
+        for user in pair:
+            _refused(_write(user, "NEW"))
+            _refused(_read(user))
+    for user, ctx, bus in zip(pair, contexts, ("A", "B")):
+        assert "NEW" not in ctx.network.buses.index
+        assert bus in _names(_read(user))
+    assert "B" not in _names(_read(pair[0]))
+    assert "A" not in _names(_read(pair[1]))
