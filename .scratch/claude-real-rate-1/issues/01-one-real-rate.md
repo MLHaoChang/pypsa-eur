@@ -89,3 +89,14 @@ Not written: PPA deflation (`constant_money` in the test; keep the committed pri
 - Overlaps they found (they checked #3060, #3066, #3068, #3072, #3090 and the P0 branch, not every open PR): #3060 (`claude/study-cost-lcoe-1222`) changes `services/solver/assumptions.py`; issue 24 changes `project_templates/eh_ipp.py`; `claude/sourced-outage-data` may change template files (not checked).
 - P0 of the integrated design (`services/integrated_design/candidates.py`, branch `claude/integrated-design-p0`) reads `overnight_cost` from `periodized_capital_costs`. An asset that states it must return it unchanged by the rate: pin this with a test. For an asset with only a yearly cost it is worked back with the real rate, so it moves when the project has an inflation.
 - The integrated design stores no template sizes in product code. Its hydrogen example is run again after this PR, and its staged baseline (issue 15) waits for it. Tell planning lead (5) when this is merged.
+
+## Owner decision REAL-RATE-2, 22 December (relayed by the coordinator): correct when opened
+
+The rate of a project made from a template is corrected when the project is opened. The old results stay visible, marked out of date; no saved figure changes until a new solve. This replaces the notice with a button. Points for the plan, which needs a GO from GK finance (2) and GK app (8), session_01G7qCumeGq5EUDx2y9Hu3m8:
+
+- Correct only a rate the template set (7 % with inflation 0, unchanged by the user), never one a user typed. If the two cannot be told apart, that is a question to the coordinator.
+- Say in the project what was changed, once, with the old and the new value.
+- Opening with read access only must not write. A second open changes nothing.
+- A project where a user set an inflation is not such a project: it keeps `annuity_rate_basis` "nominal".
+
+Merge lead is now (6), session_01G7qCukWLJoRyh4nHLDzqTs. The successor of the money-year session makes contact.
