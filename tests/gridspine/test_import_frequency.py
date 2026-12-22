@@ -237,7 +237,12 @@ def test_a_stored_frequency_that_is_no_number_is_named_and_not_used(
 ):
     meta = {key: value, "f_hz_assumed": [1]}
     why = "the frequency stored with the network cannot be read"
-    assert network_frequency(meta) == (50, f"f_hz 50 assumed ({why})")
+    if key == "f_hz":
+        with pytest.raises(ContractError, match="f_hz stored.*50 or 60") as exc:
+            network_frequency(meta)
+        assert len(str(exc.value)) < 200
+    else:
+        assert network_frequency(meta) == (50, f"f_hz 50 assumed ({why})")
     assert kept_note(60, meta) == f"f_hz 60 kept from the campus file ({why})"
     n = X._network(False)
     n._meta = meta
@@ -251,9 +256,9 @@ def test_a_meta_that_is_no_mapping_states_no_frequency(meta):
     assert "no frequency on the network" in kept_note(50, meta)
 
 
-def test_a_stored_frequency_other_than_50_or_60_is_named_and_not_used():
-    f, note = network_frequency({"f_hz": 52.5})
-    assert f == 50 and "52.5 Hz" in note
+def test_a_stored_frequency_other_than_50_or_60_is_refused_unless_the_campus_file_states_one():
+    with pytest.raises(ContractError, match="52.5"):
+        network_frequency({"f_hz": 52.5})
     assert "52.5 Hz" in kept_note(50, {"f_hz": 52.5})
 
 

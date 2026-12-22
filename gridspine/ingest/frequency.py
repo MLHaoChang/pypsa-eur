@@ -23,6 +23,8 @@ import math
 import numbers
 from collections.abc import Mapping
 
+from gridspine.schema.contracts import ContractError
+
 F_HZ, ASSUMED, IN_FILE = "f_hz", "f_hz_assumed", "f_hz_file"
 SUPPORTED = (50, 60)
 
@@ -89,8 +91,19 @@ def _no_value(unreadable) -> str:
 
 
 def network_frequency(meta) -> tuple[int, str | None]:
-    """``(f_hz, note)`` for a draft; ``note`` says when the value is assumed."""
+    """
+    ``(f_hz, note)`` for a draft; ``note`` says when the value is assumed.
+
+    An ``f_hz`` other than 50 or 60 was not written by an importer, and is refused.
+    """
     value, assumed, unreadable = stored_frequency(meta)
+    if isinstance(meta, Mapping) and F_HZ in meta:
+        stored = meta[F_HZ]
+        if not _finite(stored) or stored not in SUPPORTED:
+            raise ContractError(
+                f"the f_hz stored with the network must be 50 or 60, got {str(stored)[:40]!r}; "
+                "import the grid again"
+            )
     if value is None:
         f, note = SUPPORTED[0], _no_value(unreadable)
     elif value in SUPPORTED:

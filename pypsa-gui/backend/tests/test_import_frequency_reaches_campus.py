@@ -215,9 +215,20 @@ def test_a_redraft_keeps_the_frequency_the_user_corrected(
     assert f"f_hz 50 kept from the campus file ({why})" in r.json()["skipped"]
 
 
+def _store_meta(_auth_db, project_id, meta):
+    """Write ``meta`` into the project's network file, and drop its campus file."""
+    with _auth_db[1]() as db:
+        project = db.get(Project, uuid.UUID(project_id))
+        path = ce.project_registry.project_dir(project) / "network.nc"
+        (ce.campus_dir(project) / ce.CAMPUS_FILE).unlink()
+    n = pypsa.Network(str(path))
+    n._meta = meta
+    n.export_to_netcdf(str(path))
+
+
 @pytest.mark.parametrize(
     "meta",
-    [{"f_hz_file": "sixty"}, {"f_hz_file": [60]}, {"f_hz_file": None}, {"f_hz": {}}],
+    [{"f_hz_file": "sixty"}, {"f_hz_file": [60]}, {"f_hz_file": None}],
     ids=str,
 )
 def test_a_project_file_with_an_unreadable_frequency_still_drafts(
@@ -226,16 +237,23 @@ def test_a_project_file_with_an_unreadable_frequency_still_drafts(
     """An uploaded netCDF can hold anything in its ``meta``; draft and redraft name it."""
     project_id = _imported(client, "psse", 60, tmp_path)["project_id"]
     _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
-    with _auth_db[1]() as db:
-        project = db.get(Project, uuid.UUID(project_id))
-        path = ce.project_registry.project_dir(project) / "network.nc"
-        (ce.campus_dir(project) / ce.CAMPUS_FILE).unlink()
-    n = pypsa.Network(str(path))
-    n._meta = meta
-    n.export_to_netcdf(str(path))
+    _store_meta(_auth_db, project_id, meta)
     base = f"/api/campus-electrical/{project_id}"
     for word in ("assumed", "kept from the campus file"):
         r = client.post(f"{base}/draft", json={"overwrite": True})
         assert r.status_code == 200, r.text
         (note,) = [s for s in r.json()["skipped"] if s.startswith("f_hz")]
         assert word in note and "cannot be read" in note
+
+
+@pytest.mark.parametrize("value", ["sixty", [60], None, {}], ids=str)
+def test_a_project_file_with_an_unusable_f_hz_is_refused_in_words(
+    client, _auth_db, bound_ctx, tmp_path, value
+):
+    project_id = _imported(client, "psse", 60, tmp_path)["project_id"]
+    _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
+    _store_meta(_auth_db, project_id, {"f_hz": value})
+    r = client.post(
+        f"/api/campus-electrical/{project_id}/draft", json={"overwrite": True}
+    )
+    assert r.status_code == 422 and "must be 50 or 60" in r.json()["detail"]
