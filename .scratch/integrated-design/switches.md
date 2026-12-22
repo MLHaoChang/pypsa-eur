@@ -4,7 +4,7 @@
 # Switches in the campus electrical model: plan
 
 Status: ready-for-agent (GO of GK GridSpine (6) for all slices, 22 December, on 37406cd4, with conditions S1 to S10 at the end; they replace W1 to W9, and where they differ from the text, they win)
-Owner rules: SWITCHING-1, -2 and **-3** (22 December). Conditions 16 to 26 and N15 to N17 are final in `03-switching.md` @04715f89 on `claude/reliability-network-spec`.
+Owner rules: SWITCHING-1, -2 and **-3** (22 December). Conditions 16 to 26 and N15 to N17 are final in `03-switching.md` @1365fa52 on `claude/reliability-network-spec`.
 Review: GK GridSpine (7), GK A2 (8), UX (64) (editor), Security (file fields)
 Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
 
@@ -240,7 +240,7 @@ For all slices. They replace W1 to W9.
 
 One test each for S3 to S8 that fails without the rule.
 
-**Load and battery fields** (planning lead, 22 December): `ride_through_s`, `restart_time_h` and `takes_over_without_gap` are on the campus units from slice 2, no stored default. Final switching text: `03-switching.md` on `claude/reliability-network-spec` @04715f89; a chance of 0 also appears for an entered chance of 0 (N17).
+**Load and battery fields** (planning lead, 22 December): `ride_through_s`, `restart_time_h` and `takes_over_without_gap` are on the campus units from slice 2, no stored default. Final switching text: `03-switching.md` on `claude/reliability-network-spec` @1365fa52; a chance of 0 also appears for an entered chance of 0 (N17).
 
 **Ride-through:** 0.02 s for IT load (source as really read); other loads 0 s unless a source says more. Restart time empty and not counted unless entered.
 
