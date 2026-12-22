@@ -9,14 +9,14 @@ Owner decision: OUTAGE-DATA-1 (22 December 2026)
 
 The unavailability and repair time of every asset in the nine templates, read from the networks the builders return on master 05ac647b. "Source" is what the code states today.
 
-The work on OUTAGE-DATA-1 changes two of these figures: the site transformer and the hospital feeder. The rest are listed only.
+OUTAGE-DATA-1 has changed two of these figures: the site transformer to 0.002065 and 1,178.5 h, the hospital feeder to 0.000222 and 93.45 h, both from published surveys. `grid_import` and `grid_export` keep their values and are now marked "assumed, no source". The tables below show the state before.
 
 ## Set on the asset
 
 | Asset | Unavailability | Repair (h) | Templates | Source |
 |---|---|---|---|---|
-| `site_transformer` | 0.005 | 72 | data centre, single and staged | none; being replaced |
-| `hospital_feeder` | 0.01 | 8 | microgrid, single and staged | none; being replaced |
+| `site_transformer` | 0.005 | 72 | data centre, single and staged | none; replaced |
+| `hospital_feeder` | 0.01 | 8 | microgrid, single and staged | none; replaced |
 | `grid_import` | 0.002 | 12 | data centre, hydrogen hub (each single and staged), ammonia, concentrator, hybrid plant | none |
 | `grid_export` | 0.002 | 12 | hybrid plant | none |
 | `grid_supply` | 0.0000075 | 0.487 | data centre, single and staged | CEER-ECRB 7th Benchmarking Report (2022), Table 2-18; a service index used as a stand-in, labelled so |
@@ -25,7 +25,7 @@ The work on OUTAGE-DATA-1 changes two of these figures: the site transformer and
 | `electrolyser`, `electrolyser_new_*` | 0.04 | 48 | hydrogen hub, single and staged; ammonia | none |
 | `fuel_cell` | 0.05 | 36 | hydrogen hub, single and staged | none |
 
-The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h, gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each. Its ledger note on common-cause failure quotes 43.8 x beta h/yr, which follows from that 0.005.
+The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h, gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each. Its ledger note on common-cause failure quotes 43.8 x beta h/yr, which follows from that 0.005. The site form's feeders (0.005 / 72 h) and that note are unchanged and still have no source; both have to change together.
 
 Offered in the data centre only when the load specification asks for it, so not in the shipped networks: a fuel cell at 0.03 / 24 h. The code calls it "generic, as the gensets", so it has no source of its own.
 

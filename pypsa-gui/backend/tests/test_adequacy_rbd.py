@@ -259,7 +259,7 @@ def test_template_rbd_builds_from_tags_without_input(dc_network):
     peak = m.assumptions["critical_peak_mw"]
     assert supply.threshold_mw == pytest.approx(peak / 0.99)
     # Before/after for the template: none before (new engine).
-    assert rbd.availability(m.root) == pytest.approx(0.994770877718067, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(0.9977047539680663, abs=1e-12)
 
 
 def test_template_rbd_mc_agrees_within_the_band(dc_network):
@@ -385,7 +385,7 @@ def test_template_rbd_leaves_slack_generators_out(dc_network):
     names = {c.name for c in rbd.components(m.root)}
     assert "dsr_slack_mv" not in names
     assert "dsr_slack_mv" not in {r["name"] for r in m.not_credited}
-    assert rbd.availability(m.root) == pytest.approx(0.994770877718067, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(0.9977047539680663, abs=1e-12)
 
 
 def test_grid_interface_upstream_units_are_redundant_not_in_series(dc_network):
@@ -728,7 +728,7 @@ def test_static_p_max_pu_is_folded_into_genset_capacity(dc_network):
     grid, feeders = supply.children[0], m.root.children[1]
     want = rbd.availability(grid) * rbd.availability(feeders)
     assert rbd.availability(m.root) == pytest.approx(want, abs=1e-15)
-    assert rbd.availability(m.root) < 0.994770877718067
+    assert rbd.availability(m.root) < 0.9977047539680663
 
 
 def test_outages_in_p_max_pu_units_are_not_credited(dc_network):
@@ -745,7 +745,7 @@ def test_outages_in_p_max_pu_units_are_not_credited(dc_network):
     notes = {r["name"]: r["note"] for r in m.not_credited}
     for g in gensets:
         assert "includes forced outages" in notes[g]
-    assert rbd.availability(m.root) < 0.994770877718067
+    assert rbd.availability(m.root) < 0.9977047539680663
 
 
 def test_zero_rated_feeder_is_listed_not_credited(dc_network):

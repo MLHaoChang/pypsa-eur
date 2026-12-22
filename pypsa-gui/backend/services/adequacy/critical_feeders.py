@@ -6,8 +6,8 @@ The sequential MC and the COPT are single-area: ``hub_fleet_scope`` merges
 every bus on the hub side of the import Link into one copper plate, so the
 outage of an internal Link that is the only path to an ``eh_critical`` bus is
 never drawn. On the Island Microgrid template the study certified 0.0 h/yr
-while the hospital's only feeder (unavailability 0.01) cuts it off
-0.01 × 8,760 = 87.6 h/yr.
+while the hospital's only feeder (unavailability 0.01 at the time) cut it off
+0.01 × 8,760 = 87.6 h/yr (about 1.95 h/yr with the template's values today).
 
 This module finds those buses and states what the certification does with
 them:

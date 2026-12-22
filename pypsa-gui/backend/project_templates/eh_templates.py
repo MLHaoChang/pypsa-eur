@@ -223,7 +223,15 @@ def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connecti
         "this connection. Ask the network operator for the connection's outage record.")
 
 
-def _site_transformer_ledger() -> list[dict]:
+#: What the simulation's weekly restart does to the staged campus's figure (GK A O2): measured on 4,000 and
+#: 8,000 draws by emptying the store behind the transformer in weeks that begin with it out.
+_FULL_STORE_NOTE = (
+    " The simulation starts every modelled week with full batteries, even while the transformer is out. That does "
+    "not change this template's result, because the battery the plan builds behind it is about 1 MW; with one large "
+    "enough to carry the IT load the figure would read about 0.7 h/yr too low.")
+
+
+def _site_transformer_ledger(template_id: str) -> list[dict]:
     rate, repair = site_transformer_outage()
     return _link_outage_rows(
         "site_transformer", "Site transformer", "survey average, no spare", (rate, repair), "assets",
@@ -232,7 +240,8 @@ def _site_transformer_ledger() -> list[dict]:
         f"{rate * 8760:.1f} h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The "
         f"{repair:,.1f} h is the survey's estimate for work around the clock, not a measured time; replacing with a "
         "spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report "
-        "93-E-276 (1993), Table 3, p. 7.")
+        "93-E-276 (1993), Table 3, p. 7."
+        + (_FULL_STORE_NOTE if template_id == "eh_datacenter_staged" else ""))
 
 
 def _hospital_feeder_ledger() -> list[dict]:
@@ -262,7 +271,7 @@ def outage_ledger(template_id: str) -> list[dict]:
     they are there for the example's years and for entered ones."""
     rows: list[dict] = []
     if template_id in ("eh_datacenter", "eh_datacenter_staged"):
-        rows += _site_transformer_ledger()
+        rows += _site_transformer_ledger(template_id)
     if template_id in ("eh_microgrid", "eh_microgrid_staged"):
         rows += _hospital_feeder_ledger()
     for link in _GRID_CONNECTION_LINKS.get(template_id, ()):

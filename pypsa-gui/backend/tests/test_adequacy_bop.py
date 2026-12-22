@@ -269,10 +269,11 @@ def test_template_gains_the_balance_of_plant(dc_network):
 def test_template_before_and_after(dc_network):
     bare = rbd.template_rbd(dc_network, balance_of_plant=False)
     full = rbd.template_rbd(dc_network)
-    # Before (issue 13): 0.994770877718067, 45.8 h/yr down.
-    assert rbd.availability(bare.root) == pytest.approx(0.994770877718067, abs=1e-12)
-    # After (issue 14): 48.3 h/yr down.
-    assert rbd.availability(full.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    # Without the balance of plant: 20.1 h/yr down (45.8 with the 0.005
+    # transformer before OUTAGE-DATA-1).
+    assert rbd.availability(bare.root) == pytest.approx(0.9977047539680663, abs=1e-12)
+    # With it: 22.6 h/yr down (48.3 before OUTAGE-DATA-1).
+    assert rbd.availability(full.root) == pytest.approx(0.9974228180653114, abs=1e-12)
 
 
 def test_template_with_bop_agrees_with_the_mc(dc_network):
@@ -472,7 +473,7 @@ def test_the_default_1_kv_fails_closed_and_below_it_is_lv(dc_network):
     n.buses["v_nom"] = 1.0
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is True
-    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(0.9974228180653114, abs=1e-12)
     n.buses.loc["dc_mv", "v_nom"] = 0.99
     m = rbd.template_rbd(n)
     assert m.assumptions["balance_of_plant"]["step_up_transformers"] is False
@@ -485,7 +486,7 @@ def test_a_model_without_explicit_step_ups_still_builds(dc_network):
     m = bop.with_balance_of_plant(
         rbd.RBDModel(bare.root, bare.not_credited, a), dc_network
     )
-    assert rbd.availability(m.root) == pytest.approx(0.9944870649760871, abs=1e-12)
+    assert rbd.availability(m.root) == pytest.approx(0.9974228180653114, abs=1e-12)
 
 
 def test_hydro_units_have_no_fuel_path_and_are_not_flagged(dc_network):

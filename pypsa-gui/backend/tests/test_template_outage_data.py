@@ -96,6 +96,8 @@ def test_the_transformer_rows_state_the_values_the_network_carries(tid, entered)
         assert "33.5" in r["note"] and "2.9 h/yr" in r["note"]
         assert "1,178.5 h is the survey's estimate" in r["note"]
         assert "no spare" in r["note"] and "192 h" in r["note"]
+        # O2: only the staged campus draws the outage beside a battery.
+        assert ("0.7 h/yr too low" in r["note"]) == (tid == "eh_datacenter_staged")
 
 
 def test_the_transformer_range_is_what_the_survey_range_gives():
