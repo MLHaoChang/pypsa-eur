@@ -172,7 +172,7 @@ export default function CommonCauseSection() {
   } else if (isAxiosError(q.error) && q.error.response?.status === 422) {
     body = <ResultState state="not_applicable" reason={NO_DIAGRAM_WORDS} />
   } else if (q.error || !q.data) {
-    body = <ResultState state="unavailable" reason="The groups could not be read. Try again in a moment." />
+    body = <ResultState state="read_failed" reason="The groups could not be read. Try again in a moment." />
   } else {
     const d = q.data
     const full = drafts.length >= d.max_groups

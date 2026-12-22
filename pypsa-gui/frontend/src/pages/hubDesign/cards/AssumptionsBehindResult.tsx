@@ -198,7 +198,7 @@ function LoadGate({ testId, isPending, isError, refetch }: { testId: string, isP
       <SyntheticLine testId={testId} />
       {isPending
         ? <SkeletonLines what="the assumptions" testId={`${testId}-loading`} />
-        : <ResultState state="unavailable" reason="The assumptions could not be read. Try again in a moment."
+        : <ResultState state="read_failed" reason="The assumptions could not be read. Try again in a moment."
             action={{ label: 'Try again', onClick: () => { void refetch() } }} />}
     </div>
   )

@@ -227,7 +227,7 @@ export default function Prices() {
   if (isError && !priceRaw) {
     return (
       <div className="p-6" data-testid="prices-error">
-        <ResultState state="unavailable" reason="The prices could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The prices could not be read. Try again in a moment." />
       </div>
     )
   }

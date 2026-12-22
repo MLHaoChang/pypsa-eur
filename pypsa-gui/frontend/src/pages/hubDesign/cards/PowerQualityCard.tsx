@@ -273,7 +273,7 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
         <p className="text-[12px] leading-snug text-muted">{PQ_NOT_OPEN}</p>
       </div>
     )
-  } else if (q.isError) body = <ResultState state="unavailable" reason={PQ_UNAVAILABLE} />
+  } else if (q.isError) body = <ResultState state="read_failed" reason={PQ_UNAVAILABLE} />
   else if (!q.data) body = <p className="text-xs text-muted">{PQ_READING}</p>
   else {
     body = (

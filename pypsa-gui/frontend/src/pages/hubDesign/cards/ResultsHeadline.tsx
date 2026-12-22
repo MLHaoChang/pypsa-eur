@@ -125,7 +125,7 @@ function LcoeFigure({ read }: { read: { kind: 'card'; card: HeadlineCard | null 
   // A 204 after an edit that follows a run is "out of date", not "never solved" (UX ruling (ag)).
   const outOfDate = useResultsOutOfDate()
   if (read.kind !== 'card' || !read.card) {
-    const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? ['unavailable', LCOE_UNREAD]
+    const [state, reason]: [ResultStateKind, string] = read.kind === 'failed' ? ['read_failed', LCOE_UNREAD]
       : read.kind === 'none' ? (outOfDate ? ['stale', LCOE_OUT_OF_DATE] : ['not_run', LCOE_NO_SOLVE]) : ['not_applicable', LCOE_NOT_APPLICABLE]
     return <Kpi headline testId="hub-results-lcoe" label={words.label} value="" state={state} reason={reason} />
   }

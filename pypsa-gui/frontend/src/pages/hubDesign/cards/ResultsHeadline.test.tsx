@@ -198,7 +198,7 @@ describe('Results headline', () => {
 
   it.each([
     ['no solve yet (204)', null, 'not_run', LCOE_NO_SOLVE],
-    ['the read failed', 'fail', 'unavailable', LCOE_UNREAD],
+    ['the read failed', 'fail', 'read_failed', LCOE_UNREAD],
   ] as const)('LCOE with %s is never called not applicable', async (_w, data, state, reason) => {
     if (data === 'fail') vi.mocked(resultsApi.getHeadlineKpis).mockRejectedValue(new Error('500'))
     else vi.mocked(resultsApi.getHeadlineKpis).mockResolvedValue(data)

@@ -86,7 +86,7 @@ export function InputsLink({ block = 'prices', label = 'Tariffs and contracts â€
 export function NoFigures({ failed, what }: { failed: boolean; what: string }) {
   const stale = useResultsOutOfDate()
   if (failed) {
-    return <ResultState state="unavailable" reason={`The ${what} could not be read. Try again in a moment.`} />
+    return <ResultState state="read_failed" reason={`The ${what} could not be read. Try again in a moment.`} />
   }
   if (stale) return <ResultsOutOfDate />
   return <ResultState state="not_run" reason={`Run the optimisation to see the ${what}.`} />

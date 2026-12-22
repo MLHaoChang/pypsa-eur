@@ -136,7 +136,7 @@ export default function Curtailment() {
   if (isError && !curtailTS) {
     return (
       <div className="p-6" data-testid="curtailment-error">
-        <ResultState state="unavailable" reason="The curtailment could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The curtailment could not be read. Try again in a moment." />
       </div>
     )
   }

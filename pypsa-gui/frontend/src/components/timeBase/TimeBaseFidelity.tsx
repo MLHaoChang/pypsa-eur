@@ -199,9 +199,9 @@ export default function TimeBaseFidelity({ mode }: { mode: 'guided' | 'expert' }
   if (q.isPending) return <SkeletonLines what="the time base" rows={4} testId="time-base-loading" />
   if (q.error) {
     // A 409 sentence is the server's plain words; anything else reads as unavailable.
-    const reason = q.error.status === 409 && q.error.message ? q.error.message : UNAVAILABLE
+    const refusal = q.error.status === 409 ? q.error.message : ''
     return (
-      <ResultState state="unavailable" reason={reason}
+      <ResultState state={refusal ? 'unavailable' : 'read_failed'} reason={refusal || UNAVAILABLE}
         action={{ label: 'Try again', onClick: () => { void q.refetch() } }} />
     )
   }

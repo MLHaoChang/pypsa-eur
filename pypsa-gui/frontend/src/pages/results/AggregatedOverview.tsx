@@ -480,7 +480,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
   if (isError && !displayed) {
     return (
       <div className="p-6" data-testid="overview-error">
-        <ResultState state="unavailable" reason="The aggregated overview could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The aggregated overview could not be read. Try again in a moment." />
       </div>
     )
   }

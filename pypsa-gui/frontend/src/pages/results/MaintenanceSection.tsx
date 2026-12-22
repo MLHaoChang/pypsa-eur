@@ -151,7 +151,7 @@ export default function MaintenanceSection() {
         {problem && <p role="alert" className="mt-1 text-danger">{problem}</p>}
       </div>)
   } else if (q.error || !q.data) {
-    body = <ResultState state="unavailable" reason="The windows could not be read. Try again in a moment." />
+    body = <ResultState state="read_failed" reason="The windows could not be read. Try again in a moment." />
   } else {
     const d = q.data
     const full = drafts.length >= d.max_windows

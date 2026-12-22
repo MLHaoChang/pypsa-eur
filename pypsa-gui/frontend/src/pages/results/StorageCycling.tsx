@@ -300,7 +300,7 @@ export default function StorageCycling() {
   if (isError && !storPowerTS) {
     return (
       <div className="p-6" data-testid="storage-error">
-        <ResultState state="unavailable" reason="The storage dispatch could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The storage dispatch could not be read. Try again in a moment." />
       </div>
     )
   }

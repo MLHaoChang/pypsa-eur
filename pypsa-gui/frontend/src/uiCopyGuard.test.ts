@@ -496,6 +496,31 @@ export function rulingFindings(file: string, text: string): string[] {
   return out
 }
 
+/** "Read failed" is the pill of the `read_failed` state alone: no copy writes the words itself, and the
+ *  state's literal reason never says the run lacks the thing. */
+export function readFailedMisuse(file: string, text: string): string[] {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const out: string[] = []
+  const at = (line: number) => `${file}:${line}`
+  if (file !== 'components/ResultState.tsx') {
+    for (const c of copyStrings(file, text)) {
+      if (/^Read failed\b/i.test(c.text.trim())) out.push(`${at(c.line)}: "Read failed" is only the read_failed pill`)
+    }
+  }
+  const visit = (n: ts.Node) => {
+    if (ts.isJsxAttributes(n)) {
+      const value = (name: string) => n.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name)
+        ?.initializer?.getText(sf) ?? ''
+      if (value('state') === '"read_failed"' && /not run|has not run|not in this run|for this run/i.test(value('reason'))) {
+        out.push(`${at(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1)}: a read_failed state says the run lacks it`)
+      }
+    }
+    ts.forEachChild(n, visit)
+  }
+  visit(sf)
+  return out
+}
+
 /** (ao): the element holding "has not run" text, or its parent, holds no disabled control. */
 export function disabledBesideNotRun(file: string, text: string): string[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
@@ -533,6 +558,11 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(rulingFindings('a.tsx', jsx('<p>The packet could not be read. Try again in a moment.</p>'))).toEqual([])
     expect(rulingFindings('a.tsx', jsx('<p>The AC power flow has not run yet. Run it, or show the LP dispatch.</p>'))).toEqual([])
   })
+  it('"Read failed" stays with a failed read', () => {
+    expect(readFailedMisuse('a.tsx', jsx('<StatePill state="not_run" label="Read failed" />'))).toHaveLength(1)
+    expect(readFailedMisuse('a.tsx', jsx('<ResultState state="read_failed" reason="Not available for this run." />'))).toHaveLength(1)
+    expect(readFailedMisuse('a.tsx', jsx('<ResultState state="read_failed" reason="The prices could not be read." />'))).toEqual([])
+  })
   it('(ao) finds a disabled control beside "has not run"', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <button disabled>Run</button></p>'))).toHaveLength(1)
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The study has not run <Btn disabled={busy}>Run</Btn></p>'))).toHaveLength(1)
@@ -540,7 +570,7 @@ describe('UI copy guard: copy rulings (review-ux.md aa, al, am, ao)', () => {
     expect(disabledBesideNotRun('a.tsx', jsx('<p>The optimisation is running… <button disabled>Run</button></p>'))).toEqual([])
   })
   it('the copy of every file follows the mechanical rulings', () => {
-    const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel))])
+    const hits = scannedFiles().flatMap((rel) => [...rulingFindings(rel, read(rel)), ...disabledBesideNotRun(rel, read(rel)), ...readFailedMisuse(rel, read(rel))])
     expect(hits).toEqual([])
   }, WHOLE_SCAN_TIMEOUT_MS)
 })

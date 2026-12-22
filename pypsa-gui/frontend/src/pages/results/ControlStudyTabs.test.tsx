@@ -78,14 +78,13 @@ describe('Island & ride-through', () => {
     expect(screen.queryByRole('button', { name: /Run |Apply cuts|Save island config/ })).toBeNull()
   })
 
-  it('an unreadable freshness binds as unreadable and wears no Out of date pill (GK B (112) ask 3)', async () => {
-    // Known gap: with the campus state unreadable the tab cannot say whether the study is current, and
-    // it shows the study's date with no pill, as for a current one. A distinct wording is UX's call.
+  it('an unreadable freshness says it could not be checked and wears no Out of date pill (GK B (112) ask 3)', async () => {
     api.state.mockRejectedValue(boom())
     mount(<IslandTab />)
     const root = await screen.findByTestId('island-tab')
     await waitFor(() => expect(bindingOf(root)).toMatchObject({ freshness: 'unreadable' }))
-    expect(screen.getByTestId('island-from').textContent).toContain('From the island study (run 2026-10-21).')
+    expect(screen.getByTestId('island-from').textContent)
+      .toBe('From the island study (run 2026-10-21). Could not check whether it is out of date.')
     expect(screen.queryByTestId('control-stale')).toBeNull()
   })
 

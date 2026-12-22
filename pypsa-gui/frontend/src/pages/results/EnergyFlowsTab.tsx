@@ -211,7 +211,7 @@ export default function EnergyFlowsTab({ sankeyWidth }: { sankeyWidth?: number }
   if (isError && !data) {
     return (
       <div className="p-6" data-testid="ef-error">
-        <ResultState state="unavailable" reason="The energy flows could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The energy flows could not be read. Try again in a moment." />
       </div>
     )
   }

@@ -96,7 +96,7 @@ export default function Emissions() {
   if (isError) {
     return (
       <div className="p-6" data-testid="emissions-error">
-        <ResultState state="unavailable" reason="The emissions could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The emissions could not be read. Try again in a moment." />
       </div>
     )
   }

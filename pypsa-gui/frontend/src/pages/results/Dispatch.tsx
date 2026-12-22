@@ -1243,7 +1243,7 @@ export default function Dispatch() {
   if (isError && !displayed) {
     return (
       <div className="p-6" data-testid="dispatch-error">
-        <ResultState state="unavailable" reason="The dispatch could not be read. Try again in a moment." />
+        <ResultState state="read_failed" reason="The dispatch could not be read. Try again in a moment." />
       </div>
     )
   }

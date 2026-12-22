@@ -855,7 +855,7 @@ export default function CapacityExpansion() {
   // A failed read is not "not run yet" (rulings ai, aa): the error toast says why.
   if (isError && !cost) return (
     <div className="p-6" data-testid="capex-error">
-      <ResultState state="unavailable" reason="The capacity expansion could not be read. Try again in a moment." />
+      <ResultState state="read_failed" reason="The capacity expansion could not be read. Try again in a moment." />
     </div>
   )
   if (!cost) return (

@@ -175,7 +175,7 @@ function Panel({ data, keys, unit, testId }: {
 
 function WindowCharts({ project, run, index }: { project: string; run: CurrentSmoothing; index: number }) {
   const q = useWindow(project, index, true, run.digest)
-  if (q.isError) return <ResultState state="unavailable" reason={UNAVAILABLE_REASON} />
+  if (q.isError) return <ResultState state="read_failed" reason={UNAVAILABLE_REASON} />
   if (!q.data) return <p className="text-xs text-muted">Reading the window…</p>
   const s = q.data.series
   const data = s.time_s.map((t, i) => ({ t, load: s.load_mw[i], poc: s.poc_mw[i], bess: s.bess_mw[i] }))
@@ -336,7 +336,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
   if (!project) return null
   const d = q.data
   let body
-  if (q.isError) body = <ResultState state="unavailable" reason={UNAVAILABLE_REASON} />
+  if (q.isError) body = <ResultState state="read_failed" reason={UNAVAILABLE_REASON} />
   else if (!d) body = <p className="text-xs text-muted">Reading the load profile…</p>
   else if (d.state === 'none') {
     body = (

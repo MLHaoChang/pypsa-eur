@@ -209,7 +209,7 @@ export default function FmecaSection() {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
           reason="The FMECA needs one bus marked as the critical load, and this network has none or several." />
-      : <ResultState state="unavailable" reason="The FMECA could not be read. Try again in a moment." />
+      : <ResultState state="read_failed" reason="The FMECA could not be read. Try again in a moment." />
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
   } else {

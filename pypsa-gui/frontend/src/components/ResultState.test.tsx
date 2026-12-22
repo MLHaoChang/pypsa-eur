@@ -13,6 +13,7 @@ describe('ResultState', () => {
     ['not_applicable', 'Not applicable'],
     ['stale', 'Out of date'],
     ['unavailable', 'Not available for this run'],
+    ['read_failed', 'Read failed'],
     ['study_only', 'From the study'],
   ] as const)('labels %s as "%s"', (state, label) => {
     expect(STATE_PILL[state].label).toBe(label)
