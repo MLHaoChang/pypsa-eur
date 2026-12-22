@@ -12,14 +12,31 @@ so a save, a reload and a solve keep it:
   default because the file states none;
 - ``f_hz_file``: what the file states when that is neither 50 nor 60. ``f_hz``
   is then absent.
+
+The meta of an uploaded netCDF can hold any value under these keys, so every
+reader goes through ``stored_frequency``.
 """
 
 from __future__ import annotations
 
 import math
+import numbers
+from collections.abc import Mapping
 
 F_HZ, ASSUMED, IN_FILE = "f_hz", "f_hz_assumed", "f_hz_file"
 SUPPORTED = (50, 60)
+
+
+def _finite(value) -> bool:
+    """Whether ``value`` is a number a frequency can be compared with."""
+    try:
+        return (
+            isinstance(value, numbers.Real)
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+        )
+    except OverflowError:  # an integer beyond the float range
+        return False
 
 
 def set_frequency(n, value, *, assumed=False) -> str | None:
@@ -29,8 +46,13 @@ def set_frequency(n, value, *, assumed=False) -> str | None:
     Returns a warning for the import report when the studies cannot use it.
     None or NaN means the file states none, and records nothing.
     """
-    if value is None or math.isnan(value):
+    if value is None or (isinstance(value, float) and math.isnan(value)):
         return None
+    if not _finite(value):
+        return (
+            "The file states a grid frequency that is not a finite number, so it is "
+            f"not read; a campus drafted from it assumes {SUPPORTED[0]} Hz."
+        )
     if value in SUPPORTED:
         n.meta[F_HZ] = int(value)
         if assumed:
@@ -48,27 +70,47 @@ def _nearest(value) -> int:
     return min(SUPPORTED, key=lambda f: abs(f - value))
 
 
+def stored_frequency(meta) -> tuple[float | None, bool, bool]:
+    """
+    ``(value, assumed, unreadable)`` from a network's meta. ``value`` is None
+    when it holds no usable number; ``unreadable`` says it holds something else.
+    """
+    meta = meta if isinstance(meta, Mapping) else {}
+    for key in (F_HZ, IN_FILE):
+        if _finite(meta.get(key)):
+            return meta[key], key == F_HZ and bool(meta.get(ASSUMED)), False
+    return None, False, F_HZ in meta or IN_FILE in meta
+
+
+def _no_value(unreadable) -> str:
+    if unreadable:
+        return "the frequency stored with the network cannot be read"
+    return "no frequency on the network"
+
+
 def network_frequency(meta) -> tuple[int, str | None]:
     """``(f_hz, note)`` for a draft; ``note`` says when the value is assumed."""
-    if F_HZ in meta:
-        f = meta[F_HZ]
-        note = "the imported file states no frequency" if meta.get(ASSUMED) else None
-    elif IN_FILE in meta:
-        f = _nearest(meta[IN_FILE])
-        note = f"the imported file states {meta[IN_FILE]:g} Hz; the studies run at 50 or 60"
+    value, assumed, unreadable = stored_frequency(meta)
+    if value is None:
+        f, note = SUPPORTED[0], _no_value(unreadable)
+    elif value in SUPPORTED:
+        f = int(value)
+        note = "the imported file states no frequency" if assumed else None
     else:
-        f, note = SUPPORTED[0], "no frequency on the network"
+        f = _nearest(value)
+        note = f"the imported file states {value:g} Hz; the studies run at 50 or 60"
     return f, note and f"f_hz {f} assumed ({note})"
 
 
 def kept_note(f_hz, meta) -> str | None:
     """The note when the campus file's ``f_hz`` is used and the network does not state the same."""
-    if F_HZ not in meta and IN_FILE not in meta:
-        why = "no frequency on the network"
-    elif meta.get(ASSUMED):
-        why = f"the imported file states none; {meta[F_HZ]} was assumed"
-    elif meta.get(F_HZ) == f_hz:
+    value, assumed, unreadable = stored_frequency(meta)
+    if value is None:
+        why = _no_value(unreadable)
+    elif assumed:
+        why = f"the imported file states none; {value:g} was assumed"
+    elif value == f_hz:
         return None
     else:
-        why = f"the imported network states {meta.get(F_HZ, meta.get(IN_FILE)):g} Hz"
+        why = f"the imported network states {value:g} Hz"
     return f"f_hz {f_hz} kept from the campus file ({why})"

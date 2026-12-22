@@ -213,3 +213,29 @@ def test_a_redraft_keeps_the_frequency_the_user_corrected(
     assert r.status_code == 200, r.text
     assert yaml.safe_load(r.json()["campus_yaml"])["campus"]["f_hz"] == 50
     assert f"f_hz 50 kept from the campus file ({why})" in r.json()["skipped"]
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [{"f_hz_file": "sixty"}, {"f_hz_file": [60]}, {"f_hz_file": None}, {"f_hz": {}}],
+    ids=str,
+)
+def test_a_project_file_with_an_unreadable_frequency_still_drafts(
+    client, _auth_db, bound_ctx, tmp_path, meta
+):
+    """An uploaded netCDF can hold anything in its ``meta``; draft and redraft name it."""
+    project_id = _imported(client, "psse", 60, tmp_path)["project_id"]
+    _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
+    with _auth_db[1]() as db:
+        project = db.get(Project, uuid.UUID(project_id))
+        path = ce.project_registry.project_dir(project) / "network.nc"
+        (ce.campus_dir(project) / ce.CAMPUS_FILE).unlink()
+    n = pypsa.Network(str(path))
+    n._meta = meta
+    n.export_to_netcdf(str(path))
+    base = f"/api/campus-electrical/{project_id}"
+    for word in ("assumed", "kept from the campus file"):
+        r = client.post(f"{base}/draft", json={"overwrite": True})
+        assert r.status_code == 200, r.text
+        (note,) = [s for s in r.json()["skipped"] if s.startswith("f_hz")]
+        assert word in note and "cannot be read" in note

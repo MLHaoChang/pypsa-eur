@@ -55,3 +55,5 @@ Figures for the PR body (condition 7): one 60 Hz PSS/E case, connection point A 
 The release note first gave 0.92 to 1.10 Hz, which is the same genset rated 10 MW. Both places now give the 8 MW one, re-computed with `static.frequency.simulate`.
 
 One assertion of master changed on purpose: `test_the_draft_says_when_it_assumed_50_hz` said a draft given a frequency has no note. A redraft passes on the 50 the first draft assumed, so the caveat was lost. It now pins the exact note "f_hz 50 kept from the campus file (no frequency on the network)". Tell the gatekeeper.
+
+Security review of #3074, first finding, 2026-12-22: the meta of an uploaded netCDF was trusted, so text, a list or None under `f_hz_file` or `f_hz` made every draft of that project a server error. Every reader now goes through `stored_frequency`; a value it cannot read counts as absent, and the draft's note says "the frequency stored with the network cannot be read". A PowerFactory frequency that is not finite is warned and not read, and many grids give one warning that names the first five.

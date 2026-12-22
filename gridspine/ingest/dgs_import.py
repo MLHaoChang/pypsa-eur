@@ -222,6 +222,16 @@ def _finite(item: str, what: str, v, *, positive=False, at_least=None) -> float:
     return v
 
 
+def _short(text, cap):
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+def _first(items, cap=5):
+    """The first few of a list for one warning, and how many more there are."""
+    more = len(items) - cap
+    return "; ".join(items[:cap]) + (f"; and {more} more" if more > 0 else "")
+
+
 class _Mapper:
     def __init__(self, tables: DgsTables, source: str):
         self.t = tables.tables
@@ -358,27 +368,33 @@ class _Mapper:
 
     def _frequency(self):
         """``ElmNet.frnom``; grids that disagree leave the frequency unset, warned."""
-        grids = {}  # label → Hz, for the grids that state one
+        grids, bad = [], []  # (label, Hz) of the grids that state one; the unreadable
         for oid, row in self.rows("ElmNet"):
             f = self.get(row, "frnom")
             if f is None:
                 continue
-            name = self.label("ElmNet", oid, row)
+            name = _short(self.label("ElmNet", oid, row), 100)
             try:
-                grids[name] = float(f)
-            except ValueError:
-                self.warnings.append(
-                    f"The grid {name} states a frequency that is not a number "
-                    f"({str(f)[:20]!r}), so it is not read."
-                )
-        if len(set(grids.values())) > 1:
-            stated = "; ".join(f"{name}: {f:g} Hz" for name, f in grids.items())
+                hz = float(f)
+            except (ValueError, TypeError, OverflowError):
+                hz = math.nan
+            if math.isfinite(hz):
+                grids.append((name, hz))
+            else:
+                bad.append(f"{name}: {_short(str(f), 20)!r}")
+        if bad:
+            self.warnings.append(
+                "The file states a grid frequency that is not a finite number, so it "
+                f"is not read ({_first(bad)})."
+            )
+        if len({hz for _, hz in grids}) > 1:
+            stated = _first([f"{name}: {f:g} Hz" for name, f in grids])
             self.warnings.append(
                 f"The file's grids state different frequencies ({stated}), so the "
                 "network has none; a campus drafted from it assumes 50 Hz."
             )
         elif grids:
-            warning = set_frequency(self.n, next(iter(grids.values())))
+            warning = set_frequency(self.n, grids[0][1])
             if warning:
                 self.warnings.append(warning)
 

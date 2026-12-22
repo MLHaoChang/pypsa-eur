@@ -13,7 +13,7 @@ import openpyxl
 import pytest
 
 from gridspine.ingest import excel_layout as L
-from gridspine.ingest.frequency import set_frequency
+from gridspine.ingest.frequency import kept_note, network_frequency, set_frequency
 from gridspine.producers.campus import draft_campus
 from gridspine.schema.contracts import ContractError
 from tests.gridspine import test_dgs_import as D
@@ -223,3 +223,66 @@ def test_a_workbook_frequency_the_studies_cannot_use_is_reported(tmp_path, bad):
     res = X._read(path)
     assert "f_hz" not in res.network.meta
     assert [item for item, _ in X._um(res)] == [f"{L.HORIZON} · Grid frequency"]
+
+
+#: What an uploaded netCDF can hold in ``meta``: any JSON value.
+UNREADABLE = ["60", "x" * 10_000, [60], {"a": 60}, None, True, float("nan")]
+UNREADABLE += [float("inf"), 10**400]
+
+
+@pytest.mark.parametrize("key", ["f_hz", "f_hz_file"])
+@pytest.mark.parametrize("value", UNREADABLE, ids=lambda v: str(v)[:12])
+def test_a_stored_frequency_that_is_no_number_is_named_and_not_used(
+    tmp_path, key, value
+):
+    meta = {key: value, "f_hz_assumed": [1]}
+    why = "the frequency stored with the network cannot be read"
+    assert network_frequency(meta) == (50, f"f_hz 50 assumed ({why})")
+    assert kept_note(60, meta) == f"f_hz 60 kept from the campus file ({why})"
+    n = X._network(False)
+    n._meta = meta
+    assert "f_hz" not in X._read(X._write(n, tmp_path)).network.meta
+
+
+@pytest.mark.parametrize("meta", [[1], "f_hz", 5])
+def test_a_meta_that_is_no_mapping_states_no_frequency(meta):
+    note = "f_hz 50 assumed (no frequency on the network)"
+    assert network_frequency(meta) == (50, note)
+    assert "no frequency on the network" in kept_note(50, meta)
+
+
+def test_a_stored_frequency_other_than_50_or_60_is_named_and_not_used():
+    f, note = network_frequency({"f_hz": 52.5})
+    assert f == 50 and "52.5 Hz" in note
+    assert "52.5 Hz" in kept_note(50, {"f_hz": 52.5})
+
+
+@pytest.mark.parametrize("value", [float("inf"), -float("inf"), 10**400])
+def test_a_frequency_that_is_not_finite_is_warned_and_not_recorded(value):
+    n = X._network(False)
+    warning = set_frequency(n, value)
+    assert "not a finite number" in warning and len(warning) < 300
+    assert dict(n.meta) == {}
+
+
+@pytest.mark.parametrize("text", ["inf", "nan", "1e999", "9" * 5000])
+def test_a_powerfactory_frequency_that_is_not_finite_is_warned(tmp_path, text):
+    rows = {**D.ROWS, "ElmNet": [f"2;Grid;{text}"]}
+    text = D.dgs_text(rows).replace("frnom(r)", "frnom(a:6000)")
+    res = D.read_text(tmp_path, text)
+    assert dict(res.network.meta) == {}
+    (w,) = [w for w in res.report.warnings if "frequency" in w]
+    assert "Grid" in w and len(w) < 300
+
+
+@pytest.mark.parametrize("stated", ["sixty", "different"])
+def test_many_powerfactory_grids_give_one_short_warning(tmp_path, stated):
+    name = "N" * 200
+    grids = [
+        f"{900 + i if i else 2};{name}{i};{stated if stated == 'sixty' else 40 + i}"
+        for i in range(500)
+    ]
+    text = D.dgs_text({**D.ROWS, "ElmNet": grids}).replace("frnom(r)", "frnom(a:20)")
+    res = D.read_text(tmp_path, text)
+    (w,) = [w for w in res.report.warnings if "frequenc" in w]
+    assert "and 495 more" in w and len(w) < 1000
