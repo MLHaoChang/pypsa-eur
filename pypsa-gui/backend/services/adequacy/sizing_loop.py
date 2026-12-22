@@ -21,6 +21,8 @@ never sleeps. Everything expensive is behind the callables it is handed:
 * ``final_solve(state) -> result`` (optional): the full-year solve that confirms a converged run whose rounds
   used a reduced year. The forward pass runs again on it with ``state["final"] = True``; its verdict is the
   run's.
+* ``closing_solve(state) -> result`` (optional, read only without ``final_solve``): one more solve at the
+  rounded-up library sizes, when the converged round was solved without them. Its verdict is the run's too.
 
 THE STOPPING RULE (revised, issue 06).
 
@@ -43,17 +45,19 @@ cut). A round whose merged cuts take a sourced check's value records ``cut_sourc
 CUTS ARE NEVER REMOVED, and each key moves only in its own direction (``CUT_DIRECTIONS``): an upper bound
 only falls, a floor only rises. A looser proposal is ignored. So the feasible set only shrinks and the cost is
 non-decreasing; a cost that falls means a cut was lost, and is flagged in ``warnings`` (on
-the LP cost: a filter cost may fall for its own reasons).
+the LP cost: a filter cost may fall for its own reasons). Only two rounds with the same frozen sizes are compared:
+a freeze changes the plan itself.
 
 LIBRARY ASSETS (the transformer) round up to the library size the forward pass names (the largest, when two
 checks name one asset; the last named, in a round that names none), and freeze at that size at the end of round
 ``freeze_after`` (2). A frozen size is never changed again, so it cannot flip between library sizes. ``library``
-in the result holds the latest rounded-up sizes, also for a run that converged before the freeze. The full-year
-solve fixes every library asset at that size; without one, a run that converged before the freeze says in
-``warnings`` (and ``library_in_cost`` False on the row) that the round-up is not yet in the cost.
+in the result holds the latest rounded-up sizes, also for a run whose last round was solved without them. The
+full-year solve (or the closing solve) fixes every library asset at that size; without either, a run whose last
+round was solved before the freeze (the freeze round included) says in ``warnings`` (and ``library_in_cost`` False
+on the row) that the round-up is not yet in the cost.
 
 TERMINATION IS TOTAL: each round makes exactly one ``solve`` call, the loop runs at most ``MAX_ROUNDS`` rounds,
-and ``final_solve`` runs at most once, after a converged verdict.
+and ``final_solve`` or ``closing_solve`` runs at most once, after a converged verdict.
 """
 from __future__ import annotations
 
@@ -195,7 +199,7 @@ def _failed(row: dict, result: dict | None, cond: str) -> None:
 
 def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_after: int = FREEZE_AFTER,
                     cost_tol: float = COST_TOL, capacity_tol: float = CAPACITY_TOL, final_solve=None,
-                    stop_event=None, on_iteration=None, initial_cuts=None) -> dict:
+                    closing_solve=None, stop_event=None, on_iteration=None, initial_cuts=None) -> dict:
     """
     Run the loop until the revised rule stops it.
 
@@ -203,7 +207,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
     "not_run",
     "warnings", "seconds"}``. ``status`` is ``converged`` / ``not_converged`` / ``unresolved`` / ``failed`` /
     ``aborted``; ``verdict`` is the sentence for the user. ``final`` is the row the verdict reads (the full-year
-    row when ``final_solve`` ran). ``stop_event`` is checked before every solve, and a solve that ends unsolved
+    row when ``final_solve`` ran, basis ``full_year``; the closing solve's, basis ``library_sizes``). ``stop_event`` is checked before every solve, and a solve that ends unsolved
     after a stop request is an abort; ``on_iteration`` sees each row. ``initial_cuts`` (DC 32: the chain feedback
     driver's cuts carried into this run) seed the cut set through ``merge_cuts``, so an unknown or non-finite key
     raises its error; a non-empty seed is echoed as ``seeded``, and none leaves the result as it was.
@@ -253,8 +257,8 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
                    **_evaluate(result, checks))
         prev = rounds[-1] if rounds else None
         rounds.append(row)
-        # The LP cost alone: a filter cost may fall for its own reasons.
-        if prev is not None and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
+        # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
+        if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
             warnings.append(f"round {k}: LP cost fell from {prev['cost_eur']:.6g} to {row['cost_eur']:.6g}; "
                             "cuts only shrink the feasible set, so a cut was lost")
         _round_up(library, checks)
@@ -299,29 +303,34 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
                         f"{", ".join(row['failing'])}", row)
 
     last = rounds[-1]
-    unfrozen = {a: v for a, v in library.items() if a not in frozen}
+    # What the last round was solved with, not the table after it: a run that converges in the freeze round froze
+    # the sizes only after its solve.
+    unfrozen = {a: v for a, v in library.items() if a not in last["frozen"]}
+    basis, what = "full_year", "the full-year solve"
     if final_solve is None:
-        if unfrozen:
-            # Converged before the freeze: the LP sized these continuously, so its cost lacks the round-up.
-            last["library_in_cost"] = False
-            warnings.append("library sizes not yet in the cost (converged before the freeze): " + ", ".join(
-                f"{a} {v:g}" for a, v in unfrozen.items()))
-        return done("converged", _converged_text(last["not_run"]), last)
+        if not unfrozen or closing_solve is None:
+            if unfrozen:
+                # The LP sized these continuously, so its cost lacks the round-up.
+                last["library_in_cost"] = False
+                warnings.append("library sizes not yet in the cost (the last round was solved before they were "
+                                "fixed): " + ", ".join(f"{a} {v:g}" for a, v in unfrozen.items()))
+            return done("converged", _converged_text(last["not_run"]), last)
+        final_solve, basis, what = closing_solve, "library_sizes", "the solve at the library sizes"
     if stopped():
-        return done("aborted", "aborted before the full-year solve", last)
-    # The full-year solve fixes every library asset at its rounded-up size, frozen or not yet.
+        return done("aborted", f"aborted before {what}", last)
+    # This solve fixes every library asset at its rounded-up size, frozen or not yet.
     frozen.update(unfrozen)
     state = {"round": len(rounds) + 1, "cuts": dict(cuts), "frozen": dict(frozen), "final": True}
     t = time.perf_counter()
     result = final_solve(state)
-    row = {"round": state["round"], "basis": "full_year", "cuts": dict(cuts), "frozen": dict(frozen),
+    row = {"round": state["round"], "basis": basis, "cuts": dict(cuts), "frozen": dict(frozen),
            "solve_s": time.perf_counter() - t}
     if not _solved(result):
         cond = _why(result)
         _failed(row, result, cond)
         if stopped():
-            return done("aborted", "aborted during the full-year solve", row)
-        return done("failed", f"failed: the full-year solve did not reach an optimum ({cond})", row)
+            return done("aborted", f"aborted during {what}", row)
+        return done("failed", f"failed: {what} did not reach an optimum ({cond})", row)
     t = time.perf_counter()
     checks = forward(result, state)
     row.update(status=result["status"], condition=result.get("condition", "optimal"),
@@ -333,6 +342,7 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
     if row["unresolved"]:
         return done("unresolved", f"{UNRESOLVED_COPY}: {", ".join(row['unresolved'])}", row)
     if row["failing"]:
-        return done("not_converged", "not converged: reduced-year rounds passed, full year failed: "
-                    f"{", ".join(row['failing'])}", row)
+        passed = ("reduced-year rounds passed, full year failed" if basis == "full_year"
+                  else f"the rounds passed, {what} failed")
+        return done("not_converged", f"not converged: {passed}: {", ".join(row['failing'])}", row)
     return done("converged", _converged_text(row["not_run"]), row)

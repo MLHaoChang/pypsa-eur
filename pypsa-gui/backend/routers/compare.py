@@ -794,6 +794,8 @@ def post_intent_comparison(
         # intent's run take the same inputs.
         inputs = project_inputs(sizing, project.directory)
         sources["xr"] = inputs["xr_source"]
+        # Whether the transformer's rating was typed, saved or assumed: an existing transformer's check says so.
+        inputs["rating_assumed"] = str((sources.get("pq") or {}).get("s_n_mva")).startswith("assumed")
         # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
         # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
         # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.

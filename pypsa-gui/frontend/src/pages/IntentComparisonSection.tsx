@@ -102,6 +102,9 @@ const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 const fmt = (v: number | null | undefined, d = 1) => (v == null ? '—' : v.toLocaleString(undefined, { maximumFractionDigits: d }))
 /** The loop's last round is not a final answer unless it converged: its sizes are shown muted, marked as such. */
 const isFinal = (r: IntentRow) => r.status === 'converged'
+/** The sizing loop's own notes on a row, each as a sentence; the rest of `warnings` is the grid code's. */
+const loopNotes = (r: IntentRow) =>
+  (r.loop_warnings ?? []).map(w => `${w.charAt(0).toUpperCase()}${w.slice(1).replace(/\.$/, '')}.`)
 const notRun = (r: IntentRow) => r.checks.filter(c => c.state === 'not_run').length
 
 export default function IntentComparisonSection({ name, gridCode: savedCode }: { name: string; gridCode: string | null }) {
@@ -412,7 +415,9 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                       <span className="text-muted" data-testid={`intent-notrun-${r.intent}`}>
                         {' · '}{skipped} {skipped === 1 ? 'check' : 'checks'} not run
                       </span>)}
-                    {r.warnings.length > 0 && <div className="text-warn">Grid-code warning</div>}
+                    {r.warnings.length > loopNotes(r).length && <div className="text-warn">Grid-code warning</div>}
+                    {loopNotes(r).map(w => (
+                      <div key={w} className="text-muted" data-testid={`intent-loop-note-${r.intent}`}>{w}</div>))}
                     {!isFinal(r) && <div className="text-muted">not final</div>}
                     {r.verdict && !isFinal(r) && <div className="text-muted">{r.verdict}</div>}
                     {r.backup_autonomy_h != null && (

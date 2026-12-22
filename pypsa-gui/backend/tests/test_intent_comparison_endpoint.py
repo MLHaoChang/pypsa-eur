@@ -505,6 +505,8 @@ ROW_KEYS = {
     "cost_eur",
     "assets",
     "transformer_mva",
+    "cost_rule",
+    "loop_warnings",
     "statcom_mvar",
     "checks",
     "failing",

@@ -28,6 +28,8 @@ export interface IntentRow {
   checks: { name: string; state: CheckState; value: number | null; limit: number | null; note: string }[]
   basis_note: string
   warnings: string[]
+  /** The part of `warnings` the sizing loop wrote (an existing transformer, a size not in the cost). */
+  loop_warnings?: string[]
   backup_autonomy_h: number | null
   backup_energy_mwh: number | null
   /** The row's control-settings sheet: whether it passed and its flags; null when it has none (not converged). */

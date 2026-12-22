@@ -1719,6 +1719,9 @@ MASTER_CHOSEN = {
         "statcom_mvar": 20.0,
         "status": "converged",
         "transformer_mva": 100.0,
+        # Added after master's literal, by the transformer-cost fix (E8-01).
+        "cost_rule": "transformer_included",
+        "loop_warnings": [],
         "unresolved": [],
         "verdict": "v-converged",
         "warnings": [],

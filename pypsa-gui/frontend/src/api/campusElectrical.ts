@@ -217,6 +217,8 @@ export interface ControlSettingsSheet {
   chosen: boolean
   error: string | null
   state: 'fresh' | 'stale' | 'unknown'
+  /** Why it is stale: the run's network or grid code differs, or the compared costs left out the transformer. */
+  stale_reason?: 'inputs' | 'transformer_cost' | null
   intent: string | null
   outcome: string | null
   sheet_ok: boolean | null

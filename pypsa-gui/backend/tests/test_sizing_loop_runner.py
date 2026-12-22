@@ -215,7 +215,7 @@ def test_each_rounds_restores_run_before_the_next_round_solves(monkeypatch):
 def test_a_stop_during_a_solve_interrupts_it_and_ends_aborted(monkeypatch):
     stop, entered = threading.Event(), threading.Event()
 
-    def blocking_prepare(n, cfg, undo):
+    def blocking_prepare(n, cfg, undo, frozen=None):
         entered.set()
         while True:                    # a long LP: only the abort watcher's interrupt ends it
             time.sleep(0.05)
@@ -368,6 +368,147 @@ def test_a_frozen_transformer_keeps_its_size_as_the_library_size():
     assert check["ok"] and s_n == 125.0 and check["library"] == {"trafo": 125.0}
     check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, flow)
     assert check["ok"] and s_n == 80.0 and check["library"] == {"trafo": 80.0}
+
+
+# ── an existing transformer stays as it is (C1), and says when its rating is assumed (C2) ──
+
+
+def _built(**link):
+    """The 24 h campus with its transformer fixed at 110 MW (rating 110 MVA), a size no library holds."""
+    return _campus_24h(**{"p_nom_extendable": False, "p_nom": 110.0, "pq_s_n_mva": 110.0, **link})
+
+
+@pytest.mark.parametrize("reduce", [False, True], ids=["one round", "with a full year"])
+def test_an_existing_transformer_is_never_resized(reduce):
+    if reduce:
+        pytest.importorskip("tsam")
+    seen = []
+
+    def spy(*a, **kw):
+        res = slr.solve_once(*a, **kw)
+        seen.append(res["network"].links.loc["trafo", ["p_nom", "p_nom_min", "p_nom_max", "p_nom_extendable"]].tolist())
+        return res
+
+    n = _built()
+    out = run_sizing(n, _config(), _inputs(reduce=reduce), freeze_after=1, solve=spy)
+    assert out["status"] == "converged", out["verdict"]
+    assert seen and all(row == [110.0, 0.0, 125.0, False] for row in seen)
+    assert out["library"] == {} and out["frozen"] == {} and out["final"]["sizes"]["trafo"] == 110.0
+    assert out["existing_transformer_mva"] == 110.0
+    assert [w for w in out["warnings"] if w == "transformer trafo is existing (110 MVA): it was not resized, and the "
+                                               "transformer sizes entered were not used"]
+    assert not [w for w in out["warnings"] if "not yet in the cost" in w]
+
+
+def test_a_flow_above_an_existing_transformers_rating_cuts_the_import_at_that_rating():
+    n = _built(pq_s_n_mva=100.0)
+    flow = pd.Series(105.0, n.snapshots)                      # 107.1 MVA at pf 0.98; the library's 125 would hold it
+    check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, flow)
+    assert not check["ok"] and s_n == 100.0 and check["limit"] == 100.0
+    assert check["cut"] == {"import_cap_mw": pytest.approx(98.0)} and "library" not in check
+    out = run_sizing(n, _config(), _inputs())
+    assert out["status"] == "converged", out["verdict"]
+    assert next(c for c in out["final"]["checks"] if c["name"] == "transformer")["value"] <= 100.0 + 1e-6
+
+
+def test_a_set_capacity_is_a_size_the_user_fixed():
+    out = run_sizing(_campus_24h(p_nom_set=110.0), _config(), _inputs(), freeze_after=1)
+    assert out["status"] == "converged", out["verdict"]
+    assert out["library"] == {} and out["final"]["sizes"]["trafo"] == pytest.approx(110.0)
+    assert out["existing_transformer_mva"] == 125.0           # its entered rating
+    assert slr._built_rating(_campus_24h(p_nom_set=110.0), _inputs(rating_assumed=True)) == 110.0
+
+
+@pytest.mark.parametrize("assumed, tail", [(False, ""), (True, " (assumed rating)")])
+def test_an_existing_transformers_check_says_when_its_rating_is_assumed(assumed, tail):
+    n, inp = _built(), _inputs(rating_assumed=assumed)
+    state = {"cuts": {}, "frozen": {}}
+    ok, _ = slr._transformer(n, inp, state, pd.Series(80.0, n.snapshots))
+    cut, _ = slr._transformer(n, inp, state, pd.Series(110.0, n.snapshots))
+    assert ok["ok"] and ok["note"] == "existing transformer, not resized" + tail
+    assert not cut["ok"] and cut["note"] == "the flow needs more than the existing transformer's rating" + tail
+    out = run_sizing(n, _config(), inp)
+    pq = next(c for c in out["final"]["checks"] if c["name"] == "pq")
+    assert pq["note"] == tail.strip()
+    assert any(f"is existing (110 MVA{tail})" in w for w in out["warnings"])
+
+
+def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
+    out = run_sizing(_campus_24h(), _config(), _inputs(rating_assumed=True), freeze_after=1)
+    assert not [c for c in out["final"]["checks"] if "assumed rating" in c["note"]]
+    assert not [w for w in out["warnings"] if "assumed rating" in w]
+
+
+def test_a_request_cannot_say_whether_the_rating_is_assumed(tmp_path):
+    with pytest.raises(SizingLoopRefusal, match="rating_assumed is not an input"):
+        slr.project_inputs({"rating_assumed": False}, tmp_path)
+
+
+# ── the sizes the loop may choose (C3) ──
+
+
+def test_only_sizes_within_the_links_limits_are_chosen():
+    def allowed(**link):
+        return slr._allowed_sizes(_campus_24h(**link), _inputs())
+
+    assert allowed() == [63.0, 80.0, 100.0, 125.0]
+    assert allowed(p_nom_max=110.0) == [63.0, 80.0, 100.0]
+    assert allowed(p_nom_min=80.0) == [80.0, 100.0, 125.0]
+    assert allowed(p_nom=90.0) == [90.0, 100.0, 125.0]         # what is there is a size too, and nothing below it
+    assert allowed(p_nom=90.0, p_nom_min=100.0) == [100.0, 125.0]
+
+
+def test_a_need_above_the_largest_allowed_size_cuts_the_import_there():
+    n = _campus_24h(p_nom_max=110.0)
+    check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, pd.Series(103.0, n.snapshots))
+    assert not check["ok"] and s_n == 100.0 and check["cut"] == {"import_cap_mw": pytest.approx(98.0)}
+    out = run_sizing(n, _config(), _inputs())
+    assert out["status"] == "converged", out["verdict"]
+    assert out["library"] == {"trafo": 100.0}
+
+
+def test_no_allowed_size_is_refused_by_name_before_the_first_solve():
+    solves = []
+    with pytest.raises(SizingLoopRefusal, match=r"63, 80, 100, 125 MVA\) fits the capacity limits of link trafo \(0 to 50\)"):
+        run_sizing(_campus_24h(p_nom_max=50.0), _config(), _inputs(), solve=lambda *a, **kw: solves.append(a))
+    assert solves == []
+
+
+def test_built_capacity_is_not_charged_again_when_the_size_is_frozen():
+    out = run_sizing(_campus_24h(p_nom=40.0), _config(), _inputs(), freeze_after=1)
+    assert out["status"] == "converged", out["verdict"]
+    assert out["final"]["cost_eur"] == pytest.approx(80_590_177 - 40.0 * TRAFO_EUR_PER_MVA, abs=1.0)
+
+
+# ── a capex budget is checked at the library size (C4) ──
+
+
+def test_a_budget_only_the_unrounded_size_meets_is_not_converged():
+    """103.36 MVA fits this budget and 125 MVA does not: the closing solve at 125 MVA says so."""
+    seen = []
+
+    def spy(*a, **kw):
+        res = slr.solve_once(*a, **kw)
+        net = res.get("network")
+        seen.append(None if net is None else float(net.model.constraints["capex_budget_0"].lhs.solution.sum()))
+        return res
+
+    free = run_sizing(_campus_24h(), _config(capex_budget_per_period={"0": 1e12}), _inputs(), solve=spy)
+    assert free["status"] == "converged", free["verdict"]
+    assert free["final"]["basis"] == "library_sizes" and free["final"]["frozen"] == {"trafo": 125.0}
+    assert free["final"]["cost_eur"] == pytest.approx(80_590_177, abs=1.0) and free["warnings"] == []
+    unrounded, rounded = seen[-2], seen[-1]
+    assert unrounded < rounded
+    out = run_sizing(_campus_24h(), _config(capex_budget_per_period={"0": (unrounded + rounded) / 2}), _inputs())
+    assert out["status"] == "failed", out["verdict"]
+    assert out["verdict"].startswith("failed: the solve at the library sizes did not reach an optimum")
+    assert all(r["status"] == "ok" for r in out["rounds"])
+
+
+@pytest.mark.parametrize("budget, held", [(None, False), ({}, False), ({"0": 0.0}, False), ({"0": "x"}, False),
+                                          ({"0": math.inf}, False), ({"0": None, "1": 5.0}, True)])
+def test_a_budget_the_solve_chain_ignores_adds_no_closing_solve(budget, held):
+    assert slr._has_capex_budget(_config(capex_budget_per_period=budget)) is held
 
 
 @pytest.mark.parametrize("setting, value, named", [

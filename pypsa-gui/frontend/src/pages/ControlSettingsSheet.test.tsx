@@ -129,6 +129,11 @@ describe('ControlSettingsBlock', () => {
     expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: the network or grid code changed since the comparison. Run the comparison again › and pick a row.')
   })
 
+  it('a pick whose compared costs left out the transformer says so', () => {
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale', stale_reason: 'transformer_cost' })} />))
+    expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: the compared costs left out the transformer. Run the comparison again › and pick a row.')
+  })
+
   it('an unknown pick says it was not checked, never fresh', () => {
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown' })} />))
     expect((screen.getByTestId('sheet-unknown')).textContent).toContain('Not checked against this run')

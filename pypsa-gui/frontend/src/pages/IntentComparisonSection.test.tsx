@@ -282,6 +282,17 @@ describe('IntentComparisonSection', () => {
     expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
   })
 
+  it("shows the loop's notes as sentences and never as a grid-code warning", async () => {
+    const note = 'transformer trafo is existing (110 MVA (assumed rating)): it was not resized, and the transformer sizes entered were not used'
+    api.get.mockResolvedValue(job([row('A', { warnings: [note], loop_warnings: [note] }),
+      row('D', { warnings: ['no ride-through', note], loop_warnings: [note] })]))
+    renderIt()
+    const a = await screen.findByTestId('intent-row-A')
+    expect(screen.getByTestId('intent-loop-note-A').textContent).toBe(`T${note.slice(1)}.`)
+    expect(a.textContent).not.toContain('Grid-code warning')
+    expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
+  })
+
   it('a row that did not converge never shows a Pass or an ok tone on its checks', async () => {
     api.get.mockResolvedValue(job([row('B', { status: 'unresolved', outcome: 'unresolved',
       checks: [{ name: 'escr', state: 'ok', value: null, limit: null, note: '' }, { name: 'pst', state: 'unresolved', value: null, limit: null, note: '' }] }), row('C')]))

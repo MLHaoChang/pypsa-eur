@@ -7,6 +7,8 @@ sha256 the pick recorded.
 
 import hashlib
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -53,6 +55,7 @@ def test_no_pick_lists_unknown_and_nothing_to_download(hub):
         "chosen": False,
         "error": None,
         "state": C.UNKNOWN,
+        "stale_reason": None,
         "intent": None,
         "outcome": None,
         "sheet_ok": None,
@@ -284,3 +287,135 @@ def test_both_refuse_a_project_of_another_kind(study, action):
         action(study)
     assert exc.value.status_code == 409
     assert exc.value.detail["error_kind"] == "campus_wrong_project_kind"
+
+
+# ── a pick from before the transformer was in the compared costs (E8-01, C7) ──
+
+#: `chosen_sheet.choose` as master wrote it before the fix, for the 24 h campus of `test_sizing_loop_runner.py`
+#: (link `trafo` picked at 125 MVA, cost 68,090,177 EUR a year without the transformer).
+OLD_PICK = Path(__file__).parent / "fixtures" / "chosen_sheet_before_e8_01"
+
+
+def _old_pick(row, *, same_network=True, **link):
+    """The project's saved network with link `trafo` as given, and the old pick made on it."""
+    import pypsa
+
+    d = _pdir(row)
+    d.mkdir(parents=True, exist_ok=True)
+    n = pypsa.Network()
+    n.add("Bus", ["poc", "mv"])
+    n.add("Link", "other", bus0="poc", bus1="mv", capital_cost=9.0)
+    n.add(
+        "Link",
+        "trafo",
+        bus0="poc",
+        bus1="mv",
+        **{"p_nom_extendable": True, "p_nom_max": 125.0, **link},
+    )
+    n.export_to_netcdf(str(d / ce.NETWORK_FILE))
+    sha = hashlib.sha256((d / ce.NETWORK_FILE).read_bytes()).hexdigest()
+    shutil.copytree(OLD_PICK, C.sheet_dir(d))
+    path = C.sheet_dir(d) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    chosen["fingerprint"]["network_sha256"] = sha if same_network else "e" * 64
+    path.write_text(json.dumps(chosen))
+    _run(
+        row,
+        network=chosen["fingerprint"]["network_sha256"],
+        grid=chosen["fingerprint"]["grid_code"],
+    )
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        {"capital_cost": 100_000.0},
+        {"overnight_cost": 1e6, "discount_rate": 0.07, "lifetime": 40.0},
+        {"fom_cost": 5.0},
+        {"p_nom_extendable": False, "p_nom": 110.0},
+        {"p_nom_set": 110.0},
+        {"p_nom_max": 110.0},
+        {"p_nom": 130.0, "p_nom_max": 200.0},
+        {"p_nom_min": 130.0, "p_nom_max": 200.0},
+    ],
+    ids=lambda link: next(iter(link)),
+)
+def test_an_old_pick_the_new_cost_rule_can_move_is_out_of_date_with_its_reason(
+    hub, link
+):
+    _old_pick(hub, **link)
+    s = ce.control_settings_sheet(hub)
+    assert s["chosen"] is True and s["error"] is None
+    assert (s["state"], s["stale_reason"]) == (C.STALE, "transformer_cost")
+    assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.STALE
+
+
+@pytest.mark.parametrize(
+    "link", [{}, {"p_nom": 40.0}, {"p_nom": 125.0}, {"p_nom_min": 125.0}]
+)
+def test_an_old_pick_the_new_cost_rule_cannot_move_stays_as_it_is(hub, link):
+    _old_pick(hub, **link)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["stale_reason"]) == (C.FRESH, None)
+    assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.FRESH
+    _run(hub, network="f" * 64)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["stale_reason"]) == (C.STALE, "inputs")
+
+
+@pytest.mark.parametrize("why", ["changed", "gone", "damaged", "being written"])
+def test_an_old_pick_whose_link_cannot_be_read_is_never_fresh(hub, why):
+    import threading
+
+    _old_pick(hub, same_network=why != "changed")
+    nc = _pdir(hub) / ce.NETWORK_FILE
+    if why == "gone":
+        nc.unlink()
+    elif why == "damaged":
+        nc.write_bytes(b"not a network")
+        path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+        chosen = json.loads(path.read_text())
+        chosen["fingerprint"]["network_sha256"] = hashlib.sha256(
+            nc.read_bytes()
+        ).hexdigest()
+        path.write_text(json.dumps(chosen))
+        _run(
+            hub,
+            network=chosen["fingerprint"]["network_sha256"],
+            grid=chosen["fingerprint"]["grid_code"],
+        )
+    if why != "being written":
+        assert ce.control_settings_sheet(hub)["state"] == C.UNKNOWN
+        return
+    held, release = threading.Event(), threading.Event()
+
+    def write():
+        with ce._netcdf_lock():
+            held.set()
+            release.wait(30)
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        assert held.wait(10)
+        assert ce.control_settings_sheet(hub)["state"] == C.UNKNOWN
+    finally:
+        release.set()
+        writer.join()
+    assert ce.control_settings_sheet(hub)["state"] == C.FRESH
+
+
+def test_a_pick_made_since_never_reads_the_saved_network(hub, monkeypatch):
+    _run(hub)
+    _pick(hub)
+    monkeypatch.setattr(
+        ce, "_saved_link", lambda *a: pytest.fail("a new pick needs no network")
+    )
+    assert ce.control_settings_sheet(hub)["state"] == C.FRESH
+
+
+def test_a_row_without_one_grid_link_names_none():
+    assert C.grid_link({"row": {"assets": {"q_ss": {}, "store:b": {}}}}) is None
+    assert C.grid_link({"row": {"assets": {"a": {}, "b": {}}}}) is None
+    assert C.grid_link({"row": {"assets": {"a": {}, "charger:b": {}, "e_sm": {}}}}) == "a"
+    assert C.grid_link({}) is None

@@ -350,6 +350,50 @@ def test_a_post_that_leaves_the_project_values_out_runs_exactly_the_defaults_and
     assert used["sources"]["pq"]["pf"].startswith("assumed")
 
 
+@pytest.mark.parametrize(
+    "rating, assumed", [("missing", True), ("typed", False), ("saved", False)]
+)
+def test_the_run_is_told_whether_the_transformer_rating_is_assumed(
+    client, hub, monkeypatch, rating, assumed
+):
+    """C2 of the sizing loop's transformer cost: the server says it, from where the rating came from."""
+    from tests.test_intent_table import _result
+
+    name, directory = hub
+    _island_off(client)
+    seen = []
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing",
+        lambda network, config, inp, **kw: seen.append(inp.rating_assumed) or _result(),
+    )
+    d = _defaults(client, name)
+    values = {f: v["value"] for f, v in d["pq"].items()}
+    body = _body(d, "BC")
+    if rating == "typed":
+        body["inputs"]["pq"] = {"s_n_mva": values["s_n_mva"]}
+    elif rating == "saved":
+        import pypsa
+
+        from services.solver.pcs_statcom import tag_pq_link
+
+        n = pypsa.Network()
+        n.import_from_netcdf(str(directory / "network.nc"))
+        tag_pq_link(n, d["link"]["value"], **values)
+        n.export_to_netcdf(str(directory / "network.nc"))
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 202, r.text
+    _wait(client, name)
+    assert seen == [assumed, assumed]
+
+
+def test_a_request_that_says_whether_the_rating_is_assumed_is_422(client, hub):
+    name, _ = hub
+    body = _body(_defaults(client, name), "BC")
+    body["inputs"]["rating_assumed"] = False
+    r = client.post(URL.format(name), json=body)
+    assert r.status_code == 422 and "rating_assumed is not an input" in r.text
+
+
 def test_a_post_with_point_of_connection_values_writes_nothing(
     client, hub, monkeypatch
 ):

@@ -21,8 +21,10 @@ Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the for
 * **forward**: the checks on the solved, fixed capacities. Each is a scalar check with gridspine or the AS
   helpers:
 
-  - transformer: peak flow / pf rounded up to the library; a frozen size that the flow outgrows, or a flow past
-    the largest size, cuts the import flow;
+  - transformer: peak flow / pf rounded up to the library sizes the link's limits allow (`_allowed_sizes`); a
+    frozen size that the flow outgrows, or a flow past the largest allowed size, cuts the import flow. A frozen
+    size is held by equal bounds, so its cost stays in the objective and in the capex budget (E8-01, E8-02). A
+    link the user fixed is an existing transformer: never resized, held to its own rating (`_built_rating`);
   - pq: the exact PQ circle of each PCS (`gridspine.static.campus_reactive.pcs_s_mva`) plus the STATCOM,
     against the worst hour's need; a shortfall raises the PQ margin;
   - escr: (S_sc + credit x GFM MVA) / P_n; a shortfall raises the GFM floor, or is unresolved without a GFM store;
@@ -221,7 +223,8 @@ def _plural(k: int, word: str) -> str:
 
 
 def _who(row: dict) -> str:
-    return "Full year" if row.get("basis") == "full_year" else f"Round {row.get('round')}"
+    return {"full_year": "Full year", "library_sizes": "Library sizes"}.get(
+        row.get("basis"), f"Round {row.get('round')}")
 
 
 def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
@@ -247,7 +250,8 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
     last = out.get("final") or {}
     if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
-        who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
+        who = {"full_year": "the full-year solve", "library_sizes": "the solve at the library sizes"}.get(
+            last.get("basis"), f"round {last.get('round')}")
         out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
     if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
         out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
@@ -326,6 +330,9 @@ class SizingInputs:
     #: DC study-chain 08: the campus's torsional bands against the current smoothing run
     #: (`load_smoothing_store.project_smoothing`); None: the campus gives no bands, and no ``torsional`` check runs.
     torsional: dict | None = None
+    #: Whether the link's `pq_s_n_mva` is an assumed value and not typed or saved: set by the comparison route from
+    #: `intent_inputs.resolve`'s sources, never by a request (`project_inputs`). An existing transformer's check says so.
+    rating_assumed: bool = False
 
     def __post_init__(self):
         if self.xr is None:
@@ -370,6 +377,8 @@ def project_inputs(inputs: dict, project_dir) -> dict:
 
     if "xr_source" in inputs:
         raise SizingLoopRefusal("xr_source is not an input: it is set from where the X/R comes from")
+    if "rating_assumed" in inputs:
+        raise SizingLoopRefusal("rating_assumed is not an input: it is set from where the transformer rating comes from")
     if inputs.get("xr") is not None:
         return {**inputs, "xr": _request_xr(inputs["xr"]), "xr_source": XR_SOURCE_REQUEST}
     xr = poc_xr(project_dir)
@@ -401,6 +410,11 @@ def _check_inputs(n, inp: SizingInputs) -> None:
         raise SizingLoopRefusal(f"link {inp.link} carries no AS-05 PQ tags; the PQ and Pst checks need them")
     if not inp.transformer_library_mva:
         raise SizingLoopRefusal("the transformer library is empty")
+    if _built_rating(n, inp) is None and not _allowed_sizes(n, inp):
+        lo, hi = _size_limits(n, inp.link)
+        raise SizingLoopRefusal(
+            f"none of the transformer sizes ({', '.join(f'{s:g}' for s in sorted(inp.transformer_library_mva))} MVA) "
+            f"fits the capacity limits of link {inp.link} ({lo:g} to {hi:g})")
     for name, v in (("sk_mva", inp.sk_mva), ("pst_limit", inp.pst_limit), ("ramp_mw_per_min", inp.ramp_mw_per_min),
                     ("xr", inp.xr)):
         if not (math.isfinite(float(v)) and float(v) > 0):
@@ -501,17 +515,61 @@ def _config_with_floors(config, cuts: dict):
     return cfg
 
 
+def _size_limits(n, link: str) -> tuple[float, float]:
+    """The smallest and largest capacity the link may have: never below what is already there."""
+    row = n.links.loc[link]
+    return max(float(row["p_nom"]), float(row["p_nom_min"])), float(row["p_nom_max"])
+
+
+def _allowed_sizes(n, inp: SizingInputs) -> list[float]:
+    """The sizes the loop may choose for the link, ascending: the library's within the link's own limits, and the
+    capacity already there."""
+    lo, hi = _size_limits(n, inp.link)
+    there = float(n.links.at[inp.link, "p_nom"])
+    sizes = {float(s) for s in inp.transformer_library_mva} | ({there} if there > 0 else set())
+    return sorted(s for s in sizes if lo - 1e-9 <= s <= hi + 1e-9)
+
+
+def _built_rating(n, inp: SizingInputs) -> float | None:
+    """The MVA rating of a transformer whose size the user fixed (not extendable, or `p_nom_set` given), its
+    `pq_s_n_mva`; None for a link the loop sizes. An assumed rating follows the link's largest capacity, so with
+    `p_nom_set` the set capacity is the rating."""
+    row = n.links.loc[inp.link]
+    fixed = float(row["p_nom_set"]) if "p_nom_set" in n.links.columns else math.nan
+    if bool(row["p_nom_extendable"]) and not math.isfinite(fixed):
+        return None
+    if inp.rating_assumed and bool(row["p_nom_extendable"]):
+        return fixed
+    return float(row["pq_s_n_mva"])
+
+
+def _has_capex_budget(config) -> bool:
+    """Whether the solve chain holds a capex budget (`objective._wrap_with_capex_budget`'s reading: finite, > 0)."""
+    for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
+        try:
+            if 0 < float(v) < math.inf:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def _freeze(n, link: str, size_mva: float) -> None:
-    n.links.at[link, "p_nom"] = size_mva
-    n.links.at[link, "p_nom_extendable"] = False
+    """Hold the link at `size_mva` by equal bounds. It stays extendable with its `p_nom` as entered, so the
+    objective and the capex budget keep its cost, above what is already there only (E8-01, E8-02). A module size is
+    dropped: a library size need not be a multiple of it."""
+    n.links.at[link, "p_nom_extendable"] = True
+    n.links.loc[link, ["p_nom_min", "p_nom_max"]] = float(size_mva)
+    n.links.at[link, "p_nom_mod"] = 0.0
     pu = max(n.get_switchable_as_dense("Link", "p_max_pu")[link].abs().max(),
              n.get_switchable_as_dense("Link", "p_min_pu")[link].abs().max())
     n.links.at[link, "pq_s_n_mva"] = size_mva           # AS-05: resize the loss chord with the transformer
     n.links.at[link, "pq_p_cap_mw"] = size_mva * pu
 
 
-def _prepare(n, cfg, undo: list) -> dict:
+def _prepare(n, cfg, undo: list, frozen: dict | None = None) -> dict:
     """The project solve's pre-LP transforms on the private copy `n`, and the `n.optimize` keywords it would pass.
+    `frozen` maps a link held at a size to that size, which its connection schedule is read against.
     Each transform's restore goes on `undo`: the modelling assumptions register their VOLL and DSR slacks in the
     open project's transient rows, and only their restore clears them."""
     from services import fuel_curve
@@ -529,7 +587,7 @@ def _prepare(n, cfg, undo: list) -> dict:
     undo.append(connection.apply_commercial_for_solve(
         n, getattr(cfg, "commercial", None), solve_strategy="full",
         multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
-    undo.append(apply_energization(n))
+    undo.append(apply_energization(n, frozen))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):
         kw["transmission_losses"] = ss._compute_loss_atol(n)
@@ -683,7 +741,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        kw = _prepare(n, cfg, undo)
+        kw = _prepare(n, cfg, undo, frozen)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
@@ -759,20 +817,32 @@ def _bus1_load(n, link, col) -> pd.Series:
     return frame[n.loads.index[n.loads["bus"] == n.links.at[link, "bus1"]]].sum(axis=1)
 
 
+def _assumed(inp: SizingInputs) -> str:
+    return " (assumed rating)" if inp.rating_assumed else ""
+
+
 def _transformer(n, inp, state, flow) -> tuple[dict, float]:
     pf = float(n.links.at[inp.link, "pq_pf"])
     s_need = float(np.abs(flow).max()) / pf
-    lib = sorted(float(s) for s in inp.transformer_library_mva)
-    up = next((s for s in lib if s >= s_need - 1e-6), None)
     frozen = state["frozen"].get(inp.link)
-    s_n = frozen if frozen is not None else (up or lib[-1])
-    if frozen is not None and s_need > frozen + 1e-6:
-        return _check("transformer", False, cut={"import_cap_mw": frozen * pf}, value=s_need, limit=frozen,
-                      note="the flow outgrows the frozen transformer"), s_n
+    if frozen is not None:                                    # the plan holds, and pays for, this size
+        if s_need > frozen + 1e-6:
+            return _check("transformer", False, cut={"import_cap_mw": frozen * pf}, value=s_need, limit=frozen,
+                          note="the flow outgrows the frozen transformer"), frozen
+        return _check("transformer", True, value=s_need, limit=frozen, library={inp.link: frozen}), frozen
+    built = _built_rating(n, inp)
+    if built is not None:                                     # no `library` key, so the controller freezes nothing
+        if s_need > built + 1e-6:
+            return _check("transformer", False, cut={"import_cap_mw": built * pf}, value=s_need, limit=built,
+                          note="the flow needs more than the existing transformer's rating" + _assumed(inp)), built
+        return _check("transformer", True, value=s_need, limit=built,
+                      note="existing transformer, not resized" + _assumed(inp)), built
+    sizes = _allowed_sizes(n, inp)
+    up = next((s for s in sizes if s >= s_need - 1e-6), None)
     if up is None:
-        return _check("transformer", False, cut={"import_cap_mw": lib[-1] * pf}, value=s_need, limit=lib[-1],
-                      note="the flow needs more than the largest library transformer"), s_n
-    return _check("transformer", True, value=s_need, limit=s_n, library={inp.link: up}), s_n
+        return _check("transformer", False, cut={"import_cap_mw": sizes[-1] * pf}, value=s_need, limit=sizes[-1],
+                      note="the flow needs more than the largest transformer size allowed"), sizes[-1]
+    return _check("transformer", True, value=s_need, limit=up, library={inp.link: up}), up
 
 
 def _gridspine():
@@ -801,10 +871,13 @@ def _pq(n, inp, state, flow, s_n) -> tuple[dict, float]:
     steady_need = max(0.0, q_need - q_pcs)
     _, q_dyn_free = statcom_split(statcom, steady_need)
     short = steady_need - statcom
+    # An existing transformer's own rating sets its losses; a sized one's are those of its library size.
+    note = _assumed(inp).strip() if state["frozen"].get(inp.link) is None and _built_rating(n, inp) is not None else ""
     if short > 1e-3:
         margin = state["cuts"].get("pq_margin_mvar", 0.0) + short
-        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need), q_dyn_free
-    return _check("pq", True, value=q_pcs + statcom, limit=q_need), q_dyn_free
+        return _check("pq", False, cut={"pq_margin_mvar": margin}, value=q_pcs + statcom, limit=q_need,
+                      note=note), q_dyn_free
+    return _check("pq", True, value=q_pcs + statcom, limit=q_need, note=note), q_dyn_free
 
 
 def _escr(n, inp, sizes) -> dict:
@@ -1045,7 +1118,14 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     out = sl.run_sizing_loop(lambda s: run(s, inp.reduce), lambda r, s: forward_checks(r, s, inp),
                              max_rounds=max_rounds, freeze_after=freeze_after,
                              final_solve=(lambda s: run(s, False)) if inp.reduce else None,
+                             # Without a full-year solve, a budget the unrounded size met is checked at the library's.
+                             closing_solve=(lambda s: run(s, False)) if _has_capex_budget(config) else None,
                              stop_event=stop_event, on_iteration=on_iteration, initial_cuts=initial_cuts)
+    built = _built_rating(base, inp)
+    if built is not None:
+        out["existing_transformer_mva"] = built
+        out["warnings"].append(f"transformer {inp.link} is existing ({built:g} MVA{_assumed(inp)}): it was not "
+                               "resized, and the transformer sizes entered were not used")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:

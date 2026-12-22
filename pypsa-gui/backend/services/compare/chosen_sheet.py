@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import threading
 import time
 from pathlib import Path
@@ -180,6 +181,58 @@ def stale(
     if any(a is None or b is None for a, b in pairs):
         return UNKNOWN
     return FRESH
+
+
+#: The saved link's columns `cost_left_out` reads, each with PyPSA's default (a column at its default is not saved).
+LINK_COLUMNS = {
+    "p_nom_extendable": 0.0,
+    "p_nom": 0.0,
+    "p_nom_min": 0.0,
+    "p_nom_max": math.inf,
+    "p_nom_set": math.nan,
+    "capital_cost": 0.0,
+    "overnight_cost": math.nan,
+    "fom_cost": 0.0,
+}
+#: The solved sizes on a row that are not the grid link's (`sizing_loop_runner._sizes`).
+_NOT_THE_LINK = ("q_ss", "q_dyn", "p_sm", "e_sm")
+_NOT_THE_LINK_PREFIX = ("store:", "charger:", "s_x:")
+
+
+def grid_link(chosen: dict) -> str | None:
+    """The grid link's name on a kept pick: the one solved size that is no store, charger, PCS or STATCOM."""
+    assets = (chosen.get("row") or {}).get("assets") or {}
+    names = [
+        k
+        for k in assets
+        if k not in _NOT_THE_LINK and not k.startswith(_NOT_THE_LINK_PREFIX)
+    ]
+    return names[0] if len(names) == 1 else None
+
+
+def cost_left_out(chosen: dict, read_link) -> bool | None:
+    """Whether `chosen` was picked from a comparison that left the fixed transformer out of its costs (E8-01) and
+    today's rule can give another figure: the link has a cost, the user fixed its size, or the picked size is
+    outside its limits. False for a pick made since (its row names its cost rule) and for one the rule cannot
+    move; None when that cannot be read. `read_link(name)` gives the link's `LINK_COLUMNS` from the network the
+    comparison ran on, or None; it is called for an older pick only."""
+    row = chosen.get("row") or {}
+    if "cost_rule" in row:
+        return False
+    name = grid_link(chosen)
+    link = None if name is None else read_link(name)
+    if link is None:
+        return None
+    if any(
+        math.isfinite(link[c]) and link[c] != 0.0
+        for c in ("capital_cost", "overnight_cost", "fom_cost")
+    ):
+        return True
+    if not link["p_nom_extendable"] or math.isfinite(link["p_nom_set"]):
+        return True
+    size = float(row["assets"][name]["value"])
+    lo = max(link["p_nom"], link["p_nom_min"])
+    return not lo - 1e-6 <= size <= link["p_nom_max"] + 1e-6
 
 
 def state(project_dir, *, network_sha256: str | None, grid_code: str | None) -> str:

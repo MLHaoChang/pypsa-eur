@@ -3453,7 +3453,7 @@ def powerfactory_bundle_zip(project, name: str) -> tuple:
 #: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
 SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
 #: The listing of no pick (`control_settings_sheet`).
-_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "stale_reason": None, "intent": None, "outcome": None, "sheet_ok": None,
              "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
              "files": []}
 _SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
@@ -3472,11 +3472,53 @@ def _run_pins(project) -> tuple:
     return (network if isinstance(network, str) else None), (used["profile"] if used else None)
 
 
+def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | None:
+    """The `chosen_sheet.LINK_COLUMNS` of link ``name`` in the project's saved network, read from the file's
+    columns without loading it. None when the file is not the ``network_sha256`` the comparison ran on, is being
+    written (a polled read never waits on the writer) or cannot be read, or the link is not in it."""
+    import xarray as xr
+
+    from services.compare.chosen_sheet import LINK_COLUMNS
+
+    lock = _netcdf_lock()
+    if network_sha256 is None or not lock.acquire(blocking=False):
+        return None
+    try:
+        if _file_digest(path) != network_sha256:
+            return None
+        with xr.open_dataset(path) as ds:
+            at = [str(x) for x in ds["links_i"].values].index(name)
+            return {c: float(ds[f"links_{c}"].values[at]) if f"links_{c}" in ds else default
+                    for c, default in LINK_COLUMNS.items()}
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    finally:
+        lock.release()
+
+
+def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
+    """``(state, stale_reason)`` of the pick: ``transformer_cost`` when its comparison left the transformer out of
+    the costs (`chosen_sheet.cost_left_out`), else ``inputs`` when the run's network or grid code differs. An older
+    pick whose costs cannot be checked is never ``fresh``."""
+    from services.compare import chosen_sheet
+
+    network, grid_code = _run_pins(project)
+    state = chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    ran = chosen["fingerprint"].get("network_sha256")
+    left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
+    if left_out:
+        return chosen_sheet.STALE, "transformer_cost"
+    if left_out is None and state == chosen_sheet.FRESH:
+        return chosen_sheet.UNKNOWN, None
+    return state, "inputs" if state == chosen_sheet.STALE else None
+
+
 def control_settings_sheet(project) -> dict:
-    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, intent, outcome,
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, stale_reason, intent, outcome,
     sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
     latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
-    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``error`` says why
+    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``stale_reason`` says
+    which (`_sheet_state`). ``error`` says why
     a pick cannot be read; a pick is then not offered for download."""
     from services.compare import chosen_sheet
 
@@ -3490,7 +3532,6 @@ def control_settings_sheet(project) -> dict:
         return out
     if chosen is None:
         return out
-    network, grid_code = _run_pins(project)
     d = chosen_sheet.sheet_dir(pdir)
     try:
         rows = json.loads((d / chosen_sheet.SHEET_JSON).read_text(encoding="utf-8")).get("rows") or []
@@ -3502,10 +3543,11 @@ def control_settings_sheet(project) -> dict:
         out["error"] = f"The picked control-settings sheet cannot be read: {exc}"
         out["status_counts"] = dict.fromkeys(SHEET_STATUSES, 0)
         return out
+    state, reason = _sheet_state(project, pdir, chosen)
     out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
                sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
                chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
-               state=chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code))
+               state=state, stale_reason=reason)
     return out
 
 
@@ -3531,8 +3573,7 @@ def control_settings_file(project, name: str) -> tuple:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
-    network, grid_code = _run_pins(project)
-    return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    return data, _SHEET_MEDIA[name], _sheet_state(project, pdir, chosen)[0]
 
 
 # ── the harmonic emission screen, with the background harmonics at the PCC (grid-compliance 29; GC-05) ──

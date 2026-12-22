@@ -336,3 +336,54 @@ def test_without_a_full_year_solve_an_unfrozen_library_size_is_flagged_as_not_in
     out = run_sizing_loop(script.solve, script.forward)
     assert out["final"]["library_in_cost"] is False
     assert any("not yet in the cost" in w and "trafo 80" in w for w in out["warnings"])
+
+
+# ── the round the sizes were solved with (E8-03), the closing solve (C4), a lost cut (C5) ──
+
+
+def _lib(ok=True, size=80.0, **kw):
+    return [_check("transformer", True, library={"trafo": size}), _check("pst", ok, **kw)]
+
+
+def test_a_convergence_in_the_freeze_round_is_flagged_as_not_in_the_cost():
+    script = Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1)
+    assert out["frozen"] == {"trafo": 80.0} and out["final"]["frozen"] == {}
+    assert out["final"]["library_in_cost"] is False
+    assert any("not yet in the cost" in w and "trafo 80" in w for w in out["warnings"])
+
+
+def test_the_closing_solve_runs_once_at_the_library_sizes_and_gives_the_verdict():
+    seen = []
+    script = Script([_ok(100.0)], [_lib(), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, closing_solve=lambda s: seen.append(s) or _ok(107.0))
+    assert [s["frozen"] for s in seen] == [{"trafo": 80.0}]
+    assert out["status"] == "converged" and out["warnings"] == []
+    assert out["final"]["basis"] == "library_sizes" and out["final"]["cost_eur"] == 107.0
+
+
+def test_the_closing_solve_is_skipped_when_the_last_round_held_the_library_sizes():
+    script = Script([_ok(100.0), _ok(101.0)],
+                    [_lib(ok=False, cut={"import_cap_mw": 50.0}), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=1,
+                          closing_solve=lambda s: pytest.fail("no closing solve is needed"))
+    assert out["status"] == "converged" and out["final"]["frozen"] == {"trafo": 80.0} and out["warnings"] == []
+
+
+def test_a_failed_closing_solve_names_itself_never_a_full_year():
+    script = Script([_ok(100.0)], [_lib(), _lib(ok=False, cut={"import_cap_mw": 50.0})])
+    out = run_sizing_loop(script.solve, script.forward, closing_solve=lambda s: _ok(107.0))
+    assert out["status"] == "not_converged"
+    assert out["verdict"] == "not converged: the rounds passed, the solve at the library sizes failed: pst"
+    script = Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward,
+                          closing_solve=lambda s: {"status": "warning", "condition": "infeasible"})
+    assert out["status"] == "failed"
+    assert out["verdict"] == "failed: the solve at the library sizes did not reach an optimum (infeasible)"
+
+
+@pytest.mark.parametrize("freeze_after, lost", [(1, False), (3, True)], ids=["sizes frozen between", "same sizes"])
+def test_a_lost_cut_is_read_only_between_rounds_with_the_same_frozen_sizes(freeze_after, lost):
+    script = Script([_ok(100.0), _ok(90.0)], [_lib(ok=False, cut={"import_cap_mw": 50.0}), _lib()])
+    out = run_sizing_loop(script.solve, script.forward, freeze_after=freeze_after)
+    assert bool([w for w in out["warnings"] if "a cut was lost" in w]) is lost

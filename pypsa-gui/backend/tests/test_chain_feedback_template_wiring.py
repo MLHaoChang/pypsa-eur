@@ -68,6 +68,23 @@ def test_capacities_reads_every_extendable_asset_and_nothing_else():
     }
 
 
+def test_the_frozen_transformer_is_one_of_the_planned_capacities():
+    """E8-01: the loop holds it by equal bounds, so the RAM check gets the size the plan pays for; before, a frozen
+    transformer was missing here and the check read the network's entered capacity."""
+    from tests import test_sizing_loop_runner as L
+
+    res = slr.solve_once(
+        L._tiny(),
+        L._config(),
+        L._inputs(),
+        {"cuts": {}, "frozen": {"trafo": 125.0}},
+        reduce=False,
+    )
+    caps = FT.capacities(res["network"])
+    assert caps[("links", "trafo")] == pytest.approx(125.0)
+    assert FT.fixed(L._tiny(), caps).links.at["trafo", "p_nom"] == pytest.approx(125.0)
+
+
 def test_fixed_copies_the_network_with_the_planned_capacities_fixed():
     n = M._campus()
     m = FT.fixed(

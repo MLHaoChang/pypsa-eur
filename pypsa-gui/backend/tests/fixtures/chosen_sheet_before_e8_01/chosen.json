@@ -1,0 +1,161 @@
+{
+  "format": "chosen_sheet v1. chosen.json holds {format, job_id, intent, status, outcome, sheet_ok, sheet_flag_count, row, fingerprint, comparison_started_at, chosen_at, files}. row is the picked intent-comparison row without its sheet; fingerprint is {network_sha256, grid_code, inputs_sha256} of the comparison (network_sha256 is the full-file sha256 of the project's saved network.nc that ran, null when it could not be pinned); files maps control_settings.json and control_settings.csv (the sheet, control_settings v1) to their sha256.",
+  "job_id": "job-1",
+  "intent": "D",
+  "status": "converged",
+  "outcome": "pass",
+  "sheet_ok": false,
+  "sheet_flag_count": 1,
+  "row": {
+    "intent": "D",
+    "status": "converged",
+    "outcome": "pass",
+    "verdict": "converged (campus checks not run: campus_flow, campus_reactive, grid_readiness, gfm_tuning)",
+    "cost_eur": 68090176.55607721,
+    "assets": {
+      "trafo": {
+        "value": 125.0,
+        "unit": "MW"
+      },
+      "q_ss": {
+        "value": 0.0,
+        "unit": "Mvar"
+      },
+      "q_dyn": {
+        "value": 3.367966804973091,
+        "unit": "Mvar"
+      },
+      "p_sm": {
+        "value": 40.0,
+        "unit": "MW"
+      },
+      "e_sm": {
+        "value": 1.83510172158991,
+        "unit": "MWh"
+      },
+      "store:energy": {
+        "value": 21.052631578947366,
+        "unit": "MWh"
+      },
+      "charger:energy": {
+        "value": 10.526315789473683,
+        "unit": "MW"
+      },
+      "store:highC": {
+        "value": 8.653143274853802,
+        "unit": "MWh"
+      },
+      "charger:highC": {
+        "value": 34.61257309941521,
+        "unit": "MW"
+      },
+      "s_x:energy": {
+        "value": 2.1052631578947367,
+        "unit": "Mvar"
+      },
+      "s_x:highC": {
+        "value": 6.922514619883042,
+        "unit": "Mvar"
+      }
+    },
+    "transformer_mva": null,
+    "statcom_mvar": 3.367966804973091,
+    "checks": [
+      {
+        "name": "transformer",
+        "state": "ok",
+        "value": 107.14285714285714,
+        "limit": 125.0,
+        "note": ""
+      },
+      {
+        "name": "pq",
+        "state": "ok",
+        "value": 33.309718384570445,
+        "limit": 24.21107984047551,
+        "note": ""
+      },
+      {
+        "name": "escr",
+        "state": "ok",
+        "value": 3.0,
+        "limit": 3.0,
+        "note": ""
+      },
+      {
+        "name": "smoothing",
+        "state": "ok",
+        "value": 40.0,
+        "limit": 40.0,
+        "note": ""
+      },
+      {
+        "name": "pst",
+        "state": "ok",
+        "value": 0.3500000000000001,
+        "limit": 0.35,
+        "note": "X/R 4 (given for this run)"
+      },
+      {
+        "name": "campus_flow",
+        "state": "not_run",
+        "value": null,
+        "limit": null,
+        "note": "needs a campus model"
+      },
+      {
+        "name": "campus_reactive",
+        "state": "not_run",
+        "value": null,
+        "limit": null,
+        "note": "needs a campus model"
+      },
+      {
+        "name": "grid_readiness",
+        "state": "not_run",
+        "value": null,
+        "limit": null,
+        "note": "needs a campus model"
+      },
+      {
+        "name": "gfm_tuning",
+        "state": "not_run",
+        "value": null,
+        "limit": null,
+        "note": "needs a campus model"
+      },
+      {
+        "name": "bess_requirement",
+        "state": "ok",
+        "value": null,
+        "limit": null,
+        "note": "the solved plant holds the BESS requirement"
+      }
+    ],
+    "failing": [],
+    "unresolved": [],
+    "not_run": [
+      "campus_flow",
+      "campus_reactive",
+      "grid_readiness",
+      "gfm_tuning"
+    ],
+    "basis_note": "the loop's LP matches the project solve's: the same extra_functionality chain (solver_service.build_lp_chain), energization and modelling assumptions, on a private copy; the year reduction fell back to the full year for some inner rounds",
+    "warnings": [
+      "This grid code may not count transfer to BESS or a genset as ride-through, so a design without a UPS may not comply: the profile does not set it (default: no)."
+    ],
+    "backup_autonomy_h": null,
+    "backup_energy_mwh": null
+  },
+  "fingerprint": {
+    "network_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "grid_code": "sagc-2026",
+    "inputs_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "comparison_started_at": 1000000000.0,
+  "chosen_at": 1797936959.0185652,
+  "files": {
+    "control_settings.json": "b797aa382d080ab09217e94046cdb436361dd52f9951d2ee258b25b3d17c53a7",
+    "control_settings.csv": "a59b918dc2fbf57d660dc217a22c32e6ed14324b99e2aecb98a0c6e3da2febec"
+  }
+}
