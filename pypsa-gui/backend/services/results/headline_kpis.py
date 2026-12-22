@@ -91,7 +91,10 @@ SWITCHED_OFF_LCOE = (
 )
 BUSY = ("unavailable", "The project is busy. Try again in a moment.")
 INPUTS_CHANGED = ("stale", "The inputs changed since this solve.")
-RULES_CHANGED = ("stale", "The app now solves this project more accurately. Run it again.")
+RULES_CHANGED = (
+    "stale",
+    "The app now solves this project more accurately. Run it again.",
+)
 LOAD_FLOW_REPLACED = ("unavailable", "A load flow replaced the results of this solve.")
 NOT_COMPARED = (
     "unavailable",
