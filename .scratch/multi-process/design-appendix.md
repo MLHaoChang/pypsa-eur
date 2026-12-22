@@ -104,7 +104,7 @@ Undo history and study records in memory survived. A test goes over every field 
 | 1 | Separate places for waiting chat turns | S | with 80 turns at once, a status read stays under 1 s |
 | 2 | A solve as a closed step, still in the server | M-L | on every template plus a common cause case: network, side results and evidence equal today's, and no project file is opened outside the job folder; the field test passes; failed and stopped solves, edits and settings changes during a solve behave as today |
 | 3 | Queued solves in a worker, behind a switch that is off | L | log, stop, worker crash and server crash are tested with real processes; a test reads the worker's environment and finds no key, secret or database address; the worker has a memory and a time limit; during a solve, light requests keep at least 80% of the idle rate |
-| 4 | Direct run and AC load flow, then switch on for servers | M | nothing is written to disk; the unsaved mark, undo and study records are unchanged |
+| 4 | Direct run and AC load flow, then switch on for servers | M | a direct run writes nothing to the project files, as today; the unsaved mark, undo and study records are unchanged |
 | 5 | Packaged desktop apps, then switch on | S-M | a packaged Windows and macOS build solves, stops and quits cleanly |
 | 6 | Grid runs, campus studies, guided studies | L | per kind as 3; its gain is measured first |
 | 7 | Several solves at once | M | a cap per organisation and a limit on the memory of all workers together; no organisation can fill the queue |
