@@ -186,3 +186,14 @@ Conditions:
 Reviews at the head: GK app, Security, second pass, UX for the sentence. With the request: PR number, full sha, and per condition the code line and its test. If point 1 or 2 does not work out, go back to GK app before building another shape.
 
 To settle with both reviewers: GK finance compares battery costs with a small stated tolerance (its 6), GK app says the values are compared exactly (5) and the battery cost "equals the template's" (7).
+
+## UX (67)'s proposal for the notice, 22 December (session_01G7qCujmycTjSmrzEcewJDk, replaces UX (66))
+
+"An app update set this project's inflation from 0 % to 2 %, the value in its finance inputs, so that sizing and finance count prices the same way. The discount rate stays 7 %. Results from before are out of date until you solve again." Button: "Set inflation back to 0 %".
+
+- After the button: "Inflation is 0 % again. The app will not change it again."
+- Third sentence only when the project has results. They stay visible; their out-of-date reason names the app update, from its own data field, never "the network changed" or "the inputs changed".
+- Neutral notice, not red. Stays until closed or the button is pressed, never times out, not shown again at the next opening. Figures come from the project, not from fixed text.
+- Pictures: the notice in Guided and Expert (one dark), after the button, one out-of-date result with its reason.
+
+Sent back to UX as open: (a) GK app wants the message only in the response of the open that corrected, so a page reload before closing would lose it; (b) stored battery annual costs change too, the text does not say so; (c) the button has to put the battery costs back as well, and whether old results then read current again is not tested.
