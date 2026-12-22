@@ -26,6 +26,7 @@ plumbed":
 """
 from __future__ import annotations
 
+import dataclasses
 import threading
 
 import numpy as np
@@ -143,21 +144,49 @@ def test_F1f2_a_stopped_bisection_never_reports_a_credit():
 def test_F1f3_the_baseline_batch_loop_honours_the_flag_and_stays_honest():
     """`mc_adequacy` itself: with the flag set after one batch the run stops
     there, and everything it reports is computed from what actually ran —
-    `n_samples` is the batch it completed, `converged` is False, and the
-    resolution floor follows the sample count. The check sits at the BOTTOM of
-    the loop; at the top it would leave the per-period lists empty and
-    `np.concatenate` would raise."""
+    `n_samples` is the batches it completed, `converged` is False, and the
+    resolution floor follows the sample count. The flag is read in each of the
+    48 steps and once at the BOTTOM of the loop, so one that fires there keeps
+    the batch that has just ended."""
     inp = _inputs()
-    ev = _CountingEvent(after=1)
+    ev = _CountingEvent(after=2 * 48 + 1)
     out = M.mc_adequacy(inp, draws=8, seed=0, cov_target=-1.0, batch=8,
                         max_draws=400, stop_event=ev)
-    # The check is at the BOTTOM of the loop, so the batch in flight when the
-    # flag fires still lands — that is the point: at the top the per-period
-    # lists would be empty and `np.concatenate` would raise.
     assert out["n_samples"] == 16
     assert out["converged"] is False
     assert out["resolution_floor_h"] == pytest.approx(1.0 / 16)
     assert out["lole_hours"] >= 0.0
+
+
+def _with_pocket(inp):
+    H = inp.residual.size
+    return dataclasses.replace(inp, pockets=(M.PocketSpec(
+        name="p", load=np.full(H, 5.0), feeders=(("f", 0.3, 10.0),),
+        units=(), stores=()),))
+
+
+@pytest.mark.parametrize("zonal", [False, True])
+def test_a_stop_inside_a_batch_drops_that_batch(zonal):
+    """The run then reports what a run of the finished batches alone reports,
+    the pockets' drawn hours included."""
+    from services.adequacy import mc_zonal as Z
+
+    inp = _with_pocket(_inputs())
+    if zonal:
+        def run(**kw):
+            return Z.zonal_mc_adequacy(Z.ZonalInputs(hub=inp, areas=()), **kw)
+    else:
+        def run(**kw):
+            return M.mc_adequacy(inp, **kw)
+    args = dict(draws=8, seed=0, cov_target=-1.0, batch=8)
+    ev = _CountingEvent(after=48 + 1 + 20)
+    assert run(max_draws=400, stop_event=ev, **args) == run(max_draws=8, **args)
+    assert ev.checks == ev.after + 1  # no step ran after the stop
+
+
+def test_a_stop_in_the_first_batch_gives_no_figures():
+    with pytest.raises(M.BatchStopped, match="no result"):
+        M.mc_adequacy(_inputs(), draws=8, seed=0, stop_event=_CountingEvent(after=10))
 
 
 def test_F1f4_the_portfolio_stops_between_periods_and_says_it_was_truncated():

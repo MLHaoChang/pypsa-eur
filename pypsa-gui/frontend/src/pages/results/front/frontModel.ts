@@ -4,6 +4,7 @@
 import type { FrontGuidedLink, FrontPoint, FrontRecord, FrontSource } from '../../../api/front'
 import type { UiMode } from '../../../store/uiStore'
 import { SYMBOL } from '../../../utils/money'
+import { clockNotes } from '../StepClockNote'
 
 /** Owner ruling (ag), verbatim: the figures after "Use this design" are the old network's. */
 export const OUT_OF_DATE_TEXT = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
@@ -254,7 +255,7 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   const mw = maintenanceNoteWords(res.maintenance_note)
   if (mw) out.push(mw)
   // E4-03: every design ran on the same time steps, so each sentence shows once.
-  out.push(...new Set(res.points.flatMap(p => p.mc?.clock?.notes ?? [])))
+  out.push(...new Set(res.points.flatMap(p => clockNotes(p.mc?.clock))))
   return out
 }
 
