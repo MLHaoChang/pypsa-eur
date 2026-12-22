@@ -2307,6 +2307,11 @@ export function EhReferenceDesignPanel() {
                     leverCsvRows(levTable),
                   )}
                 />
+                {levTable.stale && (
+                  <span className="text-[10px] text-muted" data-testid="eh-levers-stale">
+                    From the last study run, before the latest solve.
+                  </span>
+                )}
               </div>
               {(levTable.skipped_kinds?.length ?? 0) > 0 && (
                 <p className="text-[10px] text-warn" data-testid="eh-levers-skipped">
