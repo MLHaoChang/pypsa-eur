@@ -893,14 +893,14 @@ def run_simulation(
         # surfaced as a graceful `[PHASE] Failed` instead of crashing the
         # worker before any sentinel is emitted on log_queue (which would
         # hang the SSE consumer waiting for `None`).
-        extra_fn = build_lp_chain(network, config, log_queue)
-
         tmp_log.touch()
         tail_thread = threading.Thread(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
         with lock, _writes:
+            # Under the lock: it clears records of the last run, and an aborted solve may still be winding down.
+            extra_fn = build_lp_chain(network, config, log_queue)
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -2152,10 +2152,9 @@ def run_simulation(
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
         release_inputs()  # issue 30: after every handler's restore; idempotent
-        _writes.close()
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
-        # tail_thread may be None if compile/wrap raised before we spawned it.
+        # tail_thread may be None if the log file could not be made.
         if tail_thread is not None:
             tail_thread.join(timeout=2)
         _drop_solve_log()

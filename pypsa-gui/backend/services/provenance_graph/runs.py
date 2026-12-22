@@ -582,7 +582,7 @@ def kept_run_stale(ctx=None) -> bool:
 
 # Why a saved dispatch is out of date, as the user reads it (`saved_solve` builds the refusal around it).
 CHANGED = "the project's inputs changed after the solve"
-PARTIAL = "the last solve failed after writing part of the dispatch"
+PARTIAL = "the last solve did not finish after it began to write its dispatch"
 SHAPE = "assets were added or removed after the solve"
 FAILED = "the last solve did not finish, so the results are an earlier solve's"
 UNREADABLE = "the project's inputs could not be checked against the solve"

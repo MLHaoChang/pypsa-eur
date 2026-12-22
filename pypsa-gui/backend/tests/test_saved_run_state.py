@@ -19,7 +19,13 @@ import pytest
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
-from services import project_registry, saved_solve, solve_snapshot, workflow_tools
+from services import (
+    project_registry,
+    saved_solve,
+    solve_snapshot,
+    solver_service,
+    workflow_tools,
+)
 from services.provenance_graph import runs
 from services.solver import partial_dispatch
 from tests.test_campus_electrical_service import hub_network
@@ -357,6 +363,37 @@ def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
     assert judged(row).reason == runs.PARTIAL
 
 
+def test_a_solve_started_while_an_aborted_one_winds_down(client, hub, row, monkeypatch):
+    """The app starts a solve as soon as the last one is told to stop; that one still holds the network. Neither
+    writes anything, so the saved run stands."""
+    real, first, go = solver_service.validate_for_run, threading.Event(), []
+
+    def validate(network, config):
+        if not first.is_set():
+            first.set()
+            while not go:
+                time.sleep(0.01)
+        return real(network, config)
+
+    set_load(client, 95.0)
+    monkeypatch.setattr(solver_service, "validate_for_run", validate)
+    _ok(client.post("/api/simulation/run", json={}))
+    assert first.wait(60)
+    assert not _ok(client.post("/api/simulation/abort"))["cleanup_complete"]
+    _ok(client.post("/api/simulation/run", json={}))
+    time.sleep(1.0)  # the second solve has reached the network's lock
+    go.append(True)
+    for _ in range(1200):
+        status = client.get("/api/simulation/status").json()
+        if status["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert "infeasible" in status["condition"], status
+    set_load(client, 40.0)
+    save(client)
+    assert (judged(row).state, judged(row).reason) == ("current", None)
+
+
 def test_a_myopic_solve_that_fails_in_its_second_period(
     client, install_network, tmp_projects_dir, row
 ):
@@ -646,10 +683,8 @@ def test_a_table_the_failed_solve_added_is_dropped():
     n = hub_network(solved=False)
     tables = n.components["Link"].dynamic
     before = set(tables)
-    watch = partial_dispatch.Watch(n)
-    with watch:
+    with partial_dispatch.Watch(n):
         tables["extra_out"] = pd.DataFrame({"grid_import": [1.0]})
-    watch.close()
     assert set(tables) == before
 
 
@@ -682,8 +717,7 @@ def with_load(n, mw):
 def test_a_copy_made_during_a_watched_solve_solves_for_itself():
     n = hub_network(solved=False, priced=True)
     n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
-    watch = partial_dispatch.Watch(n)
-    try:
+    with partial_dispatch.Watch(n) as watch:
         by_deepcopy = n.copy()
         n.optimize(solver_name="highs")
         watch.complete()
@@ -695,8 +729,6 @@ def test_a_copy_made_during_a_watched_solve_solves_for_itself():
             assert with_load(copy, 20.0) < live[0]["grid_supply"].sum() / 1.5
         pd.testing.assert_frame_equal(n.generators_t.p, live[0])
         assert (n._objective, dict(n.meta)) == live[1:]
-    finally:
-        watch.close()
 
 
 def test_the_copy_a_solve_keeps_solves_for_itself(client, hub, session_ctx):

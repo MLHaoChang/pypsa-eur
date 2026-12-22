@@ -42,9 +42,9 @@ _RESULT_ATTRS = (
 )
 _ABSENT = object()
 
-#: ``id(network)`` of each watched solve: whether it has written a solution yet. Not an attribute of the
-#: network, which a save would export. The ``Watch`` holds the network, so its id is not reused meanwhile.
-_written: dict[int, bool] = {}
+#: ``id(network)`` of each solve that holds its network's lock now. Not an attribute of the network, which a
+#: save would export. The ``Watch`` holds the network, so its id is not reused meanwhile.
+_watched: dict[int, Watch] = {}
 
 
 def note_write(n) -> None:
@@ -52,8 +52,8 @@ def note_write(n) -> None:
     for key in FINGERPRINTS:
         n.meta.pop(key, None)
     n.meta[KEY] = True
-    if id(n) in _written:
-        _written[id(n)] = True
+    if id(n) in _watched:
+        _watched[id(n)].wrote = True
 
 
 def is_partial(n) -> bool:
@@ -62,13 +62,13 @@ def is_partial(n) -> bool:
 
 def nothing_written(n) -> bool:
     """True inside a solve that has written no solution: the results on ``n`` are the last solve's."""
-    return _written.get(id(n)) is False
+    return id(n) in _watched and not _watched[id(n)].wrote
 
 
 def _assign_solution(original):
     @functools.wraps(original)
     def assign_solution(self):
-        if id(self._n) in _written:
+        if id(self._n) in _watched:
             note_write(self._n)
         return original(self)
 
@@ -96,45 +96,45 @@ def _output_series(n) -> dict:
 
 class Watch:
     """
-    Marks ``n`` when PyPSA assigns a solution to it, until ``close``.
+    Marks ``n`` when PyPSA assigns a solution to it, while the solve runs.
 
-    As a context, inside the solve lock, it remembers the results the network
-    holds and puts them back when the solve wrote nothing: building the model
-    drops and rewrites records of the last run before there is a solution.
-    Create it before the LP chain is built, which already drops some.
+    A context entered inside the solve lock, before the LP chain is built: a
+    solve told to stop may still hold the network when the next one starts.
+    It remembers the results the network holds and puts them back when the
+    solve wrote nothing: building the chain and the model drops and rewrites
+    records of the last run before there is a solution.
     """
 
     def __init__(self, n) -> None:
-        from services.solver import contingency_dispatch, firm_power, scuc
-
         self._n = n
         self._complete = False
+        self.wrote = False
         #: The modelling changes stand: ``keep_results`` waits for their undo.
         self.modelled = False
-        self._meta: dict | None = None
-        self._series: dict = {}
-        self._sizes: dict = {}
-        # The records the chain writes outside the lock, by name: another key may be an edit landing meanwhile.
-        keys = (contingency_dispatch.META_KEY, firm_power.META_KEY, scuc.META_KEY)
-        self._chain = {
-            k: copy.deepcopy(n.meta[k]) if k in n.meta else _ABSENT for k in keys
-        }
-        self._attrs = {k: getattr(n, k, _ABSENT) for k in _RESULT_ATTRS}
-        _written[id(n)] = False
 
     def __enter__(self) -> Watch:
         from services.solver.myopic import _NOM_TRIPLES
 
-        meta = copy.deepcopy(dict(self._n.meta)) | self._chain
-        self._meta = {k: v for k, v in meta.items() if v is not _ABSENT}
-        self._series = _output_series(self._n)
-        for _, attr, nom in _NOM_TRIPLES:
-            self._sizes[attr] = getattr(self._n, attr)[f"{nom}_opt"].copy()
+        n = self._n
+        self._meta = copy.deepcopy(dict(n.meta))
+        self._attrs = {k: getattr(n, k, _ABSENT) for k in _RESULT_ATTRS}
+        self._series = _output_series(n)
+        self._sizes = {
+            attr: getattr(n, attr)[f"{nom}_opt"].copy() for _, attr, nom in _NOM_TRIPLES
+        }
+        _watched[id(n)] = self
         return self
 
     def __exit__(self, *_exc) -> None:
-        if not self.modelled:
-            self.keep_results()
+        """The mark is set again: a stage inside the solve may have restored ``n.meta`` since
+        (``operational_gap.reference``)."""
+        try:
+            if not self.modelled:
+                self.keep_results()
+            if self.wrote and not self._complete:
+                note_write(self._n)
+        finally:
+            _watched.pop(id(self._n), None)
 
     def note(self) -> None:
         """A write outside PyPSA's assignment (the power flow)."""
@@ -148,21 +148,15 @@ class Watch:
         """
         n = self._n
         self.modelled = False
-        if self._complete or not nothing_written(n):
+        if self._complete or self.wrote:
             return
-        if self._meta is not None:
-            n.meta.clear()
-        for key, value in (self._chain if self._meta is None else self._meta).items():
-            n.meta.pop(key, None)
-            if value is not _ABSENT:
-                n.meta[key] = copy.deepcopy(value)
+        n.meta.clear()
+        n.meta.update(copy.deepcopy(self._meta))
         for key, value in self._attrs.items():
             if value is not _ABSENT:
                 setattr(n, key, value)
             elif key in vars(n):
                 delattr(n, key)
-        if self._meta is None:
-            return  # refused before the lock: only the chain wrote
         for name, now in _output_series(n).items():
             before, tables = self._series[name], n.components[name].dynamic
             for key in now.keys() - before.keys():
@@ -177,14 +171,3 @@ class Watch:
         """The solve succeeded: its whole dispatch is written."""
         self._complete = True
         self._n.meta.pop(KEY, None)
-
-    def close(self) -> None:
-        """
-        Stop watching. The mark is set again: a stage inside the solve may
-        have restored ``n.meta`` since (``operational_gap.reference``).
-        """
-        if self._meta is None:
-            self.keep_results()
-        elif not self._complete and not nothing_written(self._n):
-            note_write(self._n)
-        _written.pop(id(self._n), None)
