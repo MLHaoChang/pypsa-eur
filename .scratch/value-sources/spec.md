@@ -189,6 +189,7 @@ Tests that must fail first:
 
 | PR | Content |
 |---|---|
+| 6a | Economics, right after PR 1b (agreed with the coordinator), on master after the first of #3135, #3131, #3133 and #3116 merge: they change the same readers, as does the money year (engine check issue E5-13, `claude/engine-check-e5-economics`). The templates mark 14 finance inputs as assumed; only Guided shows it, before the run. This PR stores the marks with the report and shows source and year beside each input in Expert's editor, the investment case results, the report chapter and the workbook. It also gives the nine unmarked inputs a source. A mark goes when the user enters a value (`current` in `_assumed_state`). |
 | 2 | The default load power factor (LOAD-PF-1, open; recommended by load kind), on its own, after the owner's decision and #3121 (`load_kind`) |
 | 2a | The same for a new load at a grid bus (`static/connection.py`, `static/capacity.py`, `drivers/connection.py`), with its own before and after case |
 | 2b | Rated power factors of gensets, batteries and converters (0.8 and 0.95, after #3074); each keeps its own value |
@@ -196,7 +197,6 @@ Tests that must fail first:
 | 4 | Grid strength, X/R, transformer and cable data, earthing |
 | 5 | Reliability: outage rates, repair times, common cause |
 | 6 | Expansion and dispatch |
-| 6a | Economics (engine check issue E5-13, `claude/engine-check-e5-economics`). The templates mark 14 finance inputs as assumed; only Guided shows it, before the run. This PR stores the marks with the report and shows source and year beside each input in Expert's editor, the investment case results, the report chapter and the workbook. It also gives the nine unmarked inputs a source. A mark goes when the user enters a value (`current` in `_assumed_state`). |
 | 7 | Site and power quality, then control and dynamics |
 | 8 | A check that fails when an engine input is added without a registry entry |
 
