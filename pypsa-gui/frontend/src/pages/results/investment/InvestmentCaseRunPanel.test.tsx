@@ -95,6 +95,12 @@ describe('what the case compares (F3)', () => {
 })
 
 describe('the needs (F1)', () => {
+  it('says why a solved project needs a new solve', () => {
+    const why = 'A new solve. The last one charged contract ppa1 on the plant\'s whole output, though it covers only a part'
+    expect(blockerOf(null, { status: 'refused', error_code: 'ppa_recipe_changed',
+                             message: `ppa_recipe_changed: ${why}` } as never))
+      .toEqual({ kind: 'needs', needs: ['solve'], detail: why })
+  })
   it('maps a code family; an unknown or missing code has no need', () => {
     expect(needOf('not_solved')).toBe('solve')
     expect(needOf('stream_unmapped:ppa')).toBe('connection')
