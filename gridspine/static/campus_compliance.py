@@ -89,9 +89,9 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
-from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS, no_solution
+from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS, case_words, no_solution
 from gridspine.static.campus_sc import NOT_CLOSED, SHARE_UNKNOWN
-from gridspine.static.switches import hours_without_result, named, never_supplied, position_text, unjudged
+from gridspine.static.switches import NO_RATING, hours_without_result, named, never_supplied, position_text, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 EQUIPMENT_CLAUSE = "equipment rating (not a grid-code clause)"
@@ -300,19 +300,29 @@ def _switch_row(supply, measures):
     ``measures``: some are recommended, and no load flow was solved with them."""
     seen = [(p, h, case, r) for p, h, case, f in supply.cases for r in f.switch.itertuples(index=False)]
     judged = [x for x in seen if x[3].state == CLOSED]
-    missing = sorted({(r.switch, r.state) for *_, r in seen if r.state not in (CLOSED, OPEN)})
+    total = len({x[:3] for x in seen})
+    where = {}                                     # {(state, switch): the cases without a loading for it}
+    for *key, r in seen:
+        if r.state not in (CLOSED, OPEN):
+            where.setdefault((r.state, r.switch), set()).add(tuple(key))
+    alike = {}                                     # one sentence for the switches with the same reason in as many cases
+    for (state, name), cases in sorted(where.items()):
+        some = "" if state == NO_RATING or len(cases) == total else f"{len(cases)} of {total}"
+        alike.setdefault((state, some), []).append(name)
+    why = [unjudged(state, names, some) for (state, some), names in alike.items()]
     never = sorted({r.switch for *_, r in seen} - {r.switch for *_, r in seen if r.state != OPEN})
-    why = [unjudged(state, sorted(n for n, s in missing if s == state)) for state in sorted({s for _, s in missing})]
-    opened = [f"open in every case: {named(never)}"] if never else []
+    opened = [f"Open in every case: {named(never)}."] if never else []
     clause = EQUIPMENT_CLAUSE
     if not judged:
         return _unknown("switch_loading", "%", clause, "assumed", " ".join([*why, *opened]) or NO_RESULT)
     period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
-    status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if missing else "pass"
+    status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if why else "pass"
     after = "not_rechecked" if measures and status != "unknown" else status
-    detail = " ".join([*why, "; ".join([f"worst “{top.switch}” ({case}), {top.i_ka:.3f} kA", *opened])])
+    rated = 100.0 * top.i_ka / top.loading_pct if top.loading_pct else None
+    text = f"Worst: “{top.switch}”, {top.i_ka:.3f} kA{f' of {rated:.4g} kA' if rated else ''}, {case_words(str(case))}."
+    said = [text, *why] if status == "fail" else [*why, text]
     return _row("switch_loading", status, after, float(top.loading_pct), 100.0, "%", (period, hour), clause,
-                "assumed", detail, str(case))
+                "assumed", " ".join([*said, *opened]), str(case))
 
 
 class _Hour(NamedTuple):

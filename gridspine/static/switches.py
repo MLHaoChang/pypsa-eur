@@ -133,24 +133,34 @@ DEAD = "no_supply"
 NO_RATING = "no_rating"
 IN_A_LOOP = "in_a_loop"
 NO_BALANCE = "no_balance"
-_UNJUDGED = {  # the words for one switch, then for several
-    DEAD: ("has no supply", "have no supply"),
-    NO_RATING: ("has no rated current", "have no rated current"),
+_UNJUDGED = {  # the words for one switch, then for several; “there”: in some cases only
+    DEAD: ("{} has no supply{there}.", "{} have no supply{there}."),
+    NO_RATING: (
+        "{} has no rated current. Enter it.",
+        "{} have no rated current. Enter them.",
+    ),
     IN_A_LOOP: (
-        "has another closed way beside it, so its share of the current is not known",
-        "have another closed way beside them, so their share of the current is not known",
+        "{} has a closed path in parallel{there}, so its share of the current is not known.",
+        "{} have a closed path in parallel{there}, so their shares of the current are not known.",
     ),
     NO_BALANCE: (
-        "joins buses whose power does not add up",
-        "join buses whose power does not add up",
+        "the calculated power on the two sides of {} does not balance{there}, so its current is not known.",
+        "the calculated power on the two sides of {} does not balance{there}, so their currents are not known.",
     ),
 }
 
 
-def unjudged(state, names) -> str:
-    """Why the switches ``names`` have no loading (``state``)."""
+def unjudged(state, names, some="") -> str:
+    """
+    Why the switches ``names`` have no loading (``state``). ``some``: "1 of 8"
+    when that holds in some of the cases only; a missing rating always holds.
+    """
     many = len(names) > 1
-    return f"Not judged: switch{'es' if many else ''} {named(names)} {_UNJUDGED[state][many]}."
+    some = "" if state == NO_RATING else some
+    words = _UNJUDGED[state][many].format(
+        f"switch{'es' if many else ''} {named(names)}", there=" there" if some else ""
+    )
+    return f"Not judged{f' in {some} cases' if some else ''}: {words}"
 
 
 def switch_flow(net, ratings) -> pd.DataFrame:

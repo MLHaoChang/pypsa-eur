@@ -380,13 +380,16 @@ SIZING_REASON = "not_judged"
 NO_SOLUTION = "found no solution"
 
 
+def case_words(case) -> str:
+    """The case of a load flow in words: ``intact``, or what is out."""
+    return f"with “{case[4:]}” out" if case.startswith("N-1:") else case
+
+
 def no_solution(count, total, first, of="cases") -> str:
     """How many ``of`` a study have no load flow solution, to follow "the load
     flow"; ``first`` is ``(period, hour, case)``."""
     period, hour, case = first
-    if case.startswith("N-1:"):
-        case = f"with “{case[4:]}” out"
-    return f"{NO_SOLUTION} in {count} of {total} {of}. First one: period {period}, hour {hour}, {case}."
+    return f"{NO_SOLUTION} in {count} of {total} {of}. First one: period {period}, hour {hour}, {case_words(case)}."
 
 
 def _supply_reason(members, flows) -> str:

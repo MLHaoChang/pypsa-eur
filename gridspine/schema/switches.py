@@ -209,8 +209,10 @@ NOT_CALCULATED = "Not calculated: this study does not support switches yet."
 
 
 def refuse_beside_island(campus) -> None:
-    """Refuse a built campus with switches or interlocks and island data: the
-    island checks stop a whole run, and do not know switches yet."""
+    """
+    Refuse a built campus with switches or interlocks and island data: the
+    island checks stop a whole run, and do not know switches yet.
+    """
     island = campus.island
     if any(getattr(campus, key) for key in BLOCKS) and (
         island["units"] or island["requirements"] is not None
