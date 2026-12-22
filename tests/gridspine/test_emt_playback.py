@@ -350,6 +350,18 @@ def test_a_malformed_window_is_refused_by_field(kw, field):
         smoothed(**kw)
 
 
+@pytest.mark.parametrize(
+    "kw, says",
+    [
+        ({"poc_mw": ("1.0",)}, "poc_mw: holds 1 samples, the load 4"),
+        ({"load_mw": None}, "load_mw: holds 0 samples, the load 0"),
+    ],
+)
+def test_a_series_of_another_length_is_refused_with_both_counts(kw, says):
+    with pytest.raises(ContractError, match=says):
+        smoothed(**kw)
+
+
 def test_an_unsmoothed_window_needs_its_reason():
     with pytest.raises(ContractError, match="source_reason"):
         unsmoothed(source_reason="")
