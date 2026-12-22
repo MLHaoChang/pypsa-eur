@@ -696,8 +696,10 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     ibase_f, ibase_r = (sn.sbase / (math.sqrt(3.0) * sn.vn[k]) for k in (f_all, br.i))
     whole = float(abs(total))
     vn_r = float(sn.vn[br.i])
-    if br.i not in pos:                                                    # no current, unless none is known (NaN)
-        return RelayFault(0.0 * whole, whole * ibase_f, whole * ibase_r, whole * ibase_f, vn_r, False)
+    if math.isnan(whole):                                                  # a genset's current is not known
+        return RelayFault(math.nan, math.nan, math.nan, math.nan, vn_r, False)
+    if br.i not in pos:
+        return RelayFault(0.0, whole * ibase_f, whole * ibase_r, whole * ibase_f, vn_r, False)
     volt = np.zeros(len(sn.vn), dtype=complex)
     volt[comp] = v_g + v_c
     into_i, out_of_j = br.current(br.y1, volt), br.y1 * (volt[br.i] / br.t - volt[br.j])

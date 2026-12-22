@@ -517,7 +517,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
                       f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {whole:.3f} kA{at_relay}, "
                       f"against {need:.3f} kA" if whole >= need else
                       f"the island drives only {whole:.3f} kA into the fault{at_relay}, against {need:.3f} kA")
-        if now.in_loop and verdict != NOT_CALCULATED:
+        if now.in_loop:
             detail += "; the relay's branch is part of a loop: direction not judged"
         grid_ik = float(grid.at[bus, "ikss_max_ka"])
         out = {"relay": r["relay"], "branch": r["branch"], "fault_bus": bus, "timing": r["timing"],

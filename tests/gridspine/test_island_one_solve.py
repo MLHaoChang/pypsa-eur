@@ -512,3 +512,40 @@ def test_the_rating_in_the_units_table_sets_rated_current_and_reactance():
     ik = UN / SQ3 / abs(zg + complex(0.2 * 1.24, 0.12) * 5.0)
     assert r.initial_ka == pytest.approx(ik, rel=1e-9)
     assert r.relay_ka == pytest.approx(ISC.mu(ik / (IRG / 2.0), 0.1) * ik, rel=1e-9)
+
+
+# ── what the figures must not depend on ─────────────────────────────────────
+
+
+def test_the_power_base_of_the_network_changes_nothing():
+    camp = one_bus(5.0, 2, 40.0, 0.1)
+    net = copy.deepcopy(camp.net)
+    net.sn_mva = 100.0 * float(net.sn_mva)
+    other = the_relay(dataclasses.replace(camp, net=net))
+    for col in ("relay_ka", "initial_ka", "fault_total_ka", "relay_n1_ka"):
+        assert other[col] == pytest.approx(the_relay(camp)[col], rel=1e-9)
+
+
+def test_a_part_without_a_current_names_the_whole_fault_current_beside_it():
+    camp = build_campus(feeder([relay("R", "F2", "A", 0.01)]))
+    net = copy.deepcopy(camp.net)
+    net.line.loc[net.line["name"] == "F1", "in_service"] = False
+    detail = the_relay(dataclasses.replace(camp, net=net)).detail
+    assert f"sees 0.000 of {22.0 / (SQ3 * UN):.3f} kA" in detail
+
+
+@pytest.mark.parametrize("cut_off", [False, True])
+def test_a_relay_that_is_not_calculated_says_only_that(cut_off):
+    """In a loop, or in a part the fault does not reach: no figure, and nothing about a direction."""
+    spec = feeder([relay("R", "F2", "A", 0.01)], b_unit=None, genset_at_a=True)[
+        "campus"
+    ]
+    spec["cables"]["F3"] = cable("A", "C", 1.0)
+    camp = build_campus({"campus": spec})
+    net, island = copy.deepcopy(camp.net), copy.deepcopy(camp.island)
+    if cut_off:
+        net.line.loc[net.line["name"].isin(["F1", "F3"]), "in_service"] = False
+    del island["units"]["G"]
+    r = the_relay(dataclasses.replace(camp, net=net, island=island))
+    assert r.verdict == ISC.NOT_CALCULATED and math.isnan(r.relay_ka)
+    assert "G" in r.detail and "direction" not in r.detail
