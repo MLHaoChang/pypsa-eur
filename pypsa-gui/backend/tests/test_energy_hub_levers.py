@@ -410,3 +410,37 @@ def test_storage_duration_mixed_layouts_keep_the_fixed_split_store():
     assert n.stores.equals(stores)
     undo()
     assert n.storage_units.equals(su) and n.stores.equals(stores)
+
+
+def _price_the_parts(n, unit, *, energy):
+    """100,000 EUR/MW and `energy` EUR/MWh, both over 10 years."""
+    for part, overnight in (("power", 100_000.0), ("energy", energy)):
+        n.storage_units.loc[unit, [f"inv_{part}_overnight", f"inv_{part}_lifetime"]] = [overnight, 10.0]
+
+
+def test_a_unit_with_a_priced_energy_part_pays_for_its_extra_hours():
+    """Issue 10: the solve prices the energy part times the lever's hours, so the note must not say that
+    the hours are free. At a zero rate: 10,000 EUR/MW a year for the power and 2,000 per hour."""
+    from services.solver.periodized_costs import with_periodized_cost_defaults
+    for hours, capital in ((4.0, 18_000.0), (24.0, 58_000.0)):
+        n = _ups_and_candidate_network()
+        _price_the_parts(n, "bess", energy=20_000.0)
+        _, mut = L.apply_lever_scenario(n, "storage_duration", value=hours)
+        assert mut["energy_costed"] is True
+        assert "not costed" not in mut["autonomy_note"]
+        n.snapshot_weightings.loc[:, :] = 8760.0 / len(n.snapshots)      # one year, so no horizon scaling
+        with with_periodized_cost_defaults(n, SolverConfig(discount_rate=0.0)):
+            assert n.storage_units.at["bess", "capital_cost"] == pytest.approx(capital)
+
+
+@pytest.mark.parametrize("energy", [0.0, float("nan")])
+def test_a_unit_whose_energy_has_no_price_is_named(energy):
+    """A priced power part alone leaves the hours free; one such unit is enough for the flag, and the note
+    names it and not the unit that pays."""
+    n = _ups_and_candidate_network()
+    n.add("StorageUnit", "paid", bus="b", carrier="battery", p_nom_extendable=True, max_hours=4.0)
+    _price_the_parts(n, "bess", energy=energy)
+    _price_the_parts(n, "paid", energy=20_000.0)
+    _, mut = L.apply_lever_scenario(n, "storage_duration", value=24.0)
+    assert mut["energy_costed"] is False
+    assert mut["autonomy_note"].endswith("without an energy price: bess")
