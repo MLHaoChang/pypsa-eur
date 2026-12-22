@@ -465,6 +465,27 @@ describe('AC PF figures that leave something out', () => {
     expect(screen.getByText(/The flow balances them at “Site”\.$/)).toBeTruthy()
   })
 
+  it.each([
+    ['no list at all', {}],
+    ['one list missing', { unserved: null, no_balance: 3, above_rating: [], balancing: [], without_generator: [] }],
+  ])('shows stored notes that lack fields as no notes: %s', async (_name, notes) => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes } as never)
+    load(3)
+    renderPage()
+    expect(await screen.findByText(/The AC figures cover 3 of 4 snapshots/)).toBeTruthy()
+    expect(screen.queryByText(/record is incomplete/)).toBeNull()
+  })
+
+  it('names the snapshots left out that have a time, and counts the others', async () => {
+    const row = { snapshot: null, period: null, ok: false }
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, converged_list: [row] } as never)
+    vi.mocked(resultsApi.getLosses).mockResolvedValue({ ...losses(2), hours: { total: 4, solved: 2,
+      left_out: [{ snapshot: null, period: null }, { snapshot: '2030-01-01T03:00:00', period: null }] } } as never)
+    renderPage()
+    expect(await screen.findByText(/No solution for .*03:00.* and 1 more/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'unknown time' })).toHaveProperty('disabled', true)
+  })
+
   it('folds a long list of notes', async () => {
     vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
       unserved: null, no_balance: 0, balancing: [], without_generator: [], single_buses: [],

@@ -1038,7 +1038,7 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
     kind = state.get('kind')
     metrics: dict[str, dict] = {}
     summary: dict[str, Any] = {'solver_kind': kind, 'condition': state.get('condition')}
-    from services.run_grid_pf import flow_failed
+    from services.run_grid_pf import failure_reason, flow_failed
 
     run_status = 'failed' if status == 'failed' or flow_failed(state) else (
         'completed' if status == 'completed' else 'interrupted')
@@ -1057,7 +1057,7 @@ def publish_foreground_run(token: dict | None, ctx: Any) -> dict | None:
         summary['metrics'] = copy.deepcopy(metrics)
     elif run_status == 'failed':
         error = {'error_kind': 'solver_failed',
-                 'message': str((state.get('ac_pf_error') if flow_failed(state) else state.get('condition'))
+                 'message': str((failure_reason(state) if flow_failed(state) else state.get('condition'))
                                 or 'The solve failed.')[:500]}
     sections = None
     fingerprint = None

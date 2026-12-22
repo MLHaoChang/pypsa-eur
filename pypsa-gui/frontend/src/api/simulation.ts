@@ -1505,7 +1505,7 @@ export interface AcPfNotes {
 
 // One AC PF convergence row: `ok: null` means PyPSA did not report convergence
 // for that snapshot (unknown: neither converged nor failed).
-export type AcPfConvergenceRow = { snapshot: string; period?: number | string | null; ok: boolean | null }
+export type AcPfConvergenceRow = { snapshot: string | null; period?: number | string | null; ok: boolean | null }
 
 /** One card of the Results headline strip (`GET /results/headline_kpis`). */
 export interface HeadlineCard {
@@ -2105,7 +2105,7 @@ export const resultsApi = {
     total_demand_mwh: number | null
     loss_pct_of_demand: number | null
     // AC PF only: the figures cover the solved snapshots. `left_out` names at most 50 of the others.
-    hours?: { total: number; solved: number; left_out: Array<{ snapshot: string; period: number | string | null }> } | null
+    hours?: { total: number; solved: number; left_out: Array<{ snapshot: string | null; period: number | string | null }> } | null
     by_branch: Array<{ component: string; name: string; loss_mwh: number; peak_mw: number; share_pct: number }>
   }>('/results/losses', tsParams(source)).then(r => r.status === 204 ? null : r.data),
   // Stage 2 (AC PF) status. `available=false` when no AC PF has run since

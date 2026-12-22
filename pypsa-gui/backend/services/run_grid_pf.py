@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from services import assumed_rating
+from services.results import stored_flow
 
 NO_PF = (
     "no_ac_pf",
@@ -48,7 +49,7 @@ def failure_reason(state: dict) -> str | None:
     its own leaves the solve's condition alone; one that followed a solve is named in it."""
     condition = state.get("condition")
     chained = condition.partition(_FAILED)[2] if isinstance(condition, str) else ""
-    return state.get("ac_pf_error") or chained or None
+    return stored_flow.reason(state.get("ac_pf_error")) or stored_flow.reason(chained)
 
 
 def lp_solved(state: dict) -> bool:
@@ -61,7 +62,7 @@ def lp_solved(state: dict) -> bool:
 
 def flow_failed(state: dict) -> bool:
     """Whether the job itself, an AC power flow that the user started on its own, failed."""
-    return state.get("kind") == "ac_pf" and bool(state.get("ac_pf_error"))
+    return state.get("kind") == "ac_pf" and stored_flow.reason(state.get("ac_pf_error")) is not None
 
 
 BRANCHES = (

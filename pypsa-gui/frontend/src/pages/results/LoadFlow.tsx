@@ -1076,18 +1076,18 @@ export default function LoadFlow() {
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {failedList.map((r, i) => {
-                    const key = keyForSnap(r.snapshot, r.period ?? null)
+                    const key = keyForSnap(r.snapshot ?? '', r.period ?? null)
                     const idx = snapIndexByKey.get(key) ?? -1
-                    const label = r.period != null
-                      ? `${r.period} · ${shortStamp(r.snapshot)}`
-                      : shortStamp(r.snapshot)
+                    // A stored row whose time can't be read has no jump.
+                    const stamp = r.snapshot == null ? 'unknown time' : shortStamp(r.snapshot)
+                    const label = r.period != null ? `${r.period} · ${stamp}` : stamp
                     return (
                       <button
                         key={`${key}-${i}`}
                         onClick={() => idx >= 0 && setResultsSnapshotIdx(idx)}
                         disabled={idx < 0}
                         className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-danger/40 text-danger hover:bg-danger/10 disabled:opacity-40"
-                        title={`Jump to snapshot ${r.snapshot}${r.period != null ? ` (period ${r.period})` : ''}`}
+                        title={`Jump to snapshot ${r.snapshot ?? '(unknown time)'}${r.period != null ? ` (period ${r.period})` : ''}`}
                       >
                         {label}
                       </button>
@@ -1489,8 +1489,8 @@ function LossHoursNote({ hours }: { hours: LossHours }) {
     return <p className="text-[11px] text-danger mt-1.5">No loss figures: the AC power flow found no solution for any of the {hours.total} snapshots. Check the resistance, reactance and rated voltage of the lines and transformers.</p>
   }
   const left = hours.total - hours.solved
-  const shown = hours.left_out.slice(0, 5)
-    .map(h => h.period != null ? `${h.period} · ${shortStamp(h.snapshot)}` : shortStamp(h.snapshot))
+  const shown = hours.left_out.filter(h => h.snapshot != null).slice(0, 5)
+    .map(h => h.period != null ? `${h.period} · ${shortStamp(h.snapshot!)}` : shortStamp(h.snapshot!))
   const more = left - shown.length
   return (
     <p className="text-[11px] text-danger mt-1.5">
@@ -1510,7 +1510,8 @@ const quoted = (name: string) => `“${name}”`
 
 function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; lossesModelled: boolean }) {
   const [showAll, setShowAll] = useState(false)
-  if (notes == null) return null
+  // Stored notes that lack a list read as a flow from before the notes existed.
+  if (notes == null || ![notes.above_rating, notes.balancing, notes.without_generator, notes.single_buses].every(Array.isArray)) return null
   // A generator above its limit is one line, with what it adds to the plan.
   const above = new Set(notes.above_rating.map(g => g.generator))
   const lines = [

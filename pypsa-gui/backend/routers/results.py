@@ -114,7 +114,7 @@ from services.results.curtailment import compute_curtailment
 from services.results.unit_commitment import compute_unit_commitment
 from services.results.statistics import compute_statistics
 from services.results.loads import compute_load_results
-from services.results import solved_hours
+from services.results import solved_hours, stored_flow
 from services.results.losses import compute_losses_summary
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results.process_view import compute_process_view
@@ -911,6 +911,7 @@ def get_ac_pf_status():
     s = _state_snapshot()
     available = (s.get("ac_pf_results") is not None
                  and s.get("ac_pf_convergence") is not None)
+    rows = stored_flow.rows(s.get("ac_pf_convergence_list"))
     if not available:
         from services.run_grid_pf import INTERNAL_ERROR, failure_reason
 
@@ -925,16 +926,16 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
-        # Null for a flow run before these notes existed.
-        "notes": s.get("ac_pf_notes"),
+        # Null for a flow run before these notes existed, and for stored notes that can't be read.
+        "notes": stored_flow.notes(s.get("ac_pf_notes")),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
         # `[{snapshot, period?, ok}, ...]` — which is parallel to n.snapshots
         # and disambiguates each entry. Both fields are emitted for
         # backward compatibility.
-        "converged_per_snapshot": s.get("ac_pf_convergence") or {},
-        "converged_list": s.get("ac_pf_convergence_list") or [],
+        "converged_per_snapshot": stored_flow.convergence_map(s.get("ac_pf_convergence")),
+        "converged_list": rows,
         # `converged_count` is null while any snapshot's convergence is
         # unknown (AA-12): never `or 0`, which would read "0 of n converged".
         # `known_converged_count` is for display only ("k / n · u unknown");
@@ -942,8 +943,7 @@ def get_ac_pf_status():
         # before AA-12 has no `ac_pf_unknown_count` and every row known.
         "converged_count": s.get("ac_pf_converged_count"),
         "known_converged_count": sum(
-            1 for row in (s.get("ac_pf_convergence_list") or [])
-            if isinstance(row, dict) and row.get("ok") is True),
+            1 for row in rows if row["ok"] is True),
         "unknown_count": s.get("ac_pf_unknown_count") or 0,
         "total_snapshots": s.get("ac_pf_total_snapshots") or 0,
     }

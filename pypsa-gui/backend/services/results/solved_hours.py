@@ -12,6 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from services.results import stored_flow
+
 #: Hours without a solution that `summary` names; its counts cover all of them.
 MAX_NAMED = 50
 #: Tables of the AC record that the optimisation wrote and the flow does not change.
@@ -57,8 +59,8 @@ def summary(state, snapshots) -> dict:
     named = []
     if isinstance(rows, list) and len(rows) == len(ok):
         named = [
-            {"snapshot": r.get("snapshot"), "period": r.get("period")}
-            for r, solved in zip(rows, ok)
-            if not solved and isinstance(r, dict)
+            {"snapshot": r["snapshot"], "period": r["period"]}
+            for r, stored, solved in zip(stored_flow.rows(rows), rows, ok)
+            if not solved and isinstance(stored, dict)
         ]
     return {"total": len(ok), "solved": int(ok.sum()), "left_out": named[:MAX_NAMED]}
