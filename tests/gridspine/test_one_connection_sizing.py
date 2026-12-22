@@ -91,7 +91,8 @@ def test_nothing_is_bought_for_two_transformers_that_may_be_one(tmp_path, method
     n, spec = site(None, pair_mva=pair_mva)
     out = run(tmp_path, n, spec=spec)
     result = invest_campus(out, method=method)
-    (said,) = [u for u in result["unresolved"] if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")]
+    said, *more = [u for u in result["unresolved"] if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")]
+    assert said["need"].startswith("transformer ") and [u["need"] for u in more] == (["reactive"] if pair_mva is None else [])
     table = pd.read_csv(out / INVESTMENT_CSV)
     rows = table[table["need"] == said["need"]]
     assert set(rows["status"]) == {"unresolved"} and rows["capex_eur"].sum() == 0
@@ -110,7 +111,7 @@ def test_nothing_is_bought_for_two_cables_that_may_be_one(tmp_path, method):
     out = run(tmp_path, n, spec=spec)
     result = invest_campus(out, method=method)
     said = {u["need"] for u in result["unresolved"] if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")}
-    assert said == {f"cable {c}" for c in halves(spec, "cables")}
+    assert said == {f"cable {c}" for c in halves(spec, "cables")} | {"reactive"}
     table = pd.read_csv(out / INVESTMENT_CSV)
     assert table.loc[table["need"].isin(said), "capex_eur"].sum() == 0
     assert (table.loc[table["need"].str.startswith("transformer "), "status"] == "chosen").any()
