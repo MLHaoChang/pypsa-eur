@@ -18,14 +18,20 @@ Rules beyond that:
 * ``GROUPS`` are values that only mean something together: one typed value
   keeps the group.
 * A unit's MVA is its MW over the power factor the merged unit states.
-* An element the solve newly built is added. One whose bus the file does not
-  have, or a unit the user deleted, is refused. A branch the user deleted
-  stays out and is noted.
+* An element the solve newly built is added. Refused by name: one whose bus
+  the file does not have, one the user deleted, a branch beside one of the
+  file that the project does not know (the path would count twice), and a
+  branch that never conducts beside one of the file (the file cannot say
+  "open").
 * An element the draft no longer has goes when nothing in it was typed, else
   the merge is refused.
+* The island blocks of units the file already has, and the island
+  requirements, stay as they are (issue 03): only the lists of units in them
+  (``ride_through_storage``, ``it_load``) follow a unit added or removed.
 * ``f_hz`` and ``name`` are the file's.
 * Without a record (``None``), ``legacy_record`` tells the app's values from
-  their tags and from how the draft works them out.
+  their tags and from how the draft works them out. It holds no island block
+  of a unit that stays: nothing says who wrote it.
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ import copy
 import math
 from dataclasses import dataclass
 
+from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import (
     GENSET_PF,
     INVERTER_PF,
@@ -45,9 +52,14 @@ from gridspine.producers.campus import (
     TIE_R,
     TIE_X,
     TYPICAL_SK_MVA,
+    _never_conducts,
     _trafo_class,
+    balance_note,
+    campus_hourly,
+    draft_campus,
     rated_mva,
     short_names,
+    units_by_pypsa_name,
 )
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
@@ -64,12 +76,11 @@ _RATING = ("p_mw", "s_mva")
 _TRAFO = ("sn_mva", "vk_percent", "vkr_percent", "pfe_kw", "i0_percent")
 _LINE = ("length_km", "r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km")
 _GRID = ("sk_max_mva", "sk_min_mva", "rx_max", "rx_min")
-_TIE = ("p_connection_mw", "tie_normally_open")
 GROUPS = {
     "units": (_RATING,),
     "transformers": (_TRAFO,),
     "cables": (_LINE,),
-    "pcc": (_GRID, _TIE),
+    "pcc": (_GRID,),
 }
 #: Fields whose kept difference is noted on every run, not only when the draft
 #: moved: they are the project's, not a typical value the user improved on.
@@ -79,6 +90,8 @@ PROJECT_FIELDS = frozenset(
 )
 #: Per-unit data on the unit's own MVA: typed values of these are noted when it moved.
 ON_RATING = ("xd_pp", "k_sc", "rx_sc")
+#: A solved MW is over a typed rating beyond this: the solver's own tolerance.
+ABOVE_TOL_MW = 1e-3
 _BUS_REFS = ("bus", "hv_bus", "lv_bus", "from_bus", "to_bus")
 _IDENTITY = ("pypsa_name", "pypsa_share")
 _MISSING = object()
@@ -88,13 +101,16 @@ _MISSING = object()
 class CampusMerge:
     """``campus``: the merged mapping; ``record``: what to keep as the next
     record; ``notes``: ``{what, section, id, name, field, from, to}`` dicts.
-    ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``left_out`` (a
-    branch the user deleted), ``dropped`` (a typed value the new control mode
-    does not take), ``check`` (typed data on an MVA that moved)."""
+    ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``check`` (typed
+    data on an MVA that moved)."""
 
     campus: dict
     record: dict
     notes: list
+
+
+class SplitMoved(ContractError):
+    """The campus file splits a unit otherwise than the project's layout does."""
 
 
 class CampusMergeRefused(ContractError):
@@ -114,7 +130,10 @@ def _same(a, b) -> bool:
     if a is _MISSING or b is _MISSING:
         return a is b
     if _num(a) and _num(b):
-        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        try:
+            return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
+        except OverflowError:  # an integer no float holds
+            return a == b
     if isinstance(a, dict) and isinstance(b, dict):
         return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
@@ -226,55 +245,50 @@ def _merge_fields(mine, base, new, groups, note):
             note("updated", f, old, _get(new, f))
 
 
-def _merge_block(mine, base, new, note):
-    """Merge an island block or the island requirements into ``mine`` (all
-    three mappings): field by field, a nested mapping (the frequency limits)
-    by its own fields. A typed control mode keeps the block; a new one drops
-    the typed fields it does not take."""
-    m, b, n = (_get(d, "control") for d in (mine, base, new))
-    if not _same(m, n):
-        if not _same(m, b):
-            note("kept", "control", m, n)
-            return
-        for f in [f for f in mine if f not in new]:
-            if not _same(mine[f], _get(base, f)):
-                note("dropped", f, mine[f], _MISSING)
-            del mine[f]
-    for f in dict.fromkeys([*new, *base]):
-        m, b, n = _get(mine, f), _get(base, f), _get(new, f)
-        if _same(m, n):
-            continue
-        if all(isinstance(v, dict) and not _tagged(v) for v in (m, n)):
-            _merge_block(
-                m,
-                b if isinstance(b, dict) else {},
-                n,
-                lambda what, g, old, now, f=f: note(what, f"{f}.{g}", old, now),
-            )
-        elif _same(m, b):
-            _put(mine, f, n)
-            note("updated", f, m, n)
-        else:
-            note("kept", f, m, n)
-
-
-def _merge_island(mine, base, new, note):
-    m, b, n = (_get(d, "island") for d in (mine, base, new))
-    if _same(m, n):
-        return
-    if isinstance(m, dict) and isinstance(n, dict):
-        _merge_block(m, b if isinstance(b, dict) else {}, n, note)
-    elif _same(m, b):
-        _put(mine, "island", n)
-        note("updated", "island", m, n)
-    else:
-        note("kept", "island", m, n)
+def _all_assumed(v) -> bool:
+    """No value in ``v``, however deep, has a source other than assumed."""
+    if _tagged(v):
+        return v["source"] == "assumed"
+    return all(map(_all_assumed, v.values())) if isinstance(v, dict) else True
 
 
 def _untouched(el, base) -> bool:
-    return base is not None and all(
-        _same(_get(el, f), _get(base, f)) for f in {*el, *base} - set(_IDENTITY)
-    )
+    if base is None:
+        return False
+    skip = set(_IDENTITY)
+    if "island" not in base and _all_assumed(el.get("island")):
+        skip.add("island")  # a legacy record holds no island block
+    return all(_same(_get(el, f), _get(base, f)) for f in {*el, *base} - skip)
+
+
+def _ends(el) -> frozenset:
+    return frozenset(el[r] for r in _BUS_REFS if r in el)
+
+
+def _unit_lists(campus):
+    """``(owner, block, field)`` of every list of unit ids in the island data."""
+    for uid, u in _elements(campus, "units").items():
+        if "it_load" in (u.get("island") or {}):
+            yield uid, u["island"], "it_load"
+    if "ride_through_storage" in (campus.get("island") or {}):
+        yield None, campus["island"], "ride_through_storage"
+
+
+def _follow_lists(campus, drafted, added, removed, refusals):
+    """Take the units the merge removed out of the island lists of
+    ``campus``, and put in those it added where the draft lists them
+    (``drafted``: ``{(owner, field): ids}``)."""
+    for owner, block, f in _unit_lists(campus):
+        if owner in added:
+            continue  # the draft's own block
+        have = [i for i in block[f] if i not in removed]
+        have += [i for i in drafted.get((owner, f), ()) if i in added and i not in have]
+        if f == "it_load" and not have:
+            refusals.append(
+                f"The UPS “{owner}” protects only loads that are no longer in the solved project. Remove it from "
+                "the campus file, or name the loads it protects."
+            )
+        block[f] = have
 
 
 def _without(el, *fields) -> dict:
@@ -285,15 +299,19 @@ def _rated(el) -> bool:
     return "s_mva" in el and "p_mw" in el
 
 
-def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
-    """See the module docstring. The inputs are not changed. Raises
+def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset()) -> CampusMerge:
+    """See the module docstring. ``open_ties`` are the project's branches that
+    never conduct (``campus._never_conducts``). The inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way."""
     out = copy.deepcopy(mine)
     new = _relabel(new, mine)
     base = (
         legacy_record(mine, new) if record is None else _relabel(record, mine)
     )
+    drafted = {(owner, f): block[f] for owner, block, f in _unit_lists(new)}
     notes, refusals = [], []
+    added, removed = set(), set()
+    known = {b.get("pypsa_name") for s in ("transformers", "cables") for b in _elements(new, s).values()} - {None}
 
     def noter(section, eid, name):
         def note(what, field=None, old=_MISSING, now=_MISSING):
@@ -323,11 +341,12 @@ def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
                 continue  # still there, or the user's own element
             if _untouched(el, bases[eid]):
                 del out[section][eid]
+                removed.add((section, eid))
                 noter(section, eid, _name(eid, el))("removed")
             else:
                 refusals.append(
-                    f"{WORD[section]} {_name(eid, el)} is no longer in the solved project, but its data in "
-                    "the campus file was typed by you: remove it from the campus file"
+                    f"The latest solve no longer builds the {WORD[section]} “{_name(eid, el)}”, but you typed data "
+                    "for it in the campus file. Remove it there."
                 )
     for section in SECTIONS:
         news, bases = _elements(new, section), _elements(base, section)
@@ -341,7 +360,8 @@ def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
             if target is None:
-                _add(section, eid, el, record is not None and eid in bases, out, note, refusals)
+                _add(section, eid, el, record is not None and eid in bases, open_ties, known, out, note, refusals)
+                added.add((section, eid))
                 continue
             if eid in shared:  # the user drew one element as several
                 note("kept", None, _MISSING, _MISSING)
@@ -350,18 +370,18 @@ def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
             if section == "units" and not _same(target.get("kind"), el.get("kind")):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
-                        f"unit {_name(eid, el)} is a {target.get('kind')} in the campus file and a "
-                        f"{el.get('kind')} in the solved project, and you typed data for it: change its kind "
-                        "in the campus file"
+                        f"“{_name(eid, el)}” is a {target.get('kind')} in the campus file and a {el.get('kind')} in "
+                        "the solved project, and you typed data for it. Change its kind in the campus file."
                     )
                     continue
                 note("updated", "kind", target["kind"], el["kind"])
                 out[section][eid] = copy.deepcopy(el)
+                added.add((section, eid))
                 continue
             before = _get(target, "s_mva")
             if section == "units":
-                _merge_island(target, was, el, note)
-                if _rated(el):  # the new MW over the power factor the merged unit states
+                _put(el, "island", _get(was, "island"))  # the record's: this block did not follow
+                if _rated(el):  # the new MW over the power factor the file's unit states
                     mva = rated_mva({**target, "p_mw": el["p_mw"]})
                     el["s_mva"] = {**el["s_mva"], "value": mva}
             drop = (*_IDENTITY, "island")
@@ -372,13 +392,12 @@ def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
                 for f in ON_RATING:
                     if f in target and f in el and not _same(target[f], el[f]):
                         note("check", f, target[f], el[f])
-    if isinstance(out.get("island"), dict) and isinstance(new.get("island"), dict):
-        note = noter("island", "island", "island requirements")
-        _merge_block(out["island"], base.get("island") or {}, new["island"], note)
-    else:
-        _merge_island(out, base, new, noter("island", "island", "island requirements"))
+    units = [{eid for s, eid in ids if s == "units"} for ids in (added, removed)]
+    _follow_lists(out, drafted, *units, refusals)
+    _put(new, "island", _get(base, "island"))
+    _follow_lists(new, drafted, *units, [])
     if refusals:
-        raise CampusMergeRefused("; ".join(refusals))
+        raise CampusMergeRefused(" ".join(refusals))
     for section in ("cables", "transformers"):
         if section not in mine and not out.get(section):
             out.pop(section, None)
@@ -387,29 +406,47 @@ def merge_campus(record: dict | None, mine: dict, new: dict) -> CampusMerge:
     return CampusMerge(campus=out, record=new, notes=notes)
 
 
-def _add(section, eid, el, deleted, out, note, refusals):
+def _add(section, eid, el, deleted, open_ties, known, out, note, refusals):
     """A drafted element the campus file does not have."""
-    word, name = WORD[section], _name(eid, el)
-    if deleted and section != "units":
-        note("left_out")
-        return
+    name = _name(eid, el)
+    word = f"“{name}” ({_plain(el['p_mw']):.4g} MW)" if section == "units" else f"the {WORD[section]} “{name}”"
     if deleted:
-        refusals.append(
-            f"the solve built {word} {name} ({_plain(el['p_mw']):.4g} MW), which you removed from the campus file: "
-            "add it back"
-        )
+        refusals.append(f"The latest solve built {word}, but it was removed from the campus file. Add it there.")
         return
     if section == "buses":
-        refusals.append(f"bus {name} is new in the solved project and not in the campus file: add it")
+        refusals.append(f"The project has {word}, which is not in the campus file. Add it there.")
         return
     buses = set(_elements(out, "buses")) | {out["pcc"]["bus"]}
-    missing = [el[r] for r in _BUS_REFS if r in el and el[r] not in buses]
+    missing = [f"“{el[r]}”" for r in _BUS_REFS if r in el and el[r] not in buses]
     if missing:
         refusals.append(
-            f"the solve built {word} {name}, but its bus {', '.join(map(str, missing))} is not in the campus "
-            "file: add the bus"
+            f"The latest solve built {word}, but its bus {' and '.join(missing)} is not in the campus file. Add "
+            "the bus there."
         )
         return
+    if section != "units":
+        beside = [
+            (s, i, b)
+            for s in ("transformers", "cables")
+            for i, b in _elements(out, s).items()
+            if _ends(b) == _ends(el)
+        ]
+        if beside and el.get("pypsa_name") in open_ties:
+            s, i, b = beside[0]
+            refusals.append(
+                f"The project has {word}, a normally open tie beside the {WORD[s]} “{_name(i, b)}”. The campus "
+                "file cannot state an open branch, so the checks would count it as closed. Add it to the campus "
+                "file if you want that."
+            )
+            return
+        for s, i, b in beside:
+            if b.get("pypsa_name") not in known:
+                refusals.append(
+                    f"The latest solve built {word} between the same buses as the {WORD[s]} “{i}” of the campus "
+                    "file, which names no branch of the project, so the path could count twice. If they are the "
+                    f"same, give “{i}” the pypsa_name {name}."
+                )
+                return
     out.setdefault(section, {})[eid] = copy.deepcopy(el)
     note("added", "p_mw" if section == "units" else None, _MISSING, _get(el, "p_mw"))
 
@@ -461,24 +498,6 @@ def _app_grid(pcc) -> bool:
     )
 
 
-def _legacy_block(mine, new) -> dict:
-    """The settings win, unless the file states a value it measured or read
-    from a datasheet where the settings assume one."""
-    out = {}
-    for f, m in mine.items():
-        n = _get(new, f)
-        if _tagged(m):
-            typed = m["source"] != "assumed" and (not _tagged(n) or n["source"] == "assumed")
-        elif isinstance(m, dict) and isinstance(n, dict):
-            out[f] = _legacy_block(m, n)
-            continue
-        else:
-            typed = False
-        if not typed:
-            out[f] = m
-    return out
-
-
 def _app_fields(section, el, now) -> tuple:
     """The fields of one element that are the app's, before its island block."""
     if section == "units" and _app_rating(el):
@@ -509,13 +528,83 @@ def legacy_record(mine: dict, new: dict) -> dict:
             if now is None:
                 if "pypsa_name" not in el:
                     continue  # the user's own element
-                assumed = all(not _tagged(v) or v["source"] == "assumed" for v in el.values())
-                whole = assumed and (fields or section == "buses")
+                whole = _all_assumed(el) and (fields or section == "buses")
                 out[section][eid] = copy.deepcopy(el) if whole else {}
                 continue
             out[section][eid] = {f: copy.deepcopy(el[f]) for f in fields}
-            if isinstance(el.get("island"), dict):
-                out[section][eid]["island"] = _legacy_block(el["island"], now.get("island") or {})
-    if isinstance(mine.get("island"), dict):
-        out["island"] = _legacy_block(mine["island"], new.get("island") or {})
     return copy.deepcopy(out)
+
+
+def _check_splits(mine, new) -> None:
+    """Refuse a unit that a deployment-unit layout splits (DC 14) when the
+    file and the draft split it into other units or other shares."""
+    have, drafted = (
+        {name: dict(ids) for name, ids in units_by_pypsa_name(c["units"]).items()} for c in (mine, new)
+    )
+
+    def words(split):
+        return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
+
+    for name, ids in sorted(drafted.items()):
+        if name not in have or len(ids) + len(have[name]) == 2:  # one unit each: its id is the user's
+            continue
+        if set(ids) != set(have[name]) or any(
+            not math.isclose(ids[u], have[name][u], rel_tol=0.0, abs_tol=1e-9) for u in ids
+        ):
+            raise SplitMoved(
+                f"the campus file splits {name} as {words(have[name])}, but the project's layout drafts "
+                f"{words(ids)}; draft the campus again"
+            )
+
+
+# ── the solved project ──────────────────────────────────────────────────────
+
+
+@dataclass
+class Followed(CampusMerge):
+    """A merge with the solved project ``n``. ``above``: the hours the solve
+    runs a unit over a typed MW, ``{id, name, rated, hours, excess, of_year}``
+    each. ``balance``: ``campus._balance_note``'s line for the merged file."""
+
+    above: list
+    balance: list
+
+
+def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None) -> Followed:
+    """``mine`` (the mapping under ``campus``) merged with the draft of ``n``
+    at the file's own frequency; ``record`` and the rest as in
+    ``merge_campus`` and ``draft_campus``."""
+    new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec["campus"]
+    _check_splits(mine, new)
+    ties = {x for x in n.links.index if _never_conducts(n, x)}
+    merge = merge_campus(record, mine, new, open_ties=ties)
+    spec = {"campus": merge.campus}
+    build_campus(spec)
+    return Followed(
+        merge.campus, merge.record, merge.notes, above=_above(n, spec, merge.notes), balance=balance_note(n, spec)
+    )
+
+
+def _above(n, spec, notes) -> list:
+    kept = {x["id"]: x for x in notes if x["what"] == "kept" and x["field"] == "p_mw"}
+    if not kept:
+        return []
+    hourly, pcc = campus_hourly(n, spec)
+    of_year = pcc["period"].nunique() == 1 and bool((pcc["weight"] == 1.0).all())
+    out = []
+    for uid, note in kept.items():
+        rated = float(spec["campus"]["units"][uid]["p_mw"]["value"])
+        over = hourly.loc[hourly["unit_id"] == uid, "p_mw"].abs() - rated
+        over = over[over > ABOVE_TOL_MW]
+        if len(over):
+            out.append(
+                {
+                    "id": uid,
+                    "name": note["name"],
+                    "rated": rated,
+                    "hours": len(over),
+                    "excess": float(over.max()),
+                    "of_year": of_year,
+                }
+            )
+    return out

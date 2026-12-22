@@ -12,8 +12,8 @@ import pytest
 
 from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import draft_campus
-from gridspine.producers.campus_merge import CampusMergeRefused, merge_campus
-from gridspine.schema.island import validate_island_config
+from gridspine.producers.campus_merge import CampusMergeRefused, follow_solve, merge_campus
+from gridspine.schema.island import validate_island_config, validate_unit_island
 
 
 def a(v, source="assumed"):
@@ -184,7 +184,7 @@ def refusal(*args, **kw):
 
 def test_a_unit_the_user_deleted_is_refused_by_name():
     words = refusal({"pv": 3.0}, BIGGER, lambda c: c["units"].pop("PV"))
-    assert "pv (8 MW)" in words and "you removed" in words
+    assert "“pv” (8 MW)" in words and "was removed from" in words
 
 
 def test_a_unit_on_a_bus_the_file_lacks_is_refused_by_name():
@@ -192,7 +192,7 @@ def test_a_unit_on_a_bus_the_file_lacks_is_refused_by_name():
             ("Link", "tie2", dict(bus0="mv", bus1="new", p_nom=9.0)),
             ("Generator", "gen2", dict(bus="new", carrier="diesel", p_nom=9.0))]  # fmt: skip
     words = refusal({}, {"extra": more})
-    assert "bus new" in words and "gen2" in words and "tie2" in words
+    assert "bus “new”" in words and "gen2" in words and "tie2" in words
 
 
 def test_every_reason_is_named_at_once():
@@ -210,13 +210,54 @@ def test_a_unit_no_longer_built_goes_unless_the_user_typed_in_it(record):
     assert "BESS" not in out.campus["units"] and what(out, "removed") == {("bess", None)}
     assert "BESS" not in out.record["units"]
     words = refusal({}, {"bess": 0.0}, lambda c: c["units"]["BESS"].update(k_sc=typed(1.4)), record)
-    assert "bess" in words and "typed by you" in words
+    assert "bess" in words and "you typed" in words
 
 
-def test_a_branch_the_user_deleted_stays_out_and_is_named():
+def test_a_branch_the_user_deleted_is_refused_by_name():
     second = [("Link", "tie2", dict(bus0="mv", bus1="far", p_nom=9.0))]
-    out = follow({"extra": second}, {**BIGGER, "extra": second}, lambda c: c["cables"].pop("TIE2"))
-    assert "TIE2" not in out.campus["cables"] and what(out, "left_out") == {("tie2", None)}
+    words = refusal({"extra": second}, {**BIGGER, "extra": second}, lambda c: c["cables"].pop("TIE2"))
+    assert "cable “tie2”" in words and "was removed from" in words
+
+
+TIE2 = [("Link", "tie2", dict(bus0="poc", bus1="mv", p_nom=9.0))]
+
+
+def test_a_new_branch_between_buses_of_the_file_is_added():
+    out = follow({}, {"extra": TIE2})
+    assert out.campus == draft(extra=TIE2) and what(out, "added") == {("tie2", None)}
+
+
+@pytest.mark.parametrize("name", [None, "old_tie"])
+def test_a_new_branch_beside_one_the_project_does_not_know_is_refused(name):
+    def edit(c):
+        spare = c["transformers"]["SPARE"] = copy.deepcopy(c["transformers"]["TIE"])
+        del spare["pypsa_name"]
+        if name:
+            spare["pypsa_name"] = name
+
+    words = refusal({}, {"extra": TIE2}, edit)
+    assert "tie2" in words and "SPARE" in words
+    assert "SPARE" in follow({}, BIGGER, edit).campus["transformers"]  # alone, it is the user's
+
+
+def test_a_new_open_tie_does_not_become_a_closed_path():
+    never = [("Link", "tie2", {**TIE2[0][2], "p_max_pu": 0.0})]
+    old = draft()
+    with pytest.raises(CampusMergeRefused, match="“tie2”, a normally open tie beside the transformer “tie”"):
+        follow_solve(hub(extra=never), old, old)
+    out = follow_solve(hub(extra=TIE2), old, old)
+    assert out.campus == draft(extra=TIE2)
+
+
+def test_a_tie_the_new_solve_opens_is_open_beside_a_typed_connection():
+    old = draft()
+    mine = copy.deepcopy(old)
+    mine["pcc"]["p_connection_mw"] = typed(55.0)
+    n = hub()
+    n.links["p_max_pu"] = 0.0
+    out = follow_solve(n, old, mine)
+    assert out.campus["pcc"]["tie_normally_open"] is True
+    assert out.campus["pcc"]["p_connection_mw"] == typed(55.0)
 
 
 def test_an_element_the_user_added_stays():
@@ -238,78 +279,114 @@ def test_the_frequency_and_name_are_the_files():
     assert (out.campus["f_hz"], out.campus["name"]) == (60, "MY_SITE") and out.notes == []
 
 
-# ── the island blocks ────────────────────────────────────────────────────────
+# ── the island blocks: issue 03 lets them follow ────────────────────────────
 
 
 @pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
-def test_the_island_block_follows_the_settings(record):
-    out = follow({"island": settings()}, {"island": settings(droop_pct=a(1.0))}, record=record)
-    assert out.campus["units"]["BESS"]["island"]["droop_pct"] == a(1.0)
-    assert what(out, "updated") == {("bess", "droop_pct")}
-
-
-@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
-def test_a_typed_island_value_stays_and_is_named(record):
+def test_the_island_data_of_the_file_stays_as_it_is(record):
     def edit(c):
         c["units"]["BESS"]["island"]["droop_pct"] = typed(2.0)
 
-    out = follow({"island": settings()}, {"island": settings()}, edit, record)
-    assert out.campus["units"]["BESS"]["island"]["droop_pct"] == typed(2.0)
-    (note,) = [n for n in out.notes if n["what"] == "kept"]
-    assert (note["from"], note["to"]) == (2.0, 4.0)
+    old, new = settings(), settings(droop_pct=a(1.0))
+    for change in (lambda c: None, edit):
+        out = follow({"island": old}, {**BIGGER, "island": new}, change, record)
+        mine = draft(island=old)
+        change(mine)
+        assert out.campus["units"]["BESS"]["island"] == mine["units"]["BESS"]["island"]
+        assert out.campus["island"] == mine["island"]
+        assert out.campus["units"]["BESS"]["p_mw"]["value"] == 25.0
+    assert ("island" in out.record) is record  # issue 03 can tell "typed" from "not known"
+    if record:
+        assert out.record["units"]["BESS"]["island"] == draft(island=old)["units"]["BESS"]["island"]
 
 
-def test_the_mva_uses_the_power_factor_the_file_keeps():
+def test_the_mva_uses_the_power_factor_the_file_states():
     def edit(c):
         c["units"]["BESS"]["island"]["pf_rated"] = typed(0.8)
 
     out = follow({"island": settings()}, {"island": settings(), "bess": 20.0}, edit)
     assert out.campus["units"]["BESS"]["s_mva"] == a(25.0)
     again = merge_campus(out.record, out.campus, draft(island=settings(), bess=20.0))
-    assert again.campus == out.campus and what(again, "kept") == {("bess", "pf_rated")}
+    assert again.campus == out.campus and again.notes == []
 
 
-def test_a_new_control_mode_takes_its_own_fields():
-    vsm = {k: v for k, v in BESS.items() if k != "tau_f_s"} | {"control": "gfm_vsm", "H_v_s": a(4.0)}
+NEW_BESS = [("StorageUnit", "bess2", dict(bus="mv", p_nom=9.0, max_hours=2.0))]
+
+
+def ride(*names):
     raw = settings()
-    new = validate_island_config(
-        {"units": {"bess": vsm, "it": {"kind": "load", "critical": True}},
-         "requirements": {"scenarios": ["seamless"], "bridge_s": a(1.0), "sustained_h": a(4.0),
-                          "rocof_window_ms": a(500.0), "gfm_margin": a(0.1), "genset_redundancy_n": a(0),
-                          "frequency_limits": {"transition": LIMITS, "steady_island": LIMITS}}}
-    )  # fmt: skip
-
-    def edit(c):
-        c["units"]["BESS"]["island"].update(tau_f_s=typed(0.3), droop_pct=typed(2.0))
-
-    out = follow({"island": raw}, {"island": new}, edit)
-    block = out.campus["units"]["BESS"]["island"]
-    assert block["control"] == "gfm_vsm" and "tau_f_s" not in block and block["H_v_s"] == a(4.0)
-    assert block["droop_pct"] == typed(2.0)
-    assert what(out, "dropped") == {("bess", "tau_f_s")}
+    raw["requirements"]["ride_through_storage"] = list(names)
+    return raw
 
 
-def test_a_typed_control_mode_keeps_its_block():
-    def edit(c):
-        block = c["units"]["BESS"]["island"]
-        del block["tau_f_s"]
-        block.update(control="gfm_vsm", H_v_s=typed(5.0))
-
-    out = follow({"island": settings()}, {"island": settings(droop_pct=a(1.0))}, edit)
-    block = out.campus["units"]["BESS"]["island"]
-    assert block["control"] == "gfm_vsm" and block["droop_pct"] == a(4.0)
-    assert what(out, "kept") == {("bess", "control")}
+def test_an_added_battery_takes_its_block_and_joins_the_ride_through():
+    out = follow({"island": ride("bess")}, {"island": ride("bess", "bess2"), "extra": NEW_BESS})
+    assert out.campus == draft(island=ride("bess", "bess2"), extra=NEW_BESS)
+    assert out.record == out.campus
+    alone = follow({"island": ride("bess")}, {"island": ride("bess"), "extra": NEW_BESS})
+    assert alone.campus["island"]["ride_through_storage"] == ["BESS"]
 
 
-def test_a_frequency_limit_typed_in_the_file_stays_alone():
-    def edit(c):
-        c["island"]["frequency_limits"]["transition"]["f_min_hz"] = typed(48.0)
+@pytest.mark.parametrize("record", [True, False], ids=["record", "no record"])
+def test_a_removed_battery_leaves_the_ride_through(record):
+    both = {"island": ride("bess", "bess2"), "extra": NEW_BESS}
+    out = follow(both, {"island": ride("bess")}, record=record)
+    assert out.campus == draft(island=ride("bess"))
+    words = refusal(both, {"island": ride("bess")},
+                    lambda c: c["units"]["BESS2"]["island"].update(droop_pct=typed(2.0)), record)  # fmt: skip
+    assert "bess2" in words and "you typed" in words
 
-    out = follow({"island": settings()}, {"island": settings()}, edit)
-    assert out.campus["island"]["frequency_limits"]["transition"]["f_min_hz"] == typed(48.0)
-    assert what(out, "kept") == {("island requirements", "frequency_limits.transition.f_min_hz")}
+
+def test_a_ups_follows_the_loads_it_protects():
+    def site(*loads):
+        raw = settings()
+        raw["units"]["ups"] = validate_unit_island("ups", "ups", {
+            "it_load": list(loads), "walk_in_s": a(10.0), "f_window_hz": a(2.0),
+        })  # fmt: skip
+        extra = [("StorageUnit", "ups", dict(bus="far", p_nom=6.0, max_hours=0.1))]
+        extra += [("Load", x, dict(bus="far", p_set=1.0)) for x in loads if x != "it"]
+        return {"island": raw, "extra": extra}
+
+    one, two = site("it"), site("it", "it2")
+    there = follow(one, two)
+    assert there.campus["units"]["UPS"]["island"]["it_load"] == ["IT", "IT2"]
+    assert there.record["units"]["UPS"]["island"]["it_load"] == ["IT", "IT2"]
+    assert follow(two, one).campus["units"]["UPS"]["island"]["it_load"] == ["IT"]
+    words = refusal(two, one, lambda c: c["units"]["UPS"]["island"].update(it_load=["IT2"]))
+    assert "UPS" in words and "no longer in the solved project" in words
 
 
-def test_settings_added_after_the_draft_reach_the_file():
-    out = follow({}, {"island": settings()})
-    assert out.campus == draft(island=settings())
+# ── with the solved project ─────────────────────────────────────────────────
+
+
+def solved(**kw):
+    n = hub(**kw)
+    for tbl, col, p in (("generators", "gen", [20.0, 8.0]), ("storage_units", "bess", [0.0, 0.0])):
+        frame = getattr(n, f"{tbl}_t").p
+        frame[col] = p
+    n.loads_t.p["it"] = [5.0, 5.0]
+    n.links_t.p0["tie"], n.links_t.p1["tie"] = [-15.0, -3.0], [15.0, 3.0]
+    n.lines_t.p0["feeder"], n.lines_t.p1["feeder"] = [5.0, 5.0], [-5.0, -5.0]
+    return n
+
+
+def test_the_hours_above_a_kept_rating_are_counted():
+    old = draft()
+    mine = copy.deepcopy(old)
+    mine["units"]["GEN"].update(p_mw=typed(12.0), s_mva=typed(15.0))
+    out = follow_solve(solved(gen=20.0), old, mine)
+    assert out.above == [{"id": "GEN", "name": "gen", "rated": 12.0, "hours": 1, "excess": 8.0, "of_year": True}]
+    assert out.balance == []
+    assert follow_solve(solved(gen=20.0), old, old).above == []
+    n = solved(gen=20.0)
+    n.snapshot_weightings["objective"] = 2.0
+    assert follow_solve(n, old, mine).above[0]["of_year"] is False
+
+
+def test_the_balance_of_the_merged_file_names_what_is_missing():
+    n = solved()
+    n.add("StorageUnit", "extra", bus="mv", p_nom=0.0)
+    n.storage_units_t.p["extra"] = [4.0, 0.0]
+    n.links_t.p0["tie"], n.links_t.p1["tie"] = [-19.0, -3.0], [19.0, 3.0]
+    (line,) = follow_solve(n, draft(), draft()).balance
+    assert "hourly balance" in line

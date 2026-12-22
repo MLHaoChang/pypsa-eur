@@ -1056,6 +1056,16 @@ def _list_unread(n, drafted, carrier, where, cut, skipped):
             skipped.append(f"store {name}: holds {carrier.get(bus, 'energy')}, so it has no electrical unit")
 
 
+def balance_note(n, spec) -> list:
+    """``_balance_note`` of a campus file ``spec`` of the project ``n``, over
+    the AC buses in service that reach its connection point."""
+    carrier = n.buses["carrier"].fillna("AC") if "carrier" in n.buses.columns else pd.Series("AC", index=n.buses.index)
+    ac = [b for b in n.buses.index if carrier[b] in _AC]
+    ends = _branch_ends(n, ac)
+    joined = _reached(spec["campus"]["pcc"].get("pypsa_name"), [(b0, b1) for _, b0, b1, off in ends if not off])
+    return _balance_note(n, spec, [b for b in ac if b in joined])
+
+
 BALANCE_TOL_MW, BALANCE_TOL_OF_LOAD = 0.1, 1e-3
 
 
