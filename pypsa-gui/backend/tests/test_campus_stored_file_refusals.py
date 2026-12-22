@@ -29,6 +29,11 @@ UNREADABLE = {
     "self": "a: &a [*a]",
     "date": "a: 2030-02-31",
     "syntax": "a: [",
+    "bool": "a: !!bool x",
+    "int": "a: !!int ''",
+    "timestamp": "a: !!timestamp x",
+    "20,000 brackets": "a: " + "[" * 20_000 + "]" * 20_000,
+    "surrogate": 'a: {"b\\ud800": 1}',
 }
 ODD = {
     **UNREADABLE,
@@ -165,6 +170,16 @@ def test_a_save_over_http_refuses_a_text_that_cannot_be_read(client, hub, text):
         r = client.put(f"/api/campus-electrical/Hub/{path}", json={"yaml": text})
         assert r.status_code == 422, path
         assert len(r.text) < 1500
+
+
+def test_a_bus_name_that_cannot_be_written_is_refused_over_http(client, hub):
+    _row, d = hub
+    text = 'campus:\n  buses: {"b\\ud800": {}}\n  pcc: {bus: PCC}\n  units: {L: {}}\n'
+    r = client.put("/api/campus-electrical/Hub/campus", json={"yaml": text})
+    assert r.status_code == 422
+    assert (
+        "line 2: a text holds a character that cannot be written" in r.json()["detail"]
+    )
 
 
 @pytest.mark.parametrize("text", UNREADABLE.values(), ids=UNREADABLE)

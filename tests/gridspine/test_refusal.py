@@ -88,12 +88,18 @@ def test_a_file_the_app_wrote_reads_back():
         ("a: " + "[" * 50 + "]" * 50, "line 1: values are nested more than 50 deep"),
         ("a: " + "9" * 5000, "line 1: a whole number has more than 3000 digits"),
         ("a: 0x" + "f" * 5000, "line 1: a whole number has more than 3000 digits"),
-        ("a: 2030-02-31", "a value cannot be read: "),
-        ("a: !!bool foo", "a value cannot be read: "),
-        ("a: !!timestamp foo", "a value cannot be read: "),
-        ('a: !!int ""', "a value cannot be read: "),
-        ("a: 1" + ":1" * 400 + ".5", "a value cannot be read: "),
-        ("a: !!float " + "x" * 5000, "a value cannot be read: "),
+        ("a: 2030-02-31", "line 1: a value cannot be read as its type$"),
+        ("a: !!bool foo", "line 1: a value cannot be read as its type$"),
+        ("a: !!timestamp foo", "line 1: a value cannot be read as its type$"),
+        ('a: !!int ""', "line 1: a value cannot be read as its type$"),
+        ("a: 1" + ":1" * 400 + ".5", "line 1: a value cannot be read as its type$"),
+        ("a: !!float " + "x" * 5000, "line 1: a value cannot be read as its type$"),
+        (
+            "a: 1\nb: [2,\n  !!int ''\n]\nc: 3",
+            "line 3: a value cannot be read as its type$",
+        ),
+        ('a: 1\n"b\\ud800": 1', "line 2: a text holds a character that cannot be"),
+        ('a: 1\nb: "\\udfff"', "line 2: a text holds a character that cannot be"),
         ("\na: &a [*a]", "line 2: the value contains itself"),
     ],
 )
@@ -106,13 +112,19 @@ def test_a_text_that_cannot_be_read_is_refused_by_name(text, match):
 def test_the_bounds_are_the_last_accepted_values(monkeypatch):
     assert load_yaml("a: " + "[" * 49 + "]" * 49)
     assert load_yaml("a: " + "9" * 3000) == {"a": int("9" * 3000)}
+    assert load_yaml('a: "\\ud7ff\\ue000"') == {"a": "\ud7ff\ue000"}
     monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 22)
-    text = "a: &a [bcd, ef]\nb: [*a]"  # 1 + (a 2, [bcd, ef] 8) + (b 2, [*a] 9) = 22
+    assert load_yaml("a: b  # a comment here") == {"a": "b"}
+    with pytest.raises(ContractError, match="the file is longer than 22 characters"):
+        load_yaml("a: b  # a comment here.")
+    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 30)
+    # 1 + (a 2, [bcd, ef] 8) + (b 2, [*a, *a] 17) = 30
+    text = "a: &a [bcd, ef]\nb: [*a, *a]"
     assert load_yaml(text)
-    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 21)
+    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 29)
     with pytest.raises(
         ContractError,
-        match="longer than 21 characters",
+        match="the value is longer than 29 characters",
     ):
         load_yaml(text)
     with pytest.raises(yaml.YAMLError):

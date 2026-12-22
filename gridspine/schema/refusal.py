@@ -112,6 +112,16 @@ def text_name(where, field, v) -> str:
     return str(v)
 
 
+class _Loader(yaml.SafeLoader):
+    """``SafeLoader`` that keeps the line of the value it is building."""
+
+    line = 0
+
+    def construct_object(self, node, deep=False):
+        self.line = node.start_mark.line + 1
+        return super().construct_object(node, deep)
+
+
 def _check_nodes(root) -> None:
     """Refuse a document past the bounds above, by its nodes."""
     chars, depth, open_, todo = {}, {}, set(), [(root, False)]
@@ -121,6 +131,10 @@ def _check_nodes(root) -> None:
         if k in chars:
             continue
         if isinstance(node, yaml.ScalarNode):
+            if any("\ud800" <= c <= "\udfff" for c in node.value):
+                raise UnreadableYaml(
+                    f"line {node.start_mark.line + 1}: a text holds a character that cannot be written"
+                )
             if node.tag == "tag:yaml.org,2002:int" and len(node.value) > MAX_INT_CHARS:
                 raise UnreadableYaml(
                     f"line {node.start_mark.line + 1}: a whole number has more than {MAX_INT_CHARS} digits"
@@ -160,7 +174,9 @@ def load_yaml(text: str):
     does, and ``UnreadableYaml`` for a document it could not build or that is
     past the bounds above. Aliases are read.
     """
-    loader = yaml.SafeLoader(text)
+    if len(text) > MAX_WRITTEN_CHARS:
+        raise UnreadableYaml(f"the file is longer than {MAX_WRITTEN_CHARS} characters")
+    loader = _Loader(text)
     try:
         try:
             node = loader.get_single_node()
@@ -174,6 +190,8 @@ def load_yaml(text: str):
         try:
             return loader.construct_document(node)
         except _UNREADABLE as exc:
-            raise UnreadableYaml(f"a value cannot be read: {short(str(exc))}") from exc
+            raise UnreadableYaml(
+                f"line {loader.line}: a value cannot be read as its type"
+            ) from exc
     finally:
         loader.dispose()

@@ -10,6 +10,7 @@ from pathlib import Path
 from gridspine.drivers.status import _bundles
 from gridspine.readback.results import read_back, readback_figure, readback_summary
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import load_yaml
 
 
 def _bundle_for(run_dir, hour: int) -> Path:
@@ -61,15 +62,13 @@ def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source
     ``rated_mw`` from the campus run (``pcc.p_connection_mw``) unless given
     with its source; ``rated_mva`` only when given with its source.
     """
-    import yaml
-
     from gridspine.drivers.campus_study import CAMPUS_YAML
     from gridspine.readback.pack import Ratings
 
     if rated_mw is None:
         path = Path(run_dir) / CAMPUS_YAML
         if path.is_file():
-            pcc = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("pcc") or {}
+            pcc = (load_yaml(path.read_text(encoding="utf-8")) or {}).get("pcc") or {}
             if pcc.get("p_connection_mw") is not None:
                 rated_mw, mw_source = pcc["p_connection_mw"], RATED_MW_SOURCE
     return Ratings(rated_mw, mw_source, rated_mva, mva_source)
@@ -88,7 +87,7 @@ def run_data_hash(run_dir) -> str:
 
     path = Path(run_dir) / CAMPUS_YAML
     try:
-        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+        spec = load_yaml(path.read_text(encoding="utf-8"))
         if not isinstance(spec, dict):
             raise ContractError(f"{CAMPUS_YAML} is not a mapping")
         return model_hash(spec)

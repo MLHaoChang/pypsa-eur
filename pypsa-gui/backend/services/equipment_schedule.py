@@ -32,17 +32,17 @@ import re
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
 # Guarded like services/campus_electrical_service.py: a build without
 # gridspine still loads the router, and ``for_project`` answers 503.
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
+    from gridspine.schema.refusal import load_yaml
     from gridspine.static import harmonic_filter as hf
     from gridspine.templates.campus_assets import load_asset_library, value
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = hf = load_asset_library = value = LAYOUT_CLASS_TAG = None
+    cs = hf = load_yaml = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -785,7 +785,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     from services.dc_layout import LAYOUT_USED_FILE
 
     run = Path(run_dir)
-    spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
+    spec = load_yaml((run / cs.CAMPUS_YAML).read_text())["campus"]
     kept = run / RATINGS_LIBRARY_FILE
     lib = load_asset_library(kept if kept.is_file() else library_path)
     filters, filter_assumptions = _filters(run)

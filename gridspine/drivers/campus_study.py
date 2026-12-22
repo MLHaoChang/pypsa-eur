@@ -186,6 +186,7 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import load_yaml
 from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
@@ -403,7 +404,7 @@ def campus_tables(run_dir):
 
 def _run_campus_spec(run_dir):
     """The campus description a prepared run stores (``campus.yaml``), as read."""
-    return yaml.safe_load(_require(Path(run_dir), CAMPUS_YAML).read_text())
+    return load_yaml(_require(Path(run_dir), CAMPUS_YAML).read_text())
 
 
 def load_run_campus(run_dir) -> Campus:
@@ -440,7 +441,7 @@ def rank_campus(run_dir, k: int = DEFAULT_K) -> pd.DataFrame:
     ``campus_selected.csv``; returns the selection."""
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
-    spec = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     metrics = campus_metrics(hourly, pcc, spec)
     island = _island_tables(run_dir)
     if island is not None:
@@ -1029,7 +1030,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
     selection = selected_hours(run_dir)
-    spec = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     lib = load_asset_library(library)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
     req, _, _ = _requirement(grid_code, build_campus(spec), pcc, pf)
@@ -1125,7 +1126,7 @@ def _screen_inputs(run_dir, profile, profile_dirs):
     """A prepared run's campus description, its project network (refused when
     it changed since the run was prepared) and the grid-code profile."""
     n = _unchanged_project(run_dir)
-    campus = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    campus = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     return campus, n, load_grid_code(profile, extra_dirs=profile_dirs)
 
 
@@ -1918,7 +1919,7 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     del profile, profile_dirs
     run_dir = Path(run_dir)
     n = _unchanged_project(run_dir)
-    spec = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     campus = build_campus(spec)
     if campus.tie_normally_open:
         raise ContractError("the tie to the grid is normally open: no grid infeed to collapse against")
@@ -2004,7 +2005,7 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     control, why = droop_from(code, campus)
     if control is not None and campus.tie_normally_open:
         control, why = None, "the tie to the grid is normally open: no grid voltage to droop against"
-    if control is not None and _sk_source(yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text()),
+    if control is not None and _sk_source(load_yaml(_require(run_dir, CAMPUS_YAML).read_text()),
                                           _unchanged_project(run_dir))[1]:
         control, why = None, NO_SK_MIN + ": the droop needs the grid's strength, not the typical fallback"
     if control is not None:
@@ -2493,7 +2494,7 @@ def import_background_campus(run_dir, data, source: str, measured_on, filename: 
     from gridspine.ingest.background_harmonics import parse_background, save_background
 
     run_dir = Path(run_dir)
-    campus = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    campus = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     rec = parse_background(data, poc=str(campus["campus"]["pcc"]["bus"]), source=source,
                            measured_on=measured_on, filename=filename)
     save_background(run_dir, rec)
@@ -2598,7 +2599,7 @@ def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
 
     run_dir = Path(run_dir)
     campus = load_run_campus(run_dir)
-    spec = yaml.safe_load(_require(run_dir, CAMPUS_YAML).read_text())
+    spec = load_yaml(_require(run_dir, CAMPUS_YAML).read_text())
     n = _unchanged_project(run_dir)
     harmonics, converters, unmatched = _dgs_spectra(campus, harmonic_units(n, str(spec["campus"]["pcc"]["bus"])))
     extra = pd.DataFrame([("unit", u, "", NOT_IN_MODEL, "", "") for u in unmatched], columns=list(HARMONIC_COLUMNS))
