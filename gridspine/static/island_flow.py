@@ -222,20 +222,18 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
     second pass starts from the beginning, damps Q and judges the limits only
     once the laws have settled: Q may have jumped between two values (a steep
     Q(U) curve on a weak bus), or an overshoot may have taken a source to a
-    limit it does not reach. The first answer is returned unchanged when the
-    second finds the same limits. When the second does not settle, nothing
-    confirms a limit the first took too early, so neither "holds" nor a
-    refusal that rests on it stands; a first answer without one keeps its
-    reason."""
+    limit it does not reach, or fixed the P and Q it holds there too soon.
+    When the second pass does not settle, nothing confirms a limit the first
+    took too early, so neither "holds" nor a refusal that rests on it stands;
+    a first answer without one keeps its reason."""
     first, settled, early = _solve(campus, rows, online, settings, damped=False)
     if settled and not early:
         return first
     second, confirmed, _ = _solve(campus, rows, online, settings, damped=True)
-    same = first.reason == second.reason and first.units["saturated"].equals(second.units["saturated"])
-    return first if same or not (confirmed or early) else second
+    return second if confirmed or early else first
 
 
-def _damped(w, last, now):
+def _q_share(w, last, now):
     """The share of the next Q step: the secant through the last two rounds'
     law errors, at most the full step and at most twice the last share (a kink
     in the curve must not throw it back to the full step)."""
@@ -315,7 +313,7 @@ def _solve(campus, rows, online, settings, damped):
             for uid, (p, q) in step.items():
                 i = sgen_idx[uid]
                 now = q - float(net.sgen.at[i, "q_mvar"])
-                share[uid] = _damped(share[uid], error[uid], now)
+                share[uid] = _q_share(share[uid], error[uid], now)
                 error[uid] = now
                 net.sgen.at[i, "p_mw"] = p
                 net.sgen.at[i, "q_mvar"] += share[uid] * now
@@ -461,8 +459,8 @@ def check_gate(res, tol_hz=1e-4) -> dict:
     on the slack sits at the one Δf (-ΔP_i / K_i), every saturated one is at
     its limit, every frequency-watt unit sits on its law at that Δf, every
     grid-following unit sits on its full Q law at its own terminal voltage,
-    and no reference or grid-following unit is beyond its power range or its
-    current limit."""
+    no reference or grid-following unit is beyond its power range, and no
+    grid-forming converter is beyond its current limit."""
     u = res.units
     problems = []
     for _, r in u[(u["role"] == "reference") & (u["saturated"] == "none")].iterrows():
@@ -479,7 +477,7 @@ def check_gate(res, tol_hz=1e-4) -> dict:
         if abs((r["p_mw"] - r["p0_mw"]) - law) > 1e-4:
             problems.append(f"{r['unit_id']}: frequency-watt off its law ({r['p_mw'] - r['p0_mw']:.6f} against {law:.6f})")
     for _, r in u.iterrows():
-        if abs(r["q_mvar"] - r["q_law_mvar"]) > 1e-4:
+        if r["role"] == "gfl" and len(res.bus) and not abs(r["q_mvar"] - r["q_law_mvar"]) <= 1e-4:
             problems.append(f"{r['unit_id']}: Q off its law ({r['q_mvar']:.6f} against {r['q_law_mvar']:.6f})")
         if r["p_mw"] > r["p_max_mw"] + 1e-4 or r["p_mw"] < r["p_min_mw"] - 1e-4:
             problems.append(f"{r['unit_id']}: {r['p_mw']:.6f} MW is outside its range")

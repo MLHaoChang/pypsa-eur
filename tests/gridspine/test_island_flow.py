@@ -21,6 +21,7 @@ Oracles, each worked by hand:
 import copy
 import math
 
+import numpy as np
 import pandapower as pp
 import pandas as pd
 import pytest
@@ -263,8 +264,7 @@ def weak_rows(load_mw=90.0, pv_mw=None):
 
 
 def on_curve(curve, u):
-    return float(pd.Series([p[1] for p in curve], index=[p[0] for p in curve]).reindex(
-        sorted({p[0] for p in curve} | {u})).interpolate("index").at[u])
+    return float(np.interp(u, [p[0] for p in curve], [p[1] for p in curve]))
 
 
 def bisect_u(load_mvar=22.0, pv_mva=250.0, curve=HUB_CURVE):
@@ -387,22 +387,25 @@ def test_a_case_that_settles_undamped_is_returned_unchanged_from_one_pass(monkey
     assert_same_flow(res, IF._solve(camp, r, None, IF.IslandSettings(), damped=False)[0])
 
 
-def test_the_first_answer_stands_when_the_second_pass_finds_the_same_limits(monkeypatch):
-    """BESS1 is past its current limit with or without the solar's small Q;
-    the limit is taken while that Q still moves, so the second pass checks it."""
-    s = spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(HUB_CURVE)})
-    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.42)
-    camp = build_campus(s)
-    seen = passes(monkeypatch)
-    res = IF.island_flow(camp, rows(load=22.0))
-    assert seen == [False, True]
-    assert unit(res, "BESS1").saturated == "current_limit"
-    monkeypatch.undo()
-    assert_same_flow(res, IF._solve(camp, rows(load=22.0), None, IF.IslandSettings(), damped=False)[0])
+def test_a_limit_taken_too_early_does_not_fix_the_p_and_q_the_source_holds():
+    """Both passes hold B1 at its current limit. The first took it while Q
+    still moved, and froze the P/Q split of that moment. On the settled flow
+    the split is the one B1 has where it reaches the limit."""
+    camp, r = two_batteries_case(60.0, 5.0, i_max=1.2, pv_mw=70.0)
+    first, _, early = IF._solve(camp, r, None, IF.IslandSettings(), damped=False)
+    free = IF.island_flow(*two_batteries_case(60.0, 5.0, i_max=50.0, pv_mw=70.0))
+    res = IF.island_flow(camp, r)
+    assert early and first.units["saturated"].equals(res.units["saturated"])
+    b, f, wrong = unit(res, "B1"), unit(free, "B1"), unit(first, "B1")
+    assert b.saturated == "current_limit"
+    assert b.p_mw / b.q_mvar == pytest.approx(f.p_mw / f.q_mvar, rel=1e-4)
+    assert abs(wrong.p_mw / wrong.q_mvar - f.p_mw / f.q_mvar) > 0.01
+    assert abs(first.df_hz - res.df_hz) > 0.01
 
 
 def test_an_answer_on_an_early_limit_does_not_stand_when_the_second_pass_runs_out_of_rounds():
-    """The same case with 12 rounds a pass: enough for the first, which took
+    """BESS1 is past its current limit with or without the solar's small Q,
+    and each pass has 12 rounds: enough for the first, which took
     the limit while Q still moved, not for the second. Nothing confirms the
     limit, so the hour did not settle."""
     s = spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(HUB_CURVE)})
@@ -440,15 +443,19 @@ def test_a_first_answer_without_an_early_limit_keeps_its_reason():
     assert IF.island_flow(camp, r).reason == "the island load flow did not converge"
 
 
-def two_batteries_and_a_genset(load_mvar, q2, i_max, tie=0.04):
+def two_batteries_case(load_mvar, q2, i_max, tie=0.04, pv_mw=88.0):
     s = two_gfm(tie, q2=q2)
     u, w = s["campus"]["units"], weak_hub(load_mvar=load_mvar, pv_mva=100.0)["campus"]["units"]
     u["LOAD"], u["PV"] = w["LOAD"], w["PV"]
     u["G"] = {**copy.deepcopy(campus_spec()["campus"]["units"]["GEN1"]), "bus": "A", "island": genset()}
     for b in ("B1", "B2"):
         u[b]["island"]["i_max_pu"] = t(i_max)
-    r = pd.DataFrame({"unit_id": ["LOAD", "B1", "B2", "PV", "G"], "p_mw": [-90.0, 0.0, 0.0, 88.0, 0.0], "status": 1})
-    return IF.island_flow(build_campus(s), r)
+    r = pd.DataFrame({"unit_id": ["LOAD", "B1", "B2", "PV", "G"], "p_mw": [-90.0, 0.0, 0.0, pv_mw, 0.0], "status": 1})
+    return build_campus(s), r
+
+
+def two_batteries_and_a_genset(*args, **kw):
+    return IF.island_flow(*two_batteries_case(*args, **kw))
 
 
 @pytest.mark.parametrize("load_mvar,q2,over", [(88.0, 4.0, ["B1", "B2"]), (82.0, 5.0, ["B1"])])
@@ -485,7 +492,7 @@ def test_a_false_limit_does_not_stick_when_both_passes_end_with_the_same_words()
     (0.25, 5.0, 5.0, 0.25),
 ])
 def test_the_share_of_the_q_step(w, last, now, share):
-    assert IF._damped(w, last, now) == pytest.approx(share, abs=1e-12)
+    assert IF._q_share(w, last, now) == pytest.approx(share, abs=1e-12)
 
 
 # ── verdicts and structure ─────────────────────────────────────────────────
@@ -613,7 +620,10 @@ def test_the_gate_catches_q_off_the_full_law_and_a_unit_beyond_its_limits(uid, c
     res = IF.island_flow(build_campus(weak_hub()), weak_rows())
     assert IF.check_gate(res) == {"ok": True, "problems": []}
     res.units.loc[res.units["unit_id"] == uid, column] += value
-    assert any(p.startswith(uid) and says in p for p in IF.check_gate(res)["problems"])
+    problems = IF.check_gate(res)["problems"]
+    assert any(p.startswith(uid) and says in p for p in problems)
+    res.units.loc[res.units["unit_id"] == "PV", "q_law_mvar"] = math.nan
+    assert any("PV: Q off its law" in p for p in IF.check_gate(res)["problems"])    # no value is no pass
 
 
 # ── I4b: the grid-connected control-law check ─────────────────────────────
