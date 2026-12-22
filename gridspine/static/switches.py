@@ -78,6 +78,11 @@ def hours_without_result(count, total, first, why) -> str:
     )
 
 
+def short_reason(why) -> str:
+    """The first sentence of :func:`hours_without_result`; anything else as it is."""
+    return why.split(" First one: ")[0]
+
+
 def no_supply(net, tol_mw) -> str:
     """
     Why the hour on ``net`` has no result, or "": units with power (above

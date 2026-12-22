@@ -26,7 +26,7 @@ const NBSP = ' '
 /** The places a missing input can be that are not a form field, in the app's words. */
 const PLACE_WORDS: Record<string, string> = {
   campus_run: 'campus study run',
-  campus_closed: 'dips and restart: not supported with switches yet',
+  campus_closed: 'dips and restart, which do not support switches yet',
   site_transformer: 'Site transformer',
   grid_import: 'Grid connection',
   run: 'Run',

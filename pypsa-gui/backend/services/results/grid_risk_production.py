@@ -72,7 +72,7 @@ STALE = "stale"
 @dataclass(frozen=True)
 class CampusRun:
     """The last campus run as the route found it: its run directory (None: no run), whether the campus state calls
-    it stale, the units 12b-3 calls out of date, and the run's stamp."""
+    it stale, the units 12b-3 calls out of date, the run's stamp, and what a line without its figures needs."""
 
     run_dir: Path | None = None
     stale: bool = False
@@ -126,9 +126,9 @@ def _target(section, panel=None, component=None, entity=None, field=None) -> dic
     }
 
 
+#: The campus has switches, which the dip and restart screens do not support yet: a run does not help, so no target.
+CAMPUS_CLOSED = ("dips and restart of a campus with switches", "campus_closed", None)
 #: The campus study's dips and restarts (section 10's campus results); the frontend's word for it.
-#: The campus has switches, which the dip and restart screens do not support yet: a run does not help.
-CAMPUS_CLOSED = ("dips and restart of a campus with switches", "campus_closed", _target("results", "campusResults"))
 CAMPUS_RUN = ("campus study run", "campus_run", _target("results", "campusResults"))
 
 

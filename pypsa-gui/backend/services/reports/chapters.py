@@ -604,7 +604,8 @@ def template_ledger_disclosures(payload: dict) -> list[str]:
 
 _NBSP = " "
 GRID_RISK_PLACE_WORDS = {"campus_run": "campus study run", "site_transformer": "Site transformer",
-                         "grid_import": "Grid connection", "run": "Run"}
+                         "grid_import": "Grid connection", "run": "Run",
+                         "campus_closed": "dips and restart, which do not support switches yet"}
 GRID_RISK_FLAG_WORDS = {
     "no_inventory_credit": "no inventory credit, so it is conservative",
     "lower_bound": "some units are not known, so this is a lower bound",

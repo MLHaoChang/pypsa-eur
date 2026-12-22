@@ -194,6 +194,8 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
     assert rows.at["campus_voltage", "worst_hour"] == 2
     assert "pass" not in set(rows["status_as_is"]) | set(rows["status_with_measures"])
     assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
+    (whole,) = set(rows["no_result"])  # the same in each row
+    assert rows["detail"].str.startswith(whole).all()
     pcc = pd.read_csv(run / cs.LF_PCC_CSV)
     cut = pcc[pcc["no_supply"].notna()]
     assert set(cut["hour"]) == {2} and not cut["converged"].any()
@@ -201,6 +203,7 @@ def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path
 
 def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
     run, _, rows = study(tmp_path, rated(mill("A")), {0: {}})
+    assert "no_result" not in rows
     good = ["pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "switch_loading",
             "switch_fault_level"]  # fmt: skip
     assert rows.loc[good, "status_as_is"].to_dict() == dict.fromkeys(good, "pass")

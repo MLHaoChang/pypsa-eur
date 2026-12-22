@@ -903,17 +903,17 @@ def test_the_words_for_a_switch_that_is_not_judged(state, one, two, some):
 
 def test_the_row_says_in_how_many_cases_a_switch_is_not_judged():
     def flow(*states):
-        rows = [(n, n, 0.1, 10.0, s) for n, s in zip(("BC", "TS", "B2"), states)]
+        rows = [(n, n, 0.1, 10.0, s) for n, s in zip(("BC", "TS", "B2", "T2"), states)]
         return F.HourFlow(True, *(math.nan,) * 3, *(pd.DataFrame(),) * 2, switch=pd.DataFrame(rows, columns=list(SWITCH_COLUMNS)))  # fmt: skip
 
     cases = [
-        (2030, 0, "intact", flow("closed", "closed", "closed")),
-        (2030, 0, "N-1:TA", flow("no_supply", "closed", "no_supply")),
-        (2030, 1, "intact", flow("no_supply", "no_rating", "closed")),
+        (2030, 0, "intact", flow("closed", "closed", "closed", "no_rating")),
+        (2030, 0, "N-1:TA", flow("no_supply", "closed", "no_supply", "no_rating")),
+        (2030, 1, "intact", flow("no_supply", "no_rating", "closed", "open")),
     ]
     detail = _switch_row(SimpleNamespace(cases=cases), False)["detail"]
     assert detail.startswith(
-        "Not judged: switch “TS” has no rated current. Enter it. "
+        "Not judged: switches “T2” and “TS” have no rated current. Enter them. "
         "Not judged in 1 of 3 cases: switch “B2” has no supply there. "
         "Not judged in 2 of 3 cases: switch “BC” has no supply there. Worst: “"
     )

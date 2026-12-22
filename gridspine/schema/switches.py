@@ -218,9 +218,9 @@ def refuse_beside_island(campus) -> None:
         island["units"] or island["requirements"] is not None
     ):
         raise ContractError(
-            "Not saved: switches together with island data are not supported yet, because the island checks "
-            "would read every switch as missing. Take either the switches or the island data out of the file, "
-            "then save again."
+            "Switches together with island data are not supported yet, because the island checks "
+            "would read every switch as missing. Take either the switches or the island data out of the campus file "
+            "and save it."
         )
 
 
@@ -238,7 +238,7 @@ def refuse_built(campus) -> None:
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
-    refused by name unless ``reader``, the name of a module or of a study, is in
+    refused unless ``reader``, the name of a module or of a study, is in
     ``SWITCH_READERS``.
     An empty block counts as none. A block beside ``campus``, where nothing
     reads it, is refused for every reader.

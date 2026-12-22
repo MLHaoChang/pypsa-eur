@@ -675,7 +675,7 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
   const open = cut || !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
   const verdict = t.adequate ? 'adequate' : open ? 'not checked' : 'undersized'
   const unsolved = cut ? (
-    <span className="block text-[11px] text-muted">{shortReason(t.not_judged!)}</span>
+    <span className="block text-[11px] text-muted">{t.not_judged_short ?? t.not_judged}</span>
   ) : !t.adequate && t.unconverged_hours > 0 && (
     <span className="block text-[11px] text-muted">
       The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so {bought ? 'the drafted' : 'this'} size is not checked there.
@@ -899,9 +899,6 @@ function StatusTag({ s, detail }: { s: CheckStatus; detail?: string | null }) {
  *  compensation, short circuit, critical hours); the Grid study results panel shows both. */
 export type CampusResultsPart = 'all' | 'grid_code' | 'electrical_design'
 
-/** The first sentence of why hours have no result ("No result in 3 of the 48 studied hours."). */
-const shortReason = (why: string): string => why.split(' First one:')[0]
-
 function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusState; pending: boolean; name: string; show?: CampusResultsPart }) {
   const grid = show !== 'electrical_design'
   const design = show !== 'grid_code'
@@ -962,7 +959,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                 const value = invested ? w.value_with_measures : c.value
                 const whole = invested ? w.detail_with_measures : c.detail
                 // the same reason in every row: short here, whole once below the table
-                const detail = c.no_result ? whole?.replace(c.no_result, shortReason(c.no_result)) : whole
+                const detail = c.no_result ? whole?.replace(c.no_result, c.no_result_short ?? c.no_result) : whole
                 // the limit the displayed verdict used: the re-solved one when it was kept
                 const limit = invested ? (w.limit_with_measures ?? c.limit) : c.limit
                 const limitMin = invested ? (w.limit_min_with_measures ?? c.limit_min) : c.limit_min

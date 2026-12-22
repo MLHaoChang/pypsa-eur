@@ -2135,6 +2135,11 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "edited",
             "reason": "the network was edited since the run's campus study read it",
         }
+    if ce.closed_now(run):
+        return {
+            "state": "not_judged",
+            "reason": "the campus has switches now, and the island checks do not support them yet",
+        }
     if _island_newer(_project_dir(project), run / ce.cs.FREQ_SUMMARY_JSON):
         return {
             "state": "island_changed",

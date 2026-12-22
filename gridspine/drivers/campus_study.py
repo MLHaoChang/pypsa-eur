@@ -1556,10 +1556,11 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
             continue
         for w, r in zip(need, pair):
             need[w].append(r.q_comp_mvar)
+    left_out = {"hours_left_out": failed, "hours_sized": len(selection)} if failed else {}   # for the page
     if not need[False]:
-        return {"balance_note": f"reactive balance not evaluated: no load flow converged in the "
+        return {**left_out, "balance_note": f"reactive balance not evaluated: no load flow converged in the "
                                 f"{len(selection)} sized hours"}
-    out = {}
+    out = dict(left_out)
     for with_filter, key in ((False, "without"), (True, "with")):
         q = need[with_filter]
         out[f"q_cap_{key}_mvar"] = max([0.0, *q])

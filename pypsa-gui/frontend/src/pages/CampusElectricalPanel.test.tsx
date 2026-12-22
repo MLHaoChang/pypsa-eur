@@ -533,7 +533,7 @@ describe('CampusElectricalPanel', () => {
   it('says why hours have no result shortly in each row and whole once', async () => {
     const s = sized()
     const why = 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. No supply: “DC_LOAD”.'
-    const row = { ...s.results!.compliance[0], no_result: why, detail: `${why} At -5.2 Mvar.` }
+    const row = { ...s.results!.compliance[0], no_result: why, no_result_short: 'No result in 1 of the 2 studied hours.', detail: `${why} At -5.2 Mvar.` }
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null,
       compliance: [row, { ...row, check: 'switch_loading', value: null, limit: null, limit_min: null, limit_max: null, detail: `${why} “BC”: 0.2 kA.` }] } })
     renderPanel()
@@ -564,7 +564,8 @@ describe('CampusElectricalPanel', () => {
   it('does not call a transformer undersized that switches cut off', async () => {
     const s = sized()
     const t = { ...s.results!.transformers[0], adequate: false, utilisation: null as never,
-      not_judged: 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact.' }
+      not_judged: 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact.',
+      not_judged_short: 'No result in 1 of the 2 studied hours.' }
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
     renderPanel()
     expect((await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent)

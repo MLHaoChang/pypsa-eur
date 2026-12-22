@@ -55,6 +55,8 @@ export interface ComplianceRow {
   detail: string
   /** Why studied hours have no result, at the start of `detail` and the same in every row; campus with switches only. */
   no_result?: string | null
+  /** Its first sentence. */
+  no_result_short?: string
 }
 
 export interface TransformerSizing {
@@ -78,6 +80,8 @@ export interface TransformerSizing {
   n_minus_1: boolean
   /** Why switches leave the group without a verdict; campus with switches only. */
   not_judged?: string | null
+  /** Its first sentence. */
+  not_judged_short?: string
 }
 
 export interface CompensationSizing {
@@ -562,6 +566,9 @@ export interface HarmonicFilterRow {
   assumed?: boolean | null
   spectrum?: string | null
   note?: string | null
+  /** On the chosen set only, and only when sized hours are missing from its reactive balance. */
+  hours_left_out?: number | null
+  hours_sized?: number | null
   label?: string | null
 }
 

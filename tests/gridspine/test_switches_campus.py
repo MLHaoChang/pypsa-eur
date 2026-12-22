@@ -157,7 +157,7 @@ def test_the_save_and_the_run_refuse_switches_beside_island_data(
 ):
     spec = on_an_island(where)
     with pytest.raises(
-        ContractError, match="^Not saved: switches together with island"
+        ContractError, match="^Switches together with island"
     ):
         SAVE[entry](spec, tmp_path)
     assert not (tmp_path / "run").exists()
@@ -373,7 +373,7 @@ RAW = {
         "choose_cable",
     },  # library
     # the name of a result table
-    "pypsa-gui/backend/services/campus_electrical_service.py": {"_results"},
+    "pypsa-gui/backend/services/campus_electrical_service.py": {"_run_results"},
     "pypsa-gui/backend/services/equipment_schedule.py": {
         "_bays",
         "_transformers",

@@ -75,6 +75,7 @@ def test_the_chosen_mvar_enters_the_reactive_balance_of_the_sized_hours(tmp_path
     rank_campus(run, k=1)
     c = harmonic_filter_campus(run).rows.set_index("verdict").loc["chosen"]
     assert c["balance_note"].startswith("residual compensation over")
+    assert "hours_left_out" not in c
     # an always-in capacitor shifts the need toward inductive: never more capacitive, never less inductive
     assert 0.0 <= c["q_cap_with_mvar"] <= c["q_cap_without_mvar"]
     assert c["q_ind_with_mvar"] <= c["q_ind_without_mvar"] <= 0.0
@@ -148,6 +149,7 @@ def test_a_code_clearance_adds_no_note_and_no_converged_hour_leaves_no_balance(
     d = harmonic_filter_campus(str(run))
     c = d.rows.set_index("verdict").loc["chosen"]
     assert c["balance_note"].startswith("reactive balance not evaluated")
+    assert c["hours_left_out"] == c["hours_sized"] > 0
     assert pd.isna(c["q_cap_with_mvar"])
     assert not d.envelope["note"].astype(str).str.contains("not the grid code").any()
 

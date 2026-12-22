@@ -363,7 +363,10 @@ def judge(project, bundle: str) -> dict:
 def _is_stale(project, run: Path, judgment: dict, bundle) -> bool:
     """True when the judgment no longer matches the pack it names: the bundle is
     gone, or its manifest's ``data_hash`` or contract version (or, for a rated
-    pack, the run's campus data hash) differ from the judgment's."""
+    pack, the run's campus data hash) differ from the judgment's, or the campus
+    file has switches since, which no pack covers yet."""
+    if ce.closed_now(run):
+        return True
     header = judgment.get("header")
     if not isinstance(bundle, str) or not isinstance(header, dict):
         return True

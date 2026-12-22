@@ -583,7 +583,7 @@ class _Problem:
         fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
-        return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
+        return _Eval(point, spec, added, study, converged, g, self._sens if linearise and converged else {},
                      self.cost(point, spec), compliance, converged and not fails, fails, ref_r)
 
     def reference(self, campus, hours=None):

@@ -150,12 +150,11 @@ def test_the_highest_position_is_named_and_judged():
 
 
 def test_the_minimum_is_that_of_the_normal_position():
-    normal = (
-        campus_fault_levels(_campus(boards()), set())
-        .set_index("bus")
-        .at["M1", "ikss_min_ka"]
-    )
-    assert bus(levels(boards()))["ikss_min_ka"] == pytest.approx(normal, rel=1e-12)
+    normal = campus_fault_levels(_campus(boards()), set()).set_index("bus").loc["M1"]
+    row = bus(levels(boards()))
+    assert row["ikss_min_ka"] == pytest.approx(normal["ikss_min_ka"], rel=1e-12)
+    # 2000 MVA and c = 1.0 against 3000 MVA and c = 1.1, behind the same transformer
+    assert 0.8 < normal["ikss_min_ka"] / normal["ikss_max_ka"] < 0.95
 
 
 def main_tie_main(rated):
@@ -485,6 +484,19 @@ def test_without_room_for_the_outages_a_share_does_not_pass(monkeypatch):
     # a switch that takes the full fault current needs none of them
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways)
     assert weak(25.0).switches.iloc[0]["adequate"]
+
+
+@pytest.mark.parametrize("rated, before, after", [(25.0, True, None), (8.0, False, False)])  # fmt: skip
+def test_a_switch_over_its_rating_stays_so_when_positions_are_left_out(
+    monkeypatch, rated, before, after
+):
+    spec = many(2)
+    spec["campus"]["switches"]["BC"]["ik_rated_ka"] = t(rated)
+    whole = switch(levels(spec))
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 7)
+    some = switch(levels(spec))
+    assert (whole["adequate"], some["adequate"]) == (before, after)
+    assert some["ikss_max_ka"] == pytest.approx(whole["ikss_max_ka"])
 
 
 def test_only_the_normal_position_has_a_minimum():

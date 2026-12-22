@@ -1217,6 +1217,20 @@ def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):
     assert "not weighted" in run_actions.MG_FREQUENCY_BASIS
 
 
+def test_frequency_of_a_run_before_the_switches_is_no_evidence(hub, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    task = _campus_step(hub, monkeypatch, _summary())
+    clean = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert clean["verdict"] == "pass"
+    (_project_dir(hub) / ce.SUBDIR / ce.CAMPUS_FILE).write_text(
+        "campus: {switches: {BC: {kind: tie}}}"
+    )
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] not in ("pass", "fail")
+    assert "has switches now" in json.dumps(g)
+
+
 def test_frequency_counts_hours_not_weighted_hours(hub, monkeypatch):
     """C5: the count is of (period, hour) pairs whatever the snapshot
     weightings, as its words say; the live network's 3 h weighting does

@@ -212,6 +212,11 @@ export default function CampusHarmonicFilterBlock({ filter }: { filter: Harmonic
           {stateLine(filter, chosen, picked)}
         </p>
       )}
+      {!!chosen?.hours_left_out && (
+        <p data-testid="filter-hours-left-out" className="text-[11px] text-muted">
+          The reactive balance with this filter leaves out {chosen.hours_left_out} of {chosen.hours_sized} studied hours: the load flow found no solution there.
+        </p>
+      )}
       {fresh && <p data-testid="filter-freshness-line" className="text-[11px] text-muted">{fresh.text}</p>}
       {designRows && filter.rows.length > 0 && (
         <>

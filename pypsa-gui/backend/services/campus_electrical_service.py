@@ -1225,7 +1225,8 @@ def _results(run: Path):
     if out is not None and switches_now(run.parent):
         # an earlier run's: the file has switches since
         bought = out["investment"] is not None
-        out.update({k: {"error": NOT_CALCULATED} for k in CLOSED_PARTS if out[k] is not None or k == "purchases" and bought},
+        out.update({k: {"error": NOT_CALCULATED} for k in CLOSED_PARTS
+                    if out[k] is not None or (k == "purchases" and bought)},
                    **dict.fromkeys(("investment", "cost", "compliance_invested", "history", "unresolved", "taps",
                                     "tap_hours_moved", "scope", "cost_basis")))
         if out["harmonic_filter"]:
@@ -1247,6 +1248,16 @@ def _fault_levels(run: Path):
     return rows
 
 
+def _with_short(rows, column):
+    """``rows`` with ``column`` (why hours have no result) also as its first sentence, ``<column>_short``."""
+    from gridspine.static.switches import short_reason
+
+    for r in rows or []:
+        if r.get(column):
+            r[f"{column}_short"] = short_reason(r[column])
+    return rows
+
+
 def _run_results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1256,10 +1267,10 @@ def _run_results(run: Path):
     taps = _read_csv(run / cs.INVEST_TAPS_CSV) if investment is not None else None
     return {
         "selection": _records(selection),
-        "transformers": _read_csv(run / cs.SIZING_TRAFO_CSV),
+        "transformers": _with_short(_read_csv(run / cs.SIZING_TRAFO_CSV), "not_judged"),
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _fault_levels(run),
-        "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
+        "compliance": _with_short(_read_csv(run / cs.COMPLIANCE_CSV), "no_result"),
         "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
@@ -3227,7 +3238,8 @@ def refuse_closed(project) -> None:
 
 
 def _milp_state(project, d: Path) -> dict:
-    results = _milp_results(d / MILP_SUBDIR)
+    # with switches in the file, an earlier optimisation is not this campus's
+    results = None if switches_now(d) else _milp_results(d / MILP_SUBDIR)
     return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
             "stale": bool(results) and _milp_stale(project, d)}
 
@@ -3249,11 +3261,12 @@ def get_milp(project) -> dict:
     why it stopped, its fallback reason, the comparison per need with the
     least-cost choice, and whether it is stale, with the caveats."""
     require_capacity_expansion(project)
-    m = _milp_state(project, campus_dir(project))
+    d = campus_dir(project)
+    m = _milp_state(project, d)
     res = m["results"] or {}
     return {"status": m["status"], "summary": res.get("summary"), "stop": res.get("stop"),
             "fallback": res.get("fallback"), "comparison": res.get("comparison"), "stale": m["stale"],
-            "notes": list(MILP_NOTES)}
+            "notes": [*([NOT_CALCULATED] if switches_now(d) else []), *MILP_NOTES]}
 
 
 def milp_job_status(project):
@@ -3476,6 +3489,10 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
     if not manifest.is_file():
         return {"has_run": False, "stale": False, "run_at": None, "bundles": [], "skipped": None, "error": None,
                 **dict.fromkeys(extra)}
+    run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
+    if closed := closed_now(run_dir):       # bundles of an earlier run are not listed, so not served either
+        return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": [], "skipped": None,
+                **closed, **dict.fromkeys(extra)}
     status_file = run_dir / status_name
     try:
         status = json.loads(status_file.read_text()) if status_file.is_file() else {}
@@ -3494,7 +3511,6 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
         bundles.append({"name": b.name, "period": int(m[1]) if m else None, "hour": int(m[2]) if m else None,
                         "files": [{"name": n, "size": f.stat().st_size} for f, n in files],
                         "size": sum(f.stat().st_size for f, _ in files)})
-    run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
     written = status.get(FILTER_STATUS_KEY)
     note = harmonic_filter_export_note(run_dir, written if isinstance(written, dict) else None, filter_missing)
     return {"has_run": True, "stale": _stale(project, d) or note == FILTER_EXPORT_STALE, "run_at": run_at,

@@ -391,13 +391,15 @@ def island_report(project) -> dict:
             missing.append("cost of islanding study")       # I2c, not the I4-I6 checks
         else:
             tables += [_costs(study), _binding(study), _facts(study)]
-    hours = _island_hours(ce.campus_dir(project) / "run" / "campus_selected.csv")
+    run_dir = ce.campus_dir(project) / "run"
+    closed = ce.closed_now(run_dir)     # a run with island tables is then from before the switches
+    hours = None if closed else _island_hours(run_dir / "campus_selected.csv")
     if hours is None:
         missing.append("campus run with island tables")
     else:
         tables.append(hours)
-    run_dir = ce.campus_dir(project) / "run"
-    tables += _static_tables(run_dir, missing)
-    tables += _freq_tables(run_dir, missing)
+    if not closed:
+        tables += _static_tables(run_dir, missing)
+        tables += _freq_tables(run_dir, missing)
     return _finite(json.loads(json.dumps({"caveat": CAVEAT, "tables": tables, "missing": missing},
                                          default=ce._jsonable)))

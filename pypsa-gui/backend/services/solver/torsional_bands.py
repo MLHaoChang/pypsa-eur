@@ -19,6 +19,7 @@ import json
 import math
 import pathlib
 
+CLOSED = "the torsional bands are not calculated, because the grid study does not support switches there yet"
 UNREADABLE = "the grid study's torsional bands cannot be read: rerun the grid study"
 BASES = ("uif", "no_share", "no_row")
 #: The inputs a band can rest on as assumed (`ssti_uif.band_limits`), in the order a verdict names them.
@@ -57,12 +58,12 @@ def meta_path(project_dir) -> pathlib.Path:
 
 
 def read_bands(project_dir) -> tuple[list[dict] | None, str | None]:
-    """``(bands, None)``, ``([], None)`` without bands, or ``(None, UNREADABLE)``; see the module docstring."""
+    """``(bands, None)``, ``([], None)`` without bands, or ``(None, UNREADABLE or CLOSED)``; see the module docstring."""
     path = meta_path(project_dir)
     from services import campus_electrical_service as ce
 
-    if closed := ce.closed_now(path.parent):
-        return None, f"the torsional bands of the grid study: {closed['error']}"
+    if ce.closed_now(path.parent):
+        return None, CLOSED
     if not path.exists():
         return [], None
     try:

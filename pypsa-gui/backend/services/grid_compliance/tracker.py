@@ -468,7 +468,7 @@ UNREADABLE = (
     "The campus input cannot be frozen: the campus file cannot be read. "
     "Fix it in the Campus electrical panel, then freeze again."
 )
-SWITCHES = "The campus input cannot be frozen: the model set does not support a campus with switches yet."
+SWITCHES = "The campus input cannot be frozen: this step does not support switches yet."
 OFF_LAYOUT = (
     "The campus input cannot be frozen: part of it does not fit the campus layout. "
     "Check the plant, units and PCC in the Campus electrical panel, then freeze again."

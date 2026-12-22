@@ -446,6 +446,25 @@ def test_the_compensation_has_no_size_when_no_hour_has_a_solution(loads, where):
     ).all()
 
 
+@pytest.mark.parametrize("loads", [(25.0, 5000.0), (5000.0,)])
+def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(loads):
+    from gridspine.static.campus_milp import select_assets_milp
+
+    spec = lopsided(63.0)
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    hourly = pd.DataFrame(
+        [{"unit_id": "DC_LOAD", "period": 2030, "hour": h, "p_mw": -p, "status": 1}
+         for h, p in enumerate(loads)]
+    )  # fmt: skip
+    out = select_assets_milp(spec, hourly, hourly[["period", "hour"]], LIBRARY, REQ, PROFILE,
+                             F.SizingCriteria(margin=0.0))  # fmt: skip
+    assert out["fallback"] is not None
+    rows = out["compliance"].set_index("check")["status_with_measures"]
+    # the fault level does not come from the load flow
+    assert "pass" not in set(rows.drop("switchgear"))
+
+
 def test_the_purchases_do_not_read_a_missing_size_as_zero():
     _, left = purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
     assert "compensation is not sized: no studied hour has a load flow result" in left

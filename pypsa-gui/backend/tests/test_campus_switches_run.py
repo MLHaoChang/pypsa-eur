@@ -1,6 +1,8 @@
 """A campus with switches from the save to the results: the run ends normally,
 each study that does not know switches yet says so in its place, and nothing
 of an earlier run stands in for it."""
+from pathlib import Path
+
 import pytest
 import yaml
 from fastapi import HTTPException
@@ -46,6 +48,9 @@ def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, positi
     # the same reason in every row, so that the page says it once
     whole = {r.get("no_result") for r in rows.values() if r.get("no_result")}
     assert len(whole) == (position == "open") and all(rows["campus_voltage"]["detail"].startswith(w) for w in whole)
+    if position == "open":
+        assert rows["campus_voltage"]["no_result_short"] == "No result in 3 of the 3 studied hours."
+        assert "First one" not in "".join(r.get("not_judged_short", "") for r in out["transformers"])
     levels = {r["bus"]: r for r in out["short_circuit"]}
     assert levels["MV"]["position"] == ""
     if position == "open":  # the board has supply with the coupler closed only
@@ -75,11 +80,21 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     assert again["not_calculated"] is None and again["investment"] is not None
 
 
+def test_an_earlier_optimisation_is_not_shown_beside_switches(hub, monkeypatch):
+    ce.draft(hub)
+    monkeypatch.setattr(ce, "_milp_results", lambda d: {"summary": {"gap": 0.1}})
+    assert ce.get_milp(hub)["summary"] and NOT_CALCULATED not in ce.get_milp(hub)["notes"]
+    ce.save_campus(hub, with_a_coupler(hub))
+    got = ce.get_milp(hub)
+    assert got["summary"] is None and got["notes"][0] == NOT_CALCULATED
+    assert ce.get_state(hub)["milp"]["results"] is None
+
+
 def test_switches_beside_island_data_are_not_saved(hub):
     text = with_a_coupler(hub, island={"critical": True})
     with pytest.raises(HTTPException) as exc:
         ce.save_campus(hub, text)
-    assert exc.value.status_code == 422 and str(exc.value.detail).startswith("Not saved: switches together")
+    assert exc.value.status_code == 422 and str(exc.value.detail).startswith("Switches together with island data")
 
 
 def test_the_optimisation_and_the_schedule_are_refused_before_they_start(hub):
@@ -102,6 +117,7 @@ def test_the_grid_readiness_takes_no_pass_from_before_the_switches(hub):
     ce.save_campus(hub, with_a_coupler(hub))
     after = {r["id"]: r for r in grid_readiness_for(hub, source="saved")["rows"]}
     said = [r for r in after.values() if NOT_CALCULATED in r["note"]]
+    assert not [r["note"] for r in said if "could not run" in r["note"]]
     assert len(said) >= 4 and {r["verdict"] for r in said} == {"unknown"}, closed
 
 
@@ -112,3 +128,8 @@ def test_whether_the_saved_file_has_switches(tmp_path, text, yes):
     assert ce.switches_now(tmp_path) is False
     (tmp_path / ce.CAMPUS_FILE).write_text(text)
     assert ce.switches_now(tmp_path) is yes
+
+
+def test_the_page_compares_with_the_sentence_the_engine_writes():
+    page = Path(__file__).parents[2] / "frontend/src/api/campusElectrical.ts"
+    assert f"NOT_CALCULATED = '{NOT_CALCULATED}'" in page.read_text()
