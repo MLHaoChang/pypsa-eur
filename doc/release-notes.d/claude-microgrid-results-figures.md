@@ -1,6 +1,6 @@
 * Fix(pypsa-gui): Curtailment on the results page, an asset's own page and in Compare counts a plant only in the investment periods it stands in. A plant built later, or a retired vintage, no longer adds curtailed energy to the other periods.
 
-* Fix(pypsa-gui): Loads and supplies counted in tonnes are no longer added to MWh in the results workbook's energy served and system LCOE, in the energy hub's LCOE, and in Compare's demand, total load and generation. The workbook's Dispatch sheet lists materials apart, in t and t/h, and their prices read EUR/t.
+* Fix(pypsa-gui): Loads and supplies counted in tonnes are no longer added to MWh in the results workbook's energy served and system LCOE, or in Compare's demand, total load and generation. The workbook's Dispatch sheet lists materials apart, in t and t/h, and their prices read EUR/t.
 
 * Fix(pypsa-gui): The energy hub's lever table stays after a later solve, with a line that says it is from the last study run.
 
