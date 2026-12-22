@@ -12,6 +12,7 @@ known and nothing here guesses it: the figure is not established, with a reason.
 
 Never read from today's solver config: the rate may have changed since.
 """
+
 from __future__ import annotations
 
 import math
@@ -30,16 +31,24 @@ PRODUCT = "cost_covers_a_product"
 #: every reader shows.
 REASON_TEXT = {
     OBJECTIVE_NOT_FINITE: "the solve recorded no finite objective",
-    WEIGHTS_UNKNOWN: ("this result does not record how the solve discounted its periods. "
-                      "Run it again to get the figure"),
-    MYOPIC: ("the plan was solved one period at a time, so the solve's cost covers only the "
-             "last period"),
-    ROLLING: ("the plan was solved in rolling windows, so the solve's cost covers only the "
-              "last window"),
+    WEIGHTS_UNKNOWN: (
+        "this result does not record how the solve discounted its periods. "
+        "Run it again to get the figure"
+    ),
+    MYOPIC: (
+        "the plan was solved one period at a time, so the solve's cost covers only the "
+        "last period"
+    ),
+    ROLLING: (
+        "the plan was solved in rolling windows, so the solve's cost covers only the "
+        "last window"
+    ),
     NO_ENERGY: "no electricity was served",
     # Owner decision STUDY-LCOE-2: true of the site, so running again changes nothing.
-    PRODUCT: ("the site delivers another product besides electricity, and the study's cost "
-              "covers both"),
+    PRODUCT: (
+        "the site delivers another product besides electricity, and the study's cost "
+        "covers both"
+    ),
 }
 
 
@@ -52,7 +61,11 @@ def period_weights(n) -> dict[int, float] | None:
     """``{period: F}``; ``{}`` on a single period (F = 1), None when not known."""
     if not isinstance(n.snapshots, pd.MultiIndex):
         return {}
-    from services.solver.assumptions import UNKNOWN, solve_discount, solve_multi_investment
+    from services.solver.assumptions import (
+        UNKNOWN,
+        solve_discount,
+        solve_multi_investment,
+    )
 
     stamp = solve_discount(n)
     if stamp == UNKNOWN:
@@ -215,13 +228,22 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
                 known = False
             else:
                 short += float((s.p.fillna(0.0).clip(lower=0.0) * w).sum())
-        if want > 0 and (not known or short > 1e-6 * want):  # solver dust is not a shortfall
+        if want > 0 and (
+            not known or short > 1e-6 * want
+        ):  # solver dust is not a shortfall
             carriers = [str(c) for c in loads["carrier"] if str(c)]
-            out.append({"product": carriers[0] if carriers else str(n.buses.at[bus, "carrier"]),
-                        "loads": [str(x) for x in loads.index],
-                        "unmet": short if known else None, "demand": want,
-                        "share": short / want if known else None,
-                        "unit": _size_unit(n, bus, stock=True)})
+            out.append(
+                {
+                    "product": carriers[0]
+                    if carriers
+                    else str(n.buses.at[bus, "carrier"]),
+                    "loads": [str(x) for x in loads.index],
+                    "unmet": short if known else None,
+                    "demand": want,
+                    "share": short / want if known else None,
+                    "unit": _size_unit(n, bus, stock=True),
+                }
+            )
     return out
 
 
@@ -230,13 +252,25 @@ def withhold_old_cost_per_mwh(report: dict | None) -> None:
     version got it wrong: a staged plan (the energy left the years out) and a site that
     makes a product (STUDY-LCOE-2). A single-period electricity site's figure stands."""
     tea = (report or {}).get("tea")
-    if not isinstance(tea, dict) or "lcoe_status" in tea or tea.get("lcoe_eur_per_mwh") is None:
+    if (
+        not isinstance(tea, dict)
+        or "lcoe_status" in tea
+        or tea.get("lcoe_eur_per_mwh") is None
+    ):
         return
     product = any(tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t"))
     if not product and report.get("period_basis") == "single_period":
         return
-    why = REASON_TEXT[PRODUCT] if product else (
-        "this study ran before the figure counted every year of the plan. "
-        "Run the study again to get it")
-    tea.update(lcoe_eur_per_mwh=None, lcoe_status="skipped" if product else "not_established",
-               lcoe_note=f"{'Left out' if product else 'Not established'}: {why}")
+    why = (
+        REASON_TEXT[PRODUCT]
+        if product
+        else (
+            "this study ran before the figure counted every year of the plan. "
+            "Run the study again to get it"
+        )
+    )
+    tea.update(
+        lcoe_eur_per_mwh=None,
+        lcoe_status="skipped" if product else "not_established",
+        lcoe_note=f"{'Left out' if product else 'Not established'}: {why}",
+    )
