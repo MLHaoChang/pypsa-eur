@@ -29,11 +29,13 @@ def _param_id(request) -> str:
 
 
 # One parametrize, so equal-length and equal-content values share a namespace.
+# None: at the limit the hook leaves the ID to pytest, whose own default for a
+# value this long differs between versions (pytest 9.2 uses the argument index).
 _CASES = [
-    (S500, S500),
+    (S500, None),
     (S501, _short("str", b"a" * 501)),
     ("b" * 501, _short("str", b"b" * 501)),
-    (B500, "a" * 500),
+    (B500, None),
     (B501, _short("bytes", b"a" * 501)),
     (SURROGATE, _short("str", b"\xed\xa0\x80" * 501)),
     ("short", "short"),
@@ -46,10 +48,10 @@ _EXPECTED = dict(_CASES)
 def test_only_a_value_over_500_long_gets_a_short_id(request, value):
     want = _EXPECTED[value]
     got = _param_id(request)
-    if len(want) == 500:
-        # The str and the bytes value have the same default ID; pytest numbers them.
-        got = got.rstrip("_0123456789")
-    assert got == want
+    if want is None:
+        assert not got.startswith(("value-str", "value-bytes"))
+    else:
+        assert got == want
 
 
 @pytest.mark.parametrize("value, status", [(S501, "too_long"), ("ok", "fine")])
