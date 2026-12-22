@@ -223,7 +223,8 @@ def test_a_failed_copy_never_leaves_the_overwritten_chat(
     assert {n: (source / n).read_text() for n in CHAT} == CHAT
 
 
-def test_a_lineage_step_onto_the_same_folder_keeps_the_chat(tmp_path):
+@pytest.mark.parametrize("replace", [True, False])
+def test_a_lineage_step_onto_the_same_folder_keeps_the_chat(tmp_path, replace):
     from services import chat_service
     from services.project_context import ProjectContext
 
@@ -235,9 +236,23 @@ def test_a_lineage_step_onto_the_same_folder_keeps_the_chat(tmp_path):
         source_name="A",
         source_dir=tmp_path,
         target_dir=tmp_path,
+        replace=replace,
     )
     text = (tmp_path / "chat.jsonl").read_text(encoding="utf-8")
     assert text == CHAT["chat.jsonl"]
+
+
+@pytest.mark.parametrize("kept", list(CHAT))
+def test_a_target_with_one_chat_file_is_not_mixed_with_the_source(world, client, kept):
+    for name, text in CHAT.items():
+        (world["path"] / name).write_text(text, encoding="utf-8")
+    target = _overwritten(client, world)
+    for name in set(CHAT) - {kept}:
+        (target / name).unlink()
+    saved = client.post("/api/projects/overwritten", params={"rebind": True})
+    assert saved.status_code == 200, saved.text
+    left = {n: (target / n).read_text() for n in CHAT if (target / n).exists()}
+    assert left == {kept: OLD}
 
 
 @pytest.fixture
