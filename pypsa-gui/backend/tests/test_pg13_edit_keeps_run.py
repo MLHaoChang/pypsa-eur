@@ -427,7 +427,9 @@ def test_the_marker_is_dropped_by_a_solve_a_clear_and_an_undone_edit(
 
     # An edit and its undo: the verdict reads fresh again, so the marker goes the next time anything asks.
     edit(25.0)
-    assert ctx.network.meta[MARKER] == EDIT_KEPT_TEXT and runs.kept_run_stale(ctx) is True
+    assert (
+        ctx.network.meta[MARKER] == EDIT_KEPT_TEXT and runs.kept_run_stale(ctx) is True
+    )
     edit(20.0)
     assert _kinds(_flow(client, project))["optimisation"] == "fresh"
     assert runs.kept_run_stale(ctx) is False and MARKER not in ctx.network.meta

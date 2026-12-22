@@ -48,9 +48,9 @@ def _exports(client, tmp_path) -> dict[str, bool]:
 
 def test_every_format_says_it_while_the_run_is_out_of_date(
     client,
-    site,
+    site,  # noqa: F811
     session_ctx,
-    tmp_path,  # noqa: F811
+    tmp_path,
 ):
     _solved_site(client, site, "exports_out_of_date")
     cost = float(session_ctx(client).network.generators.at["g", "marginal_cost"])
