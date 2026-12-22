@@ -265,7 +265,7 @@ def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch)
     assert "switch positions are not calculated" in rows.at["switchgear", "detail"]
     assert rows.at["switch_fault_level", "status_as_is"] == "unknown"
     flags = cs.rate_campus(run)["switchgear"]["flag"]
-    assert flags.str.contains("positions_not_calculated").all()
+    assert flags.fillna("").str.contains("positions_not_calculated").all()
 
 
 def at_11_kv(spec):

@@ -470,3 +470,9 @@ def test_without_room_for_the_outages_a_share_does_not_pass(monkeypatch):
     # a switch that takes the full fault current needs none of them
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways)
     assert weak(25.0).switches.iloc[0]["adequate"]
+
+
+def test_only_the_normal_position_has_a_minimum():
+    campus = _campus(boards())
+    assert campus_fault_levels(campus, set())["ikss_min_ka"].gt(0).all()
+    assert campus_fault_levels(campus, set(), minimum=False)["ikss_min_ka"].isna().all()
