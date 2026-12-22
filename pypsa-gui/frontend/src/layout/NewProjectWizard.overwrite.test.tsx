@@ -2,7 +2,7 @@
 // wizard sends `force` only after it showed the overwrite warning, and it warns
 // about an empty project too, because that can still hold a conversation.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import NewProjectWizard from './NewProjectWizard'
@@ -30,10 +30,9 @@ function renderTab(initialTab: 'blank' | 'clone') {
   )
 }
 
-async function typeName(name: string) {
-  const input = screen.getAllByRole('textbox').at(-1)!
-  await userEvent.clear(input)
-  await userEvent.type(input, name)
+// In one step: the Clone tab refills its suggested name as soon as the field is empty.
+function typeName(name: string) {
+  fireEvent.change(screen.getAllByRole('textbox').at(-1)!, { target: { value: name } })
 }
 
 beforeEach(() => {
@@ -48,7 +47,7 @@ it.each([
   ['fresh', 'Create blank project', false],
 ])('Blank onto "%s": %s', async (name, button, overwrite) => {
   renderTab('blank')
-  await typeName(name)
+  typeName(name)
   expect(screen.queryByText(/including its chat history/) !== null).toBe(overwrite)
   await userEvent.click(screen.getByRole('button', { name: button }))
   expect(onConfirm).toHaveBeenCalledWith(name, overwrite)
@@ -60,7 +59,7 @@ it.each([
 ])('Duplicate onto "%s": %s', async (name, button, overwrite) => {
   renderTab('clone')
   await userEvent.click(await screen.findByRole('button', { name: /^source/ }))
-  await typeName(name)
+  typeName(name)
   expect(screen.queryByText(/including its chat history/) !== null).toBe(overwrite)
   await userEvent.click(screen.getByRole('button', { name: button }))
   await waitFor(() => expect(projectsApi.save).toHaveBeenCalledWith(name, overwrite, true, undefined, true))
