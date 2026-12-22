@@ -792,8 +792,36 @@ def test_a_campus_with_an_unknown_load_kind_is_refused_by_name(kind, tagged):
     with pytest.raises(ContractError) as e:
         build_campus(s)
     assert str(e.value) == (
-        f"units.DC_LOAD.load_kind: unknown load kind {kind!r}; allowed {[*LOAD_KINDS, 'not_stated']}"
+        f"units.DC_LOAD.load_kind: unknown load kind {'a list' if kind == ['it'] else repr(kind)}; "
+        f"allowed {[*LOAD_KINDS, 'not_stated']}"
     )
+
+
+@pytest.mark.parametrize(
+    "stated, words",
+    [
+        ("x" * 61, "unknown load kind a text of 61 characters; "),
+        ("x" * 60, f"unknown load kind '{'x' * 60}'; "),
+        (2**64, "unknown load kind a very large whole number; "),
+        (2**64 - 1, f"unknown load kind {2**64 - 1}; "),
+        ({"value": {"a": "x" * 9999}, "source": "user"}, "unknown load kind a mapping; "),
+        ({"value": "it", "source": "x" * 9999}, "unknown source a text of 9999 characters; "),
+        ({"value": "it", "source": [["user"] * 9999]}, "unknown source a list; "),
+        ({"value": (1,), "source": "user"}, "unknown load kind a value of another type; "),
+        ({}, "nothing else, got neither"),
+        ({"value": "it", "x" * 9999: 1}, "nothing else, got 'value', a text of 9999 characters"),
+        ({c: 1 for c in "abcd"}, "nothing else, got 'a', 'b', 'c', 'd'"),
+        ({i: 1 for i in range(9999)}, "nothing else, got 0, 1, 2, 3, 9995 more"),
+    ],
+)
+def test_a_refused_load_kind_is_named_in_short(stated, words):
+    s = _kinds(DC_LOAD="it")
+    s["campus"]["units"]["DC_LOAD"]["load_kind"] = stated
+    with pytest.raises(ContractError) as e:
+        build_campus(s)
+    text = str(e.value)
+    assert text.startswith("units.DC_LOAD.load_kind: ") and words in text + "; "
+    assert len(text) < 300
 
 
 @pytest.mark.parametrize(

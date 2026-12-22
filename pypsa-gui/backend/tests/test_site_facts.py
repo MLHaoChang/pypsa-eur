@@ -208,6 +208,14 @@ def test_a_marker_that_cannot_be_read_states_nothing(marker):
     )
 
 
+def test_the_rows_that_cannot_be_read_are_one_line_in_the_log(caplog):
+    rows = [3, 4, {"component": "Load", "name": "it_load", "kind": "it"}]
+    (fact,) = S.load_facts({"site": {"loads": rows}}, _net(["it_load"]))
+    assert fact.kind == "it"
+    (record,) = [r for r in caplog.records if r.name == S.__name__]
+    assert record.getMessage().endswith("left out: 2")
+
+
 def test_the_reader_names_no_template():
     text = (HERE / "services" / "site_facts.py").read_text()
     assert not [tid for tid in KINDS if tid in text]
