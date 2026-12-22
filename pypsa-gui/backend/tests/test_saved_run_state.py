@@ -32,6 +32,7 @@ from services.solver import (
     partial_dispatch,
     pcs_statcom,
     reserve_products,
+    runtime,
 )
 from services.solver.split_storage import add_split_storage
 from tests.test_campus_electrical_service import hub_network
@@ -373,29 +374,75 @@ def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
 def test_a_solve_started_while_an_aborted_one_winds_down(client, hub, row, monkeypatch):
     """The app starts a solve as soon as the last one is told to stop; that one still holds the network. Neither
     writes anything, so the saved run stands."""
-    real, first, go = solver_service.validate_for_run, threading.Event(), []
+    real, watch = solver_service.validate_for_run, partial_dispatch.Watch
+    first, second, go = threading.Event(), threading.Event(), threading.Event()
 
     def validate(network, config):
         if not first.is_set():
             first.set()
-            while not go:
-                time.sleep(0.01)
+            assert go.wait(120)
         return real(network, config)
+
+    def watched(network):  # made just before the solve asks for the network's lock
+        if first.is_set():
+            second.set()
+        return watch(network)
 
     set_load(client, 95.0)
     monkeypatch.setattr(solver_service, "validate_for_run", validate)
+    monkeypatch.setattr(partial_dispatch, "Watch", watched)
     _ok(client.post("/api/simulation/run", json={}))
-    assert first.wait(60)
-    assert not _ok(client.post("/api/simulation/abort"))["cleanup_complete"]
-    _ok(client.post("/api/simulation/run", json={}))
-    time.sleep(1.0)  # the second solve has reached the network's lock
-    go.append(True)
+    try:
+        assert first.wait(60)
+        assert not _ok(client.post("/api/simulation/abort"))["cleanup_complete"]
+        _ok(client.post("/api/simulation/run", json={}))
+        assert second.wait(60)
+        time.sleep(0.5)  # from there to the lock it only opens a log file
+    finally:
+        go.set()
     for _ in range(1200):
         status = client.get("/api/simulation/status").json()
         if status["status"] != "running":
             break
         time.sleep(0.05)
     assert "infeasible" in status["condition"], status
+    set_load(client, 40.0)
+    save(client)
+    assert (judged(row).state, judged(row).reason) == ("current", None)
+
+
+@pytest.mark.parametrize("stop", [runtime.SolveAborted("stop"), ValueError("setup")])
+def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
+    client, hub, row, monkeypatch, session_ctx, stop
+):
+    """The next solve waits for the lock: it must not start on a network that is still being put back."""
+    lock, free = session_ctx(client).mutation_lock, []
+
+    def another_takes_the_lock():
+        got = lock.acquire(blocking=False)
+        free.append(got)
+        if got:
+            lock.release()
+
+    real_keep = partial_dispatch.Watch.keep_results
+    real_check = solver_service._check_stop
+
+    def keep_results(self):
+        other = threading.Thread(target=another_takes_the_lock)
+        other.start()
+        other.join()
+        real_keep(self)
+
+    def check(event, phase, where):
+        if where == "before LP solve":
+            raise stop
+        real_check(event, phase, where)
+
+    set_load(client, 95.0)
+    monkeypatch.setattr(partial_dispatch.Watch, "keep_results", keep_results)
+    monkeypatch.setattr(solver_service, "_check_stop", check)
+    assert solve(client)["condition"] != "optimal"
+    assert free and not any(free)
     set_load(client, 40.0)
     save(client)
     assert (judged(row).state, judged(row).reason) == ("current", None)

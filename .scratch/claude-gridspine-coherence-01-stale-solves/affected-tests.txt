@@ -1,3 +1,0 @@
-Passed on 41bbfeaa's code (or its working copy): tests/test_process_uc_solve_path.py + tests/test_pg14_stale_run_snapshot.py (94 tests); tests/test_saved_run_state.py (31, before four later cases, which pass on their own); tests/test_study_solve_file.py::...carries_the_study_run... after its fix.
-Red run, master's call sites with the new helper modules, on 7906231a: test_saved_run_state.py 13 of 24 fail; test_saved_solve_gates.py 15 of 21 fail.
-Wide run (suite-files.txt, priority order) on 41bbfeaa, finished so far:

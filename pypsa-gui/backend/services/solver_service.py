@@ -1152,8 +1152,8 @@ def run_simulation(
                 # Capacity › sizing off (F1): pin every extendable size to the
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
-                # `_real_restore`; `_writes` keeps `*_nom_opt` when the
-                # solve wrote nothing.
+                # `_real_restore`; `_writes` keeps every static result
+                # column when the solve wrote nothing.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1171,7 +1171,7 @@ def run_simulation(
                             _frozen["v"] = False
                             _undo_freeze()
 
-                    restore_modelling = _unfreeze
+                    restore_modelling = _writes.undo = _unfreeze
                     phase(f"Sizing off: dispatching on fixed sizes from "
                           f"{'the capacity run' if _fixed == 'capacity_run' else 'the nameplate'}.")
                 _emit_state(sizing=_fixed_sizes.run_label(network, config))
@@ -1233,7 +1233,6 @@ def run_simulation(
                     if _restore_done["v"]:
                         return
                     _real_restore()
-                    _writes.keep_results()
                     # Marked AFTER the restore, not before. The defensive second
                     # call in the KeyboardInterrupt handler exists for exactly
                     # one case — an interrupt landing mid-restore — and with the
@@ -1244,7 +1243,7 @@ def run_simulation(
                     _restore_done["v"] = True
 
                 restore_modelling = _guarded_restore
-                _writes.modelled = True
+                _writes.undo = _guarded_restore
                 # Clear any stale loss DataFrames from a previous solve. PyPSA
                 # only writes `lines_t.loss` / `transformers_t.loss` when the LP
                 # is built with transmission_losses=True; toggling the kwarg

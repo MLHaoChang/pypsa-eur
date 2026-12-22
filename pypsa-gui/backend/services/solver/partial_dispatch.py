@@ -19,8 +19,12 @@ from __future__ import annotations
 
 import copy
 import functools
+import logging
+from collections.abc import Callable
 
 from pypsa.optimization.optimize import OptimizationAccessor
+
+logger = logging.getLogger(__name__)
 
 KEY = "assistant_solve_partial"
 #: The input fingerprints a solve records: plain, then exact.
@@ -117,8 +121,8 @@ class Watch:
         self._n = n
         self._complete = False
         self.wrote = False
-        #: The modelling changes stand: ``keep_results`` waits for their undo.
-        self.modelled = False
+        #: Undoes the modelling changes, once they stand; calling it again does nothing.
+        self.undo: Callable[[], None] | None = None
 
     def __enter__(self) -> Watch:
         n = self._n
@@ -130,11 +134,16 @@ class Watch:
         return self
 
     def __exit__(self, *_exc) -> None:
-        """The mark is set again: a stage inside the solve may have restored ``n.meta`` since
-        (``operational_gap.reference``)."""
+        """Undo what a solve that raised left standing, before another can take the lock. The mark is set again: a
+        stage inside the solve may have restored ``n.meta`` since (``operational_gap.reference``)."""
         try:
-            if not self.modelled:
-                self.keep_results()
+            if self.undo is not None:
+                try:
+                    self.undo()
+                except Exception:
+                    # The solve's own handler tries again and says so in its log.
+                    logger.exception("modelling restore failed")
+            self.keep_results()
             if self.wrote and not self._complete:
                 note_write(self._n)
         finally:
@@ -146,12 +155,11 @@ class Watch:
 
     def keep_results(self) -> None:
         """
-        Put the remembered results back when this solve wrote nothing. Call it
-        once the modelling changes are undone: undoing them sums the vintages
-        into ``*_nom_opt`` whether or not there was a solution.
+        Put the remembered results back when this solve wrote nothing. After
+        the modelling changes are undone: undoing them sums the vintages into
+        ``*_nom_opt`` whether or not there was a solution.
         """
         n = self._n
-        self.modelled = False
         if self._complete or self.wrote:
             return
         n.meta.clear()
