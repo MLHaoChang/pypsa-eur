@@ -508,6 +508,14 @@ def test_a_run_prepared_before_the_pair_was_recorded_is_not_judged_either(tmp_pa
     recorded = m.pop(UNSTATED)
     (out / CAMPUS_MANIFEST).write_text(json.dumps(m))
     assert run_unstated(out) == recorded
+    # an edit of the project afterwards does not take back what a run recorded
+    (out / CAMPUS_MANIFEST).write_text(json.dumps({**m, UNSTATED: recorded}))
+    network = tmp_path / "network.nc"
+    saved = network.read_bytes()
+    network.write_bytes(b"edited since")
+    assert run_unstated(out) == recorded
+    network.write_bytes(saved)
+    (out / CAMPUS_MANIFEST).write_text(json.dumps(m))
     size_campus(out)
     assert loading(out)[0]["status_as_is"] == "unknown"
     assert planning_campus(out)["not_judged"]
