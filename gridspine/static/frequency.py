@@ -1470,12 +1470,11 @@ def _pv_mw(campus, p):
     return float(sum(mw for uid, mw in p.items() if campus.units.at[uid, "kind"] == "pv"))
 
 
-def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open):
+def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open, amps):
     """E2, E3 and E5 on ``isl`` (``_island_start``): ``(rows, E2's Q8 rerun
-    rows, [(event, trace)])``."""
+    rows, [(event, trace)])``; ``amps`` are the reruns' current limits."""
     limits, eq, kw, f0 = c["limits"], c["eq"], c["kw"], c["f0"]
-    rv = c["req"]["values"]
-    window = rv["rocof_window_ms"]
+    window = c["req"]["values"]["rocof_window_ms"]
     out, traces = [], []
 
     def add(event, dp, tr, **extra):
@@ -1492,7 +1491,7 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open):
     if pv > 1e-9:
         add("E5", pv, e5_pv_loss(isl, pv, **kw))
     reruns = [_event_row(key, "E2", step_mw, tr, limits, window, eq, f0, emt, i_max_pu=v)
-              for v, tr in i_max_sensitivity(isl, e2, rv["i_max_sensitivity_pu"])]
+              for v, tr in i_max_sensitivity(isl, e2, amps)]
     return out, reruns, traces
 
 
@@ -1579,7 +1578,7 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
         size, count = _unit_size(campus, g)
         if p_g < p_min - RUNNING_MIN_PU * size:
             continue                                 # the island flow pushes it below its minimum load
-        base, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True)
+        base, _, _ = _start_events(c, key, campus, isl, i4, step_mw, None, True, ())
         if all(passed(r["ok"]) for r in base):
             return {**at, "unit": g, "units": n if _size_stated(campus, g) else math.nan, "p_mw": mw,
                     "note": KEEP_HELPS + (KEEP_RUNNING_ALREADY.format(n - more) if n > more else "")
@@ -1587,7 +1586,7 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
     return {**at, "note": KEEP_NONE}
 
 
-def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset()):
+def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=frozenset(), rerun_hours=None):
     """What every island hour of ``campus_frequency_study`` shares; built
     once per worker (``parallel.ordered_map``)."""
     limits, req = _limits(campus)
@@ -1596,7 +1595,7 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
     return {"campus": campus, "hourly": hourly, "iu": iu, "load_step_mw": load_step_mw, "f0": f0,
             "limits": limits, "req": req, "eq": eq,
             "kw": {"t_end": t_end, "dt": dt, "f0": f0, "floor": floor},
-            "tie_open": frozenset(tie_open),
+            "tie_open": frozenset(tie_open), "rerun_hours": rerun_hours,
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
 
 
@@ -1609,6 +1608,7 @@ def _study_hour(c, hour_key):
     limits, req, eq, kw, e4_cache = c["limits"], c["req"], c["eq"], c["kw"], c["e4_cache"]
     rv = req["values"]
     window, floor = rv["rocof_window_ms"], kw["floor"]
+    amps = rv["i_max_sensitivity_pu"] if c["rerun_hours"] is None or hour_key in c["rerun_hours"] else ()
     ev, losses, bridge, planned, ups, keep, whole = [], [], [], [], [], [], []
 
     def log_ups(key, event, trace):
@@ -1654,7 +1654,7 @@ def _study_hour(c, hour_key):
             started, reruns = [], []
             if i4.viable:
                 whole += _genset_set_trip(c, sk, isl, tie_open, emt)
-                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open)
+                started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open, amps)
                 for event, tr in traces:
                     log_ups(sk, event, tr)
             elif tie_open:
@@ -1666,7 +1666,7 @@ def _study_hour(c, hour_key):
                                     "binding": f"{NOT_VIABLE}: {i4.reason}"})
             ev += started
             if i4.viable and not tie_open:
-                for v, tr in i_max_sensitivity(opening, e1, rv["i_max_sensitivity_pu"]):
+                for v, tr in i_max_sensitivity(opening, e1, amps):
                     ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, i_max_pu=v))
             ev += reruns
             if tie_open and any(failed(r["ok"]) for r in started):
@@ -1700,10 +1700,24 @@ def _study_hour(c, hour_key):
     return ev, losses, bridge, planned, ups, keep, whole
 
 
+def _hours_alike(hours, hourly, iu, tie_open, rerun_hours):
+    """``{hour: the first of ``hours`` with the same inputs}``: its rows of
+    ``hourly`` and ``iu`` to the last digit, its tie, and whether it is rerun."""
+    def by_hour(table):
+        rest = [c for c in table.columns if c not in ("period", "hour")]
+        return {(int(p), int(h)): g[rest].to_csv(index=False) for (p, h), g in table.groupby(["period", "hour"])}
+
+    plan, state = by_hour(hourly), by_hour(iu) if iu is not None else {}
+    first = {}
+    return {h: first.setdefault((plan.get(h, h), state.get(h), h in tie_open, rerun_hours is None or h in rerun_hours), h)
+            for h in hours}
+
+
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
-                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=()) -> FrequencyStudy:
-    """E1–E6 at the island critical ``hours``, ``[(period, hour)]`` (plan
-    I6b; I3b chooses them), in each of the campus's island ``scenarios``:
+                           dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
+                           rerun_hours=None) -> FrequencyStudy:
+    """E1–E6 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
+    every hour of the plan), in each of the campus's island ``scenarios``:
 
     * ``seamless``: E1 on I4's ΔP_AC with the UPS transfers and walk-in, its
       losses against the lossless import reported; then, from I4's island
@@ -1720,7 +1734,10 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     for EMT/RMS where ``emt_flags`` says so. The hours run over ``workers``
     processes (``parallel.ordered_map``; default 1, in this process), the
     tables in the hours' order whatever the count; ``should_stop()`` is
-    asked between hours (``parallel.Stopped``).
+    asked between hours (``parallel.Stopped``). Hours with the same inputs
+    (``_hours_alike``) are run once, and each has its rows.
+
+    ``rerun_hours``: the hours that get the Q8 reruns (default all of them).
 
     ``tie_open``: the ``(period, hour)`` pairs whose solved PCC tie is open
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
@@ -1736,11 +1753,17 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     from gridspine.schema.island import validate_island_unit_hourly
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
-    parts = parallel.ordered_map(_study_hour, [(int(p), int(h)) for p, h in hours], _study_context,
-                                 (campus, hourly, iu, load_step_mw, dt, t_end, f0,
-                                  frozenset((int(p), int(h)) for p, h in tie_open)),
-                                 n_workers=workers, should_stop=should_stop)
-    ev, losses, bridge, planned, ups, keep, whole = ([row for part in parts for row in part[i]] for i in range(7))
+    hours = [(int(p), int(h)) for p, h in hours]
+    tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
+    if rerun_hours is not None:
+        rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
+    alike = _hours_alike(hours, hourly, iu, tie_open, rerun_hours)
+    first = list(dict.fromkeys(alike.values()))
+    ran = dict(zip(first, parallel.ordered_map(_study_hour, first, _study_context,
+                                               (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours),
+                                               n_workers=workers, should_stop=should_stop)))
+    ev, losses, bridge, planned, ups, keep, whole = (
+        [{**row, "period": p, "hour": h} for p, h in hours for row in ran[alike[(p, h)]][i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
         (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))

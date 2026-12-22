@@ -303,7 +303,8 @@ ISLAND_STATIC_CSV = {
 }
 ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
-FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
+FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_judged", "hours_total",
+                     "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
                      "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule",
                      "not_viable_hours", "keep_running")
@@ -554,14 +555,15 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
                             "run the project's campus solve with its island sidecar first")
     unit, hourly_island = tables
     hourly, pcc = campus_tables(run_dir)
-    hours = island_hours(run_dir)
+    critical = island_hours(run_dir)
+    hours = sorted({(int(p), int(h)) for p, h in zip(hourly["period"], hourly["hour"])})
     tie_open = _tie_open_hours(pcc)
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
     sweep = (F.e1_every_hour(campus, hourly, hourly_island, unit, f0=f0, tie_open=tie_open)
              if every_hour and "seamless" in scenarios else pd.DataFrame(columns=list(F.E1_HOURLY_COLUMNS)))
     study = F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                     should_stop=should_stop, tie_open=tie_open)
+                                     should_stop=should_stop, tie_open=tie_open, rerun_hours=critical)
     _record_workers(run_dir, "island_frequency", parallel.used(workers, len(hours)), fresh=True)
     for name, df in ((FREQ_E1_HOURLY_CSV, sweep), (FREQ_EVENTS_CSV, study.events), (FREQ_LOSSES_CSV, with_basis(study.losses, campus.net)),
                      (FREQ_BRIDGE_CSV, study.bridge), (FREQ_PLANNED_CSV, study.planned), (FREQ_UPS_CSV, study.ups),
@@ -583,7 +585,10 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "label": F.LABEL,
         "ledger": list(F.LEDGER),
         "scenarios": scenarios,
-        "island_hours": [list(h) for h in hours],
+        "island_hours": [list(h) for h in critical],
+        # every hour of the plan is judged, whatever the ranking picked (E3-09)
+        "hours_judged": len({(int(p), int(h)) for p, h in zip(study.losses["period"], study.losses["hour"])}),
+        "hours_total": len(hours),
         "every_hour_e1": bool(len(sweep)),
         # a pickup that never settles fails its hour, also where every block it reached holds the limits
         "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
@@ -591,7 +596,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "planned_infeasible_hours": [list(h) for h in infeasible],
         "e1_failing_hours": [list(h) for h in sweep_fail],
         # E1 at every hour doubles as a check on the ranking's choice (plan I6)
-        "e1_failing_not_selected": [list(h) for h in sweep_fail if h not in set(hours)],
+        "e1_failing_not_selected": [list(h) for h in sweep_fail if h not in set(critical)],
         # E1 and the GFM bridge are not judged at these island hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
