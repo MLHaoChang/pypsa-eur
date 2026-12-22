@@ -3742,11 +3742,13 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
+    finance = getattr(_state["solver_config"], "finance", None)
+    tax_pack = finance.get("tax_pack_id") if isinstance(finance, dict) else None
     if not _state.get("investment_case_report"):
-        return staleness(stored, inputs_raw=_bc_raw(),
+        return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
+    return staleness(stored, inputs_raw=_bc_raw(), tax_pack_id=tax_pack,
                      ic_current=(current[0] if current else None, why))
 
 
