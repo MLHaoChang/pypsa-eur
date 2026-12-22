@@ -156,3 +156,33 @@ Contract price: YES to deflating the objective and the cost rows only; the first
 Rate check: AGREED. Show that none of the nine templates reads unknown, and that unknown never reads as a pass. List the four changed test rows in the PR body.
 
 Battery cost 15 % lower: PLAUSIBLE, not recomputed. Put the calculation for one battery in the PR body.
+
+## GK app (8) on the REAL-RATE-2 plan, 22 December: GO WITH CONDITIONS, changed shape (master's code read, nothing run)
+
+This replaces the plan above where they differ: correct in memory, then save; not files on disk before reading.
+
+Answers:
+- Who may write: local mode always. Otherwise `project_acl.project_role` is "edit" and nobody else holds the project lock (a free lock is fine). Nothing while `harness_locks.refuses` holds.
+- Only `load_project` and `activate_project`, never `resolve_for_session`. State the gap in the PR: a session restored after a restart keeps the old rate until the project is opened again; say what the app calls on page load.
+- Message: a field in the open response, like `library_issues` and `dropped_goal`, on both routes, only in the open that corrected; plus a change log entry. UX sees the sentence.
+
+Shape:
+1. Correct in memory under the `mutation_lock`, whether just read or already open: settings, battery costs and edit counter together, through the functions an ordinary edit uses. Check for a running or queued solve or study again inside the lock.
+2. Then save with `_save_context`. With unsaved edits from before: do not save, the next ordinary save stores it. If the save fails the project still opens; choose what memory then holds and test it.
+3. `_write_context` builds `metadata.json` from a fixed list: carry the record as `_carried_settings` does. Tests: save, Save As, Save a Copy, export and import.
+
+Conditions:
+
+4. Projects made after the fix carry the record or a stamp from birth, else a new one set to inflation 0 is "corrected" at the next open. Test.
+5. Only the nine templates (`template_id`), values compared exactly. Say what happens to a scenario, a study's own fork (not corrected), a Save As copy, an imported bundle, and a saved version restored after the correction (old rate beside a record that says corrected).
+6. No shown figure changes until a new solve, though battery annual costs change figures worked out on reading. Route tests: cost totals, cost breakdown, workbook, a report, investment case: same numbers, reading out of date.
+7. Battery cost through the existing derivation, only where the stored value equals the template's.
+8. Undo from before the correction restores both the battery cost and the inflation, or neither. Test.
+9. Two opens at once, and a second open: corrected once, counter moved once.
+10. Tests for viewer, other person's lock, free lock, own lock, local mode, running solve, queued solve, running study, harness run; refused cases leave files byte-equal and memory unchanged. One mutant per part.
+11. `load_project` changes in #3055: build this part on master after batch #3079. A hand-made merge there goes back to GK app.
+12. The saved 7 % and 0 waits for the owner: answered since, REAL-RATE-3 above.
+
+Reviews at the head: GK app, Security, second pass, UX for the sentence. With the request: PR number, full sha, and per condition the code line and its test. If point 1 or 2 does not work out, go back to GK app before building another shape.
+
+To settle with both reviewers: GK finance compares battery costs with a small stated tolerance (its 6), GK app says the values are compared exactly (5) and the battery cost "equals the template's" (7).
