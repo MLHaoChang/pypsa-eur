@@ -30,12 +30,14 @@ FAULT = (T >= 0.2) & (T < 0.35)
 
 
 def _with_zero_sequence(project):
-    """The PCC's max-case zero sequence, so the bundles' EMT packs carry a test battery."""
+    """The PCC's max-case zero sequence, so the bundles' EMT packs carry a test
+    battery, and a connection capacity of 0.5 MW."""
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
     spec["campus"]["pcc"].update(
         x0x_max={"value": 3.0, "source": "assumed"},
         r0x0_max={"value": 0.1, "source": "assumed"},
+        p_connection_mw={"value": 0.5, "source": "datasheet"},
     )
     ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
 
@@ -116,12 +118,16 @@ def test_an_upload_judges_the_pack_and_the_stored_judgment_is_served_as_written(
     assert sum(got["status_counts"].values()) == len(_cases(run, bundle))
     for key in ("data_hash", "contract_version", "ratings"):
         assert key in got["header"], key
-    import dataclasses
-
-    from gridspine.drivers.readback import run_ratings
-
-    assert got["header"]["ratings"] == dataclasses.asdict(run_ratings(run)), (
-        "the run's ratings and sources"
+    # the hub has loads, so its connection capacity is not a plant's rated power
+    assert got["header"]["ratings"] == {
+        "rated_mw": None,
+        "mw_source": "",
+        "rated_mva": None,
+        "mva_source": "",
+    }
+    assert got["header"]["rated_p_base"].startswith(
+        "no rated P: the connection capacity (0.5 MW) is not used as the plant's rating, "
+        "because the site has loads. Name the plant under pcc.plant"
     )
     judged = {c["case_id"]: c for c in got["cases"]}
     assert judged[case.case_id]["detail"] != "no result file"

@@ -5,6 +5,7 @@ engineer worked on: ingest an upload, report what has been read back, and
 hand out one comparison as data. The backend imports only `gridspine.drivers`;
 the comparison itself lives in `readback/results.py`.
 """
+import math
 from pathlib import Path
 
 from gridspine.drivers.status import _bundles
@@ -54,26 +55,60 @@ JUDGMENT_COLUMNS = (
 RATED_MW_SOURCE = "connection capacity p_connection_mw (campus file)"
 
 
+#: Unit kinds whose power a site can deliver to the grid. A UPS only carries its own load.
+_DELIVERING_KINDS = ("bess", "pv", "wind", "fuel_cell", "genset")
+
+
+def _capacity_not_rated(campus: dict, capacity: float) -> str:
+    """
+    Why the connection capacity cannot be the rated power of the generating
+    site, or "". It can be only without loads, on a connection in normal use,
+    and up to the installed power: below that it is the agreed maximum.
+    """
+    units = (campus.get("units") or {}).values()
+    installed = math.fsum(u["p_mw"]["value"] for u in units if u["kind"] in _DELIVERING_KINDS)
+    causes = []
+    if any(u["kind"] == "load" for u in units):
+        causes.append("the site has loads")
+    if campus["pcc"].get("tie_normally_open"):
+        causes.append("the connection is a normally open tie")
+    if capacity > installed and not math.isclose(capacity, installed):
+        causes.append("it is above the installed power of the generating units and "
+                      f"batteries ({installed:g} MW)")
+    if not causes:
+        return ""
+    return (f"no rated P: the connection capacity ({capacity:g} MW) is not used as the plant's "
+            f"rating, because {', and '.join(causes)}. Name the plant under pcc.plant in the "
+            "campus file, run the study again, then run the EMT cases of the new pack")
+
+
 def run_ratings(run_dir, rated_mva=None, mva_source="", rated_mw=None, mw_source=""):
     """
     The plant ratings for a pack judgment.
 
-    ``rated_mw`` from the campus run (``campus.pcc.p_connection_mw``) unless given
-    with its source; ``rated_mva`` only when given with its source.
+    ``rated_mw`` is the one given with its source, else the run's connection
+    capacity (``campus.pcc.p_connection_mw``, named with the source the file
+    states), but only where that can be the rating of the generating site
+    (:func:`_capacity_not_rated`). Where it cannot, there is no rated power
+    and ``mw_missing`` says why. ``rated_mva`` only when given with its source.
     """
     import yaml
 
     from gridspine.drivers.campus_study import CAMPUS_YAML
     from gridspine.readback.pack import Ratings
 
+    missing = ""
     if rated_mw is None:
         path = Path(run_dir) / CAMPUS_YAML
         if path.is_file():
             campus = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("campus") or {}
             capacity = (campus.get("pcc") or {}).get("p_connection_mw")
             if capacity is not None:
-                rated_mw, mw_source = capacity["value"], RATED_MW_SOURCE
-    return Ratings(rated_mw, mw_source, rated_mva, mva_source)
+                missing = _capacity_not_rated(campus, capacity["value"])
+                if not missing:
+                    rated_mw = capacity["value"]
+                    mw_source = f"{RATED_MW_SOURCE}, source: {capacity['source']}"
+    return Ratings(rated_mw, mw_source, rated_mva, mva_source, missing)
 
 
 def run_data_hash(run_dir) -> str:

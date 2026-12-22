@@ -108,14 +108,21 @@ ONE_PHASE = "positive-sequence voltage; per-phase ride-through not judged"
 
 @dataclasses.dataclass(frozen=True)
 class Ratings:
-    """The plant's rated active (MW) and apparent (MVA) power, each with its source."""
+    """
+    The plant's rated active (MW) and apparent (MVA) power, each with its source.
+
+    ``mw_missing`` may say why there is no rated active power.
+    """
 
     rated_mw: float | None = None
     mw_source: str = ""
     rated_mva: float | None = None
     mva_source: str = ""
+    mw_missing: str = ""
 
     def __post_init__(self):
+        if self.mw_missing and self.rated_mw is not None:
+            raise ContractError("mw_missing is only for a missing rated_mw")
         for value, source, name in (
             (self.rated_mw, self.mw_source, "rated_mw"),
             (self.rated_mva, self.mva_source, "rated_mva"),
@@ -295,14 +302,14 @@ def _result_files(results: Path, case_id: str):
     return found[0] if found else None
 
 
-def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str):
+def _pu(frame: ChannelFrame, name: str, unit: str, rating, label: str, missing=""):
     """Channel ``name`` in pu of ``rating``, or the reason it cannot be."""
     if name not in frame:
         return None, f"the result has no {name!r} channel"
     if frame.units[name] != unit:
         return None, f"{name!r} is in {frame.units[name]!r}, expected {unit!r}"
     if rating is None:
-        return None, f"no {label} given: {name!r} cannot be put in pu"
+        return None, missing or f"no {label} given: {name!r} cannot be put in pu"
     return frame.channel(name) / rating, ""
 
 
@@ -315,7 +322,7 @@ def _p_base(ratings: Ratings) -> str:
     return (
         f"rated P = {ratings.mw_source}"
         if ratings.rated_mw is not None
-        else "no rated P"
+        else ratings.mw_missing or "no rated P"
     )
 
 
@@ -420,7 +427,8 @@ def _judge_one(
                 if case.kind == "q_step"
                 else ("p_poc_mw", "MW", ratings.rated_mw, "rated P")
             )
-            y, why = _pu(frame, name, unit, rating, label)
+            missing = ratings.mw_missing if case.kind == "p_step" else ""
+            y, why = _pu(frame, name, unit, rating, label, missing)
             if y is None:
                 return _unknown_case(case.case_id, case.kind, why)
         take("y", y, "pu")
@@ -446,7 +454,9 @@ def _judge_one(
             return _unknown_case(
                 case.case_id, case.kind, "the result has no 'f_hz' channel"
             )
-        pmw, why = _pu(frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P")
+        pmw, why = _pu(
+            frame, "p_poc_mw", "MW", ratings.rated_mw, "rated P", ratings.mw_missing
+        )
         if pmw is None:
             return _unknown_case(case.case_id, case.kind, why)
         take("f", frame.channel("f_hz"), frame.units["f_hz"])
@@ -483,6 +493,11 @@ def _judge_one(
     result["kind"] = case.kind
     result["judge_kind"] = jc["kind"]
     result["detail"] = ""
+    if jc["kind"] == "lvrt" and ratings.mw_missing:
+        for row in result["rows"]:
+            if row["check"] == "active_power_recovery":
+                row["detail"] = f"{row['detail']}; {ratings.mw_missing}"
+                result["detail"] = ratings.mw_missing
     return result
 
 
@@ -568,7 +583,9 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         "pack": manifest["pack"],
         "pack_version": manifest["pack_version"],
         **stamp,
-        "ratings": dataclasses.asdict(ratings),
+        "ratings": {  # why there is no rated P stands in rated_p_base
+            k: v for k, v in dataclasses.asdict(ratings).items() if k != "mw_missing"
+        },
         "rated_p_base": bases[0],
         "rated_mva_base": _mva_base(ratings) if own is None else bases[1],
         "connected": (
