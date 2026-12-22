@@ -46,6 +46,7 @@ class PrivateStudy:
     digests: dict | None
     project_dir: str | None = None
     common_cause_note: str | None = None
+    critical_load_note: str | None = None
     maintenance_note: str | None = None
 
     @property
@@ -88,7 +89,7 @@ def enter_private_study(
     the copy.
     """
     from services import dirty_state
-    from services.adequacy import front_runner
+    from services.adequacy import critical_load, front_runner
     from services.adequacy.redundancy import _detach_solver_model
     from services.project_context import ProjectContext
     from services.adequacy.ram_inputs import maintenance_note, not_modelled_note
@@ -101,6 +102,7 @@ def enter_private_study(
         snap, digests = front_runner._snapshot_sidecars(project_dir)
         cc_note = not_modelled_note(project_dir)
         mw_note = maintenance_note(project_dir)
+        load_note = critical_load.short_note(project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -120,6 +122,7 @@ def enter_private_study(
         project_dir=project_dir,
         common_cause_note=cc_note,
         maintenance_note=mw_note,
+        critical_load_note=load_note,
     )
 
 

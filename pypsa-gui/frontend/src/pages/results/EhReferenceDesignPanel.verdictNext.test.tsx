@@ -61,6 +61,13 @@ describe('certificationHeadline.next', () => {
     expect(next).not.toMatch(/raise the MC draws/)
   })
 
+  it('a critical load below the IT load → correct it, not more draws (E6-04)', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
+      critical_load_note: 'The critical bus carries less than the IT load.' }))!.next
+    expect(next).toBe('The critical bus carries less than the IT load. Next: let the critical bus carry the IT load '
+      + 'in the Data centre card, then run the study again.')
+  })
+
   it('a feeder without outage data → ask for its data first (GK R2)', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['crit_feeder'],

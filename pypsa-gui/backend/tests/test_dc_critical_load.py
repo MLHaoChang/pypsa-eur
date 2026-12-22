@@ -10,6 +10,7 @@ load series.
 from __future__ import annotations
 
 import json
+import pathlib
 
 import numpy as np
 import pytest
@@ -389,3 +390,167 @@ def test_the_architecture_screen_splits_the_load_as_the_network_does(monkeypatch
     assert len(seen) == len(out["variants"]) > 1
     for p in seen[1:]:
         assert np.allclose(p["it_load"] / p.sum(axis=1), share, rtol=1e-12)
+
+
+# ── no reliability pass on a critical load below the IT load ──────────────
+
+_STORED = {"critical_share": 0.75, "curtailable_share": 0.25}  # at the preset PUE of 1.3
+
+
+def _old_project(directory, **fields):
+    """A data centre's marker made before E6-04, saved in ``directory``."""
+    spec = {**T.dc_load_preset(SINGLE), **fields}
+    (directory / "eh_template.json").write_text(
+        json.dumps({"id": SINGLE, "dc_load": {"spec": spec}})
+    )
+    return directory
+
+
+def test_the_note_is_there_only_while_the_bus_is_too_small(tmp_path):
+    from services.adequacy.critical_load import short_note
+
+    assert short_note(None) is None and short_note(tmp_path) is None
+    assert "35.1 MW against 37.1 MW" in short_note(_old_project(tmp_path, **_STORED))
+    for fits in ({}, {"critical_share": 0.8}, {**_STORED, "pue_at_design": 1.38}):
+        assert short_note(_old_project(tmp_path, **fits)) is None
+    (tmp_path / "eh_template.json").write_text("{")
+    assert short_note(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "verdict, note, want",
+    [("pass", "short", "inconclusive"), ("pass", None, "pass"), ("fail", "short", "fail"),
+     ("inconclusive", "short", "inconclusive")],
+)
+def test_a_stored_pass_is_withheld_and_a_miss_stays(verdict, note, want):
+    from services.adequacy.critical_load import withheld_report
+    from services.adequacy.eh_review import review_report
+
+    body = {
+        "certified": verdict == "pass",
+        "sections": {"certification": {"status": "ok", "note": None, "payload": {
+            "verdict": verdict, "confident": verdict == "pass", "mc_lole_h": 0.0,
+            "target_lole_h": 1.0, "lole_ci": [0.0, 0.1], "horizon_years": 1.0}}},
+    }
+    kept = json.dumps(body)
+    out = withheld_report(body, note)
+    assert json.dumps(body) == kept
+    cert = out["sections"]["certification"]["payload"]
+    assert cert["verdict"] == want
+    changed = verdict == "pass" and note is not None
+    assert (out is body) is not changed
+    assert ("critical_load_note" in cert) is changed
+    assert out["certified"] is (want == "pass")
+    review = review_report(out)
+    assert review["summary"].get("critical_load_note") == (note if changed else None)
+    if changed:
+        assert cert["confident"] is False
+        titles = [f["title"] for f in review["findings"]]
+        assert "Certification not decided. short" in titles
+
+
+def test_a_report_without_a_certification_is_left_alone():
+    from services.adequacy.critical_load import withheld_report
+
+    for body in ({}, {"sections": {}}, {"sections": {"certification": {"payload": None}}}):
+        assert withheld_report(body, "short") is body
+
+
+def test_the_monte_carlo_goal_and_the_loops_read_not_confident():
+    from services.adequacy.lole_verdict import lole_verdict, not_confident_copy
+
+    met = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000)
+    held = lole_verdict(0.5, [0.2, 0.8], 1.0, 0.1, 500, 10000, "Too small.")
+    assert met["verdict"] == "pass" and "withheld" not in met
+    assert (held["verdict"], held["confident"], held["withheld"]) == (
+        "not_confident", False, "Too small.")
+    assert lole_verdict(1.5, [1.2, 1.8], 1.0, 0.1, 500, 10000, "Too small.")["verdict"] == "miss"
+    words = not_confident_copy(
+        {"goal": held, "lole_hours": 0.5, "lole_ci": [0.2, 0.8]}, 1.0, "ε = 1")
+    assert "it is not a pass. Too small. The study ran on a copy" in words
+
+
+def test_a_loop_on_a_withheld_project_never_reports_met():
+    from tests.test_adequacy_coupling import Fake, _run
+
+    script = [{"hash": h, "lole": 1.0, "cost_eur": c, "ens_mwh": 400.0, "cap_mwh": 1000.0,
+               "binding": "voll"} for h, c in (("A", 1000.0), ("B", 1100.0), ("C", 1200.0))]
+    assert _run(Fake(script), target=3.0, max_solves=1)["status"] == "met"
+    res = _run(Fake(script), target=3.0, max_solves=1, withheld="Too small.")
+    assert res["status"] == "not_confident" and res["final"] is None
+    assert res["nearest"]["mc"]["goal"]["withheld"] == "Too small."
+
+
+@pytest.mark.parametrize("kind", ["coupling", "margin"])
+def test_both_loop_runners_pass_the_note_of_the_project(kind):
+    """Read from the source: a run of either loop takes minutes."""
+    import importlib
+    import inspect
+
+    src = inspect.getsource(importlib.import_module(f"services.adequacy.{kind}_loop_runner"))
+    assert "load_note[0] = private.critical_load_note" in src
+    assert "withheld=load_note[0]" in src
+
+
+def test_the_grid_checks_read_no_pass_from_a_withheld_study(tmp_path):
+    from tests import test_grid_readiness as GR
+
+    d, n = GR._project(tmp_path, SINGLE, dc_load={"critical_share": 0.8})
+    study = GR._study(0.1, [0.0, 0.2])
+    study["report"]["sections"]["certification"]["payload"]["verdict"] = "pass"
+
+    def lole():
+        card = GR.G.grid_readiness(d, n, GR.PROFILE, eh_study=study, study_edited=False)
+        return GR._rows(card)["lole"]
+
+    assert lole()["verdict"] == "pass"
+    path = d / "eh_template.json"
+    meta = json.loads(path.read_text())
+    meta["dc_load"]["spec"]["critical_share"] = 0.75
+    path.write_text(json.dumps(meta))
+    assert lole()["verdict"] == "warn"
+    assert "carries less than the IT load" in lole()["note"]
+
+
+def test_the_study_withholds_the_pass_at_a_pue_of_1_3_with_75_and_25_percent(project):
+    """The whole hub study on the project, with a goal it would meet."""
+    import queue
+    import threading
+
+    from services.adequacy import eh_study
+    from services.adequacy.eh_study_runner import _PACK_FACTORY, apply_pack_overrides
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+
+    _name, ctx = project(share=0.75, curtailable=0.25)
+
+    def run(goal):
+        meta = T.TEMPLATE_META[SINGLE]
+        pack = apply_pack_overrides(
+            _PACK_FACTORY[meta["recommended_archetype"]](),
+            {**(meta.get("pack_overrides") or {}), "target_lole_h": goal},
+        )
+        report = eh_study.run_eh_study(
+            ctx.network, pack, SolverConfig(voll=T.SOLVER_CONFIG["voll"]),
+            lock=PyPSAService.get_lock(), stop_event=threading.Event(),
+            log_queue=queue.SimpleQueue(), source_ctx=ctx, mc_seed=1,
+            stages=("apply_pack", "ens_solve", "mc_certify", "assemble"),
+        )
+        return report, report.sections["certification"]
+
+    report, cert = run(5000.0)
+    assert cert.payload["verdict"] == "inconclusive" and report.certified is False
+    assert "35.1 MW against 37.1 MW" in cert.payload["critical_load_note"]
+    assert cert.note == cert.payload["critical_load_note"]
+    report, cert = run(1.0)  # a miss stays a miss
+    assert cert.payload["verdict"] == "fail" and "critical_load_note" not in cert.payload
+    # and with a set-up whose bus carries the IT load, it passes
+    path = pathlib.Path(ctx.storage_dir) / "eh_template.json"
+    meta = json.loads(path.read_text())
+    meta["dc_load"]["spec"].update(critical_share=None, curtailable_share=0.0)
+    path.write_text(json.dumps(meta))
+    T.apply_dc_profile_to_network(
+        ctx.network, SINGLE, DataCentreLoadSpec.model_validate(meta["dc_load"]["spec"])
+    )
+    report, cert = run(5000.0)
+    assert cert.payload["verdict"] == "pass" and report.certified is True

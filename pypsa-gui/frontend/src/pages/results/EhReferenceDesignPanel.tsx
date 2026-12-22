@@ -296,6 +296,8 @@ export const CERTIFICATION_NEXT = {
   // links there ("Change in Scenarios & optimisation ›").
   inconclusive: 'Next: raise the MC draws in the reliability goal or tighten the plan; an inconclusive verdict is not a failure.',
   noTarget: 'Next: set an allowed shortfall in the reliability goal to certify.',
+  // E6-04: the critical load is below the IT load, so a pass is withheld.
+  criticalLoad: 'Next: let the critical bus carry the IT load in the Data centre card, then run the study again.',
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
@@ -349,7 +351,8 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   // metric both leave the verdict empty: the next step is to set a target.
   const next = verdict === 'fail' ? CERTIFICATION_NEXT.fail
     : verdict === 'inconclusive'
-      ? (payload.feeder_bound ? feederNext(payload.feeder_bound)
+      ? (payload.critical_load_note ? `${payload.critical_load_note} ${CERTIFICATION_NEXT.criticalLoad}`
+        : payload.feeder_bound ? feederNext(payload.feeder_bound)
         : payload.below_floor === true ? belowFloorNext(payload.min_draws)
           : CERTIFICATION_NEXT.inconclusive)
       : verdict === 'pass' ? null

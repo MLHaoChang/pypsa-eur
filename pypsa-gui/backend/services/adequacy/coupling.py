@@ -235,7 +235,7 @@ def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
 
 def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                       max_solves: int, stop_event=None,
-                      on_iteration=None) -> dict:
+                      on_iteration=None, withheld: str | None = None) -> dict:
     """
     Drive the cap until the PLAN meets ``target_lole_h`` on the MC's LOLE.
 
@@ -416,7 +416,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
-                                  mc["event_h"], mc["n_samples"], MAX_DRAWS)
+                                  mc["event_h"], mc["n_samples"], MAX_DRAWS,
+                                  withheld)
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",

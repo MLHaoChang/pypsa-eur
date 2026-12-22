@@ -21,6 +21,12 @@ const cert = (payload: Record<string, unknown>, note?: string) => ({
 })
 
 describe('headline (§5.5)', () => {
+  it('a pass withheld for a critical load below the IT load gives that reason, not more runs (E6-04)', () => {
+    expect(headline(review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.4, target_lole_h: 3,
+      critical_load_note: 'The critical bus carries less than the IT load.' }), report()))
+      .toBe('Not decided. The critical bus carries less than the IT load.')
+  })
+
   it('fail: rounded shortfall vs the goal, driven by the top FMEA mode', () => {
     const r = report({
       mc_lole_h: 12.38,

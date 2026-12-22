@@ -291,6 +291,8 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Why no estimate of this project can pass (a critical load below the IT load, E6-04). */
+  withheld?: string
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
@@ -913,6 +915,8 @@ export interface EhCertificationPayload {
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  /** Why a pass is withheld for a critical load below the IT load (E6-04). */
+  critical_load_note?: string
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1176,6 +1180,7 @@ export type EhReview =
         certified?: boolean | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        critical_load_note?: string
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

@@ -879,7 +879,10 @@ def eh_reference_design_http_payload(
             report = None
     if report is None:
         return None, 204
-    body = mark_legacy_report(export_reference_design(report))
+    from services.adequacy import critical_load
+
+    body = critical_load.withheld_report(
+        mark_legacy_report(export_reference_design(report)), critical_load.open_project_note())
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")

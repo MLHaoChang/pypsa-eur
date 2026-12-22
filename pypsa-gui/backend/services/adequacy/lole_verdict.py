@@ -75,9 +75,14 @@ def _settle(lole: float, hi: float, target: float, n: int, max_draws: int):
     return need, None
 
 
-def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws) -> dict:
+def lole_verdict(
+    lole_h, lole_ci, target_h, event_h, n_samples, max_draws, withheld: str | None = None
+) -> dict:
     """``{verdict, confident, event_h, settle_draws, settle_reason}`` for one
-    estimate against one goal (module docstring). All hours per horizon."""
+    estimate against one goal (module docstring). All hours per horizon.
+    ``withheld`` says why no estimate of this project can pass
+    (``critical_load``): it is then ``not_confident`` with that reason, and
+    ``withheld`` is in the result; a miss stays a miss."""
     lole = float(lole_h)
     target = float(target_h)
     hi = float(lole_ci[1]) if lole_ci is not None else math.nan
@@ -91,6 +96,14 @@ def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws) -> di
     if lole > target:
         out["verdict"] = "miss"
         return out
+    if withheld:
+        return {
+            **out,
+            "verdict": "not_confident",
+            "confident": False,
+            "settle_reason": withheld,
+            "withheld": withheld,
+        }
     if confident or (event_h is not None and lole + float(event_h) <= target):
         out["verdict"] = "pass"
         return out
@@ -112,6 +125,17 @@ def settle_text(goal: dict) -> str:
     return f"more draws alone will not settle it ({goal.get('settle_reason')})"
 
 
+def _after(base_restored: bool) -> str:
+    return (
+        "The study ran on a copy, so your network is unchanged and does "
+        "not hold that plan."
+        if base_restored
+        else "The closing re-solve of your original plan did not complete, "
+        "so the network you have now may be neither your own plan nor "
+        "that one: re-solve before you use it."
+    )
+
+
 def not_confident_copy(
     mc: dict, target_h: float, lever: str, base_restored: bool = True
 ) -> str:
@@ -123,6 +147,13 @@ def not_confident_copy(
     sentence says the network is unchanged; False still says the network may
     not be the user's plan rather than claiming it is (GK A (26))."""
     goal = mc["goal"]
+    if goal.get("withheld"):
+        return (
+            f"Not confident: no plan was confirmed to meet {target_h:g} h. The "
+            f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
+            f"or below the goal, but it is not a pass. {goal['withheld']} "
+            + _after(base_restored)
+        )
     hi = mc["lole_ci"][1]
     event = goal.get("event_h")
     # UX (20): no figure here; on a one-draw estimate it equals the estimate
@@ -138,15 +169,7 @@ def not_confident_copy(
         f"nearest, at {lever}, estimates {float(mc['lole_hours']):.3g} h, at "
         f"or below the goal, but the top of its 95% range is "
         f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
-        f"{settle[0].upper()}{settle[1:]}. "
-        + (
-            "The study ran on a copy, so your network is unchanged and does "
-            "not hold that plan."
-            if base_restored
-            else "The closing re-solve of your original plan did not complete, "
-            "so the network you have now may be neither your own plan nor "
-            "that one: re-solve before you use it."
-        )
+        f"{settle[0].upper()}{settle[1:]}. " + _after(base_restored)
     )
 
 

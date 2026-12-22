@@ -47,6 +47,8 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy import critical_load
+
 logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
@@ -2480,7 +2482,7 @@ def _lole_row(inp: _Inputs) -> dict:
     row = inp.marking("lole_goal")
     target = _target("scenarios", None, None, "target_lole_h", panel="simparams")
     req = "Loss of load expectation within the reliability goal"
-    payload = _certification(inp)
+    payload = critical_load.withheld(_certification(inp), critical_load.short_note(inp.dir))
     study_goal = _num((payload or {}).get("target_lole_h"))
     if study_goal is not None and (row is None or study_goal != float(row["value"])):
         limit, source, assumed = study_goal, "the reliability study's target_lole_h (Scenarios)", False
@@ -2547,6 +2549,8 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if payload.get("critical_load_note"):
+        why += f"; {payload['critical_load_note']}"
     if payload.get("common_cause_note"):
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.

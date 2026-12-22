@@ -15,3 +15,23 @@ tests/test_time_to_power_assurance.py  PASS  17p 0f  85s
 tests/test_business_case_dc_preset_cells.py  PASS  5p 0f  27s
 tests/test_adequacy_ram_inputs.py  PASS  133p 0f  85s
 tests/test_business_case_presets.py  PASS  91p 0f  53s
+tests/test_bess_requirement_pr2.py  PASS  107p 0f  143s
+tests/test_campus_du_draft.py  PASS  38p 0f  63s
+tests/test_harness_engine_loops.py  FAIL  88p 1f  1391s
+tests/test_business_case_linked_outputs.py  PASS  80p 0f  128s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  57s
+tests/test_campus_electrical_router.py  PASS  30p 0f  35s
+tests/test_template_marker.py  PASS  105p 0f  392s
+DONE 119 pass, 7 fail, 3911s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  285s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f  347s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  76s
+tests/test_catalogue_settings.py  PASS  75p 0f  18s
+tests/test_contingency_dispatch_wiring.py  PASS  43p 0f  24s
+tests/test_campus_layout_pin.py  PASS  11p 0f  62s
+tests/test_dc21_gka64_fixes.py  PASS  40p 0f  18s
+tests/test_dc21_template_technology.py  PASS  7p 0f  11s
+tests/test_dc21_gka64_paths.py  PASS  12p 0f  26s
+tests/test_dc_architecture.py  FAIL  50p 1f  40s
+tests/test_dc40c_poc_ramp_source.py  PASS  70p 0f  104s
+tests/test_dc_assumed.py  PASS  50p 0f  108s

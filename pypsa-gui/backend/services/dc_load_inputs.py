@@ -113,6 +113,21 @@ def read_inputs(project_dir, tpl, network=None, *, studied: bool = False) -> dic
     }
 
 
+def critical_shortfall(spec) -> str | None:
+    """How far a stored critical share is below the IT load with its losses, in
+    words; None when the critical bus carries it."""
+    share, least = spec.critical_share, spec.it_share_at_design()
+    if share is None or spec.cooling is not None or share >= least - 1e-9:
+        return None
+    it_mw = max(p.it_mw for p in spec.phases)
+    facility = spec.pue_at_design * it_mw
+    return (
+        f"The critical bus carries less than the IT load: {share * facility:.1f} MW "
+        f"against {least * facility:.1f} MW of IT load with its losses, at the design PUE "
+        f"and {it_mw:g} MW of IT. The difference has no backup."
+    )
+
+
 def _critical(spec, source: str, studied: bool) -> dict:
     """The critical share; None follows the IT load, and the % shown is then its
     share at the design PUE. A stored share below the IT load (a project made
@@ -127,14 +142,11 @@ def _critical(spec, source: str, studied: bool) -> dict:
         "display_value": round((least if share is None else share) * 100, 6),
         "source": TEMPLATE if share is None else source,
     }
-    if share is not None and spec.cooling is None and share < least - 1e-9:
-        it_mw = max(p.it_mw for p in spec.phases)
-        facility = spec.pue_at_design * it_mw
-        row["notice"] = (
-            f"The critical bus carries less than the IT load: {share * facility:.1f} MW "
-            f"against {least * facility:.1f} MW of IT load with its losses, at the design PUE "
-            f"and {it_mw:g} MW of IT. The difference has no backup."
-        ) + (" The Energy Hub study was worked out with this shortfall." if studied else "")
+    short = critical_shortfall(spec)
+    if short is not None:
+        row["notice"] = short + (
+            " The Energy Hub study was worked out with this shortfall." if studied else ""
+        )
         room = 1.0 - spec.curtailable_share
         row["notice_fix"] = least <= room + 1e-9
         if not row["notice_fix"]:

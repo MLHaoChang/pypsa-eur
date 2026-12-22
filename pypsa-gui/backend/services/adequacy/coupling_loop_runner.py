@@ -720,6 +720,7 @@ def start_coupling_loop(
                     max_solves=max_solves,
                     stop_event=stop_event,
                     on_iteration=on_iteration,
+                    withheld=load_note[0],
                 )
             except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
@@ -800,6 +801,7 @@ def start_coupling_loop(
     live_n, shared_lock = n, lock
     private_stack: list = [None]
     private_revision: list = [None]
+    load_note: list = [None]  # why no plan of this project can pass (E6-04)
 
     def worker():
         nonlocal n, lock, base_cfg
@@ -820,6 +822,7 @@ def start_coupling_loop(
                 )
                 private_revision[0] = preflight_revision
                 mark_basis(record, study_ctx, private, KEY)
+                load_note[0] = private.critical_load_note
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
                 # DC chain 17: the RAM stage's firm floor, from a fresh record

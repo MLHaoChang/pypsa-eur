@@ -665,6 +665,7 @@ def _stage_mc_certify(st: _Study) -> None:
     # is out loses supply whatever the hub's fleet does; the copper-plate MC
     # never draws that, so its hours are added here (`critical_feeders`).
     from services.adequacy import critical_feeders as cf
+    from services.adequacy import critical_load
 
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
@@ -700,6 +701,10 @@ def _stage_mc_certify(st: _Study) -> None:
         verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=inputs.weights, target_h=target_h,
         years=horizon_years)
+    # E6-04: a critical load below the IT load can miss the goal, never meet it.
+    load_note = getattr(st, "critical_load_note", None) if verdict == "pass" else None
+    if load_note:
+        verdict, note = "inconclusive", load_note
     if verdict != "pass" and confident:
         confident = False
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
@@ -748,6 +753,7 @@ def _stage_mc_certify(st: _Study) -> None:
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
+        **({critical_load.FIELD: load_note} if load_note else {}),
         "critical_pocket_lole_h_per_year": (
             res["critical_pocket_lole_hours"] / horizon_years
             if "critical_pocket_lole_hours" in res else None),
@@ -1610,6 +1616,7 @@ def _run_eh_study(
         pack_notes=pack_notes,
         common_cause_note=private.common_cause_note,
         maintenance_note=private.maintenance_note,
+        critical_load_note=private.critical_load_note,
         # The request the pack came from: the sizing section reads the grid
         # connection with it (issue template-e2e 61).
         request=request,

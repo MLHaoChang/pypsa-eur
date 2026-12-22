@@ -1393,6 +1393,14 @@ def assess(
         proofs[backup.mode] = _proof(
             n, island, sizing, backup, window, candidate_mw=hold, **run
         )
+    from services.dc_load_inputs import critical_shortfall
+
+    short = critical_shortfall(spec)
+    if short:  # E6-04: what a too small critical load survives proves nothing
+        proofs = {
+            leg: {**p, "verdict": "not_shown", "reason": short} if p["verdict"] == "pass" else p
+            for leg, p in proofs.items()
+        }
     gspec = spec.gensets[0] if spec.gensets else GensetSpec()
     capped = gspec.run_hours_cap_per_year is not None
     run_h = gspec.run_hours_cap_per_year if capped else backup.genset_run_hours_per_year
