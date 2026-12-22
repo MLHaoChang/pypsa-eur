@@ -478,7 +478,7 @@ class ExtraOwnerAsset:
             raise ValueError(f"extra_asset_invalid:{self.name}:{field_}: {detail}")
 
         if self.voltage_kv is not None and not (_real(self.voltage_kv) or 0.0) > 0.0:
-            bad("voltage_kv", f"{self.voltage_kv!r} is not a voltage above 0")
+            bad("voltage_kv", f"“{self.voltage_kv}” is not a voltage above 0")
 
         if not isinstance(self.name, str) or not self.name.strip():
             bad("name", "an extra asset needs a name")
