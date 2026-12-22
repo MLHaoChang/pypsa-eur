@@ -11,6 +11,15 @@ State: `design.md` and `prototype/` as of f71f18d9. No production code, no PR. T
 - **Goal setup:** direction OK, no GO.
 - **f71f18d9:** not reviewed by anyone.
 
+## Start here: issues 12 and 13
+
+On `claude/reliability-network-spec` @08b91470b177ab7219a944b083fc40de49bcd994, `.scratch/integrated-design/issues/`: 12 (goal page) and 13 (result page), each with a table per template. Not read by me. Take both to UX with the next version.
+
+`spec.md` beside them has worked examples for data centre, microgrid and hydrogen with calculated figures. The prototype can use them instead of invented ones, labelled as method figures without load flow. The page must show two cases well:
+
+- Data centre: the answer under the project's island rule is dearer than the cheapest set without it.
+- Microgrid: all load reaches the goal with one unit, the hospital with none, because it hangs on one feeder. So two goals can have different outcomes; the prototype's answer and curve know only one counted figure.
+
 ## Next version: result page
 
 1. **"Reached" (owner, GOAL-REACHED-1, relayed by planning lead 3).** The first slice may say "Reliability goal reached" when the whole 95 % range is within the goal and nothing is held back. Beside it: the network inside the site can still add shortfall. Second mark: "Not validated", first reason no load flow of the outage states. This replaces the prototype's "not decided yet" in the first slice. Change `outcome()` in `data.ts`, the answer block and `check.mjs`. "Certified" disappears. It changes a reviewed state: tell UX.
