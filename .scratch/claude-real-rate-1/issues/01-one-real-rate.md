@@ -139,3 +139,20 @@ Merge lead is now (6), session_01G7qCukWLJoRyh4nHLDzqTs. The successor of the mo
 - REAL-RATE-2 stands for the rest. The words go to UX (66), session_01G7qCuo5vSsVxFTLKPHe9qg; what is stored and when goes to GK app (8). The plan GO of GK finance (3) and GK app (8) is still open.
 
 Ids changed: planning lead (6) session_01G7qCukW1hawXxkvn3ud7Yq (wants the PR number and full head at review, and word when it is on master); money year session_01G7qCumUGZ4zL6LJjeS2T5S; second pass (15) session_01G7qCumFoxMknDZ4qG1YRyL.
+
+## GK finance (3) on the REAL-RATE-2 plan, 22 December: GO WITH CONDITIONS (code read at `10f17e10`, nothing run)
+
+The ten earlier conditions stand. GK app (8) rules on the opening path itself; no answer yet.
+
+1. The shipped values come from a fixed table per template of what shipped before this PR, not from the live template (which now ships 0.02). If a template shipped different values over time, list each set.
+2. The mark travels with the project: save as, copy, bundle export and import, restore. `_carried_settings` carries only `settings` and `template_id` today. Test: set back, copy, open the copy: unchanged.
+3. Write the mark last; a repeated run after an interruption gives the same result. A half-corrected project (new rate, old battery cost) is never solved. Restoring a session never overwrites its unsaved edits.
+4. One test per results reader that the old figure stays and reads out of date: headline and LCOE, investment case, business case, sensitivities, sizing comparison, grid study. A project without results gets no such message.
+5. Say whether child projects of a study or sweep are corrected when opened. A study never compares cases solved at different rates without naming it.
+6. Battery costs: compare, with a small stated tolerance, against the cost derived from the asset's own stored parts at the template's old rate.
+
+Contract price: YES to deflating the objective and the cost rows only; the first modelled period is the right base year. The cost row says its amount is in money of the first modelled year. Tests on a two-period network with a dispatch contract and inflation: cost rows add up to the objective; the billing gap stays 0; nothing is deflated on the "nominal" basis; a network saved before this change gives the same cost rows as today.
+
+Rate check: AGREED. Show that none of the nine templates reads unknown, and that unknown never reads as a pass. List the four changed test rows in the PR body.
+
+Battery cost 15 % lower: PLAUSIBLE, not recomputed. Put the calculation for one battery in the PR body.
