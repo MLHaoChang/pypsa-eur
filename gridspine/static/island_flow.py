@@ -167,9 +167,12 @@ def _build(campus, rows, online, settings, island=True):
     return net, plan, (sgen_idx, load_idx)
 
 
+P_LIMIT = {}         # PROTOTYPE: uid -> (lo, hi) MW of a battery that is empty or full at the hour
+
+
 def _p_range(r):
     if r["kind"] == "bess":
-        return -r["p_n"], r["p_n"]
+        return P_LIMIT.get(r.name, (-r["p_n"], r["p_n"]))
     return 0.0, r["p_n"]
 
 
@@ -292,6 +295,8 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
             p = r["p0_mw"]
             if r["block"]["control"] == "gfl_fw":
                 p = r["p0_mw"] + _fw_delta(values, df)
+                if uid in P_LIMIT:
+                    p = min(max(p, P_LIMIT[uid][0]), P_LIMIT[uid][1])
             vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
             q = _q_law(r, p, vt)
             if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:

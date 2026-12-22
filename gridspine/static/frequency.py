@@ -62,6 +62,10 @@ from gridspine.static import parallel
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
 #: judged under an earlier one and is out of date.
 RUNNING_RULE = "running-gensets-1"
+import os as _os
+PROTO = frozenset(_os.environ.get("FREQ_PROTO", "").split(","))   # PROTOTYPE: E3-0x switches
+BATTERY = {}        # PROTOTYPE: uid -> {floor_mwh, e_max_mwh, eta_out, eta_in}, from the solved network
+E_TOL = 1e-3        # of the battery's energy capacity: at a limit within rounding
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -109,6 +113,8 @@ class Unit:
     start_s: float = 0.0
     sync_s: float = 0.0
     ups: dict = dataclasses.field(default_factory=dict)
+    e_out: float = math.inf       # MWh it can deliver from the event on
+    e_in: float = math.inf        # MWh it can take in
     unit_mw: float = math.nan     # a genset of several units: one unit's MW (N+k removes units; NaN: one unit)
 
     @property
@@ -151,6 +157,7 @@ class UpsLog:
     energy_mwh: float
     t_online_s: float | None
     e_mwh: float
+    over: float | None = None
 
     @property
     def autonomy_ok(self):
@@ -326,6 +333,23 @@ def _ups_step(units, x, dt, log, t):
             rec["t_online"] = None
 
 
+def _at_energy_limit(u, empty, full):
+    """``u`` with no upward power when empty, no downward power when full."""
+    return dataclasses.replace(u, p_max=min(u.hi, 0.0) if empty else u.p_max,
+                               p_min=max(u.p_min, 0.0) if full else u.p_min) if empty or full else u
+
+
+def _long(units, event, t_end=20.0, dt=1e-3, **kw):
+    """E3-04: ``simulate`` until every UPS load is back, every genset has joined and the tail is steady."""
+    tr = simulate(units, event, t_end=t_end, dt=dt, **kw)
+    while "4" in PROTO and t_end < 600.0 and tr.collapse is None and tr.trip is None and (
+            any(r.t_online_s is None for r in tr.ups.values()) or any(u.join_s > t_end for u in units)
+            or not _steady_tail(tr, tol=1e-4)):
+        t_end = min(2.0 * t_end, 600.0)
+        tr = simulate(units, event, t_end=t_end, dt=5e-3, **kw)
+    return tr
+
+
 def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding=False, floor=None) -> Trace:
     """Integrate the island frequency after ``dp_event(t)`` (MW, positive a
     deficit: load gained or generation lost) with ``units`` (``Unit``).
@@ -336,7 +360,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
     the state after each step and may change itself (E4's pickup).
     ``floor`` (a ``TripFloor``): once Δf crosses it the run stops there, a
     trip (``Trace.trip``), not a number; None runs to ``t_end``."""
-    units = list(units)
+    units = [_at_energy_limit(u, u.e_out <= 0, u.e_in <= 0) for u in units]
     x = {"df": 0.0}
     ups_log = {}
     for u in units:
@@ -374,6 +398,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
             out[k] = out[k] + h * v
         return out
 
+    left = {u.name: [u.e_out, u.e_in] for u in units if u.e_out < math.inf or u.e_in < math.inf}
     for i in range(n):
         tt = t[i]
         rocof, dps, sat = island.balance(x, tt, dp_event, damping)
@@ -392,6 +417,14 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
                     saturated.setdefault(u.name, float(tt))
             elif u.model in ("genset", "gfl_fw", "ups"):
                 dp[u.name][i] = x[u.name] if (u.model != "genset" or tt >= u.join_s) else 0.0
+        for j, u in enumerate(units):
+            if u.name in left and u.model in ("gfm_droop", "gfm_vsm", "gfl_fw"):
+                e = (u.p0 + dp[u.name][i]) * dt / 3600.0
+                room = left[u.name]
+                room[0], room[1] = room[0] - e, room[1] + e
+                if (room[0] <= 0 and u.hi > 0) or (room[1] <= 0 and u.lo < 0):
+                    units[j] = _at_energy_limit(u, room[0] <= 0, room[1] <= 0)
+                    island = _Island(units, f0)
         crossed = _tripped(floor, x["df"], f0)
         if crossed is not None:
             trip = (float(tt), crossed)
@@ -421,7 +454,7 @@ def simulate(units, dp_event, t_end=20.0, dt=1e-3, f0=F0, damping=0.0, islanding
 
 def _ups_logs(units, log):
     return {u.name: UpsLog(log[u.name]["drops"], log[u.name]["energy_mws"] / 3600.0, log[u.name]["t_online"],
-                           u.ups["e_mwh"]) for u in units if u.model == "ups"}
+                           u.ups["e_mwh"], u.ups.get("over")) for u in units if u.model == "ups"}
 
 
 def native_droop_reference(genset, gfm, dp, t_end=5.0, dt=1e-3, f0=F0):
@@ -532,9 +565,14 @@ def metrics(trace, window_ms=500.0, band_hz=0.1) -> Metrics:
     if trace.trip is not None:
         return Metrics(trace.rocof0, math.nan, window_ms, math.nan, math.nan, math.nan, math.nan,
                        dict(trace.saturated), None, trace.trip)
-    w = window_ms / 1000.0
-    iw = min(int(round(w / (trace.t[1] - trace.t[0]))), len(trace.t) - 1)
-    rocof_w = (trace.df[iw] - trace.df[0]) / trace.t[iw]
+    dt = trace.t[1] - trace.t[0]
+    iw = max(1, int(round(window_ms / 1000.0 / dt)))
+    if "1" in PROTO:
+        change = trace.df - np.concatenate([np.zeros(iw), trace.df])[:len(trace.df)]
+        rocof_w = change[int(np.argmax(np.abs(change)))] / (iw * dt)
+    else:
+        iw = min(iw, len(trace.t) - 1)
+        rocof_w = (trace.df[iw] - trace.df[0]) / trace.t[iw]
     i_ext = int(np.argmax(np.abs(trace.df)))
     qss = float(trace.df[-1])
     outside = np.flatnonzero(np.abs(trace.df - qss) > band_hz)
@@ -604,6 +642,22 @@ def judge(m, limits, f0=F0, equipment=()) -> Verdict:
 
 # ── units and events ───────────────────────────────────────────────────────
 
+def _rated(u):
+    """A UPS carries its rating at most; ``over`` says what it was asked for."""
+    it = u.ups["it_mw"]
+    return dataclasses.replace(u, ups={**u.ups, "it_mw": min(it, u.p_n), "over": it if it > u.p_n * (1 + 1e-6) else None})
+
+
+def _energy(uid, soc):
+    """``(e_out, e_in)`` MWh of a battery at the hour."""
+    b = BATTERY.get(uid)
+    if "2" not in PROTO or b is None or uid not in soc:
+        return {}
+    tol = E_TOL * b["e_max_mwh"]
+    out, into = soc[uid] - b["floor_mwh"], b["e_max_mwh"] - soc[uid]
+    return {"e_out": 0.0 if out <= tol else out * b["eta_out"], "e_in": 0.0 if into <= tol else into / b["eta_in"]}
+
+
 def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     """The island's ``Unit`` list at one hour, from I4's unit plan (its P0
     and its references), so ΔP and K are shared with ``island_flow``.
@@ -626,6 +680,8 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
             out.append(Unit(uid, "ups", 0.0, p_n, s_n,
                             ups={"it_mw": it, "walk_in_s": v["walk_in_s"], "f_window_hz": v["f_window_hz"],
                                  "transfers": r["block"]["transfers_on_islanding"], "e_mwh": float(e)}))
+            if "3" in PROTO:
+                out[-1] = _rated(out[-1])
             continue
         if r["kind"] == "genset":
             join = (v["start_s"] + v["sync_s"]) if uid in cold else 0.0
@@ -642,12 +698,12 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
         if control in ("gfm_droop", "gfm_vsm"):
             out.append(Unit(uid, control, p0, p_n, s_n, lo, hi,
                             r=v["droop_pct"] / 100.0, h=v.get("H_v_s", 0.0), tau_f=v.get("tau_f_s", 0.0),
-                            i_max_mw=v["i_max_pu"] * s_n))
+                            i_max_mw=v["i_max_pu"] * s_n, **(_energy(uid, soc) if r["kind"] == "bess" else {})))
         elif control == "gfl_fw":
             out.append(Unit(uid, "gfl_fw", p0, p_n, s_n, lo, hi,
                             fw={"k_mw_per_hz": v["fw_k_mw_per_hz"], "deadband_hz": v["fw_deadband_hz"],
                                 "delay_s": v["fw_delay_s"], "ramp_mw_per_s": v["fw_ramp_mw_per_s"],
-                                "p_limit_mw": v["fw_p_limit_mw"]}))
+                                "p_limit_mw": v["fw_p_limit_mw"]}, **(_energy(uid, soc) if r["kind"] == "bess" else {})))
     return out
 
 
@@ -660,12 +716,12 @@ def e1_islanding(units, import_mw, **kw):
     """E1: the PCC opens with ``import_mw`` crossing it (negative when the
     site exports, an over-frequency). Cold gensets join on their own clock;
     a UPS that transfers starts on its battery and walks back in."""
-    return simulate(units, step(import_mw), islanding=True, **kw)
+    return _long(units, step(import_mw), islanding=True, **kw)
 
 
 def e2_load_step(units, step_mw, **kw):
     """E2: the largest load step (a chiller restart, a UPS walk-in block)."""
-    return simulate(units, step(step_mw), **kw)
+    return _long(units, step(step_mw), **kw)
 
 
 def e3_unit_trip(units, name, **kw):
@@ -727,7 +783,7 @@ def largest_trip(units, all_run):
 
 def e5_pv_loss(units, lost_mw, **kw):
     """E5: PV output lost in the island (a cloud)."""
-    return simulate(units, step(lost_mw), **kw)
+    return _long(units, step(lost_mw), **kw)
 
 
 # ── I6b: the ups_bridged start, planned islanding, Q8 and the EMT flags ─────
@@ -1184,6 +1240,17 @@ def cold_gensets(campus, rows, unit_rows=None):
 def _event_row(key, event, dp_mw, trace, limits, window_ms, eq, f0, emt=None, **extra):
     m = metrics(trace, window_ms)
     v = judge(m, limits, f0, eq)
+    bad = []
+    for name, rec in trace.ups.items():
+        if rec.over and (rec.drops or rec.energy_mwh > 0):
+            bad.append(f"UPS {name} rated below its IT load of {rec.over:.3g} MW")
+        if "8" in PROTO and m.collapse is None and m.trip is None:
+            if rec.energy_mwh > rec.e_mwh + 1e-12:
+                bad.append(f"UPS {name} runs out of energy")
+            elif rec.t_online_s is None:
+                bad.append(f"UPS {name}: IT load not back after {trace.t[-1]:g} s")
+    if bad:
+        v = Verdict(False, v.binding or bad[0], [*v.failures, *bad], max(v.worst, 1.0))
     flags = emt_flags(m, limits, f0, **(emt or {}))
     return {**key, "event": event, **extra, "dp_mw": dp_mw, "rocof0_hz_per_s": m.rocof0_hz_per_s,
             "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz, "t_nadir_s": m.t_nadir_s,
@@ -1290,7 +1357,9 @@ def _sweep_units(campus, rows, urows):
     transfers left out; the rest on the plan's values (no e(t−1), no I3a IT
     load)."""
     cold = cold_gensets(campus, rows, urows)
-    return _at_opening(campus, rows, [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold)
+    soc = {} if urows is None else {r["unit_id"]: r["soc_start_mwh"] for _, r in urows.iterrows()
+                                    if r["soc_start_mwh"] == r["soc_start_mwh"]} if "2" in PROTO else {}
+    return _at_opening(campus, rows, [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
                                       if not (u.model == "ups" and u.ups["transfers"])], cold)
 
 
@@ -1381,7 +1450,7 @@ def _gfm_bridge(key, units, trace, soc):
             continue
         p = u.p0 + trace.dp[u.name][sel]
         e = float(np.sum(0.5 * (p[1:] + p[:-1]) * np.diff(trace.t[sel]))) / 3600.0
-        e0 = soc.get(u.name, math.nan)
+        e0 = u.e_out if u.e_out < math.inf else soc.get(u.name, math.nan)
         out.append({**key, "unit": u.name, "kind": "gfm", "until_s": min(t_join, float(trace.t[-1])),
                     "join_s": t_join, "energy_mwh": e, "e_mwh": e0, "ok": bool(e <= e0) if e0 == e0 else None})
     return out
@@ -1407,6 +1476,8 @@ def _units_at(campus, rows, urows, cold):
                 it[r["unit_id"]] = r["p_ups_it_mw"]
     units = units_from_campus(campus, rows, online=built(rows), cold=cold, soc=soc)
     units = [dataclasses.replace(u, ups={**u.ups, "it_mw": it[u.name]}) if u.name in it else u for u in units]
+    if "3" in PROTO:
+        units = [_rated(u) if u.model == "ups" else u for u in units]
     return units, soc
 
 
@@ -1451,7 +1522,13 @@ def _island_start(campus, rows, units, cold, tie_open, shares=None):
         shares = _running_shares(campus, rows, cold) if shares is None else shares
         campus = _running_campus(campus, shares)
         units = [_scaled(u, shares[u.name]) if shares.get(u.name, 1.0) < 1.0 else u for u in units]
-    i4 = island_flow(campus, rows, online=online)
+    from gridspine.static import island_flow as IFL
+    IFL.P_LIMIT = {u.name: (v.lo, v.hi) for u in units if u.e_out <= 0 or u.e_in <= 0
+                   for v in [_at_energy_limit(u, u.e_out <= 0, u.e_in <= 0)]}
+    try:
+        i4 = island_flow(campus, rows, online=online)
+    finally:
+        IFL.P_LIMIT = {}
     return i4, _island_units(units, i4) if i4.viable else []
 
 
@@ -1487,7 +1564,7 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt, tie_open):
     add("E2", step_mw, e2(isl))
     trip = largest_trip(isl, tie_open)
     if trip is not None:
-        add("E3", trip.mw, simulate(_after_trip(isl, trip), step(trip.mw), **kw), unit=trip.name, trips=trip.trips)
+        add("E3", trip.mw, _long(_after_trip(isl, trip), step(trip.mw), **kw), unit=trip.name, trips=trip.trips)
     pv = _pv_mw(campus, i4.units.set_index("unit_id")["p_mw"])
     if pv > 1e-9:
         add("E5", pv, e5_pv_loss(isl, pv, **kw))
@@ -1657,7 +1734,7 @@ def _study_hour(c, hour_key):
                 started, reruns, traces = _start_events(c, sk, campus, isl, i4, step_mw, emt, tie_open)
                 for event, tr in traces:
                     log_ups(sk, event, tr)
-            elif tie_open:
+            elif tie_open or any(u.e_out <= 0 or u.e_in <= 0 for u in units):
                 # the hour cannot be judged on its running units: that is a failure, never a gap
                 p = dict(zip(rows["unit_id"], rows["p_mw"].where(rows["status"] == 1, 0.0)))
                 pv = _pv_mw(campus, p)
@@ -1685,7 +1762,9 @@ def _study_hour(c, hour_key):
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
                            "emt": "; ".join(emt_flags(m, limits, f0))})
+            over = {u.name for u in units if u.model == "ups" and u.ups.get("over")}
             for b in res.bridge:
+                b.ok = b.ok and b.ups not in over
                 bridge.append({**sk, "unit": b.ups, "kind": "ups", "it_mw": b.it_mw, "e_mwh": b.e_mwh,
                                "autonomy_s": b.autonomy_s,
                                "needed_s": b.needed_s, "ok": b.ok, "pickup_complete": res.complete,

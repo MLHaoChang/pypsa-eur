@@ -1,0 +1,36 @@
+"""proto_run.py <run_dir before> <out dir>: the frequency check again, per FREQ_PROTO, on a copy; prints what changes."""
+import os, sys, shutil, json, time, logging, warnings
+logging.disable(50); warnings.filterwarnings("ignore")
+from pathlib import Path
+import pandas as pd, pypsa
+from gridspine.static import frequency as F
+from gridspine.drivers import campus_study as cs
+src, out = Path(sys.argv[1]), Path(sys.argv[2])
+n = pypsa.Network(str(src / "network.nc")); su = n.storage_units
+for s in su.index:
+    nom = float(su.at[s, "p_nom_opt"]) or float(su.at[s, "p_nom"])
+    e = nom * float(su.at[s, "max_hours"])
+    fl = float(su.at[s, "e_min_pu"]) if "e_min_pu" in su and su.at[s, "e_min_pu"] == su.at[s, "e_min_pu"] else 0.0
+    F.BATTERY[s] = dict(floor_mwh=fl * e, e_max_mwh=e, eta_out=float(su.at[s, "efficiency_dispatch"]), eta_in=float(su.at[s, "efficiency_store"]))
+print(src.name, sorted(F.PROTO), {k: {a: round(b, 3) for a, b in v.items()} for k, v in F.BATTERY.items()})
+KEYS = {"campus_freq_events.csv": ["period", "hour", "scenario", "event", "unit", "i_max_pu", "block"],
+        "campus_freq_e1_hourly.csv": ["period", "hour", "scenario", "direction"],
+        "campus_freq_bridge.csv": ["period", "hour", "scenario", "kind", "unit"]}
+def table(d, f):
+    t = pd.read_csv(d / f)
+    t.index = ["|".join(map(str, r)) for r in t[KEYS[f]].itertuples(index=False)]
+    return t
+shutil.rmtree(out, ignore_errors=True); shutil.copytree(src, out)
+t0 = time.time(); summ = cs.island_frequency_campus(out); print("seconds", round(time.time() - t0))
+for f in KEYS:
+    a, b = table(src, f), table(out, f)
+    print(f, "rows", len(a), len(b), "fail", int(a.ok.map(F.failed).sum()), "->", int(b.ok.map(F.failed).sum()))
+    for k in b.index:
+        x = a.ok.get(k) if k in a.index else "new"
+        if str(x) != str(b.ok[k]):
+            r = b.loc[k]; print("  ", k, x, "->", r.ok, "|", {c: r.get(c) for c in ("binding", "dp_mw", "rocof_window_hz_per_s", "nadir_hz", "df_qss_hz", "energy_mwh", "e_mwh") if c in b})
+old = json.loads((src / cs.FREQ_SUMMARY_JSON).read_text())
+print("failing hours", old["failing_hours"], "->", summ["failing_hours"], "sweep", len(old["e1_failing_hours"]), "->", len(summ["e1_failing_hours"]), "bridge", old["bridge_failing_hours"], "->", summ["bridge_failing_hours"])
+iu = pd.read_csv(out / "island_unit_hourly.csv"); h = summ["island_hours"]
+q = iu[iu.soc_start_mwh.notna()]; q = q[[([int(p), int(t)] in h) for p, t in zip(q.period, q.hour)]]
+print(q[["period", "hour", "unit_id", "soc_start_mwh", "headroom_up_mw", "headroom_down_mw"]].to_string())
