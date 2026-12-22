@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 25 With an objective scale, the stored objective constant is too small
+# 28 With an objective scale, the stored objective constant is too small
 
 Status: ready-for-agent
 Size: S

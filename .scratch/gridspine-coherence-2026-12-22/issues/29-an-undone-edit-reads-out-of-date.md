@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 26 Undoing an edit still reads out of date when the asset has others in its class
+# 29 Undoing an edit still reads out of date when the asset has others in its class
 
 Status: needs-triage
 Size: S
