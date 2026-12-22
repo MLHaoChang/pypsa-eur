@@ -93,3 +93,4 @@ tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  36s
 tests/test_e1_planning_staged_dc.py  PASS  52p 0f  56s
 tests/test_e1c_planning_ammonia.py  PASS  19p 0f  63s
 tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  77s
+tests/test_economics_reading_notes.py  PASS  11p 0f  8s
