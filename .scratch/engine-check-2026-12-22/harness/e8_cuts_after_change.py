@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""E8, loops after each other: frequency cuts applied, then the load is halved, then the loop runs again.
+"""E8, loops after each other: frequency cuts applied, then the load falls from 20 to 16 MW, then the loop runs again.
 
 Copy to pypsa-gui/backend/tests/test_zz_cutchange.py and run pytest -s. Hub of tests/test_campus_island_cuts_e2e.py.
 """
@@ -40,14 +40,14 @@ def _tell(row, d, tag, out=None):
 
 @pytest.mark.parametrize("way", ["changed", "fresh"])
 def test_it(user_and_db, way):
-    row, d = _hub(user_and_db, 20. if way == "changed" else 10., "E8 " + way)
+    row, d = _hub(user_and_db, 20. if way == "changed" else 16., "E8 " + way)
     out = e2e._loop(row, rerun=lambda p: cic._rerun(p, e2e.SETTINGS))
     _tell(row, d, f"{way}, after the loop", out)
     if way == "changed":
-        n = pypsa.Network(str(d / "network.nc")); n.loads["p_set"] = 10.; n.export_to_netcdf(str(d / "network.nc"))
+        n = pypsa.Network(str(d / "network.nc")); n.loads["p_set"] = 16.; n.export_to_netcdf(str(d / "network.nc"))
         e2e._solve(row)
         ce.draft(row, overwrite=True); ce.run(row, e2e.SETTINGS)
-        _tell(row, d, "load halved, solved, campus run")
+        _tell(row, d, "load 16 MW, solved, campus run")
         try:
             out = e2e._loop(row, rerun=lambda p: cic._rerun(p, e2e.SETTINGS))
         except Exception as exc:
