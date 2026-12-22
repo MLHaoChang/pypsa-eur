@@ -4286,6 +4286,7 @@ def get_system_type_map(project: str, study_id: str) -> dict:
     return {"status": rec.get("status"), "stale": rec.get("stale"),
             "axes": rec.get("axes"), "cells": rec.get("cells"),
             "error": rec.get("error"), "reason": rec.get("reason"),
+            **{k: rec[k] for k in ("message", "notes") if rec.get(k)},
             "note": ("A cell with no winner had no architecture solved there; all_solved "
                      "false means some architecture did not solve in it. A gap is per "
                      "year and null when fewer than two architectures solved: never "

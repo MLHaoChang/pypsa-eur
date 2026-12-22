@@ -230,6 +230,16 @@ def test_an_edited_base_reads_stale_and_an_unknown_schema_is_not_evaluated(
     assert (
         got["status"] == "not_evaluated" and got["reason"] == "unknown_schema_version"
     )
+    assert "message" not in got  # a newer app's map: nothing to say about a fix
+    store.save_aux(
+        project_storage_dir("tm-stale"),
+        sid,
+        "system_type_map",
+        {**rec, "schema_version": 1},
+    )
+    got = client.get(_url("tm-stale", sid)).json()
+    assert got["status"] == "not_evaluated"
+    assert got["message"].endswith("so its results are not shown. Run the map again.")
 
 
 def test_abort_leaves_the_cells_not_reached_and_no_fork(

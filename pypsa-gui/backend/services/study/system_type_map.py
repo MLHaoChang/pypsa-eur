@@ -257,6 +257,32 @@ def _priced_members(n, var: Variable, groups: dict) -> list[tuple[str, str]]:
     return list(out)
 
 
+def shared_fuel_notes(n, variables, groups: dict) -> list[str]:
+    """Who else burns the fuel whose price ``genset_fuel_price`` moves at its supply, in one sentence."""
+    fuel = next((v for v in variables if v.variable_id == "genset_fuel_price"), None)
+    if fuel is None:
+        return []
+    members = _members(n, fuel, groups)
+    supplies = {
+        name
+        for comp, name in _priced_members(n, fuel, groups)
+        if (comp, name) not in members
+    }
+    buses = set(n.generators.loc[sorted(supplies), "bus"])
+    gensets = {name for component, name in members if component == "Link"}
+    others = [str(x) for x in n.loads.index[n.loads["bus"].isin(buses)]]
+    others += [
+        str(x) for x in n.links.index[n.links["bus0"].isin(buses)] if x not in gensets
+    ]
+    if not others:
+        return []
+    names = ", ".join(f"\u201c{x}\u201d" for x in others)
+    verb = "uses" if len(others) == 1 else "use"
+    return [
+        f"The genset fuel price also changes the fuel cost of {names}, which {verb} the same fuel."
+    ]
+
+
 def apply_variable(
     n, var: Variable, factor: float, groups: dict | None = None
 ) -> Applied:

@@ -190,6 +190,12 @@ def test_the_fuel_price_of_a_genset_link_is_its_supply_once_and_not_its_own_upke
     assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 1
     assert float(n.generators.at["supply", "marginal_cost"]) == pytest.approx(36.0)
     assert list(n.links.marginal_cost) == [5.0, 5.0]
+    notes = M.shared_fuel_notes(
+        n, (M.VARIABLES["genset_fuel_price"],), M.SA.classify(n)
+    )
+    said = "The genset fuel price also changes the fuel cost of \u201cboiler\u201d, which uses the same fuel."
+    assert notes == ([said] if shared else [])
+    assert M.shared_fuel_notes(n, (M.VARIABLES["load"],), M.SA.classify(n)) == []
 
 
 def test_a_genset_link_on_unpriced_fuel_keeps_its_price_on_the_link():
@@ -217,6 +223,11 @@ def test_a_ppa_priced_at_zero_is_refused_and_not_shown_as_no_effect(contract):
     with pytest.raises(S.StepRefused) as exc:
         S.ppa_step(_ppa(**contract), "owner", 1.1)
     assert exc.value.code == "no_ppa_contract"
+    word = "premium" if "premium_eur_per_mwh" in contract else "price"
+    assert (
+        str(exc.value)
+        == f"the {word} of the owner's PPA is zero, so there is nothing to change"
+    )
 
 
 def test_a_sweep_refuses_a_yearly_cost_the_upfront_cost_overrides():

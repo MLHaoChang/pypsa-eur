@@ -41,6 +41,10 @@ KIND = "system_type_map"
 AUX = "system_type_map"
 #: 2: a fuel curve's fuel price and an upfront cost move the result (E5-22); an older map may show no effect.
 SCHEMA_VERSION = 2
+OLDER_MAP = (
+    "This map was made before a fix to how the factors move costs, so its results are not shown. "
+    "Run the map again."
+)
 
 
 def start(
@@ -126,6 +130,7 @@ def start(
             {"variable": v.variable_id, "label": v.label, "values": vals}
             for v, vals in (xa, ya)
         ],
+        "notes": M.shared_fuel_notes(network, (xa[0], ya[0]), groups),
         "solves_estimated": solves,
         "solves_charged": 0,
         "variants": [],
@@ -348,6 +353,10 @@ def _load_saved(base_dir, study_id: str):
         return []
 
 
+def _older(version) -> bool:
+    return isinstance(version, int) and version < SCHEMA_VERSION
+
+
 def get(study_id: str, *, base_row, base_dir) -> dict | None:
     """The live map on the base context, else the last one on disk
     (with ``stale``), else None."""
@@ -375,6 +384,7 @@ def get(study_id: str, *, base_row, base_dir) -> dict | None:
             "status": "not_evaluated",
             "kind": KIND,
             "reason": "unknown_schema_version",
+            **({"message": OLDER_MAP} if _older(saved.get("schema_version")) else {}),
             "schema_version": saved.get("schema_version"),
         }
     return {**saved, "stale": SAR._stale(saved, base_row)}

@@ -97,8 +97,9 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
     a party to priced × `f`, the ids of the contracts touched). A
     fixed-price PPA's `price` scales; a market-plus-premium PPA's
     `premium_eur_per_mwh` does (its price is the market's). Refused
-    `no_ppa_contract` when the owner has no PPA with a price."""
+    `no_ppa_contract` when the owner has no PPA, or only ones priced at zero."""
     touched: list[str] = []
+    zero: list[str] = []
     contracts = []
     for c in commercial.get("contracts") or []:
         if c.get("type", "ppa") == "ppa" and (
@@ -112,7 +113,14 @@ def ppa_step(commercial: dict, owner: str, f: float) -> tuple[dict, list[str]]:
             if c.get(field):  # a price of 0 stays 0: nothing to change
                 c = {**c, field: float(c[field]) * f}
                 touched.append(str(c.get("id")))
+            elif c.get(field) is not None:
+                zero.append("premium" if field != "price" else "price")
         contracts.append(c)
+    if not touched and zero:
+        raise StepRefused(
+            "no_ppa_contract",
+            f"the {zero[0]} of the owner's PPA is zero, so there is nothing to change",
+        )
     if not touched:
         raise StepRefused(
             "no_ppa_contract", "the owner has no PPA with a price to change"
