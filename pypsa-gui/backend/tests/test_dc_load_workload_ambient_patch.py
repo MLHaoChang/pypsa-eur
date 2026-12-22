@@ -72,15 +72,16 @@ def test_read_route_names_source_and_unit(
     got = _inputs(client, name)
     assert got["critical_share"]["unit"] == "fraction"
     assert got["critical_share"]["display_unit"] == "%"
-    assert got["critical_share"]["display_value"] == pytest.approx(
-        got["critical_share"]["value"] * 100
-    )
+    # None follows the IT load: the % is its share at the design PUE (E6-04).
+    assert got["critical_share"]["value"] is None
+    assert got["critical_share"]["display_value"] == pytest.approx(103 / 1.3)
+    assert got["critical_share"]["source"] == "template default"
     assert got["phases"]["unit"] == "MW"
     assert got["pue_at_design"]["source"] == "template default"
     assert got["ambient_annual_mean_c"]["unit"] == "°C"
     assert got["ambient_annual_mean_c"]["source"] == "template default"
     assert got["utilisation"]["source"] == "template default"
-    r = _put(client, name, {"critical_share": 0.6})
+    r = _put(client, name, {"critical_share": 0.85})
     assert r.status_code == 200, r.text
     got = _inputs(client, name)
     assert got["critical_share"]["source"] == "user"
@@ -260,7 +261,7 @@ def test_user_set_keeps_earlier_patches_and_ignores_other_keys(
     session_ctx(client)
     assert _put(client, name, {"utilisation": "inference"}).status_code == 200
     assert _marker(client, name)["user_set"] == ["utilisation"]
-    assert _put(client, name, {"critical_share": 0.6}).status_code == 200
+    assert _put(client, name, {"critical_share": 0.85}).status_code == 200
     assert _marker(client, name)["user_set"] == ["utilisation"]
     assert _put(client, name, {"workload_mix": None}).status_code == 200
     assert _marker(client, name)["user_set"] == ["utilisation", "workload_mix"]

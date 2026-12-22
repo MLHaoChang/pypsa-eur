@@ -18,6 +18,8 @@ from __future__ import annotations
 FIELDS = ("phases", "pue_at_design", "critical_share", "backup.mode", "architecture")
 #: The fallback's name, the head of ``assumed_fallback`` when it was used.
 LEGACY_ASSUMED = "legacy"
+#: The template's critical share before it followed the IT load (E6-04).
+LEGACY_CRITICAL_SHARE = 0.75
 
 
 def assumed_fields(raw: dict) -> list[str]:
@@ -62,7 +64,8 @@ def _legacy(spec: dict, preset: dict) -> list[str]:
     same = {
         "phases": phases(spec.get("phases")) == phases(preset.get("phases")),
         "pue_at_design": spec.get("pue_at_design") == preset.get("pue_at_design"),
-        "critical_share": spec.get("critical_share") == preset.get("critical_share"),
+        "critical_share": spec.get("critical_share")
+        in (preset.get("critical_share"), LEGACY_CRITICAL_SHARE),
         "backup.mode": backup.get("mode", "genset") == "genset",
         "architecture": "architecture" not in spec,
     }

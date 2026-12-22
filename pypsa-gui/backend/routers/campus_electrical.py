@@ -557,6 +557,7 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
     for a project that is not a data centre with a load spec."""
     from services import project_registry
     from services.adequacy.dc_backup import DcBackupError
+    from services.adequacy.eh_report import EH_REPORT_STORE_KEY
     from services.dc_load_inputs import read_inputs
     from services.pypsa_service import PyPSAService
 
@@ -565,7 +566,10 @@ def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depe
     try:
         with PyPSAService.get_lock():
             return read_inputs(
-                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
+                project_registry.project_dir(_row(proj, db)),
+                _eh_templates(),
+                net,
+                studied=net is not None and bool(ctx.solver_state.get(EH_REPORT_STORE_KEY)),
             )
     except DcBackupError as exc:
         raise HTTPException(status_code=422, detail={

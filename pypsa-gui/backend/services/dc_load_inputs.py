@@ -17,10 +17,10 @@ USER = "user"
 PLANT = "cooling plant (derived)"
 
 
-def read_inputs(project_dir, tpl, network=None) -> dict:
+def read_inputs(project_dir, tpl, network=None, *, studied: bool = False) -> dict:
     """``{"template", "inputs": [...], "candidates", "candidate_pack"}`` for a data-centre project. ``network``
     (the open project's) supplies the plant's derived PUE; without it that
-    value is None. Raises ``DcBackupError`` for a project with no dc_load."""
+    value is None. ``studied``: the project holds an Energy Hub study. Raises ``DcBackupError`` for a project with no dc_load."""
     from services import dc_cooling_plant
     from services.adequacy.dc_backup import _meta, project_spec
     from services.dc_assumed import with_assumed
@@ -80,15 +80,7 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
                 else None,
             ),
         },
-        {
-            "key": "critical_share",
-            "label": "Critical share",
-            "value": spec.critical_share,
-            "unit": "fraction",
-            "display_unit": "%",
-            "display_value": round(spec.critical_share * 100, 6),
-            "source": src("critical_share"),
-        },
+        _critical(spec, src("critical_share"), studied),
         _pue(spec, network, src("pue_at_design"), dc_cooling_plant),
     ]
     units = {
@@ -117,6 +109,37 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
         "candidates": view(tpl, spec, user_set),
         "candidate_pack": pack_view(network, tpl),
     }
+
+
+def _critical(spec, source: str, studied: bool) -> dict:
+    """The critical share; None follows the IT load, and the % shown is then its
+    share at the design PUE. A stored share below the IT load (a project made
+    before E6-04) carries a ``notice``; nothing is changed by reading it."""
+    from services.dc_load_profile import least_critical_share
+
+    share, least = spec.critical_share, least_critical_share(spec)
+    row = {
+        "key": "critical_share",
+        "label": "Critical share",
+        "value": share,
+        "unit": "fraction",
+        "display_unit": "%",
+        "display_value": round((least if share is None else share) * 100, 6),
+        "source": TEMPLATE if share is None else source,
+    }
+    if share is not None and spec.cooling is None and share < least - 1e-9:
+        it_mw = max(p.it_mw for p in spec.phases)
+        facility = spec.pue_at_design * it_mw
+        row["notice"] = (
+            f"The critical bus carries less than the IT load: {share * facility:.1f} MW "
+            f"against {least * facility:.1f} MW of IT load with its losses, at the design PUE "
+            f"and {it_mw:g} MW of IT. The difference has no backup."
+        ) + (
+            " The Energy Hub study was worked out for the smaller bus."
+            if studied
+            else ""
+        )
+    return row
 
 
 def _pue(spec, network, source: str, plant_mod) -> dict:

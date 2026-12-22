@@ -206,6 +206,49 @@ def hourly_profile(spec: DataCentreLoadSpec, snapshots, it_mw: float,
     return it_mw * u * pue(spec, ambient_c(spec, snapshots, timezone))
 
 
+def least_critical_share(spec: DataCentreLoadSpec) -> float:
+    """The facility-load share that carries the IT load with its UPS and
+    distribution losses at the design PUE, where that share is highest
+    (``pue`` never falls below its design value)."""
+    return (1.0 + spec.ups_distribution_loss_share) / spec.pue_at_design
+
+
+def check_critical_load(spec: DataCentreLoadSpec) -> None:
+    """Refuse a set-up whose critical bus cannot hold the IT load with its losses
+    (E6-04): a PUE below 1 + the losses, or a typed share below
+    ``least_critical_share``. The cooling plant reads neither."""
+    if spec.cooling is not None:
+        return
+    least = least_critical_share(spec)
+    if least > 1.0 + 1e-9:
+        raise DcLoadError(
+            f"dc_load.pue_at_design: {spec.pue_at_design:g} is below what the IT load and its "
+            f"UPS and distribution losses need (at least "
+            f"{1.0 + spec.ups_distribution_loss_share:g}). Raise the PUE.",
+            "dc_load.pue_at_design")
+    if spec.critical_share is not None and spec.critical_share < least - 1e-9:
+        # Rounded up, so the stated minimum itself is accepted.
+        percent = np.ceil(least * 1000.0 - 1e-9) / 10.0
+        raise DcLoadError(
+            f"dc_load.critical_share: {spec.critical_share * 100:g} % of the facility load is less "
+            f"than the IT load with its losses at a PUE of {spec.pue_at_design:g} (at least "
+            f"{percent:g} %). Raise it, or leave it empty to follow the IT load.",
+            "dc_load.critical_share")
+
+
+def critical_and_rest(spec: DataCentreLoadSpec, snapshots, it_mw: float,
+                      timezone: str | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """The facility load on the critical bus and the rest, without the cooling
+    plant: the typed share of it, or the IT load with its UPS and distribution
+    losses. The two add up to ``hourly_profile``."""
+    facility = hourly_profile(spec, snapshots, it_mw, timezone=timezone)
+    if spec.critical_share is not None:
+        return spec.critical_share * facility, (1.0 - spec.critical_share) * facility
+    it = it_mw * utilisation(spec, snapshots, timezone)
+    critical = (1.0 + spec.ups_distribution_loss_share) * it
+    return critical, facility - critical
+
+
 def hourly_parts(spec: DataCentreLoadSpec, snapshots, it_mw: float,
                  timezone: str | None = None) -> tuple[np.ndarray, np.ndarray]:
     """``hourly_profile`` split in two (DC chain 06): the IT load, IT MW × u(t),
@@ -374,13 +417,20 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
          f"seasonal (peak day 200), ±{spec.ambient_diurnal_amplitude_k:g} K diurnal (peak "
          f"15:00); keyed to the snapshot dates on the {time_basis(timezone)}", "ambient"),
         ("load split",
-         (f"it_load (critical it_bus) carries the IT load with its losses, cooling the "
-          f"cooling plant's electricity; critical share {spec.critical_share:g} not used"
+         ("it_load (critical it_bus) carries the IT load with its losses, cooling the "
+          "cooling plant's electricity; "
+          + ("no critical share is read" if spec.critical_share is None
+             else f"critical share {spec.critical_share:g} not used")
           if plant else
+          f"it_load (critical it_bus) carries the IT load × "
+          f"{1.0 + spec.ups_distribution_loss_share:g} (its UPS and distribution losses), "
+          f"cooling the rest of the facility load"
+          if spec.critical_share is None else
           f"critical share {spec.critical_share:g} of the facility load on it_load (critical "
           f"it_bus), the rest on cooling")
          + f"; curtailable share {spec.curtailable_share:g} recorded, "
-         "not modelled (no curtailable load in the template)", "load_split"),
+         "not modelled (no curtailable load in the template)",
+         "load_split_it" if spec.critical_share is None and not plant else "load_split"),
         ("rack density", ", ".join(
             f"{p.cod.year}: {p.rack_kw:g} kW/rack" if p.rack_kw else f"{p.cod.year}: not set"
             for p in spec.phases), "rack_kw"),
@@ -415,6 +465,8 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
 #: Notes of rows that are not in SOURCES (which the envelope dumps, so a block without
 #: them stays byte-equal to before): the legacy-genset row of a stored multi-genset spec (DC 05e).
 _ROW_NOTES = {
+    "load_split_it": ("follows the IT load (no share entered); the template has one critical "
+                      "and one non-critical DC load"),
     "rack_breakdown": "as entered; halls × PDUs × racks × kW per rack (the phase's rack_kw when unset), "
     "reported beside the typed IT MW, no bus and never read by a solve (typed IT MW wins)",
     "genset_legacy": "as stored; the spec takes one genset: later ones in a stored spec are dropped "

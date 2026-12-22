@@ -117,7 +117,9 @@ def update_dc_load(
 ) -> dict:
     """Apply ``patch`` to the stored spec and, when PUE or critical share
     moved, to ``network``'s it_load and cooling series. Returns
-    ``{"spec": <stored spec>, "series_changed": bool}``.
+    ``{"spec": <stored spec>, "series_changed": bool}``, and ``critical_bus``
+    (its peak in MW ``before_mw`` and ``after_mw``) when the edit moved the
+    template's former fixed critical share to the IT load (E6-04).
 
     ``network`` is the live network to edit (None: the project is not open,
     which refuses a PUE or critical-share change). A series that no longer
@@ -133,7 +135,7 @@ def update_dc_load(
         project_spec,
     )
     from services.dc_assumed import drop_changed, stored_list
-    from services.dc_load_profile import DcLoadError
+    from services.dc_load_profile import DcLoadError, check_critical_load
     from services.template_marker import write_lock
 
     unknown = sorted(set(patch) - set(PATCH_KEYS))
@@ -208,6 +210,28 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
+    follows = False
+    if series_changed:
+        # Only an edit that rewrites the series: a stored share below the IT load
+        # never blocks another change, such as the backup's.
+        if (
+            "critical_share" not in patch
+            and checked.cooling is None
+            and checked.critical_share is not None
+            and _share_is_the_templates(project_dir, tpl)
+        ):
+            raw["critical_share"] = None
+            follows = True
+        try:
+            if follows:  # again, for what reads the critical load (a layout's counts)
+                checked = tpl.dc_load_spec(tid, raw, planning).model_copy(
+                    update=provenance
+                )
+            check_critical_load(checked)
+        except DcLoadError as exc:
+            raise DcLoadUpdateError(
+                _labelled(str(exc), exc.field, patch), exc.field
+            ) from None
     units = dc_candidates.changed(spec, checked)
     if units and (network is None or solver_state is None):
         raise DcLoadUpdateError(
@@ -308,7 +332,26 @@ def update_dc_load(
         "spec": meta["dc_load"]["spec"],
         "series_changed": series_changed or bool(units),
         "spec_changed": _values(meta["dc_load"]["spec"]) != _values(old.get("spec")),
+        **(
+            {
+                "critical_bus": {
+                    "before_mw": float(saved["it_load"].max()),
+                    "after_mw": float(network.loads_t.p_set["it_load"].max()),
+                }
+            }
+            if follows and saved is not None
+            else {}
+        ),
     }
+
+
+def _share_is_the_templates(project_dir, tpl) -> bool:
+    """The stored critical share was never typed (``services.dc_assumed``)."""
+    from services.adequacy.dc_backup import _meta
+    from services.dc_assumed import with_assumed
+
+    block = with_assumed(_meta(project_dir), tpl)["dc_load"]
+    return "critical_share" in (block.get("assumed") or [])
 
 
 def _apply_candidates(tpl, tid, planning, checked, units, network, solver_state):
