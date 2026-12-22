@@ -10,6 +10,7 @@ import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from './hubDesignStore'
 import { ChaptersSection } from './ChaptersSection'
+import { countFixture } from '../../components/gridReadiness/countFixture'
 import type { ChapterInputs } from './chapters'
 
 vi.mock('../../api/finance', async (importOriginal) => {
@@ -21,7 +22,7 @@ vi.mock('../../api/flow', async (importOriginal) => ({
 }))
 vi.mock('../../api/campusElectrical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn() } }
+  return { ...actual, campusApi: { ...actual.campusApi, state: vi.fn(), gfmSettings: vi.fn(), gridReadiness: vi.fn() } }
 })
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
@@ -106,6 +107,15 @@ describe('ChaptersSection', () => {
     await waitFor(() => expect(getFlowScope).toHaveBeenCalled())
     await new Promise(r => setTimeout(r, 0))
     expect(screen.queryByTestId('hub-chapter-operation-control')).toBeNull()
+  })
+
+  it('a grid-check count that could not be read still offers the run', async () => {
+    vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
+    vi.mocked(campusApi.gridReadiness).mockResolvedValue({ count:
+      countFixture({ after_run: { state: 'unreadable', pass: null, judged: null, without_limit: 0, not_checked: 0 } }) } as never)
+    mount()
+    await waitFor(() => expect(kpi('grid_plan').getAttribute('data-state')).toBe('read_failed'))
+    expect(screen.getByTestId('hub-run-grid-checks-button')).toBeTruthy()
   })
 
   it('no control line when the project has no campus', async () => {
