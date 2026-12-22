@@ -37,7 +37,6 @@ campus:
       repair_time_h:      {value: 83,      source: assumed}
       test_interval_years: {value: 2,      source: datasheet} # time between two tests
       monitored_share:    {value: 0,       source: assumed}   # failures noticed at once, 0 to 1
-      failure_on_demand:  {value: 0.002,   source: measured}  # optional, takes precedence
       sync_check: false            # optional; may it close onto a live island?
       control_group: SCHEME-1      # optional; switches one controller operates
       i_rated_ka:         {value: 2.0,     source: datasheet}
@@ -61,7 +60,7 @@ campus:
 - `ik_rated_ka` has the name the buses already use.
 - **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
 - **A missing test interval stays missing** in the file and in `campus.switches`. It is never stored as 0.
-- `failure_on_demand` is normally left out: it is then calculated. An entered value wins and is labelled as entered.
+- `failure_on_demand` (0 to 1) is optional. Order: from the test interval if one is entered; else the entered chance, labelled as entered; else 0.01, assumed. Interval and own chance both entered: refused by name.
 - `sync_check` (condition 19) and `control_group` (N17, shared control) only store what those conditions ask of the data. Left out: no sync check, no shared control known; both are listed.
 - A missing optional value takes the library value and is listed as assumed. **A missing rating has no library value:** it is stored as missing and its check reads "not evaluated".
 
@@ -215,7 +214,7 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 ## Questions
 
 1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
-2. **Entered `failure_on_demand`** (GK GridSpine): condition 24 has no such case. Proposed: an entered value replaces only the chance on demand; the share of time under repair stays beside it.
+
 Answered: field names and interface (planning lead, 22 December); limits and values (Security, 22 December); remote switching time (SWITCHING-3, 22 December).
 
 ## Conditions of the GO: GK GridSpine (6), 22 December, on b24a1fda
@@ -233,3 +232,12 @@ The verdict was written on the first version of this plan. "Now" says where the 
 - **W9. Manual without minutes** stays refused. The 60 minutes need a source or the label judgement. *Now: labelled judgement.*
 
 Tests for W3 to W6: one each that fails without the rule. Each slice's head goes to the gatekeeper. Slice 1 is concerned by W1 and W2, and by W3 for the interlock logic.
+
+## Answers of GK A2 (7), 22 December, on 816e2c8d
+
+- **W1 is settled:** an entered chance goes before the assumed 0.01; together with a test interval it is refused. The order may be coded.
+- **W2:** a transfer switch keeps 0.01 by default as well. The INL figures stay guidance. `ABT-FF`: 4 in 3,377 is 0.00118; 0.00133 is the mean the source gives for its fitted distribution (column "Mean"). Say which one is quoted.
+- **N15 and N16** apply to remote switches for load that is not bridged, with `switching_time_s` / 3600 as the time in hours. Exact text: `03-switching.md`, kept by the planning lead.
+- **`ride_through_s`:** no default for load that is not IT load; empty counts every interruption. As this plan has it.
+- **`restart_time_h`:** if entered, it lengthens the same event in hours and energy, is shown as its own line, and applies to every interruption above the limit, not only to switched ones.
+- **Battery:** bridges only with a field that says so; a missing field means it does not. As this plan has it.
