@@ -1561,6 +1561,8 @@ class SolveQueue:
                 probe = PyPSAService.build_context()
                 _hydrate_context_from_disk(probe, project_dir, job.project_id)
                 probe.storage_dir = str(project_dir)  # the identity reads project files through it
+            config = probe.solver_state["solver_config"]
+            rule_files = solve_capture.rule_file_hashes(project_dir, config)  # before the compare reads them
             now = solve_capture.current(probe, project_dir)
             if not solve_capture.unchanged(manifest, now):
                 settle(False, "inputs_changed")
@@ -1575,7 +1577,7 @@ class SolveQueue:
                 # passed, so they agree on everything the solve reads, and a
                 # finance or business-case edit made meanwhile is kept.
                 _save_context(solved, job.project_id, expect=job.project_id,
-                              solver_config_override=probe.solver_state["solver_config"],
+                              solver_config_override=config,
                               persist_user_ts=True, storage_dir=project_dir)
             except BaseException:
                 settle(False, "write_back_failed")  # never read as the project's
@@ -1586,10 +1588,11 @@ class SolveQueue:
                 if unwritten is not None:  # the re-hydrate cleared it: the next save retries
                     resident.solver_state[market_packs.PENDING_KEY] = unwritten
             # Sidecar writers (campus and island routes, the island-cuts apply
-            # loop, grid limits) hold no context lock, so one may have landed
-            # between the compare and the save: the result is then not the
-            # project's (GK B, 4 Nov).
-            if solve_capture.sidecar_hashes(project_dir) != now["sidecars"]:
+            # loop, grid limits, the common-cause groups) hold no context lock,
+            # so one may have landed between the compare and the save: the
+            # result is then not the project's (GK B, 4 Nov).
+            if (solve_capture.sidecar_hashes(project_dir) != now["sidecars"]
+                    or solve_capture.rule_file_hashes(project_dir, config) != rule_files):
                 settle(False, "inputs_changed")
                 return
             settle(True)

@@ -120,8 +120,19 @@ def _source(project_dir: pathlib.Path, name: str) -> pathlib.Path | None:
 
 def sidecar_hashes(project_dir) -> dict:
     """sha256 of each sidecar present for `project_dir` (absent ones omitted)."""
+    return _hashes(project_dir, sidecars())
+
+
+def rule_file_hashes(project_dir, config) -> dict:
+    """sha256 of the `captured_only` files when `config` has a contingency
+    rule, the one reader of them in a solve; else empty."""
+    from services.solver import contingency_dispatch
+    return _hashes(project_dir, captured_only()) if contingency_dispatch.entries_of(config) else {}
+
+
+def _hashes(project_dir, names) -> dict:
     base = pathlib.Path(project_dir)
-    found = {name: _source(base, name) for name in sidecars()}
+    found = {name: _source(base, name) for name in names}
     return {name: _sha256(path) for name, path in found.items() if path is not None}
 
 

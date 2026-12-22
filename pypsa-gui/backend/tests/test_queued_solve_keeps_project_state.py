@@ -481,6 +481,51 @@ def test_a_rule_with_groups_is_written_back_to_a_project_that_is_not_open(
     assert on_disk["finance"] == finance
 
 
+@pytest.mark.parametrize("rule", [True, False], ids=["rule_on", "rule_off"])
+def test_groups_saved_right_after_the_save_stop_the_result_only_with_a_rule(
+    eh, site, monkeypatch, rule
+):
+    """A groups edit between the compare and the end of the write-back: the
+    solve used the old groups, which matters only when a rule reads them."""
+    from routers import projects
+
+    _, root = site
+    root, target = pathlib.Path(root), ctx()
+    target.network, _ = _dc_project(root)
+    target.solver_state["solver_config"].contingency_scenarios = [CC] if rule else []
+    target.solver_state["eh_study"] = dict(KEPT)
+    pack = _pend(root)
+    with target.mutation_lock, target.solver_state_lock:
+        record = solve_capture.capture(target, root, None)
+    manifest = solve_capture.verify(record)
+    solved = PyPSAService.build_context()
+    projects._hydrate_context_from_disk(
+        solved, pathlib.Path(record["dir"]), "Tool Baseline"
+    )
+    real = projects._save_context
+
+    def racing(*args, **kwargs):
+        saved = real(*args, **kwargs)
+        _dc_project(root, beta=0.2)
+        return saved
+
+    monkeypatch.setattr(projects, "_save_context", racing)
+    job = solve_queue.SolveJob(
+        id=uuid.uuid4(),
+        project_id="Tool Baseline",
+        project_key=target.registry_key,
+        storage_dir=str(root),
+        capture=record,
+    )
+    solve_queue.solve_queue._apply_capture(job, solved, manifest, "completed")
+    assert job.capture["applied"] is not rule, job.capture
+    assert job.capture.get("reason") == ("inputs_changed" if rule else None)
+    assert MP.read_pin(root)["pack_hash"] == pack.pack_hash
+    assert MP.PENDING_KEY not in target.solver_state
+    assert target.solver_state["eh_study"] == KEPT
+    assert _reloaded(root).solver_state["eh_study"] == KEPT
+
+
 def test_an_unused_groups_edit_while_the_job_waits_does_not_discard_the_result(
     eh, site, held_queue
 ):

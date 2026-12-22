@@ -1139,7 +1139,7 @@ else.
     Sidecar writers (campus and island routes, the island-cuts apply loop,
     grid limits) hold no context lock, so the compare and the save are not
     atomic for sidecars: after the save, still under the locks, the sidecars
-    are hashed again, and any change also records `applied: false,
+    (and, with a contingency rule, the common-cause groups) are hashed again, and any change also records `applied: false,
     inputs_changed` (the saved network then sits beside the newer sidecar,
     and is not the run's evidence). Only `applied: true` counts: the
     `solve.*` gate facts read anything else on a captured job as no
