@@ -873,6 +873,9 @@ export interface EhCriticalFeeder {
   eue_mwh?: number | null
 }
 
+/** Outages too rare for the runs that alone hold back a pass: `text` says what they may add and what settles it. */
+export interface EhRareOutagesHeld { text: string; names: string[]; draws_needed: number }
+
 /** Why a pass was withheld by pockets the certification cannot simulate
  *  (GK A F6'); null when it was not. */
 export interface EhFeederBound {
@@ -922,6 +925,7 @@ export interface EhCertificationPayload {
   critical_pocket_bound_h_per_year?: number | null
   critical_pocket_eue_overlap_bound_mwh?: number | null
   feeder_bound?: EhFeederBound | null
+  rare_outages_held?: EhRareOutagesHeld | null
   metric?: string
   target_lole_h?: number | null
   /** LOLE per YEAR (the report headline). */
@@ -1187,6 +1191,7 @@ export type EhReview =
         certified?: boolean | null
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
+        rare_outages_held?: EhRareOutagesHeld | null
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null

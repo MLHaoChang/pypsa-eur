@@ -53,6 +53,12 @@ describe('certificationHeadline.next', () => {
     expect(certificationHeadline(report({ verdict, target_lole_h: target }))!.next).toBe(next)
   })
 
+  it('inconclusive held by an outage too rare for the runs → the study\'s own sentence, not more draws', () => {
+    const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 13,
+      rare_outages_held: { text: 'It would take 3,585 runs.', names: ['grid_import'], draws_needed: 3585 } }))!.next
+    expect(next).toBe('It would take 3,585 runs.')
+  })
+
   it('inconclusive held by a feeder bound → the feeder, not more draws (GK A F6\')', () => {
     const next = certificationHeadline(report({ verdict: 'inconclusive', target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],

@@ -670,6 +670,16 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
+    from services.adequacy.lole_verdict import deciding_outages
+    from services.adequacy.rare_outages import (
+        expected_pocket_outages,
+        rare_text,
+        with_rare_outages,
+    )
+
+    sampled_hub = (dataclasses.replace(inputs, pockets=mc_pockets)
+                   if mc_pockets else inputs)
+    pocket_draws = expected_pocket_outages(sampled_hub, res.get("n_samples") or 0)
     try:
         res = cf.compose(res, list(frozen.critical_pockets or []),
                          weights=inputs.weights, periods=inputs.periods)
@@ -677,9 +687,42 @@ def _stage_mc_certify(st: _Study) -> None:
         # closed-form figure on the interval's upper end, not a bare [0, 0].
         res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
                                weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years)
+                               years=horizon_years, expected=pocket_draws)
     except cf.PeriodMismatch as exc:
         return _not_established(str(exc), dict(disclosure))
+
+    # An outage drawn too rarely to have been seen goes on the upper end; a
+    # pass it alone takes away is tried once more with that outage in every
+    # draw (GK A2 (14)).
+    goal_h = None if target is None else float(target) * horizon_years
+
+    def _again(hub, areas, draws):
+        kw = dict(draws=draws, max_draws=draws, seed=st.mc_seed,
+                  cov_target=st.mc_cov_target)
+        if zonal is None:
+            again = mc_mod.mc_adequacy(hub, **kw)
+        else:
+            again = zonal_mod.zonal_mc_adequacy(
+                dataclasses.replace(zonal, hub=hub, areas=areas), **kw)
+        return cf.bound_undrawn(again, list(frozen.critical_pockets or []), [],
+                                weights=inputs.weights, periods=inputs.periods,
+                                years=horizon_years, expected=pocket_draws)
+
+    def _passes(r):
+        return certification_verdict(
+            lole_ci=r["lole_ci"], target_h=goal_h,
+            resolution_floor_h=r.get("resolution_floor_h"),
+            n_samples=r.get("n_samples"))[0] == "pass"
+
+    drawn_ci = res["lole_ci"]
+    try:
+        res = with_rare_outages(
+            res, sampled_hub, areas=tuple(zonal.areas) if zonal is not None else (),
+            passes=_passes, run=_again)
+    except Exception as exc:  # noqa: BLE001 — degrade like every other stage
+        logger.exception("the rare outages' upper end failed")
+        return _not_established(f"MC certification failed: {exc}",
+                                dict(disclosure))
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
@@ -692,6 +735,14 @@ def _stage_mc_certify(st: _Study) -> None:
         lole_ci=(lo, hi), target_h=target_h, resolution_floor_h=floor,
         n_samples=res.get("n_samples"), ens_met=st.ens_met,
         horizon_years=horizon_years)
+    rare_held = None
+    if verdict == "inconclusive" and res.get("rare_outages") and _passes(
+            {**res, "lole_ci": drawn_ci}):
+        held = deciding_outages(res["rare_outages"], hi - target_h)
+        note = rare_text(held, int(res["n_samples"]), mc_mod.MAX_DRAWS)
+        rare_held = {"text": note,
+                     "names": [x["name"] for x in held],
+                     "draws_needed": max(x["draws_needed"] for x in held)}
     # template-e2e 21: a target under the floor is not a straddle; the
     # verdict text and Improve state the floor and the fewest draws.
     is_below = below_floor(target_h, floor)
@@ -746,6 +797,10 @@ def _stage_mc_certify(st: _Study) -> None:
         "met_on_mean": met,
         "confident": confident,
         "ens_met": st.ens_met,
+        # The outages drawn too rarely, on the upper end; and, when they alone
+        # hold back a pass, why (read by the review and the headlines).
+        **({"rare_outages": res["rare_outages"]} if "rare_outages" in res else {}),
+        **({"rare_outages_held": rare_held} if rare_held else {}),
         "critical_feeders": feeders,
         "critical_feeder_note": cf.certification_note(feeders),
         # Why a pass was withheld (F6'), or None: read by the review and the

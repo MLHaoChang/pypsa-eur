@@ -175,7 +175,9 @@ def _metrics(lole: float, *, floor: float = 1.0 / DRAWS, by_period=None) -> dict
         "eue_ci": (0.0, lole * 20.0),
         "by_period": by_period
         if by_period is not None
-        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
+        else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0,
+                      "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
+                      "eue_ci": (0.0, lole * 20.0)}},
         "n_samples": DRAWS,
         "converged": True,
         "time_basis": "hours_per_horizon",

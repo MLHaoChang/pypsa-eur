@@ -22,6 +22,7 @@ from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -460,7 +461,7 @@ def start_coupling_loop(
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:  # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        return _hash(mc_inputs), against_goal(metrics, mc_inputs, target, seed=seed)
 
     def _plan_hash():
         """The duck-typed probe of spec v1.2 §1. The hash comes from the

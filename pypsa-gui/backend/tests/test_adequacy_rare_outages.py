@@ -1,0 +1,339 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""Outages drawn too rarely to have been seen go on the upper end of the range (``rare_outages``)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from services.adequacy import mc
+from services.adequacy import rare_outages as R
+from services.adequacy.copt import CoptUnit
+from services.adequacy.lole_verdict import deciding_outages, lole_verdict
+
+Q, REPAIR = 0.002100973, 509.2
+
+
+def _unit(name="link:connection", cap=10.0, q=Q, mttr=REPAIR, **kw):
+    return CoptUnit(name, cap, q, "FOR", mttr_hours=mttr, **kw)
+
+
+def _store(name="bess", p=5.0, e=20.0, eff=0.95):
+    return mc.StorageSpec(name, p, e, eff, eff)
+
+
+def _inputs(units, *, hours=168, periods=1, weight=None, nyears=1.0, **kw):
+    size = hours * periods
+    return mc.MCInputs(
+        units=tuple(units),
+        residual=np.full(size, 4.0),
+        weights=np.full(size, 8760.0 / size if weight is None else weight),
+        periods=tuple((k, k * hours, (k + 1) * hours) for k in range(periods)),
+        nyears=nyears,
+        **kw,
+    )
+
+
+@pytest.mark.parametrize("step", [None, 3.0])
+def test_the_chance_is_the_share_of_drawn_paths_with_an_outage(step):
+    unit = _unit(q=0.02, mttr=30.0)
+    step_h = None if step is None else np.full(56, step)
+    path = np.empty((56, 60_000), dtype=bool)
+    mc._unit_chain(
+        np.random.default_rng(7), unit, 56, 60_000, (("ALL", 0, 56),), path, step_h
+    )
+    drawn = float((~path).any(axis=0).mean())
+    p = R.touch_probability(0.02, 30.0, 56, step_h)
+    assert p == pytest.approx(drawn, abs=4 * (p * (1 - p) / 60_000) ** 0.5)
+
+
+def test_the_chance_follows_steps_of_different_length():
+    # Out at the start, or failing over the two steps that follow: 1 h, then 5 h.
+    fail = lambda d: mc.transition_probs(0.02, 30.0, step_h=d).p_fail  # noqa: E731
+    expected = 1 - 0.98 * (1 - fail(1.0)) * (1 - fail(5.0))
+    got = R.touch_probability(0.02, 30.0, 3, np.array([1.0, 5.0, 24.0]))
+    assert got == pytest.approx(expected)
+
+
+def test_the_grid_connection_is_drawn_in_six_of_two_thousand_weeks():
+    [line] = R.rare_outages(_inputs([_unit()], storage=(_store(),)), 2000)
+    assert line.chance[0] == pytest.approx(0.0027898, abs=1e-7)
+    assert line.draws_needed == 3585
+    # With a store: the chance x all hours, and x the load of the period.
+    assert line.hours[0] == pytest.approx(24.4385, abs=1e-4)
+    assert line.mwh[0] == pytest.approx(4.0 * line.hours[0])
+    inputs = _inputs([_unit()], storage=(_store(),))
+    assert R.rare_outages(inputs, 3585) == [] != R.rare_outages(inputs, 3584)
+
+
+def test_without_a_store_only_the_hours_out_count():
+    [line] = R.rare_outages(_inputs([_unit()]), 2000)
+    assert line.hours[0] == pytest.approx(Q * 8760)
+    assert line.draws_needed == 3585
+
+
+def test_a_frequent_unit_leaves_the_result_untouched():
+    inputs = _inputs([_unit("genset", q=0.03, mttr=24.0), _unit("never", q=0.0)])
+    res = mc.mc_adequacy(inputs, draws=200, seed=1, max_draws=200)
+    assert R.raise_upper_end(res, R.rare_outages(inputs, 200), inputs) is res
+
+
+def test_the_line_goes_on_the_upper_end_and_the_estimate_stays():
+    inputs = _inputs([_unit()])
+    res = {
+        "lole_hours": 1.0,
+        "lole_ci": (0.5, 2.0),
+        "eue_mwh": 4.0,
+        "eue_ci": (2.0, 8.0),
+        "n_samples": 500,
+        "by_period": {0: {"lole_ci": (0.5, 2.0), "eue_ci": (2.0, 8.0)}},
+    }
+    out = R.raise_upper_end(res, R.rare_outages(inputs, 500), inputs)
+    assert out["lole_hours"] == 1.0 and out["eue_mwh"] == 4.0
+    assert out["lole_ci"] == pytest.approx([0.5, 2.0 + Q * 8760])
+    assert out["eue_ci"] == pytest.approx([2.0, 8.0 + Q * 8760 * 4.0])
+    assert out["by_period"][0]["lole_ci"] == pytest.approx(out["lole_ci"])
+    [line] = out["rare_outages"]
+    assert (line["name"], line["draws_needed"]) == ("connection", 3585)
+    assert line["expected_draws"] == pytest.approx(1.3949, abs=1e-4)
+    assert line["upper_h_per_year"] == pytest.approx(Q * 8760)
+    assert res["lole_ci"] == (0.5, 2.0)
+
+
+def test_two_rare_units_add_up_to_no_more_than_the_period():
+    inputs = _inputs([_unit("a"), _unit("b")], hours=8760)
+    res = {"lole_hours": 0.0, "lole_ci": (0.0, 0.0), "n_samples": 20}
+    out = R.raise_upper_end(res, R.rare_outages(inputs, 20), inputs)
+    assert out["lole_ci"][1] == pytest.approx(2 * Q * 8760)
+    res["lole_ci"] = (0.0, 8750.0)
+    out = R.raise_upper_end(res, R.rare_outages(inputs, 20), inputs)
+    assert out["lole_ci"][1] == pytest.approx(8760.0)
+
+
+def test_a_unit_that_starts_later_counts_only_from_there():
+    size = np.array([0.0] * 168 + [10.0] * 168)
+    inputs = _inputs([_unit(capacity_series=size)], periods=2, weight=52.0, nyears=2.0)
+    [line] = R.rare_outages(inputs, 500)
+    assert line.chance[0] == line.hours[0] == 0.0
+    assert line.hours[1] == pytest.approx(Q * 52.0 * 168)
+    res = {
+        "lole_hours": 0.0,
+        "lole_ci": (0.0, 0.0),
+        "n_samples": 500,
+        "by_period": {k: {"lole_ci": (0.0, 0.0)} for k in (0, 1)},
+    }
+    out = R.raise_upper_end(res, [line], inputs)
+    assert out["by_period"][0]["lole_ci"][1] == 0.0
+    assert out["by_period"][1]["lole_ci"][1] == pytest.approx(line.hours[1])
+    assert out["rare_outages"][0]["upper_h_per_year"] == pytest.approx(
+        line.hours[1] / 2
+    )
+
+
+def test_common_events_and_the_grid_side_are_read_too():
+    event = lambda name, **kw: SimpleNamespace(  # noqa: E731
+        name=name, q=1e-4, mttr_hours=8.0, **kw
+    )
+    hub = _inputs(
+        [_unit("import", q=0.0), _unit("g1", q=0.0)],
+        common_cause=(event("both", members=(0, 1)),),
+    )
+    grid = _inputs([_unit("supply", q=1e-5, mttr=1.0)])
+    area = SimpleNamespace(
+        grid=grid, import_idx=(0,), common_mode=(event("x", link="import"),)
+    )
+    lines = {r.name: r for r in R.rare_outages(hub, 500, areas=(area,))}
+    assert lines["both"].place == ("common_cause", 0)
+    assert lines["supply"].place == ("grid", 0, 0)
+    assert lines["common-mode event of import"].place == ("common_mode", 0, 0)
+    assert len(lines) == 3
+
+
+def _touched(unit, *, steps=168, draws=100_000, step_h=None, seed=11):
+    path = np.empty((steps, draws), dtype=bool)
+    mc._unit_chain(
+        np.random.default_rng(seed),
+        mc.with_certain_outage(unit),
+        steps,
+        draws,
+        (("ALL", 0, steps),),
+        path,
+        step_h,
+    )
+    return ~path
+
+
+@pytest.mark.parametrize(
+    "q,repair,p,out_h",
+    [(Q, REPAIR, 0.0027898, 126.6), (7.506e-6, 0.487, 0.0012602, 1.0)],
+)
+def test_every_draw_holds_an_outage_and_the_hours_out_add_up(q, repair, p, out_h):
+    down = _touched(_unit(q=q, mttr=repair))
+    assert down.any(axis=0).all()
+    hours = down.sum(axis=0)
+    spread = 4 * hours.std() / hours.size**0.5
+    assert hours.mean() == pytest.approx(out_h, abs=0.1 + spread)
+    # The chance x the hours of such a draw is exactly the unit's unavailability.
+    got = R.touch_probability(q, repair, 168)
+    assert got == pytest.approx(p, rel=1e-3)
+    assert got * hours.mean() == pytest.approx(q * 168, abs=got * spread)
+
+
+@pytest.mark.parametrize("step_h", [None, np.array([1.0, 6.0, 2.0, 3.0] * 6)])
+def test_the_certain_outage_is_the_plain_chain_given_an_outage(step_h):
+    unit, draws = _unit(q=0.05, mttr=8.0), 400_000
+    plain = np.empty((24, draws), dtype=bool)
+    mc._unit_chain(
+        np.random.default_rng(3), unit, 24, draws, (("ALL", 0, 24),), plain, step_h
+    )
+    given = ~plain[:, (~plain).any(axis=0)]
+    certain = _touched(unit, steps=24, draws=draws, step_h=step_h)
+    assert certain.mean(axis=1) == pytest.approx(given.mean(axis=1), abs=0.01)
+    assert certain.argmax(axis=0).mean() == pytest.approx(
+        given.argmax(axis=0).mean(), abs=0.1
+    )
+
+
+def test_an_outage_is_certain_in_each_period_and_other_units_keep_their_draws():
+    units = (_unit("a"), _unit("b", q=0.05, mttr=20.0))
+    blocks = ((0, 0, 100), (1, 100, 200))
+    states = mc.sample_unit_states(units, 200, 500, 5, periods=blocks)
+    marked = (mc.with_certain_outage(units[0]), units[1])
+    forced = mc.sample_unit_states(marked, 200, 500, 5, periods=blocks)
+    assert np.array_equal(states[1], forced[1])
+    assert (~forced[0][:100]).any(axis=0).all() and (~forced[0][100:]).any(axis=0).all()
+
+
+def _simulate(inputs, draws, seed=0):
+    return mc.mc_adequacy(inputs, draws=draws, seed=seed, max_draws=draws)
+
+
+def _run(inputs, _areas, draws):
+    return _simulate(inputs, draws)
+
+
+def test_a_rare_unit_that_cannot_matter_does_not_take_the_pass_away():
+    # The site covers its 4 MW without the connection.
+    units = [_unit(), _unit("own", cap=5.0, q=0.0)]
+    inputs = _inputs(units, storage=(_store(), _store("other", e=9.0)))
+    res = _simulate(inputs, 500)
+    passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
+    assert R.with_rare_outages(res, inputs)["lole_ci"][1] == pytest.approx(
+        24.4385, abs=1e-3
+    )
+    out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+    assert out["lole_ci"] == pytest.approx([0.0, 0.0])
+    assert out["rare_outages"][0]["upper_h_per_year"] == 0.0
+
+
+def test_a_rare_unit_that_matters_takes_it_away_at_its_own_hours():
+    inputs = _inputs([_unit()], storage=(_store(e=8.0),))
+    res = _simulate(inputs, 200, seed=2)
+    assert res["lole_hours"] == 0.0
+    passes = lambda r: r["lole_ci"][1] <= 3.0  # noqa: E731
+    out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+    # 18.40 h/yr out, less at most two hours of battery per outage.
+    assert 17.5 < out["lole_ci"][1] < 20.0
+
+
+def test_the_sharper_run_counts_the_other_rare_units_first():
+    inputs = _inputs([_unit("a", cap=5.0), _unit("b", cap=5.0)], storage=(_store(),))
+    res = _simulate(inputs, 200, seed=2)
+    out = R.with_rare_outages(
+        res, inputs, passes=lambda r: r["lole_ci"][1] <= 3.0, run=_run
+    )
+    p = R.touch_probability(Q, REPAIR, 168)
+    # Either unit alone carries the load: what is left is one out while the other is.
+    assert out["lole_ci"][1] >= 2 * p * p * 8760 * 0.99
+    assert out["lole_ci"][1] < 3.0
+
+
+def test_no_run_is_made_when_the_result_is_a_pass_anyway():
+    inputs = _inputs([_unit()])
+    res = _simulate(inputs, 200, seed=2)
+
+    def never(*_a):
+        raise AssertionError("simulated again")
+
+    R.with_rare_outages(res, inputs, passes=lambda r: True, run=never)
+
+
+def test_the_range_is_sharp_without_a_pass_at_stake():
+    units = [_unit(), _unit("own", cap=5.0, q=0.0)]
+    inputs = _inputs(units, storage=(_store(),))
+    res = _simulate(inputs, 500)
+    for passes in (None, lambda r: False):
+        out = R.with_rare_outages(res, inputs, passes=passes, run=_run)
+        assert out["lole_ci"] == pytest.approx([0.0, 0.0])
+
+
+def test_a_loop_does_not_pass_on_an_outage_it_never_drew():
+    inputs = _inputs([_unit()])
+    res = _simulate(inputs, 500, seed=22)
+    assert res["lole_hours"] == 0.0
+    judge = lambda m, goal: lole_verdict(  # noqa: E731
+        m["lole_hours"],
+        m["lole_ci"],
+        goal,
+        m["event_h"],
+        500,
+        2000,
+        m.get("rare_outages"),
+    )
+    assert judge(res, 3.0)["verdict"] == "pass"
+    got = judge(R.against_goal(res, inputs, 3.0, seed=22), 3.0)
+    assert got["verdict"] == "not_confident"
+    assert got["settle_draws"] is None and "2000" in got["settle_reason"]
+    assert judge(R.against_goal(res, inputs, 20.0, seed=22), 20.0)["verdict"] == "pass"
+    # One more draw as heavy as the heaviest seen is no help either.
+    heavy = {
+        **res,
+        "lole_ci": (0.0, 30.0),
+        "rare_outages": [{"upper_h": 18.4, "draws_needed": 1500}],
+    }
+    assert judge(heavy, 18.0)["verdict"] == "not_confident"
+    assert judge(heavy, 18.6)["verdict"] == "pass"
+    assert judge(heavy, 18.0)["settle_draws"] == 1500
+
+
+def test_the_reason_names_the_unit_and_the_runs_it_takes():
+    line = {
+        "name": "grid_import",
+        "expected_draws": 5.58,
+        "draws_needed": 3585,
+        "upper_h_per_year": 18.404,
+    }
+    text = R.rare_text([line], 2000, 2000)
+    assert "“grid_import”" in text and "about 5.6 of the 2,000 runs" in text
+    assert (
+        "up to 18.4 h/yr" in text and "3,585 runs" in text and "limit of 2,000" in text
+    )
+    assert "limit" not in R.rare_text([{**line, "draws_needed": 1500}], 500, 2000)
+
+
+def test_no_run_reports_less_than_the_connection_is_out():
+    # 200 draws: more than half of the runs hold no outage at all.
+    inputs = _inputs([_unit()])
+    runs = [_simulate(inputs, 200, seed=s) for s in range(40)]
+    ends = [R.with_rare_outages(r, inputs)["lole_ci"][1] for r in runs]
+    assert sum(r["lole_ci"][1] < Q * 8760 for r in runs) > 10
+    assert min(ends) >= Q * 8760
+
+
+def test_only_the_outages_that_hold_the_pass_back_are_named():
+    small, large = ({"name": n, "upper_h": h} for n, h in (("s", 0.07), ("l", 18.4)))
+    names = lambda excess: [  # noqa: E731
+        x["name"] for x in deciding_outages([small, large], excess)
+    ]
+    assert names(18.4) == ["l"] and names(18.45) == ["l", "s"] and names(0.0) == []
+
+
+def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
+    inputs = _inputs([_unit(q=0.02, mttr=400.0)])
+    res = _simulate(inputs, 100)
+    assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
+    monkeypatch.setattr(mc, "mc_adequacy", None)
+    assert R.against_goal(res, inputs, 3.0, seed=0) is res

@@ -257,9 +257,12 @@ class _AreaState:
             if float(cm.q) <= 0.0:
                 continue
             from services.adequacy.copt import CoptUnit
+            from services.adequacy.mc import with_certain_outage
 
             chain = CoptUnit(name=f"cm:{cm.link}", capacity_mw=1.0,
                              q=float(cm.q), mttr_hours=float(cm.mttr_hours))
+            if getattr(cm, "certain_outage", False):
+                chain = with_certain_outage(chain)
             up = np.ascontiguousarray(sample_capacity(
                 (chain,), H, draws, _fresh(ss, (CM_STREAM_KEY - int(cm.stream),)),
                 periods=hub.periods, **_step_kw(hub)).T)
