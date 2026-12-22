@@ -26,13 +26,22 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | 1, size of a unit | `DesignVersion.unit_sizes` | `the_size_of_a_unit_is_in_the_id_of_the_design` |
 | 4, model absent or out of date | `Compliance.cause` | `compliance_is_not_run_only_without_a_usable_electrical_model` |
 | 9, units of the baseline | `Baseline.no_outage_data` | `a_unit_of_the_baseline_without_outage_data_holds_every_set_back` |
-| 19a, d | `Index.battery`, `Baseline.batteries`, `BATTERIES` | `a_figure_says_how_a_battery_was_treated` |
-| 19b | `Beside` with `BATTERY_HELP` | `the_help_of_a_battery_never_reaches_a_goal` |
+| 19a, d | replaced by GK A2 (13) 1 below | |
+| 19b | `Beside` with `BATTERY_HELP`; GK A2 (13) 2 below | `the_help_of_a_battery_never_reaches_a_goal` |
 | 19c | `Control`, `Evaluated.controls` | `a_control_that_is_counted_is_a_requirement_of_the_design` |
-| Lifetime cost: its own range, the cost of outages counted or said to be left out | `Evaluated.lifetime_low_eur`, `lifetime_high_eur`, `outage_cost`, `_ranges_overlap` | `the_baseline_has_a_lifetime_cost_…`, `a_lifetime_cost_…`, `a_set_whose_lifetime_cost_overlaps_…`, `the_confirmation_has_the_lifetime_cost_of_its_own_draws`, `a_cut_result_keeps_the_later_set_…` |
-| Battery without a grid connection; why one is held | `BATTERY_OFF_GRID`, `HeldBattery`, `Evaluated.held` | `a_battery_off_the_grid_…`, `a_held_battery_has_its_reason` |
-| VALIDATED-1: effects of known size | `Sized`, `Index.added` | `an_effect_of_known_size_raises_the_bad_end`, `validated_takes_what_is_left_out_only_with_its_size` |
-| VALIDATED-1: fixed list beside the word | `METHOD_LIMITS`, `Verdict.method_limits` | `the_limits_of_the_method_…`, `a_stated_common_cause_…` |
+| GK A2 (13) 1: each battery's treatment | `BatteryUse`, `Evaluated.batteries`, `Index.battery_matters`, `_check_batteries` | `a_design_says_how_each_of_its_batteries_is_treated`, `one_battery_can_be_held_and_another_count`, `a_battery_is_off_the_grid_exactly_without_a_connection`, `a_ups_is_the_battery_that_is_not_counted`, `a_battery_that_does_not_count_for_sure_has_its_reason`, `a_control_that_is_counted_…`, `a_figure_says_whether_a_battery_matters` |
+| 2: the figure beside | `BATTERY_HELP`, `WITHOUT_CONTROL`, `_check_together` | `beside_stands_the_other_treatment_and_only_where_it_matters`, `the_baseline_and_the_answer_show_the_other_figure_where_it_matters` |
+| 3: effects of known size | `Sized`, `Index.sized` | `an_effect_of_known_size_raises_the_bad_end`, `a_size_for_the_hours_is_none_for_the_energy` |
+| 4: effects without a size | `NOT_MODELLED`, `Result.not_modelled` | `what_no_run_counts_is_named_in_every_result`, `a_stated_common_cause_is_counted_or_refuses_validated` |
+| 5: what blocks "validated" | `_check_validated`, `TimeBasis.same_all_year` | `validated_needs_the_goal_…`, `a_part_of_the_year_is_validated_only_when_nothing_changes_over_it`, `the_co2_of_the_site_needs_no_share_judged_to_be_validated` |
+| 6: goal "lifetime cost" | `lifetime_cost_low`, `lifetime_cost_high`, `outage_cost`, `_ranges_overlap` | `a_set_whose_lifetime_cost_overlaps_the_answers_blocks_proven`, `the_baseline_has_no_lifetime_cost_as_a_difference`, `the_baseline_has_a_lifetime_cost_counted_like_the_others`, `a_lifetime_cost_…`, `the_confirmation_has_the_lifetime_cost_of_its_own_draws`, `a_cut_result_keeps_the_later_set_…` |
+| Second pass (17) 1: a miss needs a range on the good side | `Index._check_coverage` | `a_drawn_range_goes_beyond_its_value_on_the_good_side_too` |
+| 2: compliance in every period | `Result._check_compliance` | `compliance_passes_only_with_a_passed_check_in_each_period` |
+| 3: the hours the model covers | `TimeBasis` | `yearly_figures_from_a_part_of_the_year_are_scaled` |
+| 4: an exact figure on fresh draws | `Result._check_confirmed` | `an_exact_figure_is_the_same_in_the_confirmation` |
+| 5: draws and confidence of the confirmation | `Result._check_confirmed` | `the_confirmation_has_no_fewer_draws_and_no_less_confidence` |
+| 6: figures of one row | `Evaluated._check_figures` | `long_and_short_interruptions_…`, `energy_is_missing_exactly_when_hours_are_short`, `the_critical_load_is_no_shorter_than_all_load` |
+| 7: small ones | `Check`, `Index._check_causes`, `Upgrade.of`, `Result._check_upgrade` | `a_check_does_not_fail_inside_its_limits`, `the_lowest_value_of_a_check_…`, `an_exact_figure_has_no_range_and_no_sampled_cause`, `every_field_refuses_…`, `a_baseline_without_figures_has_none_as_a_simulated_set` |
 | Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
 | Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
 
@@ -43,7 +52,7 @@ Earlier rules and where they are:
 | K1, K2, R2, e | `search_outcome`, `_offered_before`, `Result._check_upgrade` | `the_outcome_is_the_one_the_rows_show`, `proven_needs_every_cheaper_set_simulated`, `sets_are_left_out_only_above_a_named_limit` |
 | K3, D13 | `cost_key` (cost to the cent, fewer units, names) | `the_sets_come_cheapest_first_and_once`, `equal_cost_…`, `a_set_costs_the_sum_of_its_units` |
 | K4, R5 | `STEPS`, `Result.__post_init__` | `a_result_has_every_step_in_order`, `a_stored_result_has_its_steps_done` |
-| K5, d | `_check_validated`, `LeftOut.effect` | `validated_needs_…` |
+| K5, d | `_check_validated` | `validated_needs_…` |
 | K6, R3 | `Index`: `draws` and a width, or `proof` | `no_shortfall_seen_is_not_zero` |
 | K7, D3 | `Draws`, `Upgrade.confirmed`, `Upgrade.answer` | `the_answer_is_the_confirmation_on_fresh_draws` |
 | K8, ISLAND-DATA-2 | `Index.covered`, `unjudged`; `COVERAGE` | `the_states_not_judged_are_inside_the_range`, `a_share_judged_that_is_not_known_…` |
@@ -67,7 +76,8 @@ Earlier rules and where they are:
 - With a share below 1 judged and no `unjudged`, a target reads "not decided" even when the whole range misses (K8 word for word).
 - A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
 - With the cost of outages counted, the confirmation has its own lifetime cost from the fresh draws; the higher of the two high ends is compared with the low end of every other set.
-- A grid connection that is not known has no value of its own: the figure holds the battery, or is not judged with the reason.
+- `connection_unknown`: the figure holds the battery and its range spans both figures, so an exact figure may have a range there.
+- A baseline that could not be worked out still has its row among the simulated sets, with no figure judged.
 - A stated common cause: a figure of the goal counts it, or a unit of the answer has a common-cause group.
 - `chosen` and `without_limits` are places in `simulated`, not copies of a row.
 - The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.

@@ -164,6 +164,7 @@ def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
         steps=steps(),
         verdict=C.Verdict(C.NOT_VALIDATED, ("no load flow of the outage states",)),
         left_out=(NO_LOAD_FLOW, UNCOVERED),
+        not_modelled=tuple(C.NOT_MODELLED),
         time=C.TimeBasis(168, True),
         money_year=2025,
         inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
@@ -338,10 +339,13 @@ def test_without_an_answer_the_chosen_set_is_the_closest():
     held = [*rows(*[far] * 5), row(GGB, index(*near, held_back=(NO_DATA,)))]
     result(held, C.UNREACHABLE, 0)
     result(held, C.UNREACHABLE, 5)
-    goal = C.Goal(C.CAPEX, (LOLE3, R(LOLE3, subject=C.ALL_LOAD)))
+    goal = C.Goal(C.CAPEX, (LOLE3, R(LOLE3, subject=C.HEAT)))
 
     def both(a, b):
-        return index(a, a, a + 1), index(b, b, b + 1, subject=C.ALL_LOAD)
+        return (
+            index(a, a - 0.5, a + 1),
+            index(b, b - 0.5, b + 1, subject=C.HEAT),
+        )
 
     values = ((9, 9), (9, 5), (5, 9), (7, 7), (1, 9), (2, 9))
     sets = [row(u, *both(*v), goal=goal) for u, v in zip(SETS, values)]
@@ -445,17 +449,18 @@ def test_a_lifetime_goal_orders_by_lifetime_cost_and_needs_every_set():
 LIFETIME = C.Goal(C.LIFETIME_COST, (LOLE3,))
 
 
-def living(costs, ranges, outage_cost=C.OUTAGES_COUNTED, **kw):
+def living(costs, ranges, outage_cost=C.OUTAGES_COUNTED, annual_of=C.OF_SITE):
     """Sets with a lifetime cost (value, low, high), in the order of ``SETS``."""
     return [
         row(
             u,
-            index(*r, **kw),
+            index(*r),
             goal=LIFETIME,
             lifetime_cost_eur=c[0],
-            lifetime_low_eur=c[1],
-            lifetime_high_eur=c[2],
+            lifetime_cost_low=c[1],
+            lifetime_cost_high=c[2],
             outage_cost=outage_cost,
+            annual_of=annual_of,
         )
         for u, r, c in zip(SETS, ranges, costs)
     ]
@@ -477,8 +482,8 @@ def test_the_baseline_has_a_lifetime_cost_counted_like_the_others():
     bare = R(
         sets[0],
         lifetime_cost_eur=None,
-        lifetime_low_eur=None,
-        lifetime_high_eur=None,
+        lifetime_cost_low=None,
+        lifetime_cost_high=None,
         outage_cost=None,
     )
     with refused("no lifetime cost"):
@@ -514,25 +519,25 @@ def test_a_lifetime_cost_with_something_drawn_has_a_range():
         (8.0, float("inf"), "number"),
     ):
         with refused(words):
-            R(good, lifetime_low_eur=low, lifetime_high_eur=high)
+            R(good, lifetime_cost_low=low, lifetime_cost_high=high)
     with refused("range of a lifetime cost it has"):
-        row(NOTHING, index(*HIT), lifetime_low_eur=1.0, lifetime_high_eur=2.0)
+        row(NOTHING, index(*HIT), lifetime_cost_low=1.0, lifetime_cost_high=2.0)
     # Nothing drawn: exact figures leave nothing to go beyond.
-    exact = index(*HIT, draws=None, proof="closed form")
-    R(good, indices=(exact,), lifetime_low_eur=10.0, lifetime_high_eur=10.0)
+    exact = index(1.0, 1.0, 1.0, draws=None, proof="closed form")
+    R(good, indices=(exact,), lifetime_cost_low=10.0, lifetime_cost_high=10.0)
 
 
 @pytest.mark.parametrize("fit, outcome", [(HIT, C.UNDECIDED), (MISS, C.PROVEN)])
 def test_a_set_whose_lifetime_cost_overlaps_the_answers_blocks_proven(fit, outcome):
-    """Also a set after the chosen one, and also when the ends only touch."""
+    """Also a set after the chosen one. Ranges that only touch do not overlap."""
     wrong = C.PROVEN if outcome == C.UNDECIDED else C.UNDECIDED
-    for low in (31.0, 32.0):
+    for low in (20.0, 31.99):
         costs = [*APART[:3], (40.0, low, 42.0), *APART[4:]]
         sets = living(costs, (MISS, MISS, HIT, fit, HIT, HIT))
         lifetime(sets, outcome, 2)
         with refused(f"show {outcome}"):
             lifetime(sets, wrong, 2)
-    apart = [*APART[:3], (40.0, 32.01, 42.0), *APART[4:]]
+    apart = [*APART[:3], (40.0, 32.0, 42.0), *APART[4:]]
     lifetime(living(apart, (MISS, MISS, HIT, fit, HIT, HIT)), C.PROVEN, 2)
     # A cheaper set that is not decided blocks it as with exact costs.
     unsure = living(APART, (MISS, UNSURE, HIT, HIT, HIT, HIT))
@@ -547,15 +552,15 @@ def test_the_confirmation_has_the_lifetime_cost_of_its_own_draws():
 
     def fresh(value, low, high, **more):
         cost = dict(
-            lifetime_cost_eur=value, lifetime_low_eur=low, lifetime_high_eur=high
+            lifetime_cost_eur=value, lifetime_cost_low=low, lifetime_cost_high=high
         )
         return R(up, confirmed=R(up.confirmed, **cost), **more)
 
     result(up=fresh(31.0, 29.0, 33.0), **kw)
-    # The higher of the two high ends counts: 32 of the search, or 38 of the confirmation.
-    result(up=fresh(34.0, 30.0, 38.0, outcome=C.UNDECIDED), **kw)
+    # The higher of the two high ends counts: 32 of the search, or 39 of the confirmation.
+    result(up=fresh(34.0, 30.0, 39.0, outcome=C.UNDECIDED), **kw)
     with refused("show undecided"):
-        result(up=fresh(34.0, 30.0, 38.0), **kw)
+        result(up=fresh(34.0, 30.0, 39.0), **kw)
     near = [*APART[:3], (40.0, 31.0, 42.0), *APART[4:]]
     sets = living(near, (MISS, MISS, HIT, HIT, HIT, HIT))
     up = upgrade(sets, C.UNDECIDED, 2, LIFETIME)
@@ -573,6 +578,28 @@ def test_the_confirmation_has_the_lifetime_cost_of_its_own_draws():
         result(up=fresh(31.0, None, None), **kw)
 
 
+def test_the_baseline_has_no_lifetime_cost_as_a_difference():
+    """A baseline of 100 beside an upgrade of -3 compares a whole cost with a difference."""
+    ranges = [MISS, HIT, HIT, HIT, HIT, HIT]
+
+    def of(first):
+        costs = [first, *((-c, -c - 2, -c + 2) for c, _, _ in APART[1:])]
+        sets = living(costs, ranges, annual_of=C.OF_DIFFERENCE)
+        order = sorted(sets, key=lambda r: r.lifetime_cost_eur)
+        return result(
+            order,
+            C.PROVEN,
+            0,
+            goal=LIFETIME,
+            baseline=baseline(C.FIRST_DIMENSIONED, "x", sets[0]),
+        )
+
+    of((0.0, 0.0, 0.0))
+    for first in ((100.0, 90.0, 110.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)):
+        with refused("does not differ from itself"):
+            of(first)
+
+
 def test_the_range_of_a_lifetime_cost_decides_only_a_lifetime_goal():
     wide = [(c, 0.0, 99.0) for c, _, _ in APART]
     sets = living(wide, (MISS, MISS, HIT, HIT, HIT, HIT))
@@ -585,7 +612,7 @@ def test_every_lifetime_cost_of_a_result_has_a_range_or_none_has():
     ends = [(c, low, c) for c, low, _ in APART]
     sets = living(ends, [HIT] * 6, C.OUTAGES_LEFT_OUT)
     lifetime(sets, C.NOT_NEEDED, 0)
-    sets[5] = R(sets[5], lifetime_low_eur=None, lifetime_high_eur=None)
+    sets[5] = R(sets[5], lifetime_cost_low=None, lifetime_cost_high=None)
     with refused("in every row or in none"):
         lifetime(sets, C.NOT_NEEDED, 0)
 
@@ -606,7 +633,7 @@ def test_the_answer_is_the_confirmation_on_fresh_draws():
         result(up=R(up, confirmed=None))
     with refused("fresh draws"):
         result(up=R(up, confirmed=sets[2]))
-    exact = index(*HIT, draws=None, proof="same as in the search")
+    exact = index(1.0, 1.0, 1.0, draws=None, proof="same as in the search")
     with refused("fresh draws"):
         result(up=R(up, confirmed=row(G, exact)))
     result(up=R(up, confirmed=row(G, not_judged()), outcome=C.UNDECIDED))
@@ -642,6 +669,40 @@ def test_the_confirmation_differs_from_the_chosen_row_only_in_its_figures():
     ):
         with refused("only in its figures"):
             result(up=R(up, confirmed=R(up.confirmed, **change)))
+
+
+def test_an_exact_figure_is_the_same_in_the_confirmation():
+    exact = [
+        row(u, index(v, v, v, draws=None, proof="closed form"))
+        for u, v in zip(SETS, (9, 9, 1, 1, 1, 1))
+    ]
+    up = upgrade(exact, C.PROVEN, 2, confirm=True)
+    result(up=up)
+    was = up.row.indices[0]
+    for other in (
+        R(was, value=2.5, low=2.5, high=2.5),
+        R(was, proof="another formula"),
+        index(1.0, 0.5, 2.0, draws=FRESH),
+        not_judged(),
+    ):
+        with refused("exact is the same"):
+            result(up=R(up, confirmed=row(G, other)))
+    # The load flow may be of the answer alone.
+    seen = R(was, covered=0.9, high=1.5, unjudged=REST)
+    done = dict(steps=steps(outage_load_flow=C.DONE), left_out=())
+    result(up=R(up, confirmed=row(G, seen)), **done)
+
+
+def test_the_confirmation_has_no_fewer_draws_and_no_less_confidence():
+    up = upgrade(rows(MISS, MISS, HIT, HIT, HIT, HIT), C.PROVEN, 2)
+
+    def on(**kw):
+        return R(up, confirmed=row(G, index(*HIT, draws=R(FRESH, **kw))))
+
+    result(up=on(count=4001, confidence=0.99))
+    for kw in (dict(count=3999), dict(confidence=0.94), dict(count=1, confidence=0.01)):
+        with refused("no fewer draws"):
+            result(up=on(**kw))
 
 
 def test_exact_figures_need_no_confirmation():
@@ -941,9 +1002,18 @@ def test_compliance_is_not_run_only_without_a_usable_electrical_model(cause):
 
 def test_an_outcome_needs_the_baseline():
     none = baseline(C.FIRST_DIMENSIONED, "x", None, reason="no solution")
+    empty = row(NOTHING, not_judged())
+    sets = [empty, *rows(MISS, HIT, HIT, HIT, HIT, sets=SETS[1:])]
+    up = upgrade(sets, C.UNDECIDED, 2)
+    result(up=up, baseline=none)
     with refused("show undecided"):
-        result(baseline=none)
-    result(outcome=C.UNDECIDED, baseline=none)
+        result(up=R(up, outcome=C.PROVEN), baseline=none)
+
+
+def test_a_baseline_without_figures_has_none_as_a_simulated_set():
+    none = baseline(C.FIRST_DIMENSIONED, "x", None, reason="no solution")
+    with refused("has none as a simulated set"):
+        result(outcome=C.UNDECIDED, baseline=none)
 
 
 REST = (C.Unjudged("no solution of the load flow", 0.5),)
@@ -958,7 +1028,8 @@ def valid(**kw):
         up=upgrade(judged, C.PROVEN, 2),
         steps=steps(outage_load_flow=C.DONE),
         verdict=C.Verdict(C.VALIDATED, ()),
-        left_out=(C.LeftOut("spare", "Spare parts.", C.BETTER),),
+        left_out=(),
+        time=C.TimeBasis(8760, False),
     )
     return result(**{**base, **kw})
 
@@ -974,8 +1045,8 @@ def test_validated_needs_the_goal_every_check_every_step_and_every_state():
     for change in (
         dict(compliance=compliance(design(G), C.OPEN)),
         dict(compliance=compliance(design(G), C.FAIL)),
-        dict(left_out=(NO_LOAD_FLOW,)),
-        dict(left_out=(R(NO_LOAD_FLOW, effect=C.EITHER),)),
+        *(dict(left_out=(R(NO_LOAD_FLOW, effect=e),)) for e in C.EFFECTS),
+        dict(time=C.TimeBasis(168, True)),
         dict(up=part),
         dict(up=upgrade(unsure, C.UNDECIDED, 0)),
     ):
@@ -986,14 +1057,13 @@ def test_validated_needs_the_goal_every_check_every_step_and_every_state():
 BREAKER = C.Sized("breaker_fails", "A breaker that fails to open.", 0.015, ASSUMED)
 
 
-def valid_with(*indices, left_out=(), goal=GOAL, candidates=OFFER, **kw):
+def valid_with(*indices, goal=GOAL, **kw):
     """A validated result whose chosen set has the figures ``indices``."""
     sets = [
-        row(u, *(indices if u == G else miss), goal=goal)
-        for u, miss in zip(SETS, [[R(i, **BAD) for i in indices]] * 6)
+        row(u, *(indices if u == G else [R(i, **BAD) for i in indices]), goal=goal)
+        for u in SETS
     ]
-    up = upgrade(sets, C.PROVEN, 2, goal)
-    return valid(up=up, goal=goal, candidates=candidates, left_out=left_out, **kw)
+    return valid(up=upgrade(sets, C.PROVEN, 2, goal), goal=goal, **kw)
 
 
 BAD = dict(value=9.0, low=8.0, high=10.0)
@@ -1004,70 +1074,94 @@ def test_an_effect_of_known_size_raises_the_bad_end():
     near = index(1.0, 0.5, 2.99)
     assert C.target_state(LOLE3, near) == C.REACHED
     with refused("must hold what was not judged"):
-        index(1.0, 0.5, 1.01, added=(BREAKER,))
+        index(1.0, 0.5, 1.01, sized=(BREAKER,))
     with refused("beyond its value"):
-        index(1.0, 0.5, 1.015, added=(BREAKER,))
-    raised = R(near, high=3.005, added=(BREAKER,))
+        index(1.0, 0.5, 1.015, sized=(BREAKER,))
+    raised = R(near, high=3.005, sized=(BREAKER,))
     assert C.target_state(LOLE3, raised) == C.NOT_DECIDED
     # Together with what was not judged, and also after every state was judged.
-    both = dict(added=(R(BREAKER, adds=0.5),), unjudged=_unjudged(0.4))
+    both = dict(sized=(R(BREAKER, adds=0.5),), unjudged=_unjudged(0.4))
     index(1.0, 0.5, 2.0, **both)
     with refused("beyond its value"):
         index(1.0, 0.5, 1.9, **both)
-    index(1.0, 0.5, 2.0, covered=1, added=(BREAKER,))
+    index(1.0, 0.5, 2.0, covered=1, sized=(BREAKER,))
     share = R(BREAKER, adds=0.2)
     with refused("must hold what was not judged"):
-        index(0.9, 0.8, 0.95, added=(share,), **SHARE_OF_CONTRACT)
-    index(0.9, 0.65, 0.95, added=(share,), **SHARE_OF_CONTRACT)
+        index(0.9, 0.8, 0.95, sized=(share,), **SHARE_OF_CONTRACT)
+    index(0.9, 0.65, 0.95, sized=(share,), **SHARE_OF_CONTRACT)
     with refused("each effect"):
-        index(1.0, 0.5, 2.0, added=(BREAKER, BREAKER))
+        index(1.0, 0.5, 2.0, sized=(BREAKER, BREAKER))
     with refused("no value"):
-        not_judged(added=(BREAKER,))
+        not_judged(sized=(BREAKER,))
 
 
-def test_validated_takes_what_is_left_out_only_with_its_size():
-    line = C.LeftOut("breaker_fails", "Not simulated.", C.WORSE)
-    one = index(1.0, 0.5, 2.0, covered=1, added=(BREAKER,))
+ENERGY = C.Target("eens", C.CRITICAL_LOAD, "<=", 3.0, "MWh/yr", ASSUMED)
+CO2 = C.Target("co2", C.WHOLE_SITE, "<=", 3.0, "t/yr", ASSUMED)
+
+
+def test_a_size_for_the_hours_is_none_for_the_energy():
+    one = index(1.0, 0.5, 2.0, covered=1, sized=(BREAKER,))
     valid_with(one)
-    for effect in (C.WORSE, C.EITHER):
-        valid_with(one, left_out=(R(line, effect=effect),))
-        with refused("validated only"):
-            valid_with(one, left_out=(R(line, id="one_week", effect=effect),))
-    # A size for the hours is no size for the energy.
-    energy = C.Target("eens", C.CRITICAL_LOAD, "<=", 3.0, "MWh/yr", ASSUMED)
-    two = C.Goal(C.CAPEX, (LOLE3, energy))
+    two = C.Goal(C.CAPEX, (LOLE3, ENERGY))
     lost = R(one, index="eens", unit="MWh/yr")
     valid_with(one, lost, goal=two)
-    for left_out in ((), (line,)):
-        with refused("validated only"):
-            valid_with(one, R(lost, added=()), goal=two, left_out=left_out)
+    with refused("validated only"):
+        valid_with(one, R(lost, sized=()), goal=two)
     # A size of 0 is a size.
-    valid_with(one, R(lost, added=(R(BREAKER, adds=0.0),)), goal=two)
+    valid_with(one, R(lost, sized=(R(BREAKER, adds=0.0),)), goal=two)
 
 
-def test_the_limits_of_the_method_stand_beside_the_word_in_every_result():
-    every = tuple(C.METHOD_LIMITS)
-    assert result().verdict.method_limits == every == valid().verdict.method_limits
-    for state, build in ((C.NOT_VALIDATED, result), (C.VALIDATED, valid)):
-        reasons = () if state == C.VALIDATED else ("x",)
-        for wrong in ((), every[:1], every[1:], every[::-1], (*every, "more")):
-            with refused("limits of the method"):
-                build(verdict=C.Verdict(state, reasons, wrong))
-    for known in every:
-        with refused("limit of the method"):
-            result(left_out=(NO_LOAD_FLOW, UNCOVERED, C.LeftOut(known, "x", C.WORSE)))
+def test_a_part_of_the_year_is_validated_only_when_nothing_changes_over_it():
+    with refused("validated only"):
+        valid(time=C.TimeBasis(168, True))
+    valid(time=C.TimeBasis(168, True, True, "one flat load, no wind or sun"))
+    with refused("stand for the whole year"):
+        C.TimeBasis(168, True, True)
+
+
+def test_yearly_figures_from_a_part_of_the_year_are_scaled():
+    for hours in (1, 168, 8759):
+        with refused("part of the year"):
+            C.TimeBasis(hours, False)
+    C.TimeBasis(8760, False)
+
+
+def test_the_co2_of_the_site_needs_no_share_judged_to_be_validated():
+    hours = index(1.0, 0.5, 2.0, covered=1)
+    air = R(hours, index="co2", subject=C.WHOLE_SITE, unit="t/yr", covered=None)
+    valid_with(hours, air, goal=C.Goal(C.CAPEX, (LOLE3, CO2)))
+    # With nothing but the CO2 as a goal, the load flow still has to be run.
+    kw = dict(goal=C.Goal(C.CAPEX, (CO2,)))
+    valid_with(air, **kw)
+    with refused("validated only"):
+        valid_with(air, steps=steps(), left_out=(UNCOVERED,), **kw)
+
+
+def test_what_no_run_counts_is_named_in_every_result():
+    every = tuple(C.NOT_MODELLED)
+    for build in (result, valid):
+        # The table can grow: an earlier result names fewer.
+        build(not_modelled=every[:1])
+        for wrong in ((), (*every, "more"), ("more",)):
+            with refused("what no run counts"):
+                build(not_modelled=wrong)
+        with refused("each thing no run counts"):
+            build(not_modelled=every[:1] * 2)
+    with refused("has no size"):
+        known = C.LeftOut(every[0], "x", C.WORSE)
+        result(left_out=(NO_LOAD_FLOW, UNCOVERED, known))
+    with refused("has no size"):
+        valid_with(index(1.0, 0.5, 2.0, covered=1, sized=(R(BREAKER, id=every[0]),)))
 
 
 def test_a_stated_common_cause_is_counted_or_refuses_validated():
     plain = index(1.0, 0.5, 2.0, covered=1)
     counted = R(plain, counted=("unit", C.COMMON_CAUSE))
-    fewer = tuple(k for k in C.METHOD_LIMITS if k != C.INDEPENDENT)
-    said = dict(verdict=C.Verdict(C.VALIDATED, (), fewer))
+    fewer = tuple(k for k in C.NOT_MODELLED if k != C.INDEPENDENT)
+    said = dict(not_modelled=fewer)
     valid_with(counted, **said)
-    with refused("limits of the method"):
+    with refused("not independent"):
         valid_with(counted)
-    with refused("limits of the method"):
-        valid_with(plain, **said)
     group = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
     offer = (R(OFFER[0], **group), OFFER[1])
     valid_with(counted, candidates=offer, **said)
@@ -1077,15 +1171,13 @@ def test_a_stated_common_cause_is_counted_or_refuses_validated():
     other = (OFFER[0], R(OFFER[1], **group))
     valid_with(plain, candidates=other)
     # Counted in one figure of the goal and not in the other. The CO2 of the site has no outages.
-    energy = C.Target("eens", C.CRITICAL_LOAD, "<=", 3.0, "MWh/yr", ASSUMED)
-    co2 = C.Target("co2", C.WHOLE_SITE, "<=", 3.0, "t/yr", ASSUMED)
     lost = R(counted, index="eens", unit="MWh/yr")
-    two = C.Goal(C.CAPEX, (LOLE3, energy))
+    two = C.Goal(C.CAPEX, (LOLE3, ENERGY))
     valid_with(counted, lost, goal=two, **said)
     with refused("validated only"):
         valid_with(counted, R(lost, counted=("unit",)), goal=two, **said)
     air = R(plain, index="co2", subject=C.WHOLE_SITE, unit="t/yr", counted=())
-    valid_with(counted, air, goal=C.Goal(C.CAPEX, (LOLE3, co2)), **said)
+    valid_with(counted, air, goal=C.Goal(C.CAPEX, (LOLE3, CO2)), **said)
 
 
 def test_the_number_of_outages_is_not_judged_yet():
@@ -1142,7 +1234,7 @@ def test_what_is_left_out_says_which_way_it_moves_the_figures():
     ],
 )
 def test_a_target_is_decided_only_when_the_range_is_on_one_side(low, high, state):
-    assert C.target_state(LOLE3, index(low, low, high)) == state
+    assert C.target_state(LOLE3, index((low + high) / 2, low, high)) == state
 
 
 @pytest.mark.parametrize(
@@ -1259,10 +1351,41 @@ def test_a_drawn_range_goes_beyond_its_value_on_the_bad_side():
         index(8000.0, 7000.0, 8761.0)
     index(9000.0, 8000.0, 9500.0, name="eens", unit="MWh/yr")
     # Nothing is worse than every hour short, or nothing delivered.
-    index(8760.0, 8760.0, 8760.0)
-    index(0.0, 0.0, 0.0, **SHARE_OF_CONTRACT)
+    index(8760.0, 8700.0, 8760.0)
+    index(0.0, 0.0, 0.1, **SHARE_OF_CONTRACT)
     index(0.0, 0.0, 0.1)
     index(1.0, 0.9, 1.0, **SHARE_OF_CONTRACT)
+
+
+def test_a_drawn_range_goes_beyond_its_value_on_the_good_side_too():
+    """3.01 (3.01 to 9) from draws is no sure miss of 3."""
+    for value, low, high, kw in (
+        (3.01, 3.01, 9.0, {}),
+        (0.9, 0.8, 0.9, SHARE_OF_CONTRACT),
+        (0.0, 0.0, 0.0, SHARE_OF_CONTRACT),
+    ):
+        with refused("on the good side"):
+            index(value, low, high, **kw)
+    for value in (0.9, 1.0):
+        with refused("on the good side"):
+            of_reference(value, 0.8, value)
+    # Nothing is better than no hour short, or all of a contract delivered.
+    index(0.0, 0.0, 1.0)
+    index(1.0, 0.9, 1.0, **SHARE_OF_CONTRACT)
+
+
+def test_an_exact_figure_has_no_range_and_no_sampled_cause():
+    exact = dict(draws=None, proof="closed form")
+    index(1.0, 1.0, 1.0, **exact)
+    for low, high in ((0.0, 2.0), (0.5, 1.0), (1.0, 2.0)):
+        with refused("exact figure with nothing open"):
+            index(1.0, low, high, **exact)
+        index(1.0, low, high, battery_matters=True, **exact)
+    index(1.0, 1.0, 1.5, sized=(R(BREAKER, adds=0.5),), **exact)
+    cause = C.Cause(("unit",), 1.0, 0.5, 2.0, True)
+    index(1.0, 1.0, 1.0, causes=(R(cause, sampled=False),), **exact)
+    with refused("no sampled cause"):
+        index(1.0, 1.0, 1.0, causes=(cause,), **exact)
 
 
 def _unjudged(*amounts):
@@ -1382,157 +1505,207 @@ def test_a_unit_of_the_baseline_without_outage_data_holds_every_set_back():
 
 
 CONTROL = C.Control("b", "transformer 1", 0.2, 0.01, C.Source("user", "relay R1"))
-HELD_B = C.HeldBattery("b", "not_stated", True)
+HELD_B = C.BatteryUse("b", C.BATTERY_HELD, "no_control_stated", "None is stated.")
+BY_CONTROL = C.BatteryUse("b", C.BATTERY_CONTROLLED)
+OFF_GRID = C.BatteryUse("b", C.BATTERY_OFF_GRID)
+UNKNOWN = C.BatteryUse("b", C.BATTERY_UNKNOWN, "connection_unknown", "Not known.")
+UPS = C.BatteryUse("b", C.BATTERY_NOT_COUNTED, "ups", "A UPS serves no hours.")
 HELP = C.Beside(C.BATTERY_HELP, "With the battery's help.", 1.0, 0.5, 2.0)
+ALONE = C.Beside(C.WITHOUT_CONTROL, "Without the control.", 9.0, 8.0, 10.0)
+STORAGE = (OFFER[0], candidate("b", kind="storage", max_units=1))
 
 
-@pytest.mark.parametrize("kind", C.BATTERIES)
-def test_a_figure_says_how_a_battery_was_treated(kind):
-    offer = (OFFER[0], candidate("b", kind=kind, max_units=1))
-    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
-    with refused("how a battery was treated"):
-        result(sets, candidates=offer)
-
-    def with_b(use, held=(HELD_B,), **kw):
-        kw["held"] = held if use == C.BATTERY_HELD else ()
-        return [
-            row(r.units, R(r.indices[0], battery=use), **kw)
-            if "b" in r.units.counts
-            else r
-            for r in sets
-        ]
-
-    result(with_b(C.BATTERY_HELD), candidates=offer)
-    result(with_b(C.BATTERY_CONTROLLED, controls=(CONTROL,)), candidates=offer)
-    with refused("how a battery was treated"):
-        result(with_b(C.BATTERY_HELD, held=()))
-    base = baseline(C.FIRST_DIMENSIONED, "x", sets[0], batteries=("old",))
-    with refused("how a battery was treated"):
-        result(sets, baseline=base)
-    old = R(HELD_B, battery="old")
-    held = [
-        row(r.units, R(r.indices[0], battery=C.BATTERY_HELD), held=(old,)) for r in sets
-    ]
-    result(held, baseline=R(base, result=held[0]))
-    # A figure that was not judged and the CO2 of the site have no treatment.
-    co2 = index(5, 5, 5, "co2", C.WHOLE_SITE, "t/yr", draws=None, proof="dispatch")
-    late = not_judged(duration=C.SHORT)
-    more = [row(r.units, *r.indices, co2, late, held=(old,)) for r in held]
-    result(
-        more,
-        baseline=R(base, result=more[0]),
-        short_interruption=C.Boundary(3.0, ASSUMED),
-    )
-    with refused("how a figure treats a battery"):
-        index(*HIT, battery="with its help")
-
-
-def test_a_battery_off_the_grid_is_counted_only_without_a_connection():
-    offer = (OFFER[0], candidate("b", kind="storage", max_units=1))
-    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
-    for grid in C.GRIDS:
-        site = R(SITE, grid=grid)
-        sets = [
-            row(
-                u,
-                index(*r, battery=C.BATTERY_OFF_GRID if "b" in u.counts else None),
-                site=site,
-            )
-            for u, r in zip(SETS, ranges)
-        ]
-        if grid == C.GRID_ABSENT:
-            result(sets, candidates=offer, site=site)
-            continue
-        with refused("only on a site without a grid connection"):
-            result(sets, candidates=offer, site=site)
-
-
-def test_a_held_battery_has_its_reason():
-    offer = (OFFER[0], candidate("b", kind="storage", max_units=1))
-    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
-
-    def build(use, **kw):
-        return result(
-            [
-                row(u, index(*r, battery=use), **kw)
-                if "b" in u.counts
-                else row(u, index(*r))
-                for u, r in zip(SETS, ranges)
-            ],
-            candidates=offer,
+def with_battery(*uses, matters=False, beside=(), ranges=None, **kw):
+    """The six sets, of which each with "b" treats it as ``uses`` say."""
+    ranges = ranges or (MISS, MISS, HIT, HIT, HIT, HIT)
+    site = kw.get("site", SITE)
+    more = dict(controls=(CONTROL,)) if BY_CONTROL in uses else {}
+    sets = [
+        row(
+            u,
+            index(*r, battery_matters=matters, beside=beside),
+            batteries=uses,
+            site=site,
+            **more,
         )
+        if "b" in u.counts
+        else row(u, index(*r), site=site)
+        for u, r in zip(SETS, ranges)
+    ]
+    return result(sets, **{"candidates": STORAGE, **kw})
 
-    build(C.BATTERY_HELD, held=(HELD_B,))
-    with refused("each battery is held or has a control"):
-        build(C.BATTERY_HELD)
-    with refused("a battery the design has"):
-        build(C.BATTERY_HELD, held=(HELD_B, R(HELD_B, battery="g")))
-    with refused("each held battery"):
-        build(C.BATTERY_HELD, held=(HELD_B, HELD_B))
-    build(C.BATTERY_CONTROLLED, controls=(CONTROL,))
-    # Its control watches one connection and not another.
-    build(C.BATTERY_CONTROLLED, controls=(CONTROL,), held=(HELD_B,))
-    # Two batteries: a control of one says nothing of the other.
+
+def test_a_design_says_how_each_of_its_batteries_is_treated():
+    with_battery(HELD_B)
+    with_battery(BY_CONTROL)
+    with_battery(UNKNOWN)
+    with refused("how each of its batteries"):
+        result(candidates=STORAGE)
+    with refused("how each of its batteries"):
+        with_battery(HELD_B, candidates=OFFER)
+    with refused("how each of its batteries"):
+        with_battery(HELD_B, R(HELD_B, battery="g"))
+    with refused("each battery"):
+        with_battery(HELD_B, HELD_B)
+    # Those the baseline has are in every set.
     old = R(HELD_B, battery="old")
-    first = row(NOTHING, index(*MISS, battery=C.BATTERY_HELD), held=(old,))
+    sets = [
+        row(r.units, R(r.indices[0], battery_matters=False), batteries=(old,))
+        for r in rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    ]
+    base = baseline(C.FIRST_DIMENSIONED, "x", sets[0], batteries=("old",))
+    result(sets, baseline=base)
+    with refused("how each of its batteries"):
+        result(baseline=R(base, result=result().baseline.result))
+
+
+def test_one_battery_can_be_held_and_another_count():
+    old = R(HELD_B, battery="old")
+    first = row(NOTHING, index(*MISS, battery_matters=False), batteries=(old,))
+    sets = [
+        row(
+            u,
+            index(*MISS, battery_matters=False),
+            batteries=(old, BY_CONTROL),
+            controls=(CONTROL,),
+        )
+        if "b" in u.counts
+        else row(u, *first.indices, batteries=(old,))
+        for u in SETS
+    ]
     base = baseline(C.FIRST_DIMENSIONED, "x", first, batteries=("old",))
+    result(sets, C.UNREACHABLE, 0, candidates=STORAGE, baseline=base)
 
-    def two(*held):
-        both = index(*MISS, battery=C.BATTERY_CONTROLLED)
-        one = index(*MISS, battery=C.BATTERY_HELD)
-        sets = [
-            row(u, both, controls=(CONTROL,), held=held)
-            if "b" in u.counts
-            else row(u, one, held=(old,))
-            for u in SETS
-        ]
-        return result(sets, C.UNREACHABLE, 0, candidates=offer, baseline=base)
 
-    two(old)
-    with refused("each battery is held or has a control"):
-        two()
-    with refused("why a battery is held"):
-        R(HELD_B, reason="x")
+def test_a_battery_is_off_the_grid_exactly_without_a_connection():
+    for grid in C.GRIDS:
+        site = dict(site=R(SITE, grid=grid))
+        good, bad = [HELD_B, BY_CONTROL, UNKNOWN], [OFF_GRID]
+        if grid == C.GRID_ABSENT:
+            good, bad = bad, good
+        for use in good:
+            with_battery(use, **site)
+        for use in bad:
+            with refused("off the grid exactly"):
+                with_battery(use, **site)
+
+
+def test_a_ups_is_the_battery_that_is_not_counted():
+    offer = (OFFER[0], candidate("b", kind="ups", max_units=1))
+    for grid in C.GRIDS:
+        with_battery(UPS, candidates=offer, site=R(SITE, grid=grid))
+    with refused("UPS serves no hours"):
+        with_battery(HELD_B, candidates=offer)
+    with refused("UPS serves no hours"):
+        with_battery(UPS)
+
+
+def test_a_battery_that_does_not_count_for_sure_has_its_reason():
+    for use in (HELD_B, UNKNOWN, UPS):
+        with refused("why a battery is"):
+            R(use, code=None)
+        with refused("why a battery is"):
+            R(use, reason=" ")
+        with refused("why a battery is"):
+            R(use, code="x")
+    with refused("why a battery is"):
+        R(HELD_B, code="ups")
+    for use in (BY_CONTROL, OFF_GRID):
+        with refused("needs no reason"):
+            R(use, code="ups")
+        with refused("needs no reason"):
+            R(use, reason="x")
 
 
 def test_a_control_that_is_counted_is_a_requirement_of_the_design():
-    counted = index(*HIT, battery=C.BATTERY_CONTROLLED)
-    assert row(B, counted, controls=(CONTROL,)).controls == (CONTROL,)
-    with refused("names its controls"):
-        row(B, counted)
-    with refused("names its controls"):
-        row(B, index(*HIT, battery=C.BATTERY_HELD), controls=(CONTROL,))
+    counted = index(*HIT, battery_matters=False)
+    kw = dict(batteries=(BY_CONTROL,))
+    assert row(B, counted, controls=(CONTROL,), **kw).controls == (CONTROL,)
+    with refused("names a control for exactly"):
+        row(B, counted, **kw)
+    with refused("names a control for exactly"):
+        row(B, counted, batteries=(HELD_B,), controls=(CONTROL,))
     with refused("each control"):
-        row(B, counted, controls=(CONTROL, CONTROL))
-    row(B, counted, controls=(CONTROL, R(CONTROL, protects="grid connection")))
-    offer = (OFFER[0], candidate("b", kind="storage", max_units=1))
-    sets = list(rows(MISS, MISS, HIT, HIT, HIT, HIT))
-    for k in (1, 3, 5):
-        figure = R(sets[k].indices[0], battery=C.BATTERY_CONTROLLED)
-        sets[k] = row(sets[k].units, figure, controls=(CONTROL,))
-    result(sets, candidates=offer)
-    sets[1] = R(sets[1], controls=(R(CONTROL, battery="g"),))
-    with refused("a battery the design has"):
-        result(sets, candidates=offer)
+        row(B, counted, controls=(CONTROL, CONTROL), **kw)
+    grid = R(CONTROL, protects="grid connection")
+    row(B, counted, controls=(CONTROL, grid), **kw)
+
+
+def test_a_figure_says_whether_a_battery_matters():
+    said, open_ = index(*HIT, battery_matters=False), index(*HIT)
+    row(B, said, batteries=(HELD_B,))
+    with refused("whether a battery matters"):
+        row(B, open_, batteries=(HELD_B,))
+    with refused("whether a battery matters"):
+        row(B, said)
+    # A figure that was not judged and the CO2 of the site say nothing.
+    co2 = index(5, 5, 5, "co2", C.WHOLE_SITE, "t/yr", draws=None, proof="dispatch")
+    late = not_judged(duration=C.SHORT)
+    row(B, said, co2, late, batteries=(HELD_B,))
+    with refused("figure of the outages"):
+        R(co2, battery_matters=False)
+    with refused("no value"):
+        R(late, battery_matters=False)
+    for use, more in (
+        (HELD_B, {}),
+        (UNKNOWN, {}),
+        (BY_CONTROL, {"controls": (CONTROL,)}),
+    ):
+        row(B, R(said, battery_matters=True), batteries=(use,), **more)
+    for use in (OFF_GRID, UPS):
+        with refused("does not matter"):
+            row(B, R(said, battery_matters=True), batteries=(use,))
+
+
+def test_beside_stands_the_other_treatment_and_only_where_it_matters():
+    for use, right, wrong in (
+        (HELD_B, HELP, ALONE),
+        (UNKNOWN, HELP, ALONE),
+        (BY_CONTROL, ALONE, HELP),
+    ):
+        kw = dict(batteries=(use,), controls=(CONTROL,) if use is BY_CONTROL else ())
+        row(B, index(*MISS, battery_matters=True, beside=(right,)), **kw)
+        with refused("the other treatment"):
+            row(B, index(*MISS, battery_matters=True, beside=(wrong,)), **kw)
+        with refused("the other treatment"):
+            row(B, index(*MISS, battery_matters=False, beside=(right,)), **kw)
+    with refused("the other treatment"):
+        row(G, index(*MISS, beside=(HELP,)))
+
+
+def test_the_baseline_and_the_answer_show_the_other_figure_where_it_matters():
+    ranges = (MISS, HIT, MISS, MISS, MISS, MISS)
+    kw = dict(matters=True, ranges=ranges, chosen=1)
+    with_battery(HELD_B, beside=(HELP,), **kw)
+    late = C.Beside(C.BATTERY_HELP, "With its help.", reason="stopped")
+    with_battery(HELD_B, beside=(late,), **kw)
+    with_battery(BY_CONTROL, beside=(ALONE,), **kw)
+    for use in (HELD_B, BY_CONTROL):
+        with refused("show the other figure beside"):
+            with_battery(use, **kw)
+    # Another set may leave it out.
+    with_battery(HELD_B, matters=True)
+    old = R(HELD_B, battery="old")
+
+    def of_old(*beside):
+        figure = index(*MISS, battery_matters=True, beside=beside)
+        sets = [row(u, figure, batteries=(old,)) for u in SETS]
+        sets[5] = row(GGB, R(figure, value=8.5, beside=(HELP,)), batteries=(old,))
+        base = baseline(C.FIRST_DIMENSIONED, "x", sets[0], batteries=("old",))
+        return result(sets, C.UNREACHABLE, 5, baseline=base)
+
+    of_old(HELP)
+    with refused("show the other figure beside"):
+        of_old()
 
 
 def test_the_help_of_a_battery_never_reaches_a_goal():
-    helped = index(*MISS, battery=C.BATTERY_HELD, beside=(HELP,))
+    helped = index(*MISS, battery_matters=True, beside=(HELP,))
     assert C.target_state(LOLE3, helped) == C.NOT_REACHED
-    offer = (OFFER[0], candidate("b", kind="storage", max_units=1))
-    sets = [
-        row(u, helped, held=(HELD_B,)) if "b" in u.counts else row(u, index(*MISS))
-        for u in SETS
-    ]
-    result(sets, C.UNREACHABLE, 0, candidates=offer)
+    kw = dict(matters=True, beside=(HELP,), ranges=[MISS] * 6, chosen=0)
+    with_battery(HELD_B, outcome=C.UNREACHABLE, **kw)
     with refused("show unreachable"):
-        result(sets, C.PROVEN, 1, candidates=offer)
-    with refused("goal state does not match"):
-        reached = R(sets[1], goal_state=C.REACHED, target_states=(C.REACHED,))
-        result([sets[0], reached, *sets[2:]], C.PROVEN, 1, candidates=offer)
-    for use in (None, C.BATTERY_CONTROLLED):
-        with refused("does not count it"):
-            index(*MISS, battery=use, beside=(HELP,))
+        with_battery(HELD_B, outcome=C.PROVEN, **kw)
 
 
 def test_a_figure_beside_never_decides():
@@ -1564,6 +1737,39 @@ def test_one_figure_per_scope_and_period():
     with refused("a figure for each scope"):
         row(G, index(*HIT), index(*MISS))
     row(G, index(*HIT), index(*HIT, duration=C.LONG), index(*HIT, period="b"))
+
+
+def test_long_and_short_interruptions_are_no_more_than_all():
+    whole, long_ = index(3, 2, 4), index(2, 1, 4, duration=C.LONG)
+    short = index(1, 0.5, 4, duration=C.SHORT)
+    row(G, whole, long_, short)
+    with refused("no more than all"):
+        row(G, index(1, 0.5, 2), index(50, 40, 60, duration=C.LONG))
+    with refused("no more than all"):
+        row(G, whole, long_, R(short, value=1.1))
+    # In another period, or without the whole, nothing is compared.
+    row(G, whole, index(50, 40, 60, duration=C.LONG, period="b"))
+    row(G, long_, short)
+
+
+def test_energy_is_missing_exactly_when_hours_are_short():
+    kw = dict(name="eens", unit="MWh/yr")
+    none, some = (0.0, 0.0, 1.0), (1.0, 0.5, 2.0)
+    row(G, index(*none), index(*none, **kw))
+    row(G, index(*some), index(*some, **kw))
+    for hours, energy in ((some, none), (none, some)):
+        with refused("energy is missing exactly"):
+            row(G, index(*hours), index(*energy, **kw))
+    row(G, index(*some), index(*none, subject=C.HEAT, **kw))
+
+
+def test_the_critical_load_is_no_shorter_than_all_load():
+    for kw in ({}, dict(name="eens", unit="MWh/yr")):
+        some = index(1.0, 0.5, 2.0, **kw)
+        row(G, some, R(some, subject=C.ALL_LOAD))
+        row(G, some, R(some, subject=C.ALL_LOAD, value=1.5))
+        with refused("the critical load is no shorter"):
+            row(G, some, R(some, subject=C.ALL_LOAD, value=0.9))
 
 
 def test_causes_add_up_and_name_only_what_is_counted():
@@ -1658,7 +1864,11 @@ def test_a_share_names_its_reference_the_same_in_every_row_of_a_period():
         goal=C.Goal(C.CAPEX, (_delivered(C.EXPORT, 0.97, C.OF_NO_FAILURES),)),
         site=R(SITE, periods=periods),
     )
-    done = dict(compliance=compliance(design(NOTHING), checks=(check(period="a"),)))
+    done = dict(
+        compliance=compliance(
+            design(NOTHING), checks=(check(period="a"), check(period="b"))
+        )
+    )
     later = of_reference(0.9, 0.8, 0.95, R(REFERENCE, value=170000.0), period="b")
     good = [row(u, of_reference(0.9, 0.8, 0.95, period="a"), later, **kw) for u in SETS]
     result(good, C.UNREACHABLE, 0, **kw, **done)
@@ -2123,6 +2333,46 @@ def test_a_check_does_not_pass_beyond_its_limit():
     for status in (C.OPEN, C.NOT_RUN, C.DOES_NOT_APPLY):
         with refused("reason"):
             check(status, detail="")
+        check(status, value=2.0, high_limit=1.0)
+
+
+def test_a_check_does_not_fail_inside_its_limits():
+    for kw in (dict(low_limit=0.9), dict(high_limit=1.1)):
+        with refused("does not fail inside"):
+            check(C.FAIL, value=1.0, **kw)
+    with refused("does not fail inside"):
+        check(C.FAIL, value=1.0, low_limit=0.9, high_limit=1.1)
+    # Without a value or a limit there is nothing to compare.
+    check(C.FAIL, low_limit=0.9)
+    check(C.FAIL, value=1.0)
+
+
+def test_the_lowest_value_of_a_check_is_not_above_its_highest():
+    check(value=1.0, low_limit=1.0, high_limit=1.0)
+    for status in C.CHECK_STATUSES:
+        with refused("not above its highest"):
+            check(status, value=1.0, low_limit=1.1, high_limit=0.9)
+
+
+def test_compliance_passes_only_with_a_passed_check_in_each_period():
+    periods = (C.Period("2030", 5.0), C.Period("2035", 5.0))
+    site = R(SITE, periods=periods)
+    sets = [
+        row(u, *(index(*r, period=p.name) for p in periods), site=site)
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+
+    def of(*found):
+        checks = tuple(check(s, period=p) for s, p in found)
+        return result(sets, site=site, compliance=compliance(design(G), checks=checks))
+
+    of((C.PASS, "2030"), (C.PASS, "2035"))
+    for found in (
+        [(C.PASS, "2030")],
+        [(C.PASS, "2030"), (C.DOES_NOT_APPLY, "2035")],
+    ):
+        with refused("in each period"):
+            of(*found)
 
 
 def test_compliance_never_passes_over_a_failed_or_open_check():
@@ -2203,7 +2453,7 @@ def _bad():
         ),
         (NO_DATA, dict(id=word, text=word, effect=("x",))),
         (BREAKER, dict(id=word, text=word, adds=amount)),
-        (HELD_B, dict(battery=word, reason=("x",))),
+        (HELD_B, dict(battery=word, use=("x",))),
         (
             first,
             dict(
@@ -2222,6 +2472,7 @@ def _bad():
             r.baseline.dimensioned[0],
             dict(asset=word, unit=word, amount=amount, capex_eur=amount),
         ),
+        (result().upgrade, dict(of=(1e20, 0, 10**20))),
         (C.SearchLimit(5, "x"), dict(sets=(0, *count), reason=word)),
         (C.Cut(5, 4), dict(simulated=(0, *count), cheaper=count)),
         (
@@ -2322,8 +2573,8 @@ def rich():
         held_back=(NO_DATA, OLD),
         assumed=("y",),
         beside=(HELP,),
-        battery=C.BATTERY_HELD,
-        added=(BREAKER,),
+        battery_matters=True,
+        sized=(BREAKER,),
     )
     product = C.Target(
         "not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED, product="h2"
@@ -2338,13 +2589,13 @@ def rich():
         row(
             u,
             index(1, 0.5, 2, **more),
-            index(1, 0.5, 2, battery=C.BATTERY_CONTROLLED, **lost),
-            of_reference(0.99, 0.98, 1.02, battery=C.BATTERY_HELD, held_back=(OLD,)),
+            index(1, 0.5, 2, battery_matters=False, **lost),
+            of_reference(0.99, 0.98, 1.02, battery_matters=False, held_back=(OLD,)),
             controls=(CONTROL,),
-            held=(HELD_B,),
+            batteries=(R(HELD_B, battery="old"), BY_CONTROL),
             lifetime_cost_eur=1.0,
-            lifetime_low_eur=0.5,
-            lifetime_high_eur=2.0,
+            lifetime_cost_low=0.5,
+            lifetime_cost_high=2.0,
             outage_cost=C.OUTAGES_COUNTED,
             goal=goal,
             limits=mark,
@@ -2362,7 +2613,12 @@ def rich():
         site=R(SITE, absent=(C.Absent("island_data", "none"),)),
         candidates=(R(OFFER[0], **cc), OFFER[1]),
         baseline=baseline(
-            C.FIRST_DIMENSIONED, "x", sets[0], (pv,), batteries=("b",), none=("old",)
+            C.FIRST_DIMENSIONED,
+            "x",
+            sets[0],
+            (pv,),
+            batteries=("old", "b"),
+            none=("old",),
         ),
         limits=(ISLAND,),
         compliance=compliance(sets[0].design, checks=(seen,)),

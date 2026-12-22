@@ -22,7 +22,13 @@ neither can one be read from a file.
 * ``Upgrade``: every set simulated, cheapest first. What it found (``outcome``), the curves and the goal states are
   worked out again from the rows; a stored one that differs is refused. A unit without a price is never free: a sum
   names it (``unpriced``), and nothing is proven while a set that may cost less is open.
+* ``Verdict``: "validated" only when this run left nothing out (``left_out``), every effect of known size is in the
+  figures (``Index.sized``), and the model covers the year. What no run counts (``not_modelled``) stands beside it.
 * ``Source``: where a figure comes from. The study chain's five provenances, plus ``calculated``.
+
+Not compared, so a contradiction there is accepted: the ranges (not the values) of related figures with each other, the
+hours below a contract with the amount not delivered, the yearly cost of a set with ``Candidate.annual_cost_eur``, the
+kind of a battery the baseline already has with how it is treated, and whether the engine ran what its words say.
 
 Pure: no pypsa, no route, no file. ``to_dict`` gives JSON, ``from_dict`` checks and rebuilds it and fails only with
 ``ContractError``.
@@ -71,23 +77,33 @@ KINDS = (
 
 #: The kinds with a battery in them.
 BATTERIES = ("storage", "ups")
-#: How a figure treats a battery at an overloaded branch or a full grid connection: held, so it does not help,
-#: counted because the project states an automatic control (``Control``), or counted because the site has no grid
-#: connection that could be full. What its help would be without a control stands beside the figure (``Beside`` with
-#: the id ``BATTERY_HELP``). Where the connection is not known, a figure holds the battery or is not judged.
+#: How a design treats a battery at an overloaded branch or a full grid connection: ``held``, so it does not help;
+#: ``controlled``, counted because the project states an automatic control (``Control``); ``off_grid``, counted because
+#: the site has no grid connection; ``connection_unknown``, where the figure holds it and the range spans both figures;
+#: ``not_counted``, a UPS, which serves no hours.
 BATTERY_HELD, BATTERY_CONTROLLED, BATTERY_OFF_GRID = "held", "controlled", "off_grid"
-BATTERY_USES = (BATTERY_HELD, BATTERY_CONTROLLED, BATTERY_OFF_GRID)
-#: Why a battery is held: no answer on a control, none there, one without its chance to fail, its connections or its
-#: response time, or one that does not watch a connection in use.
-HELD_REASONS = (
-    "not_stated",
-    "none",
-    "no_failure_chance",
-    "no_connections",
-    "no_response_time",
-    "other_connection",
+BATTERY_UNKNOWN, BATTERY_NOT_COUNTED = "connection_unknown", "not_counted"
+BATTERY_USES = (
+    BATTERY_HELD,
+    BATTERY_CONTROLLED,
+    BATTERY_OFF_GRID,
+    BATTERY_UNKNOWN,
+    BATTERY_NOT_COUNTED,
 )
-BATTERY_HELP = "battery_help"
+#: The codes for why, for the uses that have a reason.
+BATTERY_CODES = {
+    BATTERY_HELD: (
+        "no_control_stated",
+        "no_control",
+        "control_incomplete",
+        "connection_not_watched",
+    ),
+    BATTERY_UNKNOWN: ("connection_unknown",),
+    BATTERY_NOT_COUNTED: ("ups",),
+}
+#: The ids of the figure beside (``Beside``) where the treatment of a battery matters: with the help of every battery,
+#: where one is held or the connection is not known, else with none of them controlled.
+BATTERY_HELP, WITHOUT_CONTROL = "battery_help", "without_control"
 
 GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT = "connected", "connected_export", "absent"
 GRIDS = (GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT)
@@ -210,11 +226,14 @@ EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
 INDEPENDENT = "independent_outages"
-#: What the method cannot count and has no size for, the same for every project: it stands beside the word "validated"
-#: and does not refuse it (VALIDATED-1). ``INDEPENDENT`` goes where a common cause is stated.
-METHOD_LIMITS = {
-    "voltage_dips": "Voltage dips during a fault are not counted.",
-    INDEPENDENT: "Units are assumed to fail independently of each other.",
+#: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
+#: and does not refuse it (VALIDATED-1). ``INDEPENDENT`` does not apply where a common cause is stated.
+NOT_MODELLED = {
+    "voltage_dips": "Voltage dips during a fault.",
+    "protection": "Protection that fails or trips wrongly.",
+    "operating_errors": "Operating errors.",
+    "outside_events": "Events outside the failure data, such as a flood or a storm.",
+    INDEPENDENT: "One event that takes several units: they are taken to fail independently.",
 }
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
@@ -456,7 +475,8 @@ class Candidate:
     that is set, by field name. Outages are either ``failures_per_year`` or ``unavailability`` (the share of the time
     a unit is out), with the repair time; ``common_cause_share`` is the share of its failures that take the whole
     ``common_cause_group``. One without a price has neither cost. One without outage data is not one that never fails:
-    every set with it is held back (``Result``). A unit offered in several purchase years is one candidate per year (``stage``)."""
+    every set with it is held back (``Result``). A unit offered in several purchase years is one candidate per year (``stage``).
+    ``annual_cost_eur`` is for display only: the yearly cost of a set comes from its own run (``Evaluated``)."""
 
     id: str
     label: str
@@ -759,17 +779,26 @@ class Control:
 
 
 @dataclass(frozen=True)
-class HeldBattery:
-    """A battery that does not help at a full connection, why (``HELD_REASONS``), and whether that ever mattered:
-    ``acted`` when it was held in any draw."""
+class BatteryUse:
+    """How a design treats one of its batteries (``BATTERY_USES``), with the code (``BATTERY_CODES``) and the words for
+    why where it does not count for sure."""
 
     battery: str
-    reason: str
-    acted: bool
+    use: str
+    code: str | None = None
+    reason: str | None = None
 
     def __post_init__(self):
-        _text(self.battery, "a held battery")
-        _one_of(self.reason, HELD_REASONS, "why a battery is held")
+        _text(self.battery, "a battery")
+        _one_of(self.use, BATTERY_USES, "how a design treats a battery")
+        if self.use in BATTERY_CODES:
+            _one_of(self.code, BATTERY_CODES[self.use], f"why a battery is {self.use}")
+            _text(self.reason, f"the words for why a battery is {self.use}")
+        else:
+            _need(
+                self.code is None and self.reason is None,
+                f"a battery that is {self.use} needs no reason",
+            )
 
 
 @dataclass(frozen=True)
@@ -794,9 +823,10 @@ class Index:
     beyond its value on the bad side, or ``proof``: the words for why it is exact. ``counted`` names the outage types in it (``unit``, ``grid``,
     ``feeder``, ``common_cause``, ``maintenance``, ``switch``), ``causes`` splits it by them. ``covered`` is the share
     of the outage states a load flow judged, None without one. ``unjudged``, together, lies inside the range on the bad
-    side, and so does ``added``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
+    side, and so does ``sized``, the effects of known size that are not simulated. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
     that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
-    shown beside it. ``battery``: how it treats a battery (``BATTERY_USES``), None without one. ``assumed``: the inputs behind it that are assumed."""
+    shown beside it. ``battery_matters``: whether in some draw a battery was held or its control was needed, so
+    that the other treatment would have changed what it does; None without a battery and for the site as a whole. ``assumed``: the inputs behind it that are assumed."""
 
     index: str
     subject: str
@@ -821,8 +851,8 @@ class Index:
     assumed: tuple[str, ...] = ()
     reference: Amount | None = None
     beside: tuple[Beside, ...] = ()
-    battery: str | None = None
-    added: tuple[Sized, ...] = ()
+    battery_matters: bool | None = None
+    sized: tuple[Sized, ...] = ()
 
     def __post_init__(self):
         _check_index("a figure", self)
@@ -843,9 +873,10 @@ class Index:
                     )
                 )
                 and not self.unjudged
-                and not self.added
+                and not self.sized
                 and not self.causes
-                and not self.beside,
+                and not self.beside
+                and self.battery_matters is None,
                 f"a figure that is {self.state} has no value",
             )
             return
@@ -869,12 +900,9 @@ class Index:
             _text(self.proof, "why a figure is exact")
         _once((x.id for x in self.held_back), "each thing a figure is held back by")
         _once((x.id for x in self.beside), "each figure beside")
-        if self.battery is not None:
-            _one_of(self.battery, BATTERY_USES, "how a figure treats a battery")
         _need(
-            self.battery == BATTERY_HELD
-            or BATTERY_HELP not in {x.id for x in self.beside},
-            "the help of a battery stands beside a figure that does not count it",
+            self.battery_matters is None or self.subject != WHOLE_SITE,
+            "a battery matters only for a figure of the outages",
         )
         self._check_coverage()
         self._check_causes()
@@ -890,31 +918,49 @@ class Index:
         if self.covered is not None:
             _share(self.covered, "the covered share")
         _once((x.reason for x in self.unjudged), "each reason of what was not judged")
-        _once((x.id for x in self.added), "each effect of known size")
+        _once((x.id for x in self.sized), "each effect of known size")
         _need(
             self.covered != 1 or not self.unjudged,
             "nothing is left unjudged when every outage state was",
         )
-        adds = math.fsum(x.adds for x in (*self.unjudged, *self.added))
+        adds = math.fsum(x.adds for x in (*self.unjudged, *self.sized))
         at_most = INDICES[self.index].rule == AT_MOST
+        good = self.low if at_most else self.high
+        best = 0 if at_most else 1 if self.share_of == OF_CONTRACT else None
+        _need(
+            self.draws is None or good != self.value or self.value == best,
+            "the range of a figure from draws goes beyond its value on the good side",
+        )
+        _need(
+            # With the connection not known, the range spans the figures with and without a battery.
+            self.draws is not None
+            or adds > 0
+            or self.battery_matters
+            or self.low == self.high,
+            "an exact figure with nothing open has no range",
+        )
         end = self.high if at_most else self.low
         room = self.high - self.value if at_most else self.value - self.low
         if self._at_worst(end):
             return
         _need(
             room >= adds or _same(room, adds),
-            "the range must hold what was not judged and what was added",
+            "the range must hold what was not judged and the effects of known size",
         )
         _need(
             # More than rounding above it.
             self.draws is None or room > adds * (1 + 1e-9),
-            "the range of a figure from draws goes beyond its value on the bad side, and beyond what was not judged and what was added",
+            "the range of a figure from draws goes beyond its value on the bad side, and beyond what was not judged and the effects of known size",
         )
 
     def _check_causes(self) -> None:
         if not self.causes:
             return
         _need(self.unit != SHARE, "a delivered share has no causes")
+        _need(
+            self.draws is not None or not any(c.sampled for c in self.causes),
+            "an exact figure has no sampled cause",
+        )
         _once((frozenset(c.types) for c in self.causes), "each cause")
         named = {t for c in self.causes for t in c.types}
         unknown = named - {*self.counted, NOT_SPLIT}
@@ -997,7 +1043,7 @@ class Evaluated:
     """One set of units with its cost and its figures. The states are worked out (``evaluated``) and checked.
     ``annual_parts`` splits the yearly cost (``COST_PARTS``) and ``annual_of`` says whose it is; a saving or an income
     makes it negative, and the lifetime cost too. ``controls``: the automatic controls its figures count, which the
-    design needs, ``held``: its batteries that do not help, each with the reason. A lifetime cost says whether it counts the cost of outages
+    design needs. ``batteries``: how each of its batteries is treated. A lifetime cost says whether it counts the cost of outages
     (``OUTAGE_COSTS``); one that does has a range, as has any other with something drawn in it. ``unpriced`` names the units without a price, by candidate: with one, every cost
     of this set is only the part that is known, and the set costs more than that."""
 
@@ -1015,10 +1061,10 @@ class Evaluated:
     unpriced: tuple[str, ...] = ()
     controls: tuple[Control, ...] = ()
     annual_of: str = OF_SITE
-    lifetime_low_eur: float | None = None
-    lifetime_high_eur: float | None = None
+    lifetime_cost_low: float | None = None
+    lifetime_cost_high: float | None = None
     outage_cost: str | None = None
-    held: tuple[HeldBattery, ...] = ()
+    batteries: tuple[BatteryUse, ...] = ()
 
     def __post_init__(self):
         _number(self.capex_eur, "a set's capex")
@@ -1043,17 +1089,68 @@ class Evaluated:
         _once(((*i.scope, i.period) for i in self.indices), "a figure for each scope")
         _once((x.limit for x in self.limits), "each limit of a set")
         _once(((x.battery, x.protects) for x in self.controls), "each control")
-        _once((x.battery for x in self.held), "each held battery")
+        self._check_batteries()
+        self._check_figures()
+
+    def _check_batteries(self) -> None:
+        _once((x.battery for x in self.batteries), "each battery")
         _need(
-            bool(self.controls)
-            == any(i.battery == BATTERY_CONTROLLED for i in self.indices),
-            "a set names its controls exactly when a figure counts one",
+            {x.battery for x in self.controls}
+            == {x.battery for x in self.batteries if x.use == BATTERY_CONTROLLED},
+            "a set names a control for exactly the batteries that count by one",
         )
+        uses = {x.use for x in self.batteries}
+        held = uses & {BATTERY_HELD, BATTERY_UNKNOWN}
+        beside = BATTERY_HELP if held else WITHOUT_CONTROL
+        for i in self.indices:
+            if i.state == JUDGED and i.subject != WHOLE_SITE:
+                _need(
+                    (i.battery_matters is not None) == bool(self.batteries),
+                    "a figure says whether a battery matters exactly when the design has one",
+                )
+            _need(
+                not i.battery_matters or held or BATTERY_CONTROLLED in uses,
+                "a battery that is never held and has no control does not matter",
+            )
+            _need(
+                {x.id for x in i.beside} & {BATTERY_HELP, WITHOUT_CONTROL}
+                <= ({beside} if i.battery_matters else set()),
+                "beside a figure stands the other treatment of its batteries, and only where it matters",
+            )
+
+    def _check_figures(self) -> None:
+        """The figures of one period against each other."""
+        value = {
+            (*i.scope, i.period): i.value for i in self.indices if i.state == JUDGED
+        }
+        for (index, subject, product, duration, period), own in value.items():
+            if INDICES[index].rule == AT_MOST and duration == ANY_LENGTH:
+                parts = math.fsum(
+                    value.get((index, subject, product, d, period), 0.0)
+                    for d in (LONG, SHORT)
+                )
+                _need(
+                    parts <= own or _same(parts, own),
+                    "long and short interruptions are no more than all of them",
+                )
+            energy = value.get(("eens", subject, product, duration, period))
+            _need(
+                index != "lole" or energy is None or (energy > 0) == (own > 0),
+                "energy is missing exactly when hours are short",
+            )
+            total = value.get((index, ALL_LOAD, product, duration, period))
+            _need(
+                subject != CRITICAL_LOAD
+                or total is None
+                or own <= total
+                or _same(own, total),
+                "the critical load is no shorter than all load, which contains it",
+            )
 
     def _check_lifetime(self) -> None:
         cost, ends = (
             self.lifetime_cost_eur,
-            (self.lifetime_low_eur, self.lifetime_high_eur),
+            (self.lifetime_cost_low, self.lifetime_cost_high),
         )
         _need(
             (self.outage_cost in OUTAGE_COSTS)
@@ -1078,7 +1175,9 @@ class Evaluated:
         _need(
             self.outage_cost != OUTAGES_COUNTED
             or high > cost
-            or not any(i.draws for i in self.indices),
+            or not any(i.draws for i in self.indices)
+            # The baseline does not differ from itself.
+            or (self.annual_of == OF_DIFFERENCE and not self.units.counts),
             "the range of a lifetime cost with drawn outages goes beyond its value",
         )
 
@@ -1234,6 +1333,7 @@ class Upgrade:
 
     def __post_init__(self):
         _one_of(self.outcome, OUTCOMES, "an upgrade's outcome")
+        _whole(self.of, "the sets on offer", 1)
         for k in (self.chosen, self.without_limits):
             if k is not None:
                 _whole(k, "a place among the simulated sets")
@@ -1343,10 +1443,10 @@ def _offered_before(
 def _ranges_overlap(row: Evaluated, upgrade: Upgrade) -> bool:
     """Whether the lifetime cost of ``row`` may lie below the answer's, by their ranges. The answer has two when it was
     confirmed on fresh draws, and the one that ends higher counts."""
-    ends = [r.lifetime_high_eur for r in (upgrade.row, upgrade.answer)]
-    if None in (row.lifetime_low_eur, *ends):
+    ends = [r.lifetime_cost_high for r in (upgrade.row, upgrade.answer)]
+    if None in (row.lifetime_cost_low, *ends):
         return False
-    return row.lifetime_low_eur <= max(ends)
+    return row.lifetime_cost_low < max(ends)
 
 
 def _before(goal: Goal, candidates: Iterable[Candidate], upgrade: Upgrade) -> list[int]:
@@ -1427,12 +1527,23 @@ class Check:
             if getattr(self, what) is not None:
                 _finite(getattr(self, what), f"a check's {what}")
         low, high = self.low_limit, self.high_limit
-        if self.status == PASS and (low is not None or high is not None):
-            _need(self.value is not None, "a check that passes a limit has its value")
+        _need(
+            low is None or high is None or low <= high,
+            "a check's lowest value is not above its highest",
+        )
+        if (low is None and high is None) or self.status not in (PASS, FAIL):
+            return
+        _need(
+            self.status == FAIL or self.value is not None,
+            "a check that passes a limit has its value",
+        )
+        if self.value is not None:
+            inside = (low is None or self.value >= low) and (
+                high is None or self.value <= high
+            )
             _need(
-                (low is None or self.value >= low)
-                and (high is None or self.value <= high),
-                "a check does not pass beyond its limit",
+                inside == (self.status == PASS),
+                "a check does not pass beyond its limit, and does not fail inside it",
             )
 
 
@@ -1515,12 +1626,8 @@ class Step:
 
 @dataclass(frozen=True)
 class Verdict:
-    """The word, the reasons when it is "not validated", and beside it always what the method itself cannot count
-    (ids of ``METHOD_LIMITS``)."""
-
     state: str
     reasons: tuple[str, ...]
-    method_limits: tuple[str, ...] = tuple(METHOD_LIMITS)
 
     def __post_init__(self):
         _one_of(self.state, (VALIDATED, NOT_VALIDATED), "a verdict")
@@ -1534,13 +1641,22 @@ class Verdict:
 
 @dataclass(frozen=True)
 class TimeBasis:
-    """The hours the model covers, and whether the yearly figures are scaled up from them."""
+    """The hours the model covers, and whether the yearly figures are scaled up from them. ``same_all_year``: no input
+    changes over the year, so the hours stand for all of it; with the reason."""
 
     hours: int
     scaled_to_year: bool
+    same_all_year: bool = False
+    reason: str | None = None
 
     def __post_init__(self):
         _whole(self.hours, "the hours a model covers", 1)
+        _need(
+            self.scaled_to_year or self.hours >= HOURS_A_YEAR,
+            "yearly figures from a part of the year are scaled up",
+        )
+        if self.same_all_year:
+            _text(self.reason, "why the hours stand for the whole year")
 
 
 @dataclass(frozen=True)
@@ -1584,7 +1700,8 @@ class ProjectLimit:
 @dataclass(frozen=True)
 class Result:
     """One integrated design run (module docstring). ``other_baselines`` can hold the other meanings of "without
-    upgrades", each with its figures or the reason it has none. Amounts are in ``currency`` of ``money_year``. A run
+    upgrades", each with its figures or the reason it has none. ``left_out``: what this run left out. ``not_modelled``: what
+    no run counts (ids of ``NOT_MODELLED``), as it applied to this one. Amounts are in ``currency`` of ``money_year``. A run
     that was cancelled or failed has no result; a search that ended at its limit is done, with the outcome undecided."""
 
     site_version: SiteVersion
@@ -1597,6 +1714,7 @@ class Result:
     steps: tuple[Step, ...]
     verdict: Verdict
     left_out: tuple[LeftOut, ...]
+    not_modelled: tuple[str, ...]
     time: TimeBasis
     money_year: int
     limits: tuple[ProjectLimit, ...] = ()
@@ -1672,16 +1790,32 @@ class Result:
         )
         living = [r for r in rows if r.lifetime_cost_eur is not None]
         _need(
-            len({(r.outage_cost, r.lifetime_low_eur is None) for r in living}) <= 1,
+            len({(r.outage_cost, r.lifetime_cost_low is None) for r in living}) <= 1,
             "the lifetime cost counts the cost of outages in every row or in none, and has a range in every row or in none",
         )
         first_row = self.baseline.result
         _need(
             first_row is None
             or first_row.annual_of == OF_SITE
-            or _same(first_row.annual_cost_eur, 0),
+            or (
+                _same(first_row.annual_cost_eur, 0)
+                and all(
+                    _same(x or 0, 0)
+                    for x in (
+                        first_row.lifetime_cost_eur,
+                        first_row.lifetime_cost_low,
+                        first_row.lifetime_cost_high,
+                    )
+                )
+            ),
             "the baseline does not differ from itself",
         )
+        for i in (i for r in (first_row, self.upgrade.answer) if r for i in r.indices):
+            _need(
+                not i.battery_matters
+                or {x.id for x in i.beside} & {BATTERY_HELP, WITHOUT_CONTROL},
+                "where a battery matters, the baseline and the answer show the other figure beside",
+            )
         references: dict[tuple, Amount] = {}
         for i in (i for r in rows for i in r.indices if i.reference is not None):
             first = references.setdefault((*i.scope, i.period), i.reference)
@@ -1748,20 +1882,21 @@ class Result:
         no_data |= set(start.no_outage_data)
         batteries = {c for c in row.units.counts if offered[c].kind in BATTERIES}
         batteries |= set(start.batteries)
-        helped, held = {x.battery for x in row.controls}, {x.battery for x in row.held}
         _need(
-            helped | held <= batteries,
-            "a control is of a battery the design has, and so is a held one",
+            {x.battery for x in row.batteries} == batteries,
+            "a set says how each of its batteries is treated, and of no other",
         )
-        uses = {i.battery for i in row.indices if i.state == JUDGED}
-        _need(
-            not uses & {BATTERY_HELD, BATTERY_CONTROLLED} or helped | held == batteries,
-            "each battery is held or has a control",
-        )
-        _need(
-            BATTERY_OFF_GRID not in uses or self.site.grid == GRID_ABSENT,
-            "a battery is counted off the grid only on a site without a grid connection",
-        )
+        for x in row.batteries:
+            _need(
+                x.battery not in offered
+                or (offered[x.battery].kind == "ups") == (x.use == BATTERY_NOT_COUNTED),
+                "a UPS serves no hours, and is the only battery that is not counted",
+            )
+            _need(
+                x.use == BATTERY_NOT_COUNTED
+                or (x.use == BATTERY_OFF_GRID) == (self.site.grid == GRID_ABSENT),
+                "a battery is off the grid exactly on a site without a grid connection",
+            )
         periods = {p.name for p in self.site.periods}
         products = {p.id for p in self.goal.products}
         for i in row.indices:
@@ -1775,10 +1910,6 @@ class Result:
                 _need(
                     not open_,
                     f"{', '.join(sorted(open_))} has no outage data, so the figure is held back by it",
-                )
-                _need(
-                    (i.battery is not None) == bool(batteries),
-                    "a figure says how a battery was treated exactly when the design has one",
                 )
         for t in self.goal.targets:
             have = {i.period for i in row.indices if i.answers(t)}
@@ -1824,6 +1955,12 @@ class Result:
             _need(
                 bool(row.units.counts) or base is None or row == base,
                 "the set without upgrades is the baseline",
+            )
+            _need(
+                base is not None
+                or row.units.counts
+                or all(i.state != JUDGED for i in row.indices),
+                "a baseline without figures has none as a simulated set either",
             )
         _need(
             up.curves == tuple(curve_of(up.simulated, t) for t in self.goal.targets),
@@ -1874,7 +2011,7 @@ class Result:
         )
         figures = ["indices", "target_states", "goal_state"]
         if up.row.outage_cost == OUTAGES_COUNTED:
-            figures += ["lifetime_cost_eur", "lifetime_low_eur", "lifetime_high_eur"]
+            figures += ["lifetime_cost_eur", "lifetime_cost_low", "lifetime_cost_high"]
         _need(
             dataclasses.replace(
                 up.confirmed, **{k: getattr(up.row, k) for k in figures}
@@ -1891,6 +2028,25 @@ class Result:
             ),
             "the confirmation needs fresh draws",
         )
+        before = {(*i.scope, i.period): i for i in up.row.indices}
+        for i in up.confirmed.indices:
+            was = before.get((*i.scope, i.period))
+            if was is not None and was.proof is not None:
+                # A load flow of the answer alone changes only what is left open.
+                _need(
+                    all(
+                        getattr(i, f.name) == getattr(was, f.name)
+                        for f in dataclasses.fields(Index)
+                        if f.name not in ("low", "high", "covered", "unjudged")
+                    ),
+                    "a figure that is exact is the same in the confirmation",
+                )
+            if was is not None and was.draws and i.draws:
+                _need(
+                    i.draws.count >= was.draws.count
+                    and i.draws.confidence >= was.draws.confidence,
+                    "the confirmation has no fewer draws and no less confidence",
+                )
         used = {i.draws.seed for r in up.simulated for i in r.indices if i.draws}
         fresh = {i.draws.seed for i in up.confirmed.indices if i.draws}
         _need(not used & fresh, "the confirmation needs fresh draws")
@@ -1912,42 +2068,56 @@ class Result:
         )
         periods = {p.name for p in self.site.periods}
         _need({x.period for x in c.checks} <= periods, "a check of an unknown period")
+        _need(
+            c.status != PASS
+            or {x.period for x in c.checks if x.status == PASS} == periods,
+            "compliance passes only with a passed check in each period",
+        )
 
     def _check_validated(self) -> None:
         answer = self.upgrade.answer
-        judged = [
-            i for i in answer.indices if any(i.answers(t) for t in self.goal.targets)
-        ]
         # Outages have no part in the figures of the site as a whole.
-        common = [COMMON_CAUSE in i.counted for i in judged if i.subject != WHOLE_SITE]
+        judged = [
+            i
+            for i in answer.indices
+            if any(i.answers(t) for t in self.goal.targets) and i.subject != WHOLE_SITE
+        ]
+        common = [COMMON_CAUSE in i.counted for i in judged]
         stated = any(common) or any(
             c.common_cause_group and c.id in answer.units.counts
             for c in self.candidates
         )
         _need(
-            self.verdict.method_limits
-            == tuple(k for k in METHOD_LIMITS if not (stated and k == INDEPENDENT)),
-            "beside the verdict stand the limits of the method, all of them and no others",
+            bool(self.not_modelled) and set(self.not_modelled) <= set(NOT_MODELLED),
+            "a result names what no run counts, by known ids",
         )
+        _once(self.not_modelled, "each thing no run counts")
         _need(
-            not {x.id for x in self.left_out} & set(METHOD_LIMITS),
-            "a limit of the method is none of this run",
+            not stated or INDEPENDENT not in self.not_modelled,
+            "units with a stated common cause are not independent",
+        )
+        named = {x.id for x in self.left_out}
+        named |= {x.id for r in self._rows() for i in r.indices for x in i.sized}
+        _need(
+            not named & set(NOT_MODELLED),
+            "what no run counts was not left out by this one and has no size",
         )
         if self.verdict.state == NOT_VALIDATED:
             return
-        sized = [{x.id for x in i.added} for i in judged]
-        # What this run left out, and what has a size in any of the figures, needs one in each.
-        needed = {x.id for x in self.left_out if x.effect != BETTER}.union(*sized)
         _need(
             self.upgrade.outcome in (PROVEN, NOT_NEEDED)
             and self.compliance.status == PASS
+            and not self.left_out
+            and (not self.time.scaled_to_year or self.time.same_all_year)
             # Only a load flow judges the outage states.
+            and self._ran(OUTAGE_LOAD_FLOW)
             and all(i.covered == 1 for i in judged)
-            and all(needed <= ids for ids in sized)
+            # A size for the hours is none for the energy.
+            and len({frozenset(x.id for x in i.sized) for i in judged}) <= 1
             and (not stated or all(common)),
             "a design is validated only when it reaches its goal, passes every check, the load flow is run, every "
-            "outage state is judged, a stated common cause is counted, and what is left out and can make it worse has "
-            "its size in each figure of the goal",
+            "outage state is judged, this run left nothing out, the model covers the year, a stated common cause is "
+            "counted, and an effect of known size has one in each figure of the goal",
         )
 
     def to_dict(self) -> dict:
