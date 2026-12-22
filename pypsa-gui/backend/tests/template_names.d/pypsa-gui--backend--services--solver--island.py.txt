@@ -1,0 +1,12 @@
+need = _it_load(n, units, u, sns_p) * vals["bridge_s"] / 3600.0
+def _it_load(n, units, u, sns_p) -> pd.Series:
+it = [x for x in units[u]["it_load"] if x in n.loads.index]
+x = m.add_variables(lower=0.0, upper=xr_series(_it_load(n, units, u, sns_p), coord),
+dp_down.plus(_it_load(n, units, u, sns_p))
+dp_down_joined.plus(_it_load(n, units, u, sns_p))
+transfer_loads = sorted({x for u in transferring for x in units[u]["it_load"]
+def it_load(u):
+it = [x for x in units[u]["it_load"] if x in loads.columns]
+dp_up = p_imp - sum((np.minimum(it_load(u), _solved_nom(n, "StorageUnit", u))
+dp_down = -p_imp + sum((it_load(u) for u in transferring), pd.Series(0.0, index=sns_p))
+"p_ups_it_mw": it_load(s).to_numpy(dtype=float)}

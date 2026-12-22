@@ -1,0 +1,1 @@
+"inertia, headroom or droop gain at the instant of islanding, not the UPS energy or "

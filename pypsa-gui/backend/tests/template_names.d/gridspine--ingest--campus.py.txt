@@ -1,0 +1,3 @@
+"campus: a UPS is a storage unit that feeds no fault current upstream "
+raise ContractError(f"{where}: a ups needs its island block, which names the loads it protects (it_load)")
+"(a genset, a UPS or a grid-forming converter takes no REPCA1)")

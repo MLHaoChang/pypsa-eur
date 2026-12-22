@@ -1,0 +1,4 @@
+"frequency: load damping D = 0 by default (a data centre is mostly constant power; conservative)",
+"frequency: a UPS walks its IT load back in linearly over walk_in_s, from the islanding or from the "
+it = sum(-float(plan.at[lid, "p0_mw"]) for lid in r["block"]["it_load"])
+out.append((f"UPS window {uid}", f0 - v["f_window_hz"], f0 + v["f_window_hz"]))

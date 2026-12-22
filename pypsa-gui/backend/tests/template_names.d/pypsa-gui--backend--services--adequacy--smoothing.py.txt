@@ -1,0 +1,10 @@
+NO_BATTERY = "unknown, no battery/UPS"
+"basis": "UPS, walks in over " + ("an unknown time" if w is None else f"{w:g} s")}
+else "walks in over an unknown time"), "UPS"
+it = [x for x in units[u].get("it_load") or [] if x in n.loads.index]
+return (f"UPS {u}: {keep:.3g} MWh kept to bridge {carried:.3g} MW for {bridge_s:g} s"
++ ("" if known else " (its IT load is not in the network: its rating)"))
+("UPS walk-in", cover["ups_ramp_mw_per_min"] <= ramp + 1e-9)) if not ok]
+missing = ["UPS walk-in not known"] if reserve["ups"]["mw"] > 0 and reserve["ups"]["walk_in_s"] is None else []
+words.append(f"the UPS carries {cover['covered_ups_mw']:.3g} MW of the step and walks it onto the "
+words.insert(0, f"{', '.join(missing)}: the UPS's share of the step is not counted")

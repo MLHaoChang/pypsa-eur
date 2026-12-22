@@ -1,0 +1,2 @@
+"bridge": "Bridge energy of the UPS and grid-forming units",
+"ups": "UPS ride-through",

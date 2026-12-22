@@ -1,0 +1,3 @@
+"the UPS rectifiers carry the IT power supplies; a double-conversion UPS isolates the "
+"UPS rectifiers (IT power supplies)",
+"largest phase IT MW with UPS and distribution losses; double-conversion UPS with an "

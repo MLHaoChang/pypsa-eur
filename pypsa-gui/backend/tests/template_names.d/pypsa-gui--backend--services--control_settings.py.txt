@@ -1,0 +1,4 @@
+("emt.ups_transfer_switching", "UPS transfer and static-switch transient",
+out.append(_row(f"ups_walk_in.{name}", "ups", f"UPS walk-in of {name}", walk_in, "s", "assumed", status,
+out.append(_row(f"ups_transfer.{name}", "ups", f"UPS transfer of {name}",
+"a UPS walk-in or transfer is not counted as a disturbance (ERCOT NOGRR 282)"))

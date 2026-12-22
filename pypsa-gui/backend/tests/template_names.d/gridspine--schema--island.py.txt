@@ -1,0 +1,8 @@
+"it_load": ("I2a", "I2b", "I3a", "I6"),
+"it_load", "transfers_on_islanding", "critical", "scenarios", "frequency_limits",
+why = "presets set converter and UPS units only"
+_allowed(where, spec, (*_UPS_REQUIRED, "it_load", "transfers_on_islanding"))
+_require(where, spec, (*_UPS_REQUIRED, "it_load"))
+out["it_load"] = _names(where, "it_load", spec["it_load"])
+bad = wrong(u["it_load"], "load")
+raise ContractError(f"{where}.{name}.it_load names {bad}, which are not loads")
