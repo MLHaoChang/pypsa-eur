@@ -458,8 +458,12 @@ def add_rows(n, snapshots, scenarios, *, critical_loads, voll) -> int:
                 left = [x for x in members if x in links]
                 if left:
                     m.add_constraints(
-                        (i.sel(name=left) / frame(eta, links).sel(name=left)).sum("name")
-                        <= frame(e.reindex(sns).fillna(np.inf).to_frame(link), [link]).sel(name=link, drop=True),
+                        (i.sel(name=left) / frame(eta, links).sel(name=left)).sum(
+                            "name"
+                        )
+                        <= frame(
+                            e.reindex(sns).fillna(np.inf).to_frame(link), [link]
+                        ).sel(name=link, drop=True),
                         name=f"{tag}-i-{link}-schedule",
                     )
                     rows += len(sns)

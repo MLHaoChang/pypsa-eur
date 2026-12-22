@@ -3,6 +3,7 @@
 The network of the issue: 60 EUR/MWh on the grid, 90 EUR/MWh on site, a 100 MW load, an import link the solve
 may size up to 100 MW at 50,000 EUR/MW a year. Import is always worth its link, so only the schedule limits it.
 """
+
 from __future__ import annotations
 
 import queue
@@ -23,7 +24,11 @@ def network(schedule=30.0, periods=None, hours=24, **link):
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
     if periods:
-        n.set_snapshots(pd.MultiIndex.from_product([periods, n.snapshots], names=["period", "timestep"]))
+        n.set_snapshots(
+            pd.MultiIndex.from_product(
+                [periods, n.snapshots], names=["period", "timestep"]
+            )
+        )
         n.investment_periods = periods
         n.investment_period_weightings["years"] = 10.0
         n.investment_period_weightings["objective"] = 10.0
@@ -33,23 +38,45 @@ def network(schedule=30.0, periods=None, hours=24, **link):
     n.add("Generator", "market", bus="grid", p_nom=1000.0, marginal_cost=60.0)
     n.add("Generator", "onsite", bus="site", p_nom=1000.0, marginal_cost=90.0)
     n.add("Load", "load", bus="site", p_set=100.0)
-    kw = {"p_nom_extendable": True, "p_nom": 0.0, "p_nom_max": 100.0, "capital_cost": 50_000.0, **link}
+    kw = {
+        "p_nom_extendable": True,
+        "p_nom": 0.0,
+        "p_nom_max": 100.0,
+        "capital_cost": 50_000.0,
+        **link,
+    }
     n.add("Link", LINK, bus0="grid", bus1="site", **kw)
     n.links["eh_role"] = "grid_import"
     if schedule is not None:
-        n.links_t[en.ATTR] = pd.DataFrame({LINK: np.broadcast_to(schedule, len(n.snapshots))}, index=n.snapshots)
+        n.links_t[en.ATTR] = pd.DataFrame(
+            {LINK: np.broadcast_to(schedule, len(n.snapshots))}, index=n.snapshots
+        )
     return n
 
 
 def solve(n, **cfg):
-    status, condition = run_simulation(SolverConfig(**cfg), n, threading.Lock(), threading.Event(),
-                                       queue.SimpleQueue(), state_update=lambda **kw: None)
+    status, condition = run_simulation(
+        SolverConfig(**cfg),
+        n,
+        threading.Lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     assert status in ("ok", "optimal"), condition
     return n.links_t.p0[LINK]
 
 
-@pytest.mark.parametrize("link", [{"p_nom": 0.0}, {"p_nom": 20.0}, {"p_nom": 60.0}, {"p_nom_min": 80.0},
-                                  {"p_nom_extendable": False, "p_nom": 100.0}])
+@pytest.mark.parametrize(
+    "link",
+    [
+        {"p_nom": 0.0},
+        {"p_nom": 20.0},
+        {"p_nom": 60.0},
+        {"p_nom_min": 80.0},
+        {"p_nom_extendable": False, "p_nom": 100.0},
+    ],
+)
 def test_the_import_peaks_at_the_schedule(link):
     flow = solve(network(**link))
     assert flow.max() == pytest.approx(30.0) and flow.min() == pytest.approx(30.0)
@@ -72,8 +99,16 @@ def test_reverse_flow_is_not_scheduled():
     """The schedule is an import limit: with power cheaper on site, the link exports past it, as a fixed link does."""
     flows = {}
     for ext in (True, False):
-        n = network(p_nom_extendable=ext, p_nom=0.0 if ext else 100.0, p_nom_min=100.0 if ext else 0.0, p_min_pu=-1.0)
-        n.generators.loc["market", "marginal_cost"], n.generators.loc["onsite", "marginal_cost"] = 90.0, 60.0
+        n = network(
+            p_nom_extendable=ext,
+            p_nom=0.0 if ext else 100.0,
+            p_nom_min=100.0 if ext else 0.0,
+            p_min_pu=-1.0,
+        )
+        (
+            n.generators.loc["market", "marginal_cost"],
+            n.generators.loc["onsite", "marginal_cost"],
+        ) = 90.0, 60.0
         n.add("Load", "town", bus="grid", p_set=80.0)
         flows[ext] = solve(n).to_numpy()
     assert np.allclose(flows[True], -80.0) and np.allclose(flows[True], flows[False])
@@ -83,9 +118,16 @@ def test_reverse_flow_is_not_scheduled():
 def test_each_period_has_its_own_limit(strategy):
     # 100 MW from the start: a myopic run would else build the 30 MW of its first period and keep them.
     e = np.repeat([30.0, 70.0], 24)
-    flow = solve(network(e, p_nom_min=100.0, periods=[2030, 2040], lifetime=50.0, build_year=2030),
-                 multi_investment_periods=True, solve_strategy=strategy)
-    assert flow.loc[2030].max() == pytest.approx(30.0) and flow.loc[2040].max() == pytest.approx(70.0)
+    flow = solve(
+        network(
+            e, p_nom_min=100.0, periods=[2030, 2040], lifetime=50.0, build_year=2030
+        ),
+        multi_investment_periods=True,
+        solve_strategy=strategy,
+    )
+    assert flow.loc[2030].max() == pytest.approx(30.0) and flow.loc[
+        2040
+    ].max() == pytest.approx(70.0)
 
 
 @pytest.mark.parametrize("entered", [0.0, 40.0])
@@ -94,8 +136,14 @@ def test_the_steps_of_a_link_are_held_to_the_schedule_together(entered):
     below their sum in 2040. A step alone may use its whole size."""
     e = np.repeat([entered + 10.0, entered + 25.0], 24)
     n = network(e, periods=[2030, 2040], p_nom=entered, lifetime=50.0, build_year=2030)
-    n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 10.0, "p_nom_max": 10.0},
-                                                "2040": {"p_nom_min": 20.0, "p_nom_max": 20.0}}}}
+    n.meta["vintage_bounds"] = {
+        "Link": {
+            LINK: {
+                "2030": {"p_nom_min": 10.0, "p_nom_max": 10.0},
+                "2040": {"p_nom_min": 20.0, "p_nom_max": 20.0},
+            }
+        }
+    }
     seen = {}
     real = en.schedule_rows
 
@@ -123,7 +171,9 @@ def test_a_rolling_run_holds_the_schedule_in_every_window():
 
 
 def test_the_rows_are_in_mw_under_an_objective_scale():
-    assert solve(network(p_nom_min=100.0), user_objective_scale=1e-3).max() == pytest.approx(30.0)
+    assert solve(
+        network(p_nom_min=100.0), user_objective_scale=1e-3
+    ).max() == pytest.approx(30.0)
 
 
 def test_a_link_is_limited_once():
@@ -148,13 +198,17 @@ def test_the_emergency_dispatch_holds_the_schedule():
     loss = cd.Scenario("diesel out", "unit_trip", (("Generator", "diesel"),), 1.0, 8.0)
     for ext in (True, False):
         n = _site()
-        n.links.loc["import", ["p_nom_extendable", "p_nom_min", "p_nom_max", "efficiency"]] = [ext, 20.0, 20.0, 0.8]
+        n.links.loc[
+            "import", ["p_nom_extendable", "p_nom_min", "p_nom_max", "efficiency"]
+        ] = [ext, 20.0, 20.0, 0.8]
         n.links_t[en.ATTR] = pd.DataFrame({"import": 5.0}, index=n.snapshots)
         en.apply_energization(n)
         fn = en.wrap_lp(n, cd.wrap(n, None, [loss], critical_loads=["dc"], voll=VOLL))
         status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
         assert status == "ok"
-        out = cd.result(n, [loss], critical_loads=["dc"], voll=VOLL)["scenarios"]["diesel out"]
+        out = cd.result(n, [loss], critical_loads=["dc"], voll=VOLL)["scenarios"][
+            "diesel out"
+        ]
         assert out["expected_shortfall_mwh_per_yr"] == pytest.approx(8 * 6.0), ext
 
 
@@ -162,12 +216,19 @@ def test_the_hours_the_schedule_binds_have_a_shadow_price_on_a_sized_link():
     """A fixed link's schedule is in PyPSA's own limit, so its dual is in mu_upper; a sized link reads the same."""
     mu = {}
     for ext in (True, False):
-        n = network(np.repeat([30.0, 200.0], 12), p_nom=100.0, p_nom_min=100.0, p_nom_extendable=ext)
+        n = network(
+            np.repeat([30.0, 200.0], 12),
+            p_nom=100.0,
+            p_nom_min=100.0,
+            p_nom_extendable=ext,
+        )
         n.loads.loc["load", "p_set"] = 80.0
         solve(n, user_objective_scale=1e-2)
         mu[ext] = n.links_t.mu_upper[LINK].to_numpy()
     # One more MW of the schedule saves 30 EUR/MWh for the 365 hours each snapshot stands for.
-    assert np.allclose(np.abs(mu[True][:12]), 30.0 * 365.0) and np.allclose(mu[True][12:], 0.0)
+    assert np.allclose(np.abs(mu[True][:12]), 30.0 * 365.0) and np.allclose(
+        mu[True][12:], 0.0
+    )
     assert np.allclose(mu[True], mu[False])
 
 
@@ -175,11 +236,22 @@ def test_the_shadow_price_of_a_link_built_in_steps_is_a_fixed_links():
     """The steps' outputs are summed onto the link when they are merged back, so the price is counted once."""
     mu = {}
     for steps in (True, False):
-        n = network(periods=[2030, 2040], p_nom_extendable=steps, p_nom=0.0 if steps else 100.0, lifetime=50.0,
-                    build_year=2030)
+        n = network(
+            periods=[2030, 2040],
+            p_nom_extendable=steps,
+            p_nom=0.0 if steps else 100.0,
+            lifetime=50.0,
+            build_year=2030,
+        )
         if steps:
-            n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
-                                                        "2040": {"p_nom_min": 40.0, "p_nom_max": 40.0}}}}
+            n.meta["vintage_bounds"] = {
+                "Link": {
+                    LINK: {
+                        "2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
+                        "2040": {"p_nom_min": 40.0, "p_nom_max": 40.0},
+                    }
+                }
+            }
         solve(n, multi_investment_periods=True)
         mu[steps] = n.links_t.mu_upper[LINK].to_numpy()
     assert np.allclose(np.abs(mu[False]), 30.0 * 365.0 * 10.0)
@@ -196,7 +268,12 @@ def test_the_island_study_solves_its_copies_with_the_rows():
         peaks.append(float(c.links_t.p0[LINK].max()))
         return status
 
-    I.island_study(network(), {"requirements": {"scenarios": [], "values": {}}}, scenarios=[], solve=solve_copy)
+    I.island_study(
+        network(),
+        {"requirements": {"scenarios": [], "values": {}}},
+        scenarios=[],
+        solve=solve_copy,
+    )
     assert peaks == [pytest.approx(30.0)]
 
 
@@ -204,12 +281,16 @@ def test_the_template_check_solves_with_the_rows(monkeypatch):
     import pathlib
     import sys
 
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "project_templates"))
+    sys.path.insert(
+        0, str(pathlib.Path(__file__).resolve().parents[1] / "project_templates")
+    )
     import _build
 
     seen = []
     real = en.schedule_rows
-    monkeypatch.setattr(en, "schedule_rows", lambda n, s: (seen.append(LINK), real(n, s)))
+    monkeypatch.setattr(
+        en, "schedule_rows", lambda n, s: (seen.append(LINK), real(n, s))
+    )
     _build._verify_feasible(network(), "test")
     assert seen == [LINK]
 
@@ -221,10 +302,23 @@ def test_a_firm_agreement_with_a_connection_fee_keeps_the_schedule():
 
     from models.commercial import ConnectionAgreement, TariffItem, TariffPeriod
 
-    fee = TariffItem(id="cap_fee", kind="capacity", unit="per_kw_year", periods=[TariffPeriod(name="all", rate=5.0)])
-    agreement = ConnectionAgreement(kind="firm", import_cap_mw=80.0, available_from=date(2030, 1, 1), capacity_fee=fee)
+    fee = TariffItem(
+        id="cap_fee",
+        kind="capacity",
+        unit="per_kw_year",
+        periods=[TariffPeriod(name="all", rate=5.0)],
+    )
+    agreement = ConnectionAgreement(
+        kind="firm",
+        import_cap_mw=80.0,
+        available_from=date(2030, 1, 1),
+        capacity_fee=fee,
+    )
     n = network(p_nom_extendable=False, p_nom=100.0, capital_cost=0.0)
-    flow = solve(n, commercial={"poc_link": LINK, "connection": agreement.model_dump(mode="json")})
+    flow = solve(
+        n,
+        commercial={"poc_link": LINK, "connection": agreement.model_dump(mode="json")},
+    )
     assert flow.max() == pytest.approx(30.0)
 
 
@@ -236,10 +330,15 @@ def test_a_security_constrained_run_holds_the_schedule():
     n.buses["v_nom"] = 110.0
     for name in ("a", "b"):
         n.add("Line", name, bus0="site", bus1="hall", s_nom=200.0, x=0.1, r=0.01)
-    assert solve(n, sclopf=True, sclopf_include_all_lines=True).max() == pytest.approx(30.0)
+    assert solve(n, sclopf=True, sclopf_include_all_lines=True).max() == pytest.approx(
+        30.0
+    )
 
 
-@pytest.mark.parametrize("strategy", [{}, {"solve_strategy": "rolling", "rolling_horizon": 8, "rolling_overlap": 2}])
+@pytest.mark.parametrize(
+    "strategy",
+    [{}, {"solve_strategy": "rolling", "rolling_horizon": 8, "rolling_overlap": 2}],
+)
 def test_a_fixed_size_run_of_a_sized_link_holds_the_schedule(strategy):
     """A fixed-size run holds the size by equal bounds and leaves the link extendable, so the row is what limits it,
     in every window of an operational run too."""
@@ -255,7 +354,11 @@ def test_the_reliability_import_never_exceeds_the_schedule():
 
     n = network(np.repeat([30.0, 200.0], 12), p_nom_min=100.0)
     n.buses["carrier"] = "AC"
-    n.links["outage_rate_value"], n.links["outage_rate_basis"], n.links["mttr_hours"] = 0.02, "FOR", 24.0
+    (
+        n.links["outage_rate_value"],
+        n.links["outage_rate_basis"],
+        n.links["mttr_hours"],
+    ) = 0.02, "FOR", 24.0
     solve(n)
     assert n.links.at[LINK, "p_nom_opt"] == pytest.approx(100.0)
     scope = ST.hub_fleet_scope(n, default_strong_grid_pack().import_overlay)
@@ -270,8 +373,12 @@ def test_the_binary_check_of_a_plan_holds_the_schedule_of_a_sized_link(monkeypat
     n = network(p_nom_min=100.0)
     solve(n)
     m = process_uc.window_copy(n, None, 0)
-    assert not m.links.at[LINK, "p_nom_extendable"] and m.links.at[LINK, "p_nom"] == pytest.approx(100.0)
-    status, _, _ = process_uc._solve_window(m, m.snapshots[:12], False, SolverConfig(), {}, {})
+    assert not m.links.at[LINK, "p_nom_extendable"] and m.links.at[
+        LINK, "p_nom"
+    ] == pytest.approx(100.0)
+    status, _, _ = process_uc._solve_window(
+        m, m.snapshots[:12], False, SolverConfig(), {}, {}
+    )
     assert status == "ok" and m.links_t.p0[LINK].iloc[:12].max() == pytest.approx(30.0)
 
 
@@ -287,9 +394,17 @@ def _survival_peak(n, monkeypatch):
         peaks.append(float(c.links_t.p0[LINK].max()))
         return out
 
-    monkeypatch.setattr(I, "island_extra_functionality", lambda island, check=False: None)
-    S.survival(n, {"requirements": {"scenarios": [], "values": {"sustained_h": 4.0}}, "scenarios": []},
-               solve=solve_copy)
+    monkeypatch.setattr(
+        I, "island_extra_functionality", lambda island, check=False: None
+    )
+    S.survival(
+        n,
+        {
+            "requirements": {"scenarios": [], "values": {"sustained_h": 4.0}},
+            "scenarios": [],
+        },
+        solve=solve_copy,
+    )
     return peaks
 
 
@@ -302,8 +417,14 @@ def test_the_island_check_of_a_plan_holds_the_schedule(monkeypatch):
 def test_the_island_check_holds_the_schedule_of_a_link_built_in_steps(monkeypatch):
     """After the solve the steps are one link again, with its bounds per period still stored."""
     n = network(periods=[2030, 2040], lifetime=50.0, build_year=2030)
-    n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
-                                                "2040": {"p_nom_min": 20.0, "p_nom_max": 20.0}}}}
+    n.meta["vintage_bounds"] = {
+        "Link": {
+            LINK: {
+                "2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
+                "2040": {"p_nom_min": 20.0, "p_nom_max": 20.0},
+            }
+        }
+    }
     solve(n, multi_investment_periods=True)
     assert n.links.at[LINK, "p_nom_opt"] > 30.0
     assert _survival_peak(n, monkeypatch) == [pytest.approx(30.0)]
@@ -329,14 +450,24 @@ def test_every_solve_call_of_the_app_is_listed():
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parents[1]
-    solves = {"optimize", "optimize_security_constrained", "optimize_with_rolling_horizon", "solve_model"}
+    solves = {
+        "optimize",
+        "optimize_security_constrained",
+        "optimize_with_rolling_horizon",
+        "solve_model",
+    }
     found = {}
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root)
         if rel.parts[0] == "tests" or "node_modules" in rel.parts:
             continue
-        calls = [c for c in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-                 if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr in solves]
+        calls = [
+            c
+            for c in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(c, ast.Call)
+            and isinstance(c.func, ast.Attribute)
+            and c.func.attr in solves
+        ]
         if calls:
             found[rel.as_posix()] = len(calls)
     assert found == SOLVES

@@ -451,9 +451,7 @@ def _links(n, findings, missing, schedule_known):
             )
 
 
-def _link_overload(
-    n, name, row, period, p0, upper, lower, schedule, rating, findings
-):
+def _link_overload(n, name, row, period, p0, upper, lower, schedule, rating, findings):
     """The worst hour of one link's p0 in one period beyond the limits given, as
     a finding. ``upper``, ``lower`` and ``rating`` are None where only the
     schedule is known (a staged link the solve sizes), ``schedule`` without one."""
@@ -504,9 +502,7 @@ def _link_overload(
     ]
     basis = "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited."
     if schedule is not None:
-        basis += (
-            " A connection schedule in MW is the forward limit where it is lower."
-        )
+        basis += " A connection schedule in MW is the forward limit where it is lower."
     findings.append(
         _finding(
             "branch_overload",
