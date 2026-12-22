@@ -21,7 +21,7 @@ Code, tests and glossary (`gridspine/GLOSSARY.md`) done. Every study and the sav
 - `unfed_buses`: a bus must have a way to the connection point that the interlocks allow.
 - `load_interruption` is stored but nothing reads it. No page offers the fields before slice 7.
 - GridSpine 02 (`merge_campus`) is not on master. Whichever merges second adds the check that a bus, transformer or cable named by a switch or an interlock is not removed. Its session knows.
-- UX (65), session_01G7qCukLJYrwDZjpwcxh5Px: GO with the words of both refusals.
+- UX (66), session_01G7qCuo5vSsVxFTLKPHe9qg: GO (from UX (65)) with the words of both refusals.
 
 For 2b:
 
