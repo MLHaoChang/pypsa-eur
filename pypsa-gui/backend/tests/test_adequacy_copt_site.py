@@ -18,6 +18,7 @@ import pytest
 
 from services.adequacy import copt_endpoint, link_supply
 from services.pypsa_service import PyPSAService
+from tests.test_adequacy_mc_sampled_fleet import EH_TEMPLATES
 
 LOAD = np.array([6.0, 14.0, 23.0, 31.0, 38.0, 44.0])
 WEIGHT = 20.0
@@ -167,17 +168,20 @@ def test_the_tab_reads_the_fleet_the_monte_carlo_draws():
     np.testing.assert_array_equal(inputs.residual, drawn.residual)
 
 
-@pytest.mark.parametrize("tid", ["eh_microgrid", "eh_datacenter", "eh_h2_hub"])
+@pytest.mark.parametrize("tid", EH_TEMPLATES)
 def test_the_tab_agrees_with_the_hub_study(tid):
     from models.energy_hub import ImportOverlaySpec
     from project_templates import eh_templates as T
-    from services.adequacy import archetypes, eh_stages, eh_study  # noqa: F401
+    from services.adequacy import eh_stages
 
     n = T.BUILDERS[tid]()
     study = eh_stages.freeze_fixed_plan(
         n, None, PyPSAService.get_lock(), overlay=ImportOverlaySpec()
     )
     out = _copt(n)
+    if not study.copt_rows:  # a plant that only sells has no load to lose
+        assert out is None
+        return
     exact = study.copt_metrics.get("import_exact") or study.copt_metrics
     for key in ("lole_hours", "eue_mwh"):
         assert out["metrics"][key] == exact[key]
