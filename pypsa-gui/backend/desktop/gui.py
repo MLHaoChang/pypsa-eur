@@ -237,10 +237,13 @@ def _bootstrap(state: dict) -> None:
         try:
             # A refused start says what to close; "details are in the log" does
             # not. Imported here: nothing of the backend loads before its
-            # environment is applied.
+            # environment is applied, and it may be what failed to load.
             from services import app_workers
 
             message = app_workers.startup_refusal() or message
+        except Exception:
+            logger.exception("could not read why the start was refused")
+        try:
             window.evaluate_js(splash.failed_js(message))
         except Exception:
             logger.exception("could not report the failure on the splash")

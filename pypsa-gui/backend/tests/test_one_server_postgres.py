@@ -3,6 +3,7 @@
 Runs a throwaway cluster from the PostgreSQL server binaries, which GitHub's
 Ubuntu runners and the cloud container both carry.
 """
+
 from __future__ import annotations
 
 import glob
@@ -10,6 +11,7 @@ import logging
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -26,8 +28,10 @@ from tests._server_process import BACKEND, Server, environment, free_port
 
 def _binaries() -> str | None:
     found = shutil.which("initdb")
-    versions = sorted(glob.glob("/usr/lib/postgresql/*/bin/initdb"),
-                      key=lambda p: int(pathlib.Path(p).parts[4]))
+    versions = sorted(
+        glob.glob("/usr/lib/postgresql/*/bin/initdb"),
+        key=lambda p: int(pathlib.Path(p).parts[4]),
+    )
     path = found or (versions[-1] if versions else None)
     return os.path.dirname(path) if path else None
 
@@ -41,27 +45,48 @@ class Cluster:
         self._as = {"user": "postgres"} if os.geteuid() == 0 else {}
         if self._as:
             shutil.chown(folder, "postgres")
-        self._run("initdb", "-D", f"{folder}/data", "-U", "studio", "-A", "trust", "--no-sync")
+        self._run(
+            "initdb", "-D", f"{folder}/data", "-U", "studio", "-A", "trust", "--no-sync"
+        )
         self.start()
 
     def _run(self, program, *args) -> None:
-        subprocess.run([f"{self.bin}/{program}", *args], check=True, cwd="/", timeout=60,
-                       stdout=subprocess.DEVNULL, **self._as)
+        subprocess.run(
+            [f"{self.bin}/{program}", *args],
+            check=True,
+            cwd="/",
+            timeout=60,
+            stdout=subprocess.DEVNULL,
+            **self._as,
+        )
 
     def start(self, *settings) -> None:
         options = f"-p {self.port} -k {self.folder} -c fsync=off -c listen_addresses=127.0.0.1"
-        self._run("pg_ctl", "-D", f"{self.folder}/data", "-w", "-l", f"{self.folder}/log",
-                  "-o", " ".join([options, *settings]), "start")
+        self._run(
+            "pg_ctl",
+            "-D",
+            f"{self.folder}/data",
+            "-w",
+            "-l",
+            f"{self.folder}/log",
+            "-o",
+            " ".join([options, *settings]),
+            "start",
+        )
 
     def stop(self) -> None:
-        self._run("pg_ctl", "-D", f"{self.folder}/data", "-m", "immediate", "-w", "stop")
+        self._run(
+            "pg_ctl", "-D", f"{self.folder}/data", "-m", "immediate", "-w", "stop"
+        )
 
     def url(self, database="postgres", **query) -> str:
         extra = "?" + "&".join(f"{k}={v}" for k, v in query.items()) if query else ""
         return f"postgresql+psycopg://studio@127.0.0.1:{self.port}/{database}{extra}"
 
     def sql(self, statement: str):
-        engine = create_engine(self.url(), poolclass=NullPool, isolation_level="AUTOCOMMIT")
+        engine = create_engine(
+            self.url(), poolclass=NullPool, isolation_level="AUTOCOMMIT"
+        )
         with engine.connect() as connection:
             result = connection.execute(text(statement))
             return result.scalar() if result.returns_rows else None
@@ -110,9 +135,17 @@ def hold_elsewhere(tmp_path):
 
     def _hold(url):
         proc = subprocess.Popen(
-            [sys.executable, "-c",
-             _HOLDER.format(backend=str(BACKEND), url=url, root=str(tmp_path / "elsewhere"))],
-            stdout=subprocess.PIPE, text=True, cwd=BACKEND)
+            [
+                sys.executable,
+                "-c",
+                _HOLDER.format(
+                    backend=str(BACKEND), url=url, root=str(tmp_path / "elsewhere")
+                ),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+            cwd=BACKEND,
+        )
         procs.append(proc)
         assert proc.stdout.readline().strip() == "held"
         return proc
@@ -132,13 +165,19 @@ def _wait_for(condition) -> None:
 
 
 def _lock_backend(cluster) -> int | None:
-    return cluster.sql("SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted")
+    return cluster.sql(
+        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted"
+    )
 
 
-def test_second_server_is_refused_until_the_first_one_dies(cluster, tmp_path, hold_elsewhere):
+def test_second_server_is_refused_until_the_first_one_dies(
+    cluster, tmp_path, hold_elsewhere
+):
     """Different projects folders, as on two machines that share a database."""
     other = hold_elsewhere(cluster.url())
-    with pytest.raises(app_workers.StoreRefused, match="already using the Postgres database"):
+    with pytest.raises(
+        app_workers.StoreRefused, match="already using the Postgres database"
+    ):
         app_workers.hold_project_store(cluster.url(), tmp_path / "p")
     assert app_workers._HELD == {}
 
@@ -147,16 +186,22 @@ def test_second_server_is_refused_until_the_first_one_dies(cluster, tmp_path, ho
     started = time.monotonic()
     app_workers.hold_project_store(cluster.url(), tmp_path / "p")
     assert time.monotonic() - started < 1
-    app_workers.hold_project_store(cluster.url(), tmp_path / "p")  # a second lifespan entry
+    app_workers.hold_project_store(
+        cluster.url(), tmp_path / "p"
+    )  # a second lifespan entry
 
 
 def test_real_servers_on_postgres(cluster, tmp_path):
     url = cluster.url()
-    first = Server(tmp_path, environment(tmp_path, data="d1", projects="p1", DATABASE_URL=url))
+    first = Server(
+        tmp_path, environment(tmp_path, data="d1", projects="p1", DATABASE_URL=url)
+    )
     second = None
     try:
         first.wait_up()
-        second = Server(tmp_path, environment(tmp_path, data="d2", projects="p2", DATABASE_URL=url))
+        second = Server(
+            tmp_path, environment(tmp_path, data="d2", projects="p2", DATABASE_URL=url)
+        )
         assert "already using the Postgres database" in second.wait_refused()
         assert first.answers()
     finally:
@@ -171,11 +216,16 @@ def test_another_database_or_schema_is_another_store(cluster, tmp_path, hold_els
     hold_elsewhere(cluster.url())
     app_workers.hold_project_store(cluster.url("second"), tmp_path / "p")
     app_workers.hold_project_store(
-        cluster.url(options="-csearch_path%3Dother"), tmp_path / "p")
+        cluster.url(options="-csearch_path%3Dother"), tmp_path / "p"
+    )
 
 
-def test_an_idle_timeout_on_the_server_does_not_end_the_lock(cluster, tmp_path, monkeypatch):
-    monkeypatch.setattr(postgres_store_lock, "CHECK_S", 60)  # not kept alive by the check
+def test_an_idle_timeout_on_the_server_does_not_end_the_lock(
+    cluster, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        postgres_store_lock, "CHECK_S", 60
+    )  # not kept alive by the check
     cluster.sql("ALTER ROLE studio SET idle_in_transaction_session_timeout = '300ms'")
     try:
         app_workers.hold_project_store(cluster.url(), tmp_path / "p")
@@ -196,13 +246,14 @@ def test_a_broken_connection_takes_the_lock_again(cluster, tmp_path, caplog):
 
 
 def test_a_lock_lost_to_another_server_is_reported(
-        cluster, tmp_path, hold_elsewhere, monkeypatch, caplog):
+    cluster, tmp_path, hold_elsewhere, monkeypatch, caplog
+):
     monkeypatch.setattr(postgres_store_lock, "OWN_GHOST_S", 0.5)
     app_workers.hold_project_store(cluster.url(), tmp_path / "p")
     lock = next(v for k, v in app_workers._HELD.items() if k.startswith("postgresql"))
     taken = threading.Event()
     real = lock._try_lock
-    monkeypatch.setattr(lock, "_try_lock", lambda: taken.wait(20) and real())
+    monkeypatch.setattr(lock, "_try_lock", lambda: real() if taken.wait(10) else None)
     cluster.sql(f"SELECT pg_terminate_backend({_lock_backend(cluster)})")
     hold_elsewhere(cluster.url())
     taken.set()
@@ -225,7 +276,64 @@ def test_a_database_that_starts_later_is_waited_for(cluster, tmp_path, caplog):
 def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(postgres_store_lock, "UNREACHABLE_WAIT_S", 0.5)
     url = f"postgresql+psycopg://studio:secret-word@127.0.0.1:{free_port()}/postgres"
-    with pytest.raises(app_workers.StoreRefused, match="Cannot reach the Postgres") as refused:
+    with pytest.raises(
+        app_workers.StoreRefused, match="Cannot reach the Postgres"
+    ) as refused:
         app_workers.hold_project_store(url, tmp_path / "p")
     assert "secret-word" not in str(refused.value)
     assert "Another PyPSA Studio server" not in str(refused.value)
+
+
+class SilentProxy:
+    """Forwards to Postgres until frozen; then it stays connected and says nothing."""
+
+    def __init__(self, port: int) -> None:
+        self.frozen = threading.Event()
+        self._target = port
+        self._server = socket.create_server(("127.0.0.1", 0))
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self._server.accept()
+            except OSError:
+                return
+            upstream = socket.create_connection(("127.0.0.1", self._target))
+            for a, b in ((client, upstream), (upstream, client)):
+                threading.Thread(target=self._pump, args=(a, b), daemon=True).start()
+
+    def _pump(self, source, sink) -> None:
+        try:
+            while data := source.recv(65536):
+                if self.frozen.is_set():
+                    continue
+                sink.sendall(data)
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        self._server.close()
+
+
+def test_a_connection_that_goes_silent_is_noticed(
+    cluster, tmp_path, hold_elsewhere, monkeypatch, caplog
+):
+    monkeypatch.setattr(postgres_store_lock, "ANSWER_S", 0.5)
+    monkeypatch.setattr(postgres_store_lock, "OWN_GHOST_S", 0.5)
+    proxy = SilentProxy(cluster.port)
+    direct = cluster.url()
+    try:
+        app_workers.hold_project_store(
+            direct.replace(str(cluster.port), str(proxy.port)), tmp_path / "p"
+        )
+        proxy.frozen.set()
+        _wait_for(lambda: "lost the server lock" in caplog.text)
+        # The database gives up on the vanished peer, and another server gets the lock.
+        cluster.sql(f"SELECT pg_terminate_backend({_lock_backend(cluster)})")
+        hold_elsewhere(direct)
+        proxy.frozen.clear()
+        _wait_for(lambda: any(r.levelno == logging.CRITICAL for r in caplog.records))
+    finally:
+        proxy.close()

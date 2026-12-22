@@ -16,8 +16,9 @@ processes yet. ``detected()`` reads the count from, in order:
    process and ignores any worker count;
 3. ``--workers N`` / ``--workers=N`` (uvicorn, gunicorn) or ``-w N``
    (gunicorn) on the command line, which spawned workers inherit;
-4. ``WEB_CONCURRENCY``, which uvicorn reads when ``--workers`` is absent;
-5. otherwise one, uvicorn's documented default when neither is given.
+4. ``UVICORN_WORKERS``, which uvicorn ranks above the next one;
+5. ``WEB_CONCURRENCY``, which uvicorn reads when ``--workers`` is absent;
+6. otherwise one, uvicorn's documented default when neither is given.
 
 An unreadable value is ignored and the next source decides. That reading
 cannot see every launcher (a gunicorn ``-c`` config file, ``GUNICORN_CMD_ARGS``,
@@ -35,6 +36,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -48,6 +50,7 @@ _DECLARED: tuple[int, str] | None = None
 _HELD: dict[str, object] = {}
 _HELD_LOCK = threading.Lock()
 _STARTUP_LOCK = threading.Lock()
+_TAKE_LOCK = threading.Lock()
 LOCK_NAME = '.worker.lock'
 PROJECTS_LOCK_NAME = '.studio-server.lock'
 DATABASE_LOCK_SUFFIX = '.studio-server.lock'
@@ -57,6 +60,8 @@ BUSY_WAIT_S = 5.0
 # How long a start waits for the projects folder to answer at all. macOS blocks
 # the first read until the user answers its consent dialog.
 FOLDER_WAIT_S = 5.0
+# How often to look again at a folder macOS refused; the user can allow it later.
+FOLDER_RETRY_S = 30.0
 _BUSY_ERRNOS = frozenset({errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK})
 
 
@@ -93,7 +98,7 @@ def _from_argv(argv: list[str]) -> int | None:
 
 
 def _uvicorn_reloads(argv: list[str]) -> bool:
-    """uvicorn serves with one process under ``--reload``, whatever the count.
+    """Uvicorn serves with one process under ``--reload``, whatever the count.
     gunicorn's own ``--reload`` keeps its workers."""
     if any(Path(arg).name.startswith('gunicorn') or Path(arg).parent.name == 'gunicorn'
            for arg in argv[:1]):
@@ -111,9 +116,10 @@ def detected() -> tuple[int, str]:
     from_argv = _from_argv(list(sys.argv))
     if from_argv is not None:
         return from_argv, 'argv'
-    from_env = _positive(os.environ.get('WEB_CONCURRENCY'))
-    if from_env is not None:
-        return from_env, 'WEB_CONCURRENCY'
+    for name in ('UVICORN_WORKERS', 'WEB_CONCURRENCY'):
+        from_env = _positive(os.environ.get(name))
+        if from_env is not None:
+            return from_env, name
     return 1, 'default'
 
 
@@ -171,6 +177,7 @@ def startup_refusal() -> str | None:
 
 
 _REFUSAL: str | None = None
+_PID_WIDTH = 12
 _WHAT_TO_DO = (
     'Only one server can use a project store at a time. Stop the other server or '
     'close the PyPSA Studio desktop app, then start this one again.'
@@ -185,12 +192,24 @@ def in_use(store: str, pid: int | None = None) -> StoreRefused:
 
 def _holder_pid(path: str) -> int | None:
     """The process number in a lock file. For the message only: it can be missing
-    (Windows locks those bytes) or belong to another container."""
+    or belong to another container."""
     try:
-        with open(path, encoding='ascii') as stream:
-            return _positive(stream.read(32).strip('\0 \n'))
+        with open(path, 'rb', buffering=0) as stream:
+            stream.seek(1)
+            return _positive(stream.read(_PID_WIDTH).decode('ascii'))
     except (OSError, ValueError):
         return None
+
+
+def _write_pid(path: str) -> None:
+    """Behind byte 0 and without truncating: Windows locks that byte, and
+    `file_lock` cannot open a file there whose first byte is locked but missing."""
+    try:
+        with open(path, 'r+b', buffering=0) as stream:
+            stream.seek(1)
+            stream.write(str(os.getpid()).ljust(_PID_WIDTH).encode('ascii'))
+    except OSError:  # the lock itself is what counts
+        pass
 
 
 def _take_file(path: str, store: str) -> bool:
@@ -199,29 +218,34 @@ def _take_file(path: str, store: str) -> bool:
     from harness import durable
 
     path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
-    if path in _HELD:
-        return False
-    holder = durable.file_lock(path, timeout=BUSY_WAIT_S, busy='store in use')
-    try:
-        holder.__enter__()
-    except TimeoutError as busy:
-        # `file_lock` reports every failed attempt as busy; the last OS error,
-        # kept as the context, says whether a lock was refused or impossible.
-        cause = busy.__context__
-        if isinstance(cause, OSError) and cause.errno not in _BUSY_ERRNOS:
+    with _TAKE_LOCK:
+        if path in _HELD:
+            return False
+        holder = durable.file_lock(path, timeout=BUSY_WAIT_S, busy='store in use')
+        try:
+            holder.__enter__()
+        except TimeoutError as busy:
+            # `file_lock` reports every failed attempt as busy; the last OS error,
+            # kept as the context, says whether a lock was refused or impossible.
+            cause = busy.__context__
+            if isinstance(cause, OSError) and cause.errno not in _BUSY_ERRNOS:
+                raise StoreRefused(
+                    f'Cannot lock {store}: {cause.strerror or cause}. The disk must support '
+                    'file locks, so that two servers never use one store. Move the store to '
+                    'a disk that does.') from cause
+            raise in_use(store, _holder_pid(path)) from None
+        except durable.LockPathError as exc:
+            raise StoreRefused(f'Cannot lock {store}: {path} is a link to another place.') from exc
+        except PermissionError as exc:
             raise StoreRefused(
-                f'Cannot lock {store}: {cause.strerror or cause}. The disk must support '
-                'file locks, so that two servers never use one store. Move the store to '
-                'a disk that does.') from cause
-        raise in_use(store, _holder_pid(path)) from None
-    except durable.LockPathError as exc:
-        raise StoreRefused(f'Cannot lock {store}: {path} is a link to another place.') from exc
-    _HELD[path] = holder
-    try:
-        with open(path, 'w', encoding='ascii') as stream:
-            stream.write(f'{os.getpid()}\n')
-    except OSError:  # Windows: the locked byte. The lock itself is what counts.
-        pass
+                f'Cannot open the lock file {path}: {exc.strerror or exc}. It probably belongs '
+                'to another user who ran the server before. Make sure that no server is '
+                'running on this store, then delete that file and start again.') from exc
+        except OSError as exc:
+            raise StoreRefused(
+                f'Cannot create the lock file {path}: {exc.strerror or exc}.') from exc
+        _HELD[path] = holder
+        _write_pid(path)
     return True
 
 
@@ -271,52 +295,66 @@ def _hold_database(database_url: str) -> str | None:
     store = f'the database {database}'
     try:
         os.makedirs(folder, exist_ok=True)  # a first run has no app-data folder yet
-        return path if _take_file(path, store) else None
     except OSError as exc:
-        raise StoreRefused(f'Cannot create the lock file {path}: {exc.strerror or exc}.') from exc
+        raise StoreRefused(f'Cannot create the folder {folder}: {exc.strerror or exc}.') from exc
+    return path if _take_file(path, store) else None
 
 
 def _hold_projects_root(root: str | os.PathLike) -> None:
     """Lock the projects folder, without waiting forever for it to answer.
 
     A folder that does not answer (the macOS consent dialog) does not stop the
-    start: the thread stays parked and takes the lock once access is granted.
+    start, nor does one macOS refuses: `fs_permission` tells the user how to allow
+    it, so the server must run. The thread takes the lock once access is granted.
     """
     reachable, done = threading.Event(), threading.Event()
     settle = threading.Lock()
     state: dict = {'late': False, 'error': None}
     store = f'the projects folder {root}'
 
+    def _open_folder() -> None:
+        while True:
+            try:
+                os.makedirs(root, exist_ok=True)
+                with os.scandir(root) as entries:
+                    next(entries, None)
+                return
+            except PermissionError:
+                if sys.platform != 'darwin':
+                    raise
+            with settle:
+                state['late'] = True
+                first = not done.is_set()
+                done.set()
+                reachable.set()
+            if first:
+                logger.warning('macOS refused access to %s; its server lock is taken once '
+                               'access is allowed', store)
+            time.sleep(FOLDER_RETRY_S)
+
     def _take() -> None:
         error: StoreRefused | None = None
         try:
-            os.makedirs(root, exist_ok=True)
-            with os.scandir(root) as entries:
-                next(entries, None)
+            _open_folder()
             reachable.set()
             _take_file(os.path.join(os.path.realpath(root), PROJECTS_LOCK_NAME), store)
         except StoreRefused as refused:
             error = refused
         except OSError as exc:
-            if sys.platform == 'darwin' and isinstance(exc, PermissionError):
-                # The user said no in the consent dialog. `fs_permission` answers
-                # requests with the way to fix that, so the server must run.
-                logger.warning('no server lock on %s: macOS refused access', store)
-            else:
-                error = StoreRefused(
-                    f'Cannot create a lock file in {store}: {exc.strerror or exc}.')
+            error = StoreRefused(f'Cannot use {store}: {exc.strerror or exc}.')
         except Exception as exc:  # noqa: BLE001 - must reach the waiting start, not die here
             error = StoreRefused(f'Cannot lock {store}: {type(exc).__name__}.')
         with settle:
-            state['error'] = error
             late = state['late']
+            if not late:
+                state['error'] = error
             done.set()
             reachable.set()
         if late and error is not None:
             logger.critical('Two servers may be running on one store. %s Save your work '
                             'and stop this server (process %d).', error, os.getpid())
         elif late:
-            logger.info('%s answered; its server lock is settled', store)
+            logger.info('%s answered; its server lock is taken', store)
 
     threading.Thread(target=_take, name='projects-root-lock', daemon=True).start()
     if reachable.wait(FOLDER_WAIT_S):

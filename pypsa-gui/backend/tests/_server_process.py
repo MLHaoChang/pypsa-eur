@@ -1,4 +1,5 @@
 """Start real API server processes on a throwaway project store."""
+
 from __future__ import annotations
 
 import os
@@ -22,8 +23,17 @@ def free_port() -> int:
 
 
 def environment(tmp_path, *, data="data", projects="projects", **extra) -> dict:
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("DATABASE_URL", "WEB_CONCURRENCY", "UVICORN_RELOAD", "PYTEST_CURRENT_TEST")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        not in (
+            "DATABASE_URL",
+            "WEB_CONCURRENCY",
+            "UVICORN_RELOAD",
+            "PYTEST_CURRENT_TEST",
+        )
+    }
     for name in ("LEGACY_ROOT", "FLAT_PROJECTS_ROOT"):
         env[name] = str(tmp_path / data / name.lower())
     env.update(
@@ -41,14 +51,32 @@ def environment(tmp_path, *, data="data", projects="projects", **extra) -> dict:
 class Server:
     """`python -m uvicorn main:app`, with its output in a file."""
 
-    def __init__(self, tmp_path, env, *args, target="main:app", cwd=BACKEND) -> None:
+    def __init__(
+        self, tmp_path, env, *args, target="main:app", cwd=BACKEND, code=None
+    ) -> None:
         self.port = free_port()
         self.log = tmp_path / f"server-{self.port}.log"
+        command = (
+            ["-c", "import uvicorn; " + code.format(port=self.port)]
+            if code
+            else [
+                "-m",
+                "uvicorn",
+                target,
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+                *args,
+            ]
+        )
         with self.log.open("w") as out:
             self.proc = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", target, "--host", "127.0.0.1",
-                 "--port", str(self.port), *args],
-                cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
+                [sys.executable, *command],
+                cwd=cwd,
+                env=env,
+                stdout=out,
+                stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
 
@@ -58,7 +86,9 @@ class Server:
     def answers(self) -> bool:
         try:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            with opener.open(f"http://127.0.0.1:{self.port}/api/health", timeout=2) as reply:
+            with opener.open(
+                f"http://127.0.0.1:{self.port}/api/health", timeout=2
+            ) as reply:
                 return reply.status == 200
         except OSError:
             return False

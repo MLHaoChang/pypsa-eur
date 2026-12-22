@@ -5,6 +5,7 @@ before it touches the solve queue. The refusals here come from real second
 processes: a lock taken twice inside one process proves nothing. Whole servers
 are in `test_one_server_real_processes.py`.
 """
+
 from __future__ import annotations
 
 import errno
@@ -65,9 +66,17 @@ def hold_elsewhere():
 
     def _hold(url, root, then=""):
         proc = subprocess.Popen(
-            [sys.executable, "-c", _HOLDER.format(
-                backend=str(BACKEND), url=str(url), root=str(root), then=then)],
-            stdout=subprocess.PIPE, text=True, cwd=BACKEND)
+            [
+                sys.executable,
+                "-c",
+                _HOLDER.format(
+                    backend=str(BACKEND), url=str(url), root=str(root), then=then
+                ),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+            cwd=BACKEND,
+        )
         procs.append(proc)
         line = proc.stdout.readline().split()
         assert line and line[-1] == "held"
@@ -97,7 +106,9 @@ def test_same_projects_folder_with_another_database(tmp_path, hold_elsewhere):
         app_workers.hold_project_store(_url(tmp_path / "b.db"), tmp_path / "p")
     assert app_workers._HELD == {}
     assert "projects folder" in app_workers.startup_refusal()
-    hold_elsewhere(_url(tmp_path / "b.db"), tmp_path / "p3")  # another process may have it
+    hold_elsewhere(
+        _url(tmp_path / "b.db"), tmp_path / "p3"
+    )  # another process may have it
 
     other.kill()
     other.wait()
@@ -105,8 +116,12 @@ def test_same_projects_folder_with_another_database(tmp_path, hold_elsewhere):
     assert app_workers.startup_refusal() is None
 
 
-@pytest.mark.parametrize("spelling", ["symlink", "relative", "file_uri", "linked_folder"])
-def test_one_store_under_another_spelling(tmp_path, hold_elsewhere, monkeypatch, spelling):
+@pytest.mark.parametrize(
+    "spelling", ["symlink", "relative", "file_uri", "linked_folder"]
+)
+def test_one_store_under_another_spelling(
+    tmp_path, hold_elsewhere, monkeypatch, spelling
+):
     real = tmp_path / "real"
     real.mkdir()
     (real / "a.db").touch()
@@ -114,9 +129,12 @@ def test_one_store_under_another_spelling(tmp_path, hold_elsewhere, monkeypatch,
     (tmp_path / "linked").symlink_to(real)
     monkeypatch.chdir(real)
     root = tmp_path / "other"
-    url = {"symlink": _url(tmp_path / "link.db"), "relative": _url("./a.db"),
-           "file_uri": _url(f"file:{real / 'a.db'}?cache=shared&uri=true"),
-           "linked_folder": _url(tmp_path / "b.db")}[spelling]
+    url = {
+        "symlink": _url(tmp_path / "link.db"),
+        "relative": _url("./a.db"),
+        "file_uri": _url(f"file:{real / 'a.db'}?cache=shared&uri=true"),
+        "linked_folder": _url(tmp_path / "b.db"),
+    }[spelling]
     if spelling == "linked_folder":
         root = tmp_path / "linked" / "p"
     hold_elsewhere(_url(real / "a.db"), real / "p")
@@ -124,15 +142,21 @@ def test_one_store_under_another_spelling(tmp_path, hold_elsewhere, monkeypatch,
         app_workers.hold_project_store(url, root)
 
 
-@pytest.mark.parametrize("url", [
-    "sqlite+pysqlite:///:memory:", "sqlite://", "sqlite:///file::memory:?cache=shared&uri=true",
-    "sqlite:///file:shared?mode=memory&cache=shared&uri=true",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "sqlite+pysqlite:///:memory:",
+        "sqlite://",
+        "sqlite:///file::memory:?cache=shared&uri=true",
+        "sqlite:///file:shared?mode=memory&cache=shared&uri=true",
+    ],
+)
 def test_in_memory_database_takes_no_lock(tmp_path, monkeypatch, url):
     monkeypatch.chdir(tmp_path)
     app_workers.hold_project_store(url, tmp_path / "p")
     assert list(app_workers._HELD) == [
-        os.path.realpath(tmp_path / "p" / app_workers.PROJECTS_LOCK_NAME)]
+        os.path.realpath(tmp_path / "p" / app_workers.PROJECTS_LOCK_NAME)
+    ]
 
 
 def test_a_second_start_in_one_process_passes(tmp_path):
@@ -162,7 +186,9 @@ print(tool.proc.pid, worker.pid, end=' ')
 """
 
 
-def test_a_child_that_outlives_the_server_does_not_keep_the_lock(tmp_path, hold_elsewhere):
+def test_a_child_that_outlives_the_server_does_not_keep_the_lock(
+    tmp_path, hold_elsewhere
+):
     """The two ways the app starts a child: a tool server's process and a spawn worker."""
     url, root = _url(tmp_path / "a.db"), tmp_path / "p"
     server = hold_elsewhere(url, root, _CHILDREN)
@@ -170,8 +196,11 @@ def test_a_child_that_outlives_the_server_does_not_keep_the_lock(tmp_path, hold_
     try:
         if sys.platform.startswith("linux"):
             for pid in children:
-                links = [os.readlink(fd) for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir()
-                         if fd.is_symlink()]
+                links = [
+                    os.readlink(fd)
+                    for fd in pathlib.Path(f"/proc/{pid}/fd").iterdir()
+                    if fd.is_symlink()
+                ]
                 assert not [link for link in links if "studio-server.lock" in link]
         server.kill()
         server.wait()
@@ -206,7 +235,9 @@ def test_a_disk_without_file_locks_has_its_own_message(tmp_path, monkeypatch):
         raise OSError(errno.ENOLCK, "No locks available")
 
     monkeypatch.setattr(fcntl, "flock", _no_locks)
-    with pytest.raises(app_workers.StoreRefused, match="must support file locks") as refused:
+    with pytest.raises(
+        app_workers.StoreRefused, match="must support file locks"
+    ) as refused:
         app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     assert IN_USE not in str(refused.value)
     # What the other callers of `file_lock` get is unchanged.
@@ -214,19 +245,25 @@ def test_a_disk_without_file_locks_has_its_own_message(tmp_path, monkeypatch):
         pass
 
 
-def test_an_unreadable_holder_does_not_change_the_refusal(tmp_path, hold_elsewhere, monkeypatch):
+def test_an_unreadable_holder_does_not_change_the_refusal(
+    tmp_path, hold_elsewhere, monkeypatch
+):
     monkeypatch.setattr(app_workers, "BUSY_WAIT_S", 0.0)
     hold_elsewhere(_url(tmp_path / "a.db"), tmp_path / "p")
     lock = tmp_path / f".a.db{app_workers.DATABASE_LOCK_SUFFIX}"
     for content in (b"", b"\0\0", b"\xff\xfe", b"not a number"):
         lock.write_bytes(content)
-        with pytest.raises(app_workers.StoreRefused, match=f"{IN_USE} is already using"):
+        with pytest.raises(
+            app_workers.StoreRefused, match=f"{IN_USE} is already using"
+        ):
             app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "q")
 
 
 def test_a_projects_folder_that_cannot_hold_a_lock(tmp_path):
     (tmp_path / "p").write_text("a file, not a folder")
-    with pytest.raises(app_workers.StoreRefused, match="Cannot create a lock file"):
+    with pytest.raises(
+        app_workers.StoreRefused, match="Cannot use the projects folder"
+    ):
         app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     assert app_workers._HELD == {}
 
@@ -264,7 +301,9 @@ def test_a_blocked_folder_is_locked_once_it_answers(tmp_path, blocked_folder, ca
     _wait_for(lambda: len(app_workers._HELD) == 2)
 
 
-def test_a_blocked_folder_that_turns_out_taken(tmp_path, blocked_folder, hold_elsewhere, caplog):
+def test_a_blocked_folder_that_turns_out_taken(
+    tmp_path, blocked_folder, hold_elsewhere, caplog
+):
     hold_elsewhere(_url(tmp_path / "b.db"), tmp_path / "p")
     app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     blocked_folder.set()
@@ -272,18 +311,76 @@ def test_a_blocked_folder_that_turns_out_taken(tmp_path, blocked_folder, hold_el
     assert f"stop this server (process {os.getpid()})" in caplog.text
 
 
-def test_a_refused_consent_still_starts(tmp_path, monkeypatch, caplog):
+def test_a_refused_consent_still_starts_and_locks_later(tmp_path, monkeypatch, caplog):
     """`fs_permission` answers requests with the way to allow access."""
-    def _denied(_path):
+    allowed = threading.Event()
+    real = os.scandir
+
+    def _denied(path):
+        if allowed.is_set():
+            return real(path)
         raise PermissionError(errno.EPERM, "Operation not permitted")
 
     monkeypatch.setattr(app_workers.os, "scandir", _denied)
+    monkeypatch.setattr(app_workers, "FOLDER_RETRY_S", 0.1)
     monkeypatch.setattr(app_workers.sys, "platform", "linux")
     with pytest.raises(app_workers.StoreRefused, match="Operation not permitted"):
         app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     monkeypatch.setattr(app_workers.sys, "platform", "darwin")
     app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     assert "macOS refused access" in caplog.text
+    assert len(app_workers._HELD) == 1  # the database
+    allowed.set()
+    _wait_for(lambda: len(app_workers._HELD) == 2)
+    assert caplog.text.count("macOS refused access") == 1
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_lock_file_of_another_user_is_named(tmp_path, monkeypatch, platform):
+    """Left by a run as root, say. Not a refused consent, also on macOS."""
+    monkeypatch.setattr(app_workers.sys, "platform", platform)
+    lock = tmp_path / "p" / app_workers.PROJECTS_LOCK_NAME
+
+    def _chmod(path, mode):
+        if str(path) == str(lock):
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(durable.os, "chmod", _chmod)
+    with pytest.raises(
+        app_workers.StoreRefused, match="belongs to another user"
+    ) as refused:
+        app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
+    assert str(lock) in str(refused.value) and "delete that file" in str(refused.value)
+    assert app_workers._HELD == {}
+
+
+def test_two_starts_waiting_for_one_folder_do_not_accuse_each_other(
+    tmp_path, blocked_folder, monkeypatch, caplog
+):
+    real = durable.file_lock
+
+    def _slow(*args, **kwargs):
+        time.sleep(0.1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(durable, "file_lock", _slow)
+    monkeypatch.setattr(app_workers, "BUSY_WAIT_S", 0.2)
+    for _ in range(2):
+        app_workers.hold_project_store("sqlite://", tmp_path / "p")
+    caplog.set_level(logging.INFO)
+    blocked_folder.set()
+    _wait_for(lambda: caplog.text.count("its server lock is taken") == 2)
+    assert not [r for r in caplog.records if r.levelno == logging.CRITICAL]
+
+
+def test_the_holder_is_written_without_touching_the_locked_byte(tmp_path):
+    """Windows locks byte 0. A truncated file there makes the next start fail
+    before it can wait, and the number must be readable next to the lock."""
+    path = tmp_path / "x.lock"
+    path.write_bytes(b"\0" + b"4194304".ljust(12) + b"\0\0")
+    app_workers._write_pid(str(path))
+    assert path.read_bytes() == b"\0" + str(os.getpid()).encode().ljust(12) + b"\0\0"
+    assert app_workers._holder_pid(str(path)) == os.getpid()
 
 
 # ── the lock file is not a project ──────────────────────────────────────────
@@ -308,9 +405,14 @@ def test_the_lock_file_is_never_a_project(client):
     assert lock.name not in legacy_migrate._scan_legacy_entries()
     assert lock.name not in {p.dir_name for p in legacy_import.inventory(root)}
     for org_segment in (True, False):
-        assert lock not in storage_reconcile._candidate_dirs(root, org_segment=org_segment)
+        assert lock not in storage_reconcile._candidate_dirs(
+            root, org_segment=org_segment
+        )
     bundle = client.get("/api/projects/Beside the lock/bundle")
     assert bundle.status_code == 200
-    assert not [n for n in zipfile.ZipFile(io.BytesIO(bundle.content)).namelist()
-                if "server.lock" in n]
+    assert not [
+        n
+        for n in zipfile.ZipFile(io.BytesIO(bundle.content)).namelist()
+        if "server.lock" in n
+    ]
     assert lock.is_file()

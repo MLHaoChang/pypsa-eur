@@ -5,12 +5,14 @@ server drops it when that connection ends, so a crashed process frees it at
 once. A transaction lock, not a session lock: behind a transaction-pooling
 PgBouncer a session lock would stay on the pooled connection after a crash.
 """
+
 from __future__ import annotations
 
 import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, Connection
@@ -25,6 +27,8 @@ logger = logging.getLogger(__name__)
 UNREACHABLE_WAIT_S = 60.0
 RETRY_S = 2.0
 CHECK_S = 15.0
+# A network path can go silent without an error, so no step waits longer.
+ANSWER_S = 15.0
 # After a broken connection the database may still count our old one as alive,
 # for up to the keepalive time set in `_try_lock`. Only a lock still taken after
 # that belongs to another server.
@@ -49,46 +53,105 @@ _KEEPALIVE = text(
 )
 
 
+# The same on our side of the connection.
+_CONNECT = {
+    "connect_timeout": 5,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 30_000,
+}
+
+
+def _close(connection: Connection) -> None:
+    try:
+        connection.invalidate()
+        connection.close()
+    except SQLAlchemyError:
+        pass
+
+
 class PostgresLock:
     """Holds the lock and takes it again when the connection breaks."""
 
     def __init__(self, url: URL) -> None:
-        self._engine = create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": 5})
+        self._engine = create_engine(url, poolclass=NullPool, connect_args=_CONNECT)
         self._connection: Connection | None = None
         self._stop = threading.Event()
-        self.store = f"the Postgres database {url.database} on {url.host or 'this machine'}"
+        self.store = (
+            f"the Postgres database {url.database} on {url.host or 'this machine'}"
+        )
 
-    def _try_lock(self) -> bool:
-        """True when this process now holds the lock; raises when unreachable."""
+    def _ask(self, step: Callable[[], Connection | None]) -> Connection | None:
+        """Run ``step`` for at most ``ANSWER_S``; TimeoutError after that.
+
+        A step that never answers keeps its thread. The connection stays that
+        thread's: it closes it when the step ends, never while it is in use.
+        """
+        settle, done = threading.Lock(), threading.Event()
+        state: dict = {"late": False, "result": None, "error": None}
+
+        def _run() -> None:
+            result, error = None, None
+            try:
+                result = step()
+            except SQLAlchemyError as exc:
+                error = exc
+            with settle:
+                state.update(result=result, error=error)
+                late = state["late"]
+                done.set()
+            if late and result is not None:
+                _close(result)
+
+        threading.Thread(
+            target=_run, name="postgres-store-lock-step", daemon=True
+        ).start()
+        done.wait(ANSWER_S)
+        with settle:
+            if not done.is_set():
+                state["late"] = True
+                raise TimeoutError
+        if state["error"] is not None:
+            raise state["error"]
+        return state["result"]
+
+    def _try_lock(self) -> Connection | None:
+        """A connection that holds the lock, or None when it is taken."""
         connection = self._engine.connect()
         try:
             connection.execute(_KEEP_OPEN)
             connection.execute(_KEEPALIVE)
             if connection.execute(_LOCK).scalar():
-                self._connection = connection  # its transaction stays open
-                return True
+                return connection  # its transaction stays open
         except BaseException:
             connection.close()
             raise
         connection.close()
-        return False
+        return None
 
     def acquire(self) -> None:
         started = time.monotonic()
         busy_since: float | None = None
         while True:
             try:
-                if self._try_lock():
+                self._connection = self._ask(self._try_lock)
+                if self._connection is not None:
                     break
-            except SQLAlchemyError as exc:
+            except (SQLAlchemyError, TimeoutError) as exc:
                 waited = time.monotonic() - started
                 if waited >= UNREACHABLE_WAIT_S:
                     raise app_workers.StoreRefused(
                         f"Cannot reach {self.store} ({type(exc).__name__}) after "
                         f"{waited:.0f} s. Start the database, then start this server again."
                     ) from exc
-                logger.warning("%s is not reachable (%s); trying again for up to %.0f s",
-                               self.store, type(exc).__name__, UNREACHABLE_WAIT_S - waited)
+                logger.warning(
+                    "%s is not reachable (%s); trying again for up to %.0f s",
+                    self.store,
+                    type(exc).__name__,
+                    UNREACHABLE_WAIT_S - waited,
+                )
                 time.sleep(RETRY_S)
                 continue
             now = time.monotonic()
@@ -96,54 +159,67 @@ class PostgresLock:
             if now - busy_since >= app_workers.BUSY_WAIT_S:
                 raise app_workers.in_use(self.store)
             time.sleep(0.2)
-        threading.Thread(target=self._watch, name="postgres-store-lock", daemon=True).start()
+        threading.Thread(
+            target=self._watch, name="postgres-store-lock", daemon=True
+        ).start()
 
-    def _alive(self) -> bool:
+    def _still_held(self) -> bool:
+        connection = self._connection
+
+        def _check() -> Connection:
+            try:
+                connection.execute(text("SELECT 1"))
+            except SQLAlchemyError:
+                _close(connection)
+                raise
+            return connection
+
         try:
-            self._connection.execute(text("SELECT 1"))
+            self._ask(_check)
             return True
-        except SQLAlchemyError:
+        except (SQLAlchemyError, TimeoutError):
+            self._connection = None  # closed by its step
             return False
 
     def _watch(self) -> None:
         lost_at: float | None = None
         while not self._stop.wait(CHECK_S):
             if lost_at is None:
-                if self._alive():
+                if self._still_held():
                     continue
                 lost_at = time.monotonic()
                 logger.error("lost the server lock on %s; taking it again", self.store)
-                self._drop()
             try:
-                if self._try_lock():
-                    lost_at = None
-                    logger.warning("holding the server lock on %s again", self.store)
-                    continue
-            except SQLAlchemyError as exc:
-                logger.error("%s is not reachable (%s); no server lock until it is",
-                             self.store, type(exc).__name__)
+                self._connection = self._ask(self._try_lock)
+            except (SQLAlchemyError, TimeoutError) as exc:
+                logger.error(
+                    "%s is not reachable (%s); no server lock until it is",
+                    self.store,
+                    type(exc).__name__,
+                )
                 continue
-            if time.monotonic() - lost_at >= OWN_GHOST_S:
+            if self._connection is not None:
+                lost_at = None
+                logger.warning("holding the server lock on %s again", self.store)
+            elif time.monotonic() - lost_at >= OWN_GHOST_S:
                 logger.critical(
                     "Two servers are running on %s: another one took its lock while this one "
                     "was disconnected. Save your work and stop this server (process %d).",
-                    self.store, os.getpid())
+                    self.store,
+                    os.getpid(),
+                )
             else:
-                logger.error("the server lock on %s is still taken, by this server's old "
-                             "connection or by another server; trying again", self.store)
-
-    def _drop(self) -> None:
-        connection, self._connection = self._connection, None
-        if connection is not None:
-            try:
-                connection.invalidate()
-                connection.close()
-            except SQLAlchemyError:
-                pass
+                logger.error(
+                    "the server lock on %s is still taken, by this server's old "
+                    "connection or by another server; trying again",
+                    self.store,
+                )
 
     def __exit__(self, *_exc) -> None:
         self._stop.set()
-        self._drop()
+        connection, self._connection = self._connection, None
+        if connection is not None:
+            _close(connection)
         self._engine.dispose()
 
 

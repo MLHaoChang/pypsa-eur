@@ -534,8 +534,9 @@ development server started while the desktop app is open on the same store.
   the new process waits only 5 seconds for the old one. On Kubernetes, use the
   `Recreate` strategy with one replica.
 - **After a crash**, start it again at once. The operating system (or Postgres)
-  releases the lock when the process ends; there is no lock file to delete. If
-  the whole machine vanished, Postgres notices after about a minute.
+  releases the lock when the process ends, so the lock files can stay. If the
+  whole machine vanished, Postgres notices after about a minute. Only a lock file
+  left by another user (a run with `sudo`, say) has to go; the backend then names it.
 - **Postgres must be reachable at startup.** The backend tries for 60 seconds,
   then stops. It used to start anyway and answer 503, without recovering the
   solve queue. Let your process manager restart it.

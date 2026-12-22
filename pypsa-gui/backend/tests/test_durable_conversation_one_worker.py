@@ -181,3 +181,10 @@ def test_uvicorn_reload_serves_with_one_worker(monkeypatch, argv, env, expected)
     assert app_workers.detected() == expected
     if expected[0] == 1:
         assert dc.create_thread()['generation'] == 1
+
+
+def test_uvicorn_workers_outranks_web_concurrency(monkeypatch):
+    """As in uvicorn: some hosts set WEB_CONCURRENCY for every app."""
+    monkeypatch.setenv('WEB_CONCURRENCY', '2')
+    monkeypatch.setenv('UVICORN_WORKERS', '1')
+    assert app_workers.detected() == (1, 'UVICORN_WORKERS')
