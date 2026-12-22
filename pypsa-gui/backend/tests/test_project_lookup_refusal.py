@@ -16,6 +16,13 @@ from db.models import Session as SessionRow
 from services import project_registry
 from services.project_context import ProjectContext
 from services.pypsa_service import PyPSAService
+from tests import test_viewer_role_gate as viewer_role
+from tests.test_viewer_role_gate import _disk
+
+baseline = viewer_role.baseline
+helpers_state = viewer_role.helpers_state
+world = viewer_role.world
+as_user = viewer_role.as_user
 
 BUSES = "/api/network/buses"
 REFUSAL = {
@@ -135,6 +142,8 @@ def test_the_middlewares_binding_reaches_the_route(
 def test_a_request_that_arrives_without_a_binding_is_refused(
     client, api_project, monkeypatch, session_ctx, how
 ):
+    """The dependency's own refusal is the safety net: it is reached only when
+    the middleware's binding is missing, so the test takes that one away."""
     _open(client, api_project)
     mine = session_ctx(client)
     monkeypatch.setattr(PyPSAService, "bind_request_scope", lambda *_a: None)
@@ -372,3 +381,48 @@ def test_the_app_never_sets_the_mark():
         ("pypsa_service.py", "if ctx.adoptable or local_mode.is_local_mode():"),
         ("pypsa_service.py", "session. The exception is a context marked `adoptable`, which only the"),
     ]
+
+
+# ── A viewer ─────────────────────────────────────────────────────────────────
+
+def _pool_empty(monkeypatch) -> None:
+    """From the dependency's lookup on, no database read is answered."""
+    from sqlalchemy.orm import Session as OrmSession
+
+    def lookup(*_a, **_k):
+        monkeypatch.setattr(OrmSession, "get", _timeout)
+        monkeypatch.setattr(OrmSession, "execute", _timeout)
+        monkeypatch.setattr(OrmSession, "query", _timeout)
+        _timeout()
+
+    monkeypatch.setattr(deps, "resolve_request_session", lookup)
+
+
+@pytest.mark.parametrize("target", ["active", "named"])
+@pytest.mark.parametrize("fails", ["one lookup", "every read after it"])
+def test_a_viewers_write_stays_refused_when_a_lookup_fails(
+    world, as_user, monkeypatch, session_ctx, target, fails
+):
+    viewer = as_user(world["viewer"])
+    _activate(viewer, world["project"])
+    mine, disk = session_ctx(viewer), _disk(world["path"])
+    before = _state(world["session_local"], mine)
+
+    def write():
+        if target == "active":
+            return _write(viewer)
+        return viewer.post(f"/api/projects/{world['project']}", params={"force": True})
+
+    assert write().status_code == 403
+    with monkeypatch.context() as m:
+        if fails == "one lookup":
+            _break(m, "dependency")
+        else:
+            _pool_empty(m)
+        if fails == "one lookup":
+            assert write().status_code == 403
+        else:
+            _refused(write())
+    assert _state(world["session_local"], mine) == before
+    assert _disk(world["path"]) == disk
+    assert write().status_code == 403

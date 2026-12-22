@@ -48,8 +48,8 @@ _LOOKUP_REFUSED = (
 
 
 class ProjectLookupUnavailable(Exception):
-    """A signed-in request arrived without its project. `main` answers it
-    with `project_lookup_refusal`."""
+    """A signed-in request arrived without its project, or its write could not
+    be checked. `main` answers it with `project_lookup_refusal`."""
 
 
 def is_logout(request: Request) -> bool:
