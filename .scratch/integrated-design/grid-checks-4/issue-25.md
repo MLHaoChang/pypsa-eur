@@ -28,7 +28,7 @@ GK GridSpine (11) confirmed the GO and the conditions. UX (68) gave the words of
 
 Left:
 
-1. The rest of the wider tests (`test_campus_electrical_service.py`, `test_campus_contingency_list.py`, `test_grid_readiness.py`, `test_campus_grid_code_service.py`), `prepush.sh`, `mp-code-review`.
+1. `prepush.sh`, `mp-code-review`, and the mutants of the two service modules on the last code. The wider tests passed: `test_campus_electrical_service.py` (136), `test_campus_contingency_list.py` (50), `test_grid_readiness.py` (201), `test_campus_grid_code_service.py` (169). They ran while the last wording change was made, so CI has to confirm them. One mutant that survived in `_planning_counts` is equivalent: without `failures` in the check of an open connection, `not_judged` == `cases` beside a fail still disagrees with the table's rows.
 2. The PR, stacked on `claude/one-connection-checks`, with the readers of the summary and the table: `grid_readiness._planning_judged`, `get_state` (`_planning_results`), which the campus endpoint and the chat tool serve; no page, report or workbook reads it by name (searched, not proven). Then GK GridSpine (11), UX (68) and the second pass (18).
 
 Follow-up to check: `solve_cases` also runs the transformer outages of the sizing with the grid connected on such a site. Does that decide the rating of a transformer that is not at the connection point?
