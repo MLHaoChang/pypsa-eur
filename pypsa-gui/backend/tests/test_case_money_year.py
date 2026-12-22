@@ -1,0 +1,344 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""Costs in another money year than the case's are converted once, in the case builder (owner decisions
+MONEY-YEAR-2 and MONEY-YEAR-3; `.scratch/integrated-design/issues/29-money-year.md`; GK finance's conditions).
+
+The IPP plant is the shipped case with two money years: its pack prices are 2025 EUR, the case is 2030 EUR."""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+
+import pytest
+
+from project_templates import eh_templates as T
+from services.asset_schema import provenance
+from services.finance.case import ExtraOwnerAsset, FinanceRefused
+from services.finance.money_year import in_money_of
+from tests.test_eh_ipp import TID, _case, _module_backend, _solve  # noqa: F401  (fixture)
+
+F5 = 1.02**5
+#: The IPP case with its money years left as they were read before (nothing converted).
+UNCONVERTED = {
+    "project_post_tax_npv": 12888498.92,
+    "equity_post_tax_npv": -11189722.58,
+}
+#: Hand-applied on the unconverted case: every part and the fixed O&M lines x 1.02^5.
+CONVERTED = {
+    "project_post_tax_npv": -1264268.07,
+    "equity_post_tax_npv": -24961370.61,
+}
+
+
+@pytest.fixture(scope="module")
+def ipp(_module_backend):  # noqa: F811
+    n, cfg, _da = _solve(T.solver_config(TID))
+    return n, cfg
+
+
+@pytest.fixture
+def stamps(ipp):
+    """The network's provenance, restored after a test that edits it."""
+    n, _cfg = ipp
+    kept = copy.deepcopy(n.meta)
+    yield n.meta["asset_params"]
+    n.meta = kept
+
+
+def _fin(cfg, **over):
+    return {**cfg.finance, **over}
+
+
+def _costs(case):
+    return {(a.name, p.name): p.overnight_cost for a in case.assets for p in a.parts}
+
+
+def _fom(case, side="templates"):
+    return {ln.source_id: ln.amount for t in getattr(case, side) for ln in t.lines if ln.stream == "fom"}
+
+
+def _records(case, converted=True):
+    return {(c.asset, c.item): c for c in case.money_conversions if (c.converted is not None) is converted}
+
+
+# ── the formula ──────────────────────────────────────────────────────────────
+
+
+def test_one_million_of_2025_is_1_104_million_of_2030():
+    assert in_money_of(1e6, 2025, 2030, 0.02) == pytest.approx(1104080.80, abs=0.01)
+    assert in_money_of(1e6, 2030, 2030, None) == 1e6
+    assert in_money_of(None, 2025, 2030, 0.02) is None
+    assert in_money_of(1e6, 2025, 2030, None) is None  # no rate is not 0 %
+
+
+# ── the plant ────────────────────────────────────────────────────────────────
+
+
+def test_the_years_agree_and_every_figure_stays(ipp):
+    n, cfg = ipp
+    case, res = _case(n, cfg, _fin(cfg, currency_year=2025))
+    assert case.money_conversions == ()
+    for k, v in UNCONVERTED.items():
+        assert res.metrics[k] == pytest.approx(v, abs=0.01)
+    assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0798706, abs=1e-7)
+    assert sum(a.overnight_cost for a in case.assets) == pytest.approx(122241220.23, abs=0.01)
+
+
+def test_the_plant_is_converted_part_by_part_with_its_upkeep(ipp):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    case, res = _case(n, cfg)
+    assert _costs(case) == pytest.approx({k: v * F5 for k, v in _costs(before).items()})
+    assert _fom(case) == pytest.approx({k: v * F5 for k, v in _fom(before).items()})
+    for a in case.assets:
+        assert a.overnight_cost == pytest.approx(sum(p.overnight_cost for p in a.parts))
+    # Only the costs move: prices, bills and the variable O&M are the case's own money.
+    def rest(c):
+        return [(ln.key, ln.amount) for t in c.templates for ln in t.lines if ln.stream != "fom"]
+    assert rest(case) == rest(before)
+    for k, v in CONVERTED.items():
+        assert res.metrics[k] == pytest.approx(v, abs=0.01)
+
+
+def test_each_converted_cost_keeps_its_original_year_and_rate(ipp):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    case, _ = _case(n, cfg)
+    got = _records(case)
+    assert set(got) == {
+        ("wind_farm", "investment"), ("wind_farm", "fixed_om"), ("pv_plant", "investment"),
+        ("pv_plant", "fixed_om"), ("bess", "power"), ("bess", "energy"), ("bess", "fixed_om"),
+    }  # fmt: skip
+    r = got["wind_farm", "investment"]
+    assert r.amount == pytest.approx(_costs(before)["wind_farm", "investment"])
+    assert (r.currency, r.money_year, r.to_year, r.rate) == ("EUR", 2025, 2030, 0.02)
+    assert r.converted == pytest.approx(r.amount * F5)
+    # The pack records no money year for upkeep: it is the investment's, said so.
+    assert got["wind_farm", "fixed_om"].note == "year_from_investment"
+    assert _records(case, converted=False) == {}
+
+
+def test_a_second_build_gives_the_same_case(ipp):
+    from services.results.finance_case import finance_case_hash
+
+    n, cfg = ipp
+    meta = copy.deepcopy(n.meta)
+    first, second = _case(n, cfg)[0], _case(n, cfg)[0]
+    assert finance_case_hash(first) == finance_case_hash(second)
+    assert n.meta == meta and n.generators.at["wind_farm", "overnight_cost"] == pytest.approx(
+        _costs(first)["wind_farm", "investment"] / F5 / 60.0
+    )
+
+
+def test_a_replacement_is_converted_once_and_escalated_once(ipp):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    _case_, res = _case(n, cfg)
+    x, paid = next((x, v) for x, v in res.op.replacement_items if x.part == "power")
+    want = _costs(before)["bess", "power"] * 1.02**5 * 1.02 ** (x.year - 2030)
+    assert x.year > 2030 and paid == pytest.approx(want)
+
+
+def test_the_typed_part_of_the_battery_stays_and_the_pack_part_moves(ipp, stamps):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    provenance.mark_customised(n, "StorageUnit", "bess", ["inv_power_overnight"])
+    case, _ = _case(n, cfg)
+    was, now = _costs(before), _costs(case)
+    assert now["bess", "power"] == was["bess", "power"]
+    assert now["bess", "energy"] == pytest.approx(was["bess", "energy"] * F5)
+    bess = next(a for a in case.assets if a.name == "bess")
+    assert bess.overnight_cost == pytest.approx(now["bess", "power"] + now["bess", "energy"])
+    kept = _records(case, converted=False)
+    assert kept["bess", "power"].note == "no_money_year"
+    # The battery's upkeep is a share of the power part only, so it stays with it.
+    fom = "fom:StorageUnit:bess"
+    assert _fom(case)[fom] == pytest.approx(_fom(before)[fom])
+
+
+@pytest.mark.parametrize("edit", ["typed_cost", "typed_upkeep", "other_source"])
+def test_upkeep_without_a_year_moves_only_with_its_own_pack_investment(ipp, stamps, edit):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    if edit == "typed_cost":
+        provenance.mark_customised(n, "Generator", "wind_farm", ["overnight_cost"])
+    elif edit == "typed_upkeep":
+        provenance.mark_customised(n, "Generator", "wind_farm", ["fom_cost"])
+    else:
+        stamps["Generator"]["wind_farm"]["fom_cost"]["source"] = "another source"
+    case, _ = _case(n, cfg)
+    wind, pv = "fom:Generator:wind_farm", "fom:Generator:pv_plant"
+    assert _fom(case)[wind] == pytest.approx(_fom(before)[wind])
+    assert _fom(case)[pv] == pytest.approx(_fom(before)[pv] * F5)
+    assert _records(case, converted=False)["wind_farm", "fixed_om"].note == "no_money_year"
+
+
+def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(ipp, stamps):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    stamps["Generator"]["wind_farm"]["overnight_cost"]["currency"] = "GBP"
+    stamps["Generator"]["pv_plant"]["overnight_cost"]["source"] = "a note"
+    case, _ = _case(n, cfg)
+    for name, why in (("wind_farm", "other_currency"), ("pv_plant", "no_currency")):
+        assert _costs(case)[name, "investment"] == _costs(before)[name, "investment"]
+        assert _records(case, converted=False)[name, "investment"].note == why
+
+
+def test_kept_equipment_upkeep_is_converted_on_the_site_as_it_stands_too(ipp):
+    """An asset on both sides must not leave a difference between them."""
+    from services.results.case_money import to_case_money
+
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    from models.finance import FinanceInputs
+
+    owned = [("Generator", "wind_farm")]
+    out = to_case_money(
+        n, owned, before.assets, before.templates, before.templates,
+        FinanceInputs.model_validate(cfg.finance), 2030,
+    )  # fmt: skip
+    assert out.templates == out.counterfactual != before.templates
+
+
+# ── no figure, with the reason ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "over,code",
+    [
+        ({"escalation": {"opex": 0.02, "fuel": 0.02, "tariff": 0.02, "ppa": 0.02, "export": 0.02}},
+         "escalation_missing:capex"),
+        ({"price_basis": "real"}, "money_year_real_basis"),
+        ({"currency_year": 2031}, "money_year_after_base_year:2031:2030"),
+    ],
+    ids=["no_rate", "real_basis", "after_base_year"],
+)  # fmt: skip
+def test_a_conversion_that_cannot_be_made_gives_no_figure(ipp, over, code):
+    n, cfg = ipp
+    with pytest.raises(FinanceRefused) as exc:
+        _case(n, cfg, _fin(cfg, **over))
+    assert exc.value.code == code
+    assert "wind_farm" in str(exc.value) and "2025" in str(exc.value)
+
+
+def test_the_same_inputs_run_when_no_conversion_is_due(ipp, stamps):
+    n, cfg = ipp
+    case, _ = _case(n, cfg, _fin(cfg, currency_year=2025, price_basis="real"))
+    assert case.money_conversions == ()
+    for assets in stamps.values():
+        for fields in assets.values():
+            for e in fields.values():
+                if e.get("currency_year"):
+                    e["currency_year"] = 2031
+    case, _ = _case(n, cfg, _fin(cfg, currency_year=2031))
+    assert case.money_conversions == ()
+
+
+def test_a_case_that_states_no_money_year_converts_nothing_and_names_the_years(ipp):
+    n, cfg = ipp
+    before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
+    case, _ = _case(n, cfg, _fin(cfg, currency_year=None))
+    assert _costs(case) == _costs(before) and _fom(case) == _fom(before)
+    r = _records(case, converted=False)["wind_farm", "investment"]
+    assert (r.money_year, r.note) == (2025, "no_case_year")
+
+
+# ── the grid equipment ───────────────────────────────────────────────────────
+
+
+def _transformer(**over):
+    kw = dict(
+        name="campus:TR#1", kind="transformer", basis="lump", quantity=2.0, build_year=2030,
+        parts=[{"name": "investment", "upfront_per_unit": 1e6, "lifetime": 40.0, "fom_share": 0.015}],
+        source="campus_study", source_hash="0123456789abcdef", money_year=2025,
+    )  # fmt: skip
+    return ExtraOwnerAsset(**{**kw, **over})
+
+
+def _case_with(n, cfg, extras, fin=None):
+    import routers.results as R
+    from models.finance import FinanceInputs
+    from services.results.finance_case import build_finance_case
+    from tests import test_eh_ipp as I
+
+    return build_finance_case(
+        n, cfg, FinanceInputs.model_validate(fin or cfg.finance), result_df=R._result_df,
+        lost_load=I._STATE.get("last_lost_load"), extra_assets=(extras,),
+    )  # fmt: skip
+
+
+def test_the_grid_equipment_its_upkeep_and_its_renewals_are_converted(ipp):
+    from services.finance.case import CampusRenewal
+
+    n, cfg = ipp
+    e = _transformer(
+        renewals=(CampusRenewal("investment", 2045, 2e6, "campus:TR#2", None),), service_to=2045.0,
+    )  # fmt: skip
+    case = _case_with(n, cfg, e)
+    got = next(a for a in case.assets if a.name == e.name)
+    assert got.overnight_cost == pytest.approx(2e6 * F5)
+    fom = next(ln.amount for ln in case.templates[0].lines if ln.key == f"extra_asset_fom:{e.name}")
+    assert fom == pytest.approx(-0.015 * 2e6 * F5)
+    kept = case.extra_assets[0]
+    assert kept.renewals[0].amount == pytest.approx(2e6 * F5)
+    assert kept.money_year is None  # in the case's money now: nothing converts it again
+    rec = _records(case)
+    assert rec[e.name, "investment"].amount == pytest.approx(2e6)
+    assert (e.name, "investment, bought 2045") in rec
+
+
+def test_grid_equipment_in_the_cases_money_keeps_the_case_hash(ipp):
+    from services.results.finance_case import finance_case_hash
+
+    n, cfg = ipp
+    fin = _fin(cfg, currency_year=2025)
+    same, unsaid = _transformer(), _transformer(money_year=None)
+    a, b = _case_with(n, cfg, same, fin), _case_with(n, cfg, unsaid, fin)
+    assert finance_case_hash(a) == finance_case_hash(b) and a.money_conversions == ()
+
+
+def test_grid_equipment_alone_refuses_without_a_rate(ipp, stamps):
+    n, cfg = ipp
+    stamps.clear()
+    fin = _fin(cfg, escalation={k: v for k, v in cfg.finance["escalation"].items() if k != "capex"})
+    with pytest.raises(FinanceRefused) as exc:
+        _case_with(n, cfg, _transformer(), fin)
+    assert exc.value.code == "escalation_missing:capex" and "campus:TR#1" in str(exc.value)
+
+
+# ── stored results ───────────────────────────────────────────────────────────
+
+
+def _key(n, cfg, **over):
+    import threading
+
+    import routers.results as R
+
+    return R._ic_assumptions(
+        dataclasses.replace(cfg, finance=_fin(cfg, **over)), n, lock=threading.RLock()
+    )[1]
+
+
+def test_a_stored_case_with_a_conversion_due_goes_out_of_date(ipp, stamps):
+    n, cfg = ipp
+    parts = _key(n, cfg)
+    assert parts["money_years"]
+    assert "money_years" not in _key(n, cfg, currency_year=2025)
+    assert "money_years" not in _key(n, cfg, currency_year=None)
+    # A case that now gives no figure gave one before: it goes out of date too.
+    assert _key(n, cfg, price_basis="real")["money_years"] == parts["money_years"]
+    stamps["Generator"]["wind_farm"]["overnight_cost"]["currency_year"] = 2024
+    assert _key(n, cfg)["money_years"] != parts["money_years"]
+
+
+@pytest.mark.parametrize("tid", sorted(T.TEMPLATE_META))
+def test_only_the_template_with_two_money_years_is_touched(tid):
+    from models.finance import FinanceInputs
+    from services.results.case_money import money_years_digest
+
+    raw = T.solver_config(tid)
+    fin = FinanceInputs.model_validate(raw["finance"])
+    due = money_years_digest(T.BUILDERS[tid](), raw["commercial"], fin)
+    assert (due is not None) is (tid == TID)
