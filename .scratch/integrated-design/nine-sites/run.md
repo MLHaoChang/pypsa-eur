@@ -28,7 +28,7 @@ Not run: the three staged data-centre, hydrogen and microgrid sites, ammonia, co
 
 Done: the field in the API, the app, the chat attribute list and the guide; the campus form; the scorecard's words; the invested campus keeps `pypsa_names`; the hybrid plant's template sets the field.
 
-Built on a recommendation that GK GridSpine (9) has not answered yet (message sent 22 December):
+**Not as GK GridSpine (9) requires.** Its answer came after the build. It is in issue 24 on `claude/reliability-network-spec` @6fe50c17e7, conditions 6 to 10, and holds over this file. What the branch has today:
 
 - While two opposite links do not say whether they are one connection, **every** case of the outage check reads `not_judged`, not only the two halves. The flow splits over the two in every case, so a unit outage "fails" on a 20 MW half or "passes" on half the flow.
 - `transformer_loading` then reads `unknown`, as is and with measures, in both compliance tables (`_loading_not_judged` in `campus_study.py`; the reason travels in the run's manifest under `unstated_connections`, written only when there is one).
@@ -39,7 +39,20 @@ Tests that passed: `test_one_connection.py` 38; `test_grid_readiness_gc03.py`, `
 
 Left:
 
-1. GK's answer to the two points, UX (65)'s answer on the words and on the group (General or Electrical).
+1. GK's conditions 6 to 10. Against the branch:
+   - 6: only a case that would pass reads `not_judged`. **A fail stays a fail**, with the reason in its note; the branch turns it into `not_judged`, and `grid_readiness._planning_counts` and its tests expect all cases or none. Also for imported lists.
+   - 7: `transformer_loading`, `campus_voltage`, `pcc_reactive`, `pcc_q_band`, `pcc_power_factor`: a pass becomes unknown, a fail stays with the note; the branch changes only `transformer_loading`, and its fails too. `pcc_voltage` only behind a grid impedance. `switchgear` stays judged, with a sentence. The group is not "adequate" in the sizing table, and neither investment method buys for it.
+   - 8 strength, 9 every reader of "unknown" and "not_judged": nothing done. 10 one function: `unstated_connections` decides, but the outage check asks the project and the sizing stage the manifest.
+   - Tests: GK's case (load 140 MW, wind 60, import link 90, export link 100, import 80), at 110 and 20 kV.
+   - Allowed split: PR 1 = the field, one cable, conditions 1 to 6 and part B; PR 2 = 7 to 9.
+   UX (65)'s changes, GO otherwise, group General:
+   - Long help: "The cable or transformer that this link is part of. Links with the same text are one connection, for example the import and the export link of one grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links that are separate connections a different text each. This does not change the solve."
+   - Suggest the texts other links already use while typing (a datalist, as in `AssistantModelSettings.tsx`); if the panel cannot, a line under the field: "Same connection as: <links>" or "No other link has this text."
+   - Campus form: "Links of this connection" as one read-only line, names separated by commas.
+   - Reason: "Not judged: the project does not say whether the links “grid_export” and “grid_import” are one connection. They join the same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If they are two, give each a different text. Then select “Draft again” under Campus file." The draft note without "Not judged: ". One sentence per pair, five, then "and N more", tested at six. Once per pair in one list. On the row a link "Links >" that opens one of the two, with Back, if it can be made.
+   - Refusals, no lists in Python form: "The campus file draws the links “grid_import” and “grid_export” as one connection, “GRID_CONNECT”, but the project no longer gives them the same “Physical connection”. Select “Draft again” under Campus file." / "The project gives the links “grid_import” and “grid_export” the same “Physical connection”, but the campus file draws them as separate connections: “A” and “B”. Select “Draft again” under Campus file." / "The links “a” and “b” have the same “Physical connection”, “grid connection”, but do not join the same two electrical buses. Correct the text or the buses."
+   - Shots, crops of at most 800 px: field with help, campus form, the not-judged scorecard rows in Guided and Expert, one dark, one refusal.
+   GridSpine 02 (session_01G7qCunBzYyJzVrXyLNwniq) merges campus files by `pypsa_name`; whoever lands second teaches its merge the list `pypsa_names`.
 2. `scripts/coord/prepush.sh`: **not run**. `tests/gridspine/test_campus_run_pin.py`, `test_campus_invest.py` and `test_carries_hour.py`: not run since the last change.
 3. Mutants, not finished: `producers/campus.py`, `drivers/campus_study.py`, `ingest/campus.py` against `test_one_connection.py`; `static/loadflow.py` against `test_carries_hour.py`; `grid_readiness.py` against `test_grid_readiness_gc03.py`; `--base` the "before" commit.
 4. The other five templates.
@@ -47,7 +60,7 @@ Left:
 
 ## Conditions of issue 24 compared with the branch
 
-1 same two buses, else refused by name: done. 2 size per direction, then the larger: done. 3 leads back to every link: done; every other reader of `pypsa_name` looks up units, not cables. 4 old projects: done, see above. 5 counted once, and a changed field makes the campus out of date: done, by the results' network fingerprint and by the refusal of a run.
+1 same two buses, else refused by name: done. 2 size per direction, then the larger: done. 3 leads back to every link: done; every other reader of `pypsa_name` looks up units, not cables. 4 old projects: widened by condition 6, see above. 5 counted once, and a changed field makes the campus out of date: done, by the results' network fingerprint and by the refusal of a run.
 
 ## Issue 23: plan, nothing written (empty branch `claude/control-strategy-reason`, not pushed)
 
