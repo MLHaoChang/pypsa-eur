@@ -57,13 +57,13 @@ import math
 import numpy as np
 
 from gridspine.static import parallel
+from gridspine.static import every_hour
 from gridspine.static.every_hour import alike_hours, judge_hours
 
-#: What the checks judge: every hour of the plan (E3-09), and in E2, E3 and
-#: E5 which gensets count (owner, 2026-12-22: OFFGRID-DIESEL-1,
+#: Which gensets count in E2, E3 and E5 (owner, 2026-12-22: OFFGRID-DIESEL-1,
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
 #: judged under an earlier one and is out of date.
-RUNNING_RULE = "every-hour-1"
+RUNNING_RULE = "running-gensets-1"
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -1611,6 +1611,12 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
             "e4_cache": {}}                       # hours with the same fleet share one E4 pickup
 
 
+def out_of_date(summary) -> bool:
+    """Whether the frequency check that wrote ``summary`` judged under an
+    earlier rule: of the gensets that count, or of the hours."""
+    return summary.get("running_rule") != RUNNING_RULE or every_hour.out_of_date(summary)
+
+
 def _study_hour(c, hour_key):
     """One island hour of ``campus_frequency_study``: its rows of the
     events, losses, bridge, planned, UPS, keep-running and whole-genset
@@ -1773,7 +1779,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
     if rerun_hours is not None:
         rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
-    alike = alike_hours(hours, [hourly] if iu is None else [hourly, iu], tie_open, rerun_hours)
+    alike = alike_hours(hours, [t.reset_index(drop=True) for t in (hourly, iu) if t is not None], tie_open, rerun_hours)
     ran = judge_hours(hours, _study_hour, _study_context,
                       (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours), alike=alike,
                       n_workers=workers, should_stop=should_stop, progress=progress)

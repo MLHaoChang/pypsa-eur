@@ -203,6 +203,12 @@ def _rule_text(rule) -> str:
         "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
 
 
+def _hours_rule_text(rule) -> str:
+    from services.campus_electrical_service import HOURS_RULE
+
+    return OLD_RULE_TEXT if rule != HOURS_RULE else "The check goes through every hour of the plan."
+
+
 def _static_rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
@@ -242,7 +248,7 @@ KEEP_NOTE = "Only this check was run again with these units."
 
 #: The values of a summary that need a sentence, by its group; every other list of hours reads as text.
 _SUMMARY_TEXT = {
-    "frequency": {"running_rule": _rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
+    "frequency": {"running_rule": _rule_text, "hours_rule": _hours_rule_text, "not_viable_hours": _not_viable_text, "keep_running": _keep_text},
     "static": {"running_rule": _static_rule_text},
 }
 
@@ -253,7 +259,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     rows = []
     for key in keys:
         # a run from before the rule was recorded names none, which says that it used an earlier one
-        if key in ("label", "ledger", "models") or key not in summary and key != "running_rule":
+        if key in ("label", "ledger", "models") or key not in summary and key not in ("running_rule", "hours_rule"):
             continue
         value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):

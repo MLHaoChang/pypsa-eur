@@ -460,6 +460,11 @@ def test_the_summary_says_which_gensets_count_what_fails_and_what_would_help(sav
     assert _tables(island_report(saved))["freq_summary"]["note"] == "Only this check was run again with these units."
 
 
+def test_the_summary_says_that_every_hour_was_checked(saved):
+    _freq(_run_dir(saved), summary={"hours_rule": F.every_hour.HOURS_RULE})
+    assert _item(saved, "hours_rule") == "The check goes through every hour of the plan."
+
+
 def test_nothing_not_viable_and_nothing_to_keep_reads_none(saved):
     _freq(_run_dir(saved), summary={"not_viable_hours": [], "keep_running": []})
     assert (_item(saved, "not_viable_hours"), _item(saved, "keep_running")) == ("none", "none")
@@ -474,8 +479,8 @@ def test_the_note_on_the_check_stands_only_where_a_genset_is_named(saved):
 def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
     """A run from before the rule was recorded names none."""
     _freq(_run_dir(saved), summary=summary)
-    assert _item(saved, "running_rule") == (
-        "This run used an earlier rule. Run the campus study again.")
+    for key in ("running_rule", "hours_rule"):
+        assert _item(saved, key) == "This run used an earlier rule. Run the campus study again."
 
 
 @pytest.mark.parametrize("rule, words", [

@@ -226,9 +226,16 @@ def test_results_turn_stale_when_the_campus_changes(hub):
     assert ce.get_state(hub)["stale"]
 
 
-@pytest.mark.parametrize("name", [ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON])
-@pytest.mark.parametrize("text, stale", [
-    ('{"running_rule": "%s"}', False), ('{"running_rule": "older"}', True), ("{}", True), ("[]", True), ("{", True)])
+_BOTH = '{"running_rule": "%s", "hours_rule": "every-hour-1"}'
+
+
+@pytest.mark.parametrize("name, text, stale", [
+    (ce.cs.FREQ_SUMMARY_JSON, _BOTH, False),
+    (ce.cs.FREQ_SUMMARY_JSON, '{"running_rule": "%s"}', True),        # judged at the critical hours only
+    (ce.cs.FREQ_SUMMARY_JSON, '{"hours_rule": "every-hour-1"}', True),
+    (ce.cs.ISLAND_STATIC_SUMMARY_JSON, '{"running_rule": "%s"}', False),  # its own hours, its own mark
+    *((name, text, True) for name in (ce.cs.FREQ_SUMMARY_JSON, ce.cs.ISLAND_STATIC_SUMMARY_JSON)
+      for text in ('{"running_rule": "older"}', "{}", "[]", "{"))])
 def test_a_run_whose_island_checks_counted_the_gensets_by_another_rule_is_stale(hub, name, text, stale):
     from gridspine.static.frequency import RUNNING_RULE
 

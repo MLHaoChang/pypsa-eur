@@ -87,7 +87,7 @@ def _propose(project, rows, events=None, bridge=(), planned=(), losses=(), tie_o
                                  (D.PCC_CSV, pcc, ("period", "hour", "tie_open"))):
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
-        "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE,
+        "scenarios": sorted(scenarios), "island_hours": hours[:1], "running_rule": F.RUNNING_RULE, "hours_rule": F.every_hour.HOURS_RULE,
         "hours_judged": len(hours) - left_out, "hours_total": len(hours)}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))

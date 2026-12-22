@@ -202,6 +202,7 @@ from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reac
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance, require_solved
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
+from gridspine.static import every_hour
 from gridspine.static.campus_ratings import (
     CableAssumptions,
     SwitchgearAssumptions,
@@ -300,8 +301,8 @@ ISLAND_STATIC_CSV = {
 }
 ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
-FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_judged", "hours_total",
-                     "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
+FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "hours_rule", "hours_total",
+                     "hours_judged", "not_judged_hours", "failing_hours", "bridge_failing_hours", "planned_infeasible_hours",
                      "tie_open_hours", "e1_bridge_note", "running_rule",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
@@ -485,13 +486,12 @@ def _tie_open_hours(pcc) -> set:
 
 def _check_running_rule(run_dir):
     """Refuse to build on a frequency check made under another rule
-    (``frequency.RUNNING_RULE``): its events are not the ones a
+    (``frequency.out_of_date``): its events are not the ones a
     rebuild would run."""
     from gridspine.static import frequency as F
 
     path = run_dir / FREQ_SUMMARY_JSON
-    stored = json.loads(path.read_text()).get("running_rule") if path.is_file() else None
-    if stored != F.RUNNING_RULE:
+    if not path.is_file() or F.out_of_date(json.loads(path.read_text())):
         raise ContractError("the run's frequency check was made under an earlier rule; "
                             "run island_frequency_campus again")
 
@@ -603,17 +603,21 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
     not_judged = no_row | {(int(p), int(h)): f"{F.NOT_VIABLE_CLOSED}: {why}" for p, h, ok, why in zip(
         study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
         if not ok and (p, h) not in tie_open and "seamless" in scenarios}
+    # a pickup that never settles fails its hour, also where every block it reached holds the limits
+    events_fail = {*failing(study.events), *incomplete}
+    # an hour that fails is judged, also where some of its events have no result
+    fails = {*events_fail, *bridge_fail, *infeasible}
+    found = every_hour.summarise({h: True if h in fails else None if h in not_judged else False for h in plan},
+                                 due=sorted(plan), value=float, failed=bool)
     summary = {
         "label": F.LABEL,
         "ledger": list(F.LEDGER),
         "scenarios": scenarios,
         "island_hours": [list(h) for h in critical],
         # every hour of the plan is judged, whatever the ranking picked (E3-09)
-        "hours_judged": len(plan) - len(not_judged),
-        "hours_total": len(plan),
-        "not_judged_hours": [[p, h, not_judged[(p, h)]] for p, h in sorted(not_judged)],
-        # a pickup that never settles fails its hour, also where every block it reached holds the limits
-        "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
+        **every_hour.mark(found),
+        "not_judged_hours": [[p, h, not_judged[(p, h)]] for p, h in found.not_judged],
+        "failing_hours": [list(h) for h in sorted(events_fail)],
         "bridge_failing_hours": [list(h) for h in bridge_fail],
         "planned_infeasible_hours": [list(h) for h in infeasible],
         # E1 and the GFM bridge are not judged at these hours (the tie open)

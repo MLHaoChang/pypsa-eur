@@ -13,7 +13,7 @@ sensitivity: named, never a failure.
 E4 writes a row for each pickup block it reached and stops at one that does
 not settle, so its rows are counted against the blocks of the run's campus
 file; ``pickup_complete`` says whether the last one settled. A run made under
-another rule (``RUNNING_RULE``) is not judged, and one that did not judge every
+another rule (``frequency.out_of_date``) is not judged, and one that did not judge every
 hour of the plan does not pass.
 """
 
@@ -317,7 +317,7 @@ def old_rule(run) -> bool:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
     except (OSError, ValueError):
         return False
-    return isinstance(summary, dict) and summary.get("running_rule") != F.RUNNING_RULE
+    return isinstance(summary, dict) and F.out_of_date(summary)
 
 
 def judge(run, proposed=(), new=()) -> Judgement:

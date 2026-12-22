@@ -122,7 +122,9 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.every_hour import HOURS_RULE
     from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -131,7 +133,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = HOURS_RULE = frequency_out_of_date = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1439,17 +1441,20 @@ def _stale(project, d: Path) -> bool:
 
 
 def _running_rule_pins(run: Path) -> list[Pin]:
-    """The rule for which gensets count in the island checks, against the one
-    applied now: a pin for each summary the run wrote, stale when it was made
-    under another rule, or names none, or cannot be read."""
+    """The rules the island checks were made under, against those applied now:
+    which gensets count, and for the frequency check that every hour is judged.
+    A pin for each summary the run wrote, stale when it was made under another
+    rule, or names none, or cannot be read."""
     pins = []
-    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "hours_rule": HOURS_RULE}),
+                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
-                stored = json.loads((run / name).read_text()).get("running_rule")
+                summary = json.loads((run / name).read_text())
+                stored = str({key: summary.get(key) for key in rules})
             except (OSError, ValueError, AttributeError):
                 stored = None
-            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+            pins.append(Pin(name, stored, lambda now=str(rules): now))
     return pins
 
 

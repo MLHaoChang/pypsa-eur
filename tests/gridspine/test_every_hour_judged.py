@@ -1,9 +1,12 @@
-"""The island frequency check judges every hour of the plan (E3-09).
+"""
+The island frequency check judges every hour of the plan (E3-09).
 
 The ranking picks the worst hours per criterion, and no criterion looks at the
 largest unit trip, the PV that can be lost or a charging battery that trips.
 Oracle: the study of one hour on its own.
 """
+
+import dataclasses
 
 import pandas as pd
 import pytest
@@ -11,7 +14,7 @@ import pytest
 from gridspine.drivers import campus_study as D
 from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
 from gridspine.static import frequency as F
-from gridspine.static.every_hour import alike_hours
+from gridspine.static.every_hour import alike_hours, judged_every_hour
 from tests.gridspine.test_campus_island_frequency_driver import write_run
 from tests.gridspine.test_open_tie_running import rows_, several
 
@@ -75,15 +78,47 @@ def test_an_hour_a_table_leaves_out_is_named_and_not_counted_as_judged(tmp_path)
     ]
 
 
-def test_a_closed_tie_without_an_island_flow_is_not_judged(tmp_path):
-    none = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)  # beyond every former
-    run = run_of(tmp_path / "run", [GOOD, none, GOOD])
+def closed_run(path, hours):
+    run = run_of(path, hours)
     pcc = pd.read_csv(run / D.PCC_CSV).assign(tie_open=False)
     pcc.to_csv(run / D.PCC_CSV, index=False)
-    summary = D.island_frequency_campus(run)
-    assert (summary["hours_judged"], summary["hours_total"]) == (2, 3)
-    ((period, hour, why),) = summary["not_judged_hours"]
+    return run
+
+
+def test_a_closed_tie_without_an_island_flow_is_not_judged(tmp_path, monkeypatch):
+    real = F._island_start
+
+    def start(campus, rows, *a, **k):
+        i4, units = real(campus, rows, *a, **k)
+        if rows["p_mw"].min() != -10.5:
+            return i4, units
+        return dataclasses.replace(i4, viable=False, reason="did not settle"), []
+
+    monkeypatch.setattr(F, "_island_start", start)
+    other = rows_(load=10.5, pv=5.0, gen=5.0, bess=0.5)
+    s = D.island_frequency_campus(closed_run(tmp_path / "run", [GOOD, other, GOOD]))
+    assert s["failing_hours"] == []
+    assert (s["hours_judged"], s["hours_total"]) == (2, 3)
+    ((period, hour, why),) = s["not_judged_hours"]
     assert (period, hour) == (2030, 1) and why.startswith(F.NOT_VIABLE_CLOSED)
+    assert not F.out_of_date(s) and not judged_every_hour(s)
+
+
+def test_an_hour_that_fails_is_judged_also_where_some_events_have_no_result(tmp_path):
+    none = rows_(load=60.0, pv=0.0, gen=0.0, bess=0.0)  # beyond every former
+    run = closed_run(tmp_path / "run", [GOOD, none, GOOD])
+    s = D.island_frequency_campus(run)
+    losses = pd.read_csv(run / D.FREQ_LOSSES_CSV)
+    assert list(losses["i4_viable"]) == [True, False, True]  # E2, E3 and E5 not run
+    assert s["failing_hours"] == [[2030, 1]] and s["not_judged_hours"] == []
+    assert s["hours_judged"] == s["hours_total"] == 3
+
+
+def test_the_summary_carries_both_rules_and_an_older_one_reads_as_out_of_date(tmp_path):
+    s = D.island_frequency_campus(run_of(tmp_path / "run", [GOOD] * 3))
+    assert not F.out_of_date(s) and judged_every_hour(s)
+    for key in ("running_rule", "hours_rule"):
+        assert F.out_of_date({k: v for k, v in s.items() if k != key})
 
 
 def test_the_reruns_also_run_where_an_event_comes_nearest_to_a_limit(tmp_path):
@@ -188,7 +223,7 @@ def test_every_column_of_an_hours_rows_counts(tmp_path, table):
         assert len(set(alike.values())) == 2, column
     later = [(2030, 0), (2035, 0)]
     both = [t.query("hour == 0") for t in tables.values()]
-    both = [pd.concat([t, t.assign(period=2035)]) for t in both]
+    both = [pd.concat([t, t.assign(period=2035)], ignore_index=True) for t in both]
     assert len(set(alike_hours(later, both, set()).values())) == 2
 
 
