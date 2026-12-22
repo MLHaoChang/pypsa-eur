@@ -21,23 +21,29 @@ const TEMPLATE = 'eh_datacenter_staged'
 
 // The panels' other states, made from the project's own payload: [name, mode, theme, change to the payload or a refusal].
 const row = (d, year) => d.periods.find(r => r.period === year)
+const noLoad = d => {
+  const [first, second] = d.periods.map(r => r.period)
+  Object.assign(row(d, first), { availability: null, lole_hours_per_year: null, spofs: null, truncated: null, capped: null })
+  Object.assign(row(d, second), { spofs: [], capped: true })
+  return d
+}
+const groups = d => ({ ...d, common_cause_not_applied: ['Group 1', 'Group 2'],
+  common_cause_partial: [{ group: 'Gensets', out_of_service: ['genset_1'] }] })
+const refused = { error_kind: 'fmeca_period_no_diagram', message: 'refused', periods: [
+  { period: 2030, cause: 'supply', names: ['dc_mv'] }, { period: 2035, cause: null, names: [] }] }
 const CASES = [
   ['periods', 'guided', 'light', d => d],
   ['periods', 'expert', 'light', d => d],
   ['periods', 'expert', 'dark', d => d],
-  ['no-load-not-established', 'guided', 'light', d => {
-    const [first, second] = d.periods.map(r => r.period)
-    Object.assign(row(d, first), { availability: null, lole_hours_per_year: null, spofs: null, truncated: null, capped: null })
-    Object.assign(row(d, second), { spofs: [], capped: true })
-    return d
-  }],
-  ['groups', 'guided', 'light', d => ({ ...d, common_cause_not_applied: ['Group 1', 'Group 2'],
-    common_cause_partial: [{ group: 'Gensets', out_of_service: ['genset_1'] }] })],
-  ['refused', 'expert', 'light', { error_kind: 'fmeca_period_no_diagram', message: 'refused', periods: [
-    { period: 2030, cause: 'supply', names: ['dc_mv'] }, { period: 2035, cause: null, names: [] }] }],
+  ...['guided', 'expert'].flatMap(mode => [
+    ['no-load-not-established', mode, 'light', noLoad],
+    ['groups', mode, 'light', groups],
+    ['refused', mode, 'light', refused],
+  ]),
 ]
 
 const problems = []
+const busy = []
 const written = []
 await fs.mkdir(OUT, { recursive: true })
 const browser = await chromium.launch()
@@ -85,7 +91,13 @@ try {
     const page = await ctx.newPage()
     page.setDefaultTimeout(15000)
     page.on('pageerror', e => problems.push(`${name}/${mode}/${theme}: page error: ${e.message}`))
-    page.on('response', r => { if (r.status() === 409) problems.push(`${name}/${mode}/${theme}: 409 on ${r.url()}`) })
+    // A refused write is a failure. A refused read is printed only: study-chain/assumptions answers 409 network_busy
+    // whenever another read holds the network's lock (gridspine-coherence 26), and none of these pictures shows it.
+    page.on('response', r => {
+      if (r.status() !== 409) return
+      const line = `${name}/${mode}/${theme}: 409 on ${r.request().method()} ${r.url()}`
+      if (r.request().method() === 'GET') busy.push(line); else problems.push(line)
+    })
     try {
       await page.goto(`${BASE}/`); await page.waitForLoadState('networkidle')
       const resume = page.getByRole('link', { name: /Resume project/ })
@@ -94,10 +106,18 @@ try {
       await page.evaluate(async () => { const { showResultsTab } = await import('/src/layout/flowNavigation.ts'); showResultsTab('fmea') })
       const sec = page.getByTestId('fmeca-section')
       await (typeof change === 'object' ? sec.getByText(/In 2030, nothing/).first() : page.getByTestId('fmeca-periods')).waitFor(); await page.waitForTimeout(800)
-      if (mode === 'expert') { await page.getByRole('button', { name: /reliability block diagram/i }).click(); await page.waitForTimeout(400) }
-      await sec.scrollIntoViewIfNeeded()
-      const file = path.join(OUT, `fmeca-${name}-${mode}-${theme}.png`)
-      await sec.screenshot({ path: file }); written.push(file)
+      const shot = async (target, part) => {
+        await target.scrollIntoViewIfNeeded()
+        const file = path.join(OUT, `${part}-${name}-${mode}-${theme}.png`)
+        await target.screenshot({ path: file }); written.push(file)
+      }
+      await shot(sec, 'fmeca')
+      if (mode === 'expert') {
+        // Its own picture: with the diagram open the section is too tall to read once scaled down.
+        const rbd = page.getByRole('button', { name: /reliability block diagram/i })
+        await rbd.click(); await page.waitForTimeout(400)
+        await shot(rbd.locator('..'), 'rbd')
+      }
     } catch (e) {
       problems.push(`${name}/${mode}/${theme}: ${e.message.split('\n')[0]}`)
       await page.screenshot({ path: path.join(OUT, `failed-${name}-${mode}-${theme}.png`) }).catch(() => {})
@@ -108,4 +128,5 @@ try {
   await browser.close()
 }
 for (const w of written) console.log(w)
+for (const b of busy) console.log(`refused read: ${b}`)
 if (problems.length) { console.error(problems.join('\n')); process.exit(1) }

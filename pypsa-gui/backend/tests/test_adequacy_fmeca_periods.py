@@ -252,6 +252,40 @@ def test_a_cause_without_a_code_and_a_flat_refusal_name_no_more_than_they_know()
     ]
 
 
+def test_every_other_reader_of_a_refused_diagram_names_the_cause():
+    """GK A2 condition 3c: the refusals are data now, and each ``except
+    ValueError`` around them still gives its reason, never a figure or a 500.
+    ``bundle_chain._run_ram`` and the routes have their own tests."""
+    from services.adequacy.mc_loop_runner import _diagram_names
+    from services.solver import contingency_dispatch as CD
+    from services.study_chain import feedback_template as FT
+
+    def feedback(n):
+        t = SimpleNamespace(network=n, caps={}, target=0.9, run_id="t")
+        return FT.Template.ram(t, {}, {"round": 1})
+
+    one = _unsupplied(staged(), 2030)
+    every = staged()
+    _two_critical(every)
+    for n, text in (
+        (one, "in 2030, nothing supplies the source bus dc_mv"),
+        (every, "in 2027, template RBD needs exactly one bus"),
+    ):
+        fig = M._availability(n, 0.98)
+        assert fig["value"] is None and text in fig["reason"]
+        got = feedback(n)
+        assert got["ok"] is False and got["evaluated"] == 0
+        assert got["skipped"].startswith(f"no reliability diagram ({text}")
+    # One refused period leaves the others' elements known; none leaves none.
+    assert "genset_1" in _diagram_names(one)
+    assert _diagram_names(every) == set()
+
+    unfed = flat()
+    _no_feeder(unfed)
+    with pytest.raises(CD.ContingencyDispatchError, match="no rated branch feeds"):
+        CD.common_cause_rates(unfed, (group("Gensets", *GENSETS),))
+
+
 REFUSED_2030 = [{"period": 2030, "cause": "supply", "names": ["dc_mv"]}]
 
 
