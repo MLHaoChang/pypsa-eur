@@ -936,7 +936,9 @@ def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataF
     losses, known = _grid_losses(n, net)
     gap = generation - load - losses
     bad = ~((gap >= -BALANCE_TOL_MW) & ((gap <= BALANCE_TOL_MW) | (not known)))  # a NaN is a gap
-    hour = int(np.where(np.isnan(gap), np.inf, np.abs(gap)).argmax())
+    size = np.where(np.isnan(gap), np.inf, np.abs(gap))
+    # A refusal names a refused hour: a surplus that is only reported can be larger.
+    hour = int((np.where(bad, size, -1.0) if bad.any() else size).argmax())
     if bad.any():
         raise ContractError(
             f"The saved project does not balance at {hour_label(n, hour)}: "

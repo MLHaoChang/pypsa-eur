@@ -332,6 +332,21 @@ def test_a_later_solve_without_losses_has_none(left, grid, lossy):
     assert balance["largest_gap_mw"] == pytest.approx(0.0, abs=0.01)
 
 
+def test_the_hour_named_is_one_that_is_refused(grid, lossy):
+    """Without the losses a surplus is let through, and may be the larger gap."""
+    n = lossy
+    for branches in (n.lines_t, n.transformers_t):
+        branches.loss = branches.loss.iloc[:, :0]
+    dispatch, loads = to_dispatch_table(n), to_loads_table(n, grid[0])
+    gap = dispatch.groupby("hour").p_mw.sum() - loads.groupby("hour").p_mw.sum()
+    unit = dispatch[dispatch.hour == 2].p_mw.idxmax()
+    dispatch.loc[unit, "p_mw"] -= gap[2] + 5.0
+    assert gap[[0, 1]].min() > 5.0
+    with pytest.raises(ContractError, match=r"at hour 2.*gap -5\.0 MW \(1 of 3") as e:
+        check_balance(n, grid[0], dispatch, loads)
+    assert "hour 0" not in str(e.value) and "hour 1" not in str(e.value)
+
+
 def test_transformer_losses_left_behind_without_line_losses_are_refused(grid, solve):
     """Lines without resistance show no trace of the later solve."""
 
@@ -1044,6 +1059,11 @@ def test_a_refusal_takes_the_tables_of_an_earlier_run_with_it(solve, tmp_path):
     st = _status(out, from_network=project)
     assert left == [] and st["resumable"] is False
     assert (st["status"], st["source_unchecked"]) == ("failed", [])
+    # the grid was read before the refusal
+    states = [
+        st["stages"][stage]["state"] for stage in ("ingest", "dispatch", "ranking")
+    ]
+    assert states == ["done", "failed", "pending"]
 
 
 # ---------------------------------------------------------------------------

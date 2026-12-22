@@ -236,8 +236,8 @@ def stage_status(outdir, inputs: dict | None = None, project_file=None) -> dict:
             blocked = True
         elif blocked:
             state = "pending"
-        elif complete:
-            state = "done"
+        elif complete or any(later in errors for later in STAGES[STAGES.index(stage) + 1:]):
+            state = "done"  # a later stage that failed had this one's result
         else:
             state = "running" if _previous_done(stages, stage, started) else "pending"
             blocked = True
