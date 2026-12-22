@@ -35,7 +35,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **GK A2 (12), asked on 22 December by the sixth lead:** point 19 of P0's records, and the rule for "Validated" (options A to D at the end of `p0-contracts-review.md`). Then the owner question goes to the coordinator.
+1. **"Validated":** GK A2 (12) has ruled (`p0-contracts-review.md`, end); the question is with the coordinator for the owner. After the answer: the Verdict section of `spec.md`, issue 10, P0's `_check_validated`. **"Fields fixed"** now comes from GK A2 (13), after a check of the new battery field in #3098.
 1b. **Outages running at a week's start are no events:** in issues 01 and 04; P0 told.
 1c. **Can start without waiting:** 31, 28, the transformers of 27, the table of 30, the island load flow fix, the notes of `../reliability-network/issues/01` (begun on `claude/reliability-network-wording`), and from 06 the sources only: prices per purchase year and transformers above 40 MVA.
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.

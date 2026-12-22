@@ -124,7 +124,8 @@ Open, none blocks this PR:
 - **An overload without data on schemes and relays** refuses it only when an outage state really overloads a branch with load behind it that the goal counts.
 - **Library and assumed rates and prices** do not refuse it; "assumed" stands beside the word. A missing rate refuses it.
 - **Either way:** no refusal when on the fixed list; with a size, its bad side goes to the upper end; left out by this run, it is c.
-- **Breaker that fails to open:** no size until both inputs have a source, so it stands on the fixed list. Sent since: the library's 1 % and 4 h, both assumed (issue 07, condition 4). Open whether that counts as sourced; the owner question does not need it.
+- **Breaker that fails to open:** sized. A size made of library values marked "assumed" counts for condition a when the chance and the hours both have a library row, with "assumed" at that line. So 0.0152 h/yr (19 branches) goes to the upper end. Only an effect without any library value stands on the fixed list.
+- **Example for the owner:** yes, checked by hand by GK A2 (12), with "made-up" at the 0.1 and the sentence about the one modelled week.
 - **Options:** A accepted. B correct but not reachable. C correct and never appears. D refused: a known gap that breaks the goal would still read "Validated".
 
 **What A means for the shipped templates** (built and counted on 22 December): seven have one modelled week, with loads that change by the hour, the concentrator 1,030 time steps a period, only the hybrid plant all 8,760 hours; that one lacks failure data for wind and solar (issue 30). So none gets the word as shipped. The data centre needs a year of load and weather, and a failure rate for its rooftop solar. **Open for issues 01, 10 and 30:** are the concentrator's weighted steps a full year in the sense of this rule?
