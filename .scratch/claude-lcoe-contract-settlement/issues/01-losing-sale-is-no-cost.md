@@ -3,7 +3,7 @@
 
 # 01 · E5-01: a losing PPA or CfD sale is no cost of the plant
 
-Status: ready-for-human; built on this branch, waiting for the finance review
+Status: ready-for-human; built on this branch. The finance reviewer gave a go on the plan, with conditions; all are met here
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-01-*.md` on `claude/engine-check-e5-economics`.
 
@@ -24,7 +24,7 @@ The hybrid plant's cash, with the contract tenor removed, written three ways. NP
 3. The adapter marks the line from the contract's parties (`TemplateLine.sale`). The stream does not tell (a bought PPA has the same one), nor does the sign (a losing sale is negative too).
 4. The lifecycle cost copied the old rule, so it had the same fault. It follows the new one.
 5. Cash, NPV, IRR, solve-for-PPA and the energy in the denominator do not change.
-6. A stored case reads out of date when the project has a PPA or a CfD (`lcoe_rule` in the assumptions digest). Every other stored case keeps its key.
+6. A stored case reads out of date when the project has a PPA or a CfD (`lcoe_rule`, a version number in the assumptions digest). Every other stored case keeps its key.
 
 ## Before and after, the nine templates as shipped
 
@@ -46,5 +46,5 @@ The finding expects 87.77 for the hybrid plant. The missing 0.105 is its network
 
 ## For the reviewer
 
-- An export line that is negative over a whole year still counts as a cost. No template has one.
+- An export line that is negative over a whole year still counts as a cost. No template has one. Filed as ticket 05.
 - A sale the comparison site also has is netted, as before.

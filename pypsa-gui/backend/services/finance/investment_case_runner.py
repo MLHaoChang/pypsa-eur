@@ -55,8 +55,9 @@ STUDY_KEY = "investment_case"
 # under the case build's lock), a dict the worker makes per call and the build writes
 # into; a build that does not write (a seam's fake) leaves it empty.
 BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
-# The LCOE's rule as the staleness key names it (E5-01): the settlement of a sale is no asset cost.
-LCOE_RULE = "sale_settlement_is_revenue"
+# The version of the LCOE's rule, for the staleness key: raise it when the rule changes.
+# 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
+LCOE_RULE = 1
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
 
 
@@ -147,7 +148,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `lcoe_rule` (E5-01) names the LCOE's definition, only when the project has
+    `lcoe_rule` (E5-01) is the version of the LCOE's rule, only when the project has
     a PPA or a CfD: a case stored under the rule before it reads out of date,
     and every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None

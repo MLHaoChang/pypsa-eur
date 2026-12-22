@@ -5,7 +5,11 @@
 
 Status: needs-triage; plan for the finance review, not built
 
-Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1, as passed on by the coordinator: divide by the energy the investment adds, "not established" with the reason when it adds almost none; NPV and IRR unchanged. Closes `.scratch/finance-engine/02`.
+Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1 (2026-12-22; `docs/agents/owner-decisions.md` on the coordinator's branch, not on master yet):
+
+> Which energy does the business case LCOE divide by when the site already has plant? Owner picked the energy the investment adds, "not established" when it adds almost none; NPV and IRR unchanged
+
+ Closes `.scratch/finance-engine/02`.
 
 ## Plan
 
@@ -18,7 +22,7 @@ LCOE = PV(cost the investment adds) / PV(energy it adds), both at the cost of eq
    - The owner's own units (fixed O&M, running cost, fuel): the change with its sign. When the new unit replaces an old unit's output, both that energy and its fuel drop out, so numerator and denominator cover the same units.
    - The bill, bought energy, bought products and CO2: only an increase counts as a cost. A saving stays value, as today.
    - Skipped as today: the degradation pair and the settlement of a sale (ticket 01).
-3. **Not established** when the added energy is 1 % or less of the owner's generation, or negative: `lcoe_not_established:investment_adds_almost_no_energy`. The same when the comparison generation is unknown. Text on every surface: "The investment adds almost no energy, so a cost per MWh says nothing. Use NPV and IRR."
+3. **Not established** when the added energy is 5 % or less of the owner's generation, or negative: `lcoe_not_established:investment_adds_almost_no_energy`. The same when the comparison generation is unknown. Text on every surface: "The investment adds almost no energy, so a cost per MWh says nothing. Use NPV and IRR."
 4. **Real LCOE**: the same two series, with today's guard on the discounted energy.
 5. **Lifecycle cost per MWh** divides an added cost by all energy too. It gets the same denominator and the same "not established".
 6. `lcoe_inputs` keeps its form (`value`, `energy_mwh`), now with the added energy, so the rebuilt figure in the checked results still equals the headline.
@@ -30,17 +34,23 @@ LCOE = PV(cost the investment adds) / PV(energy it adds), both at the cost of eq
 |---|---|---|---|
 | `eh_ipp_hybrid` | 87.67 (after 01) | 100 % | **87.77**, equal to the finding's own rebuild from the dispatch |
 | `eh_h2_hub` | 11.32 | 15.8 % | **84.46** |
+| `eh_h2_hub_staged` | 8.82 | 9.5 % | **171.32** |
+| `eh_ammonia_staged` | 7.74 | 17.7 % | not established: the added cost is negative (-28.82) |
+| `eh_concentrator_staged` | 0.69 | 1.06 % | not established (without the limit: 77.33) |
 | `eh_datacenter` | 110.01 | 0.00 % | not established |
 | `eh_datacenter_staged` | 74.08 | 0.00 % | not established |
-| `eh_microgrid` | 18.71 | 0.77 % | not established (it is a battery; without the limit: -418) |
+| `eh_microgrid` | 18.71 | 0.77 % | not established (it buys a battery; without the limit: -418) |
+| `eh_microgrid_staged` | 56.16 | 1.73 % | not established (without the limit: -2,141) |
 
-The other four templates follow with the build. NPV is unchanged in these five.
+NPV is unchanged in all nine.
 
 ## Questions for the reviewer
 
-1. Is 1 % the right limit? The microgrid sits at 0.77 %, so a limit below that would show -418 EUR/MWh.
-2. Above the limit the added cost can still be negative, when an investment saves more at the old units than it costs. I suggest "not established" with its own reason, "the investment lowers the cost of the energy". Agreed?
+1. Is 5 % the right limit? The nine templates fall in two groups: 0 to 1.7 %, and 9.5 % or more. Any limit between 2 and 9 % gives the same table.
+2. Above the limit the added cost can still be negative, when the investment saves more at the old units than it costs (`eh_ammonia_staged`). I suggest "not established" with its own reason: "The investment lowers the site's own generation cost by more than it costs." Agreed?
 3. An increase of the bill counts as a cost and a saving as value, per line and per year. The lifecycle cost does the same today. Agreed?
+
+4. The cost of equipment that generates nothing (battery, electrolyser, fuel cell) is in the added cost, and the denominator counts generators only, both as today. The hybrid's 87.77 includes its battery. For the hydrogen hub it means that the electrolyser's cost lands on the electricity. Keep it, or leave out a unit that makes another product?
 
 ## Tests
 

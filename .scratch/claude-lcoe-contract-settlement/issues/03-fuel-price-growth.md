@@ -19,10 +19,14 @@ A generator's whole running cost is one line, stream `vom`, which always grows a
    - With a marginal cost only: the energy-proportional running cost (linear and quadratic term) × the fuel share.
    - Always on the `opex` rate: O&M per running hour (the rest of `stand_by_cost`), start and stop costs.
 3. **Fuel share**: optional per generator in the finance inputs, 0 to 100 %, 100 % when not typed. Refused on a generator that burns no fuel or has a fuel curve.
+   - The 100 % is marked "assumed" beside the line and can be edited.
+   - A converting Link fed by a fuel bus (a gas CHP, a fuel cell) is not split. It already has its own `fuel` line for what the bus delivers, so its running cost is O&M and keeps the `opex` rate. Only a Generator that makes its output without a fuel bus is split.
+   - A contract line keeps its own indexation.
 4. **Which carriers burn fuel** is one explicit list in the finance package, compared without case:
    - Burns fuel: gas, natural gas, CCGT, OCGT, biogas, biomethane, oil, diesel, HVO, fuel oil, coal, hard coal, lignite, peat, biomass, solid biomass, wood, waste, hydrogen (H2), ammonia, methanol, nuclear, uranium.
    - No fuel: solar, solar thermal, wind (onshore, offshore), hydro, run of river, geothermal, wave, tidal, battery.
    - `bop.NO_FUEL_CARRIERS` is not reused. It answers another question (does the unit need an on-site fuel path?) and lists nuclear.
+   - The list goes by name, not by the carrier's CO2 figure: hydrogen has none, and biomass or nuclear are often entered without one.
    - Any other carrier keeps the `opex` rate, and the case says so: "The app does not know whether `<carrier>` burns fuel. Its running cost grows at the operating-cost rate."
 5. **No fuel rate typed** while a fuel line has cash: the operating cash is "not established" with the reason `escalation_missing:fuel:<line>`, as for every other class. This is new for a case that ran without one.
 6. **Said beside the line**: "grows with the fuel price", the share when it is not 100 %, and beside the fuel rate: "The hourly operation is solved at today's cost. A higher fuel price later does not change which unit runs."
@@ -39,4 +43,4 @@ As shipped every rate is 2 %, so no shipped figure moves. The table of nine temp
 
 ## Order
 
-After 02, on its branch: 01 and 03 share the adapter's line builder, 02 and 03 the comparison site's lines.
+01, 04, 02, then this one. 01 and 03 share the adapter's line builder, 02 and 03 the comparison site's lines.

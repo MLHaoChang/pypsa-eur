@@ -457,8 +457,9 @@ def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
     value, not a cost of the investment: skipped (WP4.6a review B1). So is the
     settlement of a sale (`TemplateLine.sale`), which is negative revenue in a
     year it loses (E5-01): the LCOE does not depend on how a contract's cash is
-    written. Without a counterfactual, net + these = the operating revenue, with
-    a losing sale taken off it."""
+    written. Without a counterfactual, net + these = the operating revenue less
+    what the losing sales pay. (A year whose export earns less than nothing
+    still counts here as a cost.)"""
     shared = {ln.key for t in case.counterfactual for ln in t.lines}
     out = np.zeros(op.tl.n)
     for key, arr in op.lines.items():

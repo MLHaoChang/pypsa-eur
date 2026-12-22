@@ -584,8 +584,12 @@ def test_a_losing_sale_is_revenue_and_the_same_contract_bought_is_a_cost():
 
     base = (TemplateLine("pv_fom", "fom", -2_000.0, "opex", source="asset"),)
     ppa = TemplateLine(
-        "contract:c1:ppa_energy", "ppa_settlement", -500.0, CONTRACT_CLASS,
-        indexation=0.0, sale=True,
+        "contract:c1:ppa_energy",
+        "ppa_settlement",
+        -500.0,
+        CONTRACT_CLASS,
+        indexation=0.0,
+        sale=True,
     )
     without = lc.from_finance_result(_finance_result(lines=base))
     sold = lc.from_finance_result(_finance_result(lines=(*base, ppa)))
