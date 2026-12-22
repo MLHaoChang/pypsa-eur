@@ -4,7 +4,7 @@
 # Hand-off: switches in the campus model
 
 Status: ready-for-agent
-Updated 22 December 2026 by session_01G7qCuk3E9iPVGXdVfbuZbH. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
+Updated 22 December 2026 by session_01G7qCuj5yK3djonk4wvwsQR. Written 22 December 2026 by session_01G7qCun18h4Cm3oHGN9P9ER at its context limit. Plan and conditions S1 to S10: `switches.md` beside this file.
 
 ## Slice 1: PR #3094, `claude/campus-switches`, head c512bdcc09591a35bb91332c431f7bb0aba9ccae
 
@@ -23,12 +23,17 @@ Code, tests and glossary (`gridspine/GLOSSARY.md`) done. Every study and the sav
 - GridSpine 02 (`merge_campus`) is not on master. Whichever merges second adds the check that a bus, transformer or cable named by a switch or an interlock is not removed. Its session knows.
 - UX (66), session_01G7qCuo5vSsVxFTLKPHe9qg: GO (from UX (65)) with the words of both refusals.
 
+GK GridSpine (10) on 154366eb: three asks (a block beside `campus`, a battery's missing field, the guard for `refuse_switches`), done in c09f0944. Conditions for 2b:
+
+- `ranking/campus.py` refuses by itself (done in c09f0944). It stays closed when the study opens.
+- `campus_study` does not join `SWITCH_READERS` as a whole module. The reader is named per study.
+- Functions that take a built campus and do not know switches refuse one that has them, before any reader joins the list.
+- A bus that can be fed only while a healthy transformer is out has no supply in normal operation: with load on it the check fails. One test for exactly this case.
+
 For 2b:
 
 - Once a file with switches saves, "Draft again" ends (UX (65)): "... Copy them, take them out of the file and save it, select “Draft again”, then add them back."
-- `ranking/campus.py` has no gate of its own: `test_the_campus_ranking_stays_engine_free` fixes what it may import, and `gridspine.schema.switches` is not on that list. Its only caller reads through the gate (a test holds that). Before `campus_study` joins `SWITCH_READERS`, ask GK: widen that list by this one engine-free module, or refuse in `rank_campus`.
 - `with_position` takes no transformer or cable out of service; the caller does.
-- When a module joins `SWITCH_READERS`, a campus with switches can reach functions that take a built campus. Those that are not on the list must refuse it too; the gate reads a description today, so it needs a form for a built campus.
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
 
