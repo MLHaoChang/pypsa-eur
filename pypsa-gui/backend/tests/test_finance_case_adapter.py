@@ -1172,6 +1172,21 @@ def test_a_solve_that_charged_the_whole_output_gives_no_case(reset_backend):
 
 
 @pytest.mark.live_solve
+def test_a_premium_contract_for_the_energy_used_on_site_is_settled_again_too(reset_backend):
+    """It pays for what is not exported, so the yearly settlement needs the site's export meter."""
+    n, cfg, ref, mwh = _market_contract(kind="as_consumed_btm", pricing="market_plus_premium",
+                                        premium_eur_per_mwh=4.0, indexation_pct_per_year=1.0, base_year=2030,
+                                        tenor_years=15)
+    exported = n.links_t.p0["export"].to_numpy(float) * n.snapshot_weightings.objective.to_numpy(float) \
+        * 8760.0 / 168.0
+    used = mwh - np.minimum(mwh, np.clip(exported, 0.0, None))
+    assert 0 < used.sum() < mwh.sum()
+    _, paid = _paid(n, cfg)
+    for k in (0, 5):
+        assert paid(2030 + k) == pytest.approx(float(((ref * 1.02 ** k + 4.0 * 1.01 ** k) * used).sum()))
+
+
+@pytest.mark.live_solve
 def test_a_premium_from_an_earlier_year_is_indexed_from_that_year(reset_backend):
     n, cfg, ref, mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0,
                                         indexation_pct_per_year=3.0, base_year=2026, tenor_years=15)
