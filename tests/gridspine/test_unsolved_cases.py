@@ -6,6 +6,8 @@ Two transformers of 63 and 5 MVA side by side carry about 25 MVA well. With
 the large one out the small one cannot, and the load flow has no solution.
 """
 
+import dataclasses
+import math
 import re
 
 import pandas as pd
@@ -279,6 +281,24 @@ def test_an_hour_without_any_solution_buys_nothing_for_a_group_that_is_large_eno
     spent, left = purchases(lopsided(63.0), {"DC_LOAD": 25.0}, {"DC_LOAD": 5000.0})
     assert spent == {"transformer TR1+TR2": 0.0}
     assert "did not converge" in left
+
+
+def lose_every_trial(monkeypatch):
+    """The campus as it is has a solution; with the purchases in it no hour has one."""
+    solve = I.taps_dispatch
+
+    def lost(*args):
+        r, flows, log, hunt = solve(*args)
+        r = dataclasses.replace(r, converged=False, q0_mvar=math.nan)
+        return r, {case: F._not_converged() for case in flows}, log, hunt
+
+    monkeypatch.setattr(I, "taps_dispatch", lost)
+
+
+def test_a_search_that_loses_every_hour_says_so_and_does_not_stop(monkeypatch):
+    lose_every_trial(monkeypatch)
+    _, left = purchases(lopsided(63.0), {"DC_LOAD": 25.0})
+    assert "load flow" in left and "did not converge" in left
 
 
 def test_a_group_that_is_large_enough_does_not_pay_for_another_one():

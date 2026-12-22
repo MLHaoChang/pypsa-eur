@@ -16,6 +16,7 @@ import pytest
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
 from gridspine.static.campus_compliance import (
+    READS,
     Supply,
     _voltage,
     campus_compliance,
@@ -361,6 +362,7 @@ def report(campus, *hours, sc_ok=True, supply=True):
         pcc=pd.DataFrame(tables["pcc"]),
         supply=Supply(cases, at_connection_point(campus)) if supply else None,
     )
+    assert set(frame["check"]) <= set(READS)  # which unsolved cases each row reads
     return flows, reactive, sizing, frame.set_index("check")
 
 
@@ -570,6 +572,7 @@ def test_an_hour_without_supply_is_not_named_as_one_without_solution():
         detail = rows.at[check, "detail"]
         assert "No result in 1 of 3 hours. First one: period 2030, hour 0" in detail
         assert "period 2030 hour 1 intact" in detail and "hour 0 intact" not in detail
+        assert detail.index("No result in") < detail.index("No load-flow solution")
     report(campus, cut, lost)  # a cut hour says what to change, so it stands
     # without a cut hour a study without any solution is refused, as before
     with pytest.raises(ContractError, match="no selected hour has a load-flow"):
