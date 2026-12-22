@@ -660,6 +660,12 @@ class FinanceCase:
     # part (already in `assets`). Empty without cycling, and then left out of
     # the case hash.
     degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
+    # K4 (party board): each participant other than the owner, with None when
+    # all its ledger lines run with the owner (its value is the owner case's
+    # cash with it, negated) or the reason it cannot be read from this case.
+    # Empty for a single party, and then left out of the case hash; read by
+    # the report.
+    party_scope: tuple[tuple[str, str | None], ...] = ()
     # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
     # case or using more energy than on the comparison site: no LCOE then (E5-02, BC-LCOE-2).
     product_equipment: tuple[str, ...] = field(default=(), kw_only=True)
@@ -669,12 +675,6 @@ class FinanceCase:
     # The share of each generating unit's capacity the comparison site lacks (E5-02: 1 a new
     # unit, 0 one it has). A unit not named is new: the analytic comparison site has none.
     new_capacity_share: dict[str, float] = field(default_factory=dict, kw_only=True)
-    # K4 (party board): each participant other than the owner, with None when
-    # all its ledger lines run with the owner (its value is the owner case's
-    # cash with it, negated) or the reason it cannot be read from this case.
-    # Empty for a single party, and then left out of the case hash; read by
-    # the report.
-    party_scope: tuple[tuple[str, str | None], ...] = ()
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

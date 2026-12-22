@@ -738,11 +738,11 @@ def _makes_electricity(n, parsed, bus: str) -> bool | None:
 
 
 def _output_buses(n, link: str) -> list[str]:
-    """The buses a Link delivers to: a port with a negative efficiency draws."""
+    """The buses a Link delivers to: a port with a negative efficiency in any hour draws."""
     row = n.links.loc[link]
     return [str(row[f"bus{k}"]) for k in range(1, 5)
             if str(row.get(f"bus{k}", "") or "") in n.buses.index
-            and not row.get("efficiency" if k == 1 else f"efficiency{k}", 1.0) < 0]
+            and not _lp.link_negative(n, "efficiency" if k == 1 else f"efficiency{k}", link)]
 
 
 def _other_output(n, parsed, owned) -> set[tuple[str, str]]:

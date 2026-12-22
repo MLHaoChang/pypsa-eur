@@ -441,6 +441,13 @@ def test_which_units_make_something_else_than_electricity(plant, monkeypatch):
     assert _other_output(plant, PARSED, owned - {("Link", "chp")}) == other | {
         ("Generator", "supply")
     }
+    # Its own use as an hourly series, the single value left at its default of 1.
+    plant.links.loc["electrolyser", ["bus2", "efficiency2"]] = ["el", 1.0]
+    assert ("Link", "electrolyser") not in _other_output(plant, PARSED, owned)
+    plant.links_t["efficiency2"] = pd.DataFrame(
+        {"electrolyser": [0.0, -0.02]}, index=plant.snapshots
+    )
+    assert _other_output(plant, PARSED, owned) == other
 
 
 def test_product_equipment_is_what_the_case_buys_or_runs_more():
