@@ -15,11 +15,25 @@ PR #3078: head `a6d1d7a07a438cd71c579210c6c56ba359f5e1df` on `claude/island-stud
 - Second pass 7943016906:
   1. 13 failing tests: my mistake (I removed `IslandMultiPeriodRefusal.error_kind`). Restored; `test_energization` and `test_island_presets` pass.
   2. staged project with a stored study: `unrun` is read first, facts dropped when refused, test added.
-  3. a tank the study had to enlarge: reads `unknown` with both sizes (`fuel_not_held`, `have_mwh` = e_nom_opt or e_nom). The second pass leaves fail or unknown to the engine gatekeeper: ASK, I chose unknown because the project can still size the tank.
+  3. a tank the study had to enlarge: reads `unknown` with both sizes (`fuel_not_held`, `have_mwh` = e_nom_opt or e_nom). SUPERSEDED by the ruling below: must be changed.
   4. 0 MW: as GK 3.
   5. guards: staged test and three `survival` clauses added.
 
+## Ruling by GK A (72) on second-pass ask 3 (enlarged tank): NOT built yet
+Compare the need with the project's own tank, not the size the study chose in its copy:
+- project's tank covers the need: pass;
+- project was solved and its tank is smaller: "Fuel on site" reads FAIL, with the project's size, the need, and that the study had to enlarge the tank (a solved 0 MWh against 300 MWh is a fail);
+- project was never solved: Not checked, "solve the project first".
+Details:
+- project's size = the sum over the tanks in service on that bus, `e_nom_opt` for an extendable tank, `e_nom` for a fixed one, read before any study solve and stored beside `need_mwh` (`have_mwh` does this);
+- a stored `row` without that size reads Not checked. The code now treats it as 0 (`fuel_not_held`), and one test case pins that: change both;
+- "was it solved" must hold after save and reload: PyPSA drops all-zero series, so a solved size of 0 can lose its evidence (M7);
+- the ride-through line stays as it is, with a pointer to the "Fuel on site" line only when that line fails.
+Tests: an enlarged tank after a solve (solved size 0), the same after save and reload, a solved tank that is big enough, a project never solved.
+The built version says unknown in both the solved and the never-solved case.
+
 ## Left for 2a
+0. Build the ruling above.
 1. `tests/test_lc06_d15_control_models.py::test_a_grid_following_bess_does_not_enter_the_gfm_rows` FAILS (4 cases). I gave its hub `load=9.0, crit=1.0` because 0 MW critical now reads Not checked; a grid-following BESS with a critical load is rightly refused at the instant (no grid-forming MVA). `test_island_presets::test_under_grid_following...` had the same and shows one fix: assert the refusal, then read the old numbers with crit=0 and `settled_study` patched out. No test may get weaker.
 2. The ride-through note on an ok study beside unknown fuel now ends "it does not confirm the fuel, see the ... line". UX has not seen that sentence, nor the "project's own tank is sized for" one.
 3. The before/after table in pr-body.md and the raw rows in `tables/` were made before these fixes. Re-run `tables/tables.sh`; shipped templates have no fuel tank, so I expect no change. Not verified.
@@ -38,7 +52,7 @@ island.py 97 of 106 killed; campus_island_report.py 27 of 29; grid_readiness.py 
 `mutshard.py <worktree> <k> <n> <src> <target>` runs one shard of `mutants.py`; `par.sh <new dir> "<pytest args>"...` runs suites 3 at a time.
 
 ## Reviewers
-Engine: GK A (71) session_01G7qCujGUayzidE5U6zNLU7 is at its limit, the coordinator names the next. UX (60) session_01G7qCukjttFaB8nNhbF5H8w. Security (8) session_01G7qCuie9J3WcVfaYdG4GyB. Second pass session_01G7qCukEmfmJhZSqxTxcg5z.
+Engine: GK A (72) session_01G7qCujmpSkvVG7mvu9UhMB (also for 2b). UX (60) session_01G7qCukjttFaB8nNhbF5H8w. Security (9) session_01G7qCunSmo2XaqqKuVuQz3Y. Second pass session_01G7qCukEmfmJhZSqxTxcg5z.
 
 ## 2b
 Plan GO by GK A (70) with F1-F9, recorded on `claude/island-study-freshness` (pushed, no code) with a design note in `.scratch/claude-island-study-freshness/handoff.md`. That branch starts at the old PR head: merge 2a's new head into it. New for F2: `_fuel` now reads the project's `e_nom_opt` (`have_mwh`), a solver output, so a re-solve can change the fuel line and it must go into the record.
