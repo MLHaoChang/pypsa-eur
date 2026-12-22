@@ -20,6 +20,9 @@ Blocked by: 01, 02 (G4), 04
 4. Causes: each hour once, combinations on their own line.
 5. The range uses a fixed number of looks; the chosen set is confirmed on fresh draws.
 6. A formula value and a sampled value stay apart until the last sum.
+7. Standby generators can fail to start on demand, with a probability and its source (V4). Without data: named, figures too good.
+8. Stores do not start every week full: weeks in sequence, or a run-in (V5). Measure the difference.
+9. Looks, range and exact shares as in issue 01, condition 5.
 
 ## Tests, each with a mutant that fails it
 

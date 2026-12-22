@@ -31,7 +31,7 @@ Blocked by: 03, 05
 
 ## Tests, each with a mutant that fails it
 
-- **First:** on a site with electricity only, the same draws give the same short hours as `mc.py`, with one store or none. With several stores the two rules differ rightly; state the difference and which is the certificate's.
+- **First:** on a site with electricity only, the same draws give the same short hours as `mc.py`, with one store or none. With several stores: T8 below.
 - One electrolyser and one store by hand.
 - 1.00 % unavailability is drawn as 1.00 %.
 - A second connection that is never needed changes no draw.
@@ -59,17 +59,17 @@ The full text is on `claude/coordinator-v104-1797911074`, `.scratch/handoffs-202
 
 | # | Finding | What holds now |
 |---|---|---|
-| T1 | Product was lost while the store still held some: early and late loss cost the same. Hydrogen 97.71 % as written, 98.38 % with a later loss slightly cheaper, the same at 48 h, 168 h and with every outage known | Condition 8. A later loss costs slightly less. Tests: the result is the same with every window length; no loss in an hour in which a store could have served it. Ammonia and staged hydrogen are run again before a figure is shown |
-| T2 | The goal counts the yearly amount, the prototype counted hours: 97.9 % or 100 % on the same draws | LATE-DELIVERY-1, condition 10. A missed amount carries its own deadline; later production first covers the contract of that hour, then the oldest missed amount, up to the electrolyser's, the synthesis plant's and the connection's real spare capacity. Whatever is open at its deadline is lost for good. A delivery from the store during an outage is in time and never enters this account |
+| T1 | Product was lost while the store still held some: early and late loss cost the same. Hydrogen 97.71 % as written, 98.38 % with a later loss slightly cheaper, the same at 48 h, 168 h and with every outage known | Condition 8. A later loss costs slightly less, and that changes nothing else. Tests: the same result with two sizes of that small difference; the same result with every window length; no loss in an hour in which a store could have served it. Ammonia and staged hydrogen are run again before a figure is shown |
+| T2 | The goal counts the yearly amount, the prototype counted hours: 97.9 % or 100 % on the same draws | LATE-DELIVERY-1, condition 10. A missed amount carries its own deadline; later production first covers the contract of that hour, then the oldest missed amount, then the store, up to the real spare capacity of the electrolyser, the synthesis plant and the delivery connection in each hour. What is made up counts for the period in which it was missed. Whatever is open at its deadline is lost for good; what is open at the end of the modelled time gets a run-out of the make-up period. A delivery from the store during an outage is in time and never enters this account |
 | T3 | A site passes because data are missing | Condition 13, for every main producer: wind, solar, synthesis, crushers, mills. "Not decided", never "reached". Data: issue 30 |
-| T4 | The hybrid plant's reference moved with the design | HYBRID-GOAL-1: 97 %, assumed, changeable. The reference is the failure-free delivery of the baseline as first dimensioned, on the same weather and per period, stored with the result and the same for every design. Choosing another baseline for the comparison does not move it. The share can exceed 100 %; lost MWh stand beside it |
+| T4 | The hybrid plant's reference moved with the design | HYBRID-GOAL-1: 97 %, assumed, changeable. The reference is the failure-free delivery of the baseline as first dimensioned, on the same weather and per period, stored with the result and the same for every design. Choosing another baseline for the comparison does not move it. Share = delivered energy / reference, so it can exceed 100 %; lost MWh stand beside it |
 | T5 | Outages drawn about an hour too long at both ends: 1.13 % for 1.00 % | Condition 7: exact times, each hour counted by the part that was out |
 | T6 | 20 draws leave ± 0.6 points; columns with different draws were compared | Each figure with its range; columns, designs and "known in advance" on the same draws |
 | T7 | "Fits 24 h" is not shown | Measure one design with minimum load, start-up and load flow of the outage states before anything is simplified (ACCURACY-FIRST-1) |
-| T8 | "Same draws as `mc.py`" needs a rule | The same hours on the same draws where there is no store or one store. With several stores they may differ either way; the difference is reported per draw, and GK A2 says which figure is the certificate's |
+| T8 | "Same draws as `mc.py`" needs a rule | `mc.py` gives the certificate's figure for every load index, whatever the number of stores. The product simulation shows product and export figures only, never a second figure for the same load index. In the test: the same hours on the same draws with no store or one, the same charging rule and no minimum load. With several stores the difference is a test report; larger than the range, it is an issue before release |
 
 **More tests, each with a mutant that fails it**
 
-- A plant twice as large with the same losses in MWh has the same share, not a better one.
+- The hybrid plant's reference is the same number for every design; a unit that delivers nothing leaves the share unchanged.
 - A missed amount made up on day 29 counts, on day 31 not; make-up never exceeds the spare capacity of any hour.
 - A store that bridges a whole outage: 100 %, and nothing in the make-up account.

@@ -38,7 +38,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - Minimised: investment (default) or lifetime cost.
 - Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods.
-- Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); for the hybrid plant 97 % of the energy the plant would deliver with no failures (HYBRID-GOAL-1; its sources count time, not energy). That reference is the failure-free delivery of the baseline as first dimensioned, on the same weather, and stays fixed for every design. A larger plant can therefore never improve its share by lowering its own reference; a share above 100 % is possible and is shown with its MWh.
+- Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); for the hybrid plant 97 % of the energy the plant would deliver with no failures (HYBRID-GOAL-1; its sources count time, not energy). That reference is the failure-free delivery of the baseline as first dimensioned, on the same weather, and stays fixed for every design. The share is delivered energy divided by that reference. A design can therefore never improve its share by lowering its own reference; a share above 100 % is possible and is shown with its MWh.
 - Make-up period per product goal (LATE-DELIVERY-1): 30 days from the missed delivery by default, from real spare production. What a store delivers during an outage is a delivery in time and is never counted as missed; the 30 days are for what was really missed.
 - Sustainability per campus: CO₂, renewable share, hourly matching. None set means none.
 
@@ -54,14 +54,14 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - **Every offered set is simulated.** Pruning only above a measured limit, named in the result and tested against brute force.
 - A set counts only when the dispatch solve with it is optimal and sheds no load.
 - **The project's rules limit the search from the start.** Sets that break one stay on the curve, marked. The cheapest set without the rule is shown beside the answer.
-- **Drawing until it is decided:** the number of looks is fixed beforehand and they share the 5 %. The chosen set is confirmed on fresh draws. A cheaper set still undecided at the end makes the result "not settled" and is named.
+- **Drawing until it is decided:** five looks of 20,000 draws, fixed beforehand; only undecided sets go on. The looks share one-sided 2.5 %, the confirmation of the chosen set on fresh draws has the other 2.5 %. The confirmation is larger than the search, about 320,000 draws. A cheaper set still undecided at the end makes the result "not settled" and is named.
 
 ### Reliability
 
 - Scope: today's certificate, feeders to critical loads included. The energy-cap search's "met" is never the verdict.
 - **Goal reached:** the whole range is within the goal, unchecked and not-judged hours included, and nothing is held back. Stored common causes or maintenance windows that were not counted hold it back.
 - **No verdict while the main producers have no failure data:** wind and solar on the hybrid plant, crushers and mills for concentrate. The result says "not decided" and names them.
-- **Hours with the grid out, electrical model there, no island data** (ISLAND-DATA-2): they raise the upper end of the range, as every state that cannot be judged. The goal can then stay "not decided", and the page offers to enter the data. Without an electrical model at all, REL-NET-NOMODEL-1 holds: today's figure with a note, never "validated".
+- **Hours with the grid out, electrical model there, no island data** (ISLAND-DATA-2): they raise the upper end of the range, as every state that cannot be judged. It comes from a second count per draw, in which an hour is short if it is short or the grid is out. The goal can then stay "not decided", and the page offers to enter the data. Without an electrical model at all, REL-NET-NOMODEL-1 holds: today's figure with a note, never "validated".
 - Every figure is per year and per period, never the sum over the years a period stands for.
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
@@ -87,7 +87,7 @@ Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, es
 
 ## Worked examples
 
-Calculated on 22 December, without load flow or grid checks: electricity with P0's simulation (`repro/example_sets_exact.py`), hydrogen with `repro/example_h2.py`. In brackets the 95 % range. P0 takes the outages of a transformer or feeder that alone supplies a critical load at their exact expected value, so they no longer widen the range; `repro/example_sets.py` is the older script without that. Method figures, no design advice.
+Calculated on 22 December, without load flow or grid checks: electricity with P0's simulation (`repro/example_sets_exact.py`), hydrogen with `repro/example_h2.py`. In brackets the 95 % range. The share of a transformer or feeder that alone supplies a critical load is taken at its exact expected value, so it no longer widens the range. That is right here, where nothing on offer stands behind it; with a battery or generator behind it the method changes (issue 01). Upper ends of figures below about 1 h/yr are probably too low (GK A2: few draws with a shortfall); no decision in the tables depends on them; `repro/example_sets.py` is the older script without that. Method figures, no design advice.
 
 ### Data centre, goal 3 h/yr
 
@@ -103,7 +103,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 | 3 generators * | EUR 17.4 million | 18.1 (18.1 to 18.5) | 0.05 (0.04 to 0.07) |
 
 - **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. So the missing price of the transformer changes the sum, not the choice.
-- **Cheapest set: a second transformer and one generator.** 20,000 draws leave it open (1.9 to 3.2), 100,000 decide it, also when five looks share the 5 % (2.2 to 2.9, calculated).
+- **Cheapest set: a second transformer and one generator.** 20,000 draws leave it open (1.9 to 3.2), 100,000 decide it, also when five looks share the error (2.2 to 2.9, calculated). The confirmation needs about 320,000: with 100,000 it would fail in one run of seven (GK A2, calculated).
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
@@ -144,7 +144,9 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Simplification | Full model | Reason | Effect | What the user sees |
 |---|---|---|---|---|
 | Load flow of outage states only from the cheapest set upwards until one passes | for every set | time: about 3 h (connected) to 15 h (island) on one core per design and period, calculated | adds shortfall to the other sets; not known | curve points say "without load flow" |
-| Three or more branches out at once are not dispatched | drawn too | time | counted at the upper end | share covered |
+| Three or more branches out at once are drawn as one group, not each combination | each combination by itself | time | counted as whole lost years they would add 2.2 h/yr at the upper end with 19 branches (GK A2), so they are drawn | share covered |
+| Standby generators always start | failure to start on demand | not built yet, issue 05 adds it | not measured; figures too good | named |
+| Stores start every modelled week full | weeks in sequence, or a run-in | not built yet, issue 05 adds it | not measured; figures too good | named |
 | One week, repeated | a year of weather | missing data in the week-based templates | not measured | hours covered, scaled to a year |
 | Wind, solar, synthesis, crushers and mills do not fail | failure data per unit | missing data | not measured; figures too good | named per unit |
 | Outages are independent unless a common cause is entered | shared causes from data | missing data | figures too good | named |

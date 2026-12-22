@@ -18,7 +18,10 @@ Blocked by: PR 2: #3059. PR 3: PR 2 and UX
 2. Engine: GK A2's D1 to D13. App: GK app's points 1 to 6. Both in `p0-plan.md` on the package's branch.
 3. Order: contracts, records, store, readers; then flow, job, routes; then the page.
 4. Every offered set is simulated. Offered: generators, batteries, a second site transformer (price assumed).
-5. Draws: the transformer's share is taken at its exact value, so "20 times the draws" is withdrawn. Looks of 20,000 draws, at most five by default, fixed beforehand and sharing the 5 %. On the data centre 100,000 draws decide every set (`../spec.md`), 45 s for 12 sets on one core. A set still open then is "not decided". GK A2 has to accept the method (control variate) and the test that shows it unbiased.
+5. Draws: "20 times the draws" is withdrawn. GK A2 (9), GO with these conditions:
+   - Five looks of 20,000 draws, fixed beforehand; only undecided sets go on; 0.5 % one-sided each. The chosen set is confirmed on about 320,000 fresh draws at one-sided 2.5 %. Still open: "not decided".
+   - The exact share of a transformer or feeder as built (@e8eef065) is right only where nothing stands behind it: it cuts the mean at 0, and with a generator behind a rare feeder 300 seeds gave 0.42 on average for an exact 0.10 h/yr. Instead draw weeks with and without that outage as two groups, each with its exact probability.
+   - Range: today's formula is too narrow with few shortfall draws. Use the gamma interval for weighted sums (Fay and Feuer 1997). Under 10 such draws, one event counts as the whole horizon for the upper end.
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
@@ -27,6 +30,9 @@ Blocked by: PR 2: #3059. PR 3: PR 2 and UX
 
 - The search equals brute force.
 - At most 5 % of 300 seeds decide wrongly on a small fleet with a known answer.
+- The exact share: a generator behind the feeder gives u x q; a battery behind it against the exact chain; two feeders.
+- 300 seeds: the true value lies above the range in about 2.5 % and below it in about 2.5 %, also with only some ten shortfall draws.
+- Stores behind the feeder that start empty when its outage is already under way: measures what the full start of every week gives away.
 - Changing any input marks the result out of date, failure rate and repair time included.
 - A project with only a design run looks to the eight study stages as if nothing were stored.
 

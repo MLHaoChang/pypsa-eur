@@ -90,6 +90,7 @@ Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 
 
 ## Added after the second round
 
+- **Share of a fixed reference (HYBRID-GOAL-1):** may exceed 100 %. "A share is at most 1" (R12, K11) holds only for a share of a contract (GK A2 (9)).
 - **R13 (LATE-DELIVERY-1):** a product goal carries its make-up period: days, default 30, with its source.
 - **Battery cost:** 973,371.9 EUR/MW from its parts, issue 06, point 2. Not calculated back.
 - **UX (64):** GO for the two marks. Mark "Not validated" is never green; the reason stands below: "No load flow was run for the outages. Overloads and voltage problems inside the site's network are not counted, so the real shortfall can be higher." When something is held back, the page says what. The answer names the cost of first dimensioning when there is one.

@@ -27,7 +27,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **Answers to come:** GK A2 (9) on the spec, the exact share and three questions; second pass (13) on issue 16; P0 (3) with the word that its fields are fixed; pages (3) and G (2) on what they were sent.
+1. **GK A2 (9): GO WITH CONDITIONS** on rules, simplifications, 01, 04, 05, 08, 15, 16, all worked in; P4's plan (07) goes to it again. **Answers to come:** second pass (13) on issue 16; P0 (3) with the word that its fields are fixed; pages (3) and G (2) on what they were sent.
 2. **When P0's fields are fixed** (GK A2 and GK app have cleared K1 to K15 and a to f): tell the coordinator, the microgrid slice (17) opens.
 3. **After OUTAGE-DATA-3 merges:** run `repro/example_sets_exact.py` again; every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
 4. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults.
@@ -67,7 +67,6 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 ## Ideas not tried
 
 - The cost step as the project's own solve with unit sizes (`p_nom_mod`) and the ruled-out sets as extra rows, so tariff, CO2 and hourly matching apply.
-- More draws near the goal.
 
 ## Who
 

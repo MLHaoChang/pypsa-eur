@@ -18,6 +18,7 @@ Blocked by: E4-01 to E4-04
 2. Short and long interruptions apart; the boundary is a labelled setting (3 minutes, EN 50160, clause to be checked). At hourly steps the short ones are "not judged", never 0.
 3. One event per outage, also when a switch fails or load stays cut (N15 and condition 23 in `../../reliability-network/issues/03-switching.md`).
 4. Every index comes from the same draws.
+5. An outage already under way at the start of a week gives hours but no event: draw one lead-in step (GK A2, V9).
 
 ## Tests, each with a mutant that fails it
 

@@ -50,7 +50,7 @@ One genset, a 10 MW / 40 MWh battery, a 10 MW load, 8,760 h, against the full Ma
 | Data centre, 6 gensets, 2 batteries | 45,081 | 343,712 | about 90,000 | about 480,000 |
 | Microgrid, 3 diesels, 4 batteries | 41,096 | 327,795 | about 90,000 | about 460,000 |
 
-- **Equal units on one bus count as one kind** (how many are out, not which). That is exact and cuts the first column from 188,515 to 45,081. Units of one kind on different buses must stay apart.
+- **Equal units on one bus count as one kind** (how many are out, not which). That is exact for the load flow (conditions in issue 07) and cuts the first column from 188,515 to 45,081. Units of one kind on different buses must stay apart.
 - **The battery power hardly matters** where shortfall is rare: 45,081 against 44,809 states without it. On the lean microgrid 41,096 against 28,170.
 - **Time of one load flow:** grid connected 24 ms (20.6 solving, 3.4 setting the hour); island 116 ms (measured earlier on the microgrid). Starting from the last result fails in 54 of 60 states once branches change, and lightsim2grid through pandapower gives the same result in 26 ms. No faster way found.
 
@@ -65,6 +65,7 @@ One genset, a 10 MW / 40 MWh battery, a 10 MW load, 8,760 h, against the full Ma
 - **The full check of many candidates does not.** An island with three periods has time for two designs. So the search without load flow sorts all sets, and the full check runs from the cheapest upwards until one passes, as decision 4 of `packages.md` says. The run estimates its time first and says how many designs fit.
 - 400 histories leave about ± 0.2 h/yr for a branch whose failure cuts all load (calculated: 0.0062 a year, 336 h). A branch without effect needs far fewer: draw in steps, by effect.
 - **The three shipped campuses measured have 1 or 2 branches,** so they are far below this.
+- **Longer repair, 1,178.5 h instead of 336** (large transformers; run with 800 draws, 400 histories, same data centre, outages cut off at the end of the year): 24,100 instead of 19,900 load flows per single branch, and four times as many for a pair of two such transformers. So the count grows with the number of large transformers. P4 counts again with each branch's own data.
 - **Not in these figures:** the smallest load cut (S3), a real year of weather, a battery path that differs because a branch is out, memory. P4 measures them in its PR.
 
 ## GK A2's conditions

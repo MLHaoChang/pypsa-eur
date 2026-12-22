@@ -20,7 +20,7 @@ Blocked by: 10, 16
 
 ## Tests, each with a mutant that fails it
 
-- The baseline without failures: exactly 100 %. A larger plant with the same lost MWh: not a better share.
+- The baseline without failures: exactly 100 %. The reference is the same number for every design; a unit that delivers nothing changes no share.
 
 ## Templates (ALL-TEMPLATES-1)
 

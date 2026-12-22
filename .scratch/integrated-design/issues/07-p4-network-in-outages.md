@@ -3,7 +3,7 @@
 
 # 07 P4: load flow of the outage states in the reliability figure
 
-Status: needs-info; waits for 05, P3 and GridSpine 02
+Status: needs-info; plan goes to GK A2 again; waits for 05, P3 and GridSpine 02
 Size: L, plan first
 Review: GK A2, GK GridSpine, second pass
 Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for sites with switches
@@ -15,12 +15,15 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 ## Conditions
 
 1. Method and conditions I1 to I13: `../branch-outages.md`. N1 to N14: `../../reliability-network/handoff.md`; where they differ, I1 to I13 hold.
-2. Equal units on one bus count as one kind; that is exact.
+2. Equal units on one bus count as one kind, exactly, for the load flow only, common causes and maintenance included. They must be equal in all it reads: bus section, rating, own transformer, control, reactive limits, on or off, grid-forming role. Every unit keeps its own outage history. Batteries with different charge do not merge: the key holds each one's power (V1).
 3. The full check runs from the cheapest set upwards until one passes. The run estimates its time first.
 4. Second pass P4: busbar and switchgear faults, a breaker that fails to open and planned branch outages each get a state with a probability, or a named line "not counted".
 5. Each physical branch is counted in one place only (N9), shown on a small network by hand.
 6. Histories are drawn in steps, more where a branch has an effect.
-7. Projects with an electrical model but no island data (ISLAND-DATA-2): every hour with the grid out raises the upper end of the range, never the mean. The page offers to enter the data. Entering them replaces the widening by judged states. Hours already short in the simulation are not counted a second time. On the hybrid plant nothing is widened: with its connection out it exports nothing anyway.
+7. Projects with an electrical model but no island data (ISLAND-DATA-2): every hour with the grid out raises the upper end of the range, never the mean. The page offers to enter the data. Entering them replaces the widening by judged states. Method (GK A2): a second series per draw, in which an hour counts as short if it is short or the grid is out; the upper end is that of this series. "Grid out" includes hours in which the site is cut off by its own connection. Energy: the load not already lost. Frequency: one event per outage. The hybrid plant's export goal needs no widening, since with its connection out it exports nothing; a load goal there does.
+8. Three or more branches out are drawn as one group, never counted as whole lost years (V6).
+9. Precision is set for the total, not per branch: ± 0.2 h/yr each is about ± 0.9 for 19 that matter (V11).
+10. The plan counts load flows, time and memory again, with load cuts and each branch's own repair time (1,178.5 h for large transformers), and runs one full design (V10).
 
 ## Tests, each with a mutant that fails it
 
@@ -28,7 +31,7 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 - RBTS with sourced data; limits switched off turns the test red.
 - Ten branches, one rare and critical: found or at the upper end.
 - A project without a campus file gives byte-identical figures.
-- The concentrator without island data: mean unchanged, upper end higher by exactly the grid-out hours that were not short before; with a goal between the two the answer is "not decided".
+- The concentrator without island data: the mean of the first series unchanged; the mean of the second higher by exactly the grid-out hours that were not short before; a goal between the lower end of the first and the upper end of the second reads "not decided".
 - Run time and memory: 19 branches, one full year, one staged project, cuts included.
 
 ## Templates (ALL-TEMPLATES-1)
