@@ -128,7 +128,8 @@ class FakeDyntools:
                 idents = {"time": "time", **{k + 1: n for k, n in enumerate(names)}}
                 values = {
                     "time": [0.0, 1.0],
-                    **{k + 1: [0.5, 0.25] for k in range(len(names))},
+                    # each channel its own values, so a column under the wrong header shows
+                    **{k + 1: [k + 0.5, k + 0.25] for k in range(len(names))},
                 }
                 return "title", idents, values
 
@@ -358,7 +359,11 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
     rows = (tmp_path / "results" / "unit_trip.csv").read_text().splitlines()
     assert rows[0] == ",".join(["time [s]", *(f"{c.name} [{c.unit}]" for c in ALL)])
     assert rows[0].startswith("time [s],angle_deg__101_1 [deg],speed_pu__101_1 [pu]")
-    assert rows[1:] == ["0.0," + ",".join(["0.5"] * 8), "1.0," + ",".join(["0.25"] * 8)]
+    # recorded in channel order 0..7, so channel k reads k + 0.5 then k + 0.25
+    assert rows[1:] == [
+        "0.0,0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5",
+        "1.0,0.25,1.25,2.25,3.25,4.25,5.25,6.25,7.25",
+    ]
 
 
 # --- D8: SystemCase refuses up front, naming case and field ----------------------------------
@@ -820,3 +825,66 @@ def test_the_script_spacing_guard_keeps_its_tolerance(
     fake = run_script(tmp_path, "load_playback", monkeypatch, delt=delt)
     sets = [e for e in fake.log if e[0] == "load_chng_5"]
     assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
+
+
+# --- second pass S1-S3: each case on its own RAW; the preamble's order and paths ---------
+
+NIGHT = RawIds(
+    buses=IDS.buses | {102},
+    machines=frozenset({(102, "1")}),
+    bess=IDS.bess,
+    loads=IDS.loads,
+    branches=IDS.branches,
+)
+
+
+def test_each_case_runs_on_and_is_checked_against_its_own_raw(tmp_path):
+    peak = case(case_id="peak_trip")
+    night = case(
+        case_id="night_trip",
+        raw="dp_night.raw",
+        dispatch_point="dp_night",
+        target=(102, "1"),
+        channels=(SysChannel("angle_deg", 102, "1"),),
+    )
+    ids = {"dp_peak.raw": IDS, "dp_night.raw": NIGHT}
+    written(tmp_path, peak, night, ids=ids)
+    for cid, raw in (("peak_trip", "dp_peak.raw"), ("night_trip", "dp_night.raw")):
+        text = (tmp_path / f"run_{cid}.py").read_text()
+        assert f"RAW = os.path.join(HERE, {raw!r})" in text
+    # a peak case on the night-only machine refuses, whichever RAW comes first
+    bad = case(case_id="peak_bad", target=(102, "1"), channels=(ANG,))
+    for order in (ids, {"dp_night.raw": NIGHT, "dp_peak.raw": IDS}):
+        with pytest.raises(
+            ContractError, match=r"^system case peak_bad: target: machine \(102, '1'\)"
+        ):
+            written(tmp_path / "x", bad, ids=order)
+
+
+def test_the_preamble_order_and_paths(tmp_path, monkeypatch):
+    written(tmp_path, case())
+    fake = run_script(tmp_path, "unit_trip", monkeypatch)
+    names = [e[0] for e in fake.log]
+    upto = names[: names.index("strt") + 1]
+    assert upto == [
+        "psseinit",
+        "read",
+        "fnsl",
+        "cong",
+        "conl",
+        "conl",
+        "conl",
+        "ordr",
+        "fact",
+        "tysl",
+        "dyre_new",
+        *["machine_array_channel"] * 7,
+        "bus_frequency_channel",
+        "strt",
+    ]
+    read = next(e for e in fake.log if e[0] == "read")
+    assert read[2] == 0 and read[3] == str(tmp_path / "dp_peak.raw")
+    dyre = next(e for e in fake.log if e[0] == "dyre_new")
+    assert dyre[2:] == ([1, 1, 1, 1], str(tmp_path / DYR), "", "", "")
+    strt = next(e for e in fake.log if e[0] == "strt")
+    assert strt[2:] == (0, str(tmp_path / "results" / "unit_trip.out"))
