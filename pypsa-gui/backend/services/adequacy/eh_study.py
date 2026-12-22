@@ -497,9 +497,10 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
         return None
     return (f"Simulation runs per check: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. Even {MAX_DRAWS} runs (the most allowed) have a "
-            f"smallest step of {w_min / MAX_DRAWS / years:.3g} h/yr. Allow "
-            "more shortfall in the goal.")
+            f"it is met. With {MAX_DRAWS} runs (the most allowed), one full "
+            "time step without supply still counts as "
+            f"{w_min / MAX_DRAWS / years:.3g} h/yr. Allow more shortfall in "
+            "the goal.")
 
 
 def certification_verdict(*, lole_ci, target_h: float | None,
@@ -669,13 +670,16 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    res = cf.compose(res, list(frozen.critical_pockets or []),
-                     weights=inputs.weights, periods=inputs.periods)
-    # DC COH 29b: a sampled pocket whose draws held no outage carries its
-    # closed-form figure on the interval's upper end, not a bare [0, 0].
-    res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                           weights=inputs.weights, periods=inputs.periods,
-                           years=horizon_years)
+    try:
+        res = cf.compose(res, list(frozen.critical_pockets or []),
+                         weights=inputs.weights, periods=inputs.periods)
+        # DC COH 29b: a sampled pocket whose draws held no outage carries its
+        # closed-form figure on the interval's upper end, not a bare [0, 0].
+        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
+                               weights=inputs.weights, periods=inputs.periods,
+                               years=horizon_years)
+    except cf.PeriodMismatch as exc:
+        return _not_established(str(exc), dict(disclosure))
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
@@ -732,6 +736,8 @@ def _stage_mc_certify(st: _Study) -> None:
                       if is_below else None),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
+        # E4-03: the steps' length, only when a reader needs it.
+        **({"clock": res["clock"]} if "clock" in res else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

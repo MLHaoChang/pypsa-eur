@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pathlib import Path
+from harness import eventlog
 from services.project_context import ProjectContext
 from services.redaction import (  # moved 2026-08-13 (provider seam, Task 1)
     redact_secrets_in_str as _redact_secrets_in_str,
@@ -200,7 +201,7 @@ def read_all_turns_with_gap(
         gap = 0
         for src in sources:
             try:
-                for line in src.read_text(encoding="utf-8").splitlines():
+                for line in eventlog.jsonl_lines(src.read_text(encoding="utf-8")):
                     line = line.strip()
                     if not line:
                         continue

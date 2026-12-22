@@ -4,6 +4,7 @@
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
+import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
@@ -62,8 +63,9 @@ function belowFloor(report: EhReferenceDesignReport | null, target: number): str
   if (floor == null || n == null || !(years > 0)) return null
   const goal = sectionMeta('scenarios')
   const where = `section ${goal.number}, ${goal.label}`
-  const seen = `with ${runs(n)}, the smallest shortfall it can show is ${g3(floor / years)} h/yr`
   const need = num(p.min_draws)
+  const seen = `with ${runs(n)}, ${!countsPartSteps(p.clock) ? 'the smallest shortfall it can show is'
+    : `one full time step without supply ${need == null ? 'counts' : 'already counts'} as`} ${g3(floor / years)} h/yr`
   if (need != null && need > MAX_GOAL_DRAWS)
     return `${verdictWord('inconclusive')}: ${seen}, more than your ${g(target)} h/yr goal, and even ${MAX_GOAL_DRAWS} runs (the most allowed) could not decide it. Allow more shortfall (${where}) to decide it.`
   return need != null

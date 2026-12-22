@@ -524,6 +524,9 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]
+    clock = payload.get("clock")
+    if isinstance(clock, dict):  # E4-03: only when a step is not one hour
+        rows.append(("Time steps", F.fmt_text(" ".join(clock.get("notes") or []))))
     return _kv("certification", rows,
                "MC LOLE certification of the fixed plan (sampled: the "
                "interval travels with the mean)",
