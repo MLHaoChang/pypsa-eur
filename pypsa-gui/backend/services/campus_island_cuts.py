@@ -204,15 +204,14 @@ def _idle_growth(project, cuts, proposed, refreshed) -> dict:
     check off the grid only the units that run. Left out: an hour where any
     enlarged genset or battery does respond, since a further trial may help
     there."""
-    from gridspine.drivers.campus_study import responding_mw
-    from services.campus_electrical_service import campus_dir
+    from services import campus_electrical_service as ce
 
     before = {r["unit"]: 0.0 for r in refreshed if r.get("added")}
     before |= {r["unit"]: float(r["from"] or 0.0) for r in refreshed if r.get("field") == "p_mw"}
     again = sorted({_key(c) for c in cuts} & {_key(c) for c in proposed if c["applicable"]})
     if not before or not again:
         return {}
-    at = responding_mw(campus_dir(project) / "run", {key[:2] for key in again})
+    at = ce.cs.responding_mw(ce.campus_dir(project) / "run", {key[:2] for key in again})
     out = {}
     for key in again:
         grown = {u: (was, *at[key[:2]][u]) for u, was in before.items() if u in at.get(key[:2], ())}

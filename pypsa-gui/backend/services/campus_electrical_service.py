@@ -122,6 +122,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.frequency import RUNNING_RULE
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -130,7 +131,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1426,8 +1427,6 @@ def _running_rule_pins(run: Path) -> list[Pin]:
     """The rule for which gensets count in the island checks, against the one
     applied now: a pin for each summary the run wrote, stale when it was made
     under another rule, or names none, or cannot be read."""
-    from gridspine.static.frequency import RUNNING_RULE
-
     pins = []
     for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
         if (run / name).is_file():

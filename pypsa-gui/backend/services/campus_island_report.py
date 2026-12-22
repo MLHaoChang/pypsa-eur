@@ -182,7 +182,7 @@ def _hours_text(entries) -> str:
 
 
 def _old_rule(rule) -> bool:
-    from gridspine.static.frequency import RUNNING_RULE
+    from services.campus_electrical_service import RUNNING_RULE
 
     return rule != RUNNING_RULE
 
@@ -214,16 +214,16 @@ def _not_viable_text(entries) -> str:
 
 def _keep_text(entries) -> str:
     """``[period, hour, genset, units, MW, note]``: what would help at each failing hour with the tie open."""
-    from gridspine.static.frequency import KEEP_HELPS, KEEP_NONE
+    from services.campus_island_verdict import F
 
     said = []
     for period, hour, genset, units, mw, note in entries:
         if genset is None:
-            what = KEEP_NONE_TEXT if note == KEEP_NONE else note
+            what = KEEP_NONE_TEXT if note == F.KEEP_NONE else note
         else:
             size = "running" if units is None else f"{units} unit{'' if units == 1 else 's'} running"
             total = " in total" if units is not None and units > 1 else ""
-            what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(KEEP_HELPS)}"
+            what = f"this check passes if “{genset}” keeps {size} at {mw:g} MW{total}{note.removeprefix(F.KEEP_HELPS)}"
         said.append(f"hour {hour} of {period}: {what}")
     return "; ".join(said) or "none"
 

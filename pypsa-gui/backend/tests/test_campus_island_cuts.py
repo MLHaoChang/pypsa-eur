@@ -752,6 +752,19 @@ def test_an_island_hour_without_a_load_flow_row_does_not_pass(saved):
     assert cic._judge(saved, [], []).verdict == "not judged. The island load flow has no result at hour 6 of 2030"
 
 
+def test_a_build_without_the_engine_answers_503(saved, monkeypatch):
+    """The desktop app may ship without gridspine: the refusal of every campus action, never a 500."""
+    _propose(saved, [], events=[_event("E4", hour=5, scenario="ups_bridged", ok=False)])
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
+    monkeypatch.setattr(ce, "CAMPUS_IMPORT_ERROR", "No module named 'gridspine'")
+    with pytest.raises(HTTPException) as exc:
+        cic._judge(saved, [], [])
+    assert exc.value.status_code == 503 and "not available in this build" in exc.value.detail
+    with pytest.raises(HTTPException) as exc:
+        cic._cuts_to_apply(saved, [])
+    assert exc.value.status_code == 503
+
+
 def test_a_failure_marked_as_not_run_for_the_open_tie_still_fails(saved):
     row = {**_event("E1", hour=5), "binding": F.TIE_OPEN_NA}
     assert _after(saved, events=[row])[0] == "fails in 1 hour. No new cut is proposed for: grid opens (E1) at hour 5 of 2030"
