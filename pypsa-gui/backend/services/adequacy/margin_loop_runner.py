@@ -21,7 +21,7 @@ from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy import site_shortfall
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import goal_fields, not_confident_copy, not_shown_copy
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -987,6 +987,8 @@ def start_margin_loop(
                 err = str(exc)
         finally:
             status = (res or {}).get("status") or "failed"
+            if held := site_shortfall.not_shown(site, status, target):
+                status = "not_confident"
             x_star = (res or {}).get("eps_star")
             m_star = None
             if x_star is not None:
@@ -1052,13 +1054,15 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **({"held": held} if held else {}),
                 **site_shortfall.beside(site, status),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
+                verdict=not_shown_copy(held, bool(base_restored)) if held
+                else _verdict_copy(status, m_star, rows_out, nearest_out,
                                       base_restored=bool(base_restored))
                 + site_shortfall.loop_note(site, status, target),
                 warning=warning,

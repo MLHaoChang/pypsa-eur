@@ -1660,3 +1660,11 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
     }
     assert run_loops.engine_applied("task.json", ctx, step, loop) is True
     assert len(updates) == rows
+
+
+def test_misses_that_prove_nothing_leave_the_rule_open(monkeypatch):
+    held = {"reason": "supply_not_counted", "names": ["t1"], "text": "Not “ups”."}
+    loop = {"status": "not_confident", "held": held}
+    got = _reading({"status": "succeeded", "result": {"loop": loop}}, monkeypatch)
+    assert got.value == "not_confident"
+    assert got.reason.endswith(held["text"]) and "found no plan" in got.reason

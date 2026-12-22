@@ -46,6 +46,7 @@ __all__ = [
     "hold",
     "lole_verdict",
     "not_confident_copy",
+    "not_shown_copy",
     "settle_text",
 ]
 
@@ -167,6 +168,12 @@ def not_confident_copy(
         f"{settle[0].upper()}{settle[1:]}. "
         + _closing(base_restored)
     )
+
+
+def not_shown_copy(held: dict, base_restored: bool = True) -> str:
+    """A loop's verdict when its misses prove nothing (``site_shortfall.not_shown``)."""
+    text = held["text"]
+    return f"Not decided: {text[0].lower()}{text[1:]} " + _closing(base_restored)
 
 
 def _closing(base_restored: bool) -> str:

@@ -22,7 +22,7 @@ from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy import site_shortfall
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import goal_fields, not_confident_copy, not_shown_copy
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -736,6 +736,8 @@ def start_coupling_loop(
                 err = str(exc)
         finally:
             status = (res or {}).get("status") or "failed"
+            if held := site_shortfall.not_shown(site, status, target):
+                status = "not_confident"
             eps_star = (res or {}).get("eps_star")
             try:
                 # Only "met" keeps the plan; "not_confident" (adequacy loops
@@ -774,6 +776,7 @@ def start_coupling_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                **({"held": held} if held else {}),
                 **site_shortfall.beside(site, status),
                 eps_star=eps_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
@@ -783,7 +786,9 @@ def start_coupling_loop(
                 # not put the plan back can be named rather than merely
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
-                verdict=_verdict_copy(
+                verdict=not_shown_copy(held, bool(base_restored))
+                if held
+                else _verdict_copy(
                     status,
                     eps_star,
                     (res or {}).get("iterations"),

@@ -25,6 +25,7 @@ from services.adequacy.scope_statements import (
     feeders_miss_text,
     no_rate_text,
     not_started_text,
+    supply_not_counted_text,
 )
 
 
@@ -44,8 +45,8 @@ class SampledSite:
     feeders: list = field(default_factory=list)
     uncounted: list = field(default_factory=list)
     one_sided: str | None = None
-    #: buses where a sizing loop may build supply of its own
-    to_build_at: set[str] = field(default_factory=set)
+    #: ``single_feeds.supply_to_build``: what a sizing loop may build, by bus
+    to_build: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def years(self) -> float:
@@ -68,7 +69,7 @@ ONE_SIDED_TEXT = (
 def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> SampledSite:
     """``network`` as ``scope`` sees it. ``fleet``: ``assemble_fleet``'s options."""
     from services.adequacy.eh_stages import _critical_pockets, scope_fleet
-    from services.adequacy.single_feeds import buses_to_build_at
+    from services.adequacy.single_feeds import supply_to_build
 
     inputs, zonal = scope_fleet(
         network, scope, cfg=cfg, import_model=import_model, **fleet
@@ -82,7 +83,7 @@ def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> Samp
         mc_pockets,
         scope.critical_feeders,
         scope.uncounted_feeds,
-        to_build_at=buses_to_build_at(network, network.buses.index),
+        to_build=supply_to_build(network, network.buses.index),
     )
 
 
@@ -198,18 +199,43 @@ def screened(site: SampledSite, metrics: dict) -> dict:
     return res
 
 
+def _uncounted_supply(site: SampledSite, target_h: float, pockets) -> list[tuple]:
+    """``(feeders, names)`` for each of ``pockets`` whose feeders alone are above
+    the goal and behind which a loop may build supply that no figure counts."""
+    drawn = {str(x.name) for x in (*site.inputs.units, *site.inputs.storage)}
+    out = []
+    for p in pockets:
+        # Behind a sampled feeder the draws run on the supply they carry.
+        counted = drawn if p.sampled else set()
+        built = [x for bus in p.pocket_buses for x in site.to_build.get(bus, ())
+                 if x not in counted]  # fmt: skip
+        hours, _ = cf.pocket_terms([p], np.asarray(site.inputs.weights, dtype=float))
+        if built and hours > target_h:
+            out.append((sorted({*p.feeders, *p.no_data}), built))
+    return out
+
+
 def out_of_reach(site: SampledSite, target_h: float | None) -> dict | None:
     """The typed refusal of a sizing loop that can't end with the goal of
     ``target_h`` (over the horizon) met, whatever it builds. ``OUT_OF_REACH``: the
     feeders alone are above it, or one of them has no bound. ``FEED_NOT_COUNTED``:
-    a feed that nothing replaces is in no figure. None when nothing stands in the
-    way; supply that the loop may build behind a feeder leaves it open."""
+    a feed that nothing replaces is in no figure, or what the loop may build behind
+    a feeder isn't. None when nothing stands in the way; supply that it may build
+    there and that the draws count leaves it open."""
     if target_h is None:
         return None
     barred = [f for f in site.uncounted if f["has_rate"] and f.get("no_way_round")]
     if barred:
         return {"error_kind": FEED_NOT_COUNTED, "message": not_started_text(barred)}
-    rows = [r for r in site.feeders if not site.to_build_at & set(r["pocket_buses"])]
+    # Every plan of the search would read the same hours for a pocket not sampled.
+    same = _uncounted_supply(site, target_h, [p for p in site.pockets if not p.sampled])
+    if same:
+        said = supply_not_counted_text(same)
+        return {
+            "error_kind": FEED_NOT_COUNTED,
+            "message": f"The loop did not start: {said[0].lower()}{said[1:]}",
+        }
+    rows = [r for r in site.feeders if not site.to_build.keys() & set(r["pocket_buses"])]
     chained = [r for r in rows if r.get("chained") and not r.get("no_load")]
     fed = {f for r in rows for f in r["feeders"]}
     fixed = [p for p in site.pockets
@@ -240,6 +266,23 @@ def loop_note(site: SampledSite, status: str, target_h: float) -> str:
         ]
         note = feeders_miss_text(over) if over else None
     return f" {note}" if note else ""
+
+
+def not_shown(site: SampledSite, status: str, target_h: float) -> dict | None:
+    """Why a loop that ended ``unreachable`` proves nothing: behind a feeder whose
+    hours alone are above the goal it may build supply that the check does not
+    count. ``{"reason", "names", "text"}`` as ``withheld``, or None. The record
+    then reads ``not_confident``."""
+    if status != "unreachable":
+        return None
+    over = _uncounted_supply(site, target_h, site.pockets)
+    if not over:
+        return None
+    return {
+        "reason": "supply_not_counted",
+        "names": [f for feeders, _ in over for f in feeders],
+        "text": supply_not_counted_text(over),
+    }
 
 
 def beside(site: SampledSite, status: str) -> dict:

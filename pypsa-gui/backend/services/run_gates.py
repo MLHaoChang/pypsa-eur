@@ -291,6 +291,9 @@ LOOP_CORRECTED_WORDS = ("An app update corrected the reliability calculation aft
 
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import settle_text
+    if isinstance(loop.get("held"), dict) and loop["held"].get("reason") == "supply_not_counted":
+        return ("the loop found no plan that meets the goal, but it does not count everything it may build, "
+                f"so the rule is not evaluated; it never counts as met; {loop['held'].get('text')}")
     if isinstance(loop.get("held"), dict):
         return ("the loop's nearest plan estimates LOLE at or below the goal, but not everything that can fail is "
                 f"counted, so the rule is not evaluated; it never counts as met; {loop['held'].get('text')}"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import time
 
 import numpy as np
 import pytest
@@ -198,14 +199,14 @@ def test_a_feed_without_outage_data_is_named_beside_the_verdict(
 def test_which_feeds_are_a_loads_only_one():
     assert _uncounted(_feed("Line", loads=0.0)) == []
     n = _feed("Line")
-    n.add("Line", "second", bus0="island", bus1="crit", s_nom=5.0, x=0.1)
+    n.add("Line", "second", bus0="island", bus1="crit", s_nom=10.0, x=0.1)
     assert _uncounted(n) == []
     n.lines.at["second", "s_nom"] = 0.0
     assert [f[0] for f in _uncounted(n)] == ["feed"]
     # One that a solve may still build is no way round yet.
     n.lines.loc["second", ["s_nom_extendable"]] = True
     assert [f[0] for f in _uncounted(n)] == ["feed"]
-    n.lines.loc["second", "s_nom_opt"] = 5.0
+    n.lines.loc["second", "s_nom_opt"] = 10.0
     assert _uncounted(n) == []
     n.lines.loc["second", "active"] = False
     assert [f[0] for f in _uncounted(n)] == ["feed"]
@@ -226,6 +227,48 @@ def test_which_feeds_are_a_loads_only_one():
     # A load in no service has no feed to lose.
     n.loads["active"] = [name == "town" for name in n.loads.index]
     assert _uncounted(n) == []
+
+
+@pytest.mark.parametrize(
+    "size, feeds",
+    [(1.0, ["feed"]), (9.9, ["feed"]), (10.0, []), (30.0, [])],
+)
+def test_a_way_round_must_carry_the_load(size, feeds):
+    n = _feed("Line")
+    n.add("Transformer", "small", bus0="island", bus1="crit", s_nom=size, x=0.1)
+    assert [f[0] for f in _uncounted(n)] == feeds
+    # Two that carry the load only together: neither can be missed.
+    n.lines.at["feed", "s_nom"] = 5.0
+    assert [f[0] for f in _uncounted(n)] == [*feeds, "small"]
+
+
+def test_a_way_round_is_as_wide_as_its_narrowest_part():
+    n = _feed("Line")
+    n.add("Bus", "yard", carrier="AC")
+    n.add("Line", "first", bus0="island", bus1="yard", s_nom=20.0, x=0.1)
+    n.add("Line", "last", bus0="yard", bus1="crit", s_nom=11.0, x=0.1)
+    assert _uncounted(n) == []
+    n.add("Load", "yard", bus="yard", p_set=11.0)
+    # 21 MW behind two ways in of 20 MW each.
+    assert [f[0] for f in _uncounted(n)] == ["feed", "first"]
+    # They never need it at the same time.
+    n.loads.loc[["yard", "hospital"], "p_set"] = 0.0
+    _series(n, "loads", "yard", "p_set", [11.0, 0.0])
+    _series(n, "loads", "hospital", "p_set", [0.0, 10.0])
+    assert _uncounted(n) == []
+    n.lines.at["last", "s_max_pu"] = 0.95  # 10.45 MW
+    assert [f[0] for f in _uncounted(n)] == ["first"]
+
+
+def test_two_full_feeds_are_not_named_on_a_site_short_of_firm_supply():
+    n = _feed("Line")
+    n.generators["p_nom"], n.links.at["import_poc", "p_nom"] = 0.0, 0.0
+    n.add("StorageUnit", "bat", bus="island", p_nom=50.0, max_hours=2.0)
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+    n.add("Line", "second", bus0="island", bus1="crit", s_nom=10.0, x=0.1)
+    assert _uncounted(n) == []
+    n.lines.at["second", "s_nom"] = 9.0
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
 
 
 def _series(n, frame, name, attr, values):
@@ -331,6 +374,10 @@ def test_a_loop_may_start_where_it_can_build_a_way_round():
         n = _hub()
         assert reach(_read(n), 1.0)["error_kind"] == "goal_out_of_reach"
         n.add(kind, "own", bus="crit", p_nom=0.0, p_nom_extendable=True, p_nom_opt=5.0)
+        if kind == "Generator":  # the draws have nothing to run on without its data
+            assert reach(_read(n), 1.0)["error_kind"] == "feeder_not_counted"
+            for key, value in dict(outage_rate_value=0.05, outage_rate_basis="FOR", mttr_hours=8.0).items():  # fmt: skip
+                n.generators.at["own", key] = value
         assert reach(_read(n), 1.0) is None
 
 
@@ -391,6 +438,66 @@ def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(client, install_netw
 
 def _read(n):
     return site_shortfall.loop_site(n, None)
+
+
+def _with_ups(role="load_side"):
+    """A battery the loop may size behind the feeder. One that only smooths the
+    load is credited nothing in the draws."""
+    n = _hub()
+    n.add("StorageUnit", "ups", bus="crit", carrier="battery", p_nom=0.0, max_hours=0.5,
+          p_nom_extendable=True, p_nom_opt=5.0, capital_cost=10.0, eh_bess_role=role)  # fmt: skip
+    return n
+
+
+@pytest.mark.parametrize("loop", ["coupling_loop", "margin_loop"])
+def test_misses_prove_nothing_with_supply_behind_the_feeder_not_counted(client, install_network, monkeypatch, loop):  # fmt: skip
+    from services.adequacy import coupling
+
+    n = _with_ups()
+    n.add("StorageUnit", "bess", bus="crit", carrier="battery", p_nom=0.0, max_hours=4.0,
+          p_nom_extendable=True, capital_cost=10.0, eh_bess_role="generation_side")  # fmt: skip
+    install_network(n)
+    _set_goal(voll=1000.0)
+    ended = {"status": "unreachable", "iterations": [], "solves_used": 2}
+    monkeypatch.setattr(coupling, "run_coupling_loop", lambda *a, **k: ended)
+    body = {"target_lole_h": 1.0, "draws": 200, "max_solves": 4, "seed": 1}
+    r = client.post(f"/api/results/{loop}", json=body)
+    assert r.status_code == 200, r.text
+    deadline = time.monotonic() + 60.0
+    while (out := client.get(f"/api/results/{loop}").json())["status"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    assert (out["status"], out["confident"]) == ("not_confident", False)
+    assert out["held"]["reason"] == "supply_not_counted"
+    assert out["held"]["names"] == ["crit_feeder"]
+    assert out["verdict"].startswith(
+        "Not decided: this check can't show that the goal is reached, because it does "
+        "not count “ups” behind “crit_feeder”. The study ran on a copy"
+    )
+
+
+def test_no_search_when_nothing_it_may_build_behind_the_feeder_is_counted():
+    refused = site_shortfall.out_of_reach(_read(_with_ups()), 1.0)
+    assert refused == {
+        "error_kind": "feeder_not_counted",
+        "message": "The loop did not start: this check can't show that the goal is "
+        "reached, because it does not count “ups” behind “crit_feeder”.",
+    }
+    assert site_shortfall.out_of_reach(_read(_with_ups()), 90.0) is None
+
+
+def test_when_a_loops_misses_prove_nothing():
+    shown = site_shortfall.not_shown
+    site = _read(_with_ups())
+    assert shown(site, "unreachable", 1.0)
+    # The feeder leaves room for the goal: then the misses are the plants'.
+    assert shown(site, "unreachable", 90.0) is None
+    for status in ("met", "not_confident", "budget_exhausted", "failed"):
+        assert shown(site, status, 1.0) is None
+    assert shown(_read(_hub()), "unreachable", 1.0) is None
+    assert shown(_read(_with_ups("generation_side")), "unreachable", 1.0) is None
+    text = words.supply_not_counted_text([(["f", "g"], ["a"]), (["h"], ["b"])])
+    assert text.endswith("count “a” behind “f” and “g” and “b” behind “h”.")
 
 
 def test_which_goals_a_feeder_keeps_out_of_reach():
@@ -501,3 +608,21 @@ def test_several_feeds_in_one_sentence():
     assert words.no_rate_text(two) == (
         "Not counted: a load can't be fully supplied without “c” and “d”, which have no outage data. Enter their outage data and run again."
     )
+
+
+@pytest.mark.parametrize(
+    "size, active, named",
+    [(10.0, True, []), (5.0, True, ["a", "b"]), (10.0, False, ["a"])],
+)
+def test_side_by_side_feeders_of_a_load_that_must_stay_on(size, active, named):
+    """The study multiplies their outage rates, as if each alone were enough."""
+    n = _hub(1e-6)
+    n.remove("Link", "crit_feeder")
+    n.add("Link", ["a", "b"], bus0="island", bus1="crit", p_nom=size, carrier="AC",
+          outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.links.at["b", "active"] = active
+    assert [f[0] for f in _uncounted(n)] == named
+    cert = _run(n, _pack()).sections["certification"].payload
+    assert cert["verdict"] == ("inconclusive" if named else "pass")
+    text = cert["feeder_bound"]["uncounted_text"] if named else ""
+    assert all(f"“{name}”" in text for name in named)

@@ -267,6 +267,16 @@ def feeders_miss_text(entries: list[dict]) -> str:
     )
 
 
+def supply_not_counted_text(over: list[tuple[list[str], list[str]]]) -> str:
+    """Why a loop that found no plan proves nothing. ``over``: (feeders, what the
+    loop may build behind them) for each."""
+    behind = _listed([f"{quoted(built)} behind {quoted(f)}" for f, built in over])
+    return (
+        "This check can't show that the goal is reached, because it does not count "
+        f"{behind}."
+    )
+
+
 def _study(known: set[str]) -> str:
     """What the hub study does with feeders whose hours are ``known`` this way."""
     if "no" in known:
