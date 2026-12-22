@@ -2802,7 +2802,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     growth = fin.escalation.get(REFERENCE_CLASS)
     last = fin.financial_close.year + len(fin.capex_phasing) + (fin.analysis_years or 0)
     premium_years = None if growth is None else market_premium_years(
-        n, parsed, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
+        n, cfg, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
         base_year=base_year, market_growth=growth)
     for p in periods:
         k = _key(p)
