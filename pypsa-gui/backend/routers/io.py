@@ -357,6 +357,7 @@ def _matpower_text(n) -> str:
 
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
     branches, earth = _matpower_branches(n, bus_idx, 100)
+    left_out = _matpower_left_out(n)
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
     buses = []
@@ -393,7 +394,8 @@ def _matpower_text(n) -> str:
         buses=buses,
         gens=gens,
         branches=branches,
-        left_out=", ".join(f"{c} ({k})" for c, k in _matpower_left_out(n).items()),
+        left_out=", ".join(f"{c} ({k})" for c, k in left_out.items()),
+        demand_missing="Load" in left_out,
     )
     return content
 

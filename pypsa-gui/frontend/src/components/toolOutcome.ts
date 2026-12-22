@@ -74,7 +74,9 @@ export function notCarriedWords(block: ToolOutcomeBlock): string | null {
 
 /** The export pages' sentence about the same rows. Null when nothing is left out. */
 export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
-  return Object.keys(rows).length ? `The MATPOWER file does not hold ${rowsInWords(rows)}.` : null
+  if (!Object.keys(rows).length) return null
+  return `The MATPOWER file does not hold ${rowsInWords(rows)}.`
+    + (rows.Load ? ' Demand is missing: the time series of loads given by the hour are not written.' : '')
 }
 
 function rowsInWords(rows: Record<string, number>): string {

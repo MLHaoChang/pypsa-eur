@@ -164,6 +164,7 @@ def test_the_file_and_the_answer_say_what_is_left_out(client):
         "%% Not in this file: Link (1), Load (1), Transformer (1), series (2)\n"
         in got.text
     )
+    assert "%% Demand is missing: the time series of loads" in got.text
     assert "nan" not in got.text and "inf" not in got.text.replace("info", "")
 
 
@@ -175,6 +176,7 @@ def test_a_file_that_holds_everything_says_nothing(client):
     assert (
         json.loads(got.headers["x-not-carried"]) == {}
         and "Not in this file" not in got.text
+    assert "Demand is missing" not in got.text
     )
 
 
