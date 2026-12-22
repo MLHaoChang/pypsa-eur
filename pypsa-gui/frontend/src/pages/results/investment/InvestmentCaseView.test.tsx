@@ -150,7 +150,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
+      .toMatch(/the tax pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
