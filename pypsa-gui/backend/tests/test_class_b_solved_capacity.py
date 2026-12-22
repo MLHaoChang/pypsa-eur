@@ -848,12 +848,18 @@ def test_a_sweep_that_failed_sends_neither_flag_nor_cause(install):
 NO_ROWS = {
     "running": "The check is still running, so there is no ranking yet.",
     "failed": "The check failed, so there is no ranking.",
-    "aborted": "The check was stopped before it ranked an outage. The failures it "
-    "never reached are missing, not harmless.",
+    "aborted": "The check was stopped before it ranked an outage. A missing outage "
+    "is not shown to be harmless.",
     "none checked": "None of the links could be checked, so there is no ranking yet.",
-    "none ranked": "No outage was ranked yet.",
-    "nothing to check": "There was nothing to check: no link has outage data and no "
-    "stress scenario is set. This does not mean that the site has no weak point.",
+    "none ranked": "The check ended without ranking an outage.",
+    "nothing to check": "Nothing was checked: no link has outage data and no stress "
+    "scenario is set. This does not mean that the site has no weak point.",
+}
+#: What to do next, for someone who may edit.
+NEXT = {
+    "aborted": "Run the check again.",
+    "nothing to check": "Enter outage data for a link or set a stress scenario, "
+    "then run the check.",
 }
 
 
@@ -885,6 +891,7 @@ def test_a_sweep_without_rows_says_why_to_the_tab_and_the_chat(
     assert modes["sweep_error"] == record["error"]
     assert modes.get("sweep_left_out") == left_out
     assert modes["no_rows"] == NO_ROWS[case]
+    assert modes.get("no_rows_next") == NEXT.get(case)
     assert get_adequacy_results("fmea_modes") == modes
     shown = fmea_view()["binding"]["fmea_modes_sha256"]
     del _state["fmea_sweep"]

@@ -361,7 +361,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
       )}
       {!fmeaUnreadable && noRows && (
         <p data-testid="fmea-no-rows" className="text-[11px] text-muted">
-          {noRows}{!viewerReadOnly && ' You can add your own rows below.'}
+          {[noRows, ...(viewerReadOnly ? [] : [modesPayload?.no_rows_next, 'You can add your own rows below.'])]
+            .filter(Boolean).join(' ')}
         </p>
       )}
       {rows.length === 0 ? (fmeaUnreadable || noRows ? null : guided ? (

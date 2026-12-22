@@ -147,11 +147,11 @@ describe('links the sweep did not check (coherence issue 25)', () => {
   it.each([false, true])('says why there is no row, and names the links (viewer %s)', async (viewer) => {
     useUIStore.setState({ readOnly: viewer, readOnlyReason: viewer ? 'viewer' : 'writable' })
     vi.mocked(resultsApi.getFmeaModes).mockReset().mockResolvedValue({ per_mode: [], source: 'live',
-      sweep_status: 'aborted', voll_eur_per_mwh: 3000, sweep_left_out: LEFT, no_rows: NO_ROWS })
+      sweep_status: 'aborted', voll_eur_per_mwh: 3000, sweep_left_out: LEFT, no_rows: NO_ROWS, no_rows_next: 'Run the check again.' })
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><FmeaTab /></QueryClientProvider>)
     expect((await screen.findByTestId('fmea-not-checked')).textContent).toBe(LEFT_TEXT)
     expect(screen.getByTestId('fmea-no-rows').textContent)
-      .toBe(viewer ? NO_ROWS : `${NO_ROWS} You can add your own rows below.`)
+      .toBe(viewer ? NO_ROWS : `${NO_ROWS} Run the check again. You can add your own rows below.`)
     expect(screen.queryByText(/No failure modes yet/)).toBeNull()
     expect(screen.queryByTestId('sweep-aborted')).toBeNull()
     useUIStore.setState({ readOnly: false, readOnlyReason: 'writable' })

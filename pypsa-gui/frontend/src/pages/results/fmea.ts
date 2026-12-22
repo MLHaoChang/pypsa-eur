@@ -15,6 +15,8 @@ export interface ModesPayload {
   sweep_error?: string | null
   /** Coherence 25: why a sweep left nothing to rank; sent only without rows. */
   no_rows?: string
+  /** What to do about it, for someone who may edit. */
+  no_rows_next?: string
   /** template-e2e 59: the sweep solves a private copy and never touches the
    *  user's network, so there is no closing re-solve; the backend reports
    *  True with `not_needed (private copy)`. A False can only come from a

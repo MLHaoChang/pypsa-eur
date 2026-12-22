@@ -12,6 +12,7 @@ import { fmeaModesRefetchInterval, useStartFmeaSweep } from '../../../hooks/useS
 import { useStudyFinishedInvalidation } from '../../../hooks/useStudyFinishedInvalidation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import type { ModesPayload } from '../../results/fmea'
 import { studyHasResults } from '../flow'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 import {
@@ -170,7 +171,8 @@ export function ImproveCard() {
     : (modes as { sweep_status?: string | null } | null)?.sweep_status ?? null)
   const sweepRunning = following
     && ((modes as { sweep_status?: string | null } | null | undefined)?.sweep_status ?? 'running') === 'running'
-  const noRows = sweepRunning ? undefined : (modes as { no_rows?: string } | null | undefined)?.no_rows
+  const ended = sweepRunning ? undefined
+    : modes as Pick<ModesPayload, 'sweep_status' | 'no_rows' | 'no_rows_next'> | null | undefined
   const sweepElapsed = formatElapsed(useElapsed(sweepRunning))
   const findings = (review?.findings ?? [])
     .filter(f => f.severity === 'high' || f.severity === 'medium')
@@ -214,7 +216,14 @@ export function ImproveCard() {
         </div>
         {following && (
           <p data-testid="hub-improve-fmea-started" className="text-muted">
-            {noRows ?? 'Started: the check runs in the background; the risk table fills in as it goes.'}
+            {ended?.no_rows ?? 'Started: the check runs in the background; the risk table fills in as it goes.'}
+            {ended?.no_rows_next && !viewerReadOnly && ` ${ended.no_rows_next}`}
+            {ended?.no_rows && ended.sweep_status === 'failed' && (
+              <>{' '}<button type="button" data-testid="hub-improve-fmea-error" onClick={openFmeaTab}
+                className="underline underline-offset-2 hover:text-accent">
+                The error is on the Stress &amp; FMEA tab ›
+              </button></>
+            )}
             {sweepRunning && ` Running for ${sweepElapsed}.`}
           </p>
         )}

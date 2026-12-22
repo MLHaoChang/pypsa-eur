@@ -253,6 +253,30 @@ describe('ImproveCard follows the sweep it started (P26)', () => {
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-improve-fmea-started').textContent)
       .toBe('None of the links could be checked.'))
+    expect(screen.queryByTestId('hub-improve-fmea-error')).toBeNull()
+  })
+
+  it.each([false, true])('a stopped check says what to do next, not to a viewer (%s)', async (viewer) => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'aborted',
+      no_rows: 'The check was stopped.', no_rows_next: 'Run the check again.' } as never)
+    sweep.isSuccess = true
+    useUIStore.setState({ readOnly: viewer, readOnlyReason: viewer ? 'viewer' : 'writable' })
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-improve-fmea-started').textContent)
+      .toBe(`The check was stopped.${viewer ? '' : ' Run the check again.'}`))
+    useUIStore.setState({ readOnly: false, readOnlyReason: 'writable' })
+  })
+
+  it('a failed check links to the tab that shows its error', async () => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'failed',
+      no_rows: 'The check failed, so there is no ranking.' } as never)
+    sweep.isSuccess = true
+    mount()
+    const link = await screen.findByTestId('hub-improve-fmea-error')
+    expect(screen.getByTestId('hub-improve-fmea-started').textContent)
+      .toBe('The check failed, so there is no ranking. The error is on the Stress & FMEA tab ›')
+    act(() => link.click())
+    expect(useUIStore.getState().resultsTabRequest).toBe('fmea')
   })
 
   // template-e2e 59 (2): the A1-FE gate's one read is retired with the gate,
