@@ -350,11 +350,12 @@ def start_mc(
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
             # The rows above replay the simulation's own figures; the goal is
-            # judged with the outages it drew too rarely on the upper end.
+            # judged, and the range shown, with the outages it drew too rarely
+            # on the upper end.
             from services.adequacy.rare_outages import against_goal
 
             metrics = against_goal(metrics, inputs, target_horizon, seed=seed,
-                                   stop_event=stop_event)
+                                   stop_event=stop_event, skip_miss=False)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",

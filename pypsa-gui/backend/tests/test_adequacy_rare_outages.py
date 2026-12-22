@@ -282,6 +282,29 @@ def test_rare_units_that_cannot_matter_even_together_take_one_run():
     assert out["lole_ci"][1] == 0.0 and len(runs) == 1
 
 
+@pytest.mark.parametrize(
+    "stores, together",
+    [
+        ((), True),
+        ((_store("a"), _store("b")), True),
+        ((_store("a"), _store("b", p=3.0)), False),
+        ((_store("a"), _store("b", e=6.0)), False),
+        ((_store("a"), _store("b", eff=0.9)), False),
+    ],
+)
+def test_all_outages_run_together_only_where_the_stores_are_alike(stores, together):
+    inputs = _inputs([_unit("a"), _unit("b")], storage=stores)
+    marks = []
+
+    def run(hub, _areas, draws):
+        marks.append([u.name for u in hub.units if getattr(u, "certain_outage", 0)])
+        return _run(hub, _areas, draws)
+
+    R.with_rare_outages(_simulate(inputs, 200, seed=2), inputs, run, passes=_goal(0.0))
+    assert sorted(marks[0]) == (["a", "b"] if together else marks[0][:1])
+    assert (len(marks[0]) == 2) is together and all(len(m) == 1 for m in marks[1:])
+
+
 def test_a_stop_starts_no_further_run():
     inputs = _inputs([_unit("a"), _unit("b")], storage=(_store(),))
     res = _simulate(inputs, 200, seed=2)
@@ -400,6 +423,28 @@ def test_a_plan_that_misses_the_goal_is_not_simulated_again(monkeypatch):
     assert R.rare_outages(inputs, 100) and res["lole_hours"] > 3.0
     monkeypatch.setattr(mc, "mc_adequacy", None)
     assert R.against_goal(res, inputs, 3.0, seed=0) is res
+
+
+def test_the_reliability_check_shows_the_line_beside_a_missed_goal():
+    # Its range is what the user reads, so it counts the outage there too.
+    inputs = _inputs([_unit("own", cap=5.0, q=0.3, mttr=4.0), _unit("grid")])
+    res = _simulate(inputs, 200, seed=2)
+    out = R.against_goal(res, inputs, 1e-9, seed=2, skip_miss=False)
+    assert [x["name"] for x in out["rare_outages"]] == ["grid"]
+    assert out["lole_hours"] == res["lole_hours"]
+
+
+def test_the_joint_chance_of_two_feeders_by_hand():
+    # Two steps, repair 2 h: up fails with 1/18 (q 0.1) and 1/8 (q 0.2), down stays with 1/2.
+    a, b = 1 / 18, 1 / 8
+    first = 0.1 * 0.2
+    later = 0.9 * 0.8 * a * b + 0.9 * 0.2 * a / 2 + 0.1 * 0.8 * b / 2
+    feeders = (("x", 0.1, 2.0), ("y", 0.2, 2.0))
+    got = R._joint_chance(feeders, np.ones(2))
+    assert got == pytest.approx(first + later, rel=1e-12)
+    assert R._joint_chance(feeders, np.array([1.0, 0.0])) == pytest.approx(first)
+    # Without load at the first step, it counts at the second only.
+    assert R._joint_chance(feeders, np.array([0.0, 1.0])) == pytest.approx(0.02)
 
 
 def test_the_loops_text_blames_a_rare_outage_only_when_it_decides():

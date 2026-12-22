@@ -16,13 +16,15 @@ reported a range that ends far under the true value, and could call a goal met.
    without a store on either side, P x the hours with one. Several lines add up, capped at the period.
 3. That line is a bound no store lowers, so it can be far too high (258 h/yr on the generic site, 0.55 after this
    step). Until the result is a pass, the study simulates again. With several rare units: once with an outage of all
-   of them in every run, which bounds each line whichever others are out too. Then each alone, largest line first,
+   of them in every run, which bounds each line whichever others are out too (only with no store, one, or stores of
+   the same power, energy and efficiency: otherwise one more outage can shorten a later shortfall). Then each alone, largest line first,
    with the lines of those still to come on that run's upper end, so a joint outage counts once and is never lost.
    Line = P x the upper end of those hours.
 4. Upper end within the goal: pass. Otherwise not decided, naming the outages that hold it back and the runs needed.
    A fail and the expected value never change.
 5. The same in `certification_verdict` and `lole_verdict`, there also on the arm "one more run as heavy as the
-   heaviest". A loop's plan whose expected hours miss the goal is not simulated again.
+   heaviest". A loop's plan whose expected hours miss the goal is not simulated again; the reliability check, whose
+   range the user reads, is.
 6. A must-stay-on bus's drawn feeders keep their closed form, now under ten expected joint outages (the exact
    chance that all are out in one step with load) and not only at none.
 
@@ -33,12 +35,17 @@ The expected value is unbiased either way. What a unit's rare outages do to it i
 
 At most one more simulation per rare unit, plus one when there are several. 32 units, one store, 500 runs, 1,344 steps: 0.38 s, and 0.83 s for two more.
 
-## What it does not see
+## What still gives a false "pass"
 
-P is the chance of an outage at any hour, per unit. Two cases still end in a range that is too low, as before:
+P is the chance of an outage at any hour, per unit. In two cases the study still says "pass" where it must not, as
+it did before:
 
-- An outage drawn often enough over the year, but that matters only in a few weeks of it. 8,760 h, 500 runs, a 60 MW
-  feeder (q 0.0012, 500 h) beside a sure 60 MW, load 50 MW and 100 MW in 400 h: 11 expected outages, true 0.48 h,
-  one seed reports [0, 0].
-- Two units each drawn often enough that only matter together. Two of 100 MW (q 0.0057, 500 h), load 100 MW, 500
-  runs: about 50 expected outages each, true 0.285 h, half of the seeds report [0, 0].
+- **A. An outage drawn often enough over the year that matters only in part of it.** 8,760 h, 500 runs, goal
+  0.1 h: a sure 60 MW beside a 60 MW feeder (q 0.0012, 500 h repair), load 50 MW, and 100 MW in 400 h. 11 expected
+  outages. True value 0.48 h. Seed 2 of 0 to 7 gives [0, 0] and "pass".
+- **B. Two units, each drawn often enough, that matter only together.** Two of 100 MW (q 0.0057, 500 h), load
+  100 MW, 500 runs, goal 0.1 h. 50 expected outages each. True value 0.285 h. Seeds 3, 4, 5 and 7 of 0 to 7 give
+  [0, 0] and "pass".
+
+E4-04 (the capacity table) closes both: it counts the hours short without batteries on 100,000 draws of their own,
+which sees them whatever unit causes them.
