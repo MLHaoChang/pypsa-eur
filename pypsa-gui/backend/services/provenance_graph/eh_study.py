@@ -631,7 +631,9 @@ def study_graph(r: StudyRead) -> StudyGraph:
     if blocked is None:
         from services import study_state
 
-        edited = study_state.edited_since(rec.raw, revision=r.revision, network=r.network)
+        edited = study_state.edited_since(
+            rec.raw, revision=r.revision, network=r.network
+        )
     runs.add_study(
         b,
         rec.status == "done",

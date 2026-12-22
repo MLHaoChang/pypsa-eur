@@ -181,8 +181,9 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None, ctx=None,
-                 network=None) -> bool | None:
+def edited_since(
+    record, *, revision: int | None = None, ctx=None, network=None
+) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -241,8 +242,9 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    moved = class_b_rule_moved(record, network=network, ctx=ctx,
-                               other_project=other_project)
+    moved = class_b_rule_moved(
+        record, network=network, ctx=ctx, other_project=other_project
+    )
     if moved is not False:
         return moved
     # The study record itself, not a campaign log entry of the same study
@@ -274,8 +276,9 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
     return False
 
 
-def class_b_rule_moved(record: dict, *, network=None, ctx=None,
-                       other_project: bool = False) -> bool | None:
+def class_b_rule_moved(
+    record: dict, *, network=None, ctx=None, other_project: bool = False
+) -> bool | None:
     """Whether ``record`` holds a class-B sweep made before
     ``sweep.CLASS_B_RULE`` that could have picked other links; None when
     the record or the network cannot be read. ``other_project``: the record's

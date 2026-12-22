@@ -498,6 +498,14 @@ def test_a_master_study_without_a_link_sweep_keeps_its_reading():
         assert _edited(record, network=_records_net(grid=False)) is None
 
 
+def test_a_named_project_is_read_before_the_active_one(reset_backend):
+    PyPSAService.set_network(_records_net(grid=False))
+    moved = study_state.class_b_rule_moved
+    named = types.SimpleNamespace(network=_records_net())
+    assert moved(RECORDS["fmea_sweep"]) is False
+    assert moved(RECORDS["fmea_sweep"], ctx=named) is True
+
+
 def test_a_record_of_another_study_keeps_its_reading():
     # Frontier and coupling-loop records: rows, but no link sweep.
     for record in ({"rows": []}, {"base_restore_status": None}):
