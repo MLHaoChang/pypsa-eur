@@ -78,7 +78,7 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
       </td>
       <td className="align-top">
         <span className="inline-flex items-center gap-1.5">
-          <VerdictChip verdict={chipOf(r.verdict)} />
+          <VerdictChip verdict={chipOf(r.verdict)} word={chipOf(r.verdict) === 'unknown' ? 'Not judged' : undefined} />
           {r.assumed && <Tag tone="warn">assumed</Tag>}
         </span>
       </td>

@@ -287,7 +287,7 @@ def test_no_case_passes_on_a_connection_that_may_be_two_halves(tmp_path, kv, loa
     assert (a["verdict"] == b["verdict"].replace("pass", "not_judged")).all()
     fails = a["verdict"] == "fail"
     assert a.loc[~fails, "note"].str.startswith(f"Not judged: {REASON}").all()
-    assert a.loc[fails, "note"].str.contains(f"may cause this fail: {REASON}").all()
+    assert a.loc[fails, "note"].str.contains(f"may be the only cause: {REASON}").all()
     assert (s["failures"], s["not_judged"]) == (two["failures"], int((~fails).sum()))
     assert s["verdict"] == ("fail" if fails.any() else "incomplete") and REASON in s[UNSTATED]["reason"]
     assert s[UNSTATED]["links"] == ["grid_export", "grid_import"]

@@ -125,9 +125,9 @@ function sinceRunText(since: GridReadiness['profile']['since_run']): string | nu
   return null
 }
 
-export function VerdictChip({ verdict }: { verdict: GridReadinessVerdict }) {
+/** `word` replaces the verdict's own word, where a table says why it is unknown. */
+export function VerdictChip({ verdict, word = VERDICT_WORDS[verdict] }: { verdict: GridReadinessVerdict; word?: string }) {
   const { Icon, cls } = VERDICT_STYLE[verdict]
-  const word = VERDICT_WORDS[verdict]
   return (
     <span data-testid="gr-verdict" data-verdict={verdict}
       className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${cls}`}>

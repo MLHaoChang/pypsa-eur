@@ -42,12 +42,13 @@ describe('CampusHarmonicScanSection', () => {
     render(<CampusHarmonicScanSection scan={scan({ resonance: [
       resonance(),
       resonance({ verdict: 'clear', margin_h: 0.9 }),
-      resonance({ verdict: 'not evaluated', margin_h: 0.9, note: 'not judged: links that may be one connection count as two' }),
+      resonance({ verdict: 'not evaluated', margin_h: 0.9, note: 'Not judged: links that may be one connection count as two' }),
       resonance({ verdict: 'a new verdict' as never, margin_h: 0.9 }),
     ] })} />)
     const rows = screen.getAllByTestId('scan-resonance')
     expect(rows.map(r => within(r).getByTestId('gr-verdict').dataset.verdict)).toEqual(['warn', 'pass', 'unknown', 'unknown'])
-    expect(within(rows[2]).getByTestId('scan-note').textContent).toBe('not judged: links that may be one connection count as two')
+    expect(within(rows[2]).getByTestId('scan-note').textContent).toBe('Not judged: links that may be one connection count as two')
+    expect(rows.map(r => within(r).getByTestId('gr-verdict').textContent!.trim())).toEqual(['Warn', 'Pass', 'Not judged', 'Not judged'])
     expect(screen.getByText('4 resonances · 1 inside the clearance · 2 not judged')).toBeTruthy()
   })
 

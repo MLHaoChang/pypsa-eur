@@ -11,13 +11,17 @@ export const FILTER_UNKNOWN_ROW = 'Indicative: the resonance is cleared, but IEE
 
 /** A status row's note ("not evaluated: …") in words; matched on the engine's stable sentence starts. */
 const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
-  [/are one connection/i,
-    'two links may be one connection, and the project does not say which. State it on the links and run the study again'],
   [/IEEE 519 is unknown/i, 'IEEE 519 is unknown (no harmonic spectrum) and no resonance is flagged'],
   [/no load behind the PoC/i, 'the campus has no load at the connection point to size a filter against'],
   [/no short-circuit level/i, 'the connection point has no short-circuit level'],
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
+
+/** The line for a run whose links may be one connection, naming the links as the run's note does, else null. */
+export function openConnectionLine(note: string | null | undefined): string | null {
+  const says = /^Not judged: (the project does not say whether the links .+? are one connection)/.exec(note ?? '')
+  return says && `Not judged: ${says[1]}, so no filter is designed. State it on the links, then run the study again.`
+}
 
 export function notEvaluatedWords(note: string | null | undefined): string {
   const hit = NOT_EVALUATED_WORDS.find(([re]) => re.test(note ?? ''))
