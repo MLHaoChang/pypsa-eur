@@ -361,8 +361,16 @@ class _Mapper:
         grids = {}  # label → Hz, for the grids that state one
         for oid, row in self.rows("ElmNet"):
             f = self.get(row, "frnom")
-            if f is not None:
-                grids[self.label("ElmNet", oid, row)] = f
+            if f is None:
+                continue
+            name = self.label("ElmNet", oid, row)
+            try:
+                grids[name] = float(f)
+            except ValueError:
+                self.warnings.append(
+                    f"The grid {name} states a frequency that is not a number "
+                    f"({str(f)[:20]!r}), so it is not read."
+                )
         if len(set(grids.values())) > 1:
             stated = "; ".join(f"{name}: {f:g} Hz" for name, f in grids.items())
             self.warnings.append(

@@ -95,7 +95,7 @@ def test_a_frequency_the_studies_cannot_use_is_warned_and_never_silent(
 @pytest.mark.parametrize(
     "meta, note",
     [
-        ({}, None),
+        ({}, "f_hz 50 kept from the campus file (no frequency on the network)"),
         ({"f_hz": 50}, None),
         (
             {"f_hz": 60},
@@ -168,6 +168,16 @@ def test_powerfactory_grids_of_two_frequencies_are_warned_and_left_unset(tmp_pat
     assert "f_hz" not in res.network.meta
     (w,) = [w for w in res.report.warnings if "frequenc" in w]
     assert "North" in w and "South" in w and "50" in w and "60" in w
+
+
+def test_a_powerfactory_frequency_that_is_text_is_warned_and_left_unset(tmp_path):
+    rows = {**D.ROWS, "ElmNet": ["2;Grid;sixty"]}
+    text = D.dgs_text(rows).replace("frnom(r)", "frnom(a:20)")
+    assert "frnom(a:20)" in text
+    res = D.read_text(tmp_path, text)
+    assert dict(res.network.meta) == {}
+    (w,) = [w for w in res.report.warnings if "frequency" in w]
+    assert "Grid" in w and "sixty" in w
 
 
 @pytest.mark.parametrize(

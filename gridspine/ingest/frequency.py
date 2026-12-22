@@ -64,8 +64,8 @@ def network_frequency(meta) -> tuple[int, str | None]:
 def kept_note(f_hz, meta) -> str | None:
     """The note when the campus file's ``f_hz`` is used and the network does not state the same."""
     if F_HZ not in meta and IN_FILE not in meta:
-        return None
-    if meta.get(ASSUMED):
+        why = "no frequency on the network"
+    elif meta.get(ASSUMED):
         why = f"the imported file states none; {meta[F_HZ]} was assumed"
     elif meta.get(F_HZ) == f_hz:
         return None

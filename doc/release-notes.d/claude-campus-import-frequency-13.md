@@ -2,4 +2,4 @@
 
 * Feat(GridSpine): The Excel workbook carries the grid frequency, on the "Horizon and finance" sheet.
 
-* Bug(GridSpine): Drafting a campus again keeps the frequency set in its campus file, also when the import file states another one. The draft's notes name both. A file that states no frequency, or one other than 50 or 60 Hz, is named in the notes with the value the draft assumed.
+* Bug(GridSpine): Drafting a campus again keeps the frequency set in its campus file, also when the import file states another one. The draft's notes name both, or say that the network states none. A file that states no frequency, or one other than 50 or 60 Hz, is named in the notes with the value the draft assumed.

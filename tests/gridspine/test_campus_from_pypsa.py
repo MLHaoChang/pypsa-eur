@@ -365,7 +365,9 @@ def test_the_draft_says_when_it_assumed_50_hz():
     n = _feeder(50)
     n.meta["f_hz"] = 50
     assert not any("f_hz" in s for s in draft_campus(n).skipped)
-    assert not any("f_hz" in s for s in draft_campus(_feeder(50), f_hz=50).skipped)
+    # a redraft cannot tell a 50 the user typed from one the first draft assumed, so it names where it is from
+    kept = [s for s in draft_campus(_feeder(50), f_hz=50).skipped if "f_hz" in s]
+    assert kept == ["f_hz 50 kept from the campus file (no frequency on the network)"]
 
 
 @pytest.mark.parametrize("stated", [False, True])

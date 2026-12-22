@@ -190,21 +190,26 @@ def test_the_frequency_survives_a_rolling_and_a_myopic_solve(
     assert [s for s in notes if s.startswith("f_hz")] == []
 
 
+@pytest.mark.parametrize(
+    "stated, why",
+    [
+        (60, "the imported network states 60 Hz"),
+        (None, "the imported file states none; 60 was assumed"),
+    ],
+)
 def test_a_redraft_keeps_the_frequency_the_user_corrected(
-    client, _auth_db, bound_ctx, tmp_path
+    client, _auth_db, bound_ctx, tmp_path, stated, why
 ):
-    """The file says 60, the user corrects the campus file to 50: the redraft keeps 50, and says so."""
-    body = _imported(client, "psse", 60, tmp_path)
-    session_local = _auth_db[1]
-    _solve_save_reopen_draft(client, body["project_id"], session_local, bound_ctx)
-    with session_local() as db:
-        project = db.get(Project, uuid.UUID(body["project_id"]))
-        spec = yaml.safe_load(ce.get_state(project)["campus_yaml"])
-        spec["campus"]["f_hz"] = 50
-        ce.save_campus(project, yaml.safe_dump(spec))
-        out = ce.draft(project, overwrite=True)
-    assert yaml.safe_load(out["campus_yaml"])["campus"]["f_hz"] == 50
-    assert (
-        "f_hz 50 kept from the campus file (the imported network states 60 Hz)"
-        in out["skipped"]
-    )
+    """The draft is at 60, the user corrects the campus file to 50: the redraft keeps 50, and says so."""
+    project_id = _imported(client, "psse", stated, tmp_path)["project_id"]
+    campus, _ = _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
+    assert campus["f_hz"] == 60
+    base = f"/api/campus-electrical/{project_id}"
+    spec = yaml.safe_load(client.get(base).json()["campus_yaml"])
+    spec["campus"]["f_hz"] = 50
+    r = client.put(f"{base}/campus", json={"yaml": yaml.safe_dump(spec)})
+    assert r.status_code == 200, r.text
+    r = client.post(f"{base}/draft", json={"overwrite": True})
+    assert r.status_code == 200, r.text
+    assert yaml.safe_load(r.json()["campus_yaml"])["campus"]["f_hz"] == 50
+    assert f"f_hz 50 kept from the campus file ({why})" in r.json()["skipped"]
