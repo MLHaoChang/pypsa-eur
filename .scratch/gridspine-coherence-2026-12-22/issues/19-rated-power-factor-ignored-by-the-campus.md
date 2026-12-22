@@ -25,3 +25,16 @@ Use the stated value in the draft; the fixed ones stay the assumed default.
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `gridspine/producers/campus.py:471, 860-862`
+
+## Comments
+
+Plan GO, GridSpine gatekeeper, 2026-12-22. Conditions, verbatim:
+
+1. `refresh_ratings` (`campus_island_cuts.py:184`) must not leave a new MVA beside an old pf. The review says to do 19 with or after 03 for this reason, so naming it is not enough: today that file is at least consistent. The rating it writes uses the pf in the block that stays in the campus file (s_mva = new p_mw / that pf), or it waits for 03. Test: the file says 0.8, the island settings say 0.95, refresh, and MVA and pf still agree.
+2. List every writer of `pf_rated` or `cos_phi_r` in the campus file (`control_strategy.py:654`, the island tuning, the campus file editor) and say for each whether s_mva follows. If one does not, fix it or name it as not covered.
+3. Provenance: s_mva is tagged "assumed" today. Say what tag it gets when the pf is stated, and never show a stated tag where p or pf is assumed.
+4. "Same MVA as the island plan" is tested against the island plan's own computed value, not against p/pf recomputed in the test. Use distinct values (0.95 genset, 0.80 battery, 0.9 preset, a Link source with efficiency below 1, a split unit with a share) and check that a unit with no stated value keeps the constant.
+5. The PR body shows the engine figures that move for one project that states a pf: fault level at a named bus, inertia or RoCoF, and the RAW machine base.
+6. An existing campus file keeps its old MVA until it is drafted again. Say so in the release note.
+
+For all: each condition has a test that fails on master or when its guard is reverted, and the PR body names what is skipped.
