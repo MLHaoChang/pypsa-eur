@@ -138,7 +138,7 @@ def test_over_a_cap_is_refused_before_a_copy_or_a_file(
     assert not (tmp_path / "b").exists()
 
 
-def test_what_is_no_case_and_no_dispatch_point_is_refused(direct):
+def test_what_is_no_case_and_no_dispatch_point_is_refused(direct):  # noqa: F811
     hc, case, lines, _grid = direct
     with pytest.raises(ContractError, match="'unit_trip' is not a SystemCase"):
         SC.check_caps(["unit_trip"], 1, "x")
