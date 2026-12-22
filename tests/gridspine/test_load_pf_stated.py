@@ -88,6 +88,7 @@ def test_the_draft_takes_the_stated_demand_and_no_default_replaces_it():
     p = plain["p_mw"]["value"]
     _, u, d = drafted(p * 0.75)  # tan = 0.75: power factor 0.8
     assert u["pf"] == {"value": pytest.approx(0.8), "source": "user"}
+    assert not [x for x in d.skipped if "leading" in x or "does not follow" in x]
     u["load_kind"] = {"value": "it", "source": "template"}
     state_default_load_pf(d.spec["campus"]["units"])
     assert u["pf"]["value"] == pytest.approx(0.8)
