@@ -17,6 +17,7 @@ import { resultsApi } from '../../api/simulation'
 import { siteSceneApi } from '../../api/siteScene'
 import { networkApi } from '../../api/network'
 import { campusApi, errorText } from '../../api/campusElectrical'
+import { criticalBusMoved } from '../../pages/hubDesign/dcCardWords'
 import {
   CurrentSeriesLine, DisabledReason, INPUT, PendingCard, RefinePanel, GenerateError, ReplayToggle, useReplay,
   type EditorMode,
@@ -203,6 +204,7 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
             {rederiveShown && (
               <p role="status" data-testid="dc-ambient-rederived">
                 The ambient and the facility load were re-derived from the site location.{' '}
+                {rederive.data?.critical_bus ? `${criticalBusMoved(rederive.data.critical_bus)} ` : ''}
                 <button type="button" className="text-link underline underline-offset-2 disabled:opacity-50"
                   disabled={undo.isPending} onClick={() => undo.mutate()}>
                   {undo.isPending ? 'Undoing…' : 'Undo'}

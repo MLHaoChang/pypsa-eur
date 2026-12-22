@@ -10,6 +10,8 @@ on, PUE is derived from the plant: its ``source`` says so and the stated
 
 from __future__ import annotations
 
+import math
+
 from services.dc_load_update import AMBIENT_KEYS, LABELS
 
 TEMPLATE = "template default"
@@ -132,11 +134,15 @@ def _critical(spec, source: str, studied: bool) -> dict:
             f"The critical bus carries less than the IT load: {share * facility:.1f} MW "
             f"against {least * facility:.1f} MW of IT load with its losses, at the design PUE "
             f"and {it_mw:g} MW of IT. The difference has no backup."
-        ) + (
-            " The Energy Hub study was worked out for the smaller bus."
-            if studied
-            else ""
-        )
+        ) + (" The Energy Hub study was worked out with this shortfall." if studied else "")
+        room = 1.0 - spec.curtailable_share
+        row["notice_fix"] = least <= room + 1e-9
+        if not row["notice_fix"]:
+            row["notice"] += (
+                f" It stays, because the curtailable share of {spec.curtailable_share * 100:g} % "
+                f"leaves at most {room * 100:g} % for the critical bus; a PUE at design of "
+                f"{math.ceil(least * spec.pue_at_design / room * 100 - 1e-9) / 100:g} or more makes room."
+            )
     return row
 
 

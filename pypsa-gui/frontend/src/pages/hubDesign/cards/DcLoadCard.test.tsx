@@ -148,13 +148,20 @@ describe('Data centre card: critical share (E6-04)', () => {
     expect(screen.queryByTestId('dc-card-share-notice')).toBeNull()
   })
 
+  it('gives no fix where clearing the share cannot help', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE, notice_fix: false }))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(NOTICE)
+  })
+
   it('an edit that moved the bus names its size before and after; another edit does not', async () => {
-    campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true, critical_bus: { before_mw: 32.58, after_mw: 34.42 } })
+    campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true, critical_bus: { before_mw: 32.58, after_mw: 34.42, short_mw: 1.84 } })
     campus.getDcLoad.mockResolvedValueOnce(withShare(0.75)).mockResolvedValue(withShare(null))
     const { client } = renderIt(<DcLoadCard />)
     await replace(await screen.findByLabelText('PUE at design'), '1.4')
     await userEvent.click(save())
-    expect((await screen.findByTestId('dc-card-bus-moved')).textContent).toContain('peak 32.6 MW before, 34.4 MW now')
+    expect((await screen.findByTestId('dc-card-bus-moved')).textContent).toBe('The critical bus now carries the IT load with its losses: '
+      + 'peak 32.6 MW before, 34.4 MW now. Before, it was up to 1.8 MW below the IT load. Undo restores it.')
     // an undo brings the stored share back: the line goes with it
     campus.getDcLoad.mockResolvedValue(withShare(0.75))
     await client.invalidateQueries()

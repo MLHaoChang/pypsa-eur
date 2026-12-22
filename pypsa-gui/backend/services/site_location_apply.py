@@ -92,7 +92,7 @@ def write_confirmed(project, body, expected_revision) -> dict:
             logger.exception("placing the buses at the site location failed")
             outcome["buses"] = "failed"
         try:
-            outcome["ambient"], reason = rederive_ambient(
+            outcome["ambient"], reason, moved = rederive_ambient(
                 project.name,
                 project.directory,
                 stored["lat"],
@@ -101,6 +101,8 @@ def write_confirmed(project, body, expected_revision) -> dict:
             )
             if reason:
                 outcome["ambient_reason"] = reason
+            if moved:
+                outcome["critical_bus"] = moved
         except Exception:  # noqa: BLE001
             logger.exception("re-deriving the ambient from the site location failed")
             outcome["ambient"] = "failed"
@@ -159,6 +161,7 @@ _SKIP_REASONS = {
     "project_not_open": "the project is not open.",
     "dc_series_edited": "the IT load or cooling series was edited by hand.",
 }
+_SKIP_SHARE = "the typed critical share is below the IT load; raise or clear it in the Data centre card."
 _SKIP_FALLBACK = "the data-centre settings did not accept the change."
 
 
@@ -168,13 +171,14 @@ def rederive_ambient(
     lat: float,
     step: UndoStep | None = None,
     registry_key: str | None = None,
-) -> tuple[str, str | None]:
+) -> tuple[str, str | None, dict | None]:
     """Re-draw a data-centre project's ambient from the anchor's latitude (the
     `PUT .../dc-load {site_latitude}` rule: fields the user entered stay). Returns
     ``updated``, ``unchanged``, ``not_applicable`` (not a data-centre project) or
     ``skipped`` (a study is running, or the IT/cooling series were edited by
-    hand). Returns ``(outcome, reason)``; the reason is set only for ``skipped``
-    and says why. A study counts when it runs in the active context or in the
+    hand). Returns ``(outcome, reason, critical_bus)``; the reason is set only for
+    ``skipped`` and says why, ``critical_bus`` only when the re-draw moved the
+    critical bus to the IT load (``update_dc_load``). A study counts when it runs in the active context or in the
     project's own registry context, as `PUT .../dc-load` checks."""
     from fastapi import HTTPException
 
@@ -189,11 +193,11 @@ def rederive_ambient(
     step = step or UndoStep()
     tpl = _eh_templates_module()
     if tpl is None:
-        return "not_applicable", None
+        return "not_applicable", None, None
     try:
         project_spec(project_dir, tpl)
     except DcBackupError:
-        return "not_applicable", None
+        return "not_applicable", None, None
     try:
         own = PyPSAService.get_context(registry_key) if registry_key else None
         if own is not None:
@@ -222,11 +226,13 @@ def rederive_ambient(
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
-                return "updated", None
+                return "updated", None, out.get("critical_bus")
             if fresh:
                 step.drop()
-            return "unchanged", None
+            return "unchanged", None, None
     except DcLoadUpdateError as e:
-        return "skipped", _SKIP_REASONS.get(e.kind, _SKIP_FALLBACK)
+        if e.field == "dc_load.critical_share":
+            return "skipped", _SKIP_SHARE, None
+        return "skipped", _SKIP_REASONS.get(e.kind, _SKIP_FALLBACK), None
     except HTTPException:
-        return "skipped", _SKIP_REASONS["study_running"]
+        return "skipped", _SKIP_REASONS["study_running"], None

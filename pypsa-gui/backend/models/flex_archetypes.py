@@ -354,6 +354,11 @@ class DataCentreLoadSpec(BaseModel):
     def _shares(self) -> DataCentreLoadSpec:
         critical = (min(1.0, self.it_share_at_design())
                     if self.critical_share is None else self.critical_share)
+        if critical + self.curtailable_share > 1.0 + 1e-9 and self.critical_share is None:
+            raise ValueError(
+                f"the IT load with its losses takes {critical:.1%} of the facility load at a PUE of "
+                f"{self.pue_at_design:g}, so curtailable_share can be at most {1.0 - critical:.1%}, "
+                f"got {self.curtailable_share:.1%}")
         if critical + self.curtailable_share > 1.0 + 1e-9:
             raise ValueError("critical_share + curtailable_share must be ≤ 1")
         cods = [p.cod for p in self.phases]

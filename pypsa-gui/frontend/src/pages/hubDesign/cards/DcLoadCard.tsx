@@ -149,7 +149,7 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
       </p>
       {shareRow?.notice && !shareDirty && (
         <p role="status" data-testid="dc-card-share-notice" className="text-amber-700">
-          {shareRow.notice}{readOnly ? '' : ` ${CRITICAL_SHARE_FIX}`}
+          {shareRow.notice}{readOnly || shareRow.notice_fix === false ? '' : ` ${CRITICAL_SHARE_FIX}`}
         </p>
       )}
       {plant ? <PlantPueField project={project} label={W.pue_at_design.label} origin={DC_CARD_TITLE} /> : (
@@ -189,7 +189,7 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
       </div>
       {save.data?.critical_bus && shareFollows && ( // an undo brings the stored share back
         <p role="status" data-testid="dc-card-bus-moved" className="text-text">
-          {criticalBusMoved(save.data.critical_bus.before_mw, save.data.critical_bus.after_mw)}
+          {criticalBusMoved(save.data.critical_bus)}
         </p>
       )}
       {refusal && <p role="alert" data-testid="dc-load-refusal" className="text-red-600">{refusal}</p>}

@@ -134,7 +134,7 @@ def test_the_cooling_plant_reads_neither():
 def test_the_curtailable_share_is_checked_against_the_it_loads_share():
     top = 1 - 1.03 / 1.3
     assert _create(curtailable_share=round(top, 4) - 1e-4)
-    with pytest.raises(DcLoadError, match="must be ≤ 1"):
+    with pytest.raises(DcLoadError, match=r"takes 79\.2% .* at most 20\.8%, got 20\.8%"):
         _create(curtailable_share=round(top, 4) + 1e-4)
 
 
@@ -180,7 +180,7 @@ def test_the_cost_caveat_reads_no_data_centre_share():
 
 @pytest.fixture
 def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx):
-    def make(tid=SINGLE, typed=False, share=0.75):
+    def make(tid=SINGLE, typed=False, share=0.75, curtailable=0.0):
         """A project whose stored share is ``share``, the template's or typed."""
         name = _make(client, tmp_path, monkeypatch, tid, "dc_before")
         ctx = session_ctx(client)
@@ -189,6 +189,7 @@ def project(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, sessio
         path = project_registry.project_dir(project_row(name)) / "eh_template.json"
         meta = json.loads(path.read_text())
         meta["dc_load"]["spec"]["critical_share"] = share
+        meta["dc_load"]["spec"]["curtailable_share"] = curtailable
         assumed = [f for f in FIELDS if not (typed and f == "critical_share")]
         meta["dc_load"]["assumed"] = assumed
         path.write_text(json.dumps(meta))
@@ -218,7 +219,7 @@ def test_opening_and_reading_change_nothing_and_show_the_notice(client, project)
     assert "Energy Hub study" not in row["notice"]
     ctx.solver_state["eh_reference_design_report"] = {"x": 1}
     try:
-        assert "worked out for the smaller bus" in _share_row(client, name)["notice"]
+        assert "worked out with this shortfall" in _share_row(client, name)["notice"]
     finally:
         ctx.solver_state.pop("eh_reference_design_report")
     assert _loads(ctx).equals(before) and _marker(client, name) == marker
@@ -238,9 +239,13 @@ def test_an_edit_of_the_load_moves_the_templates_share_and_says_so(
     r = _put(client, name, pue_at_design=1.2)
     assert r.status_code == 200, r.text
     after = _loads(ctx)
+    needed = _p(tid, architecture="ac")["it_load"]
+    short = float((needed.to_numpy() - before["it_load"].to_numpy()).max())
+    assert short > 0.1
     assert r.json()["critical_bus"] == {
         "before_mw": pytest.approx(before["it_load"].max()),
         "after_mw": pytest.approx(after["it_load"].max()),
+        "short_mw": pytest.approx(short),
     }
     block = _marker(client, name)
     assert block["spec"]["critical_share"] is None
@@ -277,6 +282,75 @@ def test_a_typed_share_below_the_it_load_refuses_the_edit(client, project):
     # its way out: the share with the edit, or no share
     r = _put(client, name, pue_at_design=1.25, critical_share=None)
     assert r.status_code == 200, r.text
+    assert _marker(client, name)["spec"]["critical_share"] is None
+
+
+def test_a_typed_share_too_low_is_refused_at_the_stored_value_too(client, project):
+    name, _ctx = project()
+    marker = _marker(client, name)
+    r = _put(client, name, critical_share=0.75)
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["field"] == "dc_load.critical_share"
+    assert _marker(client, name) == marker
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_a_spec_edit_that_leaves_the_load_as_it_is_leaves_the_share(client, project, typed):
+    name, ctx = project(typed=typed)
+    before = _loads(ctx)
+    r = _put(client, name, site_latitude=51.0)  # the same climate zone
+    assert r.status_code == 200, r.text
+    assert "critical_bus" not in r.json()
+    assert _loads(ctx).equals(before)
+    assert _marker(client, name)["spec"]["critical_share"] == 0.75
+
+
+def test_no_room_beside_the_curtailable_share_keeps_the_share_and_says_so(client, project):
+    name, ctx = project(curtailable=0.25)
+    row = _share_row(client, name)
+    assert row["notice_fix"] is False
+    assert "25 % leaves at most 75 %" in row["notice"]
+    assert "a PUE at design of 1.38 or more" in row["notice"]
+    r = _put(client, name, pue_at_design=1.35)
+    assert r.status_code == 200, r.text
+    assert "critical_bus" not in r.json()
+    assert _marker(client, name)["spec"]["critical_share"] == 0.75
+    # a PUE that cannot hold the losses is still refused, and one with room corrects it
+    assert _put(client, name, pue_at_design=1.02).status_code == 422
+    r = _put(client, name, pue_at_design=1.38)
+    assert r.status_code == 200, r.text
+    assert "critical_bus" in r.json()
+    assert _marker(client, name)["spec"]["critical_share"] is None
+
+
+def _confirm_site(client, name, lat):
+    r = client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={"anchor": {"lat": lat, "lng": 8.5, "source": "manual", "confirmed": True}, "expected_revision": 0},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["site_location"]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_confirming_the_site_names_the_bus_it_moved_or_why_it_could_not(client, project, typed):
+    name, _ctx = project(typed=typed)
+    out = _confirm_site(client, name, 60.0)
+    if typed:
+        assert out["ambient"] == "skipped" and "critical_bus" not in out
+        assert "the typed critical share is below the IT load" in out["ambient_reason"]
+    else:
+        assert out["ambient"] == "updated"
+        assert set(out["critical_bus"]) == {"before_mw", "after_mw", "short_mw"}
+
+
+def test_turning_the_plant_off_reports_no_move_when_the_bus_is_the_same(client, project):
+    name, _ctx = project()
+    r = _put(client, name, cooling={"type": "dry"})
+    assert r.status_code == 200, r.text
+    r = _put(client, name, cooling=None)
+    assert r.status_code == 200, r.text
+    assert "critical_bus" not in r.json()
     assert _marker(client, name)["spec"]["critical_share"] is None
 
 

@@ -9,6 +9,7 @@ import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchor, t
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { invalidateNetworkQueries } from '../utils/projectActions'
+import { criticalBusMoved } from '../pages/hubDesign/dcCardWords'
 import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
 import { PRIMARY_DISABLED, SECONDARY_DISABLED } from './buttonStyles'
@@ -52,6 +53,7 @@ export function outcomeNote(o: SiteLocationOutcome | undefined, current?: SiteAn
   if (o.ambient === 'skipped') {
     lines.push({ text: o.ambient_reason ? `The ambient temperature was not re-derived: ${o.ambient_reason}` : 'The ambient temperature was not re-derived.', warn: true })
   }
+  if (o.critical_bus) lines.push({ text: criticalBusMoved(o.critical_bus), warn: false })
   if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
   if (o.timezone === 'stale') {
     // The anchor moved during this save. If the newer anchor is confirmed it derived its own zone (nothing to do);

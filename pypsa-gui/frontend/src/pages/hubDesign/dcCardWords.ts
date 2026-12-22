@@ -1,6 +1,7 @@
 // The words of the Data centre card (DC COH 05), one map for the card, the Properties drawer and the
 // refusals. A test holds each label equal to the label GET .../dc-load returns, so the screen and the
 // server's own refusals ("Workload: …") open with the same name.
+import type { CriticalBusMove } from '../../api/campusElectrical'
 import { DC_FIELD_LABEL, UTILISATION_OPTIONS, type DcUtilisation } from './dcLoadForm'
 
 export type DcCardKey =
@@ -30,8 +31,10 @@ export const CRITICAL_SHARE_HELP = {
   plant: 'Not used while the cooling plant is on.',
 }
 export const CRITICAL_SHARE_FIX = 'To correct it, clear Critical share and save.'
-export const criticalBusMoved = (beforeMw: number, afterMw: number) =>
-  `The critical bus now carries the IT load with its losses: peak ${beforeMw.toFixed(1)} MW before, ${afterMw.toFixed(1)} MW now. Undo restores it.`
+/** `short_mw` in words only when it reads as more than 0.0. */
+export const criticalBusMoved = (m: CriticalBusMove) =>
+  `The critical bus now carries the IT load with its losses: peak ${m.before_mw.toFixed(1)} MW before, ${m.after_mw.toFixed(1)} MW now.${
+    m.short_mw >= 0.05 ? ` Before, it was up to ${m.short_mw.toFixed(1)} MW below the IT load.` : ''} Undo restores it.`
 export const AMBIENT_LEAD = 'Ambient used for the cooling'
 export const AMBIENT_RANGE = {
   ambient_annual_mean_c: [-60, 60], ambient_seasonal_amplitude_k: [0, 40], ambient_diurnal_amplitude_k: [0, 30],
