@@ -336,6 +336,8 @@ def _old_pick(row, *, same_network=True, **link):
         {"overnight_cost": 1e6, "discount_rate": 0.07, "lifetime": 40.0},
         {"fom_cost": 5.0},
         {"p_nom_extendable": False, "p_nom": 110.0},
+        # Below the need: the old loop resized a transformer the user fixed.
+        {"p_nom_extendable": False, "p_nom": 90.0},
         {"p_nom_set": 110.0},
         {"p_nom_max": 110.0},
         {"p_nom": 130.0, "p_nom_max": 200.0},
@@ -438,6 +440,34 @@ def test_an_old_pick_with_a_damaged_row_reads_unknown(hub, row):
     path.write_text(json.dumps({**json.loads(path.read_text()), "row": row}))
     assert ce.control_settings_sheet(hub)["state"] == C.UNKNOWN
     assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.UNKNOWN
+
+
+@pytest.mark.parametrize("field", ["size", "need"])
+def test_an_old_pick_with_a_number_too_large_for_a_float_reads_unknown(hub, field):
+    _old_pick(hub)
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    chosen = json.loads(path.read_text())
+    if field == "size":
+        chosen["row"]["assets"]["trafo"]["value"] = 10**400
+    else:
+        check = next(c for c in chosen["row"]["checks"] if c["name"] == "transformer")
+        check["value"] = 10**400
+    path.write_text(json.dumps(chosen))
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "transformer_cost")
+    assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.UNKNOWN
+
+
+def test_a_network_file_the_netcdf_library_refuses_reads_unknown(hub, monkeypatch):
+    import xarray as xr
+
+    def refuse(*a, **kw):
+        raise RuntimeError("NetCDF: HDF error")
+
+    _old_pick(hub)
+    monkeypatch.setattr(xr, "open_dataset", refuse)
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "transformer_cost")
 
 
 def test_a_row_without_one_grid_link_names_none():

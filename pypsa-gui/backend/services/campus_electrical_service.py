@@ -3490,7 +3490,7 @@ def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | Non
             at = [str(x) for x in ds["links_i"].values].index(name)
             return {c: float(ds[f"links_{c}"].values[at]) if f"links_{c}" in ds else default
                     for c, default in LINK_COLUMNS.items()}
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, IndexError):  # RuntimeError: the netCDF library's
         return None
     finally:
         lock.release()

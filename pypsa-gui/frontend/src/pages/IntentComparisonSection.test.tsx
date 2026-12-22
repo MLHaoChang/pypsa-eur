@@ -287,8 +287,8 @@ describe('IntentComparisonSection', () => {
   it("shows a grid-code warning, a loop note and a cost note once each, in their own places", async () => {
     const note = 'The transformer “poc” is an existing one (110 MVA), so it was not resized.'
     const cost = 'Not the cost of the final sizes: the last round was solved before “poc” was set to 125 MVA.'
-    api.get.mockResolvedValue(job([row('A', { warnings: [note], grid_code_warnings: [], loop_warnings: [note] }),
-      row('D', { warnings: ['no ride-through', note], grid_code_warnings: ['no ride-through'], loop_warnings: [note], cost_note: cost })]))
+    api.get.mockResolvedValue(job([row('A', { warnings: [note], grid_code_warnings: [], loop_warnings: [], loop_notes: [note] }),
+      row('D', { warnings: ['no ride-through', note], grid_code_warnings: ['no ride-through'], loop_warnings: [], loop_notes: [note], cost_note: cost })]))
     renderIt()
     const a = await screen.findByTestId('intent-row-A')
     expect(screen.getByTestId('intent-loop-note-A').textContent).toBe(note)
@@ -299,6 +299,18 @@ describe('IntentComparisonSection', () => {
     expect(screen.getByTestId('intent-warning-D').textContent).toBe('D. no ride-through')
     expect(screen.getByTestId('intent-cost-note-D').textContent).toBe(cost)
     expect(screen.getByTestId('intent-table').textContent!.split(note)).toHaveLength(3)
+  })
+
+  it('a loop warning keeps the warning colour, a loop note is muted, both after the verdict', async () => {
+    api.get.mockResolvedValue(job([row('C', { status: 'not_converged', outcome: 'not_converged', verdict: 'the verdict',
+      warnings: ['act on this', 'a fact'], grid_code_warnings: [], loop_warnings: ['act on this'], loop_notes: ['a fact'] })]))
+    renderIt()
+    const warning = await screen.findByTestId('intent-loop-warning-C')
+    const note = screen.getByTestId('intent-loop-note-C')
+    expect([warning.textContent, note.textContent]).toEqual(['act on this', 'a fact'])
+    expect(warning.className).toContain('text-warn')
+    expect(note.className).toContain('text-muted')
+    expect(screen.getByTestId('intent-row-C').textContent).toMatch(/not final.*the verdict.*act on this.*a fact/)
   })
 
   it('a failed transformer check shows its note under the chip; a passed one does not', async () => {

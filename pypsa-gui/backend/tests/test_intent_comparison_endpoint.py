@@ -507,6 +507,7 @@ ROW_KEYS = {
     "transformer_mva",
     "cost_rule",
     "loop_warnings",
+    "loop_notes",
     "grid_code_warnings",
     "cost_note",
     "statcom_mvar",

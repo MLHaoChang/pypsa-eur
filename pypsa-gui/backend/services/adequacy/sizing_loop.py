@@ -52,8 +52,8 @@ LIBRARY ASSETS (the transformer) round up to the library size the forward pass n
 checks name one asset; the last named, in a round that names none), and freeze at that size at the end of round
 ``freeze_after`` (2). A frozen size is never changed again, so it cannot flip between library sizes. ``library``
 in the result holds the latest rounded-up sizes, also for a run whose last round was solved without them. The
-full-year solve (or the closing solve) fixes every library asset at that size; without either, a run whose last
-round was solved before the freeze (the freeze round included) says in the row's ``cost_note`` (and ``library_in_cost``
+full-year solve (or the closing solve) fixes every library asset at that size. A run whose last solved round came
+before the freeze (the freeze round included) says, however it ended, in the row's ``cost_note`` (and ``library_in_cost``
 False) that the round-up is not yet in the cost.
 
 TERMINATION IS TOTAL: each round makes exactly one ``solve`` call, the loop runs at most ``MAX_ROUNDS`` rounds,
@@ -197,6 +197,16 @@ def _failed(row: dict, result: dict | None, cond: str) -> None:
         row["kind"] = kind
 
 
+def two_figures(a: float, b: float, decimals: int = 0) -> tuple[str, str]:
+    """`a` and `b` for one sentence, each rounded to `decimals` places, or to as many more as tell them apart."""
+    def text(v, d):
+        s = f"{v:,.{d}f}"
+        return s.rstrip("0").rstrip(".") if d else s
+
+    pairs = ((text(a, d), text(b, d)) for d in range(decimals, 10))
+    return next((p for p in pairs if p[0] != p[1]), (repr(a), repr(b)))
+
+
 def _flag_cost(row: dict, unfrozen: dict) -> None:
     """Mark a round whose LP sized the library assets continuously: its cost lacks their round-up (MVA sizes)."""
     first, *more = [f"“{a}” was set to {v:g} MVA" for a, v in unfrozen.items()]
@@ -232,6 +242,12 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
 
     def done(status, verdict, row=None, **extra):
         last = row or (rounds[-1] if rounds else None)
+        # What the shown round was solved with, not the table after it: the freeze round froze the sizes only after
+        # its solve, and a run may end before any freeze.
+        if last is not None and "cost_eur" in last:
+            unfrozen = {a: v for a, v in library.items() if a not in last["frozen"]}
+            if unfrozen:
+                _flag_cost(last, unfrozen)
         return {"status": status, "verdict": verdict, "rounds": rounds, "final": last, "cuts": dict(cuts),
                 "frozen": dict(frozen), "library": dict(library), "failing": (last or {}).get("failing", []),
                 "unresolved": (last or {}).get("unresolved", []), "not_run": (last or {}).get("not_run", []),
@@ -267,8 +283,9 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         rounds.append(row)
         # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
         if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
-            warnings.append(f"Round {k}: the LP cost fell from {prev['cost_eur']:.6g} to {row['cost_eur']:.6g}; "
-                            "cuts only shrink the feasible set, so a cut was lost.")
+            before, after = two_figures(prev["cost_eur"], row["cost_eur"])
+            warnings.append(f"The cost fell from {before} to {after} EUR a year in round {k}, which should not happen: a "
+                            "limit may have been lost. Don't rely on this row.")
         _round_up(library, checks)
         # Freeze the library assets, once, at the end of round `freeze_after`, at their latest rounded-up size.
         if k == freeze_after:
@@ -311,19 +328,13 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
                         f"{", ".join(row['failing'])}", row)
 
     last = rounds[-1]
-    # What the last round was solved with, not the table after it: a run that converges in the freeze round froze
-    # the sizes only after its solve.
     unfrozen = {a: v for a, v in library.items() if a not in last["frozen"]}
     basis, what = "full_year", "the full-year solve"
     if final_solve is None:
         if not unfrozen or closing_solve is None:
-            if unfrozen:
-                _flag_cost(last, unfrozen)
             return done("converged", _converged_text(last["not_run"]), last)
         final_solve, basis, what = closing_solve, "library_sizes", "the solve at the library sizes"
     if stopped():
-        if unfrozen:
-            _flag_cost(last, unfrozen)
         return done("aborted", f"aborted before {what}", last)
     # This solve fixes every library asset at its rounded-up size, frozen or not yet.
     frozen.update(unfrozen)
