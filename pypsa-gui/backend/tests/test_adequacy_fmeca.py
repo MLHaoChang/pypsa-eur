@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+import random
 
 import pytest
 
+from services.adequacy import common_cause as CC
 from services.adequacy import fmeca, rbd
 from services.adequacy.metrics import HOURS_PER_YEAR
 from services.adequacy.rbd import Component, KofN, Parallel, Series, Standby
@@ -686,6 +688,90 @@ def test_a_spof_under_a_capped_walk_stays_exact():
     t, rows = _rows(pool)
     assert t["capped"]
     assert rows["big"]["lowest_cut_order"] == 1 and rows["big"]["spof"]
+
+
+def _random_block(r, depth, names):
+    """A random block: every kind, up to six children, each capacity set."""
+    if depth == 0 or r.random() < 0.3:
+        names.append(f"c{len(names)}")
+        return _c(names[-1], 0.01, cap=float(r.randint(1, 4)))
+    children = tuple(_random_block(r, depth - 1, names) for _ in range(r.randint(2, 6)))
+    names.append(f"b{len(names)}")
+    name, kind = names[-1], r.choice(["series", "parallel", "count", "mw", "standby"])
+    if kind == "series":
+        return Series(name, children[:2], capacity_mw=2.0)
+    if kind == "parallel":
+        return Parallel(name, children, capacity_mw=2.0)
+    if kind == "count":
+        return KofN(name, children, k=r.randint(1, len(children)), capacity_mw=2.0)
+    if kind == "mw":
+        total = sum(rbd.capacity_mw(c) for c in children)
+        mw = total * r.uniform(0.2, 0.95)
+        return KofN(name, children, threshold_mw=mw, capacity_mw=2.0)
+    units = [c for c in children if isinstance(c, rbd.Component)]
+    if len(units) < 2:
+        return Series(name, children, capacity_mw=2.0)
+    return rbd.Standby(name, units[0], units[1], r.choice([0.0, 0.1]))
+
+
+def _down(b, failed):
+    """Is ``b`` down with the elements ``failed`` down? Written apart from the
+    cut-set code, which it judges."""
+    if isinstance(b, rbd.Component):
+        return b.name in failed
+    if isinstance(b, rbd.Standby):
+        return _down(b.primary, failed) and (
+            _down(b.spare, failed) or f"{b.name} changeover" in failed
+        )
+    down = [_down(c, failed) for c in b.children]
+    if isinstance(b, Series):
+        return any(down)
+    if isinstance(b, Parallel):
+        return all(down)
+    if b.k is not None:
+        return down.count(False) < b.k
+    up = [rbd.capacity_mw(c) for c, d in zip(b.children, down) if not d]
+    return sum(up) < b.threshold_mw - 1e-9
+
+
+@pytest.mark.parametrize("cap", [2, 7])
+def test_a_capped_search_finds_every_single_point_of_failure(monkeypatch, cap):
+    """By brute force (GK A2 (5) on gridspine-coherence 04): "no single point
+    of failure" stands after a capped search, common causes included. With the
+    cap at 2 most blocks have more children than it."""
+    monkeypatch.setattr(fmeca, "MAX_COMBINATIONS", cap)
+    r = random.Random(20261222)
+    none_found = with_groups = standbys = 0
+    for _ in range(500):
+        root = _random_block(r, 2, [])
+        inside = [m for s in rbd._standbys(root) for m in (s.primary, s.spare)]
+        spares = {c.name for c in inside}
+        elements = [c.name for c in rbd.components(root)]
+        free = [x for x in elements if x not in spares]
+        r.shuffle(free)
+        groups = []
+        for g in range(r.randint(0, 2)):
+            size = r.randint(2, 4)
+            if len(free) >= size:
+                members, free = tuple(free[:size]), free[size:]
+                groups.append(CC.CommonCauseGroup(f"G{g}", CC.KINDS[0], members, 0.1))
+        t = fmeca.fmeca_table(
+            root, critical_peak_mw=1.0, voll_eur_per_mwh=None, groups=tuple(groups)
+        )
+        if not t["capped"]:
+            continue
+        single = {x: {x} for x in elements}
+        single |= {
+            f"{s.name} changeover": {f"{s.name} changeover"}
+            for s in rbd._standbys(root)
+        }
+        single |= {f"{g.name} (common-cause shock)": set(g.members) for g in groups}
+        want = {name for name, failed in single.items() if _down(root, failed)}
+        assert {x["name"] for x in t["rows"] if x["spof"]} == want, root
+        none_found += not want
+        with_groups += bool(groups)
+        standbys += bool(inside)
+    assert min(none_found, with_groups, standbys) >= 20
 
 
 def test_an_uncapped_tree_is_not_marked_capped():

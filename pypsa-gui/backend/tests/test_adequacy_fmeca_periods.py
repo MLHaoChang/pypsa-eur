@@ -331,12 +331,12 @@ def test_a_group_short_of_a_member_says_which_one_everywhere():
         assert line in C.study_ram_disclosures(C.study_ram_payload(kind, src))
 
 
-def test_the_report_never_says_none_after_a_capped_search():
+def test_the_report_says_none_after_a_capped_search_with_the_note():
     from services.reports import chapters as C
 
-    p = payload(flat())
+    p = payload(staged())
     p["rows"] = [{**r, "spof": False} for r in p["rows"]]
-    for capped, said in ((False, "failure: none."), (True, "failure: not established")):
+    for capped in (False, True):
         figs = {**p, "spofs": [], "capped": capped}
         src = {
             "state": "current",
@@ -344,9 +344,10 @@ def test_the_report_never_says_none_after_a_capped_search():
             "network_revision": 1,
             "digests": {},
         }
-        got = C.study_ram_payload(C.STUDY_RAM_SPOFS, src)
-        assert ("capped" in got) is capped
-        assert said in " ".join(C.study_ram_disclosures(got))
+        lines = C.study_ram_disclosures(C.study_ram_payload(C.STUDY_RAM_SPOFS, src))
+        (line,) = [x for x in lines if x.startswith("Flagged by the worksheet")]
+        assert "failure: none. " in line
+        assert (f"none. {F.CAPPED_NOTE} The table" in line) is capped
 
 
 def test_a_tie_claims_no_lowest_period_and_the_lines_name_every_element():
@@ -448,6 +449,30 @@ def test_a_flat_worksheet_keeps_every_byte():
     overlap = pins["with_inputs"]["maintenance"].pop("overlap_h")
     assert got["maintenance"].pop("overlap_h") == pytest.approx(overlap, rel=1e-12)
     assert json.loads(json.dumps(got)) == pins["with_inputs"]
+
+
+def test_a_flat_worksheet_with_a_capped_search_keeps_every_byte_and_word(monkeypatch):
+    """``capped`` in the pins: what a cap of 10 changed in ``plain`` on master."""
+    from services.adequacy import fmeca
+    from services.reports import chapters as C
+
+    pins = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures/flat_fmeca_pins.json").read_text()
+    )
+    want, changed = pins["plain"], pins["capped"]
+    moved = changed.pop("rows")
+    assert changed["capped"] is True and moved
+    want.update(changed)
+    want["rows"] = [{**r, **moved.get(r["mode_id"], {})} for r in want["rows"]]
+    monkeypatch.setattr(fmeca, "MAX_COMBINATIONS", 10)
+    p = payload(flat())
+    assert json.loads(json.dumps(p)) == want
+    p["rows"], p["spofs"] = [{**r, "spof": False} for r in p["rows"]], []
+    src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
+    got = C.study_ram_payload(C.STUDY_RAM_SPOFS, src)
+    assert "capped" not in got
+    text = " ".join(C.study_ram_disclosures(got))
+    assert "failure: none. The table lists" in text and F.CAPPED_NOTE not in text
 
 
 @pytest.mark.parametrize(
@@ -651,20 +676,25 @@ def test_the_lines_give_every_periods_figure_and_points_of_failure():
     assert "investment period 2035" in F.period_words(p)
 
 
+@pytest.mark.parametrize("capped", [False, True])
 @pytest.mark.parametrize(
-    ("capped", "words"),
-    [(False, "no single point of failure."), (True, "not established")],
+    ("spofs", "words"),
+    [
+        ([], "no single point of failure."),
+        (["site_transformer"], "single points of failure: site_transformer."),
+    ],
 )
-def test_a_capped_search_never_claims_there_are_none(capped, words):
+def test_a_capped_search_keeps_its_points_of_failure_and_adds_the_note(
+    capped, spofs, words
+):
     row = {
         **by_period(payload(staged()))[2030],
-        "spofs": [],
+        "spofs": spofs,
         "capped": capped,
     }
     (line,) = F.period_lines({"periods": [row], "max_cut_order": 3})
-    assert words in line
-    assert ("no single point of failure" in line) is not capped
-    assert ("too wide to search in full" in line) is capped
+    assert words in line and "not established" not in line
+    assert (F.CAPPED_NOTE in line) is capped
 
 
 def test_the_xlsx_names_the_period_and_lists_every_one():

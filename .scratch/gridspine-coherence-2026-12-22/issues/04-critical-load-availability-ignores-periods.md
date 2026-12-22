@@ -76,4 +76,13 @@ Settled since:
 
 - (1) "It has the lowest availability, with common-cause groups counted.", without "the saved". On a tie, judged on the unrounded values: "No other period has a lower availability."
 - (6) More than five names in a list read "and N more".
-- After a capped search that found no single point of failure, UX (62) agrees that "none" stands again if GK A2 (5) accepts it. A visible line then says the search was capped and larger cut sets may be missing.
+- After a capped search that found no single point of failure, "none" stands again (GK A2 (5) below, UX (62) agrees), with a visible line saying what may be missing.
+
+**2026-12-22 · GK A2 (5), replacing GK A2 (4): one clause of ruling B is replaced.** "Because a capped search never claims there are none" no longer holds: a capped search finds every single point of failure and can only miss larger cut sets. Checked by two separate brute forces, GK's on 113,481 diagrams (43,736 capped), with no wrong list. The rest of ruling B stands: each `periods` entry keeps its own single points of failure, `truncated` and `capped`. Conditions:
+
+1. It holds for a block of any width: single failures are walked before the cap applies.
+2. The brute-force check is a test, with an evaluator of its own, standby blocks and common-cause groups.
+3. "None" in every reader after a capped search that found none.
+4. The note goes wherever that "none" is shown, and says only that larger combinations of failures may not all be listed. The rows' lowest cut-set order stays "not established".
+5. A project without periods keeps master's words and payload, capped or not; one capped case is pinned.
+6. A refused period still shows its reason, never "none".

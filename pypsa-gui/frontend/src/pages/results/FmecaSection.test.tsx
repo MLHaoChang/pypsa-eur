@@ -286,18 +286,33 @@ describe('a project with investment periods', () => {
     expect(cells()[2][3]!.split(', ')).toHaveLength(7)
   })
 
-  it('says none only when the search was complete, in the count, the sentence and the table alike', async () => {
+  it('says none in the count, the sentence and the table alike, and after a capped search what may be missing', async () => {
     const none = { rows: [row({})], periods: [period({ spofs: [] }), worst({ spofs: [] })] }
     await show(none)
     expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure in 2035')
     expect(screen.getByTestId('fmeca-guided').textContent).toBe('No single element can cut supply to the critical load in 2035.')
     expect(cells()[2][3]).toBe('None')
+    expect(screen.queryByTestId('fmeca-capped')).toBeNull()
     cleanup()
     await show({ ...none, capped: true, periods: [period({ spofs: [] }), worst({ spofs: [], capped: true })] })
-    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('Single points of failure not established in 2035')
-    expect(screen.getByTestId('fmeca-guided').textContent).toBe(
-      'It is not established whether a single element can cut supply to the critical load in 2035: the search was cut short.')
-    expect(cells().map(r => r[3])).toEqual(['Single points of failure', 'None', 'Not established'])
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure in 2035')
+    expect(screen.getByTestId('fmeca-guided').textContent).toBe('No single element can cut supply to the critical load in 2035.')
+    expect(cells().map(r => r[3])).toEqual(['Single points of failure', 'None', 'None'])
+    expect(screen.getByTestId('fmeca-capped').textContent)
+      .toBe('In 2035, the search was cut short: larger combinations of failures may not all be listed.')
+    cleanup()
+    // Beside the points of failure it did find, and naming every period it holds for.
+    await show({ periods: [period({ capped: true }), noLoad(2030), worst({ capped: true })] }, 'expert')
+    expect(cells()[1][3]).toBe('Site transformer')
+    expect(screen.getByTestId('fmeca-capped').textContent).toMatch(/^In 2027 and 2035, the search/)
+  })
+
+  it('keeps the words of a project without periods after a capped search', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload([row({})], { capped: true }) as never)
+    renderIt('guided')
+    expect((await screen.findByTestId('ram-summary-spof')).textContent).toBe('No single points of failure')
+    expect(screen.getByTestId('fmeca-guided').textContent).toBe('No single element can cut supply to the critical load.')
+    expect(screen.queryByTestId('fmeca-capped')).toBeNull()
   })
 
   it('names the period in the diagram table and in the download', async () => {

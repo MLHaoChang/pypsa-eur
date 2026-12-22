@@ -17,7 +17,7 @@ import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
-import { NoDiagramState, PeriodLine, PeriodTable, type FmecaPeriod } from './FmecaPeriods'
+import { CappedLine, NoDiagramState, PeriodLine, PeriodTable, type FmecaPeriod } from './FmecaPeriods'
 import { failedReadState } from '../../components/ResultState'
 
 export interface FmecaRow {
@@ -100,14 +100,11 @@ const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   none: 'No contingency sweep run',
 }
 
-/** Guided (UX 40, condition 2): two sentences per single point of failure. A capped search never claims there are none. */
-export function spofSentences(rows: FmecaRow[], period?: number, capped = false): string[] {
+/** Guided (UX 40, condition 2): two sentences per single point of failure. */
+export function spofSentences(rows: FmecaRow[], period?: number): string[] {
   const spofs = rows.filter(r => r.spof)
   if (spofs.length === 0) {
-    const where = `cut supply to the critical load${period == null ? '' : ` in ${period}`}`
-    return [capped
-      ? `It is not established whether a single element can ${where}: the search was cut short.`
-      : `No single element can ${where}.`]
+    return [`No single element can cut supply to the critical load${period == null ? '' : ` in ${period}`}.`]
   }
   return spofs.map(r => {
     const rec = (r.recommendation ?? '').replace(/\.$/, '')
@@ -191,9 +188,9 @@ function ExpertTable({ data }: { data: FmecaPayload }) {
   )
 }
 
-function GuidedSentences({ rows, period, capped }: { rows: FmecaRow[]; period?: number; capped?: boolean }) {
+function GuidedSentences({ rows, period }: { rows: FmecaRow[]; period?: number }) {
   const [all, setAll] = useState(false)
-  const lines = spofSentences(rows, period, capped)
+  const lines = spofSentences(rows, period)
   const shown = all ? lines : lines.slice(0, FOLD_AFTER)
   return (
     <div data-testid="fmeca-guided">
@@ -232,8 +229,8 @@ export default function FmecaSection() {
     // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
     body = (
       <>
-        <GuidedSentences rows={rows} period={data?.period} capped={data?.capped} />
-        {data?.periods && <PeriodTable data={data} />}
+        <GuidedSentences rows={rows} period={data?.period} />
+        {data?.periods && <><CappedLine periods={data.periods} /><PeriodTable data={data} /></>}
         {!guided && <div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div>}
       </>
     )
@@ -250,7 +247,7 @@ export default function FmecaSection() {
         )}
       </div>
       {data && !error && <PeriodLine data={data} />}
-      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} period={data?.period} capped={data?.capped} />}
+      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} period={data?.period} />}
       {body}
       {!guided && <RbdSection />}
       {!guided && <CommonCauseSection />}

@@ -36,7 +36,7 @@ const CASES = [
   ['periods', 'expert', 'light', d => d],
   ['periods', 'expert', 'dark', d => d],
   ...['guided', 'expert'].flatMap(mode => [
-    ['no-load-not-established', mode, 'light', noLoad],
+    ['no-load-capped', mode, 'light', noLoad],
     ['groups', mode, 'light', groups],
     ['refused', mode, 'light', refused],
   ]),

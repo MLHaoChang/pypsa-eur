@@ -1400,8 +1400,8 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             or not all(isinstance(r, dict) for r in rows):
         return None
     flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
-    # A capped search never claims there are none (GK A (67), ruling B).
-    return {**ident, "spofs": spofs, "rows": flagged, **({"capped": True} if figs.get("capped") else {})}
+    return {**ident, "spofs": spofs, "rows": flagged,
+            **({"capped": True} if "period" in figs and figs.get("capped") else {})}
 
 
 def study_ram_reason(kind: str, src: dict | None) -> str:
@@ -1489,6 +1489,8 @@ def study_ram_spofs_table(payload: dict, source_path: str):
 
 
 def study_ram_disclosures(payload: dict) -> list[str]:
+    from services.adequacy.fmea_sweep_runner import CAPPED_NOTE
+
     d = payload["inputs_digests"]
     files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
     out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
@@ -1513,9 +1515,9 @@ def study_ram_disclosures(payload: dict) -> list[str]:
                        + F.fmt_text(m.get("text")))
     if "spofs" in payload:
         out.append("Flagged by the worksheet as single points of failure: "
-                   + ("; ".join(F.fmt_text(n) for n in payload["spofs"])
-                      or ("not established, the search was stopped" if payload.get("capped") else "none"))
-                   + ". The table lists the worksheet rows carrying that flag.")
+                   + ("; ".join(F.fmt_text(n) for n in payload["spofs"]) or "none")
+                   + (f". {CAPPED_NOTE}" if payload.get("capped") else ".")
+                   + " The table lists the worksheet rows carrying that flag.")
     out += payload.get("stage_record_lines") or []
     if "not_credited" in payload and payload["not_credited"]:
         out.append("Not credited in the diagram: " + "; ".join(

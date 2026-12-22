@@ -222,14 +222,15 @@ def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tup
     k-of-n needing them is not walked, and a capacity k-of-n wider than
     ``EXACT_WIDTH`` is walked only to ``max_order``. With shocks, every size
     is walked up to ``MAX_COMBINATIONS`` (``_single_shocks`` keeps the SPOFs
-    exact past it). Every skipped walk sets the truncation flag."""
+    exact past it). Single children are walked whatever the cap, so a capped
+    walk never misses a SPOF. Every skipped walk sets the truncation flag."""
     n = len(b.children)
     if isinstance(b, Parallel) or b.k is not None:
         need = n if isinstance(b, Parallel) else n - b.k + 1
         if need > max_order and not deep:
             t.hit = True
             return []
-        if math.comb(n, need) > MAX_COMBINATIONS:
+        if need > 1 and math.comb(n, need) > MAX_COMBINATIONS:
             t.hit = True
             t.capped.add(b.name)
             return []
@@ -242,7 +243,7 @@ def _failing_children(b, max_order: int, t: _Truncation, deep: bool) -> list[tup
     for size in range(1, limit + 1):
         for combo in itertools.combinations(range(n), size):
             walked += 1
-            if walked > MAX_COMBINATIONS:
+            if size > 1 and walked > MAX_COMBINATIONS:
                 t.hit = True
                 t.capped.add(b.name)
                 return found

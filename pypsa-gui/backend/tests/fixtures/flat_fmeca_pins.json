@@ -1971,5 +1971,43 @@
    "windows": 1,
    "text": "Calendar view with the saved maintenance windows: availability over a 365-day year with each window's component out. The rows and the system availability above are stationary figures and do not include the windows."
   }
+ },
+ "capped": {
+  "capped": true,
+  "truncated": true,
+  "rows": {
+   "rbd:genset_1:forced outage in service": {
+    "effect": "Loss of redundancy in genset 1 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_2:forced outage in service": {
+    "effect": "Loss of redundancy in genset 2 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_3:forced outage in service": {
+    "effect": "Loss of redundancy in genset 3 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_4:forced outage in service": {
+    "effect": "Loss of redundancy in genset 4 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_1 step-up transformer:forced outage in service": {
+    "effect": "Loss of redundancy in genset 1 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_2 step-up transformer:forced outage in service": {
+    "effect": "Loss of redundancy in genset 2 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_3 step-up transformer:forced outage in service": {
+    "effect": "Loss of redundancy in genset 3 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   },
+   "rbd:genset_4 step-up transformer:forced outage in service": {
+    "effect": "Loss of redundancy in genset 4 with step-up: its smallest cut was not established. The search stopped at 10 combinations.",
+    "lowest_cut_order": "not established"
+   }
+  }
  }
 }

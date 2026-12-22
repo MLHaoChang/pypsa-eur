@@ -85,3 +85,10 @@ tests/test_dc_load_update.py  PASS  55p 0f  263s
 tests/test_e1_planning_staged_dc.py  PASS  52p 0f  134s
 tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  60s
 tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  122s
+tests/test_e1c_planning_ammonia.py  PASS  19p 0f  109s
+tests/test_economics_reading_notes.py  PASS  11p 0f  10s
+tests/test_edit_card_reports.py  PASS  18p 0f  23s
+tests/test_e1d_planning_single_year_ipp.py  PASS  86p 0f  88s
+tests/test_dc_load_candidates.py  PASS  47p 0f  508s
+tests/test_eh_h2_hub_staged_site_today.py  PASS  2p 0f  46s
+tests/test_eh_datacenter_staged_case.py  PASS  17p 0f  194s

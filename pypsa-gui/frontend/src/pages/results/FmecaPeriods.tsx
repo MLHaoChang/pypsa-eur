@@ -6,7 +6,7 @@ import { isAxiosError } from 'axios'
 import ResultState from '../../components/ResultState'
 import type { FmecaPayload } from './FmecaSection'
 import { assetLabel, sentenceStart } from './investment/financeModel'
-import { NOT_ESTABLISHED, num } from './rbdWords'
+import { num } from './rbdWords'
 
 export interface FmecaPeriod {
   period: number
@@ -34,6 +34,7 @@ export const PERIOD_HEADERS = [
 ] as const
 export const NOT_THE_STUDY_WORDS = 'From the reliability diagram. The study’s expected shortfall is a separate figure.'
 export const NO_LOAD_WORDS = 'No investment period has critical load, so there is no supply to analyse.'
+export const CAPPED_WORDS = 'the search was cut short: larger combinations of failures may not all be listed.'
 export const ASSUMED_WORDS = 'Some outage values are assumed.'
 
 const label = (s: string) => sentenceStart(assetLabel(s))
@@ -132,11 +133,18 @@ export function PeriodLine({ data }: { data: FmecaPayload }) {
   )
 }
 
-/** A capped search never claims there are none. */
+/** The periods whose search was cut short. It still finds every single point of failure, so "none" stands. */
+export function CappedLine({ periods }: { periods: FmecaPeriod[] }) {
+  const capped = periods.filter(r => r.capped).map(r => String(r.period))
+  if (capped.length === 0) return null
+  const years = capped.length === 1 ? capped[0] : `${capped.slice(0, -1).join(', ')} and ${capped[capped.length - 1]}`
+  return <p className="mt-1 text-[11px] text-text" data-testid="fmeca-capped">In {years}, {CAPPED_WORDS}</p>
+}
+
 function Spofs({ row }: { row: FmecaPeriod }) {
   const [all, setAll] = useState(false)
   const spofs = row.spofs ?? []
-  if (spofs.length === 0) return <>{row.capped ? NOT_ESTABLISHED : 'None'}</>
+  if (spofs.length === 0) return <>None</>
   return (
     <>
       {(all ? spofs : spofs.slice(0, FOLD_AFTER)).map(label).join(', ')}

@@ -475,6 +475,14 @@ def _six(value) -> str:
     return f"{value:.6g}"
 
 
+#: What a capped search leaves open, beside a staged project's single points of
+#: failure (``CAPPED_WORDS`` in ``FmecaPeriods.tsx``). It misses none of those:
+#: ``fmeca._failing_children`` walks every single failure whatever the cap (GK A2 (5)).
+CAPPED_NOTE = (
+    "The search was cut short: larger combinations of failures may not all be listed."
+)
+
+
 def period_words(payload: dict) -> str | None:
     """Which investment period a staged payload's rows are; None on a flat one."""
     if "period" not in payload:
@@ -504,8 +512,6 @@ def period_lines(payload: dict, num=_six) -> list[str]:
             continue
         if r["spofs"]:
             spofs = "single points of failure: " + ", ".join(r["spofs"])
-        elif r["capped"]:
-            spofs = "single points of failure not established: the search was stopped"
         else:
             spofs = "no single point of failure"
         words = [
@@ -515,7 +521,7 @@ def period_lines(payload: dict, num=_six) -> list[str]:
         if r["truncated"]:
             words.append(f"Cut sets above order {payload['max_cut_order']} were left out.")
         if r["capped"]:
-            words.append("One block was too wide to search in full.")
+            words.append(CAPPED_NOTE)
         if calendar := r.get("maintenance"):
             words.append(f"Calendar availability {num(calendar['availability'])}.")
         out.append(" ".join(words + not_applied_lines(r)))
