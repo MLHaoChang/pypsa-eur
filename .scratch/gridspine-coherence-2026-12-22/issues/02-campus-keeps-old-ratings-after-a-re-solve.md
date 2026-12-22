@@ -31,3 +31,26 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 ## Comments
 
 From issue 12, 2026-12-22: the draft now states the hourly balance in its notes (`_balance_note` in `gridspine/producers/campus.py`). That line is not renewed after a re-solve; the run-time balance this issue asks for can call the same function.
+
+Plan review, 2026-12-22 (gatekeeper GK A2 (4): GO with conditions; applies to 02 and 03). Owner, same day:
+
+- CAMPUS-NEW-UNIT-1: a unit the solve built that the campus file lacks is added with the draft's typical data and listed by name as assumed. Refused, by name, when its bus is not in the file or the user had deleted it.
+- CAMPUS-RATING-1: the frequency-cuts loop keeps a typed rating too and names the difference; when a trial keeps failing because of it, the message says so. Replaces the 2026-10-14 choice; the comment at `RATING_FIELDS` must change.
+
+Answers: Q1 the refresh covers everything the draft derives, not only unit sizes. Q2 a value typed in the campus YAML is kept and named, not written back to the island settings, but only with R2. Q3 projects without a record: yes, with R7.
+
+- R1. Three-way merge of record, campus file and new draft, over everything drafted: also the PCC's sk and rx, a line's r, x, c and length, and a changed bus, voltage, kind or end. Match by `pypsa_name` (plus share), never by id. `f_hz` stays the file's and is passed to the draft. A branch or bus that is new, gone or at 0 MW is refused or named like a unit, also when its removal cuts off a bus or something still refers to it. An element the app removes leaves the record too.
+- R2 (03). One run uses one value per island field: the island tables are computed from the settings with the kept campus values laid over them, in memory. Test: battery droop 2 % typed, 4 % in the settings; the tables' gain and the event both use 2 %.
+- R3. Values that belong together are kept or followed together: p_mw with s_mva; a transformer's sn, vk, vkr, pfe, i0. A typed k_sc, rx_sc or xd_pp stays while p follows, and is named when the MVA moved.
+- R4. A kept rating below the solved dispatch: the run states the number of hours and the largest excess. Kept values and this line are stored with the run and shown wherever its verdicts are printed (panel, chat, report, compliance pack).
+- R5a. One lock for the campus file that every writer takes (save, draft, tuning, control strategy, `_write_island`, the run). A second lock, always after the sidecar's; state the order against the run's lock. Atomic write. Test an edit landing between check and write.
+- R5b. `campus_input.yaml` is in `solve_capture.sidecars()`: a queued captured solve would be thrown away as `inputs_changed` when a run writes the file. Compare only its `f_hz` there, as `front_runner.study_basis` does; test it.
+- R5c. Before the write, ask again whether the requester may write the project, as `apply_loop` does; a refusal leaves the file as it was.
+- R5d. `apply_loop` still gets the list of what was refreshed, and its restore of a refused trial still works.
+- R6 (03). The island pin is a `Pin` in `_stale`; no settings file is its own value, an unreadable one is stale; hash the validated settings, not the bytes. With `island_constraints` on, a form, chat or preset edit also says the hub needs a new solve, through `record_applied`'s `hub_resolve_needed`; if too much for the PR, open an issue and name it in the body.
+- R7. No record: (a) accept both the old constants (0.95, 0.8) and the block's stated power factor; (b) a transformer is the app's only at a standard size with the draft's vk, vkr, pfe, all assumed; say what is compared for cables; (c) the first run says there was no record, lists each value taken as the app's with both numbers and names the backup file, which is never overwritten; (d) an unreadable or misshapen record counts as none, and the run says so.
+- R8. A layout changed since the draft (`dc_layout_drafted.json` against the project's now) is refused with "draft it again", even when the shares match.
+- R9. Put the record, `run/island_used.json` and the backup in `project_contents.py`, with a reason for each path that leaves them out. The record and the island pin travel in the bundle.
+- R10 (03). The island edit tools' read-back, effect map and edit card say that the campus file changes too.
+- Tests besides those: the merge as a table; solve B then back to A gives A's file; a second run writes nothing and reads fresh; `test_campus_du_draft.py` and `test_campus_island_cuts.py` pass, each changed expectation named in the PR body; surviving mutants argued per entry point.
+- Order: merge after #3074, #3075, #3064, #3081. Needs a second pass, security (new file from imported bundles; the run writes a user file) and UX. Past about 1,500 changed lines, split off 03.
