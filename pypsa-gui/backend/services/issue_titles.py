@@ -158,6 +158,7 @@ ISSUE_TITLES: dict[str, str] = {
     "commercial.ppa_basis_risk": "PPA settles against a different price than export",
     "commercial.ppa_dispatch_not_contract_optimal": "PPA keeps paying when the plant curtails",
     "commercial.ppa_export_double_count": "PPA output may be sold twice",
+    "commercial.ppa_uncontracted_output_free": "Part of the plant's output has no price",
     "commercial.preflight_incomplete": "Some commercial checks could not run",
     "commercial.sleeved_commodity_double_count": "Sleeved PPA energy may be charged twice",
     "commercial.tariff_out_of_validity": "Run falls outside the tariff's valid dates",

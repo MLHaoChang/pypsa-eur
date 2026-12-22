@@ -374,6 +374,11 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
                             f"export price through {cfg.export_link!r}: the same MWh is paid "
                             "twice. Settle one of them, settle the PPA as financial, or let the "
                             "PPA change dispatch."))
+        if _lp.is_dispatch_ppa(c) and c.share != 1.0:
+            out.append(("warning", "commercial.ppa_uncontracted_output_free", "", c.id,
+                        f"PPA {c.id!r} covers {c.share:.0%} of the output of {list(c.asset_ids)}. "
+                        "The site pays nothing for the rest, and the optimisation uses it as free: "
+                        "add what the site pays for it, or check that it is free."))
         if c.type == "dr":
             # DR activation is settled on the DSR dispatch of its loads' buses
             # (WP2.2b): a DR load on a bus without active DSR can never settle

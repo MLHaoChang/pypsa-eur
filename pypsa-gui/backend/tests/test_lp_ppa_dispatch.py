@@ -300,3 +300,82 @@ def test_the_buyer_matches_the_site_party_trimmed_and_in_any_case():
     applied = L.materialise_poc_prices(_site(), _commercial({**PPA, "buyer": " SITE "}))
     assert applied.facts["ppa_dispatch"] == {"ppa1": ["pv"]}
     applied.undo()
+
+
+# ── a contract for part of the output (engine check E5-10) ─────────────────
+
+
+def _bill(n, cfg):
+    from routers.results import _result_df
+    from services.results.billing import compute_billing
+
+    return compute_billing(n, cfg, result_df=_result_df)
+
+
+@pytest.mark.parametrize("share", [0.25, 0.5, 1.0])
+def test_the_term_is_the_covered_share_of_the_price(share):
+    spec = L._ppa_dispatch_spec(_site(), L._parse(_commercial({**PPA, "share": share})))
+    assert spec["pv"] == pytest.approx(np.full(len(spec["pv"]), share * 100.0))
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("share", [0.25, 0.5, 1.0])
+def test_the_solver_pays_what_the_contract_settles_for_part_of_the_output(share):
+    n = _site()
+    commercial = _commercial({**PPA, "price": 10.0, "share": share})
+    cfg = _solve(n, commercial)
+    gap, rows = _rows(n, cfg)
+    assert abs(gap) < 1e-6
+    w = n.snapshot_weightings.objective.to_numpy()
+    terms = float((w * n.generators_t.p["pv"].to_numpy()).sum()) * share * 10.0
+    assert terms > 0
+    assert rows["ppa_settlement"] == pytest.approx(terms, rel=1e-9)
+    (line,) = _bill(n, cfg)["contracts"]["lines"]
+    assert line["amount"] == pytest.approx(terms, rel=1e-9)
+
+
+@pytest.mark.live_solve
+def test_a_contract_for_half_the_output_keeps_a_plant_that_pays_running():
+    """The grid costs 60. At 80 EUR/MWh for half the output each MWh costs 40, so the plant runs; it is off
+    when the whole output is charged."""
+    def output(share):
+        n = _site()
+        n.generators.loc["grid_supply", "marginal_cost"] = 60.0
+        _solve(n, _commercial({**PPA, "price": 100.0, "share": share}))
+        return float(n.generators_t.p["pv"].sum())
+
+    assert output(0.5) > 1.0
+    assert output(1.0) == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("share, old", [(0.5, True), (1.0, False)])
+def test_a_solve_that_charged_the_whole_output_asks_for_a_new_solve(share, old):
+    from services.commercial.cost_rows import commercial_cost_terms
+
+    n = _site()
+    commercial = _commercial({**PPA, "price": 10.0, "share": share})
+    cfg = _solve(n, commercial)
+    n.meta[L.META_LINKS]["lp_recipe"] = 6          # the recipe before the share entered the solve
+    flags = commercial_cost_terms(n, commercial)["flags"]
+    assert ("ppa_recipe_changed" in flags) is old
+    assert "config_changed_since_solve" not in flags
+    assert ("contracts" in B.bill_site(n, commercial).provenance["recipe_changed"]) is old
+    (line,) = _bill(n, cfg)["contracts"]["lines"]
+    assert (line["amount"] is None) is old
+    assert ("ppa_recipe_changed" in line["flags"]) is old
+
+
+def test_a_plant_whose_other_half_costs_nothing_is_said_before_the_run():
+    from services.commercial import preflight as P
+
+    n = _site()
+    code = "commercial.ppa_uncontracted_output_free"
+
+    def codes(**kw):
+        cfg = L._parse(_commercial({**PPA, **kw}))
+        return [w[1] for w in P._contract_warnings(n, cfg, {})]
+
+    assert code in codes(share=0.5)
+    assert code not in codes(share=1.0)
+    assert code not in codes(share=0.5, changes_dispatch=False)

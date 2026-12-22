@@ -269,6 +269,8 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
         if ppa.get("hash") != (_lp.ppa_dispatch_hash(cfg_now, _H.version_of(ppa))
                                if cfg_now is not None else None):
             drifted()
+        elif _lp.ppa_priced_without_share(cfg_now, n.meta.get(_lp.META_LINKS)):
+            flags.append("ppa_recipe_changed")  # the solve charged the whole output
     elif wanted_ppa is not None:
         block["ppa_settlement"] = None
         flags.append("ppa_settlement_not_established")

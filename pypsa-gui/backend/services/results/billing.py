@@ -176,6 +176,7 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
     current = {c.id for c in _lp.dispatch_ppas(cfg)}
     committed_ids = current if ppa_rec and ppa_rec.get("hash") == _lp.ppa_dispatch_hash(
         cfg, _H.version_of(ppa_rec)) else set()
+    old_share = _lp.ppa_priced_without_share(cfg, n.meta.get(_lp.META_LINKS))
     lines: list[_K.Line] = []
     flags: list[str] = []
     for p in periods:
@@ -215,7 +216,13 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
             except _K.ContractError as exc:
                 flags.append(f"contract_not_settled:{c.id}:{str(exc)[:160]}")
                 continue
-            if c.id in committed_ids:
+            if c.id in committed_ids and old_share and c.share != 1.0:
+                # The solve charged the plant's whole output, the contract covers a part: its
+                # dispatch answers a wrong price, so no amount stands on it (E5-10).
+                got = [_K.Line(**{**asdict(ln), "amount": None,
+                                  "flags": sorted(set(ln.flags) | {"ppa_recipe_changed"})})
+                       for ln in got]
+            elif c.id in committed_ids:
                 got = _committed_ppa(n, c, got, sel, w_all, ppa_frame)
             elif c.id in (ppa_rec.get("contracts") or []):
                 # Bound at the solve, changed since (review F3): settled on the
