@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 # ruff: noqa: E402  (the path is set before the app is imported)
-"""Seed a scratch app-data dir with the 80 MW import case and run the real campus study. argv: worktree."""
+"""Seed a scratch app-data dir with one week of an electrolyser and motors and run the real campus study. argv: worktree."""
 
 
 def main():
