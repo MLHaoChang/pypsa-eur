@@ -476,3 +476,18 @@ def test_only_the_normal_position_has_a_minimum():
     campus = _campus(boards())
     assert campus_fault_levels(campus, set())["ikss_min_ka"].gt(0).all()
     assert campus_fault_levels(campus, set(), minimum=False)["ikss_min_ka"].isna().all()
+
+
+def test_a_switch_closed_between_two_buses_without_supply_has_no_figure():
+    """M3 and M4 hang on M1 by an open switch, and are joined by a closed one."""
+    spec = boards(4, rated=25.0)
+    c = spec["campus"]
+    for name, a, b, at in (("S13", "M1", "M3", "open"), ("S34", "M3", "M4", "closed")):
+        c["switches"][name] = {**c["switches"]["BC"], "from_bus": a, "to_bus": b, "normal_position": at,
+                               "ik_rated_ka": t(25.0)}  # fmt: skip
+    campus = _campus(spec)
+    found = campus_fault_levels(campus, set())
+    rows = CS._switch_rows(campus, set(), found, 50)
+    assert "S34" not in {r["switch"] for r in rows}
+    # in the position with S13 closed it has one
+    assert switch(levels(spec), "S34")["ikss_max_ka"] > 0
