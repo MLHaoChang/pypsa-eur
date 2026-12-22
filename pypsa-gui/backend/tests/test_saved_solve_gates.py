@@ -18,10 +18,13 @@ from fastapi import HTTPException
 
 from db.models import Project
 from services import campus_electrical_service as ce
+from services import campus_island_cuts as cic
 from services import gridspine_service as gs
-from services import project_registry, saved_solve
+from services import project_registry, saved_solve, solve_queue
+from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from tests.test_campus_electrical_service import hub_network
+from tests.test_campus_island_service import project as island_hub  # noqa: F401 — fixture
 from tests.test_gridspine_network_source import (  # noqa: F401 — fixtures
     CONFIG,
     _solved_template_nc,
@@ -56,7 +59,12 @@ def save(client, name="Hub"):
 
 
 def set_load(client, mw):
-    _ok(client.put("/api/network/loads/dc_load", json={"name": "dc_load", "bus": "mv", "p_set": mw}))
+    _ok(
+        client.put(
+            "/api/network/loads/dc_load",
+            json={"name": "dc_load", "bus": "mv", "p_set": mw},
+        )
+    )
 
 
 def wait_job(client, job_id):
@@ -93,6 +101,13 @@ def hub(client, install_network, tmp_projects_dir, row):
     return row()
 
 
+@pytest.fixture
+def paused_queue():
+    solve_queue.solve_queue.pause()
+    yield solve_queue.solve_queue
+    solve_queue.solve_queue.resume()
+
+
 def refused(call):
     with pytest.raises(HTTPException) as err:
         call()
@@ -107,7 +122,9 @@ def test_a_campus_run_is_refused_on_a_dispatch_the_edit_left_behind(client, hub)
     assert "changed after the solve" in refused(lambda: ce.enqueue_run(hub, RUN))
     assert "changed after the solve" in refused(lambda: ce.run(hub, RUN))
     response = client.post("/api/campus-electrical/Hub/run", json=RUN)
-    assert response.status_code == 409 and response.json()["detail"]["error_kind"] == KIND
+    assert (
+        response.status_code == 409 and response.json()["detail"]["error_kind"] == KIND
+    )
 
 
 def test_a_campus_run_is_refused_after_a_failed_solve(client, hub):
@@ -126,18 +143,126 @@ def test_a_current_solve_and_an_undone_edit_are_accepted(client, hub):
     assert ce.run(hub, RUN)["results"]
 
 
+def test_a_draft_and_a_ratings_refresh_are_refused(client, hub):
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    before = campus.read_bytes()
+    set_load(client, 55.0)
+    save(client)
+    refused(lambda: ce.draft(hub, overwrite=True))
+    refused(lambda: cic.refresh_ratings(hub))
+    assert campus.read_bytes() == before
+
+
+def test_the_cuts_list_stays_and_its_estimates_go(island_hub, user_and_db):  # noqa: F811
+    from tests.test_campus_island_cuts import _propose, _row
+    from tests.test_campus_island_service import _config
+
+    ce.save_island(island_hub, _config())
+    _propose(
+        island_hub,
+        [_row(), _row(feasible=False, note="collapse: no grid-forming unit")],
+    )
+    assert cic.get_cuts(island_hub)["proposed"][0]["estimate"] is not None
+    nc = project_registry.project_dir(island_hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    n.generators_t.p = pd.DataFrame(
+        1.0, index=n.snapshots, columns=n.generators.index
+    )  # a kept dispatch
+    n.meta[EDIT_KEPT_KEY] = True
+    n.export_to_netcdf(str(nc))
+    cut, infeasible = cic.get_cuts(island_hub)["proposed"]
+    assert cut["estimate"] is None and cut["candidate"] is None and cut["applicable"]
+    assert "out of date" in cut["label"] and runs.CHANGED in cut["label"]
+    assert infeasible["label"] == ""
+
+
+def test_a_queued_campus_run_judges_the_solve_again_and_says_why_in_words(
+    client, hub, paused_queue
+):
+    job = ce.enqueue_run(hub, RUN)
+    set_load(client, 55.0)
+    save(client)
+    paused_queue.resume()
+    done = wait_job(client, job.get("id") or job["job_id"])
+    assert done["status"] == "failed"
+    assert done["error"].startswith(
+        "The saved results of project 'Hub' are out of date: "
+    ), done["error"]
+
+
+def shift(nc):
+    """Another save of the project, landing now."""
+    n = pypsa.Network(str(nc))
+    n.generators["p_nom"] += 1.0
+    n.export_to_netcdf(str(nc))
+
+
+def moved(call):
+    with pytest.raises(HTTPException) as err:
+        call()
+    assert (
+        err.value.status_code == 409
+        and err.value.detail["error_kind"] == "saved_solve_moved"
+    )
+    assert "Try again" in err.value.detail["message"]
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_save_between_the_campus_check_and_its_load_is_refused(
+    hub, monkeypatch, when
+):
+    real = ce.cs.prepare_campus
+
+    def prepare(work, spec, nc, *args, **kw):
+        if when == "before":
+            shift(nc)
+        out = real(work, spec, nc, *args, **kw)
+        if when == "after":
+            shift(nc)
+        return out
+
+    monkeypatch.setattr(ce.cs, "prepare_campus", prepare)
+    moved(lambda: ce.run(hub, RUN))
+    assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_MANIFEST).exists()
+
+
+@pytest.mark.parametrize(
+    "call",
+    [lambda p: ce.draft(p, overwrite=True), cic.refresh_ratings],
+    ids=["draft", "refresh"],
+)
+def test_a_save_between_the_check_and_the_draft_is_refused(hub, monkeypatch, call):
+    real = ce.cs.draft_from_project
+
+    def draft(nc, **kw):
+        shift(nc)
+        return real(nc, **kw)
+
+    monkeypatch.setattr(ce.cs, "draft_from_project", draft)
+    moved(lambda: call(hub))
+
+
 def set_series(client, values):
     index = pd.date_range("2030-07-01", periods=len(values), freq="h")
     _ok(
         client.put(
             "/api/network/timeseries/loads/p_set",
-            json={"index": [str(t) for t in index], "columns": ["dc_load"], "data": [[v] for v in values]},
+            json={
+                "index": [str(t) for t in index],
+                "columns": ["dc_load"],
+                "data": [[v] for v in values],
+            },
         )
     )
 
 
 def set_pv(client, mw):
-    _ok(client.put("/api/network/generators/pv", json={"name": "pv", "bus": "mv", "carrier": "solar", "p_nom": mw}))
+    _ok(
+        client.put(
+            "/api/network/generators/pv",
+            json={"name": "pv", "bus": "mv", "carrier": "solar", "p_nom": mw},
+        )
+    )
 
 
 def saved_supply(row):
@@ -148,7 +273,9 @@ def saved_supply(row):
 ROLLING = {"solve_strategy": "rolling", "rolling_horizon": 6, "rolling_overlap": 0}
 
 
-def test_a_failed_rolling_solve_never_reads_current_once_the_edit_is_undone(client, hub):
+def test_a_failed_rolling_solve_never_reads_current_once_the_edit_is_undone(
+    client, hub
+):
     set_series(client, [40.0] * 6 + [75.0] * 6)
     assert solve(client, **ROLLING)["condition"] == "optimal"
     save(client)
@@ -183,17 +310,26 @@ def _multi_period():
 
 
 @pytest.mark.parametrize(
-    "build", [lambda: hub_network(solved=False, priced=True), _multi_period], ids=["single", "multi"]
+    "build",
+    [lambda: hub_network(solved=False, priced=True), _multi_period],
+    ids=["single", "multi"],
 )
-def test_a_solved_and_saved_project_reads_current(client, install_network, tmp_projects_dir, row, build):
+def test_a_solved_and_saved_project_reads_current(
+    client, install_network, tmp_projects_dir, row, build
+):
     install_network(build())
     save(client)
-    assert solve(client, multi_investment_periods=build is _multi_period)["condition"] == "optimal"
+    assert (
+        solve(client, multi_investment_periods=build is _multi_period)["condition"]
+        == "optimal"
+    )
     save(client)
     assert judged(row).state == "current"
 
 
-def test_uploaded_series_at_their_default_or_longer_than_the_snapshots_read_current(client, hub, row):
+def test_uploaded_series_at_their_default_or_longer_than_the_snapshots_read_current(
+    client, hub, row
+):
     index = [str(t) for t in pd.date_range("2030-07-01", periods=12, freq="h")]
     _ok(
         client.put(
@@ -205,15 +341,22 @@ def test_uploaded_series_at_their_default_or_longer_than_the_snapshots_read_curr
     solve(client)
     save(client)
     assert judged(row).state == "current"
-    _ok(client.post("/api/network/snapshots", json={"start": "2030-07-01", "end": "2030-07-01 05:00", "freq": "h"}))
+    _ok(
+        client.post(
+            "/api/network/snapshots",
+            json={"start": "2030-07-01", "end": "2030-07-01 05:00", "freq": "h"},
+        )
+    )
     assert solve(client)["condition"] == "optimal"
     save(client)
     assert judged(row).state == "current"
 
 
-def test_an_idle_unit_and_a_finance_edit_read_current(client, install_network, tmp_projects_dir, row):
+def test_an_idle_unit_reads_current(client, install_network, tmp_projects_dir, row):
     n = hub_network(solved=False, priced=True)
-    n.add("Generator", "standby", bus="mv", p_nom=5.0, marginal_cost=900.0)  # never runs: no column in the file
+    n.add(
+        "Generator", "standby", bus="mv", p_nom=5.0, marginal_cost=900.0
+    )  # never runs: no column in the file
     install_network(n)
     save(client)
     assert solve(client)["condition"] == "optimal"
@@ -246,12 +389,18 @@ def derate(client):
     _ok(
         client.patch(
             "/api/network/_bulk",
-            json={"component_class": "Generator", "names": names, "updates": {"p_nom": 100.0}},
+            json={
+                "component_class": "Generator",
+                "names": names,
+                "updates": {"p_nom": 100.0},
+            },
         )
     )
 
 
-def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(client, grid, study, user_and_db):
+def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(
+    client, grid, study, user_and_db
+):
     db, user = user_and_db
     source = {"from_project": "Grid"}
     gs.set_dispatch_source(db, study, source, user=user)
@@ -266,34 +415,54 @@ def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(clie
     refused(lambda: gs.run_pipeline(db, study, user))
     refused(lambda: gs.run_pipeline(db, study, user, queued=False))
     refused(lambda: gs.run_study_dir(gs.gridspine_dir(study)))
-    assert {p.name: p.read_bytes() for p in run_dir.glob("*.csv")} == finished, "the refusal left the study alone"
+    assert {p.name: p.read_bytes() for p in run_dir.glob("*.csv")} == finished, (
+        "the refusal left the study alone"
+    )
 
     # Another study taking this one's dispatch is refused for the same network; so is resuming this one.
-    other = db.get(Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"]))
+    other = db.get(
+        Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"])
+    )
     taken = {"from_dispatch": str(run_dir)}
-    assert "behind the chosen study" in refused(lambda: gs.set_dispatch_source(db, other, taken, user=user))
-    assert "behind the chosen study" in refused(lambda: gs.update_config(other, taken, db=db, user=user))
-    assert "behind the chosen study" in refused(lambda: gs.set_dispatch_source(db, study, taken, user=user))
+    assert "behind the chosen study" in refused(
+        lambda: gs.set_dispatch_source(db, other, taken, user=user)
+    )
+    assert "behind the chosen study" in refused(
+        lambda: gs.update_config(other, taken, db=db, user=user)
+    )
+    assert "behind the chosen study" in refused(
+        lambda: gs.set_dispatch_source(db, study, taken, user=user)
+    )
 
 
-def test_an_unverified_source_is_accepted_and_the_mark_travels(user_and_db, study, solved):
+def test_an_unverified_source_is_accepted_and_the_mark_travels(
+    user_and_db, study, solved
+):
     db, user = user_and_db
     gs.set_dispatch_source(db, study, {"from_project": solved.name}, user=user)
     assert gs.run_pipeline(db, study, user, queued=False)["status"] == "completed"
     check = saved_solve.read_check(gs.run_dir(study))
     assert check["state"] == "unknown" and check["reason"] == runs.UNRECORDED
 
-    other = db.get(Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"]))
-    gs.set_dispatch_source(db, other, {"from_dispatch": str(gs.run_dir(study))}, user=user)
+    other = db.get(
+        Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"])
+    )
+    gs.set_dispatch_source(
+        db, other, {"from_dispatch": str(gs.run_dir(study))}, user=user
+    )
     assert gs.run_pipeline(db, other, user, queued=False)["status"] == "completed"
     assert saved_solve.read_check(gs.run_dir(other)) == check
 
-    (gs.run_dir(study) / saved_solve.CHECK_FILE).unlink()  # a study from before the check
+    (
+        gs.run_dir(study) / saved_solve.CHECK_FILE
+    ).unlink()  # a study from before the check
     found, _ = gs.check_dispatch_source(gs.read_config(other), gs.gridspine_dir(other))
     assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
 
 
-def test_a_network_saved_between_the_check_and_the_load_is_refused(user_and_db, study, solved, monkeypatch):
+def test_a_network_saved_between_the_check_and_the_load_is_refused(
+    user_and_db, study, solved, monkeypatch
+):
     db, user = user_and_db
     gs.set_dispatch_source(db, study, {"from_project": solved.name}, user=user)
     nc = project_registry.project_dir(solved) / "network.nc"
@@ -308,5 +477,53 @@ def test_a_network_saved_between_the_check_and_the_load_is_refused(user_and_db, 
     monkeypatch.setattr(gs, "run_study", swap)
     with pytest.raises(HTTPException) as err:
         gs.run_pipeline(db, study, user, queued=False)
-    assert err.value.detail["error_kind"] == "saved_solve_moved" and "Try again" in err.value.detail["message"]
+    assert (
+        err.value.detail["error_kind"] == "saved_solve_moved"
+        and "Try again" in err.value.detail["message"]
+    )
     assert not (gs.run_dir(study) / "dispatch.csv").exists()
+
+
+def test_a_queued_planning_run_judges_the_solve_again_and_says_why_in_words(
+    client, grid, study, user_and_db, paused_queue
+):
+    db, user = user_and_db
+    gs.set_dispatch_source(db, study, {"from_project": "Grid"}, user=user)
+    job = gs.run_pipeline(db, study, user)
+    derate(client)
+    save(client, "Grid")
+    paused_queue.resume()
+    done = wait_job(client, job.get("id") or job["job_id"])
+    assert done["status"] == "failed"
+    assert done["error"].startswith(
+        "The saved results of the source project are out of date: "
+    ), done["error"]
+
+
+def test_the_edit_card_refuses_with_the_kind_and_the_read_back_does_not_judge_again(
+    client, grid, study, user_and_db, monkeypatch
+):
+    from harness import edit_card
+    from services import chat_tools
+
+    args = {"project_id": study.name, "from_project": "Grid"}
+    card = edit_card.preview("gridspine_set_dispatch_source", args)
+    chat_tools.gridspine_set_dispatch_source(**args)
+    with monkeypatch.context() as m:
+        m.setattr(
+            saved_solve,
+            "require",
+            lambda *a, **k: pytest.fail("the read-back judged the solve"),
+        )
+        stored = edit_card.ADAPTERS["gridspine_set_dispatch_source"].readback(
+            args, card["rows"]
+        )
+        assert stored == [r["new"] for r in card["rows"]]
+        gs.planned_dispatch_source(
+            user_and_db[0], study, {"from_project": "Grid"}, user_and_db[1]
+        )
+
+    gs.set_dispatch_source(user_and_db[0], study, None, user=user_and_db[1])
+    derate(client)
+    save(client, "Grid")
+    refused(lambda: edit_card.preview("gridspine_set_dispatch_source", args))

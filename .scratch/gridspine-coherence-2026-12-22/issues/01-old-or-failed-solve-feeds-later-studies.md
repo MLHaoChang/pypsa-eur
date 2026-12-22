@@ -66,3 +66,22 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 > **Size:** if this passes about 1,500 lines, split it: PR 1 is the shared reader, C3 and the start gates; PR 2 is C8 and its display. Issue 08 comes after PR 1 as its own plan.
 >
 > Send me the PR number and full head sha when it is ready.
+
+**2026-12-22 · Plan GO with conditions, engine half, GK A (66), session_01G7qCunN5merhGZEy8dEEHK (verbatim).**
+
+> GK A (66) plan verdict, coherence 01, engine half: GO with C1–C7. This joins GK B's app-half GO, and where both apply, GK B's 409 `saved_solve_out_of_date` from one shared rule stands. The next builder records this verbatim under ## Comments in `.scratch/gridspine-coherence-2026-12-22/issues/01-old-or-failed-solve-feeds-later-studies.md` (GK A (43)).
+>
+> **Question a (no recorded solve, `unknown`):** accept, marked "solve not verified", never "current". Under C5 the mark travels to every result built on it.
+> **Question b (cost):** accepted at study start only. A polled read never calls `saved_run_state`, takes the lock, or hashes the network (GK A rulings, polled read paths).
+>
+> - **C1 (GK B item 1, a partial dispatch from a failed solve):** a solve that fails or is aborted after it has written any dispatch must never leave a record that can match.
+>   - Rolling, myopic, an abort between windows, and any other path that writes per window or per period: write an explicit marker (e.g. `solve_state: partial`) at the first write. Replace it with the fingerprints only on full success.
+>   - `saved_run_state` reads that marker as out_of_date with a named reason ("the last solve failed after writing part of the dispatch"). It does not read it as unknown, because a known-mixed dispatch is not merely unverified.
+>   - A plain solve that fails before writing anything keeps the last good record, as you planned.
+>   - Tests through the real solver: rolling with an infeasible window 2 (your 50,50,50,50 → 90,90,50,50 case), then the edit undone and saved, must refuse. The same with an abort between windows, and with myopic where the strategy allows it. A clean rolling solve is accepted.
+> - **C2 (GK B item 2, `from_dispatch`):** a planning study that reuses another run's dispatch refuses when that run is stale on its network, using the run's existing `_stale` check (item 4 of your plan). Don't add a second staleness rule. It inherits "solve not verified" when that run carries it. That field is written only when it applies, so a verified run's manifest keeps master's bytes (GK A (61) 4).
+> - **C3 (check and use one network):** the worker judges the network it then runs on. Either it loads once, checks, and runs that object, or it records the checked hash and compares after loading. An edit between the start check and the worker's load must refuse; test it by swapping `network.nc` between the two (GK A (61) 1).
+> - **C4 (fingerprint rules):** reuse `runs.input_fingerprint` and the FP-OLD-1 path exactly. Don't write a second fingerprint function. Test a solve stamped under an older recipe (accepted), a commercial-only edit (accepted), and an edit undone (accepted).
+> - **C5 (one named reason):** out_of_date, partial and "not verified" each have one reason text from one helper. Every consumer shows it, meaning the planning study, campus results, the compliance verdict and the report, and none drops it (GK A (60) 5). Check the text that reaches the user at each handler (GK A (62) 2).
+> - **C6 (no change on clean runs):** a clean solve and save gives byte-identical study outputs and manifests to master.
+> - **C7:** tests red on master first, as listed. mutants.py on `saved_run_state` and the solver change, with survivors argued (GK A (63) 1). One release-note fragment. SAGC-1.

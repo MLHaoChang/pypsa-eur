@@ -101,7 +101,9 @@ def read_check(run_dir) -> dict | None:
         data = json.loads((Path(run_dir) / CHECK_FILE).read_text())
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and isinstance(data.get("state"), str) else None
+    return (
+        data if isinstance(data, dict) and isinstance(data.get("state"), str) else None
+    )
 
 
 def sentence(exc: BaseException) -> str:
