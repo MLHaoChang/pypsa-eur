@@ -14,6 +14,8 @@ Blocked by: 05, 06, the PR of REAL-RATE-1; beside 08
 
 ## Conditions
 
+**Old projects (REAL-RATE-2 and -3, owner):** a saved template project with 7 % and inflation 0 is corrected when it is opened, says so once, and can be set back for good. A project set back keeps its 7 %: the search uses the project's own stored rate, never a fixed 4.902 %.
+
 1. The goal holds in every period, with the battery as it is at the end of the years the period stands for (V13).
 2. A battery fades; dispatch and reliability see the faded one.
 3. Sets are ranked on one fixed cost basis, the discounted one. Costs per purchase year; investment is reported per year and as one figure whose basis (discounted or not) is named.

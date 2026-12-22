@@ -23,6 +23,8 @@ Blocked by: 01; 05, 08, 11 for the later blocks
 7. Hours with the grid out that nobody could judge (ISLAND-DATA-2): one line says how much they add to the upper end, with a link to the island data.
 8. Product goals: the make-up period (30 days, input) stands beside the goal. The sentence that a delivery from the store during an outage counts as delivered stays: it is a delivery in time, and the 30 days are only for what was really missed.
 9. Hybrid plant: the reference is named, "of what the plant as first dimensioned would deliver without failures", with the MWh.
+10. The page needs no campus diagram: units and causes are lists. The shared diagram for switches and outage states is built once, in the switch builder's slice 8. If UX asks for it here earlier, that builder takes the drawing out of slice 8 as a PR of its own; nobody builds a second one.
+11. Several goals: one line per goal with its own figure; a goal that the site's goal already contains says so (`../spec.md`, Goal).
 
 ## Tests, each with a mutant that fails it
 

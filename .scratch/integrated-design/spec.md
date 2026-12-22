@@ -38,6 +38,8 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - Minimised: investment (default) or lifetime cost.
 - Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods.
+- **Several goals together:** each is judged on its own figure and range, and all must be reached. The worst state is the state of the design: one "not reached" makes it not reached, else one "not decided" makes it not decided. Cost never trades one goal against another.
+- **A goal for a part of the site** (the hospital, the critical load): its short hours are also short hours of the site. With the same or a looser limit in h/yr the site's goal already contains it, and the page says so. It asks for more only with a stricter limit. This holds for hours and for energy not served, not for the number of outages: one long outage of the site can hold several of the hospital.
 - Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); for the hybrid plant 97 % of the energy the plant would deliver with no failures (HYBRID-GOAL-1; its sources count time, not energy). That reference is the failure-free delivery of the baseline as first dimensioned, on the same weather, and stays fixed for every design. The share is delivered energy divided by that reference. A design can therefore never improve its share by lowering its own reference; a share above 100 % is possible and is shown with its MWh.
 - Make-up period per product goal (LATE-DELIVERY-1): 30 days from the missed delivery by default, from real spare production. What a store delivers during an outage is a delivery in time and is never counted as missed; the 30 days are for what was really missed.
 - Sustainability per campus: CO₂, renewable share, hourly matching. None set means none.
@@ -116,7 +118,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
   With two shared switchgears, two generators reach the goal. One generator is probably above it but not decided: the unrounded lower end lies between 2.996 and 3.017, depending on how the rare fault is sampled. One generator with one battery is EUR 0.9 million cheaper than two generators and also undecided at 280,000 draws. So the answer would be two generators, "not settled", with both cheaper sets named. More units lower none of the switchgears' share, about 0.3 h/yr each. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated), and one generator misses the goal clearly. The number comes from the campus file (issue 07, condition 4).
 - **The battery at the grid connection (BATTERY-RELIEF-2) changes nothing here.** Without help while the connection is up, no set in the first table with a battery moves in the second decimal (`repro/example_battery_held.py`, 100,000 draws; with two transformers also 280,000). A shortfall with the connection up needs at least four of the five generators out. The batteries' worth comes from hours with the grid out.
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
-- **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
+- **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. With two transformers that set has 0.04 (0.04 to 0.05) h/yr, and 0.6 (0.5 to 0.7) with two shared switchgears (20,000 draws, no load flow). The page shows that answer first and the cheaper set beside it.
 
 ### Microgrid, goal 3 h/yr
 
@@ -130,6 +132,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 | 2 diesels * | EUR 2.8 million | 2.0 (1.9 to 2.4) | 0.03 (0.00 to 0.07) |
 
 - **One diesel reaches the goal, for the site and for the hospital:** the hospital's hours are part of the site's 2.3. No second feeder is needed.
+- **Two goals.** The default is 3 h/yr for both, so the hospital's goal asks for nothing more. With 1 h/yr for the hospital, an example and no default, the single feeder's 1.95 h/yr are already too much: the site then needs the second feeder beside the diesel. With both, the whole site has 0.3 h/yr, so the hospital has no more than that.
 - **That rests on the assumed length.** At 2 km the feeder alone gives 3.9 h/yr, and only a second feeder helps. The page shows the length beside the result.
 
 ### Hydrogen hub, goal 99 % delivered
