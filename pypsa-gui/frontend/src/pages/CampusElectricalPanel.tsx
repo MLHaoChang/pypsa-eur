@@ -663,10 +663,10 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
   // not adequate only because an hour, or an outage in it, has no load flow result
   const open = !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
-  const verdict = t.adequate ? 'adequate' : open ? 'not judged' : 'undersized'
+  const verdict = t.adequate ? 'adequate' : open ? 'not checked' : 'undersized'
   const unsolved = !t.adequate && t.unconverged_hours > 0 && (
     <span className="block text-[11px] text-muted">
-      The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so this size is not checked there.
+      The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so {bought ? 'the drafted' : 'this'} size is not checked there.
     </span>
   )
   if (!bought) return <><Tag tone={t.adequate ? 'ok' : open ? 'neutral' : 'err'}>{verdict}</Tag>{unsolved}</>
@@ -1026,7 +1026,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
               {r.transformers.map(t => (
                 <tr key={t.group} data-testid={`trafo-${t.group}`} className="border-t border-border">
                   <td className="py-1 pr-3 whitespace-nowrap">{t.group}</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.unit_rating_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.unit_ratings_mva || `${t.units} × ${num(t.unit_rating_mva)}`} MVA</td>
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>

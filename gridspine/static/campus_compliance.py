@@ -81,7 +81,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
-from gridspine.static.campus_flow import SIZING_REASON, no_solution
+from gridspine.static.campus_flow import SIZING_REASON, UNIT_RATINGS, no_solution
 from gridspine.static.switches import hours_without_result, named, never_supplied, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
@@ -169,7 +169,8 @@ def _transformer_row(trafo, sizing, held=frozenset()):
     j = trafo["loading_pct"].idxmax()
     peak = float(trafo.at[j, "loading_pct"])
     as_is = "fail" if peak > 100.0 + 1e-9 else "pass"
-    recs = [f"{r.group}: {r.units} x {r.recommended_unit_mva:g} MVA recommended (now {r.unit_rating_mva:g} MVA)"
+    recs = [f"{r.group}: {r.units} x {r.recommended_unit_mva:g} MVA recommended "
+            f"(now {getattr(r, UNIT_RATINGS, '') or f'{r.unit_rating_mva:g}'} MVA)"
             for r in _to_resize(sizing).itertuples(index=False)]
     tie = trafo[trafo["trafo"].astype(str).isin(held)]
     tie_over = bool(len(tie)) and float(tie["loading_pct"].astype(float).max()) > 100.0 + 1e-9

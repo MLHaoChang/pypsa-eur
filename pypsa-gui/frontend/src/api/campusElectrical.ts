@@ -56,7 +56,10 @@ export interface ComplianceRow {
 export interface TransformerSizing {
   group: string
   units: number
+  /** The smallest unit's. */
   unit_rating_mva: number
+  /** "63 + 5" when the group's units differ in size; absent or empty when they are equal. */
+  unit_ratings_mva?: string | null
   max_s_intact_mva: number
   max_s_n1_mva: number
   required_unit_mva: number
