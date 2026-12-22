@@ -54,4 +54,4 @@ Engine reviewer now: GK A2 (11), session_01G7qCunw3AE2GpG72JCmPyv. GK A2 (8) agr
 1. 346 suites on cca30bf0, then the `test_sizing_loop*` suites on the later head.
 2. Mutants of each changed module; survivors into the PR body.
 3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
-4. `prepush.sh`, open the PR, then GK A2 (11), UX (65) session_01G7qCukLJYrwDZjpwcxh5Px and second pass (14) session_01G7qCukauPd98ULVQMoALzN.
+4. `prepush.sh`, open the PR, then GK A2 (11), UX (66) session_01G7qCuo5vSsVxFTLKPHe9qg (texts agreed; wants them again with the PR and shots) and second pass (14) session_01G7qCukauPd98ULVQMoALzN.
