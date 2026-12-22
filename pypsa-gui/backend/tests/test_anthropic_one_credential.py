@@ -4,6 +4,7 @@ The assistant sends only the configured key.
 Checked on the wire: a server on this machine records what the real SDK client
 sends. Every value is made up.
 """
+
 from __future__ import annotations
 
 import threading
@@ -49,7 +50,9 @@ def _assert_only_the_key(seen):
     assert len(seen) == 1
     headers = seen[0]
     # Which of the two headers carries the key depends on the SDK version.
-    credentials = [headers[name] for name in ("x-api-key", "authorization") if name in headers]
+    credentials = [
+        headers[name] for name in ("x-api-key", "authorization") if name in headers
+    ]
     assert len(credentials) == 1 and KEY in credentials[0]
     assert not [name for name, value in headers.items() if TOKEN in value]
 
