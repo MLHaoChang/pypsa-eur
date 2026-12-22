@@ -253,3 +253,41 @@ def with_position(campus, position, out=()):
     for contact, state in closed.items():
         new.net.switch.loc[names == contact, "closed"] = state
     return new
+
+
+def position_text(moved, out=None) -> str:
+    """
+    A switch position in words: what is ``moved`` (``{switch: position}``)
+    from the normal one and which element is ``out``. "" for the normal one.
+    """
+    parts = [
+        f"“{n}” {p}" if p in (OPEN, CLOSED) else f"“{n}” in position {p}"
+        for n, p in sorted(moved.items())
+    ] + ([f"“{out}” out"] if out else [])
+    return "with " + " and ".join(parts) if parts else ""
+
+
+def switched_over(campus) -> list:
+    """
+    The transformers that stand alone and whose boards a switch can put on
+    another one when they are out. No load flow is solved for that: the study
+    takes a transformer out only beside another one. The interlocks are not
+    asked, so one may be named for a position they forbid.
+    """
+    normal = joined(campus.net)
+    ends = {
+        i: frozenset(normal[int(campus.net.trafo.at[i, c])] for c in ("hv_bus", "lv_bus"))
+        for i in campus.net.trafo.index
+    }
+    healthy = dead_buses(campus.net)
+    found = []
+    for i in ends:
+        if list(ends.values()).count(ends[i]) > 1:
+            continue
+        net = copy.deepcopy(campus.net)
+        net.trafo.loc[i, "in_service"] = False
+        lost = dead_buses(net) - healthy
+        net.switch["closed"] = True
+        if lost - dead_buses(net):
+            found.append(str(campus.net.trafo.at[i, "name"]))
+    return sorted(found)

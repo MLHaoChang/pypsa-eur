@@ -68,7 +68,7 @@ SWITCH_OHM = 1e-8
 #: the fault current of the bus.
 SHARE_TOL = 0.01
 NO_SUPPLY = "no supply in this switch position"
-NO_SUPPLY_ANYWHERE = "Not judged: no supply in any switch position"
+NO_SUPPLY_ANYWHERE = "Not judged: no supply in any calculated switch position"
 OWN_NOT_CALCULATED = "; the fault current of its own machines and converters is not calculated"
 #: Tolerance on the kV key, as for the other float keys (``_standard_mva``).
 KV_KEY_TOL = 1e-9
@@ -243,7 +243,7 @@ def _switch_rows(campus, installed, levels, f_hz) -> list:
             ik, ip, basis = float(at.at[bus, "ikss_max_ka"]), float(at.at[bus, "ip_max_ka"]), "bus"
             if math.isnan(ik):
                 continue
-            adequate = None
+            adequate, used = None, math.nan
             if rating is not None:
                 adequate, _ = judge(ik, ip, rating["value"], f_hz)
                 if not adequate:
@@ -251,7 +251,8 @@ def _switch_rows(campus, installed, levels, f_hz) -> list:
                     basis = "share" if contact in shares else "share_unknown"
                     ik, ip = shares.get(contact, (ik, ip))
                     adequate, _ = judge(ik, ip, rating["value"], f_hz)
-            rows.append({"switch": name, "ikss_max_ka": ik, "ip_max_ka": ip, "basis": basis,
+                used = _utilisation(ik, ip, f_hz) / rating["value"]
+            rows.append({"switch": name, "ikss_max_ka": ik, "ip_max_ka": ip, "basis": basis, "utilisation": used,
                          "rated_ka": math.nan if rating is None else rating["value"],
                          "rating_source": None if rating is None else rating["source"], "adequate": adequate})
     return rows
@@ -308,7 +309,7 @@ def position_fault_levels(campus, installed) -> FaultLevels:
                                                      _utilisation(r["ikss_max_ka"], r["ip_max_ka"], f_hz)))
         if top is None:
             rating = entry["ik_rated_ka"] or {"value": math.nan, "source": None}
-            top = {"switch": name, "ikss_max_ka": math.nan, "ip_max_ka": math.nan, "basis": "not_closed",
+            top = {"switch": name, "ikss_max_ka": math.nan, "ip_max_ka": math.nan, "basis": "not_closed", "utilisation": math.nan,
                    "rated_ka": rating["value"], "rating_source": rating["source"], "adequate": None, "moved": "{}",
                    "out": None}
         if top["adequate"] and open_question:

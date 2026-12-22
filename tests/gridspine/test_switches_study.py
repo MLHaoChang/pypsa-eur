@@ -3,17 +3,31 @@ A campus study with switches: the critical hours, the sizing and the results
 of a run (slice 3).
 """
 
+import ast
+import math
+from pathlib import Path
+
 import pandas as pd
 import pytest
+import yaml
 
+from gridspine.drivers import campus_study as cs
+from gridspine.ingest.campus import build_campus
 from gridspine.ranking.campus import campus_metrics, select_campus_hours
+from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.switches import SWITCH_READERS
+from gridspine.static import campus_flow as F
+from gridspine.static.campus_compliance import _switch_fault_row
+from gridspine.static.switches import switched_over
+from tests.gridspine.test_campus import t
 from tests.gridspine.test_switches_campus import (
     beside,
     interlocks_only,
     transfer_campus,
     two_bars,
 )
+from tests.gridspine.test_switches_flow import mill
 
 #: MW of each unit in two hours. MV1 and MV2 hang on TR1, MV3 on TR2.
 POWER = {
@@ -52,18 +66,25 @@ def groups(spec):
 
 def test_an_open_coupler_leaves_two_transformer_groups():
     # TR1: -50 + 15 = -35 and -20 + 5 = -15 MW; TR2: its own load
-    assert groups(two_bars()) == {"trafo_TR1_mw": [35.0, 15.0], "trafo_TR2_mw": [10.0, 4.0]}
+    assert groups(two_bars()) == {
+        "trafo_TR1_mw": [35.0, 15.0],
+        "trafo_TR2_mw": [10.0, 4.0],
+    }
 
 
 def test_a_closed_coupler_makes_one_group_of_the_two_transformers():
-    assert groups(two_bars(normal_position="closed")) == {"trafo_TR1+TR2_mw": [45.0, 19.0]}
+    assert groups(two_bars(normal_position="closed")) == {
+        "trafo_TR1+TR2_mw": [45.0, 19.0]
+    }
 
 
 @pytest.mark.parametrize(
     "position, tr1, tr2",
     [("MV2", 37.0, 10.0), ("MV3", 35.0, 12.0), ("open", 35.0, 10.0)],
 )
-def test_the_load_of_a_transfer_switch_belongs_to_the_side_it_stands_on(position, tr1, tr2):
+def test_the_load_of_a_transfer_switch_belongs_to_the_side_it_stands_on(
+    position, tr1, tr2
+):
     found = groups(transfer_campus(position))
     assert (found["trafo_TR1_mw"][0], found["trafo_TR2_mw"][0]) == (tr1, tr2)
 
@@ -72,8 +93,12 @@ def test_a_load_without_supply_still_counts_in_the_consumption():
     """Its hour is selected, so that the study can fail there."""
     spec = transfer_campus("open")
     assert metrics(spec)["consumption_mw"].tolist() == [62.0, 25.0]
-    selected = select_campus_hours(metrics(spec).set_index(
-        pd.MultiIndex.from_product([[2030], [0, 1]], names=["period", "hour"])), k=1)
+    selected = select_campus_hours(
+        metrics(spec).set_index(
+            pd.MultiIndex.from_product([[2030], [0, 1]], names=["period", "hour"])
+        ),
+        k=1,
+    )
     assert "max_consumption_mw" in selected.set_index("hour").at[0, "reasons"]
 
 
@@ -86,11 +111,244 @@ def test_a_cable_beside_a_closed_coupler_is_no_way_of_its_own():
 def test_a_chain_of_closed_switches_is_one_bus():
     spec = two_bars(normal_position="closed")
     spec["campus"]["switches"]["BC-2"] = {
-        "kind": "tie", "from_bus": "MV2", "to_bus": "MV3", "normal_position": "closed"}
+        "kind": "tie",
+        "from_bus": "MV2",
+        "to_bus": "MV3",
+        "normal_position": "closed",
+    }
     assert groups(spec) == {"trafo_TR1+TR2_mw": [45.0, 19.0]}
 
 
-@pytest.mark.parametrize("spec", [beside(two_bars(), "switches"), beside(interlocks_only(), "interlocks")])
+@pytest.mark.parametrize(
+    "spec", [beside(two_bars(), "switches"), beside(interlocks_only(), "interlocks")]
+)
 def test_the_critical_hours_refuse_a_block_beside_the_campus(spec):
     with pytest.raises(ContractError, match="beside “campus”"):
         metrics(spec)
+
+
+# --------------------------------------------------------------------------
+# a run, from the critical hours to the ratings
+
+
+def run_dir(path, spec, hours):
+    """A prepared run: ``hours`` = ``{hour: {unit: MW drawn}}``, every other unit at its rated load."""
+    units = build_campus(spec, SIZE).units
+    rows = [
+        {"unit_id": u, "period": 2030, "hour": h, "status": 1,
+         "p_mw": -mw.get(u, x["p_mw"] if x["kind"] == "load" else 0.0)}
+        for h, mw in hours.items()
+        for u, x in units.iterrows()
+    ]  # fmt: skip
+    hourly = pd.DataFrame(rows)
+    net = -hourly.groupby("hour")["p_mw"].sum()
+    pcc = pd.DataFrame(
+        {"period": 2030, "hour": net.index, "weight": 1.0, "import_mw": net.to_numpy()}
+    )
+    (path / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
+    hourly.to_csv(path / HOURLY_CSV, index=False)
+    pcc.to_csv(path / PCC_CSV, index=False)
+    return path
+
+
+SIZE = "gridspine.drivers.campus_study.size_campus"
+SWITCH_FILES = (cs.LF_SWITCH_CSV, cs.SC_POSITIONS_CSV, cs.SC_SWITCH_CSV)
+
+
+def study(path, spec, hours, k=1):
+    run = run_dir(path, spec, hours)
+    selection = cs.rank_campus(run, k=k)
+    out = cs.size_campus(run, F.SizingCriteria(margin=0.0))
+    return run, selection, out["compliance"].set_index("check")
+
+
+def rated(spec, ka=25.0):
+    c = spec["campus"]
+    c["pcc"]["ik_rated_ka"] = t(ka)
+    for b in c["buses"].values():
+        b["ik_rated_ka"] = t(ka)
+    for s in c["switches"].values():
+        s["i_rated_ka"], s["ik_rated_ka"] = t(2.0), t(ka)
+    return spec
+
+
+def test_an_hour_without_supply_is_studied_even_when_it_is_the_quietest(tmp_path):
+    spec = rated(mill("open"))
+    quiet = {"PRESS": 0.5, "DRYER": 0.2, "PUMPS": 0.1}
+    hours = {
+        0: {"PUMPS": 0.0},
+        1: {**quiet, "PUMPS": 0.0},
+        2: quiet,
+        3: {**quiet, "PUMPS": 0.05},
+    }
+    run, selection, rows = study(tmp_path, spec, hours)
+    at = selection.set_index("hour")["reasons"]
+    assert at[2] == ["max_no_supply_mw"] and 3 not in at
+    assert rows.at["campus_voltage", "status_as_is"] == "fail"
+    assert rows.at["campus_voltage", "worst_hour"] == 2
+    assert "pass" not in set(rows["status_as_is"]) | set(rows["status_with_measures"])
+    assert "“PUMPS” at bus “PUMP_BOARD”" in rows.at["campus_voltage", "detail"]
+    pcc = pd.read_csv(run / cs.LF_PCC_CSV)
+    cut = pcc[pcc["no_supply"].notna()]
+    assert set(cut["hour"]) == {2} and not cut["converged"].any()
+
+
+def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
+    run, _, rows = study(tmp_path, rated(mill("A")), {0: {}})
+    good = ["pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "switch_loading",
+            "switch_fault_level"]  # fmt: skip
+    assert rows.loc[good, "status_as_is"].to_dict() == dict.fromkeys(good, "pass")
+    over = rows.loc["switch_over"]
+    assert over["status_as_is"] == over["status_with_measures"] == "unknown"
+    assert (
+        "the load of “TA” and “TB” on another transformer when one of them is out"
+        in over["detail"]
+    )
+    current = pd.read_csv(run / cs.LF_SWITCH_CSV)
+    assert set(current["case"]) == {"intact"} and set(current["contact"]) == {
+        "BC",
+        "TS-PUMPS~1",
+        "TS-PUMPS~2",
+    }
+    # the coupler, and the pumps on A, on B or on neither
+    positions = pd.read_csv(run / cs.SC_POSITIONS_CSV)
+    assert len(positions.groupby(["moved", positions["out"].fillna("")])) == 6
+    assert pd.read_csv(run / cs.SC_SWITCH_CSV)["switch"].tolist() == ["BC", "TS-PUMPS"]
+
+
+def test_the_fault_levels_are_judged_in_the_worst_position(tmp_path):
+    spec = rated(mill("A"))
+    normal = pd.read_csv(study(tmp_path, spec, {0: {}})[0] / cs.SC_POSITIONS_CSV)
+    ik = normal.groupby("moved")["ikss_max_ka"].max()
+    apart, together = ik["{}"], ik['{"BC": "closed"}']
+    assert together > 1.1 * apart
+    (tmp_path / "b").mkdir()
+    # between the two: only the closed coupler is too much
+    run, _, rows = study(
+        tmp_path / "b", rated(mill("A"), float(apart + together) / 2), {0: {}}
+    )
+    row = rows.loc["switchgear"]
+    assert row["status_as_is"] == "fail" and row["value"] == pytest.approx(together)
+    assert "A: Ik''" in row["detail"] and "with “BC” closed" in row["detail"]
+    ratings = cs.rate_campus(run)
+    assert ratings["switchgear"].set_index("bus").at["A", "ikss_ka"] == pytest.approx(
+        together
+    )
+    assert ratings["assumptions"][-1]["name"] == "switch_position"
+
+
+def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
+    run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
+    levels = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV)
+    levels.loc[levels["bus"] == "PUMP_BOARD", ["ikss_max_ka", "ip_max_ka"]] = math.nan
+    levels.to_csv(run / cs.SHORT_CIRCUIT_CSV, index=False)
+    chosen = cs.rate_campus(run)["switchgear"].set_index("bus")
+    assert (
+        chosen.at["PUMP_BOARD", "governing"]
+        == "no fault level: no supply in any calculated switch position"
+    )
+    assert chosen.at["PUMP_BOARD", "flag"] == "not_evaluated"
+    assert "calculated switch position" not in chosen.at["A", "governing"]
+
+
+def test_the_files_of_the_switches_go_when_the_switches_go(tmp_path):
+    spec = rated(mill("A"))
+    run, *_ = study(tmp_path, spec, {0: {}})
+    assert all((run / name).is_file() for name in SWITCH_FILES)
+    c = spec["campus"]
+    del c["switches"]
+    c["units"]["PUMPS"]["bus"] = "A"
+    del c["buses"]["PUMP_BOARD"]
+    run, _, rows = study(tmp_path, spec, {0: {}})
+    assert not any((run / name).exists() for name in SWITCH_FILES)
+    assert not {"switch_loading", "switch_fault_level", "switch_over"} & set(rows.index)
+    assert "no_supply" not in pd.read_csv(run / cs.LF_PCC_CSV)
+    assert "no_supply_mw" not in pd.read_csv(run / cs.METRICS_CSV)
+
+
+CLOSED = (cs.load_run_campus, cs.invest_campus, cs.voltage_stability_campus, cs.voltage_control_campus,
+          cs.strength_campus, cs.planning_campus, cs.powerfactory_campus, cs.psse_campus, cs.harmonic_scan_campus,
+          cs.ssti_screens_campus)  # fmt: skip
+
+
+def test_every_other_way_in_still_refuses_switches(tmp_path, monkeypatch):
+    spec = rated(mill("A"))
+    run, *_ = study(tmp_path, spec, {0: {}})
+    # some check first that the project has not changed since the run was prepared
+    monkeypatch.setattr(cs, "_unchanged_project", lambda run_dir: None)
+    for closed in CLOSED:
+        with pytest.raises(ContractError, match="switches"):
+            closed(run)
+    with pytest.raises(ContractError, match="switches"):
+        cs.check_campus(spec)
+
+
+def test_a_study_opens_a_run_with_switches_only_under_its_own_name():
+    tree = ast.parse(Path(cs.__file__).read_text())
+    named = {
+        (f.name, ast.unparse(call.args[1]))
+        for f in tree.body
+        if isinstance(f, ast.FunctionDef) and f.name != "load_run_campus"
+        for call in ast.walk(f)
+        if isinstance(call, ast.Call)
+        and getattr(call.func, "id", None) in ("_run_campus_spec", "load_run_campus")
+        and len(call.args) + len(call.keywords) > 1
+    }
+    assert named == {(n, n) for n in ("rank_campus", "size_campus", "rate_campus")}
+    mine = f"{cs.__name__}."
+    assert {r.removeprefix(mine) for r in SWITCH_READERS if r.startswith(mine)} == {
+        n for n, _ in named
+    }
+
+
+@pytest.mark.parametrize("change, want", [
+    ({}, ["TA", "TB"]),
+    ({"BC": "closed"}, []),  # one group of two: the study takes each one out
+])  # fmt: skip
+def test_the_transformers_whose_boards_a_switch_can_move(change, want):
+    spec = mill("A")
+    for name, position in change.items():
+        spec["campus"]["switches"][name]["normal_position"] = position
+    assert switched_over(build_campus(spec, SIZE)) == want
+
+
+def test_a_transformer_that_no_switch_stands_in_for_is_not_named():
+    spec = mill("A")
+    c = spec["campus"]
+    c["buses"]["LV"] = {"vn_kv": 0.4}
+    c["transformers"]["TL"] = {**c["transformers"]["TA"], "hv_bus": "A", "lv_bus": "LV", "vn_hv_kv": t(10.0),
+                               "vn_lv_kv": t(0.4), "sn_mva": t(1.0)}  # fmt: skip
+    assert switched_over(build_campus(spec, SIZE)) == ["TA", "TB"]
+
+
+def fault(name, **over):
+    return {"switch": name, "ikss_max_ka": 10.0, "ip_max_ka": 25.0, "basis": "bus", "utilisation": 0.5,
+            "rated_ka": 20.0, "rating_source": "assumed", "adequate": True, "moved": "{}", "out": None,
+            "period": 2030, **over}  # fmt: skip
+
+
+UNRATED = {"rated_ka": math.nan, "utilisation": math.nan, "adequate": None}
+BAD = {
+    "ikss_max_ka": 30.0,
+    "utilisation": 1.5,
+    "adequate": False,
+    "moved": '{"BC": "closed", "TS": "B"}',
+    "out": "TA",
+}
+
+
+@pytest.mark.parametrize("rows, status, says", [
+    ([fault("BC")], "pass", "“BC”: 10.00 kA of 20 kA, peak 25.00 kA; the peak current when a switch closes onto"),
+    ([fault("BC", **UNRATED), fault("TS")], "unknown", "Not judged: “BC” without a rated short-time current. “TS”: 10"),
+    ([fault("BC", adequate=None), fault("TS")], "unknown", "Not judged: not every switch position is calculated."),
+    ([fault("BC", **UNRATED), fault("TS", **BAD)], "fail", "“TS”: 30.00 kA of 20 kA, peak 25.00 kA, with “BC” closed "
+     "and “TS” in position B and “TA” out"),
+    ([fault("BC", **{**BAD, "basis": "share_unknown"})], "fail", "the full fault current of the bus is used, because"),
+    ([fault("BC", basis="not_closed", **UNRATED)], "unknown", "closed with supply in no position: “BC”"),
+    ([fault("BC", basis="not_closed", **UNRATED), fault("TS")], "pass", "closed with supply in no position: “BC”"),
+    ([fault("BC", utilisation=0.9, ikss_max_ka=18.0), fault("TS")], "pass", "“BC”: 18.00 kA"),
+])  # fmt: skip
+def test_the_fault_current_row_of_the_switches(rows, status, says):
+    row = _switch_fault_row(pd.DataFrame(rows))
+    assert (row["status_as_is"], row["status_with_measures"]) == (status, status)
+    assert says in row["detail"]

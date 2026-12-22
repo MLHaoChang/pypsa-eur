@@ -40,6 +40,12 @@ check (``CHECKS``):
     Only for a campus with switches (``supply``): the current of every closed
     contact, intact or N-1, against the switch's rated current. A contact that
     is not evaluated keeps the row from passing; an open one is named.
+``switch_fault_level``
+    Only with ``switch_faults``: the fault current through every closed switch,
+    over the switch positions, against its rated short-time current.
+``switch_over``
+    Only when a switch can put the boards of a lone transformer on another one
+    (``supply.over``): never judged, because no load flow is solved for it.
 
 The two PCC checks above read ``requirement["p_ref_mw"]`` (the connection capacity the profile's
 per-unit values scale by) and the intact rows of ``pcc``. Without the
@@ -74,7 +80,9 @@ from passing. In a case that was solved, a voltage that is no number fails.
 
 pandas only, plus the profile's band lookup.
 """
+import json
 import math
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import pandas as pd
@@ -82,9 +90,10 @@ import pandas as pd
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON, no_solution
-from gridspine.static.switches import hours_without_result, named, never_supplied, unjudged
+from gridspine.static.switches import hours_without_result, named, never_supplied, position_text, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
+EQUIPMENT_CLAUSE = "equipment rating (not a grid-code clause)"
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
           "pcc_power_factor")
 #: Added to the clause of the PCC checks of a normally open tie
@@ -195,9 +204,12 @@ class Supply(NamedTuple):
     """What a study of a campus with switches adds to its tables. ``cases`` is
     one ``(period, hour, case, HourFlow)`` per case of the load flow,
     ``at_pcc`` the buses that are at the connection point
-    (``static/switches.at_connection_point``): not judged inside the campus."""
+    (``static/switches.at_connection_point``): not judged inside the campus,
+    ``over`` the transformers whose boards a switch can put on another one
+    (``static/switches.switched_over``)."""
     cases: list
     at_pcc: frozenset = frozenset()
+    over: tuple = ()
 
     def cut(self):
         """The cases that have units with power on buses without supply."""
@@ -289,7 +301,7 @@ def _switch_row(supply, measures):
     never = sorted({r.switch for *_, r in seen} - {r.switch for *_, r in seen if r.state != OPEN})
     why = [unjudged(state, sorted(n for n, s in missing if s == state)) for state in sorted({s for _, s in missing})]
     opened = [f"open in every case: {named(never)}"] if never else []
-    clause = "equipment rating (not a grid-code clause)"
+    clause = EQUIPMENT_CLAUSE
     if not judged:
         return _unknown("switch_loading", "%", clause, "assumed", " ".join([*why, *opened]) or NO_RESULT)
     period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
@@ -308,6 +320,40 @@ class _Hour(NamedTuple):
     p: float
     q0: float
     q_final: float
+
+
+def _position(row) -> str:
+    """The switch position of a fault level, to follow its figures ("" for the normal one)."""
+    text = position_text(json.loads(getattr(row, "moved", "{}")), getattr(row, "out", None))
+    return f", {text}" if text else ""
+
+
+def _switch_fault_row(faults):
+    """The ``switch_fault_level`` row: every switch that is closed with supply
+    in some position against its rated short-time current and the peak that
+    goes with it. ``faults`` has one row per switch and period."""
+    used = faults[faults["basis"] != "not_closed"]
+    idle = sorted(set(faults["switch"]) - set(used["switch"]))
+    unrated = sorted(set(used.loc[used["rated_ka"].isna(), "switch"]))
+    rated = used[used["rated_ka"].notna()]
+    open_ = rated["adequate"].isna()
+    why = [f"Not judged: {named(unrated)} without a rated short-time current."] if unrated else []
+    if open_.any():
+        why.append("Not judged: not every switch position is calculated.")
+    notes = [f"closed with supply in no position: {named(idle)}"] if idle else []
+    if not len(rated):
+        return _unknown("switch_fault_level", "kA", EQUIPMENT_CLAUSE, "assumed",
+                        " ".join([*why, *notes]) or "Not judged: this campus has no switch.")
+    over = rated["adequate"].eq(False)
+    status = "fail" if over.any() else "unknown" if why else "pass"
+    among = rated[over] if over.any() else rated
+    top = SimpleNamespace(**among.loc[among["utilisation"].idxmax()].to_dict())
+    text = f"“{top.switch}”: {top.ikss_max_ka:.2f} kA of {top.rated_ka:g} kA, peak {top.ip_max_ka:.2f} kA{_position(top)}"
+    if top.basis == "share_unknown":
+        text += "; the full fault current of the bus is used, because its own share is not known"
+    notes += ["the peak current when a switch closes onto a fault is not checked"]
+    return _row("switch_fault_level", status, status, float(top.ikss_max_ka), float(top.rated_ka), "kA",
+                (int(top.period), None), EQUIPMENT_CLAUSE, "assumed", " ".join([*why, "; ".join([text, *notes])]))
 
 
 def _pcc_hours(reactive, pcc, p_ref):
@@ -433,9 +479,11 @@ def _pf_row(profile, hours, p_ref):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None, switch_faults=None) -> pd.DataFrame:
     """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
-    for a campus with switches, and only then is there a ``switch_loading`` row.
+    for a campus with switches, and only then are there rows on its switches.
+    ``switch_faults`` are the ``switches`` of ``campus_sc.position_fault_levels``
+    with their ``period``; ``short_circuit`` then holds its ``buses``.
     A sizing table of such a campus without ``supply`` is refused: nothing would
     say which hours have no result."""
     if supply is None and SIZING_REASON in sizing:
@@ -516,15 +564,23 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     # switchgear
     rated = short_circuit[short_circuit["rated_ka"].notna()]
     unrated = short_circuit[short_circuit["rated_ka"].isna()]
+    # a rated bus without a verdict: no supply in any position, or positions that are not calculated
+    open_ = rated[rated["adequate"].isna()]
+    rated = rated[rated["adequate"].notna()]
     if len(rated) and not all(_true(x) for x in rated["adequate"]):
         status = "fail"
+    elif len(open_):
+        status = "unknown"
     elif len(unrated):
         status = "not_rated"
     else:
         status = "pass"
-    k = short_circuit["ikss_max_ka"].idxmax()
-    failing = [f"{r.bus}: {r.detail}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
-    detail = "; ".join(failing) or (
+    if short_circuit["ikss_max_ka"].isna().all():
+        k = short_circuit.index[0]
+    else:
+        k = short_circuit["ikss_max_ka"].idxmax()
+    failing = [f"{r.bus}: {r.detail}{_position(r)}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
+    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {r.detail}" for r in open_.itertuples(index=False)) or (
         f"no rating for {sorted(set(unrated['bus']))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
@@ -544,6 +600,14 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
                 r["clause"] += OPEN_TIE_CLAUSE
     if supply is not None:
         rows.append(_switch_row(supply, measures))
+        if switch_faults is not None:
+            rows.append(_switch_fault_row(switch_faults))
+        if supply.over:
+            rows.append(_unknown("switch_over", "%", EQUIPMENT_CLAUSE, "assumed",
+                                 "Not judged: loading and voltage after switching over. A switch can put the load of "
+                                 f"{named(supply.over)} on another transformer when "
+                                 f"{'one of them' if len(supply.over) > 1 else 'it'} is out, and no load flow is solved "
+                                 "for that."))
         _not_supplied(rows, supply, trafo)
     hold_back_unsolved(rows, pcc, reactive, [c[:3] for c in supply.cut()] if supply else ())
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))

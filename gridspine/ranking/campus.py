@@ -33,7 +33,9 @@ different hours, and this module ranks on those.
 ``select_campus_hours(metrics, k)`` takes, within each investment period,
 the union of the k most extreme hours per criterion:
 ``max_import_mw``, ``max_export_mw``, ``max_consumption_mw``,
-``max_renewable_mw``, and ``max_trafo_<NAME>_mw`` per group.
+``max_renewable_mw``, and ``max_trafo_<NAME>_mw`` per group; with switches
+also ``max_no_supply_mw``: the hours with the most power on buses without
+supply, of any period that has one, so that the study fails there.
 - A criterion whose column never rises above zero in a period selects
   nothing there. A campus that never exports has no export hour to study,
   and ranking a column of zeros would pick hours for no reason.
@@ -79,7 +81,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ranking.select import _top_k_spread
-from gridspine.schema.campus import validate_hourly, validate_pcc
+from gridspine.schema.campus import P_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import contacts, refuse_switches
 
@@ -105,8 +107,9 @@ _GFM = frozenset({"gfm_droop", "gfm_vsm"})
 
 
 def _downstream(campus_spec):
-    """``{group name: set of buses cut off from the PCC by removing it}``,
-    for every transformer group whose removal cuts something off."""
+    """``({group name: set of buses cut off from the PCC by removing it},
+    the buses with supply)``, for every transformer group whose removal cuts
+    something off."""
     c = campus_spec["campus"]
     pcc = str(c["pcc"]["bus"])
     buses = {pcc, *map(str, c.get("buses") or {})}
@@ -143,7 +146,7 @@ def _downstream(campus_spec):
         cut = supplied - reach(key)
         if cut:
             out["+".join(sorted(names))] = cut
-    return out
+    return out, supplied
 
 
 def campus_metrics(hourly: pd.DataFrame, pcc: pd.DataFrame, campus_spec: dict) -> pd.DataFrame:
@@ -163,9 +166,14 @@ def campus_metrics(hourly: pd.DataFrame, pcc: pd.DataFrame, campus_spec: dict) -
     out["export_mw"] = (-out["import_mw"]).clip(lower=0.0)
     out["consumption_mw"] = (-h["p_mw"].clip(upper=0.0)).groupby([h["period"], h["hour"]]).sum()
     out["renewable_mw"] = h.loc[h["kind"].isin(_RENEWABLE)].groupby(key)["p_mw"].sum()
-    for group, cut in _downstream(campus_spec).items():
+    downstream, supplied = _downstream(campus_spec)
+    for group, cut in downstream.items():
         inj = h.loc[h["bus"].isin(cut)].groupby(key)["p_mw"].sum()
         out[f"trafo_{group}_mw"] = inj.abs()
+    if campus_spec["campus"].get("switches"):
+        # an outage cuts nothing more off: the study takes a unit out only beside another one
+        off = h[~h["bus"].isin(supplied) & (h["p_mw"].abs() > P_TOL_MW)]
+        out["no_supply_mw"] = off["p_mw"].abs().groupby([off["period"], off["hour"]]).sum()
     return out.fillna(0.0).astype("float64").sort_index()
 
 
@@ -213,7 +221,7 @@ def select_campus_hours(metrics: pd.DataFrame, k: int = 3) -> pd.DataFrame:
         raise ContractError(f"k must be a positive integer, got {k!r}")
     criteria = list(BASE_CRITERIA) + [
         (f"max_{c}", c) for c in metrics.columns if c.startswith("trafo_")
-    ] + [(r, c) for r, c in ISLAND_CRITERIA if c in metrics.columns]
+    ] + [("max_no_supply_mw", "no_supply_mw")] + [(r, c) for r, c in ISLAND_CRITERIA if c in metrics.columns]
     rows = []
     for period, block in metrics.groupby(level="period"):
         block = block.droplevel("period").sort_index(kind="mergesort")

@@ -228,6 +228,7 @@ GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
+KNOWS = "knows switches and takes them into account"
 LIBRARY = "names the kinds of the equipment library"
 RESULT = "names a result table, a class of the project or a check, never the campus file's block"
 
@@ -259,6 +260,7 @@ HOW = {
     "gridspine/static/campus_invest.py": GATE,
     "gridspine/static/campus_milp.py": GATE,
     "gridspine/static/campus_ratings.py": BUILT,
+    "gridspine/static/campus_sc.py": KNOWS,
     "gridspine/static/campus_reactive.py": BUILT,
     "gridspine/static/campus_taps.py": BUILT,
     "gridspine/static/contingency.py": BUILT,
@@ -411,18 +413,24 @@ def _wrong_readers(module, tree):
     module, and the ``refuse_switches`` calls that name another than their own.
     """
     name = module.removeprefix("pypsa-gui/backend/")[:-3].replace("/", ".")
+    # the campus study hands on the name of the study that asks (test_switches_study.py checks who does)
+    study = module == "gridspine/drivers/campus_study.py"
     wrong = []
     for call in _calls(tree, "build_campus"):
         given = [*call.args[1:], *(k.value for k in call.keywords if k.arg != "spec")]
         own = [isinstance(r, ast.Name) and r.id == "__name__" for r in given]
-        if given and not (all(own) and name in S.SWITCH_READERS):
+        asked = study and [ast.unparse(r) for r in given] == [
+            "_reader(study) if study else None"
+        ]
+        if given and not asked and not (all(own) and name in S.SWITCH_READERS):
             wrong.append(ast.unparse(call))
     for call in _calls(tree, "refuse_switches"):
         given = [ast.unparse(a) for a in call.args[1:]]
         given += [ast.unparse(k.value) for k in call.keywords if k.arg != "spec"]
         # build_campus hands on the reader its own callers name, checked above
         handed_on = module == "gridspine/ingest/campus.py" and given == ["reader"]
-        if given != ["__name__"] and not handed_on:
+        asked = study and given == ["_reader(study) if study else __name__"]
+        if given != ["__name__"] and not handed_on and not asked:
             wrong.append(ast.unparse(call))
     return wrong
 
@@ -463,8 +471,15 @@ def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
 
 
 def test_every_module_on_the_list_exists():
-    assert S.SWITCH_READERS == {READER}
-    assert all((ROOT / f"{r.replace('.', '/')}.py").is_file() for r in S.SWITCH_READERS)
+    studies = {
+        f"{cs.__name__}.{f}" for f in ("rank_campus", "size_campus", "rate_campus")
+    }
+    assert S.SWITCH_READERS == {READER, "gridspine.ranking.campus"} | studies
+    assert all(
+        (ROOT / f"{r.replace('.', '/')}.py").is_file()
+        for r in S.SWITCH_READERS - studies
+    )
+    assert all(callable(getattr(cs, r.rpartition(".")[2])) for r in studies)
 
 
 def test_the_study_reads_the_campus_of_a_run_in_one_place():

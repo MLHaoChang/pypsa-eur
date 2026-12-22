@@ -19,7 +19,7 @@ import pytest
 
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.voltage_control import ppc_units
 from tests.gridspine.test_switches_campus import _campus, two_bars
 from tests.gridspine.test_switches_flow import one_bar
 
@@ -31,8 +31,16 @@ KNOWS = {
     "static/switches.py": {
         "at_connection_point",
         "rated_currents",
+        "switched_over",
         "with_position",
     },
+    # campus_fault_levels and machine_net refuse them for the island only
+    "static/campus_sc.py": {
+        "campus_fault_levels",
+        "fault_positions",
+        "position_fault_levels",
+    },
+    "static/island_sc.py": {"machine_net"},
     "static/campus_flow.py": {
         "apply_hour",
         "held_groups",
@@ -374,7 +382,7 @@ def test_a_built_campus_is_refused_by_name_in_the_words_of_the_file(named):
     campus = _campus(one_bar(two_bars()))
     setattr(campus, named, {"X": {}})  # interlocks without switches too
     with pytest.raises(ContractError, match=f"{named} are not supported") as built:
-        campus_fault_levels(campus, set())
+        ppc_units(campus.net, campus)
     with pytest.raises(ContractError) as file:
         S.refuse_switches({"campus": {named: {"X": {}}}}, "some.reader")
     assert str(built.value) == str(file.value)

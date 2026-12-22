@@ -196,7 +196,7 @@ from gridspine.static.campus_flow import (
     solve_cases,
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
-from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
+from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, Supply, campus_compliance
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
@@ -208,7 +208,8 @@ from gridspine.static.campus_ratings import (
     join_flags,
     thermal_current,
 )
-from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.static.campus_sc import campus_fault_levels, position_fault_levels
+from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
 from gridspine.templates.campus_assets import load_asset_library
@@ -235,6 +236,12 @@ LF_PCC_CSV = "campus_lf_pcc.csv"
 LF_LINE_CSV = "campus_lf_line.csv"
 #: Each series capacitor's current per hour and case (GC-01f); written only for a campus with one.
 LF_SERIES_CAP_CSV = "campus_lf_series_cap.csv"
+#: Only for a campus with switches: each contact's current per hour and case, the fault levels of every switch
+#: position, and each switch in the position where it is closest to its rated short-time current.
+LF_SWITCH_CSV = "campus_lf_switch.csv"
+SC_POSITIONS_CSV = "campus_sc_positions.csv"
+SC_SWITCH_CSV = "campus_sc_switch.csv"
+CABLE_SWITCH_BASIS = "The switches in their normal position; the load after switching over is not in the design current."
 SWITCHGEAR_RATING_CSV = "campus_switchgear_rating.csv"
 CABLE_RATING_CSV = "campus_cable_rating.csv"
 RATING_ASSUMPTIONS_JSON = "campus_rating_assumptions.json"
@@ -402,17 +409,23 @@ def campus_tables(run_dir):
     return hourly, pcc
 
 
-def _run_campus_spec(run_dir):
+def _reader(study) -> str:
+    """The name of ``study``, a function of this module, in ``SWITCH_READERS``."""
+    return f"{__name__}.{study.__name__}"
+
+
+def _run_campus_spec(run_dir, study=None):
     """The campus description a prepared run stores (``campus.yaml``), as read;
-    refused when it has switches (``schema/switches.refuse_switches``)."""
+    refused when it has switches (``schema/switches.refuse_switches``) unless
+    ``study``, the function that reads it, is known to handle them."""
     spec = yaml.safe_load(_require(Path(run_dir), CAMPUS_YAML).read_text())
-    refuse_switches(spec, __name__)
+    refuse_switches(spec, _reader(study) if study else __name__)
     return spec
 
 
-def load_run_campus(run_dir) -> Campus:
-    """The campus of a prepared run, built from its stored ``campus.yaml``."""
-    return build_campus(_run_campus_spec(run_dir))
+def load_run_campus(run_dir, study=None) -> Campus:
+    """The campus of a prepared run, built from its stored ``campus.yaml``, for ``study`` (:func:`_run_campus_spec`)."""
+    return build_campus(_run_campus_spec(run_dir, study), _reader(study) if study else None)
 
 
 def _island_tables(run_dir: Path):
@@ -444,7 +457,7 @@ def rank_campus(run_dir, k: int = DEFAULT_K) -> pd.DataFrame:
     ``campus_selected.csv``; returns the selection."""
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
-    spec = _run_campus_spec(run_dir)
+    spec = _run_campus_spec(run_dir, rank_campus)
     metrics = campus_metrics(hourly, pcc, spec)
     island = _island_tables(run_dir)
     if island is not None:
@@ -851,10 +864,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     code = load_grid_code(profile, extra_dirs=profile_dirs)
     hourly, pcc = campus_tables(run_dir)
     selection = selected_hours(run_dir)
-    campus = load_run_campus(run_dir)
+    campus = load_run_campus(run_dir, size_campus)
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     flows, reactive, trafo_rows, bus_rows, pcc_rows, q_rows, line_rows = {}, {}, [], [], [], [], []
-    cap_rows = []
+    cap_rows, solved = [], []
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         period, hour = int(period), int(hour)
         rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
@@ -862,8 +875,9 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         flows[(period, hour)] = cases
         for case, f in cases.items():
             key = {"period": period, "hour": hour, "case": case}
+            solved.append((period, hour, case, f))
             pcc_rows.append({**key, "converged": f.converged, "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar,
-                             "losses_mw": f.losses_mw})
+                             "losses_mw": f.losses_mw, **({"no_supply": f.no_supply} if campus.switches else {})})
             trafo_rows += [{**key, **r} for r in f.trafo.to_dict("records")]
             bus_rows += [{**key, **r} for r in f.bus.to_dict("records")]
             line_rows += [{**key, "cable": r["cable"], "i_ka": r["i_ka"]} for r in f.line.to_dict("records")]
@@ -875,11 +889,20 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
-    sc_frames = []
+    sc_frames, by_position, switch_faults = [], [], []
     for period, block in hourly.groupby("period"):
         installed = set(block.loc[block["status"] == 1, "unit_id"])
-        sc_frames.append(campus_fault_levels(campus, installed).assign(period=int(period)))
+        if campus.switches:
+            found = position_fault_levels(campus, installed)
+            by_position.append(found.positions.assign(period=int(period)))
+            switch_faults.append(found.switches.assign(period=int(period)))
+        sc_frames.append((found.buses if campus.switches else campus_fault_levels(campus, installed))
+                         .assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
+    with_switches = {}
+    if campus.switches:
+        with_switches = {"switch_faults": pd.concat(switch_faults, ignore_index=True),
+                         "supply": Supply(solved, at_connection_point(campus), tuple(switched_over(campus)))}
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
     if campus.tie_normally_open:
@@ -895,6 +918,18 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     else:
         _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, pd.DataFrame(
             cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
+    # written for every campus with switches, with or without rows; none for another, and none left from before
+    for name, table in {
+        LF_SWITCH_CSV: lambda: pd.DataFrame(
+            [{"period": p, "hour": h, "case": case, **r} for p, h, case, f in solved for r in f.switch.to_dict("records")],
+            columns=["period", "hour", "case", *SWITCH_COLUMNS]),
+        SC_POSITIONS_CSV: lambda: pd.concat(by_position, ignore_index=True),
+        SC_SWITCH_CSV: lambda: with_switches["switch_faults"],
+    }.items():
+        if campus.switches:
+            _write_text_atomic(run_dir / name, table().to_csv(index=False))
+        else:
+            (run_dir / name).unlink(missing_ok=True)
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
@@ -906,7 +941,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         sizing=sizing, compensation=comp, short_circuit=short_circuit, requirement=requirement,
         profile=code, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
+        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), **with_switches,
     )
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
@@ -941,7 +976,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     library; ``criteria.margin`` is the same margin the transformers get."""
     run_dir = Path(run_dir)
     lib = load_asset_library(library)
-    campus = load_run_campus(run_dir)
+    campus = load_run_campus(run_dir, rate_campus)
     net = campus.net
     f_hz = int(round(float(net.f_hz)))
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
@@ -982,6 +1017,12 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions = assumptions_table(switchgear, cables) + [
         {"applies_to": "cables", "name": "design_cases", "value": CABLE_DESIGN_BASIS, "unit": "", "source": "computed"},
         {"applies_to": "both", "name": "margin", "value": criteria.margin, "unit": "", "source": "declared"}]
+    if campus.switches:
+        assumptions.append({"applies_to": "cables", "name": "switch_position", "value": CABLE_SWITCH_BASIS, "unit": "",
+                            "source": "computed"})
+        # a bus without supply in every position has no fault level, and says why
+        dead = short_circuit.groupby("bus")["ikss_max_ka"].apply(lambda x: x.isna().all())
+        sg.loc[sg["bus"].map(dead).astype(bool), "governing"] = "no fault level: no supply in any calculated switch position"
     if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
         if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
             assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),

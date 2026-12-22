@@ -73,7 +73,15 @@ BLOCKS = ("switches", "interlocks")
 #: The modules that read a campus with switches correctly. ``refuse_switches``
 #: refuses such a campus for every other reader. A module is added here by the
 #: change that teaches it switches, with a test of an open and a closed one.
-SWITCH_READERS = frozenset({"gridspine.ranking.campus", "gridspine.static.switches"})
+SWITCH_READERS = frozenset(
+    {
+        "gridspine.ranking.campus",
+        "gridspine.static.switches",
+        "gridspine.drivers.campus_study.rank_campus",
+        "gridspine.drivers.campus_study.size_campus",
+        "gridspine.drivers.campus_study.rate_campus",
+    }
+)
 
 #: Counts a file may reach. Checked before anything is read by name.
 MAX_SWITCHES, MAX_INTERLOCKS, MAX_MEMBERS = 64, 32, 32

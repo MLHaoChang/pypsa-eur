@@ -18,7 +18,9 @@ from tests.gridspine.test_switches_campus import _campus, coupler, transfer_camp
 F = CS.PEAK_FACTOR[50]
 
 
-def boards(n=2, rated=None, normal="open", vk=(12.0, 12.0), interlock=None, switch=None):
+def boards(
+    n=2, rated=None, normal="open", vk=(12.0, 12.0), interlock=None, switch=None
+):
     """Boards M1..Mn at 20 kV, a 40 MVA transformer on M1 and M2; BC joins M1 and M2."""
     trafo = lambda lv, v: {  # noqa: E731
         "hv_bus": "PCC", "lv_bus": lv, "sn_mva": t(40.0), "vn_hv_kv": t(110.0), "vn_lv_kv": t(20.0),
@@ -27,24 +29,57 @@ def boards(n=2, rated=None, normal="open", vk=(12.0, 12.0), interlock=None, swit
     c = {
         "name": "MILL",
         "f_hz": 50,
-        "pcc": {"bus": "PCC", "vn_kv": 110.0, "vm_pu": t(1.0), "sk_max_mva": t(3000.0), "sk_min_mva": t(2000.0),
-                "rx_max": t(0.1), "rx_min": t(0.1)},  # fmt: skip
-        "buses": {b: {"vn_kv": 20.0, **({"ik_rated_ka": t(rated)} if rated else {})} for b in names},
+        "pcc": {
+            "bus": "PCC",
+            "vn_kv": 110.0,
+            "vm_pu": t(1.0),
+            "sk_max_mva": t(3000.0),
+            "sk_min_mva": t(2000.0),
+            "rx_max": t(0.1),
+            "rx_min": t(0.1),
+        },  # fmt: skip
+        "buses": {
+            b: {"vn_kv": 20.0, **({"ik_rated_ka": t(rated)} if rated else {})}
+            for b in names
+        },
         "transformers": {"TA": trafo("M1", vk[0]), "TB": trafo("M2", vk[1])},
-        "units": {f"L{b}": {"kind": "load", "bus": b, "p_mw": t(5.0), "pf": t(0.95)} for b in names},
-        "switches": {"BC": coupler(from_bus="M1", to_bus="M2", normal_position=normal, **(switch or {}))},
+        "units": {
+            f"L{b}": {"kind": "load", "bus": b, "p_mw": t(5.0), "pf": t(0.95)}
+            for b in names
+        },
+        "switches": {
+            "BC": coupler(
+                from_bus="M1", to_bus="M2", normal_position=normal, **(switch or {})
+            )
+        },
     }
     if interlock:
-        c["interlocks"] = {"MAIN-TIE": {"members": ["TA", "TB", "BC"], "max_closed": interlock}}
+        c["interlocks"] = {
+            "MAIN-TIE": {"members": ["TA", "TB", "BC"], "max_closed": interlock}
+        }
     return {"campus": c}
 
 
 def genset(bus, p=20.0):
-    return {"kind": "genset", "bus": bus, "p_mw": t(p), "s_mva": t(1.25 * p), "xd_pp": t(0.15), "rx_sc": t(0.07)}
+    return {
+        "kind": "genset",
+        "bus": bus,
+        "p_mw": t(p),
+        "s_mva": t(1.25 * p),
+        "xd_pp": t(0.15),
+        "rx_sc": t(0.07),
+    }
 
 
 def converter(bus, p=20.0):
-    return {"kind": "pv", "bus": bus, "p_mw": t(p), "s_mva": t(p), "k_sc": t(1.2), "rx_sc": t(0.1)}
+    return {
+        "kind": "pv",
+        "bus": bus,
+        "p_mw": t(p),
+        "s_mva": t(p),
+        "k_sc": t(1.2),
+        "rx_sc": t(0.1),
+    }
 
 
 def levels(spec):
@@ -100,14 +135,26 @@ def test_the_island_calculation_still_refuses_switches():
 def test_the_highest_position_is_named_and_judged():
     """Each board is within 12 kA with the coupler open and above it once it closes."""
     row = bus(levels(boards(rated=12.0)))
-    closed = campus_fault_levels(_campus(boards(normal="closed")), set()).set_index("bus").loc["M1"]
+    closed = (
+        campus_fault_levels(_campus(boards(normal="closed")), set())
+        .set_index("bus")
+        .loc["M1"]
+    )
     assert row["ikss_max_ka"] == pytest.approx(closed["ikss_max_ka"], rel=1e-9)
-    assert (json.loads(row["moved"]), row["out"], row["adequate"]) == ({"BC": "closed"}, None, False)
+    assert (json.loads(row["moved"]), row["out"], row["adequate"]) == (
+        {"BC": "closed"},
+        None,
+        False,
+    )
     assert bus(levels(boards(rated=40.0)))["adequate"] == True  # noqa: E712
 
 
 def test_the_minimum_is_that_of_the_normal_position():
-    normal = campus_fault_levels(_campus(boards()), set()).set_index("bus").at["M1", "ikss_min_ka"]
+    normal = (
+        campus_fault_levels(_campus(boards()), set())
+        .set_index("bus")
+        .at["M1", "ikss_min_ka"]
+    )
     assert bus(levels(boards()))["ikss_min_ka"] == pytest.approx(normal, rel=1e-12)
 
 
@@ -122,7 +169,10 @@ def test_a_position_that_needs_a_transformer_out_counts_with_that_transformer_ou
     found = levels(main_tie_main(None))
     assert [(json.loads(m), o) for m, o in found.positions[["moved", "out"]].drop_duplicates().to_numpy()] == [
         ({}, None), ({"BC": "closed"}, "TA"), ({"BC": "closed"}, "TB")]  # fmt: skip
-    row, at = bus(found), found.positions.query("bus == 'M1'").set_index("out", append=True)
+    row, at = (
+        bus(found),
+        found.positions.query("bus == 'M1'").set_index("out", append=True),
+    )
     normal, with_ta_out = at["ikss_max_ka"].iloc[0], at["ikss_max_ka"].iloc[1]
     assert normal < with_ta_out == row["ikss_max_ka"]
     # with TA really out: one transformer and both machines, below what all three sources would give
@@ -130,7 +180,11 @@ def test_a_position_that_needs_a_transformer_out_counts_with_that_transformer_ou
     del one["campus"]["transformers"]["TA"], one["campus"]["interlocks"]
     one["campus"]["switches"]["BC"]["normal_position"] = "closed"
     campus = _campus(one)
-    alone = campus_fault_levels(campus, set(campus.units.index)).set_index("bus").at["M1", "ikss_max_ka"]
+    alone = (
+        campus_fault_levels(campus, set(campus.units.index))
+        .set_index("bus")
+        .at["M1", "ikss_max_ka"]
+    )
     assert with_ta_out == pytest.approx(alone, rel=1e-9)
     rating = (normal + with_ta_out) / 2
     judged = bus(levels(main_tie_main(rating)))
@@ -144,13 +198,17 @@ def test_figures_of_two_positions_are_judged_like_each_position(monkeypatch):
     def fake(campus, installed, **kw):
         found = real(campus, installed, **kw)
         closed = bool(campus.net.switch["closed"].iloc[0])
-        found[["ikss_max_ka", "ip_max_ka"]] = (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
+        found[["ikss_max_ka", "ip_max_ka"]] = (
+            (10.0, 10.0 * F * 1.2) if closed else (11.0, 11.0)
+        )
         return found
 
     monkeypatch.setattr(CS, "campus_fault_levels", fake)
     row = bus(levels(boards()))
     assert tuple(row[["ikss_max_ka", "ip_max_ka"]]) == (11.0, 12.0 * F)
-    assert json.loads(row["moved"]) == {"BC": "closed"}  # the peak uses more of a rating than Ik''
+    assert json.loads(row["moved"]) == {
+        "BC": "closed"
+    }  # the peak uses more of a rating than Ik''
 
 
 def test_a_bus_counts_only_where_it_has_supply(monkeypatch):
@@ -158,10 +216,14 @@ def test_a_bus_counts_only_where_it_has_supply(monkeypatch):
     c = spec["campus"]
     c["buses"]["MV4"]["ik_rated_ka"] = t(25.0)
     c["units"]["G4"] = genset("MV4", 2.0)
-    row = bus(levels(spec), "MV4")  # MV2 or MV3 feeds it in other positions: those count
+    row = bus(
+        levels(spec), "MV4"
+    )  # MV2 or MV3 feeds it in other positions: those count
     assert row["adequate"] == True and row["ikss_max_ka"] > 0  # noqa: E712
     assert json.loads(row["moved"])["TS-123456789"] in ("MV2", "MV3")
-    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 1)  # only the normal position, without supply
+    monkeypatch.setattr(
+        CS, "MAX_FAULT_POSITIONS", 1
+    )  # only the normal position, without supply
     row = bus(levels(spec), "MV4")
     assert row["adequate"] is None and math.isnan(row["ikss_max_ka"])
     assert row["detail"] == CS.NO_SUPPLY_ANYWHERE + CS.OWN_NOT_CALCULATED
@@ -189,7 +251,10 @@ def test_all_positions_up_to_the_limit_and_one_operation_above_it(monkeypatch):
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 7)
     row = bus(levels(many(2)))
     assert (row["positions"], row["positions_total"], row["adequate"]) == (4, 8, None)
-    assert row["detail"] == "4 of 8 switch positions are not calculated, so this is not judged"
+    assert (
+        row["detail"]
+        == "4 of 8 switch positions are not calculated, so this is not judged"
+    )
     spec = many(2)
     spec["campus"]["buses"]["M1"]["ik_rated_ka"] = t(5.0)
     assert bus(levels(spec))["adequate"] == False  # over in one position stays over
@@ -200,7 +265,11 @@ def test_more_positions_than_can_be_listed_do_not_stop_the_study(monkeypatch):
     monkeypatch.setattr("gridspine.schema.switches.MAX_POSITIONS", 9)
     monkeypatch.setattr("gridspine.schema.switches.MAX_TRIED", 9)
     row = bus(levels(many(3)))
-    assert (row["positions"], row["positions_total"], row["adequate"]) == (5, None, None)
+    assert (row["positions"], row["positions_total"], row["adequate"]) == (
+        5,
+        None,
+        None,
+    )
     assert "too many to list" in row["detail"]
 
 
@@ -217,18 +286,29 @@ def test_the_full_fault_current_within_the_rating_needs_no_share(monkeypatch):
 def test_the_share_of_a_coupler_between_two_equal_transformers_by_hand():
     """Each side feeds half of the fault current, whichever side it is on."""
     spec = boards(normal="closed", switch={"ik_rated_ka": t(12.0)})
-    full = campus_fault_levels(_campus(spec), set()).set_index("bus").at["M1", "ikss_max_ka"]
+    full = (
+        campus_fault_levels(_campus(spec), set())
+        .set_index("bus")
+        .at["M1", "ikss_max_ka"]
+    )
     row = switch(levels(spec))
     assert full > 12.0
     assert (row["basis"], row["adequate"]) == ("share", True)
     assert row["ikss_max_ka"] == pytest.approx(full / 2, rel=1e-3)
-    assert switch(levels(boards(switch={"ik_rated_ka": t(full / 2 * 0.99)})))["adequate"] == False  # noqa: E712
+    assert (
+        switch(levels(boards(switch={"ik_rated_ka": t(full / 2 * 0.99)})))["adequate"]
+        == False
+    )  # noqa: E712
 
 
 def test_the_larger_side_counts_with_unequal_transformers():
     """Behind a common grid the shares are as the admittances of the two transformers."""
     spec = boards(normal="closed", vk=(12.0, 6.0), switch={"ik_rated_ka": t(17.0)})
-    full = campus_fault_levels(_campus(spec), set()).set_index("bus").at["M1", "ikss_max_ka"]
+    full = (
+        campus_fault_levels(_campus(spec), set())
+        .set_index("bus")
+        .at["M1", "ikss_max_ka"]
+    )
     corrected = [v / (1 + 0.6 * v / 100) for v in (12.0, 6.0)]
     want = full * corrected[0] / sum(corrected)
     row = switch(levels(spec))
@@ -247,7 +327,9 @@ def test_the_share_equals_a_very_short_line_in_place_of_the_switch():
     net = CS.machine_net(_campus(spec), {"G2", "PV2"})
     sc.calc_sc(net, case="max", ip=True, branch_results=True, return_all_currents=True)
     assert row["basis"] == "share"
-    assert row["ikss_max_ka"] == pytest.approx(net.res_line_sc["ikss_ka"].max(), rel=2e-3)
+    assert row["ikss_max_ka"] == pytest.approx(
+        net.res_line_sc["ikss_ka"].max(), rel=2e-3
+    )
 
 
 def test_a_side_with_only_converters_feeds_what_they_feed():
@@ -256,7 +338,11 @@ def test_a_side_with_only_converters_feeds_what_they_feed():
     del c["transformers"]["TB"]
     c["units"]["PV2"] = converter("M2")
     row = switch(levels(spec))
-    full = campus_fault_levels(_campus(spec), {"PV2"}).set_index("bus").at["M1", "ikss_max_ka"]
+    full = (
+        campus_fault_levels(_campus(spec), {"PV2"})
+        .set_index("bus")
+        .at["M1", "ikss_max_ka"]
+    )
     one = 1.2 * 20.0 / (math.sqrt(3.0) * 20.0)
     assert row["adequate"] == False  # noqa: E712
     # a fault on M2: everything but the converters comes through the switch
@@ -265,22 +351,30 @@ def test_a_side_with_only_converters_feeds_what_they_feed():
 
 def second_coupler():
     spec = boards(normal="closed", switch={"ik_rated_ka": t(12.0)})
-    spec["campus"]["switches"]["BC2"] = coupler(from_bus="M1", to_bus="M2", normal_position="closed")
+    spec["campus"]["switches"]["BC2"] = coupler(
+        from_bus="M1", to_bus="M2", normal_position="closed"
+    )
     return spec
 
 
 def third_board():
     spec = boards(n=3, normal="closed", switch={"ik_rated_ka": t(12.0)})
     for name, b in (("T1", "M1"), ("T2", "M2")):
-        spec["campus"]["switches"][name] = coupler(from_bus=b, to_bus="M3", normal_position="closed")
+        spec["campus"]["switches"][name] = coupler(
+            from_bus=b, to_bus="M3", normal_position="closed"
+        )
     return spec
 
 
 @pytest.mark.parametrize("make", [second_coupler, third_board])
 def test_beside_another_closed_way_the_full_fault_current_counts(make):
-    """pandapower gives 0 kA there, which would pass."""
+    """Pandapower gives 0 kA there, which would pass."""
     spec = make()
-    full = campus_fault_levels(_campus(spec), set()).set_index("bus").at["M1", "ikss_max_ka"]
+    full = (
+        campus_fault_levels(_campus(spec), set())
+        .set_index("bus")
+        .at["M1", "ikss_max_ka"]
+    )
     row = switch(levels(spec))
     assert (row["basis"], row["adequate"]) == ("share_unknown", False)
     assert row["ikss_max_ka"] == pytest.approx(full, rel=1e-9)
@@ -315,15 +409,26 @@ def test_shares_that_do_not_add_up_are_not_used(monkeypatch, wrong):
 
 def test_the_share_is_judged_on_its_peak_too(monkeypatch):
     monkeypatch.setattr(CS, "_shares", lambda *a: {"BC": (5.0, 12.0 * F * 1.01)})
-    assert switch(levels(boards(normal="closed", switch={"ik_rated_ka": t(12.0)})))["adequate"] == False  # noqa: E712
+    assert (
+        switch(levels(boards(normal="closed", switch={"ik_rated_ka": t(12.0)})))[
+            "adequate"
+        ]
+        == False
+    )  # noqa: E712
 
 
 def test_a_switch_without_a_rating_or_never_closed_is_not_judged():
     row = switch(levels(boards()))
-    assert (row["adequate"], row["basis"]) == (None, "bus") and math.isnan(row["rated_ka"])
+    assert (row["adequate"], row["basis"]) == (None, "bus") and math.isnan(
+        row["rated_ka"]
+    )
     spec = boards(switch={"ik_rated_ka": t(12.0)})
     spec["campus"]["interlocks"] = {
         "A": {"members": ["TA", "BC"], "max_closed": 1}, "B": {"members": ["TB", "BC"], "max_closed": 1}}  # fmt: skip
     row = switch(levels(spec))
-    assert (row["adequate"], row["basis"], row["rated_ka"]) == (None, "not_closed", 12.0)
+    assert (row["adequate"], row["basis"], row["rated_ka"]) == (
+        None,
+        "not_closed",
+        12.0,
+    )
     assert math.isnan(row["ikss_max_ka"])
