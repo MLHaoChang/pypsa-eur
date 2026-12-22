@@ -732,6 +732,7 @@ const STALE_PART_LABELS: Record<string, string> = {
   extra_assets: "the grid checks' equipment",
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
+  running_costs: 'how start-up and running costs are counted',
   owner_assets: "the owner assets' investment columns",
 }
 

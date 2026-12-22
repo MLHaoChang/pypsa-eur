@@ -236,6 +236,21 @@ def owned(row: Mapping[str, Any]) -> tuple[str, ...]:
     return ("stand_by_cost",) if _num(row.get(OM_HOUR)) is not None else ()
 
 
+def running_costs(n) -> list[str]:
+    """The generators with a running cost beside a plain marginal cost: one the solve derives (`owned`), or a
+    stand-by cost."""
+    gens = n.generators
+    if gens.empty:
+        return []
+    cols = [c for c in (*LP_COLUMNS, "stand_by_cost") if c in gens.columns]
+    timed = set(getattr(n.generators_t, "stand_by_cost", pd.DataFrame()).columns)
+    return [
+        str(g)
+        for g, row in gens[cols].iterrows()
+        if owned(row) or _num(row.get("stand_by_cost")) or g in timed
+    ]
+
+
 def _setter(row: Mapping[str, Any]) -> str:
     return "fuel curve" if curve_of(row) is not None else LABELS[OM_HOUR]
 

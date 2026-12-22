@@ -410,7 +410,9 @@ def stitched_opex(n) -> float:
     PyPSA's per-snapshot opex (marginal and storage costs) weighted by the
     objective snapshot weightings, summed. Window objectives are never
     summed: the overlap would count twice."""
-    opex = n.statistics.opex(aggregate_time="sum")
+    from services.solver.periodized_costs import statistics_view
+
+    opex = statistics_view(n).statistics.opex(aggregate_time="sum")
     total = float(opex.sum()) if len(opex) else 0.0
     return total
 

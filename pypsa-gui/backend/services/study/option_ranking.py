@@ -487,6 +487,11 @@ def participant_table_rows(v: ParticipantView) -> list[list[str]]:
 
 LOWEST_LIFECYCLE_COST = "lowest_lifecycle_cost"
 NO_COST_REASON = "no lifecycle cost: the fork has no current planning record"
+#: A cost stored before start-up costs were weighted (E5-06).
+START_COSTS_REASON = (
+    "no lifecycle cost: the stored one counts each start-up once, not for every "
+    "day or week it stands for. Run the planning stage again"
+)
 PLANNING = "planning"
 
 
@@ -560,6 +565,10 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                 cost = _finite((result.get("lifecycle_cost") or {}).get("total"))
                 if cost is None:
                     reason = "no lifecycle cost: the planning table has no total"
+                elif (state.get("network") or {}).get(
+                    "start_costs"
+                ) and not result.get("start_costs"):
+                    cost, reason = None, START_COSTS_REASON
         skipped = _skipped_before_planning(f.get("state"))
         out.append(
             {

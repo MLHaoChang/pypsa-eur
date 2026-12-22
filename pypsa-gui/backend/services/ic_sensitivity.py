@@ -37,6 +37,7 @@ from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
+from services import fuel_curve
 from services.asset_schema.derive import (
     apply_parts,
     effective_discount_rate,
@@ -116,26 +117,32 @@ def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
 
 
 def opex_step(n, owned, f: float, global_rate: float) -> list[str]:
-    """Owner assets' operating costs × `f` on `n` (mutated): the marginal
-    cost (its time series too) and the fixed O&M (a composite asset's FOM
-    share); the assets touched."""
+    """Owner assets' operating costs × `f` on `n` (mutated): the marginal and
+    stand-by cost (their time series too) and the fixed O&M (a composite
+    asset's FOM share); the assets touched. A cost the solve derives from a
+    fuel curve or a run-hour O&M moves through its inputs, since the solve
+    writes the derived column again (`fuel_curve.apply`). Start-up and
+    shut-down costs stay put."""
     touched: list[str] = []
     for comp, name in owned:
         df = _frame(n, comp)
         if name not in df.index:
             continue
         moved = False
-        if "marginal_cost" in df.columns:
-            v = number(df.at[name, "marginal_cost"])
+        row = df.loc[name]
+        derived = fuel_curve.owned(row) if comp == "Generator" else ()
+        inputs = (fuel_curve.PRICE, fuel_curve.OM_HOUR) if derived else ()
+        for col in ("marginal_cost", "stand_by_cost", *inputs):
+            v = number(row.get(col))
             if v:
-                df.at[name, "marginal_cost"] = v * f
+                df.at[name, col] = v * f
                 moved = True
         dyn = getattr(n, f"{CLASS_ATTR[comp]}_t", None)
-        mc_t = getattr(dyn, "marginal_cost", None) if dyn is not None else None
-        if mc_t is not None and name in mc_t.columns:
-            mc_t[name] = mc_t[name] * f
-            moved = moved or bool((mc_t[name] != 0).any())
-        row = df.loc[name]
+        for col in ("marginal_cost", "stand_by_cost"):
+            series = getattr(dyn, col, None) if dyn is not None else None
+            if series is not None and name in series.columns:
+                series[name] = series[name] * f
+                moved = moved or bool((series[name] != 0).any())
         if has_parts(comp, row):
             parts = {}
             for spec in composite_parts(comp):
