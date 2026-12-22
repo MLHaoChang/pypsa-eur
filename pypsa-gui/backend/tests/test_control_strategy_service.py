@@ -428,10 +428,13 @@ def test_two_links_that_may_be_one_connection_are_the_reason_for_no_proposal(hub
     prop = cst.proposal(hub)
     assert prop["state"] == "incomplete" and prop["rows"] == []
     assert prop["reason"] == f"Grid strength not judged: {why}"
-    # a summary without the question, or none that can be read, keeps the general reason
-    for text in ("{}", "[]", "not json"):
+    assert prop["not_judged"] == why  # the sentence the screen shows
+    # a summary without the question or its reason, or none that can be read, keeps the general reason
+    for text in ("{}", "[]", "not json", '{"unstated_connections": {"links": ["a", "b"]}}'):
         (run / ce.STRENGTH_META).write_text(text)
-        assert cst.proposal(hub)["reason"].startswith("No finite worst-case")
+        prop = cst.proposal(hub)
+        assert prop["reason"].startswith("No finite worst-case")
+        assert "not_judged" not in prop
 
 
 def test_a_bus_with_no_row_is_incomplete(hub):

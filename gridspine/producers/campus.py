@@ -96,6 +96,7 @@ from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
     TIE_OPEN_TOL_MW,
+    quoted,
     validate_hourly,
     validate_pcc,
 )
@@ -782,12 +783,6 @@ def _connection_of(links, name) -> str:
     return str(text).strip() if isinstance(text, str) else ""
 
 
-def _quoted(names) -> str:
-    """The names for a sentence: “a”, “b” and “c”."""
-    words = [f"“{x}”" for x in names]
-    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
-
-
 def _connection_groups(n, ac) -> dict:
     """``{link: [every link of its connection]}`` for each Link that shares
     its ``physical_connection`` text with another. Refused by name unless all
@@ -803,7 +798,7 @@ def _connection_groups(n, ac) -> dict:
             continue
         ends = {frozenset((links.at[x, "bus0"], links.at[x, "bus1"])) for x in members}
         if len(ends) != 1 or not next(iter(ends)) <= set(ac):
-            raise ContractError(f"The links {_quoted(members)} have the same “Physical connection”, “{text}”, but do not "
+            raise ContractError(f"The links {quoted(members)} have the same “Physical connection”, “{text}”, but do not "
                                 "join the same two electrical buses. Correct the text or the buses.")
         out.update(dict.fromkeys(members, members))
     return out
@@ -872,7 +867,7 @@ def check_connections(n, campus) -> None:
               if links_of(e)}
     for eid, names in _branches(n, campus).items():
         if eid in stated and len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
-            raise ContractError(f"The campus file draws the links {_quoted(names)} as one connection, “{eid}”, but the "
+            raise ContractError(f"The campus file draws the links {quoted(names)} as one connection, “{eid}”, but the "
                                 f"project no longer gives them the same “Physical connection”. {DRAFT_AGAIN}")
         for x in names:
             if text[x]:
@@ -880,8 +875,8 @@ def check_connections(n, campus) -> None:
     for t, elements in drawn.items():
         if len(elements) > 1 and len({x for xs in elements.values() for x in xs}) > 1:
             links_drawn = dict.fromkeys(x for xs in elements.values() for x in xs)
-            raise ContractError(f"The project gives the links {_quoted(links_drawn)} the same “Physical connection”, but "
-                                f"the campus file draws them as separate connections: {_quoted(elements)}. {DRAFT_AGAIN}")
+            raise ContractError(f"The project gives the links {quoted(links_drawn)} the same “Physical connection”, but "
+                                f"the campus file draws them as separate connections: {quoted(elements)}. {DRAFT_AGAIN}")
 
 
 def unstated_connections(n, campus) -> dict:
@@ -908,7 +903,7 @@ def unstated_reason(unstated) -> str:
     """What the project does not say, in words, for ``unstated_connections``'
     result: a sentence per pair, ``UNSTATED_SHOWN`` at most, then how to state it."""
     pairs = list(dict.fromkeys(map(tuple, unstated.values())))
-    says = [f"the project does not say whether the links {_quoted(p)} are one connection."
+    says = [f"the project does not say whether the links {quoted(p)} are one connection."
             for p in pairs[:UNSTATED_SHOWN]]
     if len(pairs) > UNSTATED_SHOWN:
         says.append(f"and {len(pairs) - UNSTATED_SHOWN} more.")

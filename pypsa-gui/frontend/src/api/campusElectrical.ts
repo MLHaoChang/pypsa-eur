@@ -1111,6 +1111,8 @@ export interface ControlStrategyState {
   ledger: string[]
   /** The buses with no worst-case fault level (state `incomplete`). */
   missing: string[]
+  /** Why the grid strength was not judged at all: links that may be one connection (state `incomplete`). */
+  not_judged?: string
   k_gfm_assumed: string[]
   basis?: unknown
 }
