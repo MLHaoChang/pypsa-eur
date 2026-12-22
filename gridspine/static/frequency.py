@@ -708,7 +708,9 @@ def unit_out(u, all_run):
     n = min(_fewest(u.p_n if all_run else u.p0, u.unit_mw), _fewest(u.p_n, u.unit_mw))
     lost = u.p0 * u.unit_mw / min(u.p_n, n * u.unit_mw)
     left = dataclasses.replace(_scaled(u, 1.0 - u.unit_mw / u.p_n), p0=u.p0 - lost)
-    return UnitTrip(u.name, lost, u.unit_mw, left, f"1 of {n} unit" + ("" if n == 1 else "s"))
+    joined = _fewest(u.p_n, u.unit_mw)
+    return UnitTrip(u.name, lost, u.unit_mw, left, f"1 of {n} unit" + ("" if n == 1 else "s")
+                    + (f" carrying the output, {joined} joined" if joined > n else ""))
 
 
 def _after_trip(units, trip):
@@ -1193,6 +1195,7 @@ E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_sou
 #: ``unit``: the source E3 trips, ``trips``: how much of a genset (``UnitTrip``);
 #: ``i_max_pu``: a Q8 rerun; ``block``, ``t_block_s``: an E4 block.
 EVENT_COLUMNS = ("period", "hour", "scenario", "event", "dp_source", "unit", "trips", "i_max_pu", "block", "t_block_s",
+                 "pickup_complete",
                  *_METRIC_COLUMNS)
 LOSSES_COLUMNS = ("period", "hour", "i4_viable", "i4_reason", "dp_ac_mw", "import_lossless_mw", "losses_mw")
 #: ``kind`` ``ups``: E4's Q1 check (``it_mw``, ``autonomy_s``, ``needed_s``,
@@ -1641,7 +1644,7 @@ def _study_hour(c, hour_key):
             for i, m in enumerate(res.blocks):
                 v = judge(m, limits, f0, eq)
                 ev.append({**sk, "event": "E4", "block": i + 1, "dp_mw": rv["pickup_blocks"][i],
-                           "t_block_s": res.ready_s + res.block_times_s[i],
+                           "t_block_s": res.ready_s + res.block_times_s[i], "pickup_complete": res.complete,
                            "rocof_window_hz_per_s": m.rocof_window_hz_per_s, "nadir_hz": m.nadir_hz,
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,

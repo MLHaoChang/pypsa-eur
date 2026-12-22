@@ -544,6 +544,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
 
     sweep_fail = failing(sweep)
     bridge_fail = failing(study.bridge)
+    e4 = study.events[study.events["event"] == "E4"]
+    incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
     open_hours = [h for h in hours if h in tie_open]
     infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
                   if not study.planned.empty else [])
@@ -553,7 +555,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "scenarios": scenarios,
         "island_hours": [list(h) for h in hours],
         "every_hour_e1": bool(len(sweep)),
-        "failing_hours": [list(h) for h in failing(study.events)],
+        # a pickup that never settles fails its hour, also where every block it reached holds the limits
+        "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
         "bridge_failing_hours": [list(h) for h in bridge_fail],
         "planned_infeasible_hours": [list(h) for h in infeasible],
         "e1_failing_hours": [list(h) for h in sweep_fail],

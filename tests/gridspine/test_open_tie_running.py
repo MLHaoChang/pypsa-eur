@@ -239,8 +239,15 @@ def test_one_of_three_running_units_loses_a_third_of_the_output():
 def test_with_the_tie_closed_the_loss_is_over_the_units_that_carry_the_output():
     """6 MW on 4 x 3 MW joined: two units carry it, so 3 MW go, not 1.5; three units stay."""
     trip = F.unit_out(genset(p0=6.0), False)
-    assert trip.mw == pytest.approx(3.0) and trip.trips == "1 of 2 units"
+    assert trip.mw == pytest.approx(3.0) and trip.trips == "1 of 2 units carrying the output, 4 joined"
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((3.0, 9.0))
+
+
+def test_one_unit_carrying_the_output_of_four_names_both_numbers():
+    """Beside "whole genset, 4 units" a bare "1 of 1 unit" would read as a genset of one unit."""
+    trip = F.unit_out(genset(p0=2.0), False)
+    assert (trip.mw, trip.trips) == (pytest.approx(2.0), "1 of 1 unit carrying the output, 4 joined")
+    assert (trip.left.p0, trip.left.p_n) == pytest.approx((0.0, 9.0))
 
 
 def test_a_part_unit_leaves_the_largest_one_to_trip():
@@ -285,6 +292,17 @@ def test_the_study_trips_one_unit_and_shows_the_whole_genset_beside_it():
     assert whole["trips"].tolist() == ["whole genset, 3 units"] and whole["event"].tolist() == ["E3"]
     assert whole.at[0, "dp_mw"] == pytest.approx(g.p0)
     assert whole.at[0, "nadir_hz"] < row["nadir_hz"]
+
+
+def test_with_the_tie_closed_one_unit_of_four_decides_and_the_whole_genset_stands_beside_it():
+    """GEN1 at 2.4 MW joined with 4 x 2.5 MW beside a 1 MW battery: the same MW go, but three units stay."""
+    s = several()
+    s["campus"]["units"]["BESS1"].update(p_mw=t(1.0), s_mva=t(1.2))
+    _, st = study(s, rows_(load=12.8, pv=10.0, gen=2.4, bess=0.4), tie_open=())
+    row, whole = e3(st)
+    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 1 unit carrying the output, 4 joined")
+    assert whole["trips"].tolist() == ["whole genset, 4 units"]
+    assert F.passed(row["ok"]) and F.failed(whole.at[0, "ok"])
 
 
 def test_a_genset_of_unknown_size_keeps_the_whole_trip_and_has_one_row():

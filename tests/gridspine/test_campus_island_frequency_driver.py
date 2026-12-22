@@ -107,6 +107,25 @@ def test_the_bridge_and_the_planned_ramp_are_summarised(tmp_path):
     assert not summary["every_hour_e1"] and pd.read_csv(run / D.FREQ_E1_HOURLY_CSV).empty
 
 
+def test_a_last_block_that_never_settles_fails_its_hour_without_a_ups(tmp_path, monkeypatch):
+    """Every block it reached holds the limits and no UPS has a bridge row, so only ``pickup_complete`` says so."""
+    from gridspine.static import frequency as F
+
+    s = campus_spec(scenarios=("ups_bridged",))
+    del s["campus"]["units"]["UPS1"]
+    s["campus"]["island"]["pickup_blocks"] = t([2.0])
+    run = write_run(tmp_path / "run", s)
+    for name in ("campus_hourly.csv", ISLAND_UNIT_HOURLY_CSV):
+        table = pd.read_csv(run / name)
+        table[table["unit_id"] != "UPS1"].to_csv(run / name, index=False)
+    assert D.island_frequency_campus(run)["failing_hours"] == []
+    assert pd.read_csv(run / D.FREQ_EVENTS_CSV)["pickup_complete"].tolist() == [True]
+    monkeypatch.setattr(F, "_settle_time", lambda *a: math.inf)
+    assert D.island_frequency_campus(run)["failing_hours"] == [[2030, 0]]
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    assert events["ok"].tolist() == [True] and events["pickup_complete"].tolist() == [False]
+
+
 def test_a_planned_islanding_the_units_cannot_cover_is_summarised(tmp_path):
     # 60 MW of load against 10 PV, 5 + 5 genset and 20 BESS: about 45 MW to take over, 25 MW of room
     run = write_run(tmp_path / "run", campus_spec(scenarios=("planned",)), load=60.0)
