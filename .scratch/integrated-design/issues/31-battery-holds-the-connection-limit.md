@@ -3,7 +3,7 @@
 
 # 31 A battery counts at the grid connection only with a stated control
 
-Status: ready-for-agent, the coordinator opens the builder; plan to GK A2 (10) first. Decided by the owner (BATTERY-RELIEF-2)
+Status: ready-for-agent, the coordinator opens the builder; plan to GK A2 (11) first. Decided by the owner (BATTERY-RELIEF-2)
 Size: M
 Review: GK A2, GK GridSpine (the control's record), GK app if a page changes, second pass; the owner sees the list before the merge
 Blocked by: -. Merges before P0's PR 2
@@ -55,19 +55,24 @@ With the shipped sizes nothing changes either (run for the data centre, single a
 
 **So no figure of a shipped template is expected to move; projects of users can,** when the connection is small beside the load. The two cases above stay as tests.
 
-**Not covered by this count:** the certificate's own path with feeders (run for the data centre only, on P0's simulation), the grid area behind the import Link (`mc_zonal.py`), the stress scenarios, the firm capacity a battery is credited with (ELCC, reserve margin). The builder's list covers them.
+**Not covered by this count:** the certificate's own path with feeders (run for the data centre only, on P0's simulation), the grid area behind the import Link (`mc_zonal.py`), the stress scenarios, the firm capacity a battery is credited with (ELCC, reserve margin). The builder's list covers them or names them as not counted.
 
-## Two counts that differ: settle before a figure is quoted
+## Data centre with an added battery
 
-Data centre with added units, shipped sizes otherwise, in h/yr. GK A2 (10): 2,000 draws, own script. Planning lead (5): 60,000 draws, `battery_held_templates.py` with the added sizes set.
+Shipped sizes otherwise, in h/yr, 60,000 draws, the same for all columns (`battery_held_templates.py`). GK A2 (10) agrees after correcting its script (7.49, 17.47, 6.60 held).
 
-| Added | GK A2: help, held | Lead: help, held | Lead: battery removed |
+| Added | With help | Held | Battery removed |
 |---|---|---|---|
-| 20 MW battery | 7.5, 18.7 | 7.73, 7.74 | 18.24 |
-| 5 MW battery | 17.5, 18.7 | 17.31, 17.32 | 18.24 |
-| 5 MW genset, 5 MW battery | 6.6, 15.5 | 6.92, 6.92 | 15.00 |
+| 20 MW battery | 7.73 | 7.74 | 18.24 |
+| 5 MW battery | 17.31 | 17.32 | 18.24 |
+| 5 MW genset, 5 MW battery | 6.92 | 6.92 | 15.00 |
 
-GK A2's "held" equals the battery taken out altogether, also while the grid is out, which case 1 does not ask for. A bound by hand: with the connection up (39.8 MW) and a peak of 52.5 MW, a shortfall needs at least three of the four gensets out: 0.93 h/yr. So the rule cannot add 11 h/yr here. Sent to GK A2.
+**Withdrawn, do not quote:** "7.5 to 18.7", "17.5 to 18.7" and "6.6 to 15.5". That script read the grid as up in every hour. What does move: small sites with the connection at its limit, as in the two cases at the top.
+
+## Firm capacity (GK A2 (10))
+
+- **ELCC** goes through the same dispatch step: same rule, same PR.
+- **The reserve margin** is a row in the solve, so it can change sizes. Without a control the battery counts there only for the planned part (the load above the connection with every unit available), off the grid in full. Count first whether any template's size moves. If this makes the PR too large to review, it becomes a second PR right after, and until then the result names the difference.
 
 ## Tests, each with a mutant that fails it
 
@@ -76,6 +81,7 @@ GK A2's "held" equals the battery taken out altogether, also while the grid is o
 - Connection out: the battery helps as today, byte-identical.
 - A site without a connection in use: byte-identical.
 - A control that fails with a stated chance lies between the two figures.
+- **A hand case in which both the genset and the connection can fail,** with a mutant that treats the grid as always up. GK A2's first script had exactly that fault.
 
 ## Before the merge
 

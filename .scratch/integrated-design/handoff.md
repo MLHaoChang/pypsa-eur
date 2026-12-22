@@ -33,7 +33,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **Answers to come:** GK A2 (10), "fields fixed" for P0's records (new point 19: each figure says how the battery was treated), and its check of issue 31's counts; pages (3) and G (2) on what they were sent, both wait for a place.
+1. **Answers to come:** GK A2 (11), "fields fixed" for P0's records (new point 19: each figure says how the battery was treated); pages (3) and G (2) on what they were sent, both wait for a place.
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
 3. **Issue 07's plan** goes to GK A2 (10) and GK GridSpine (9) before any code.
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
@@ -41,7 +41,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
 8. **Issue 31:** ready, own PR before P0's PR 2. The owner sees the builder's list before the merge.
 9. **After REAL-RATE-1** (session_01G7qCuiSjTihzdc5boY1Qr3): run the hydrogen example again, and every staged baseline.
-10. **Issue 31's two counts** (GK A2 (10) and mine) differ on the data centre with added batteries; table in the issue. No figure for the owner before that is settled.
+10. **GK A2 (11) follows (10):** it gives "fields fixed" and reviews issue 31's plan; its id is with the coordinator.
 7. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting
