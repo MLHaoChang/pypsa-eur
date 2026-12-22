@@ -47,3 +47,24 @@ Status: `contracts.py` and its tests are written (27 pass). Nobody has reviewed 
 ## Not checked
 
 Whether the campus draft and the dispatch solve accept a second site transformer. A full-year run. The page.
+
+## Arrived after the hand-off (22 December), not built yet
+
+**Owner decisions, relayed by the coordinator**
+- ALL-TEMPLATES-1: `contracts.py` and `flow.py` take the site type from data; no code path asks for a template by name. Test that the records hold one example of every shipped template. PR body: a table per template (works, does not apply, missing with its issue). The microgrid follows in its own session.
+- GENERIC-1: where P0 touches data-centre-only code (`study_chain`, `run_profiles.DC_CHAIN_TEMPLATES`), use facts of the site instead of a template name; no figure changes on any shipped template. Send other finds to the planning lead.
+- RESULT-PAGE-1: arrangement A. Short and long interruptions are separate fields, the baseline kind is a field (default "as first dimensioned"), causes include combinations.
+
+**Page design:** `claude/integrated-design-pages` @6d916ac074e2a3bc38b63f756f0a03a3fc445cb7, `.scratch/integrated-design/pages/design.md`. UX (63) gave GO for the first slice with 22 conditions. They are in UX's two messages to session_01G7qCuk6HC2jucaKraRdhgu, not copied here: ask UX (session_01G7qCunPtuR2hUjVecTMxPV) for them before PR 2. The design is now with session_01G7qCunEAGPzG36azKgutp7.
+
+**What `contracts.py` still lacks for this**
+- Goal state with three values: reached (whole range at or under the limit), not reached (whole range over it), not decided. Today only `settled` plus `proof`. Also "no goal set" (`Goal` refuses an empty target list) and "no upgrade needed".
+- Baseline kind, with its heading and note from the result.
+- Energy not supplied and CO2 per simulated set: the first fits as an `Index`, CO2 has no field.
+- Every simulated set, not only the undominated ones in `curve`; "one fewer" is shown only from a simulated set.
+- Hours covered and whether they are scaled to a year; times per step; the engine of each check.
+- What changed since the run, as data the page can word: input, old and new value. The fingerprints alone only say that something changed.
+- Site facts and product goals (hydrogen, ammonia, exported energy). `Target.rule` allows only `<=`; a delivered amount needs `>=`.
+- An earlier result stays readable while a new run is running, cancelled or failed.
+
+**Checked for the page session:** the template models one week (168 h, each hour weighted 52.14), so the shortfall is one week scaled to a year. P0 has no resume: a new run starts from the beginning.
