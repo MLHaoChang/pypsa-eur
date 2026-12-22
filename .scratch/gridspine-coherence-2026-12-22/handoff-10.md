@@ -37,5 +37,5 @@ Each fix needs a test that fails first. Also from the review, not covered: deman
 
 1. `mutants.py` again on `pypsa_nodal.py` and `year_study.py`. The runs were stopped partway, on commit 5873995d6f. Survivors so far: the two tolerance comparisons at exactly 0.1 MW (equivalent), and `dispatch_source or {}` in `study_dispatch` (`year_study.py`), which the balance tests never reach with None.
 2. PR body: the hashes, the survivors, and that the panel still shows `ContractError("...")` around the message (existing behaviour, condition 10).
-3. Reviewers: GK "Review · GK — GridSpine gaps", `session_01G7qCuiTiVZrHA66KqMmx9n`. UX has not been told: UX 58 was inactive, and the coordinator was asked who covers it. Send the coordinator `review <pr>: second pass` when the PR is open.
+3. Reviewers: GK "Review · GK — GridSpine gaps", `session_01G7qCuiTiVZrHA66KqMmx9n`. UX: UX (59), `session_01G7qCunjy9oL7wbeRWj5SV8`, not told yet; send it the panel change before the PR. Send the coordinator `review <pr>: second pass` when the PR is open.
 4. Merge order with "GridSpine 01 (2)", agreed: the first PR ready merges first; the second merges master and re-runs `tests/gridspine/test_network_source_balance.py` and `test_saved_solve_gates.py`. Both edit `dispatch_from_network`.
