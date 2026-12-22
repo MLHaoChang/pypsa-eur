@@ -1925,7 +1925,8 @@ def _vs_period(lf, bus, period, rated_mw, imports=_Imports({}, {}, 0.0)):
     elif rated_mw is not None:
         planned, frm = rated_mw, f"planned load {rated_mw:.4g} MW: the rated import (the connection capacity) binds"
     else:
-        return "no converged hour imports from the grid and no rated import (the connection capacity) is entered"
+        planned, frm = 0.0, ("no converged hour imports from the grid and no rated import (the connection capacity) "
+                             "is entered")
     if imports.unsolved:
         lost = max(imports.unsolved, key=imports.unsolved.get)
         if imports.unsolved[lost] + imports.losses > planned:
@@ -1933,6 +1934,8 @@ def _vs_period(lf, bus, period, rated_mw, imports=_Imports({}, {}, 0.0)):
             frm = (f"planned load {planned:.4g} MW: the import of hour {lost} in the capacity expansion binds, with "
                    f"{imports.losses:.3g} MW for the campus losses, the most of the hours with a solution")
         frm = f"{frm}; {_unsolved_note(imports)}"
+    if rated_mw is None and planned <= 0:
+        return frm
     return planned, frm, pf, pf_note, e_pu, e_note, hour
 
 
