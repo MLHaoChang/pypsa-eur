@@ -8,7 +8,7 @@ import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
-import { zeroReasonText } from '../../results/fmea'
+import { modeName, zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
@@ -154,7 +154,7 @@ export function ResultsCard() {
   const isNoShortfall = (r: (typeof rows)[number]) =>
     r.zero_reason === 'no_shortfall' && !r.criticality_eur_per_year
   const risks = rows.filter(r => !isNoShortfall(r)).slice(0, 3)
-  const coped = rows.filter(isNoShortfall).map(r => riskName(r.name || r.mode_id))
+  const coped = rows.filter(isNoShortfall).map(r => modeName(r, riskName))
   const gaps = report ? notEstablishedNotes(report) : []
   // A cheaper battery duration the study's levers already found (WALK-IMPROVE-1).
   const levers = useHubLevers(!running && leversFinding(review?.findings) != null)
@@ -373,7 +373,7 @@ export function ResultsCard() {
           {risks.length > 0 && <ol data-testid="hub-results-risks" className="ml-4 list-decimal">
             {risks.map((r, i) => (
               <li key={r.mode_id} data-testid={`hub-results-risks-${i}`}>
-                {riskName(r.name || r.mode_id)}
+                {modeName(r, riskName)}
                 {r.criticality_eur_per_year != null && (
                   <span className="text-muted">
                     {' · '}{r.criticality_eur_per_year > 0

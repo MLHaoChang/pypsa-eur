@@ -93,9 +93,27 @@ export interface WorksheetRow {
   engine: string
   fidelity: string
   zero_reason?: ZeroReason | null
+  /** Links that fail with this one: a grid connection metered by two links. */
+  also_out?: string[]
+  connection_note?: string
   // Manual (class-D, expert) rows are fully editable and deletable;
   // computed rows expose ONLY the mitigability cell.
   editable: boolean
+}
+
+/** The links a failure row takes out besides its own (none on most rows). */
+export function alsoOut(r: { also_out?: unknown }): string[] {
+  return Array.isArray(r.also_out) ? r.also_out.filter((x): x is string => typeof x === 'string') : []
+}
+
+/** A failure row's name, with the links that fail with it: "grid_import, with grid_export".
+ *  `show` words each name (Guided's plain names). */
+export function modeName(
+  r: { name?: string; mode_id: string; also_out?: unknown }, show: (name: string) => string = n => n,
+): string {
+  const others = alsoOut(r)
+  const name = show(r.name || r.mode_id)
+  return others.length ? `${name}, with ${others.map(show).join(' and ')}` : name
 }
 
 export interface WorksheetSidecar {
@@ -139,6 +157,8 @@ export function mergeWorksheet(
       engine: String(r.engine ?? ''),
       fidelity: String(r.fidelity ?? ''),
       zero_reason: zeroReasonText(r.zero_reason) ? (r.zero_reason as ZeroReason) : undefined,
+      ...(alsoOut(r).length ? { also_out: alsoOut(r) } : {}),
+      ...(typeof r.connection_note === 'string' ? { connection_note: r.connection_note } : {}),
       editable: false,
     })
   }
@@ -221,7 +241,7 @@ export const WORKSHEET_CSV_HEADER = [
 
 export function worksheetCsvRows(rows: WorksheetRow[], guided = false, studyRows = false): unknown[][] {
   const out: unknown[][] = rows.map(r => [
-    r.mode_id, r.failure_class, r.component_class, r.name,
+    r.mode_id, r.failure_class, r.component_class, modeName(r),
     r.occurrence_per_year, r.occurrence_basis,
     r.severity_eur ?? '', r.criticality_eur_per_year ?? '', r.delta_eue_mwh ?? '',
     r.delta_eue_basis ?? '',

@@ -568,6 +568,82 @@ def basis_refused_entry(name, row) -> dict:
             "reason": refused_basis_reason(name, row["basis"])}
 
 
+def _one_way(n, name: str) -> bool:
+    """Whether the Link never flows backwards, by its static bound and its series."""
+    if not float(n.links.at[name, "p_min_pu"]) >= 0:
+        return False
+    series = n.links_t.p_min_pu
+    return name not in series.columns or bool((series[name] >= 0).all())
+
+
+def connection_pairs(n) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """The grid connections metered by two Links, read from the network alone.
+
+    A Link tagged ``eh_role = grid_import`` and a Link with exactly its buses
+    reversed, both one-way and the only two Links between those buses, are ONE
+    connection: one failure takes both out (OUTAGE-DATA-4). Returns
+    ``(pairs, unpaired)``: ``pairs`` maps each import Link to its export Link;
+    ``unpaired`` maps an import Link that has some export Link beside it, but
+    not as such a pair (parallel circuits, a two-way Link), to those Links.
+    """
+    links = n.links
+    pairs: dict[str, str] = {}
+    unpaired: dict[str, list[str]] = {}
+    if "eh_role" not in links.columns:
+        return pairs, unpaired
+    ends = {str(x): (str(links.at[x, "bus0"]), str(links.at[x, "bus1"])) for x in links.index}
+    for name in links.index[links["eh_role"].astype(str).str.strip() == "grid_import"]:
+        name = str(name)
+        here = ends[name]
+        reverse = [x for x, e in ends.items() if e == here[::-1] and x != name]
+        if not reverse:
+            continue
+        between = [x for x, e in ends.items() if e in (here, here[::-1])]
+        if len(between) == 2 and _one_way(n, name) and _one_way(n, reverse[0]):
+            pairs[name] = reverse[0]
+        else:
+            unpaired[name] = reverse
+    return pairs, unpaired
+
+
+def _close_links(nn, names):
+    """Force every Link of ``names`` out, static bounds and series alike;
+    returns the undo. An error part-way undoes what was done, then raises."""
+    static = {x: (float(nn.links.at[x, "p_max_pu"]), float(nn.links.at[x, "p_min_pu"]))
+              for x in names}
+    # Both time-series bounds — parity with DtC islanding / off_grid
+    # apply (P2 residual). Closing only p_max_pu leaves reverse flow
+    # on a bidirectional links_t.p_min_pu series.
+    series: dict[tuple[str, str], object] = {}
+    for x in names:
+        for attr in ("p_max_pu", "p_min_pu"):
+            t = getattr(getattr(nn, "links_t", None), attr, None)
+            if t is not None and x in getattr(t, "columns", []):
+                series[attr, x] = t[x].copy()
+
+    def undo():
+        live = nn.links
+        for x, (orig_max, orig_min) in static.items():
+            if x in live.index:
+                live.at[x, "p_max_pu"] = orig_max
+                live.at[x, "p_min_pu"] = orig_min
+        for (attr, x), values in series.items():
+            lt = getattr(getattr(nn, "links_t", None), attr, None)
+            if lt is not None and x in getattr(lt, "columns", []):
+                lt[x] = values
+
+    try:
+        for x in names:
+            nn.links.at[x, "p_max_pu"] = 0.0
+            nn.links.at[x, "p_min_pu"] = 0.0
+        for attr, x in series:
+            getattr(nn.links_t, attr)[x] = 0.0
+    except BaseException:
+        undo()
+        raise
+    return undo
+
+
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
@@ -584,6 +660,11 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     (``occurrence.basis_refusal``) builds no contingency, is not counted
     toward ``MAX_CLASS_B_LINKS`` and is never solved; it is returned on the
     second list, ``basis_refused_entry`` each.
+
+    The two Links of one grid connection (``connection_pairs``) go out
+    together. The pair is one contingency, under the import Link, or under the
+    export Link when only that one has usable data. When both have data and
+    they differ, each keeps its row, and both rows say it is one connection.
     """
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
@@ -593,6 +674,25 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     params = resolve_outage_params(n, "links")
     out: list[dict] = []
     refused: list[dict] = []
+    pairs, unpaired = connection_pairs(n)
+    partner = {**pairs, **{b: a for a, b in pairs.items()}}
+
+    def usable(name) -> bool:
+        row = params.loc[name]
+        if row["source"] == "missing" or basis_refusal(row) is not None:
+            return False
+        try:
+            cap = float(links.at[name, "p_nom"])
+        except (TypeError, ValueError):
+            return False
+        return math.isfinite(cap) and cap > 0
+
+    def same_data(a, b) -> bool:
+        # Two missing repair times are the same; NaN != NaN would say otherwise.
+        return all(params.at[a, c] == params.at[b, c]
+                   or (params.at[a, c] != params.at[a, c] and params.at[b, c] != params.at[b, c])
+                   for c in ("rate", "basis", "mttr_hours"))
+
     for name in links.index:
         row = params.loc[name]
         if row["source"] == "missing":
@@ -606,34 +706,27 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         if basis_refusal(row) is not None:
             refused.append(basis_refused_entry(name, row))
             continue
+        other = partner.get(str(name))
+        both = other is not None and usable(other)
+        if both and str(name) not in pairs and same_data(name, other):
+            continue  # the import Link's row covers this one
 
-        def mutate(nn, name=name):
-            lk = nn.links
-            orig_max = float(lk.at[name, "p_max_pu"])
-            orig_min = float(lk.at[name, "p_min_pu"])
-            lk.at[name, "p_max_pu"] = 0.0
-            lk.at[name, "p_min_pu"] = 0.0
-            # Both time-series bounds — parity with DtC islanding / off_grid
-            # apply (P2 residual). Closing only p_max_pu leaves reverse flow
-            # on a bidirectional links_t.p_min_pu series.
-            snap_t: dict[str, object] = {}
-            for attr in ("p_max_pu", "p_min_pu"):
-                t = getattr(getattr(nn, "links_t", None), attr, None)
-                if t is not None and name in getattr(t, "columns", []):
-                    snap_t[attr] = t[name].copy()
-                    t[name] = 0.0
+        def mutate(nn, names=(name,) if other is None else (name, other)):
+            return _close_links(nn, names)
 
-            def undo():
-                live = nn.links
-                if name in live.index:
-                    live.at[name, "p_max_pu"] = orig_max
-                    live.at[name, "p_min_pu"] = orig_min
-                for attr, series in snap_t.items():
-                    lt = getattr(getattr(nn, "links_t", None), attr, None)
-                    if lt is not None and name in getattr(lt, "columns", []):
-                        lt[name] = series
-
-            return undo
+        connection: dict = {}
+        if other is not None:
+            connection = {"also_out": [other],
+                          "supply_link": str(name) if str(name) in pairs else other}
+            if both and not same_data(name, other):
+                connection["connection_note"] = (
+                    f"{name} and {other} are the same connection, with different outage data. "
+                    "Each row takes both out: do not add the two rows up.")
+        elif str(name) in unpaired:
+            beside = ", ".join(unpaired[str(name)])
+            connection = {"connection_note": (
+                f"Not failed together with {beside}: there are more than two links between these buses, "
+                "or one of them runs both ways.")}
 
         out.append({
             "id": f"link:{name}:forced_outage",
@@ -644,6 +737,7 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
                 "basis": str(row["basis"]),
                 "mttr_hours": float(row["mttr_hours"]),
                 "in_metric_scope": link_in_electricity_metric_scope(n, name),
+                **connection,
             },
         })
     if len(out) > MAX_CLASS_B_LINKS:
@@ -673,7 +767,7 @@ def _process_loss_rows(network, rows, *, restored) -> None:
             continue
         meta = row["meta"]
         row["process_loss"] = {"status": "ok", **expected_outage_loss(
-            network, meta["name"], meta["mttr_hours"], meta["q"])}
+            network, meta.get("supply_link", meta["name"]), meta["mttr_hours"], meta["q"])}
 
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
@@ -788,6 +882,8 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                     severity_eur=severity, delta_eue_mwh=delta,
                     occurrence_per_year=occ, in_metric_scope=in_scope,
                     voll=voll),
+                # OUTAGE-DATA-4: only on a connection metered by two Links.
+                **{k: meta[k] for k in ("also_out", "connection_note") if k in meta},
             },
             "meta": meta,
         })

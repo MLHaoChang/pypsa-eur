@@ -985,6 +985,9 @@ export interface EhFmeaTopMode {
   delta_eue_basis?: string | null
   engine?: string
   note?: string
+  /** Links that fail with this one: a grid connection metered by two links. */
+  also_out?: string[]
+  connection_note?: string
 }
 
 /** Durable product artifact from GET /results/eh_reference_design. */

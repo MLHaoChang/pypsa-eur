@@ -241,7 +241,10 @@ def grid_connection_ledger(kv: float, transformer: bool, export: bool = False) -
             "(one failure in 48 years, 15 h)")
     if transformer:
         note += (" and one transformer with no spare (one failure in 65 years, 1,178.5 h), together "
-                 f"{hours} h/yr. The repair time shown is the average over both kinds of failure.")
+                 f"{hours} h/yr. The repair time shown is the average over both kinds of failure, so a store that "
+                 "bridges part of an outage makes the hours short read slightly too low: 0.1 % for 4 h of bridging, "
+                 "1.3 % for 24 h, 9 % for 100 h. The 1,178.5 h are the survey's estimate for work around the clock, "
+                 "not a measured time.")
     else:
         note += f", {hours} h/yr. The voltage does not change here, so no transformer is counted."
     if kv != 110.0:

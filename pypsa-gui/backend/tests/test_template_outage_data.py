@@ -10,6 +10,7 @@ connections below 110 kV have no source, and say so.
 
 from __future__ import annotations
 
+import math
 import re
 
 import pytest
@@ -151,8 +152,9 @@ def test_the_feeder_row_s_figures_follow_from_the_library():
     # The range: the same table's median repair, 35.0 h.
     median = cable.failure_rate_per_year * 35.0 + 0.02
     assert f"{median:.1f}" == "0.7"
-    assert "median of 35.0 h would give about 0.7 h/yr" in (
-        _rows("eh_microgrid")["hospital_feeder_mttr"]["note"]
+    assert (
+        "median of 35.0 h would give about 0.7 h/yr"
+        in (_rows("eh_microgrid")["hospital_feeder_mttr"]["note"])
     )
     # The microgrid's goal is 3 h/yr: met at 1.5 km, missed at 1.6 km.
     hours = [bop.unavailability(*bop.cable_feeder(km)) * HOURS for km in (1.5, 1.6)]
@@ -218,6 +220,28 @@ def test_the_connection_note_s_range_follows_from_its_sources():
     ):
         stated = text.split(" ")[0]
         assert f"{value:.{len(stated.split('.')[1])}f}" == stated
+        assert text in note
+
+
+def test_the_one_repair_time_reads_low_by_what_the_note_says():
+    # Hours short once a store has bridged S hours: each failure's repair is
+    # exponential, so its hours beyond S shrink by exp(-S / repair).
+    parts = [
+        (bop.BOP_LIBRARY[k].failure_rate_per_year, bop.BOP_LIBRARY[k].mttr_hours)
+        for k in ("hv_circuit_breaker_110kv", "power_transformer_above_10mva")
+    ]
+    lam, repair = bop.grid_connection(transformer=True)
+    note = _rows("eh_h2_hub")["grid_import_mttr"]["note"]
+    for bridged, text in (
+        (4, "0.1 % for 4 h"),
+        (24, "1.3 % for 24 h"),
+        (100, "9 % for 100 h"),
+    ):
+        two = sum(a * r * math.exp(-bridged / r) for a, r in parts)
+        one = lam * repair * math.exp(-bridged / repair)
+        stated = text.split(" ")[0]
+        places = len(stated.partition(".")[2])
+        assert f"{100 * (1 - one / two):.{places}f}" == stated
         assert text in note
 
 

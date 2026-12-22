@@ -44,7 +44,7 @@ import { GuideButton, useGuide } from '../../components/GuidedTour'
 import { prepareTaggingTour } from './prepareTaggingTour'
 import { InfoTip } from '../../layout/properties/cardKit'
 import type { ZeroReason } from './fmea'
-import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
+import { CRITICALITY_PER_YEAR_LABEL, modeName } from './fmea'
 import { verdictWord } from '../hubDesign/verdictWords'
 import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
@@ -612,7 +612,7 @@ export function fmeaTopCsvRows(
     m.rank,
     m.failure_class,
     m.component_class,
-    m.name,
+    modeName(m),
     m.criticality_eur_per_year ?? '',
     m.delta_eue_mwh ?? '',
     m.delta_eue_basis ?? '',
@@ -701,6 +701,8 @@ type FmeaRow = {
   delta_eue_mwh?: number | null
   /** P29 (B3): why a €0 row is €0 — forwarded as the backend sent it. */
   zero_reason?: ZeroReason | null
+  also_out?: string[]
+  connection_note?: string
 }
 
 /** C#14: what the fmea_top table's ΔEUE column is, said under the table. */
@@ -2114,7 +2116,10 @@ export function EhReferenceDesignPanel() {
                               {m.failure_class}
                             </td>
                             <td className="py-0.5 pr-3 font-sans">
-                              {m.component_class} {m.name ?? m.mode_id}
+                              {m.component_class} {modeName(m)}
+                              {m.connection_note && (
+                                <div className="text-[10px] text-muted">{m.connection_note}</div>
+                              )}
                             </td>
                             <td className="py-0.5 pr-3 text-right">
                               {m.criticality_eur_per_year != null

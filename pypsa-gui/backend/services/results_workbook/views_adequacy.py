@@ -214,7 +214,11 @@ def _fmea_row(m: dict) -> dict:
     # names no unit beyond EUR; its basis column says what it is.
     crit_col, sev_col, crit_says, sev_says = _BASES.get(
         b, ("criticality, EUR (see its basis)", "severity, EUR (see its basis)", b, b))
-    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-3]},
+    # A grid connection metered by two Links fails as one (OUTAGE-DATA-4).
+    also = ", ".join(str(x) for x in m.get("also_out") or [])
+    said = [f"Fails together with {also}." if also else "", m.get("connection_note") or ""]
+    note = " ".join(x for x in (m.get("note"), *said) if x) if any(said) else m.get("note")
+    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-3]}, "note": _scalar(note),
             "criticality basis": crit_says, "severity basis": sev_says,
             "ΔEUE basis": _DELTA_BASES.get(db, db),
             **{label: _num(m.get(field)) for field, label in _FMEA_VALUES.items()},

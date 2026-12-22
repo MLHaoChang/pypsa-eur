@@ -69,7 +69,11 @@ def test_template_is_feasible_tagged_and_mttr_safe(tid):
     # (OUTAGE-DATA-1), named with its one value: its drawn hours are checked
     # against the closed form in test_energy_hub_critical_feeder.py, and what
     # the full batteries at a week's start do is in its ledger row.
+    # The grid connection's repair time (OUTAGE-DATA-4) is the second, where a
+    # transformer is part of the connection.
     longer = {("site_transformer", 1178.5)} if tid.startswith("eh_datacenter") else set()
+    if T.grid_connection_outage(True)[0] == n.links["outage_rate_value"].get("grid_import"):
+        longer.add(("grid_import", 509.2))
     over = set()
     for df in (n.generators, n.links):
         if "mttr_hours" in df.columns:

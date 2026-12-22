@@ -34,6 +34,7 @@ import {
   type WorksheetRow,
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
+  modeName,
 } from './fmea'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
@@ -182,7 +183,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
       initialSortDir: studyRows ? null : 'desc',
       getValue: (r, k) => r[k],
       getSearchText: r =>
-        `${r.name} ${r.mode_id} ${r.mitigability} ${r.component_class}`.toLowerCase(),
+        `${modeName(r)} ${r.mode_id} ${r.mitigability} ${r.component_class}`.toLowerCase(),
     })
 
   // Mitigability edits: computed rows → overlays; manual rows → the row.
@@ -373,14 +374,14 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                 return (
                 <tr key={r.mode_id} className="border-b border-border/40"
                   title={`${engineText} ${GUIDED_FIDELITY_TIP[r.fidelity] ?? ''}`.trim()}>
-                  <td className="py-1 pr-2 font-mono">{r.name}
+                  <td className="py-1 pr-2 font-mono">{modeName(r)}
                     {!r.in_metric_scope && (
                       <span className="ml-1 text-[9px] text-muted"
                         title="Outside the electricity-only availability metric — reported, not counted.">
                         (not counted)
                       </span>
                     )}
-                  </td>
+                    {r.connection_note && <div className="font-sans text-[10px] text-muted">{r.connection_note}</div>}                  </td>
                   <td className="py-1 pr-2">
                     {cls ? <Term k={cls.k}>{cls.label}</Term> : r.failure_class}
                   </td>
@@ -438,14 +439,14 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             <tbody>
               {filtered.map(r => (
                 <tr key={r.mode_id} className="border-b border-border/40">
-                  <td className="py-1 pr-2 font-mono">{r.name}
+                  <td className="py-1 pr-2 font-mono">{modeName(r)}
                     {!r.in_metric_scope && (
                       <span className="ml-1 text-[9px] text-muted"
                         title="Outside the electricity-only availability metric — reported, not counted.">
                         (out of scope)
                       </span>
                     )}
-                  </td>
+                    {r.connection_note && <div className="font-sans text-[10px] text-muted">{r.connection_note}</div>}                  </td>
                   <td className="py-1 pr-2">{r.failure_class}</td>
                   <td className="py-1 pr-2 font-mono">{r.occurrence_per_year.toFixed(2)}
                     <span className="text-muted"> {r.occurrence_basis}</span></td>

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildManualRow, mergeWorksheet, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
+import { buildManualRow, mergeWorksheet, modeName, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
 import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import type { CoptPayload } from './adequacy'
 import { STUDY_REPRICE } from './fmeaSourceWords'
@@ -278,5 +278,25 @@ describe('unpriced study rows (template-e2e 24)', () => {
     const last = worksheetCsvRows(rows, false, true).at(-1)![0] as string
     expect(last).toContain('no price for undelivered energy')
     expect(last).toContain(STUDY_REPRICE)
+  })
+})
+
+describe('a connection metered by two links (OUTAGE-DATA-4)', () => {
+  const pair = { mode_id: 'link:grid_import:forced_outage', name: 'grid_import', also_out: ['grid_export'] }
+
+  it('names the link that fails with it, in the words of the page', () => {
+    expect(modeName(pair)).toBe('grid_import, with grid_export')
+    expect(modeName(pair, n => n.replace('_', ' '))).toBe('grid import, with grid export')
+    expect(modeName({ mode_id: 'm', name: 'tie' })).toBe('tie')
+  })
+
+  it('keeps both through the merge and the export, and adds nothing to other rows', () => {
+    const row = { ...copt.per_mode[0], ...pair, connection_note: 'Same connection.' }
+    const [merged] = mergeWorksheet({ ...copt, per_mode: [row] } as CoptPayload, null)
+    expect(merged).toMatchObject({ also_out: ['grid_export'], connection_note: 'Same connection.' })
+    expect(worksheetCsvRows([merged])[0][3]).toBe('grid_import, with grid_export')
+    const [plain] = mergeWorksheet(copt, null)
+    expect(plain).not.toHaveProperty('also_out')
+    expect(plain).not.toHaveProperty('connection_note')
   })
 })

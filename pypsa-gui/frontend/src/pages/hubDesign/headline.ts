@@ -4,6 +4,7 @@
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
+import { modeName } from '../results/fmea'
 import { displayName } from '../../utils/displayName'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
@@ -43,7 +44,7 @@ export function riskName(name: string): string {
 
 function topRisk(report: EhReferenceDesignReport | null): string {
   const row = report ? fmeaTopRows(report)[0] : undefined
-  return row ? riskName(String(row.name || row.mode_id)) : "the plan's energy limit"
+  return row ? modeName(row, riskName) : "the plan's energy limit"
 }
 
 /** Three significant digits, as the study start's refusal words the step. */

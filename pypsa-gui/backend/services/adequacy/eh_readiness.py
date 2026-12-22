@@ -226,6 +226,7 @@ def outage_scan(net, import_links) -> tuple[
     import math
 
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    from services.adequacy.sweep import connection_pairs
     from services.profile_shapes import _gen_category
 
     def finite(v) -> bool:
@@ -246,6 +247,8 @@ def outage_scan(net, import_links) -> tuple[
     by_class: dict[str, int] = {}
     missing: list[dict[str, str]] = []
     imports = set(import_links)
+    pairs, _unpaired = connection_pairs(net)
+    partner = {**pairs, **{b: a for a, b in pairs.items()}}
     for cls, attr in _OUTAGE_CLASSES:
         params = resolve_outage_params(net, attr)
         df = getattr(net, attr)
@@ -274,6 +277,13 @@ def outage_scan(net, import_links) -> tuple[
                 # A normally-open tie (p_max_pu 0) carries nothing: the study runs
                 # the site as an island, so its outage rate never enters it.
                 if thermal and _is_open_tie(net, name):
+                    thermal = False
+                # One connection, two meters: the other Link's data serve both.
+                other = partner.get(str(name))
+                if (thermal and other is not None
+                        and basis_refusal(params.loc[other]) is None
+                        and finite(params.at[other, "rate"])
+                        and finite(params.at[other, "mttr_hours"])):
                     thermal = False
             if thermal:
                 missing.append({"class": cls, "name": str(name)})
