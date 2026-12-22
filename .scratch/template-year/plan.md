@@ -56,7 +56,7 @@ Capacity factors of the wind for the three points tried (V90, 105 m): inland 51.
 - A week stands for the year only when every series is constant and nothing has a date: no maintenance window, no tariff by month, no dated import cap.
 - A real load that is the same every week is refused too, and named. The user can load a year, but cannot declare it away.
 - `year_snapshots` and `window_snapshots` move here; `eh_site` keeps its names.
-- Feeds `TimeBasis` of #3098, which today accepts 8,760 copied hours as unscaled. Slice 1 adds the repeated series as an optional field, agreed with P0 (6); #3098 does not wait.
+- Feeds `TimeBasis` of #3098, which today accepts 8,760 copied hours as unscaled. Slice 1 adds `repeated_series: tuple[str, ...]`, agreed with P0 (6): required, without a default, so a run that never looked cannot pass for one that found nothing. It raises `SCHEMA_VERSION`, builds on #3119 and refuses the word in `Result._check_validated`. #3098 does not wait.
 
 **`services/model_year.py`: the change.** `to_year(n, year)` gives a new network: 8,760 hours per period, every weight 1, periods and their weights, sizes and tables as they were.
 - Per series, in this order: a year the user loaded; a series its owner can write for any hours (`dc_load`); the project's `year_series` file; constant within the period, extended. Else it stops and lists every series without a year.
