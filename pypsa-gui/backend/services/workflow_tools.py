@@ -995,6 +995,11 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # E1-08: load growth scales a load typed as one number too; a solve from before did not. Appended only for
+    # a network with such a load and a factor.
+    from services.adequacy.demand import scaled_constant_loads
+    if scaled_constant_loads(n, ctx.solver_state["solver_config"]):
+        both("constant-load-growth/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]

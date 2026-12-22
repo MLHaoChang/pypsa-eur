@@ -17,11 +17,12 @@ everything else; ``lp_scaled_load_frame`` (the Results/Compare tabs) takes
 its fallback from here too. Three consumers, one rule — the rule is the LP's,
 verbatim (plan 12c v3.1 A1):
 
-* gated on ``cfg.multi_investment_periods``, a MultiIndex snapshot axis and a
-  non-empty ``loads_t.p_set`` — exactly the LP's gate;
-* ``loads_t.p_set`` COLUMNS only. A static ``loads.p_set`` is never scaled by
-  the LP and is never scaled here; scaling it would manufacture the very
-  mismatch this module removes (v3 review, finding 1);
+* gated on ``cfg.multi_investment_periods`` and a MultiIndex snapshot axis —
+  exactly the LP's gate;
+* a load with a profile, and a load typed as one number (E1-08): the scaled
+  frame gets a column for it, the number times each period's factor. Every
+  reader takes a load's column before its static ``loads.p_set``, the LP
+  included, so all of them see the same demand;
 * per-carrier first, legacy global second, identity third; non-finite or
   unparseable factors are identity; the carrier fallback is ``"unspecified"``.
 """
@@ -32,9 +33,30 @@ import math
 import pandas as pd
 
 
+def _constant_loads(n, p_set) -> list[str]:
+    """The loads typed as one number other than 0, with no profile."""
+    loads = getattr(n, "loads", None)
+    if loads is None or "p_set" not in loads.columns:
+        return []
+    typed = pd.to_numeric(loads["p_set"], errors="coerce")
+    return [
+        name for name, mw in typed.items()
+        if name not in p_set.columns and math.isfinite(mw) and mw != 0.0
+    ]
+
+
+def scaled_constant_loads(n, cfg) -> list[str]:
+    """The loads typed as one number that a factor scales. A solve from before
+    E1-08 left them unscaled, so the input fingerprint marks such a network."""
+    factors = load_scale_factors(n, cfg)
+    if not factors:
+        return []
+    return sorted({str(name) for _p, name, *_ in factors} - set(map(str, n.loads_t.p_set.columns)))
+
+
 def load_scale_factors(n, cfg) -> list[tuple]:
-    """``[(period, column, carrier_key, factor), ...]`` for every
-    (period, load column) whose resolved factor is not 1.0 — the LP's
+    """``[(period, load, carrier_key, factor), ...]`` for every
+    (period, load) whose resolved factor is not 1.0 — the LP's
     resolution, nothing else. Empty when the LP would scale nothing."""
     if cfg is None:
         return []
@@ -46,21 +68,22 @@ def load_scale_factors(n, cfg) -> list[tuple]:
         getattr(cfg, "multi_investment_periods", False)
         and (load_scalers or by_carrier_cfg)
         and isinstance(getattr(n, "snapshots", None), pd.MultiIndex)
-        and p_set is not None and not p_set.empty
+        and p_set is not None
     ):
         return []
+    names = [*p_set.columns, *_constant_loads(n, p_set)]
     from services.solver_service import _canonical_load_carrier_key
 
     loads = getattr(n, "loads", None)
     carrier_by_col: dict[str, str] = {}
     if loads is not None and "carrier" in loads.columns:
-        for col in p_set.columns:
+        for col in names:
             if col in loads.index:
                 carrier_by_col[col] = _canonical_load_carrier_key(loads.at[col, "carrier"])
             else:
                 carrier_by_col[col] = "unspecified"
     else:
-        for col in p_set.columns:
+        for col in names:
             carrier_by_col[col] = "unspecified"
 
     def _finite(raw):
@@ -71,9 +94,8 @@ def load_scale_factors(n, cfg) -> list[tuple]:
         return f if math.isfinite(f) else None
 
     out: list[tuple] = []
-    period_level = p_set.index.get_level_values(0)
-    for period in sorted(set(period_level)):
-        for col in p_set.columns:
+    for period in sorted(set(n.snapshots.get_level_values(0))):
+        for col in names:
             carrier_key = carrier_by_col.get(col, "unspecified")
             factor = None
             car_block = by_carrier_cfg.get(carrier_key)
@@ -107,7 +129,9 @@ def lp_demand_frame(n, cfg):
     factors = load_scale_factors(n, cfg)
     if not factors:
         return p_set
-    df = p_set.copy(deep=True)
+    df = p_set.reindex(n.snapshots) if p_set.empty else p_set.copy(deep=True)
+    for name in dict.fromkeys(col for _p, col, *_ in factors if col not in df.columns):
+        df[name] = float(n.loads.at[name, "p_set"])
     period_level = df.index.get_level_values(0)
     masks = {period: period_level == period for period, *_ in factors}
     for period, col, _carrier, factor in factors:

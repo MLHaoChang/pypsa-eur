@@ -1062,29 +1062,18 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         # drift (the fifteenth finding). The gate and the per-(period, carrier,
         # column) rule are that module's, applied here in place with the same
         # snapshot-and-restore as before.
-        from services.adequacy.demand import load_scale_factors
+        from services.adequacy.demand import load_scale_factors, lp_demand_frame
         _factors = load_scale_factors(n, cfg)
         if _factors:
-            p_set = n.loads_t.p_set
-            period_level = p_set.index.get_level_values(0)
-            applied: list[str] = []
-            original_p_set = p_set.copy(deep=True)
-            _masks = {period: period_level == period for period, *_ in _factors}
-            for period, col, carrier_key, factor in _factors:
-                p_set.loc[_masks[period], col] = p_set.loc[_masks[period], col] * factor
-                applied.append(f"{period}/{carrier_key}/{col}×{factor:g}")
-            if original_p_set is not None:
-                def _restore_p_set(orig=original_p_set):
-                    n.loads_t["p_set"] = orig
-                undo_actions.append(("call", _restore_p_set))
-                # Summarise — listing every (period, carrier, col) explosion in the
-                # log would be noisy on networks with many loads; collapse to
-                # unique (period, carrier) factor combos.
-                unique_combos = sorted(set(
-                    f"{a.split('/')[0]}/{a.split('/')[1]}×{a.split('×')[-1]}"
-                    for a in applied
-                ))
-                phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
+            def _restore_p_set(orig=n.loads_t.p_set):
+                n.loads_t["p_set"] = orig
+            n.loads_t["p_set"] = lp_demand_frame(n, cfg)
+            undo_actions.append(("call", _restore_p_set))
+            # Summarise — listing every (period, carrier, col) explosion in the
+            # log would be noisy on networks with many loads; collapse to
+            # unique (period, carrier) factor combos.
+            unique_combos = sorted({f"{period}/{carrier_key}×{factor:g}" for period, _col, carrier_key, factor in _factors})
+            phase(f"Applied per-carrier load scaling: {', '.join(unique_combos)}.")
 
         # 5b) VOLL (post-scaling sizing). Relocated from step 3 so the slack
         #    `p_nom` sees the loads AFTER step 5's per-period × per-carrier

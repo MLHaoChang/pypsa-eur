@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Load growth and load multipliers now also scale a load typed as one number. Until now only loads with a profile grew, and nothing said so. The solve, the reliability engines, the reserve margin and the investment case all read the same scaled demand. A solve of such a project reads out of date: solve it again.
