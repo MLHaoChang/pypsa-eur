@@ -83,7 +83,8 @@ Not compared: staged project in Guided, anything after an edit or a second solve
 | 28 | major | Investment-case workbook exports a stale report with no warning | code review |
 | 29 | major | Project report leaves out solved capacity, dispatch and storage | code review |
 | 30 | major | Workbook horizon energy ignores period length | code review |
-| 31 | minor | Workbook and carrier economics: missing storage, zero LCOE, fixed EUR label | code review || 32 | major | Transformer sizing drops load-flow cases that do not converge | code review |
+| 31 | minor | Workbook and carrier economics: missing storage, zero LCOE, fixed EUR label | code review |
+| 32 | major | Transformer sizing drops load-flow cases that do not converge | code review |
 | 33 | major | PSS/E case shows standby gensets as running | code review and exported file |
 | 34 | major | PSS/E RAW grid source impedance is hard-coded | code review and exported file |
 | 35 | major | PowerFactory export writes gensets as static generators | code review and exported file |
