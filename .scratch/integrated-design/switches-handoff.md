@@ -41,7 +41,12 @@ For 2b:
 
 - **#3094** (slice 1) @c512bdcc: in batch 6, nothing to do.
 - **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK OK, UX OK and SECURITY OK on that head. Open: second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns; #3100 is third on its list. CI had just started. Then `ready for batch <full sha>` to Merge lead (6), session_01G7qCukWLJoRyh4nHLDzqTs.
-- **#3105** @28cde6680b37d1d6b386ade76d844c486a49b2c9: `run_ratings` reads the campus file in the right place, with a test. GK GridSpine (11), session_01G7qCumvtCyjPtUgEFCyGuu, is asked; no second pass asked yet. It files issue 26 (a campus without units: KeyError), which no open PR fixes.
+- **#3105** @28cde6680b37d1d6b386ade76d844c486a49b2c9: **GK NOT OK** from GK GridSpine (11), session_01G7qCumvtCyjPtUgEFCyGuu; full text on the PR. The path is right, but the connection capacity as base lets a case pass falsely (a 60 MW plant at a 100 MW connection). Nothing of this is started:
+  1. The capacity is the rated power only when the campus has no load, no `tie_normally_open`, and a capacity not above the summed `p_mw` of generating units and batteries. Otherwise no rated power, the checks stay "unknown".
+  2. The reason names the cause and what to do; ask UX for the words.
+  3. The source of the entry is carried, so an assumed capacity reads as assumed.
+  4. A test for each and for the droop case; a literal in the backend test that compares with `run_ratings` itself; release note, function text and PR body corrected.
+  Then second pass and UX. Security is not needed.
 - Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, fixes the uncaught errors of "Draft again" and touches `_refuse_dropping_switches` too: agree who lands first. It is also asked whether it takes issue 26; no answer yet.
 
 ## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d, no PR yet
@@ -66,6 +71,8 @@ Conditions of the GO:
 6. **Switch loading** is a sum of complex currents (P and Q; all branches, loads, units and shunts of that side). Hand test with different power factors on the two sides. A switch that is not evaluated keeps the whole result from reading "pass".
 7. **Closed coupler and N-1:** the 120 % test also with two transformers of different impedance, each against its own rating. One test of a closed coupler next to the connection point: `held_groups` takes in the joined bus.
 8. **Transfer switch:** open, on the first and on the second source, not only the coupler. At least one test campus without a data centre (GENERIC-1).
+
+From (11), where it is sharper than the list: "no supply" is its own state and is named first; no text says that the load flow did not converge. "Any other NaN is a fail" applies to an hour that converged; one that did not converge keeps its present wording. A loaded bus that is fed only while a healthy transformer is out fails, one test on exactly that. (10)'s text wins where the two differ.
 
 "Any other voltage NaN is a fail" can change a campus without switches. The S10 table must show that no shipped template changes; if one does, report it before going on. If switch loading becomes its own PR, 2b says "not evaluated" for every closed switch until then.
 
