@@ -175,7 +175,8 @@ jobs:
   #   gui-backend-tests    the pytest suite, split by file into 8 shards, each run with
   #                        pytest-xdist across the runner's cores (`-n auto --dist
   #                        loadfile`: a file stays in one worker process)
-  #                        (`--num-shards`/`--shard-id`, tests/_shard.py)
+  #                        (`--num-shards`/`--shard-id`, tests/_shard.py, packed by
+  #                        the times in tests/shard_times.json)
   #   gui-backend-qa       the pilot evaluation gate and the qa_*.py drivers,
   #                        once, beside the shards
   #   gui-backend          "GUI backend", the check branch protection and the
@@ -233,7 +234,8 @@ jobs:
         mkdir -p pypsa-gui/backend/test-results
         pixi run gui-tests \
           --num-shards=8 --shard-id=$(( ${{ matrix.shard }} - 1 )) \
-          -n auto --dist loadfile \
+          -n auto --dist loadfile --no-loadscope-reorder \
+          --shard-record=test-results/shard-record.json \
           --junitxml=test-results/junit.xml --durations=30 -vv \
           2>&1 | tee pypsa-gui/backend/test-results/pytest.log
 
@@ -308,6 +310,21 @@ jobs:
       run: |
         echo "changes=$CHANGES shards=$TESTS qa=$QA"
         [ "$CHANGES" = success ] && [ "$TESTS" = success ] && [ "$QA" = success ]
+
+    - uses: actions/checkout@v7
+      if: needs.changes.outputs.gui_backend == 'true'
+
+    - name: Download the shard reports
+      if: needs.changes.outputs.gui_backend == 'true'
+      uses: actions/download-artifact@v4
+      with:
+        pattern: gui-backend-shard-*
+        path: ${{ runner.temp }}/shards
+
+    # A file in no shard would read as green while never running.
+    - name: Every test file ran in exactly one shard
+      if: needs.changes.outputs.gui_backend == 'true'
+      run: python3 pypsa-gui/backend/tools/check_shards.py "$RUNNER_TEMP/shards"
 
   # The pypsa-gui FRONTEND suite (vitest) and type-check. Until this job
   # existed no workflow ran `npm`/`vitest` at all, so the ~1,900 frontend tests
