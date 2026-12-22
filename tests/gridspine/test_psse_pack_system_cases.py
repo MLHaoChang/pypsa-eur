@@ -109,6 +109,7 @@ def exported(tmp_path_factory):
         system_cases=CASES,
         dispatch_rows={"peak": rows(), "night": night_rows()},
         chain_fingerprint=CHAIN,
+        chain_stage="planning",
     )
     pack = b.path / PP.SUBDIR
     return b, pack, json.loads((pack / "manifest.json").read_text())
@@ -372,7 +373,7 @@ def test_the_manifest_binds_case_raw_and_playback(exported):
     new |= {f"run_{c.case_id}.py" for c in CASES}
     assert new < set(m["files"]) and len(m["files"]) == len(sha) - 1
     assert all(m["files"][f] == sha[f] for f in m["files"])
-    assert m["chain_fingerprint"] == CHAIN
+    assert (m["chain_fingerprint"], m["chain_stage"]) == (CHAIN, "planning")
     assert list(m["system_cases"]) == [c.case_id for c in CASES]
     assert {p: (v["raw"], v["sha256"]) for p, v in m["dispatch_points"].items()} == {
         p: (f"dp_{p}.raw", sha[f"dp_{p}.raw"]) for p in ("peak", "night")
@@ -429,7 +430,7 @@ def test_an_angle_channel_has_no_base_to_verify(tmp_path, direct):
 def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     _b, pack, m = exported
     text = (pack / "README.md").read_text()
-    assert f"- fingerprint: `{CHAIN}`" in text
+    assert f"- record: the planning stage's\n- fingerprint: `{CHAIN}`" in text
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
     assert "| `dp_peak.raw` | (3, '1') | none |" in text  # unit_trip: no parameters
@@ -828,6 +829,7 @@ def test_the_bundle_names_a_dispatch_point_it_cannot_apply(
     "kw, why",
     [
         (dict(chain_fingerprint="abc"), "chain_fingerprint 'abc'"),
+        (dict(chain_fingerprint=CHAIN), "chain_stage together, or neither"),
         (dict(system_cases=[sys_case()]), "together, or neither"),
         (dict(cases=[sys_case(target=PV)]), "target: machine"),
         (
@@ -1239,6 +1241,33 @@ def _edit(pack, change):
     (pack / "manifest.json").write_text(json.dumps(m))
 
 
+def test_a_pack_from_before_the_stage_was_cited_still_reads(fresh):
+    """DC 47 wrote the fingerprint alone; a stage alone was never written, so it is refused."""
+    path = fresh / "system_cases.json"
+    written = json.loads(path.read_text())
+    del written["chain_stage"]
+    path.write_text(json.dumps(written))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _edit(
+        fresh,
+        lambda m: [m.pop("chain_stage"), m["files"].update({path.name: sha})],
+    )
+    assert read_manifest(fresh)["chain_fingerprint"] == CHAIN
+    del written["chain_fingerprint"]
+    path.write_text(json.dumps({**written, "chain_stage": "ram"}))
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    _edit(
+        fresh,
+        lambda m: [
+            m.pop("chain_fingerprint"),
+            m.update(chain_stage="ram"),
+            m["files"].update({path.name: sha}),
+        ],
+    )
+    with pytest.raises(ContractError, match="chain_stage without a chain_fingerprint"):
+        read_manifest(fresh)
+
+
 def test_the_read_back_accepts_the_pack_and_lists_its_system_results(fresh):
     assert read_manifest(fresh)["chain_fingerprint"] == CHAIN
     (fresh / "results").mkdir()
@@ -1352,6 +1381,9 @@ PLAY = ("system_cases", "sys_load_playback")
         (_set("chain_fingerprint", to=CHAIN + "0"), "is not 64 lower-case hex"),
         (_set("chain_fingerprint", to="junk"), "chain_fingerprint 'junk' is not 64"),
         (_set("chain_fingerprint", to=None), "chain_fingerprint None is not 64"),
+        (_set("chain_stage", to="dispatch"), "chain_stage differs from"),
+        (lambda m: m.pop("chain_stage"), "chain_stage differs from"),
+        (_set("chain_stage", to="Planning "), "chain_stage 'Planning ' is not a stage"),
     ],
 )
 def test_a_changed_manifest_entry_is_refused_by_name(fresh, change, why):

@@ -106,6 +106,7 @@ from gridspine.handoff.test_battery import (
     validate_battery,
     voltage_factor,
 )
+from gridspine.schema.chain import chain_record
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import R20_WRITTEN, export_note
 
@@ -612,6 +613,7 @@ def write_emt_pack(
     ratings=None,
     network=False,
     chain_fingerprint=None,
+    chain_stage=None,
     playback=None,
 ) -> EmtPack:
     """
@@ -630,12 +632,15 @@ def write_emt_pack(
     ``network`` (DC 50) adds the campus network at its dispatch point
     (:mod:`gridspine.handoff.emt_network`: ``network/*.csv`` and the builder
     stub), its gaps in ``to_be_supplied.csv``; the bundle passes it, the
-    standalone writer keeps its bytes. ``chain_fingerprint`` is cited in the
-    manifest only when given, as ``model_set_id`` is. ``playback``
+    standalone writer keeps its bytes. ``chain_fingerprint`` and
+    ``chain_stage`` (the study-chain record cited, and its stage; one never
+    without the other) are in the manifest only when given, as
+    ``model_set_id`` is. ``playback``
     (an ``emt_playback.Playback``) adds the sub-second load windows
     (``playback/*.csv``), or, with no window, the reason in
     ``to_be_supplied.csv``.
     """
+    cited = chain_record("EMT pack", chain_fingerprint, chain_stage)
     if ratings is not None:
         check_plant_ratings(ratings, campus)
     out = Path(outdir)
@@ -722,7 +727,9 @@ def write_emt_pack(
         net_texts, net_gaps = NET.network_texts(campus.net, campus.windings, hour=True)
         texts.update(net_texts)
         supply += net_gaps
-        texts[README] += NET.README_NOTE
+        texts[README] += NET.readme_note(chain_stage)
+    elif cited:
+        texts[README] += f"\n{NET.tied_to(chain_stage)}\n"
     if playback is not None:
         loads = NET.network_tables(campus.net, campus.windings, hour=True).injections
         play_texts, play_gaps = PLAY.playback_texts(playback, loads)
@@ -759,8 +766,7 @@ def write_emt_pack(
     }
     if model_set_id is not None:
         manifest["model_set_id"] = str(model_set_id)
-    if chain_fingerprint is not None:
-        manifest["chain_fingerprint"] = str(chain_fingerprint)
+    manifest.update(cited)
     if ratings is not None:
         manifest.update(ratings.as_dict())
     (out / MANIFEST).write_text(_dumps(manifest), encoding="utf-8", newline="\n")
@@ -773,7 +779,13 @@ BUNDLE_DIR = "emt"
 
 
 def bundle_emt_pack(
-    bundle_dir, campus, rows, ratings=None, chain_fingerprint=None, playback=None
+    bundle_dir,
+    campus,
+    rows,
+    ratings=None,
+    chain_fingerprint=None,
+    chain_stage=None,
+    playback=None,
 ) -> dict:
     """
     The EMT pack inside a campus bundle (``<bundle>/emt/``), for its manifest.
@@ -784,7 +796,7 @@ def bundle_emt_pack(
     (any :class:`ContractError`, e.g. R/X = 0 at the PCC or a workbook field
     with no unit), so the PSS/E bundle is still written and the refusal is
     recorded, not dropped. Any other exception propagates. ``ratings``
-    (GC-28), ``chain_fingerprint`` and ``playback`` (DC 50) are passed to
+    (GC-28), the study-chain record and ``playback`` (DC 50) are passed to
     :func:`write_emt_pack`, which also writes the network at this hour.
     """
     installed = set(rows.loc[rows["status"] == 1, "unit_id"])
@@ -798,6 +810,7 @@ def bundle_emt_pack(
             ratings=ratings,
             network=True,
             chain_fingerprint=chain_fingerprint,
+            chain_stage=chain_stage,
             playback=playback,
         )
     except ContractError as e:  # EmtPackError and the workbook's refusals
