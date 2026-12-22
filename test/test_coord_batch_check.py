@@ -511,6 +511,14 @@ def test_a_batch_that_conflicts_with_master_blocks(hub):
     hub.blocked("BLOCKS: the batch does not merge cleanly with master")
 
 
+@pytest.mark.parametrize("change", ["closed", "another base"])
+def test_a_batch_pr_must_be_open_against_master(hub, change):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    pr = hub.api[f"pulls/{BATCH}"]
+    pr |= {"state": "closed"} if change == "closed" else {"base": {"ref": "dev"}}
+    hub.blocked(f"BLOCKS: #{BATCH} is not an open batch PR against master")
+
+
 def test_a_failing_git_command_stops_the_check():
     code = "import batch_check; batch_check.git('rev-parse', '--verify', 'nope')"
     res = subprocess.run(
