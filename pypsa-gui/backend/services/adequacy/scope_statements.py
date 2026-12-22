@@ -267,6 +267,14 @@ def feeders_miss_text(entries: list[dict]) -> str:
     )
 
 
+def _study(known: set[str]) -> str:
+    """What the hub study does with feeders whose hours are ``known`` this way."""
+    if "no" in known:
+        hours = "they" if known == {"no"} else "some of these hours"
+        return f" does not certify the goal while {hours} are not known"
+    return "'s verdict takes them into account"
+
+
 def _feeders(entries: list[dict]) -> tuple[list[dict], list[dict]]:
     """The feeders of loads that must stay on (``critical_feeders.left_out_feeders``):
     ``(left out, in the figure)``. Exact hours are in it."""
@@ -285,7 +293,7 @@ def _feeders(entries: list[dict]) -> tuple[list[dict], list[dict]]:
             left_out,
             lambda e: f"Outages of {_with_hours(e)} are not counted here, although "
             f"{_they_feed(e)} loads that must stay on. The real shortfall can be "
-            "higher. The energy hub study's verdict takes them into account.",
+            f"higher. The energy hub study{_study({x['known'] for x in e})}.",
         ),
         say(
             "feeder_counted",
