@@ -113,7 +113,7 @@ def main() -> int:
             if not _is_full(artifacts):
                 if args.runs:
                     sys.exit(f"run {run} has no complete set of shard reports")
-                continue  # no backend change in that run
+                continue  # not a full run
             times: dict[str, float] = {}
             for part in pool.map(lambda a: _report(args.repo, a), artifacts):
                 times.update(part)

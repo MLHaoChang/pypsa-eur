@@ -19,9 +19,10 @@
 # test, frontend tool-list test or catalogue inventory check on the trial merge,
 # or any check run on the head that is not success or skipped (or that it could
 # not read), a workflow run on the head that has not completed (or no Test run
-# yet), a GK/UX "NOT OK" PR comment newer than that reviewer's last OK, a GK or
-# UX OK missing or stale where the PR's files need it (see "Required reviews"),
-# or a live coordination-file change with no matching template change. Docs-only
+# yet), a GK/UX/SECURITY "NOT OK" PR comment newer than that reviewer's last OK, an
+# OK missing or stale where the PR's files need it (see "Required reviews"), a batch
+# that batch_check.py refuses, or a live coordination-file change with no matching
+# template change. Docs-only
 # overlap and files identical on both sides are reported, not fatal. A code
 # overlap is waived when the trial merge is clean, the semantic tests pass and
 # the tests that exercise each overlapping file pass (see "code overlap tests").
@@ -464,6 +465,8 @@ verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at
         if [[ $who == GK ]]; then gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | gk_gated | sed -n 1p)
         else gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | ux_gated | sed -n 1p); fi
         [[ -z $gated ]] || { ok=0; break; }
+        # A gate file it changed, even one the PR as a whole leaves alone.
+        [[ $who == UX ]] || { gated=$(python3 "$script_dir/gate_files.py" "$p1" "$c") && [[ -z $gated ]]; } || { ok=0; break; }
       # A clean master merge: two parents, the second already in master, and a
       # tree equal to merge-tree of the two parents.
       elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \

@@ -41,7 +41,7 @@
 # backend tests are not accounted for (ci_required.py): on a batch PR "GUI backend",
 # every "GUI backend shard i/N" and the QA job, on any other PR "GUI backend (affected
 # tests only)". READY means CI is done, not that the PR can be merged: premerge.sh says
-# that, and only of a batch PR.
+# that (with batches only, never of a member PR).
 #
 # Environment: PREMERGE_REMOTE (default origin), PREMERGE_REPO (default
 # MLHaoChang/pypsa-eur), CIWAIT_INTERVAL (seconds, default 240).

@@ -771,6 +771,19 @@ def test_an_ok_for_a_gate_file_holds_only_on_the_exact_head(repos, later):
     assert f"SECURITY OK @{old}: stale" in res.stdout
 
 
+def test_an_ok_does_not_carry_over_a_commit_that_takes_a_gate_file_back(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/a.py": "a\n", ".github/workflows/x.yaml": "x\n"})
+    ok = git(remote, "rev-parse", "refs/pull/7/head")
+    git(remote, "checkout", "-q", "pr")
+    (remote / ".github/workflows/x.yaml").unlink()
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "take it back"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[f"GK OK @{ok}: checked"], PREMERGE_WAIVE="")
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"GK OK @{ok}: stale" in res.stdout
+
+
 def test_a_security_not_ok_blocks_any_pr(repos):
     remote, clone = repos
     head = publish_pr(remote, {"a.py": "a2\n"})

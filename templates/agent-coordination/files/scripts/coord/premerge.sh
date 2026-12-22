@@ -351,6 +351,8 @@ verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at
         if [[ $who == GK ]]; then gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | gk_gated | sed -n 1p)
         else gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | ux_gated | sed -n 1p); fi
         [[ -z $gated ]] || { ok=0; break; }
+        # A gate file it changed, even one the PR as a whole leaves alone.
+        [[ $who == UX ]] || { gated=$(python3 "$script_dir/gate_files.py" "$p1" "$c") && [[ -z $gated ]]; } || { ok=0; break; }
       # A clean base-branch merge: two parents, the second already in the base, and a
       # tree equal to merge-tree of the two parents.
       elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
