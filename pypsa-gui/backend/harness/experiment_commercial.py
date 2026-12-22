@@ -632,16 +632,20 @@ def comparison_case(root, record, out):
 
 
 def deltas(case, base):
-    """Case minus baseline_case for the step's NPV (and IRR when both have one), or None when not finite."""
+    """Case minus baseline_case for the step's NPV (and IRR when both have one), or None when a delta is not
+    finite. delta_pct is relative to |baseline|, and null for a zero or vanishing baseline."""
     out = {}
     for metric, unit in (("npv", case.get("currency")), ("irr", "fraction")):
         a, b = case.get(metric), base.get(metric)
         if a is None or b is None:
             continue
         delta = a - b
-        pct = delta / b * 100 if b else None
-        if not math.isfinite(delta) or pct is not None and not math.isfinite(pct):
+        if not math.isfinite(delta):
             return None
+        # Against |baseline|, so a gain on a negative NPV reads positive; null when it would not be finite.
+        pct = delta / abs(b) * 100 if b else None
+        if pct is not None and not math.isfinite(pct):
+            pct = None
         out[metric] = dict(
             case=dict(value=a, unit=unit),
             baseline_case=dict(value=b, unit=unit),

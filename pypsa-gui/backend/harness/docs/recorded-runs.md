@@ -298,7 +298,10 @@ is the one commercial shape with an adapter (`services/experiments.py` `commerci
 - `prepare_experiment` goes through the Results panel's guards (`ic_sensitivity._binding`, each
   refusal its own `ic_sensitivity_*` kind) and freezes the saved input fingerprint and the investment
   case's assumptions hash in the preflight (`baseline.kind: investment_case`). A recorded-run baseline
-  refuses (`experiment_baseline_unavailable`). A later edit reads the preflight `stale`.
+  refuses (`experiment_baseline_unavailable`). A later edit, or a guard that refuses on content
+  (unsaved, no case, case stale, campus), reads the preflight `stale`; a busy or held binding
+  (`ic_sensitivity_network_busy`, `ic_sensitivity_case_running`) or an unreadable saved project reads
+  `{status: unchecked, reason}` (could not check). Neither is current, so advance refuses both.
 - `advance_experiment` arms the ledger (`commercial-sensitivity-case-ledger`) and offers exactly
   `run_investment_sensitivity_step {driver, side}`, then the bounded `wait_for_job`. The step still
   shows its own card; a declined card queues nothing. The attempt is recorded before the handler runs,
@@ -309,7 +312,7 @@ is the one commercial shape with an adapter (`services/experiments.py` `commerci
   failed or stale step reads `failed` with no values.
 - `compare_experiments` pairs only two commercial cases (protocol `commercial-case-comparison/1`,
   NPV and IRR deltas) on the same prepared baseline; a commercial case beside a network case is
-  `comparison_kind_differs`.
+  `comparison_kind_differs`. `delta_pct` is relative to |baseline| and null when not finite.
 
 New single-case submissions also carry a native fence and bounded submission
 checkpoints. `reconcile_experiment` is a destructive-tier, exact-receipt-bound

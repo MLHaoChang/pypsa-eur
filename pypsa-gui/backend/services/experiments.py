@@ -608,18 +608,37 @@ def commercial_binding(key: str) -> dict:
     return binding
 
 
-def commercial_current(record: dict) -> bool:
-    """Whether the saved project and its investment case are still the ones the preflight froze."""
+# A guard that refuses because the inputs are busy or held cannot say whether they changed; every other
+# guard refuses because of what the saved project or its investment case now holds (GK B (112) P8).
+_COMMERCIAL_UNCHECKED_GUARDS = frozenset({'ic_sensitivity_network_busy', 'ic_sensitivity_case_running'})
+
+
+def commercial_state(record: dict) -> tuple[str, str | None]:
+    """('current', None), ('stale', why) when the saved project or its investment case differs from what
+    the preflight froze, or ('unchecked', why) when it could not be read now (busy, held or unreadable)."""
     preflight = record.get('preflight') or {}
     try:
         if str(PyPSAService.get_active_context().project_uuid) != record['project_id']:
-            return False
+            return 'stale', 'experiment_context_changed'
         binding = commercial_binding(commercial_key(record['cases']))
-        return (binding['project'] == record['project_id']
+    except HTTPException as exc:
+        kind = exc.detail.get('error_kind') if isinstance(exc.detail, dict) else None
+        return ('unchecked' if kind in _COMMERCIAL_UNCHECKED_GUARDS
+                or not str(kind or '').startswith('ic_sensitivity_') else 'stale'), kind
+    except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError):
+        return 'unchecked', 'experiment_source_unavailable'  # unreadable: never current, never "changed"
+    try:
+        same = (binding['project'] == record['project_id']
                 and binding['fingerprint'] == preflight['input_fingerprint']
                 and binding['assumptions_hash'] == preflight['baseline']['assumptions_hash'])
-    except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError, HTTPException):
-        return False  # an unreadable saved project reads stale, never current
+    except (KeyError, TypeError):
+        return 'unchecked', 'experiment_source_unavailable'
+    return ('current', None) if same else ('stale', 'experiment_context_changed')
+
+
+def commercial_current(record: dict) -> bool:
+    """Whether the saved project and its investment case are still the ones the preflight froze."""
+    return commercial_state(record)[0] == 'current'
 
 
 def _public_preflight(record):
@@ -627,7 +646,10 @@ def _public_preflight(record):
     if not preflight:
         return {'status': 'not_prepared'}
     if record['domain'] == 'commercial':
-        return copy.deepcopy(preflight) if commercial_current(record) else {'status': 'stale'}
+        state, why = commercial_state(record)
+        if state == 'current':
+            return copy.deepcopy(preflight)
+        return {'status': state, 'reason': why} if state == 'unchecked' else {'status': 'stale'}
     try:
         ctx = PyPSAService.get_active_context()
         from services.workflow_tools import input_digest_set, one_input_walk

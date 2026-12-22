@@ -283,11 +283,35 @@ def test_a_changed_input_after_prepare_makes_it_stale_and_refuses_advance(
     assert ex.get_experiment(eid)["execution_available"] is False
 
 
-def test_a_guard_refusing_after_prepare_reads_stale(commercial):
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "ic_sensitivity_unsaved",
+        "ic_sensitivity_no_case",
+        "ic_sensitivity_case_stale",
+        "ic_sensitivity_campus_unsupported",
+    ],
+)
+def test_a_content_guard_refusing_after_prepare_reads_stale(commercial, kind):
     eid = prepared()
-    commercial.state["refuse"] = "ic_sensitivity_unsaved"
+    commercial.state["refuse"] = kind
     assert ex.get_experiment(eid)["preflight"] == {"status": "stale"}
     refused("experiment_preflight_required", arm, eid)
+
+
+@pytest.mark.parametrize(
+    "kind", ["ic_sensitivity_network_busy", "ic_sensitivity_case_running"]
+)
+def test_a_busy_or_held_binding_reads_could_not_check(commercial, kind):
+    eid = prepared()
+    commercial.state["refuse"] = kind
+    assert ex.get_experiment(eid)["preflight"] == {
+        "status": "unchecked",
+        "reason": kind,
+    }
+    refused("experiment_preflight_required", arm, eid)
+    commercial.state["refuse"] = None  # once free, the same inputs read current again
+    assert ex.get_experiment(eid)["preflight"]["status"] == "validated"
 
 
 # ── advance: the exact next_call, then the bounded wait ────────────────────
@@ -568,9 +592,7 @@ def test_a_manifest_that_does_not_bind_the_preflight_never_completes(
         and view["result_available"] is False
         and "npv" not in view
     )
-    assert view["last_error"] in (kind, "experiment_source_unavailable"), view[
-        "last_error"
-    ]
+    assert view["last_error"] == kind, view["last_error"]
 
 
 def test_a_missing_section_is_not_available_evidence(commercial, monkeypatch):
@@ -1053,14 +1075,21 @@ def test_an_edit_after_arming_refuses_a_further_advance_before_submission(commer
     assert not commercial.q.jobs and ledger(commercial, eid)["status"] == "ready"
 
 
-def test_an_unreadable_saved_project_reads_stale(commercial, monkeypatch):
+@pytest.mark.parametrize("error", [OSError, RuntimeError, KeyError, ValueError])
+def test_an_unreadable_saved_project_reads_could_not_check(
+    commercial, monkeypatch, error
+):
     eid = prepared()
 
     def broken(_key):
-        raise OSError("half-written network.nc")
+        raise error("half-written network.nc")
 
     monkeypatch.setattr(ics, "_binding", broken)
-    assert ex.get_experiment(eid)["preflight"] == {"status": "stale"}
+    assert ex.get_experiment(eid)["preflight"] == {
+        "status": "unchecked",
+        "reason": "experiment_source_unavailable",
+    }
+    refused("experiment_preflight_required", arm, eid)
 
 
 # ── P12: probes for the mutation survivors ─────────────────────────────────
@@ -1084,6 +1113,10 @@ LEDGER_CORRUPTIONS = {
     "status bogus": lambda d: d.update(status="bogus"),
     "job_status": lambda d: d.update(job_status="x"),
     "started_at inf": lambda d: d.update(started_at=float("inf")),
+    "started_at nan": lambda d: d.update(started_at=float("nan")),
+    "started_at text": lambda d: d.update(started_at="1.0"),
+    "started_at bool": lambda d: d.update(started_at=True),
+    "started_at none": lambda d: d.update(started_at=None),
     "attempts text": lambda d: d.update(attempts="x"),
     "npv text": lambda d: d.update(npv="1"),
     "irr nan": lambda d: d.update(irr=float("nan")),
@@ -1308,7 +1341,7 @@ def test_an_advance_after_arming_rechecks_the_stored_plan(commercial):
     assert not commercial.q.jobs
 
 
-@pytest.mark.parametrize("timeout", [999, -1, "5", float("nan")])
+@pytest.mark.parametrize("timeout", [26, 999, -1, "5", float("nan"), True])
 def test_a_wait_outside_its_bound_is_refused(commercial, timeout):
     eid = prepared()
     session, state = arm(eid)
@@ -1323,7 +1356,8 @@ def test_a_wait_outside_its_bound_is_refused(commercial, timeout):
     )
 
 
-def test_a_bounded_wait_for_the_tracked_job_is_recorded(commercial, monkeypatch):
+@pytest.mark.parametrize("timeout", [0, 25])
+def test_a_bounded_wait_for_the_tracked_job_is_recorded(commercial, timeout):
     eid = prepared()
     session, state = arm(eid)
     got = submit(session, state["next_call"])
@@ -1334,9 +1368,12 @@ def test_a_bounded_wait_for_the_tracked_job_is_recorded(commercial, monkeypatch)
         return {"status": "queued", "job_id": args["job_id"]}
 
     engine.invoke(
-        session, "wait_for_job", {"job_id": got["job_id"], "timeout_seconds": 0}, wait
+        session,
+        "wait_for_job",
+        {"job_id": got["job_id"], "timeout_seconds": timeout},
+        wait,
     )
-    assert calls == [{"job_id": got["job_id"], "timeout_seconds": 0}]
+    assert calls == [{"job_id": got["job_id"], "timeout_seconds": timeout}]
     tools = [a["tool"] for a in ledger(commercial, eid)["attempts"]]
     assert tools == [TOOL, "wait_for_job"]
 
@@ -1409,6 +1446,14 @@ def test_commercial_deltas_report_percent_and_skip_what_is_missing():
         {"npv": 1.0, "currency": "EUR"}, {"npv": 1.0, "irr": 0.1}
     )
     assert C.deltas({"npv": 1e308, "currency": "EUR"}, {"npv": -1e308}) is None
+    negative = C.deltas({"npv": -50.0, "currency": "EUR"}, {"npv": -100.0})["npv"]
+    assert negative["delta"]["value"] == 50.0 and negative["delta_pct"] == 50.0
+    tiny = C.deltas({"npv": 1.0, "currency": "EUR"}, {"npv": 1e-320})["npv"]
+    assert tiny["delta"]["value"] == pytest.approx(1.0) and tiny["delta_pct"] is None
+    assert (
+        C.deltas({"npv": 1.0, "currency": "EUR"}, {"npv": 0.0})["npv"]["delta_pct"]
+        is None
+    )
 
 
 # ── P12: experiments.py guards ─────────────────────────────────────────────
@@ -1477,3 +1522,17 @@ def test_an_unusable_binding_refuses_prepare(commercial, field, value):
     before = snapshot(commercial.root)
     refused("experiment_context_changed", ex.prepare_experiment, eid)
     assert snapshot(commercial.root) == before
+
+
+@pytest.mark.parametrize(
+    "tool", ["start_experiment", "prepare_experiment", "advance_experiment"]
+)
+def test_the_catalogue_names_exactly_the_server_drivers(tool):
+    import re
+
+    from harness import catalogue
+    from services.finance import sensitivity as S
+
+    (entry,) = [t for t in catalogue.TOOLS if t["name"] == tool]
+    (listed,) = re.findall(r"drivers ([a-z_, ]+)\)", entry["description"])
+    assert [d.strip() for d in listed.split(",")] == list(S.DRIVER_BY_KEY)
