@@ -18,6 +18,9 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B |
 | [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D |
 | [E2-09](issues/e2-09-outage-screens-judge-one-end-of-a-branch.md) | The outage screens look at one end of each branch, and pass an overloaded transformer | A |
+| [E2-10](issues/e2-10-purchased-cable-fails-the-equipment-schedule.md) | The investment buys cables that the equipment schedule rejects | B |
+| [E2-11](issues/e2-11-connection-check-skips-outages-without-a-solution.md) | The connection check passes without naming outages that have no solution | A |
+| [E2-12](issues/e2-12-bus-voltage-card-counts-hours-without-a-solution.md) | The voltage figures of a bus count hours whose power flow found no solution | A |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
