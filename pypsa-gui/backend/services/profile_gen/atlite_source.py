@@ -80,7 +80,7 @@ def _read_cells(cutout_path, points: "list[ProfilePoint]", year: int):
             if not (xs.min() - dx / 2 - 1e-9 <= p.lon <= xs.max() + dx / 2 + 1e-9
                     and ys.min() - dy / 2 - 1e-9 <= p.lat <= ys.max() + dy / 2 + 1e-9):
                 raise InvalidCoordinatesError(
-                    f"point {p.id!r} ({p.lon}, {p.lat}) lies outside the cutout "
+                    f"point {p.id} ({p.lon}, {p.lat}) lies outside the cutout "
                     f"(x {xs.min()}..{xs.max()}, y {ys.min()}..{ys.max()}) — "
                     "regenerate the cutout with a bbox covering the asset"
                 )
