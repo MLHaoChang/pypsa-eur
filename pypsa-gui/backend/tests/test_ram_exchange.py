@@ -153,6 +153,11 @@ def test_every_row_cites_its_ram_run_and_fits_the_record():
         assert R._constraint(row) == row
 
 
+def test_an_exchange_without_a_run_id_is_refused():
+    with pytest.raises(X.RamExchangeError, match="needs the id of its run"):
+        X.constraints_out(_model(THREE, 40.0), NAMES, 0.99, "")
+
+
 def test_a_refused_floor_ships_no_floor_row():
     ex = X.constraints_out(_model(THREE, 40.0), NAMES, 0.99999, "r")
     assert X.floor_row(ex["rows"]) is None and ex["floor"]["refused"]
