@@ -183,6 +183,47 @@ def test_a_merged_group_is_no_wider_than_the_tolerance():
     assert len(values) == 25
 
 
+def test_the_cap_counts_sums_a_fleet_can_reach():
+    sizes = [1.1, 2.3, 4.7]  # 8 sums
+    assert C.FleetTables(_fleet(sizes), 8).exact
+    assert not C.FleetTables(_fleet(sizes), 7).exact
+    # Units that never fail add none.
+    sure = [C.CoptUnit(f"s{i}", 0.31 + i, 0.0, mttr_hours=50.0) for i in range(5)]
+    tables = C.FleetTables(_fleet(sizes) + sure, 8)
+    assert tables.exact and len(tables.low.values) == 8
+
+
+def test_a_rounded_table_reaches_the_rounded_sizes():
+    sizes = np.array([3.3, 5.7, 8.9, 11.1])
+    tables = C.FleetTables(_fleet(sizes), 12)
+    step = tables.step_mw
+    for table, whole in ((tables.low, np.floor), (tables.high, np.ceil)):
+        top = whole(sizes / step).sum() * step
+        assert table.values[-1] == pytest.approx(top, abs=1e-6)
+    assert tables.low.values[-1] < sizes.sum() < tables.high.values[-1]
+
+
+def test_two_ranges_of_the_import_become_one():
+    # By hand: EUE 90-100 with the least import and 60-70 with the most. With
+    # the unit always up it is 30-50 and 20-25.
+    def screen(eue, delta):
+        row = {"name": "u", "delta_eue_mwh": delta[1], "delta_eue_range_mwh": delta,
+               "criticality_eur_per_year": 0.0,
+               "failure_mode": {"occurrence_per_year": 2.0}}  # fmt: skip
+        ends = {"lole_hours": [1.0, 2.0], "eue_mwh": eue, "lolp_max": [0.1, 0.2]}
+        return {"metrics": {k: v[1] for k, v in ends.items()} | {"range": ends},
+                "rows": [row]}  # fmt: skip
+
+    out = C.with_better_import(
+        screen([90.0, 100.0], [40.0, 70.0]), screen([60.0, 70.0], [35.0, 50.0]),
+        voll=10.0, scale=0.5)  # fmt: skip
+    assert out["metrics"]["range"]["eue_mwh"] == [60.0, 100.0]
+    (row,) = out["rows"]
+    assert row["delta_eue_range_mwh"] == [10.0, 80.0]
+    assert row["criticality_eur_per_year"] == 400.0
+    assert row["failure_mode"]["severity_eur"] == 200.0
+
+
 def test_a_whole_mw_fleet_is_as_it_was():
     units = _fleet([40, 20, 20, 7], [0.03, 0.02, 0.02, 0.1])
     load = np.linspace(10.0, 87.0, 24)

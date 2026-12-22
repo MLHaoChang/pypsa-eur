@@ -305,10 +305,6 @@ class SumTable(CapacityDistribution):
         """How many sums leave a load of ``x`` MW short."""
         return np.searchsorted(self.values, np.asarray(x) - COVERED_TOL_MW, "left")
 
-    def probability_of(self, capacity_mw: float) -> float:
-        near = np.abs(self.values - capacity_mw) <= COVERED_TOL_MW
-        return float(self.probs[near].sum())
-
     def mean(self) -> float:
         return float((self.probs * self.values).sum())
 
