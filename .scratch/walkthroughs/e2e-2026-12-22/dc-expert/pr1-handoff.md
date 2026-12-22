@@ -4,25 +4,13 @@
 
 Built, with UX (59)'s points on the Monte Carlo notice: the new "no record" sentence, either sentence only when a Monte Carlo and a COPT result are both on the page (`McPanel.tsx`), and pictures with the notice and the table in one view. The PR's body holds the mutant results, the readers' table and the known limits. Reviewer answers are verbatim under `## Comments` in issues 02 and 08.
 
-### State (2026-12-22, fourth hand-off): #3085 is open at `ebe2dba9`; the fixes for all verdicts are on `claude/expert-readers-served-solve-wip`, not on the PR branch
+### State (2026-12-22, fifth hand-off)
 
-Verdicts on `ebe2dba9` (all are comments on the PR): app gatekeeper OK; GK A NOT OK (five asks); second pass NOT OK (three asks); UX NOT OK (four asks). Every ask is built on the `-wip` branch:
+The fixes for all verdicts on `ebe2dba9` are on the PR branch, merged with master `05ac647b`. Reviewers, checks and mutant results are in the PR's body and comments. Left: the reviewers' OKs on the new head, green CI, then `ready for batch <full sha>` to the merge lead. Reviewer ids: `docs/agents/coordinator.md`, or the latest comment on the PR.
 
-- GK A 1: `_study_result` leaves `solve_source` out of a run's evidence when it is "live"; `test_lg13c_refused_basis_readers` passes with its pinned hash. `test_lc41_d13_panel_stale_banner` matches the banner with its `note`.
-- GK A 2, second pass 1, UX 4: `study_solve.NOT_LOADED` in the "Left out" place of the COPT, the FMECA and the live FMEA rows. A Monte Carlo run keeps `left_out` on its record; the panel shows it when there is no COPT result, and the report must say it. The real study test saves, evicts and activates.
-- GK A 3, second pass 3: four tests; each guard removed by hand makes its test fail.
-- GK A 4 and 5, second pass 2: issues 34 (major) and 35, and the corrected comment in template-e2e 71.
-- UX 1: `RamSummary` says "The last study has no expected shortfall figure." when a study has results without one. UX 2: `stale_note`. UX 3: two sentences in `margin_missing`.
+Agreed: the staged FMECA (`claude/staged-fmeca-per-period`) and #3085 merge in the order they are approved and green; "Left out" line, then its period line, then RamSummary, the same in the xlsx and the report. The reliability engine fixes (`claude/reliability-engine-fixes-1`) merge after #3085.
 
-### Left to do, in order
-
-1. Run on the head of `-wip`: `PREPUSH_MAPPED_CAP=5400 PREPUSH_RANDOM_ORDER=0 scripts/coord/prepush.sh` (about 65 minutes), and `scripts/coord/affected-tests.py --wait` (310 files; it maps the two tests GK A found, which the prepush does not). Neither has finished on this code. `test_harness_engine_loops.py` is slow (GK A's 500 s limit was too short). Don't edit while they run.
-2. Mutants on the lines since `ebe2dba9` (`--base ebe2dba9`): `study_solve.py` against `test_adequacy_reads_study_solve.py` (first 7 of 24 seen, all killed), then `mc_loop_runner.py`, `study_report.py`, `evidence.py`, `run_evidence.py` and `routers/results.py` against `test_mc_reads_study_solve.py`.
-3. Fast-forward the PR branch to `-wip` and push once. Then set the PR body from `pr1-body-next.md` (check its line numbers, its Size figures and its prepush paragraph; put your own id on the `Session:` line), delete that file in the same push, and delete the `-wip` branch.
-4. Subscribe to #3085 and ask for the same new head: GK A (73) session_01G7qCujQa1YKCu7idUBQATp; the app gatekeeper session_01G7qCuitbhQ5A6fJ7g8JAzu (its OK does not carry, the app surface changed); UX (62) session_01G7qCum11ivHsjzFJHurVju; the second pass session_01G7qCunL5iSbRnMn7gMc4go. Security is not needed: no project file is read.
-5. `premerge ok <sha>` to the merge lead session_01G7qCuixbp3yC9TzrepRJZs when all are current and CI is green.
-
-Agreed with session_01G7qCunoXThFk47GmjBbKxZ (`claude/staged-fmeca-per-period`): whoever is approved and green first merges first; "Left out" line, then its period line, then RamSummary, the same in the xlsx and the report. Tell it that `RamSummary.tsx` changed here.
+After it: issue 34, plan first to GK A; then PR 2 and PR 3 below.
 
 ### To tell the reviewers
 
@@ -38,10 +26,6 @@ Agreed with session_01G7qCunoXThFk47GmjBbKxZ (`claude/staged-fmeca-per-period`):
 - The Expert failure-mode table had no height on a long page (also on master); fixed with `shrink-0`.
 - Pictures `mc-*` (`MC=1`, with the backend's "unknown" sentence in `UNKNOWN`, one file for the notice and the table) and `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
 - No file overlaps with #3056 or with master as of 2026-12-22 06:01Z.
-
-### Reviewers and ids now
-
-GK A (69) session_01G7qCumcsyvQK4kVA28TtBb (replaces 68; the GO with M1-M6 and V1-V7 stands, as one PR; send it the full sha); app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. Their OKs are comments on the PR.
 
 ### Settled
 

@@ -534,7 +534,7 @@ def test_nothing_is_said_when_no_unit_can_be_missing(after_study, template, why)
     if why == "no solve kept":
         record["solve_file"] = "no_solve"
     elif why == "own solve":
-        after_study.network = _solved(template)
+        after_study.network = _solved(template, built=0.0)
     elif why == "running":
         record["status"] = "running"
     else:
