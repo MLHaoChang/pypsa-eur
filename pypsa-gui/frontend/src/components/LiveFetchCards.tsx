@@ -39,10 +39,10 @@ export function fetchCardOf(value: unknown): FetchCard | null {
   if (c.kind !== 'live_fetch' || !str(c.host) || !str(c.operator) || !str(c.path)) return null
   const budget = c.budget as Record<string, unknown> | undefined
   const org = budget?.org_requests as Record<string, unknown> | undefined
-  if (!budget || !str(budget.as_of) || !org || !count(org.used) || !count(org.left)) return null
+  if (!budget || !str(budget.as_of) || !org || !count(org.used) || !count(org.left) || !count(org.max)) return null
   return {
     host: c.host, operator: c.operator, country: typeof c.country === 'string' ? c.country : '',
-    path: c.path, requestsLeft: org.left, requestsMax: org.used + org.left, asOf: budget.as_of,
+    path: c.path, requestsLeft: Math.min(org.left, org.max), requestsMax: org.max, asOf: budget.as_of,
   }
 }
 
@@ -122,7 +122,7 @@ function itemWords(id: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-interface FetchedValue { item: string; period: string; value: unknown; unit: unknown; written: string; quote: string }
+interface FetchedValue { item: string; period: string; value: unknown; unit: unknown; written: string; quote: string; page: number | null }
 interface NotRead { label: string; reason: string }
 
 export interface FetchResult {
@@ -152,6 +152,7 @@ export function fetchResultOf(value: unknown): FetchResult | null {
       unit: v.unit,
       written: [unfence(v.source_value), unfence(v.source_unit)].filter(Boolean).join(' '),
       quote: unfence(span.quote),
+      page: typeof v.page === 'number' ? v.page : null,
     }
   })
   const notRead = r.refused.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
@@ -176,7 +177,7 @@ function QuoteDisclosure({ quote }: { quote: string }) {
     <>
       <button type="button" className="text-muted hover:text-text" aria-expanded={open}
         onClick={() => setOpen((o) => !o)} data-testid="live-fetch-quote-toggle">
-        {open ? '▾' : '▸'} Quote
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span> Quote
       </button>
       {open && <p className="mt-0.5 text-muted whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
         data-testid="live-fetch-quote">“{quote}”</p>}
@@ -190,7 +191,9 @@ export function notReadSummary(total: number): string {
 
 export function LiveFetchResultCard({ result }: { result: FetchResult }) {
   const held = result.finalHost !== null
-  const shownNotRead = result.notRead.filter((n) => n.reason)
+  // No project bound, or nothing held: every value's page is null (live_fetch_tool._payload).
+  const applicable = held && (result.values.length === 0 || result.values.some((v) => v.page !== null))
+  const shownNotRead = result.notRead
   return (
     <div className="mt-1 text-[11px] border border-border rounded p-2 bg-bg-2" data-testid="live-fetch-result">
       {held ? (
@@ -208,12 +211,18 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
           </div>
           {result.path && <div className="font-mono text-[10px] text-muted whitespace-pre-wrap break-all"
             data-testid="live-fetch-result-path">{result.path}</div>}
+          {!applicable && <p role="status" className="text-warn" data-testid="live-fetch-result-not-applicable">
+            These values are not held, so they cannot be applied. Ask for the lookup again with a project open.
+          </p>}
         </>
       ) : (
-        <p role="status" className="text-warn" data-testid="live-fetch-result-not-held">
-          Time not recorded. This lookup did not record where its document came from, so nothing
-          was held and these values cannot be applied. Ask for the lookup again.
-        </p>
+        <>
+          <div className="text-muted" data-testid="live-fetch-result-when">Time not recorded</div>
+          <p role="status" className="text-warn" data-testid="live-fetch-result-not-held">
+            This lookup did not record where its document came from, so nothing was held and these
+            values cannot be applied. Ask for the lookup again.
+          </p>
+        </>
       )}
       {result.values.length > 0 ? (
         <ul className="mt-1 space-y-1" data-testid="live-fetch-result-values">
@@ -233,7 +242,9 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
       )}
       {result.values.length < result.valuesTotal && (
         <p className="mt-1 text-muted" data-testid="live-fetch-result-truncated">
-          Showing the first {result.values.length} of {result.valuesTotal} values.
+          {result.values.length === 0
+            ? `None of the ${result.valuesTotal} values fit in this reply. Ask for fewer values.`
+            : `Showing the first ${result.values.length} of ${result.valuesTotal} values.`}
         </p>
       )}
       {result.notReadTotal > 0 && (
@@ -242,7 +253,7 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
           {shownNotRead.length > 0 && <ul className="text-muted">
             {shownNotRead.map((n, i) => (
               <li key={i} className="break-words [overflow-wrap:anywhere]">
-                {n.label ? `${n.label}: ` : ''}{notReadWords(n.reason)}
+                {n.label ? `${n.label}: ` : ''}{n.reason ? notReadWords(n.reason) : 'other reason'}
               </li>
             ))}
           </ul>}
@@ -267,7 +278,7 @@ const PARSE_KIND_WORDS: Record<string, string> = {
 /** The next step this user can take, per refusal kind (`live_fetch_tool._ERRORS`, pinned by a parity test). */
 export const REFUSAL_NEXT_STEP: Record<string, string> = {
   live_fetch_disabled: 'Use the library default tariff, or ask an administrator to turn live lookup on.',
-  live_fetch_host_not_allowed: 'Pick a host from your organization’s list, or ask an administrator to add it.',
+  live_fetch_host_not_allowed: 'Ask for a source on your organization’s list, or ask an administrator to add it.',
   live_fetch_url_refused: 'Ask for the lookup again from the host’s own document list.',
   live_fetch_address_refused: 'Use the library default tariff, or upload the document instead.',
   live_fetch_redirect_refused: 'Upload the document instead.',
@@ -280,8 +291,8 @@ export const REFUSAL_NEXT_STEP: Record<string, string> = {
   live_fetch_parse_limit: 'Upload the document instead.',
   live_fetch_parse_failed: 'Upload the document instead.',
   live_fetch_parse_unavailable: 'Upload the document instead, or ask an administrator.',
-  live_fetch_budget_exhausted: 'Try again tomorrow, or upload the document instead.',
-  live_fetch_rate_limited: 'Wait a minute and ask again.',
+  live_fetch_budget_exhausted: 'Ask again later, or upload the document instead.',
+  live_fetch_rate_limited: 'Wait a few seconds and ask again.',
   live_fetch_upstream_error: 'Try again later, or upload the document instead.',
   live_fetch_card_stale: 'Ask for the lookup again and approve the new card.',
   live_fetch_link_refused: 'Ask for the lookup again from the start.',

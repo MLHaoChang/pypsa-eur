@@ -766,6 +766,7 @@ def test_budget_left_reads_the_orgs_lowered_caps(tool, second_identity):
     try:
         left = budgets.Budget(caps, sessions).left(T.context())
         assert (left["org_requests"]["left"], left["org_bytes"]["left"]) == (3, 7)
+        assert left["org_requests"]["max"] == req + 3  # the card's "of m" (PR4c3b)
     finally:
         budgets.set_org_caps(tool.live["org"], None, None, caps, sessions)
         budgets.set_org_caps(second_identity["org_id"], None, None, caps, sessions)

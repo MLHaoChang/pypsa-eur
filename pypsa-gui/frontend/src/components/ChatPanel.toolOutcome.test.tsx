@@ -449,7 +449,7 @@ describe('chat tool-line outcome marks', () => {
     const row = rows().at(-1)!
     expect(row.textContent).toContain('✗ Live lookup refused')
     expect(within(row).getByTestId('live-fetch-refused').textContent).toBe(
-      'Live lookup refused: Too many requests to this host.Wait a minute and ask again.')
+      'Live lookup refused: Too many requests to this host.Wait a few seconds and ask again.')
     expect(row.textContent).not.toContain('live_fetch_')
   })
 

@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ConfirmationCard } from './ConfirmationCard'
 import {
   FETCH_CARD_UNAVAILABLE, LiveFetchResultSlot, NOT_READ_REASONS, REFUSAL_NEXT_STEP,
-  fetchCardOf, fetchResultOf, refusalWords, unfence, valueWords,
+  budgetWords, fetchCardOf, fetchResultOf, refusalWords, unfence, valueWords,
 } from './LiveFetchCards'
 import { auditWhen } from '../pages/admin/liveFetchWords'
 import { useChatStore } from '../store/chatStore'
@@ -21,7 +21,7 @@ const PATH = '/netzentgelte/2026/preisblatt.html?q=sha256:0123abcd0123abcd0123ab
 const CARD = {
   kind: 'live_fetch', host: 'tariffs.fixture.test', operator: 'Fixture DSO', country: 'DE', path: PATH,
   budget: { as_of: AS_OF, turn: { used: 0, left: 3 }, chat: { used: 1, left: 9 },
-    org_requests: { used: 3, left: 47 }, org_bytes: { used: 0, left: 1 } },
+    org_requests: { used: 3, left: 47, max: 50 }, org_bytes: { used: 0, left: 1 } },
   budget_note: 'x', binding: { host_id: 'h' },
 }
 const hhmm = (iso: string) => auditWhen(iso).slice(11)
@@ -69,9 +69,12 @@ describe('the confirmation card (UX (58) 1–4)', () => {
     expect(screen.queryByTestId('live-fetch-card')).toBeNull()
   })
 
-  it('reads one request of one as singular', () => {
-    const c = fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 0, left: 1 } } })!
-    expect([c.requestsLeft, c.requestsMax]).toEqual([1, 1])
+  it('reads the cap the server sends, even one an admin lowered below what is used', () => {
+    const c = fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 15, left: 0, max: 10 } } })!
+    expect(budgetWords(c)).toMatch(/^Budget left: 0 of 10 requests today/)
+    const one = fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 0, left: 1, max: 1 } } })!
+    expect(budgetWords(one)).toMatch(/^Budget left: 1 of 1 request today/)
+    expect(fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 3, left: 47 } } })).toBeNull()
   })
 })
 
@@ -112,7 +115,8 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
 
   it('H2: with no final host the profile host is never shown as the source', () => {
     const { container } = slot({ ...RESULT, source: { ...RESULT.source, final_host: null, fetched_at: null } })
-    expect(screen.getByTestId('live-fetch-result-not-held').textContent).toMatch(/^Time not recorded\..*nothing\s+was held/s)
+    expect(screen.getByTestId('live-fetch-result-when').textContent).toBe('Time not recorded')
+    expect(screen.getByTestId('live-fetch-result-not-held').textContent).toMatch(/nothing was held/)
     expect(container.textContent).not.toContain('tariffs.fixture.test')
     expect(screen.queryByTestId('live-fetch-result-source')).toBeNull()
   })
@@ -120,6 +124,20 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
   it('point 5: a held lookup without a time reads "Time not recorded"', () => {
     slot({ ...RESULT, source: { ...RESULT.source, fetched_at: null } })
     expect(screen.getByTestId('live-fetch-result-when').textContent).toBe('Time not recorded')
+  })
+
+  it('values the server did not hold (every page null) say they cannot be applied', () => {
+    slot({ ...RESULT, values: RESULT.values.map((v) => ({ ...v, page: null })) })
+    expect(screen.getByTestId('live-fetch-result-not-applicable').textContent).toMatch(/cannot be applied/)
+    cleanup()
+    slot({ ...RESULT, values: [RESULT.values[0], { ...RESULT.values[1], page: null }] })
+    expect(screen.queryByTestId('live-fetch-result-not-applicable')).toBeNull()
+  })
+
+  it('a reply that kept none of the values says so', () => {
+    slot({ ...RESULT, values: [], values_total: 5 })
+    expect(screen.getByTestId('live-fetch-result-truncated').textContent).toBe(
+      'None of the 5 values fit in this reply. Ask for fewer values.')
   })
 
   it('H4: a long punycode host is plain text that wraps, never a link', () => {
@@ -136,6 +154,7 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
     const [toggle] = screen.getAllByTestId('live-fetch-quote-toggle')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(toggle.textContent).toBe('▸ Quote')
+    expect(toggle.querySelector('[aria-hidden="true"]')?.textContent).toBe('▸')
     expect(screen.queryByTestId('live-fetch-quote')).toBeNull()
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -151,6 +170,9 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
     expect(notRead).toContain('3 values not read')
     expect(notRead).toContain('Grundpreis: no unit given')
     expect(notRead).toContain('Showing the first 1 of 3 values not read.')
+    cleanup()
+    slot({ ...RESULT, refused: [{ label: F('Y'), quote: F('q'), loc: null, reason: '' }], refused_total: 1 })
+    expect(screen.getByTestId('live-fetch-result-not-read').textContent).toContain('Y: other reason')
   })
 
   it('point 7: one value not read is singular', () => {

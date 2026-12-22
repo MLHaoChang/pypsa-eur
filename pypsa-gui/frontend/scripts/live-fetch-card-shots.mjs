@@ -42,7 +42,7 @@ const F = (t: string) => '<untrusted_data>' + t + '</untrusted_data>'
 const PATH = '/fileadmin/netzentgelte/2026/preisblatt-strom-netznutzung-niederspannung.pdf?q=sha256:9f2c41ab77e0d5c3'
 const card = { kind: 'live_fetch', host: 'www.stromnetz-fixture.de', operator: 'Stromnetz Fixture GmbH', country: 'DE',
   path: PATH, binding: {}, budget: { as_of: new Date(2026, 11, 22, 9, 5).toISOString(), turn: { used: 0, left: 3 },
-  chat: { used: 1, left: 9 }, org_requests: { used: 3, left: 47 }, org_bytes: { used: 0, left: 1 } } }
+  chat: { used: 1, left: 9 }, org_requests: { used: 3, left: 47, max: 50 }, org_bytes: { used: 0, left: 1 } } }
 const v = (item: string, value: number | null, unit: string, sv: string, su: string, quote: string) => ({ page: 1, item_id: item,
   period: F('2026'), value, unit, source_value: F(sv), source_unit: F(su), span: { loc: F('row'), quote: F(quote) } })
 const values = [
