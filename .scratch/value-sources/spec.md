@@ -189,7 +189,8 @@ Tests that must fail first:
 
 | PR | Content |
 |---|---|
-| 2 | One default load power factor, 0.95 (LOAD-PF-1), on its own, with the before and after table for the nine templates |
+| 2 | One default load power factor (LOAD-PF-1, open: 0.95 or 0.98), on its own, after the owner's decision on the table |
+| 2a | The same for a new load at a grid bus (`static/connection.py`, `static/capacity.py`, `drivers/connection.py`), with its own before and after case |
 | 2b | Rated power factors of gensets, batteries and converters (0.8 and 0.95, after #3074); each keeps its own value |
 | 3 | The remaining frontend word maps replaced by the shared file; one typed-value word everywhere |
 | 4 | Grid strength, X/R, transformer and cable data, earthing |
@@ -218,7 +219,7 @@ UX has answered its three questions; see the conditions below.
 
 ## Owner questions: decided provisionally
 
-Decided on 22 December under the owner's night rule and relayed by the coordinator. The owner sees them at 02:00Z on 23 December and can change them. Until the coordinator confirms, nothing merges that shows INPUT-ASSUMED-1's words or changes LOAD-PF-1's default. GK GridSpine keeps the last word on the method.
+Decided on 22 December under the owner's night rule and relayed by the coordinator. The owner sees them at 02:00Z on 23 December and can change them. Until the coordinator confirms, nothing merges that shows INPUT-ASSUMED-1's words. GK GridSpine keeps the last word on the method.
 
 ### INPUT-ASSUMED-1: "Pass, on 2 assumed values", counted as a pass
 
@@ -229,7 +230,9 @@ Decided on 22 December under the owner's night rule and relayed by the coordinat
 
 On 3: a campus verdict at another power factor needs another load flow over the selected hours. The coordinator (RUNTIME-24H-1, ACCURACY-FIRST-1): the listed alternatives are calculated by default, one at a time; "not calculated" is only for what cannot be run or what the user left out. GK GridSpine decides which alternatives belong to which check.
 
-### LOAD-PF-1: one default for a load, 0.95, marked assumed
+### LOAD-PF-1: open: 0.95 or 0.98, after the table
+
+The provisional 0.95 was withdrawn by the coordinator on 22 December, after GK GridSpine's point on the assumed limits. Nothing changes until the owner decides. They get: all nine templates at both values (verdicts, sizes, Mvar bought, cost), which limit was assumed, a column with a typed limit, and published ranges per load kind. The new load at a grid bus is its own PR. The conditions below hold for whichever value is chosen.
 
 It is the fallback, with a value per load that the user can change; never keyed to a template name.
 
