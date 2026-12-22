@@ -317,19 +317,22 @@ def test_a_failed_solve_fails_the_job_with_its_reason(saved, monkeypatch):
     assert rec["state"] == "failed" and "infeasible" in rec["error"]
 
 
-def test_a_refused_study_fails_the_job_in_words(saved, monkeypatch):
-    from services import saved_solve
+@pytest.mark.parametrize("refusal, words", [
+    ({"error_kind": "k", "message": "The saved results are out of date."}, "The saved results are out of date."),
+    ({"error_kind": "k"}, "{'error_kind': 'k'}"),
+])
+def test_a_refused_study_fails_the_job_in_words(saved, monkeypatch, refusal, words):
 
     _propose(saved, [_row()])
     _ready(saved)
 
     def refuse(project, user_id, stop):
-        raise saved_solve.out_of_date("Hub", "an input changed")
+        raise HTTPException(409, refusal)
 
     monkeypatch.setattr(cic, "_queue_solve", refuse)
     cic.start_apply_job(saved, user_id=None)
     rec = _wait_done(saved)
-    assert rec["state"] == "failed" and rec["error"].startswith("The saved results of project 'Hub'")
+    assert rec["state"] == "failed" and rec["error"] == words
 
 
 def test_the_solve_goes_through_the_queue_with_the_projects_config(saved, monkeypatch):

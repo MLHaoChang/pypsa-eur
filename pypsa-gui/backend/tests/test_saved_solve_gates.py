@@ -456,6 +456,17 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
     assert gs.run_pipeline(db, other, user, queued=False)["status"] == "completed"
     assert saved_solve.read_check(gs.run_dir(other)) == check
 
+    # A third study taking the second one's dispatch answers for the project behind both.
+    third = replace(gs.read_config(other), from_dispatch=str(gs.run_dir(other)))
+    elsewhere = gs.gridspine_dir(study)
+    assert gs.check_dispatch_source(third, elsewhere)[0].state == "unknown"
+    saved = nc.read_bytes()
+    shift(nc)
+    assert "behind the chosen study" in refused(
+        lambda: gs.check_dispatch_source(third, elsewhere)
+    )
+    nc.write_bytes(saved)
+
     (
         gs.run_dir(study) / saved_solve.CHECK_FILE
     ).unlink()  # a study from before the check

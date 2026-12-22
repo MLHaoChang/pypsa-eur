@@ -1152,8 +1152,8 @@ def run_simulation(
                 # Capacity › sizing off (F1): pin every extendable size to the
                 # chosen source BEFORE the commercial binding, so the
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
-                # `_real_restore`; `*_nom_opt` is never stashed (a failed
-                # solve writes none, so the previous sizes stay).
+                # `_real_restore`; `_writes` keeps `*_nom_opt` when the
+                # solve wrote nothing.
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
