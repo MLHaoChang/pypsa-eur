@@ -82,3 +82,14 @@ tests/test_dc_curtailment.py  PASS  89p 0f  90s
 tests/test_dc_backup.py  PASS  84p 0f  147s
 tests/test_dc_layout_readers.py  PASS  31p 0f  19s
 tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  81s
+tests/test_dc_load_update.py  PASS  55p 0f  137s
+tests/test_dc_load_candidates.py  PASS  47p 0f  289s
+tests/test_dc_study_chain_read_tools.py  PASS  51p 0f  29s
+tests/test_discuss_project_run.py  PASS  10p 0f  7s
+tests/test_dc_one_run_feeds_checks.py  PASS  5p 0f  166s
+tests/test_durable_conversation_revalidate.py  PASS  25p 0f  9s
+tests/test_dispatch_digest_roundtrip.py  PASS  38p 0f  25s
+tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  36s
+tests/test_e1_planning_staged_dc.py  PASS  52p 0f  56s
+tests/test_e1c_planning_ammonia.py  PASS  19p 0f  63s
+tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  77s
