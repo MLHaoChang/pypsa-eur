@@ -389,7 +389,7 @@ def dc_load_rows(campus) -> pd.DataFrame:
 
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
-                         variant=None, ratings=None, filter_branches=(), chain_fingerprint=None, chain_stage=None, playback=None) -> CampusBundle:
+                         variant=None, ratings=None, filter_branches=()) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -476,7 +476,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
         manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
-    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings, chain_fingerprint=chain_fingerprint, playback=playback)
+    manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return CampusBundle(out, records, drafted_df, omitted, assignment)
 
