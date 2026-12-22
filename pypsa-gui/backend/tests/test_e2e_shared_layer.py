@@ -15,7 +15,8 @@ from sqlalchemy import select
 
 from db.models import Project
 from harness import eventlog, history
-from services import chat_service, chat_tools
+from routers import simulation
+from services import chat_service, chat_tools, harness_locks
 from services import solve_queue as sq
 from services.pypsa_service import PyPSAService
 from tests.conftest import build_network
@@ -169,6 +170,22 @@ def test_opening_a_project_keeps_the_lock_holders_unsaved_edit(shared, who):
     assert _xs(owner) == edited
 
 
+def test_opening_a_project_is_refused_when_the_holders_edit_cannot_be_saved(
+    shared, monkeypatch
+):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert viewer.post("/api/projects/Shared/activate").status_code == 200
+    _move(owner, 7.0)
+    edited = _xs(owner)
+    # The owner's solve is running, so their edit cannot be saved.
+    monkeypatch.setattr(simulation, "_solver_in_flight_ctx", lambda ctx: True)
+    refused = viewer.get("/api/projects/Shared")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
+    assert _xs(owner) == edited
+
+
 def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
     owner, tab = shared["owner"], shared["same_user"]
     assert tab.post("/api/projects/Shared/activate").status_code == 200
@@ -193,7 +210,7 @@ def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
     assert _names(owner) == []
 
 
-def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
+def test_a_cascade_delete_respects_a_childs_edit_lock(shared, monkeypatch):
     owner, editor = shared["owner"], shared["editor"]
     assert (
         editor.post(
@@ -201,12 +218,20 @@ def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
         ).status_code
         == 201
     )
+    child_id = next(
+        p["id"] for p in owner.get("/api/projects/").json() if p["name"] == "Child"
+    )
     assert editor.post("/api/projects/Child/activate").status_code == 200
     assert editor.post("/api/projects/Child/lock").status_code == 200
     owner.post("/api/projects/Shared/lock")
     refused = owner.delete("/api/projects/Shared", params={"cascade": True})
     assert refused.status_code == 409
     assert refused.json()["detail"]["error_kind"] == "project_locked"
+    assert editor.delete("/api/projects/Child/lock").status_code == 200
+    monkeypatch.setattr(harness_locks, "refuses", lambda pid: str(pid) == child_id)
+    refused = owner.delete("/api/projects/Shared", params={"cascade": True})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == harness_locks.detail()
     assert sorted(_names(owner)) == ["Child", "Shared"]
 
 

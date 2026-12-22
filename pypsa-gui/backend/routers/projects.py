@@ -2802,9 +2802,12 @@ def save_project(
         PyPSAService.get_active_context(),
         project.name if project is not None else name, db, user,
     )
-    if project is None and expect == name:
-        # The tab saves the project it has open, and it was renamed or deleted
-        # elsewhere. Refused before `create_root`, which would bring it back.
+    ctx = PyPSAService.get_active_context()
+    if project is None and expect == name and (ctx.project_uuid or ctx.network.buses.empty):
+        # The tab saves the project it has open, and it was renamed (the context
+        # is another project's) or deleted (it is empty) elsewhere. The first
+        # save of a new network is neither. Refused before
+        # `create_root`, which would bring it back.
         raise HTTPException(409, {
             "error_kind": "project_gone",
             "message": f"The project {name} no longer exists: it was renamed or deleted. "
@@ -4360,7 +4363,15 @@ def load_project(
              or _edits_are_not_the_callers(db, user, project, lock_info))
         and (displaced.results_unsaved or len(displaced.undo.stack) > 0)
     ):
-        PyPSAService._save_evicted_ctx(registry_id, displaced)
+        # Reading the disk copy after a failed save would drop those edits (and
+        # a running solve's network with them), so the load is refused instead.
+        if not PyPSAService._save_evicted_ctx(registry_id, displaced):
+            raise HTTPException(409, {
+                "error_kind": "unsaved_edits_not_saved",
+                "message": f"{project.name} has unsaved edits that cannot be saved right now, "
+                           "for example because it is being solved. Nothing was changed. "
+                           "Try again when the run has finished.",
+            })
 
     # The loaded project gets its own empty undo stack and a clean dirty flag:
     # `reset_network()` builds a fresh context (P33b gate B-1), so the clears
@@ -4897,7 +4908,11 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
                 "descendants": names,
             },
         )
+    from services import harness_locks
+
     for child in child_projects:
+        if harness_locks.refuses(child.id):
+            raise HTTPException(status_code=409, detail=harness_locks.detail())
         _check_project_lock(db, child, user)
 
     # Refuse while the queue holds an ACTIVE job for the project or any child.
