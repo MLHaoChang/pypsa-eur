@@ -387,6 +387,13 @@ def test_the_hazards_per_step(q, mttr, step, repair, fail):
     assert t.mttf_hours == (float("inf") if fail == 0 else pytest.approx(step / fail))
 
 
+@pytest.mark.parametrize("mttr", [np.nan, np.inf, 0.0, -5.0])
+def test_a_repair_time_that_is_none_counts_as_an_hour_on_every_step(mttr):
+    for step in (0.25, 1.0, 3.0):
+        got = M.transition_probs(0.2, mttr, name="u", step_h=step)
+        assert got == M.transition_probs(0.2, 1.0, name="u", step_h=step)
+
+
 def test_the_mttf_refusal_does_not_depend_on_the_step():
     for step in (0.25, 1.0, 3.0):
         with pytest.raises(ValueError, match="implied MTTF"):
@@ -475,6 +482,13 @@ def test_a_segmented_axis_follows_its_stores_weights():
 def test_a_long_last_segment_after_equal_gaps():
     t = pd.date_range("2030-01-01", periods=3, freq="3h")
     assert _clock(t, np.array([3.0, 3.0, 18.0]))[0].tolist() == [3.0, 3.0, 18.0]
+
+
+def test_one_snapshot_or_times_that_do_not_rise_run_as_hours():
+    one = pd.date_range("2030-01-01", periods=1, freq="h")
+    assert _clock(one, np.ones(1)) == (None, None)
+    twice = pd.DatetimeIndex(["2030-01-01", "2030-01-01", "2030-01-02"])
+    assert _clock(twice, np.ones(3)) == (None, None)
 
 
 def test_a_huge_store_does_not_empty_a_small_one():
