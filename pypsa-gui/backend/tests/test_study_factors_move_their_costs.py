@@ -214,12 +214,6 @@ def test_the_fuel_price_of_a_genset_link_is_its_supply_once_and_not_its_own_upke
     assert M.notes(n, (M.VARIABLES["load"],), M.SA.classify(n)) == []
 
 
-def test_a_genset_link_on_unpriced_fuel_keeps_its_price_on_the_link():
-    n = _link_genset(supply_cost=0.0)
-    assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 2
-    assert list(n.links.marginal_cost) == [6.0, 6.0]
-
-
 FUEL = M.VARIABLES["genset_fuel_price"]
 
 
@@ -259,7 +253,8 @@ def test_the_fuel_price_is_found_behind_a_pipe_and_a_tank(tank):
     "build, words",
     [
         (lambda: _remote_fuel(carrier="AC"), "made on site from electricity"),
-        (lambda: _remote_fuel(price=0.0), "has no price"),
+        (lambda: _remote_fuel(price=0.0), "no price at its supply"),
+        (lambda: _link_genset(supply_cost=0.0), "no price at its supply"),
     ],
 )
 def test_a_fuel_without_a_price_to_move_is_refused_with_the_reason(build, words):

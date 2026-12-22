@@ -260,13 +260,12 @@ def _links_into(n, bus: str) -> list[tuple[str, str]]:
 
 @dataclass
 class _Fuel:
-    """Where the fuel on one bus comes from: the priced supplies, the buses it passes, and why there is no
-    price to move when a feeding Link or a tank is all there is."""
+    """Where the fuel on one bus comes from: the priced supplies, the buses it passes, and whether some is made
+    from electricity."""
 
     priced: list[str]
     buses: set[str]
     made_on_site: bool = False
-    other_supply: bool = False
 
 
 def _fuel_behind(n, genset: str) -> _Fuel:
@@ -296,13 +295,6 @@ def _fuel_behind(n, genset: str) -> _Fuel:
                 continue
             if gens.at[g, "marginal_cost"] or (g in timed and timed[g].any()):
                 fuel.priced.append(str(g))
-            elif bus != start:
-                fuel.other_supply = True
-        tanks = [
-            *n.stores.index[n.stores["bus"] == bus],
-            *n.storage_units.index[n.storage_units["bus"] == bus],
-        ]
-        fuel.other_supply = fuel.other_supply or bool(tanks)
         todo += [source for _link, source in _links_into(n, bus)]
     return fuel
 
@@ -310,8 +302,8 @@ def _fuel_behind(n, genset: str) -> _Fuel:
 def _priced_members(n, var: Variable, groups: dict) -> list[tuple[str, str]]:
     """The members whose field holds what the variable names. A genset Link's fuel is priced at the generators
     that supply its fuel bus, directly or over other Links; the Link's own cost is then its upkeep, and each
-    supply counts once. With no other supply than an unpriced generator on the fuel bus, the Link's cost is the
-    fuel. Refused (`FactorRefused`) where the fuel comes from elsewhere and has no price to move."""
+    supply counts once. Refused (`FactorRefused`) where no supply has a price: nothing in the model says that
+    the Link's own cost holds the fuel."""
     members = _members(n, var, groups)
     if var.variable_id != "genset_fuel_price":
         return members
@@ -326,9 +318,10 @@ def _priced_members(n, var: Variable, groups: dict) -> list[tuple[str, str]]:
                 raise FactorRefused(
                     f"the fuel of \u201c{name}\u201d is made on site from electricity, so it has no fuel price to change"
                 )
-            elif fuel.other_supply:
+            else:
                 raise FactorRefused(
-                    f"the supply behind the fuel of \u201c{name}\u201d has no price, so there is no fuel price to change"
+                    f"the fuel of \u201c{name}\u201d has no price at its supply, and the genset's own cost may be its "
+                    "upkeep only. Enter the fuel price at the supply"
                 )
         out.update(dict.fromkeys(found))
     return list(out)
