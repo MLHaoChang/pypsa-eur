@@ -4547,8 +4547,8 @@ TOOLS.extend([
        "project's own value (default 0.5, 1, 1.5). action='abort' stops it before its next solve. `project` is "
        "the study's base project. Returns {status, solves_estimated, architectures, axes} at once; poll "
        "get_system_type_map. Refusals: study_running, solver_in_flight, baseline_not_saved, unknown_variable, "
-       "axes_not_different, axis_values_invalid, variable_not_in_network (the project has no such asset or its "
-       "value is zero), campaign_budget_invalid (names the solve count), no_architectures, "
+       "axes_not_different, axis_values_invalid, variable_not_in_network (the message says why the "
+       "factor would change nothing), campaign_budget_invalid (names the solve count), no_architectures, "
        "unknown_architecture, system_type_map_never_run (abort). Safety: execution_long_running.",
        {"project": {"type": "string"},
         "study_id": {"type": "string"},

@@ -44,6 +44,7 @@ from services.asset_schema.derive import (
     has_parts,
     number,
     scale_purchase_cost,
+    upfront_zero_beside_yearly,
 )
 from services.asset_schema.schema import CLASS_ATTR, composite_parts
 from services.finance import sensitivity as S
@@ -90,6 +91,13 @@ def capex_step(n, owned, f: float, global_rate: float) -> list[str]:
         ):
             touched.append(name)
     if not touched:
+        for comp, name in owned:
+            df = _frame(n, comp)
+            if name in df.index and upfront_zero_beside_yearly(df.loc[name]):
+                raise S.StepRefused(
+                    "no_owner_capex",
+                    f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost",
+                )
         raise S.StepRefused(
             "no_owner_capex", "the owner's assets carry no purchase cost"
         )

@@ -146,6 +146,13 @@ def test_an_upfront_cost_of_zero_leaves_no_capital_cost_to_move(variable_id):
     yearly = float(frame.at[name, "capital_cost"])
     assert M.apply_variable(n, M.VARIABLES[variable_id], 1.2).scaled == 0
     assert float(frame.at[name, "capital_cost"]) == yearly > 0
+    said = f"the upfront cost of \u201c{name}\u201d is 0, and the solve then ignores its yearly cost"
+    assert said in M.no_effect(n, M.VARIABLES[variable_id], 1.2, M.SA.classify(n))
+    from services import ic_sensitivity as ICS
+
+    comp = "StorageUnit" if name == "bat" else "Generator"
+    with pytest.raises(S.StepRefused, match="ignores its yearly cost"):
+        ICS.capex_step(n, [(comp, name)], 1.2, 0.07)
 
 
 def test_a_battery_priced_by_parts_moves_its_purchase_cost_and_not_its_upkeep():
@@ -201,18 +208,107 @@ def test_the_fuel_price_of_a_genset_link_is_its_supply_once_and_not_its_own_upke
     assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 1
     assert float(n.generators.at["supply", "marginal_cost"]) == pytest.approx(36.0)
     assert list(n.links.marginal_cost) == [5.0, 5.0]
-    notes = M.shared_fuel_notes(
-        n, (M.VARIABLES["genset_fuel_price"],), M.SA.classify(n)
-    )
+    notes = M.notes(n, (M.VARIABLES["genset_fuel_price"],), M.SA.classify(n))
     said = "The genset fuel price also changes the fuel cost of \u201cboiler\u201d, which uses the same fuel."
     assert notes == ([said] if shared else [])
-    assert M.shared_fuel_notes(n, (M.VARIABLES["load"],), M.SA.classify(n)) == []
+    assert M.notes(n, (M.VARIABLES["load"],), M.SA.classify(n)) == []
 
 
 def test_a_genset_link_on_unpriced_fuel_keeps_its_price_on_the_link():
     n = _link_genset(supply_cost=0.0)
     assert M.apply_variable(n, M.VARIABLES["genset_fuel_price"], 1.2).scaled == 2
     assert list(n.links.marginal_cost) == [6.0, 6.0]
+
+
+FUEL = M.VARIABLES["genset_fuel_price"]
+
+
+def _remote_fuel(price=40.0, carrier="gas", tank=False):
+    """The genset links' fuel comes from another bus over a pipe; with `tank`, a store stands on the fuel bus."""
+    n = _link_genset()
+    n.remove("Generator", "supply")
+    n.add("Bus", "market", carrier=carrier)
+    n.add(
+        "Generator",
+        "gas_market",
+        bus="market",
+        carrier=carrier,
+        p_nom=100.0,
+        marginal_cost=price,
+    )
+    n.add(
+        "Link", "pipe", bus0="market", bus1="fuel", carrier="gas pipeline", p_nom=100.0
+    )
+    if tank:
+        n.add("Store", "tank", bus="fuel", e_nom=10.0, e_cyclic=True)
+    return n
+
+
+@pytest.mark.parametrize("tank", [False, True])
+def test_the_fuel_price_is_found_behind_a_pipe_and_a_tank(tank):
+    n = _remote_fuel(tank=tank)
+    assert M.apply_variable(n, FUEL, 1.2).scaled == 1
+    assert n.generators.at["gas_market", "marginal_cost"] == pytest.approx(48.0)
+    assert list(n.links.loc[["g1", "g2"], "marginal_cost"]) == [5.0, 5.0]
+    assert M.notes(n, (FUEL,), M.SA.classify(n)) == []  # the pipe is no other user
+    n.add("Load", "boiler", bus="market", p_set=1.0)
+    assert "boiler" in M.notes(n, (FUEL,), M.SA.classify(n))[0]
+
+
+@pytest.mark.parametrize(
+    "build, words",
+    [
+        (lambda: _remote_fuel(carrier="AC"), "made on site from electricity"),
+        (lambda: _remote_fuel(price=0.0), "has no price"),
+    ],
+)
+def test_a_fuel_without_a_price_to_move_is_refused_with_the_reason(build, words):
+    n = build()
+    before = n.generators.marginal_cost.copy(), n.links.marginal_cost.copy()
+    with pytest.raises(M.FactorRefused, match=words):
+        M.apply_variable(n, FUEL, 1.2)
+    assert n.generators.marginal_cost.equals(before[0])
+    assert n.links.marginal_cost.equals(before[1])
+    why = M.no_effect(n, FUEL, 1.2, M.SA.classify(n))
+    assert why.startswith("Genset fuel price cannot be varied") and words in why
+
+
+def test_a_shortfall_slack_on_the_fuel_bus_keeps_its_price():
+    n = _link_genset()
+    n.add(
+        "Generator",
+        "__voll_fuel",
+        bus="fuel",
+        carrier="load_shedding",
+        p_nom=1e3,
+        marginal_cost=9000.0,
+    )
+    assert "__voll_fuel" in M.SA.slack_names(n)
+    assert M.apply_variable(n, FUEL, 1.2).scaled == 1
+    assert n.generators.at["__voll_fuel", "marginal_cost"] == 9000.0
+
+
+def test_the_map_says_that_the_tariffs_energy_charge_stays_fixed():
+    from types import SimpleNamespace as NS
+
+    grid, n = M.VARIABLES["grid_energy_price"], _net()
+    said = "The energy charge of the import tariff stays as it is."
+    for unit, told in (("per_kwh", True), ("per_kw_month", False)):
+        com = NS(import_tariff=NS(items=[NS(unit=unit, direction="cost")]))
+        assert (
+            M.axis_label(grid, com)
+            == "Market price, without the tariff's energy charge"
+        ) is told
+        assert (
+            any(said in x for x in M.notes(n, (grid,), M.SA.classify(n), com)) is told
+        )
+    com = NS(import_tariff=NS(items=[NS(unit="per_kwh", direction="cost")]))
+    sales = "What the site earns for power it sells moves with the market price."
+    assert sales not in M.notes(n, (grid,), M.SA.classify(n), com)
+    n.generators.loc["grid", "p_min_pu"] = -1.0
+    assert sales in M.notes(n, (grid,), M.SA.classify(n), com)
+    assert M.axis_label(grid, NS(import_tariff=None)) == "Grid energy price"
+    assert M.notes(n, (grid,), M.SA.classify(n)) == []
 
 
 def _ppa(**kw):

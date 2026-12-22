@@ -142,6 +142,11 @@ def apply_parts(n, component_class: str, name: str, parts: Mapping[str, Any], *,
         df.at[name, col] = v
 
 
+def upfront_zero_beside_yearly(row) -> bool:
+    """An upfront cost of 0 beside a yearly cost: the solve takes the 0 and ignores the yearly cost."""
+    return number(row.get("overnight_cost")) == 0 and bool(number(row.get("capital_cost")))
+
+
 def scale_purchase_cost(n, component_class: str, name: str, factor: float, *, discount_rate: float) -> bool:
     """
     Multiply an asset's purchase cost by `factor` where the solve reads it; False when it has none. A priced

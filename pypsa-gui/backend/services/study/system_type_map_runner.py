@@ -89,13 +89,8 @@ def start(
         ) from None
     groups = SA.classify(network)
     for var, values in (xa, ya):
-        if not M.apply_variable(network.copy(), var, values[0], groups).scaled:
-            raise R.RunRefused(
-                422,
-                "variable_not_in_network",
-                f"{var.label} changes nothing in this project: it has no such "
-                "asset (or none the optimiser sizes) or its value is zero",
-            )
+        if why := M.no_effect(network, var, values[0], groups):
+            raise R.RunRefused(422, "variable_not_in_network", why)
     cells = len(xa[1]) * len(ya[1])
     solves = cells * len(archs)
     budget = solves if budget_solves is None else int(budget_solves)
@@ -127,10 +122,14 @@ def start(
         "current": None,
         "architectures": [a.architecture_id for a in archs],
         "axes": [
-            {"variable": v.variable_id, "label": v.label, "values": vals}
+            {
+                "variable": v.variable_id,
+                "label": M.axis_label(v, cfg.commercial),
+                "values": vals,
+            }
             for v, vals in (xa, ya)
         ],
-        "notes": M.shared_fuel_notes(network, (xa[0], ya[0]), groups),
+        "notes": M.notes(network, (xa[0], ya[0]), groups, cfg.commercial),
         "solves_estimated": solves,
         "solves_charged": 0,
         "variants": [],

@@ -38,7 +38,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from services import fuel_curve
-from services.asset_schema.derive import effective_discount_rate, scale_purchase_cost
+from services.asset_schema.derive import (
+    effective_discount_rate,
+    scale_purchase_cost,
+    upfront_zero_beside_yearly,
+)
 from services.study import supply_architectures as SA
 
 __all__ = [
@@ -233,54 +237,183 @@ def _scale_curve_fuel(n, var: Variable, factor: float, groups: dict) -> set[str]
     return names
 
 
+class FactorRefused(ValueError):
+    """The factor cannot move the cost it names in this project, with the plain reason."""
+
+
+def _links_into(n, bus: str) -> list[tuple[str, str]]:
+    """``(link, the bus it draws from)`` of every Link that can deliver to ``bus``."""
+    links = n.links
+    out = []
+    for name in links.index:
+        ends = [
+            links.at[name, c]
+            for c in links.columns
+            if c[:3] == "bus" and c[3:].isdigit() and c != "bus0"
+        ]
+        if bus in ends:
+            out.append((str(name), str(links.at[name, "bus0"])))
+        elif links.at[name, "bus0"] == bus and links.at[name, "p_min_pu"] < 0:
+            out.append((str(name), str(links.at[name, "bus1"])))
+    return out
+
+
+@dataclass
+class _Fuel:
+    """Where the fuel on one bus comes from: the priced supplies, the buses it passes, and why there is no
+    price to move when a feeding Link or a tank is all there is."""
+
+    priced: list[str]
+    buses: set[str]
+    made_on_site: bool = False
+    other_supply: bool = False
+
+
+def _fuel_behind(n, genset: str) -> _Fuel:
+    """The supplies behind a genset Link's fuel bus, back over the Links that feed it and up to an electric bus."""
+    from services.adequacy.site_peak import bus_carrier, electric_bus
+
+    start = str(n.links.at[genset, "bus0"])
+    power = bus_carrier(n, n.links.at[genset, "bus1"])
+    gens, slacks, timed = n.generators, SA.slack_names(n), n.generators_t.marginal_cost
+    fuel = _Fuel([], set())
+    todo = [start]
+    while todo:
+        bus = todo.pop()
+        if bus in fuel.buses:
+            continue
+        carrier = bus_carrier(n, bus)
+        if (
+            bus != start
+            and electric_bus(n, bus)
+            and (carrier == power or carrier != bus_carrier(n, start))
+        ):
+            fuel.made_on_site = True
+            continue
+        fuel.buses.add(bus)
+        for g in gens.index[gens["bus"] == bus]:
+            if str(g) in slacks:
+                continue
+            if gens.at[g, "marginal_cost"] or (g in timed and timed[g].any()):
+                fuel.priced.append(str(g))
+            elif bus != start:
+                fuel.other_supply = True
+        tanks = [
+            *n.stores.index[n.stores["bus"] == bus],
+            *n.storage_units.index[n.storage_units["bus"] == bus],
+        ]
+        fuel.other_supply = fuel.other_supply or bool(tanks)
+        todo += [source for _link, source in _links_into(n, bus)]
+    return fuel
+
+
 def _priced_members(n, var: Variable, groups: dict) -> list[tuple[str, str]]:
-    """The members whose field holds what the variable names. A genset Link's fuel is priced at the generators on
-    its fuel bus; the Link's own cost is then its upkeep, and each supply counts once. Unpriced there, the Link's
-    cost is the fuel."""
+    """The members whose field holds what the variable names. A genset Link's fuel is priced at the generators
+    that supply its fuel bus, directly or over other Links; the Link's own cost is then its upkeep, and each
+    supply counts once. With no other supply than an unpriced generator on the fuel bus, the Link's cost is the
+    fuel. Refused (`FactorRefused`) where the fuel comes from elsewhere and has no price to move."""
     members = _members(n, var, groups)
     if var.variable_id != "genset_fuel_price":
         return members
-    gens, slacks = n.generators, SA.slack_names(n)
-    timed = n.generators_t.marginal_cost
     out: dict[tuple[str, str], None] = {}
     for component, name in members:
-        supplies = []
+        found = [(component, name)]
         if component == "Link":
-            on_bus = gens.index[gens["bus"] == n.links.at[name, "bus0"]]
-            supplies = [
-                ("Generator", str(g))
-                for g in on_bus
-                if str(g) not in slacks
-                and (gens.at[g, "marginal_cost"] or (g in timed and timed[g].any()))
-            ]
-        out.update(dict.fromkeys(supplies or [(component, name)]))
+            fuel = _fuel_behind(n, name)
+            if fuel.priced:
+                found = [("Generator", g) for g in fuel.priced]
+            elif fuel.made_on_site:
+                raise FactorRefused(
+                    f"the fuel of \u201c{name}\u201d is made on site from electricity, so it has no fuel price to change"
+                )
+            elif fuel.other_supply:
+                raise FactorRefused(
+                    f"the supply behind the fuel of \u201c{name}\u201d has no price, so there is no fuel price to change"
+                )
+        out.update(dict.fromkeys(found))
     return list(out)
 
 
-def shared_fuel_notes(n, variables, groups: dict) -> list[str]:
-    """Who else burns the fuel whose price ``genset_fuel_price`` moves at its supply, in one sentence."""
-    fuel = next((v for v in variables if v.variable_id == "genset_fuel_price"), None)
-    if fuel is None:
-        return []
-    members = _members(n, fuel, groups)
-    supplies = {
-        name
-        for comp, name in _priced_members(n, fuel, groups)
-        if (comp, name) not in members
-    }
-    buses = set(n.generators.loc[sorted(supplies), "bus"])
-    gensets = {name for component, name in members if component == "Link"}
-    others = [str(x) for x in n.loads.index[n.loads["bus"].isin(buses)]]
-    others += [
-        str(x) for x in n.links.index[n.links["bus0"].isin(buses)] if x not in gensets
-    ]
-    if not others:
-        return []
-    names = ", ".join(f"\u201c{x}\u201d" for x in others)
-    verb = "uses" if len(others) == 1 else "use"
-    return [
-        f"The genset fuel price also changes the fuel cost of {names}, which {verb} the same fuel."
-    ]
+def notes(n, variables, groups: dict, commercial=None) -> list[str]:
+    """What else the factors move, or leave as it is, in sentences for the map."""
+    out = []
+    ids = {v.variable_id: v for v in variables}
+    if fuel_var := ids.get("genset_fuel_price"):
+        members = _members(n, fuel_var, groups)
+        gensets = {name for component, name in members if component == "Link"}
+        found = [_fuel_behind(n, g) for g in sorted(gensets)]
+        buses = set().union(*(f.buses for f in found if f.priced))
+        carriers = {link for bus in buses for link, _source in _links_into(n, bus)}
+        loads, links = n.loads, n.links
+        others = [str(x) for x in loads.index[loads["bus"].isin(buses)]]
+        others += [
+            str(x)
+            for x in links.index[links["bus0"].isin(buses)]
+            if x not in gensets | carriers
+        ]
+        if others:
+            names = ", ".join(f"\u201c{x}\u201d" for x in others)
+            verb = "uses" if len(others) == 1 else "use"
+            out.append(
+                f"The genset fuel price also changes the fuel cost of {names}, which {verb} the same fuel."
+            )
+    if "grid_energy_price" in ids and has_energy_tariff(commercial):
+        out.append(
+            "The grid energy price changes only the market price. The energy charge of the import tariff stays as it is."
+        )
+        if _sells_at_the_grid(n, _members(n, ids["grid_energy_price"], groups)):
+            out.append(
+                "What the site earns for power it sells moves with the market price."
+            )
+    return out
+
+
+def _sells_at_the_grid(n, members: list[tuple[str, str]]) -> bool:
+    """Whether a priced grid asset can take power from the site, so that the factor moves the sales too."""
+    for component, name in members:
+        row = n.components[component].static.loc[name]
+        series = n.components[component].dynamic["p_min_pu"].get(name)
+        takes = row["p_min_pu"] < 0 or (series is not None and bool((series < 0).any()))
+        if row["marginal_cost"] and (
+            takes or row.get("eh_role") == "grid_export" or row.get("sign", 1) < 0
+        ):
+            return True
+    return False
+
+
+def has_energy_tariff(commercial) -> bool:
+    """Whether the project's import tariff has an item priced by the energy drawn."""
+    tariff = getattr(commercial, "import_tariff", None)
+    return any(
+        i.unit == "per_kwh" and i.direction == "cost"
+        for i in (tariff.items if tariff else ())
+    )
+
+
+def axis_label(var: Variable, commercial=None) -> str:
+    if var.variable_id == "grid_energy_price" and has_energy_tariff(commercial):
+        return "Market price, without the tariff's energy charge"
+    return var.label
+
+
+def no_effect(n, var: Variable, value: float, groups: dict) -> str | None:
+    """Why ``var`` changes nothing in the project, as a sentence; None when it moves its cost."""
+    try:
+        if apply_variable(n.copy(), var, value, groups).scaled:
+            return None
+    except FactorRefused as exc:
+        return f"{var.label} cannot be varied in this project: {exc}"
+    if var.component_field == "capital_cost":
+        for component, name in _members(n, var, groups):
+            if upfront_zero_beside_yearly(n.components[component].static.loc[name]):
+                return (
+                    f"{var.label} changes nothing in this project: the upfront cost of \u201c{name}\u201d is 0, "
+                    "and the solve then ignores its yearly cost"
+                )
+    return (
+        f"{var.label} changes nothing in this project: it has no such "
+        "asset (or none the optimiser sizes) or its value is zero"
+    )
 
 
 def apply_variable(
