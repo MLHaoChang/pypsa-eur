@@ -1153,23 +1153,42 @@ def test_the_buyer_of_a_market_plus_premium_contract_pays_what_the_seller_gets(r
 
 
 @pytest.mark.live_solve
-def test_a_solve_that_charged_the_whole_output_gives_no_case_figure(reset_backend):
-    """E5-10: a contract for half the output, solved before the share entered the solve."""
+def test_a_solve_that_charged_the_whole_output_gives_no_case(reset_backend):
+    """E5-10: a contract for half the output, solved before the share entered the solve. The whole site
+    ran on that price, so an owner who is no party to the contract gets no figure either."""
     from services.commercial import lp_bindings as L
-    from services.finance.cashflow import build_operating
-    from services.finance.timeline import build_timeline
 
-    n, cfg = _solve(_edge7(), _commercial(OWNED, contracts=[{**PPA, "share": 0.5}]))
-
-    def operating():
-        case = _case(n, cfg, _fin(annualise=True))
-        return build_operating(case, build_timeline(case))
-
-    key = "contract:ppa1:ppa_energy"
-    assert operating().lines[key] is not None
+    vf = {**copy.deepcopy(SOLD_BY_DEV), "participants": [*SOLD_BY_DEV["participants"],
+                                                         {"id": "fund", "name": "Fund", "role": "investor"}]}
+    vf["asset_owners"][1]["owner"] = "fund"
+    n, cfg = _solve(_edge7(), _commercial(vf, contracts=[{**PPA, "seller": "developer", "share": 0.5}]))
+    fin = {o: _fin(annualise=True, cod_by_asset={a: COD}) for o, a in (("developer", "pv"), ("fund", "bess"))}
+    for owner, f in fin.items():
+        _case(n, cfg, f, owner=owner)
     n.meta[L.META_LINKS]["lp_recipe"] = 6
-    op = operating()
-    assert op.lines[key] is None and f"line_not_established:{key}" in op.reasons["operating"]
+    for owner, f in fin.items():
+        with pytest.raises(FinanceRefused, match="ppa_recipe_changed.*new solve.*ppa1"):
+            _case(n, cfg, f, owner=owner)
+
+
+@pytest.mark.live_solve
+def test_a_premium_from_an_earlier_year_is_indexed_from_that_year(reset_backend):
+    n, cfg, ref, mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0,
+                                        indexation_pct_per_year=3.0, base_year=2026, tenor_years=15)
+    _, paid = _paid(n, cfg)
+    for k in (0, 5):
+        hourly = ref * 1.02 ** k + 4.0 * 1.03 ** (4 + k)
+        assert paid(2030 + k) == pytest.approx(float((hourly * mwh).sum()))
+
+
+@pytest.mark.live_solve
+def test_a_premium_contract_that_cannot_be_settled_again_has_no_amount(reset_backend, monkeypatch):
+    from services.results import billing
+
+    n, cfg, _ref, _mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0, tenor_years=15)
+    monkeypatch.setattr(billing, "market_premium_years", lambda *a, **k: {})
+    case = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}), owner="developer")
+    assert _lines(case.templates[0])["contract:ppa1:ppa_energy"].amount is None
 
 
 @pytest.mark.live_solve

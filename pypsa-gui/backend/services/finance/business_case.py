@@ -319,12 +319,13 @@ def _refuse_clashes(ic: FinanceCase, inputs: BusinessCaseInputs, outputs: dict) 
     whose output the IC ledger already prices is `double_count` (G2, C4)."""
     keys = {ln.key for t in ic.templates for ln in t.lines}
     assets = {a.name for a in ic.assets}
-    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0.
+    # A difference line (a CfD, a financial PPA) prices its volume even when it nets to 0, and so
+    # does a line with its own yearly amounts.
     valued = {
         ln.stream
         for t in ic.templates
         for ln in t.lines
-        if ln.amount != 0.0 or ln.price_qty_mwh is not None
+        if ln.amount != 0.0 or ln.price_qty_mwh is not None or ln.amount_by_year
     }
     for i, ln in enumerate(inputs.lines):
         if ln.name in keys or (ln.kind == "capex" and ln.name in assets):

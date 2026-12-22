@@ -1,6 +1,6 @@
 {
   "_comment": "Every code family (the part before the first ':') a run of the investment case can refuse with, and the input it needs. 'generic' codes have no plain fix and show 'could not finish'. backend/tests/test_investment_case_needs_parity.py checks this against the backend (GK B3 F1).",
-  "solve": ["not_solved"],
+  "solve": ["not_solved", "ppa_recipe_changed"],
   "connection": [
     "value_flows_not_configured", "value_flows_invalid", "counterfactual_not_established",
     "owner_has_no_assets", "owner_ambiguous", "stream_unmapped"
