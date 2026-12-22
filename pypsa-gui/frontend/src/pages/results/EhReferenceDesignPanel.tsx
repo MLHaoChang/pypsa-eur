@@ -737,7 +737,7 @@ export function leverNote(o: EhLeverOption): string {
   if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
   const verdict = leverVerdict(o)
   if (o.kind === 'import_cap' && o.value <= 0) {
-    return [verdict, closedWords(o.solved_sizes_mw)].filter(Boolean).join(' · ')
+    return [verdict, noImportWords(o.solved_sizes_mw)].filter(Boolean).join(' · ')
   }
   const sizes = solvedSizeWords(o.solved_sizes_mw)
   // After a sentence the sizes are one too.
@@ -758,11 +758,11 @@ function solvedSizeWords(sizes: EhLeverOption['solved_sizes_mw']): string {
 }
 
 /** What a cap of 0 MW leaves: the connection carries nothing, but the size it has still counts in the cost. */
-function closedWords(sizes: EhLeverOption['solved_sizes_mw']): string {
+function noImportWords(sizes: EhLeverOption['solved_sizes_mw']): string {
   const each = Object.entries(sizes ?? {})
   if (!each.length) return ''
-  if (each.length === 1) return `the connection is closed but keeps its size of ${mwWords(each[0][1])}`
-  return `the connections are closed but keep their sizes: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
+  if (each.length === 1) return `no import, but the connection keeps its size of ${mwWords(each[0][1])} and its cost`
+  return `no import, but the connections keep their sizes and their costs: ${each.map(([name, mw]) => `“${name}” ${mwWords(mw)}`).join(', ')}`
 }
 
 /** Why a cap above the largest size of every connection the solve sizes changes nothing. */
@@ -771,7 +771,7 @@ function noEffectWords(largest: EhLeverOption['cap_without_effect_mw']): string 
   if (!each.length) return ''
   const may = each.length === 1
     ? `the connection may be ${mwWords(each[0][1])}`
-    : each.map(([name, mw]) => `“${name}” may be ${mwWords(mw)}`).join(' and ')
+    : each.map(([name, mw], i) => `“${name}” ${i ? '' : 'may be '}${mwWords(mw)}`).join(' and ')
   return `this cap has no effect: ${may} at most`
 }
 

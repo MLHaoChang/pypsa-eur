@@ -946,15 +946,16 @@ describe('leverNote — an import cap on a connection the solve sizes (E8-11)', 
     expect(leverNote({ ...o, solved_sizes_mw: { import: 30 } }))
       .toBe('meets · this cap has no effect: the connection may be 62 MW at most · solved size 30 MW')
     expect(leverNote({ ...o, cap_without_effect_mw: { A: 62, B: 20 } }))
-      .toBe('meets · this cap has no effect: “A” may be 62 MW and “B” may be 20 MW at most')
+      .toBe('meets · this cap has no effect: “A” may be 62 MW and “B” 20 MW at most')
   })
 
-  it('says that no import closes a connection and keeps its size', () => {
+  it('says that a cap of 0 MW means no import and that the connection keeps its size and cost', () => {
     const o = { ...row, value: 0, solved_sizes_mw: { import: 40 } as Record<string, number> }
-    expect(leverNote(o)).toBe('meets · the connection is closed but keeps its size of 40 MW')
-    expect(note(o)).toBe('the connection is closed but keeps its size of 40 MW')
+    expect(leverNote(o)).toBe('meets · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(leverNote({ ...o, meets_target: false })).toBe('miss · no import, but the connection keeps its size of 40 MW and its cost')
+    expect(note(o)).toBe('no import, but the connection keeps its size of 40 MW and its cost')
     expect(leverNote({ ...o, solved_sizes_mw: { A: 30, B: 20 } }))
-      .toBe('meets · the connections are closed but keep their sizes: “A” 30 MW, “B” 20 MW')
+      .toBe('meets · no import, but the connections keep their sizes and their costs: “A” 30 MW, “B” 20 MW')
     expect(leverNote({ ...o, solved_sizes_mw: null })).toBe('meets')
   })
 

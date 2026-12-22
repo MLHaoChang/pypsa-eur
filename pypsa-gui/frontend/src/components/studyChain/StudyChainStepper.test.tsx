@@ -60,6 +60,8 @@ describe('StudyChainStepper', () => {
     expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
     expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
     expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
+    expect(outOfDateLines(row(['connection_schedule']), label)).toEqual([
+      'An app update corrected the availability, which left out the connection schedule. Run the RAM stage again.'])
     expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
     expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
     expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Waiting on: load.'])
@@ -154,7 +156,7 @@ describe('StudyChainStepper', () => {
     expect(becauseWords('basis:thd', l)).toContain('study-basis')
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
     expect(becauseWords('all_periods', l)).toBe('its availability was not worked out for each investment period')
-    expect(becauseWords('connection_schedule', l)).toBe('an app update corrected the availability, which left out the connection schedule')
+    expect(becauseWords('connection_schedule', l)).toBe('an app update corrected the availability, which left out the connection schedule. Run the RAM stage again')
   })
 
   it('a Done stage whose tab holds no result shows the neutral no-result line and no link, in both modes', async () => {

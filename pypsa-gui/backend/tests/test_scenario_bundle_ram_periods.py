@@ -332,7 +332,7 @@ def test_the_live_and_the_saved_network_say_they_have_a_schedule(
 def test_the_report_says_an_old_record_left_out_the_schedule(tmp_path):
     from routers import reports
 
-    assert C._because_words(R.SCHEDULE_CODE, {}) == UPDATED
+    assert C._because_words(R.SCHEDULE_CODE, {}) == f"{UPDATED}. Run the RAM stage again"
     rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
     (tmp_path / BC.RAM_FILE).write_text(json.dumps(rec))
     src = reports._study_record_sources(

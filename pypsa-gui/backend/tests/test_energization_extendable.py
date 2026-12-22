@@ -268,6 +268,20 @@ def test_the_schedules_shadow_price_is_added_to_the_links_own():
     assert np.allclose(mu[True], mu[False])
 
 
+def test_an_earlier_solves_shadow_price_is_replaced_not_added_to():
+    """A network is solved again and again: the price is that of the last solve alone."""
+    n = network(p_nom=100.0, p_nom_min=100.0)
+    n.links_t.mu_upper = pd.DataFrame({LINK: 999.0}, index=n.snapshots)
+    for _ in range(2):
+        solve(n)
+        assert np.allclose(np.abs(n.links_t.mu_upper[LINK]), 30.0 * 365.0)
+    # A schedule that no longer binds leaves nothing of the price before.
+    n.loads.loc["load", "p_set"] = 80.0  # below the link's own limit
+    n.links_t[en.ATTR][LINK] = 200.0
+    solve(n)
+    assert np.allclose(n.links_t.mu_upper[LINK], 0.0)
+
+
 def test_the_shadow_price_of_a_link_built_in_steps_is_a_fixed_links():
     """The steps' outputs are summed onto the link when they are merged back, so the price is counted once."""
     mu = {}

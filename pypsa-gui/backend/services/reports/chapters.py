@@ -871,7 +871,8 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     if code == "all_periods":
         return "its availability was not worked out for each investment period"
     if code == "connection_schedule":
-        return "an app update corrected the availability, which left out the connection schedule"
+        return ("an app update corrected the availability, which left out the connection schedule. "
+                "Run the RAM stage again")
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
