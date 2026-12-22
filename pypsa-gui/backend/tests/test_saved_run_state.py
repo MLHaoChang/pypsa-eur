@@ -27,6 +27,7 @@ from services import (
     solver_service,
     workflow_tools,
 )
+from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from services.solver import (
     dc_curtailment,
@@ -442,8 +443,9 @@ def assert_results_withheld(client, network):
     # A network that is not the open project's (a scenario) carries the same mark.
     scenario = pypsa.Network()
     assert not runs.kept_run_withheld(scenario)
-    scenario.meta[partial_dispatch.KEY] = True
-    assert runs.kept_run_withheld(scenario)
+    for mark in (partial_dispatch.KEY, EDIT_KEPT_KEY):
+        scenario.meta = {mark: True}
+        assert runs.kept_run_withheld(scenario), mark
 
 
 def test_a_first_solve_that_fails_part_way_is_not_shown_as_results(

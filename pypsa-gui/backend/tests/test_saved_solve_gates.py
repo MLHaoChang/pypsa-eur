@@ -513,6 +513,16 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
     ).unlink()  # a study from before the check
     found, _ = gs.check_dispatch_source(gs.read_config(other))
     assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
+    # That study took a finished study's dispatch; a network chosen for it since is not one its run read.
+    (gs.run_dir(other) / saved_solve.CHECK_FILE).unlink()
+    config = gs.gridspine_dir(other) / "config.json"
+    stored = config.read_text()
+    chosen = {**json.loads(stored), "from_dispatch": None, "from_network": str(nc)}
+    config.write_text(json.dumps(chosen))
+    assert gs.stage_status_for_dir(config.parent)["stale_inputs"].count("from_network")
+    found, _ = gs.check_dispatch_source(third)
+    assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
+    config.write_text(stored)
     # Nothing to judge behind a study that solved its own dispatch; no readable record says nothing.
     for record, judged_too in (({"sources": {}}, False), (None, True)):
         monkeypatch.setattr(gs, "_read_run_record", lambda src, r=record: (r, None))
@@ -572,10 +582,14 @@ def test_a_check_whose_network_is_gone_is_not_verified_whatever_it_recorded(
     run_dir = gs.run_dir(study)
     run_dir.mkdir(parents=True, exist_ok=True)
     recorded = runs.SavedRun(state, None, "0" * 64, None)
-    saved_solve.write_check(run_dir, recorded, tmp_path / "gone" / "network.nc")
+    gone = tmp_path / "gone" / "network.nc"
+    saved_solve.write_check(run_dir, recorded, gone)
     taken = replace(gs.read_config(study), from_dispatch=str(run_dir))
     found, _ = gs.check_dispatch_source(taken)
     assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
+    # A study whose own network file is gone is not judged: the driver refuses it, naming the file.
+    own = replace(gs.read_config(study), from_network=str(gone))
+    assert gs.check_dispatch_source(own) is None
 
 
 @pytest.mark.parametrize("queued", [True, False])
