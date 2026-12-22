@@ -1353,13 +1353,15 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 VERDICT_MAKERS = {
     # The adequacy MC applies both: "k of g groups modelled", "k of w
     # maintenance windows modelled".
-    ("services/adequacy/mc_loop_runner.py", "lole_verdict"): "models them",
+    ("services/adequacy/mc_loop_runner.py", "plan_verdict"): "models them",
     # Coupling and margin loop iterates: the record's common_cause_note and
     # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
     # Only whether a rare outage is simulated once more; the verdict shown is
     # one of the two above.
-    ("services/adequacy/rare_outages.py", "lole_verdict"): "no verdict of its own",
+    ("services/adequacy/rare_outages.py", "plan_verdict"): "no verdict of its own",
+    # ``plan_verdict`` puts every period of a staged plan to the one rule.
+    ("services/adequacy/lole_verdict.py", "lole_verdict"): "the rule itself",
     # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",

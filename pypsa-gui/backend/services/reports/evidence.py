@@ -506,13 +506,28 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+def _stage_rows(payload: dict) -> list[tuple[str, str]]:
+    """One row per period of a staged plan; the one the verdict comes from says so."""
+    worst = (payload.get("worst_stage") or {}).get("period")
+    return [
+        (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
+         f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
+         f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
+         f"over {F.fmt_number(s.get('years'))} years: {F.fmt_text(s.get('verdict'))}")
+        for s in payload.get("stages") or []
+    ]
+
+
 def _t_certification(payload: dict) -> EvidenceTable:
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
-         F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
+         F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
+         + (" on average over the plan" if payload.get("stages") else "")),
         ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
+        # E4-11: a staged plan is judged period by period; the figure above is the average.
+        *_stage_rows(payload),
         ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
         ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",

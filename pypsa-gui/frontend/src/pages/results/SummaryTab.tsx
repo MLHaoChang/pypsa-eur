@@ -16,6 +16,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
 import { COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, fmtCurrency, fmtEnergy } from './shared'
+import { inPeriod, judgedLole } from '../../utils/stageGoal'
 import { joinFigure, kpiFigure, splitValueUnit } from '../../utils/format'
 import {
   capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict,
@@ -59,7 +60,7 @@ import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../h
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
-import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { correctedReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
 /** The Results tabs a card links to. */
@@ -241,9 +242,10 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const target = (adequacy ?? null) as AdequacyReportPayload | null
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const studyWorst = review?.status === 'ok' ? review.summary?.worst_stage : null
+  const studyLole = review?.status === 'ok' ? judgedLole(studyWorst, review.summary?.mc_lole_h_per_year) : null
   const studyFigure = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
+    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr${inPeriod(studyWorst)}`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
     + (review?.stale === true || studyOutOfDate(study) ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
@@ -281,7 +283,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             outOfDate={(review.stale === true && !earlierSolve) || studyOutOfDate(study)}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
           {studyCorrected(study) && (
-            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{CORRECTED_REASON}</p>
+            <p className="text-[11px] text-warn" data-testid="summary-study-corrected">{correctedReason(study)}</p>
           )}
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
@@ -352,7 +354,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
-        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
+        corrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null)) ? correctedReason(study) : null}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -509,14 +511,14 @@ const ROW_HINT: Partial<Record<CardGroupId, string>> = {
   handoff: 'Reports and exports.',
 }
 
-function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrected, openReports, openScorecard }: {
+function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, corrected, openReports, openScorecard }: {
   status: SimulationStatus | undefined
   onOpenTab: (t: SummaryLink) => void
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
-  /** The reliability row shows a figure of a study that an app update corrected since. */
-  studyCorrected: boolean
+  /** Why the reliability row's study figure is out of date, when an app update corrected it since. */
+  corrected: string | null
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -541,8 +543,8 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrect
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
                 )}
-                {g.id === 'reliability' && studyCorrected && (
-                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
+                {g.id === 'reliability' && corrected && (
+                  <span className="block text-warn" data-testid="summary-row-corrected">{corrected}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

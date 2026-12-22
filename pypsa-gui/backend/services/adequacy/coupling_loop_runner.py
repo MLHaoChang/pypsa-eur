@@ -21,7 +21,11 @@ from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
-from services.adequacy.lole_verdict import goal_fields, not_confident_copy
+from services.adequacy.lole_verdict import (
+    LOOP_JUDGES_THE_AVERAGE,
+    goal_fields,
+    not_confident_copy,
+)
 from services.adequacy.rare_outages import against_goal
 from services.pypsa_service import PyPSAService
 
@@ -753,7 +757,7 @@ def start_coupling_loop(
             if any(
                 len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
             ):
-                warning += " " + MULTI_PERIOD_WARNING_V1
+                warning += " " + LOOP_JUDGES_THE_AVERAGE + " " + MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's

@@ -117,11 +117,23 @@ def test_an_older_or_unreadable_stamp_is_old(made_with, report):
     assert R.outdated(rec, _net(p_nom=33.3)) is True
 
 
-@pytest.mark.parametrize("made_with, old", [(None, True), (2, True), (3, False)])
-def test_an_older_pass_is_old_on_any_network(made_with, old):
-    # Revision 3: a pass may rest on an outage the runs hardly held.
+@pytest.mark.parametrize(
+    "made_with, by_period, old",
+    [
+        (None, {"ALL": {}}, True),
+        (2, {"ALL": {}}, True),
+        (3, {"ALL": {}}, False),
+        (3, {"2030": {}, "2035": {}}, True),
+        (3, None, True),
+        (4, {"2030": {}, "2035": {}}, False),
+    ],
+)
+def test_an_older_pass_is_old_on_any_network(made_with, by_period, old):
+    # Revision 3: a pass may rest on an outage the runs hardly held. Revision 4:
+    # on the average of several stages, or of an unknown number of them.
     def rec(verdict):
-        sections = {"certification": {"payload": {"verdict": verdict}}}
+        payload = {"verdict": verdict, "by_period": by_period}
+        sections = {"certification": {"payload": payload}}
         report = {"mc_lole_h": 1.0, "sections": sections}
         return _record(report=report, **{R.ENGINE_KEY: made_with})
 
@@ -357,3 +369,35 @@ def test_the_front_and_the_certification_table_carry_the_step_note():
     assert front._mc_record({**res, "clock": CLOCK}, 0.1)["clock"] == CLOCK
     assert "Steps of 3 h." not in str(evidence._t_certification({}))
     assert "Steps of 3 h." in str(evidence._t_certification({"clock": CLOCK}))
+
+
+def test_every_revision_has_its_rule():
+    """The number follows the merge order, and git may show no conflict where two branches raise it: a revision
+    without a study that it alone marks is a rule lost on the way. Add yours here."""
+
+    def passed(*periods):
+        payload = {"verdict": "pass", "by_period": {p: {} for p in periods}}
+        sections = {"certification": {"payload": payload}}
+        return {"mc_lole_h": 1.0, "sections": sections}
+
+    marked_by = {
+        2: ({"mc_lole_h": 1.0}, _net(p_nom=33.3)),
+        3: (passed("ALL"), _net()),
+        4: (passed("2030", "2035"), _net()),
+    }
+    assert set(marked_by) == set(range(2, R.ENGINE_REVISION + 1))
+    for revision, (report, net) in marked_by.items():
+        for made_with, old in ((revision - 1, True), (revision, False)):
+            rec = _record(report=report, **{R.ENGINE_KEY: made_with})
+            assert R.outdated(rec, net) is old, (revision, made_with)
+
+
+def test_a_staged_pass_names_the_rule_as_the_cause():
+    sections = {
+        "certification": {
+            "payload": {"verdict": "pass", "by_period": {"2030": {}, "2035": {}}}
+        }
+    }
+    staged = {"report": {"sections": sections}}
+    assert R.corrected_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
+    assert R.corrected_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT

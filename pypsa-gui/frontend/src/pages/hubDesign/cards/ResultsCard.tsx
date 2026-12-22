@@ -7,6 +7,7 @@ import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
+import { judgedLole } from '../../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -196,12 +197,15 @@ export function ResultsCard() {
   const freshnessUnknown = !outOfDate && study?.edited_since_study !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
-    lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
+    lole: judgedLole(summary.worst_stage, summary.mc_lole_h_per_year ?? report?.mc_lole_h),
+    period: summary.worst_stage?.period ?? null,
+    stages: report ? certificationPayload(report)?.stages : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
     corrected: studyCorrected(study),
+    correctedText: study?.corrected_since_text,
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
@@ -255,7 +259,7 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study) : EDITED_TEXT}
+          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study, study?.corrected_since_text) : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

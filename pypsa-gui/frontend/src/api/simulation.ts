@@ -285,9 +285,24 @@ export interface ActivitySummary {
   note: string | null
 }
 
+/** E4-11: one period of a staged plan against the goal, per year. */
+export interface EhStage {
+  period: string
+  years: number
+  lole_h_per_year: number
+  lole_ci_h_per_year: [number, number]
+  /** The certification's words or `lole_verdict`'s; null without a goal. */
+  verdict: string | null
+  resolution_floor_h_per_year?: number | null
+}
+
 /** The MC run judged against the project's goal (`lole_verdict`, the one
  *  LOLE-vs-goal rule); `null` when no goal applies. */
 export interface McGoalVerdict {
+  /** E4-11: every period of a staged plan against the goal; absent with one period. */
+  stages?: EhStage[]
+  /** The period the verdict comes from. */
+  worst_stage?: EhStage
   /** The goal in h/yr. */
   target_lole_h: number
   /** `default`: nobody set it; it is the site type's assumed goal. */
@@ -933,6 +948,9 @@ export interface EhCertificationPayload {
   /** LOLE per YEAR (the report headline). */
   mc_lole_h?: number | null
   lole_h_per_year?: number | null
+  /** E4-11: every period, and the one the verdict comes from; null with one period. The two above are averages. */
+  stages?: EhStage[] | null
+  worst_stage?: EhStage | null
   lole_h_per_horizon?: number | null
   horizon_years?: number | null
   target_lole_h_per_horizon?: number | null
@@ -1012,6 +1030,8 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1194,7 +1214,9 @@ export type EhReview =
         verdict?: string | null
         feeder_bound?: EhFeederBound | null
         rare_outages_held?: EhRareOutagesHeld | null
+        /** The average over all years; `worst_stage` holds what the verdict is about in a staged plan. */
         mc_lole_h_per_year?: number | null
+        worst_stage?: EhStage | null
         target_lole_h?: number | null
         ens_cap_permyriad?: number | null
         achieved_ens_permyriad?: number | null
@@ -1267,6 +1289,8 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** The cause in words. */
+  corrected_since_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

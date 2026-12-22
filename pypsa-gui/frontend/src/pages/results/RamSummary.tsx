@@ -1,9 +1,12 @@
 // DC chain 18 (Step 4, "Where it can fail"): the shortfall against the goal and the
 // single-point-of-failure count, shown in Guided and Expert alike so Expert never
 // shows less. Nothing is computed here: the figures are the hub headline's own.
+import type { EhStage } from '../../api/simulation'
 import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
-import { CORRECTED_REASON, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
+import { judgedLole } from '../../utils/stageGoal'
+import { StageGoalList } from '../../components/StageGoalList'
+import { correctedReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -15,7 +18,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, running)
-  const lole = review?.summary?.mc_lole_h_per_year ?? report?.mc_lole_h ?? null
+  const lole = judgedLole(review?.summary?.worst_stage, review?.summary?.mc_lole_h_per_year ?? report?.mc_lole_h)
   const target = review?.summary?.target_lole_h ?? null
   // DC-02 (owner): a dispatch solve with no edit since does not make the study out of date.
   const earlierSolve = studyFromEarlierSolve(review, study)
@@ -25,14 +28,16 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
-        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
+        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} period={review?.summary?.worst_stage?.period} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}
+      <StageGoalList stages={report?.sections?.certification?.payload?.stages as EhStage[] | null | undefined}
+        worst={review?.summary?.worst_stage?.period} goal={target != null} />
       {lole != null && corrected && (
-        <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{CORRECTED_REASON}</p>
+        <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{correctedReason(study)}</p>
       )}
       {lole != null && earlierSolve && (
         <p data-testid="ram-summary-earlier-solve" className="text-[11px] text-muted">

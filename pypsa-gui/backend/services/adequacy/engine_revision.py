@@ -17,13 +17,17 @@ it.
 Revision 3: outages the runs hardly hold count in the range (``rare_outages``).
 It can only take a "pass" away, so an older study that says "pass" is marked,
 whatever its network, and any other verdict stands.
+
+Revision 4 (E4-11): a staged plan reaches its goal in every stage, not on the
+average year. An older "pass" is marked when its study has more than one stage,
+or does not say how many.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 3
+ENGINE_REVISION = 4
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -35,6 +39,9 @@ REASON = "reliability_engine"
 CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
 )
+
+#: Added to it where the average of several periods may have passed.
+STAGES_TEXT = "The goal now has to be met in every period."
 
 _MC_STAGES = ("mc_certify", "front")
 
@@ -52,8 +59,21 @@ def outdated(record, n=None) -> bool:
     if not _has_mc_figures(record.get("report")):
         return False
     if _may_have_passed(record["report"]):
-        return True
+        before_3 = not (isinstance(made_with, int) and made_with >= 3)
+        return before_3 or _stage_count(record["report"]) != 1
     return not (isinstance(made_with, int) and made_with >= 2) and not _unaffected(n)
+
+
+def corrected_text(record) -> str:
+    """The cause in words for a study ``outdated`` marks."""
+    report = record.get("report") if isinstance(record, dict) else None
+    if (
+        isinstance(report, dict)
+        and _may_have_passed(report)
+        and _stage_count(report) != 1
+    ):
+        return f"{CORRECTED_TEXT} {STAGES_TEXT}"
+    return CORRECTED_TEXT
 
 
 def corrected_fields(payload) -> dict:
@@ -86,6 +106,15 @@ def _may_have_passed(report: dict) -> bool:
         if not isinstance(part, dict):
             return True
     return part.get("verdict") == "pass"
+
+
+def _stage_count(report: dict) -> int | None:
+    """How many stages the certification lists; None when it does not say, or is damaged."""
+    part = report
+    for key in ("sections", "certification", "payload", "by_period"):
+        part = part.get(key) if isinstance(part, dict) else None
+    by_period = part
+    return len(by_period) if isinstance(by_period, dict) and by_period else None
 
 
 def _unaffected(n) -> bool:

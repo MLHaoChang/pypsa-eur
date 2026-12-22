@@ -1605,3 +1605,19 @@ def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
     cc = row["note"].index("1 common-cause group stored, not modelled here")
     assert cc < row["note"].index(note)
+
+
+@pytest.mark.parametrize("late, verdict", [((4.38, 4.2, 4.6), "fail"), ((2.8, 2.5, 3.2), "warn"), ((2.0, 1.8, 2.2), "pass")])
+def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdict):
+    """E4-11: the average of 2030 (5 years, no shortfall) and 2035 (10 years) would pass each time."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    def stage(period, years, h, lo, hi):
+        return {"period": period, "years": years, "lole_h_per_year": h, "lole_ci_h_per_year": [lo, hi]}
+    study = _study(late[0] * 10 / 15, [late[1] * 10, late[2] * 10])
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, verdict=verdict if verdict != "warn" else "inconclusive",
+                   stages=[stage("2030", 5.0, 0.0, 0.0, 0.0), stage("2035", 10.0, *late)])
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == verdict
+    assert row["project_value"]["lole_h_per_year"] == late[0] and row["project_value"]["period"] == "2035"
+    assert "worst of 2 periods, 2035" in row["note"]

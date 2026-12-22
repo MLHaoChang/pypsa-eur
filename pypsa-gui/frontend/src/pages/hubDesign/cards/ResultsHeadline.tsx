@@ -7,6 +7,7 @@
 // (`/results/headline_kpis`), so a figure reads the same in Guided and Expert.
 // Each figure keeps its own source and state; when some are current and others
 // out of date, one line says which (GK B G1).
+import { StageGoalList } from '../../../components/StageGoalList'
 import Kpi from '../../../components/Kpi'
 import { useUIStore } from '../../../store/uiStore'
 import { WhyThisNumber } from './WhyThisNumber'
@@ -174,7 +175,9 @@ export const FEEDER_HELD_PILL = 'Under goal · verdict not decided'
 export const BELOW_FLOOR_PILL = 'Too few runs to tell'
 
 /** Shortfall against the goal: one bar, the goal as a marker, the study's interval when it gave one. */
-export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnknown = false, feederBound = false, belowFloor = false }: {
+export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnknown = false, feederBound = false, belowFloor = false, period = null }: {
+  /** The period of a staged plan the hours are for (E4-11). */
+  period?: string | null
   lole: number; target: number | null; ci: [number, number] | null; stale: boolean; freshnessUnknown?: boolean
   /** The verdict is held back by a feeder bound (GK A F6'): under the goal is not a pass. */
   feederBound?: boolean
@@ -192,8 +195,8 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
   // A range that rounds to one value says nothing: it is left out, line and words.
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const title = target != null
-    ? `Expected shortfall ${words(lole)}, goal ${goalWords(target)}`
-    : `Expected shortfall ${words(lole)}, no goal set`
+    ? `Expected shortfall ${words(lole)}${period ? ` in the ${period} period` : ''}, goal ${goalWords(target)}`
+    : `Expected shortfall ${words(lole)}${period ? ` in the ${period} period` : ''}, no goal set`
   // The band is not the only cue: the result is also said in words (UX 23, 7).
   // Under the goal but held back by a feeder bound: neutral, never the pass green (UX 2, #1729).
   const held = pass && (feederBound || belowFloor)
@@ -317,8 +320,9 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
       {reliability.lole != null && (
         <ReliabilityBullet lole={reliability.lole} target={reliability.target} ci={ci}
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
-          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} />
+          feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} period={reliability.period} />
       )}
+      <StageGoalList stages={reliability.stages} worst={reliability.period} goal={reliability.target != null} />
     </section>
   )
 }

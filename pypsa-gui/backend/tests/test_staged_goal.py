@@ -1,0 +1,396 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""E4-11: a goal in h/yr holds in every stage of a staged plan, not on the average year."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from services.adequacy import mc as MC
+from services.adequacy.lole_verdict import stage_verdicts
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+    _staged,
+)
+
+
+def _stage(years, per_year, lo=None, hi=None):
+    lo, hi = (per_year if x is None else x for x in (lo, hi))
+    return {
+        "years": years,
+        "lole_hours": per_year * years,
+        "lole_ci": [lo * years, hi * years],
+    }
+
+
+def _judge(row, target_h):
+    lo, hi = row["lole_ci"]
+    word = "pass" if hi <= target_h else "fail" if lo > target_h else "inconclusive"
+    return {"verdict": word}
+
+
+def _verdicts(by_period, goal=3.0):
+    out = stage_verdicts(by_period, goal, _judge)
+    return out["verdict"], out["worst"]["period"], [s["verdict"] for s in out["stages"]]
+
+
+def test_a_good_early_stage_does_not_pay_for_a_bad_later_one():
+    assert _verdicts({"2030": _stage(5, 0.0), "2035": _stage(10, 4.38)}) == (
+        "fail",
+        "2035",
+        ["pass", "fail"],
+    )
+
+
+def test_one_undecided_stage_leaves_the_plan_undecided():
+    stages = {"2030": _stage(5, 2.9, 2.0, 3.5), "2035": _stage(10, 1.0)}
+    assert _verdicts(stages) == ("inconclusive", "2030", ["inconclusive", "pass"])
+
+
+def test_a_failing_stage_outranks_an_undecided_one_with_more_hours():
+    stages = {"2030": _stage(5, 3.2, 3.1, 3.3), "2035": _stage(10, 3.4, 1.0, 6.0)}
+    assert _verdicts(stages)[:2] == ("fail", "2030")
+
+
+def test_every_stage_passing_names_the_one_with_most_hours_per_year():
+    # 2035 has more hours in all (10), 2030 has more in each of its years (2).
+    stages = {"2030": _stage(2, 2.0), "2035": _stage(10, 1.0)}
+    assert _verdicts(stages) == ("pass", "2030", ["pass", "pass"])
+
+
+def test_a_stage_reports_its_years_and_its_hours_per_year():
+    s = stage_verdicts({"2035": _stage(10, 4.38, 4.0, 5.0)}, 3.0, _judge)["stages"][0]
+    assert (s["period"], s["years"]) == ("2035", 10)
+    assert s["lole_h_per_year"] == pytest.approx(4.38)
+    assert s["lole_ci_h_per_year"] == pytest.approx([4.0, 5.0])
+
+
+@pytest.mark.parametrize(
+    "row", [{"lole_hours": 1.0, "lole_ci": [1, 1]}, _stage(0, 0.0)]
+)
+def test_a_stage_of_unknown_length_gives_no_verdict_for_the_stages(row):
+    assert stage_verdicts({"2030": _stage(5, 0.0), "2035": row}, 3.0, _judge) is None
+    assert stage_verdicts({}, 3.0, _judge) is None
+
+
+def test_the_simulation_reports_what_a_stage_verdict_needs():
+    inputs = MC.snapshot_inputs(_staged(_hub_with_one_critical_feeder()))
+    res = MC.mc_adequacy(inputs, draws=50, seed=0)
+    assert [r["years"] for r in res["by_period"].values()] == pytest.approx([5.0, 10.0])
+    assert sum(r["years"] for r in res["by_period"].values()) == pytest.approx(
+        res["horizon_years"]
+    )
+    for (_lab, a, b), row in zip(inputs.periods, res["by_period"].values()):
+        w = inputs.weights[a:b]
+        assert row["resolution_floor_h"] == pytest.approx(w.min() / res["n_samples"])
+        assert row["event_h"] >= w.max() / res["n_samples"]
+
+
+def _late_failure(goal=3.0):
+    """The finding: no load behind the feeder in 2030, 4.38 h/yr of outage in 2035."""
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=0.0005))
+    n.loads_t.p_set = pd.DataFrame(
+        {"hospital": np.r_[np.zeros(168), np.full(168, 10.0)]}, index=n.snapshots
+    )
+    return _run(n, _pack(goal)).sections["certification"]
+
+
+def test_a_staged_plan_is_certified_in_every_stage():
+    section = _late_failure()
+    p = section.payload
+    assert p["lole_h_per_year"] == pytest.approx(2.92)  # the average stays what it was
+    assert p["verdict"] == "fail"
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "fail"]
+    assert p["worst_stage"]["period"] == "2035"
+    assert p["worst_stage"]["lole_h_per_year"] == pytest.approx(4.38)
+    assert "2035" in section.note
+
+
+def test_a_goal_every_stage_reaches_still_passes():
+    p = _late_failure(goal=5.0).payload
+    assert p["verdict"] == "pass"
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "pass"]
+
+
+def test_a_pass_needs_every_stage_reported(monkeypatch):
+    real = MC.mc_adequacy
+
+    def last_stage_missing(*a, **k):
+        res = real(*a, **k)
+        res["by_period"].popitem()
+        return res
+
+    monkeypatch.setattr(MC, "mc_adequacy", last_stage_missing)
+    section = _late_failure()
+    assert section.payload["verdict"] == "inconclusive"
+    assert "did not report every period" in section.note
+
+
+def test_a_feeder_that_cannot_be_simulated_is_bounded_per_stage():
+    """Its bound falls in 2035 only, so 2030 keeps its pass."""
+    n = _staged(_hub_with_one_critical_feeder(feeder_rate=0.0005))
+    sun = pd.Series(([0.0] * 12 + [0.5] * 12) * 14, index=n.snapshots)
+    n.add("Generator", "crit_pv", bus="crit", carrier="solar", p_nom=5.0, p_max_pu=sun)
+    n.loads_t.p_set = pd.DataFrame(
+        {"hospital": np.r_[np.zeros(168), np.full(168, 10.0)]}, index=n.snapshots
+    )
+    p = _run(n, _pack(3.0)).sections["certification"].payload
+    assert [s["verdict"] for s in p["stages"]] == ["pass", "inconclusive"]
+
+
+def test_a_plan_with_one_stage_reads_as_before():
+    p = (
+        _run(_hub_with_one_critical_feeder(feeder_rate=0.0005), _pack(3.0))
+        .sections["certification"]
+        .payload
+    )
+    assert p["verdict"] == "fail" and p["stages"] is None and p["worst_stage"] is None
+
+
+def test_the_start_check_counts_draws_for_the_stage_hardest_to_resolve():
+    """One hour stands for 8,760/168 h of every year, in each stage; over the
+    whole horizon the 5-year stage made it look like a third of that."""
+    from services.adequacy.eh_study import resolution_weight
+
+    weight, years = resolution_weight(_staged(_hub_with_one_critical_feeder()))
+    assert weight / years == pytest.approx(8760 / 168)
+
+
+def _mc_goal(by_period, target=3.0):
+    from services.adequacy.mc_loop_runner import _goal_block
+
+    metrics = {
+        "lole_hours": sum(r["lole_hours"] for r in by_period.values()),
+        "lole_ci": [sum(r["lole_ci"][i] for r in by_period.values()) for i in (0, 1)],
+        "event_h": 0.1,
+        "n_samples": 500,
+        "by_period": by_period,
+    }
+    years = sum(r["years"] for r in by_period.values())
+    return _goal_block(metrics, {"value": target, "source": "user"}, target * years)
+
+
+def test_the_monte_carlo_goal_reads_every_stage():
+    goal = _mc_goal({"2030": _stage(5, 0.0), "2035": _stage(10, 4.38)})
+    assert goal["verdict"] == "miss" and goal["worst_stage"]["period"] == "2035"
+    assert [(s["period"], s["verdict"]) for s in goal["stages"]] == [
+        ("2030", "pass"),
+        ("2035", "miss"),
+    ]
+
+
+def test_the_monte_carlo_goal_of_one_stage_is_unchanged():
+    goal = _mc_goal({"ALL": _stage(1, 1.0)})
+    assert goal["verdict"] == "pass" and "stages" not in goal
+
+
+def test_a_stage_without_load_reaches_the_goal():
+    goal = _mc_goal({"2030": _stage(5, 0.0), "2035": _stage(10, 1.0)})
+    assert goal["verdict"] == "pass"
+    assert goal["stages"][0]["lole_h_per_year"] == 0.0
+
+
+def test_the_stages_add_up_to_the_plan():
+    res = MC.mc_adequacy(
+        MC.snapshot_inputs(_staged(_hub_with_one_critical_feeder())), draws=50, seed=0
+    )
+    for total, key in (("lole_hours", "lole_hours"), ("eue_mwh", "eue_mwh")):
+        parts = sum(r[key] for r in res["by_period"].values())
+        assert parts == pytest.approx(res[total], rel=1e-12)
+
+
+def test_an_outage_rare_in_one_stage_is_that_stage_s_own_line():
+    """The plan's 336 hours hold it more than 10 times in 1,000 draws, the 48-hour stage does not."""
+    from services.adequacy import rare_outages as RO
+    from services.adequacy.copt import CoptUnit
+
+    unit = CoptUnit("gas", 10.0, 1.4e-3, mttr_hours=24.0)
+    inputs = MC.MCInputs(
+        units=(unit,),
+        storage=(),
+        residual=np.full(336, 5.0),
+        weights=np.r_[np.full(48, 5 * 8760 / 48), np.full(288, 10 * 8760 / 288)],
+        periods=((2030, 0, 48), (2035, 48, 336)),
+        nyears=15.0,
+    )
+    n = 1000
+    whole = RO.touch_probability(unit.q, 24.0, 336)
+    chances = [RO.touch_probability(unit.q, 24.0, h) for h in (48, 288)]
+    assert n * whole > RO.MIN_DRAWN > n * chances[0] and n * chances[1] > RO.MIN_DRAWN
+    res = {
+        "lole_hours": 0.0,
+        "lole_ci": [0.0, 0.0],
+        "n_samples": n,
+        "by_period": {
+            p: {"years": y, "lole_hours": 0.0, "lole_ci": [0.0, 0.0]}
+            for p, y in ((2030, 5.0), (2035, 10.0))
+        },
+    }
+    out = RO.raise_upper_end(res, RO.rare_outages(inputs, n), inputs)
+    assert "rare_outages" not in out["by_period"][2035]
+    [line] = out["by_period"][2030]["rare_outages"]
+    assert line["expected_draws"] == pytest.approx(n * chances[0])
+    assert line["upper_h_per_year"] == pytest.approx(1.4e-3 * 8760)
+    # On the plan's average the same line is a third as large: 4.09 h/yr against 12.3.
+    assert out["rare_outages"][0]["upper_h_per_year"] == pytest.approx(
+        1.4e-3 * 8760 / 3
+    )
+    assert out["by_period"][2030]["drawn_lole_ci"] == [0.0, 0.0]
+
+
+def _review(payload):
+    from services.adequacy.eh_review import review_report
+
+    report = {
+        "sections": {"certification": {"payload": payload}},
+        "mc_lole_h": payload["mc_lole_h"],
+    }
+    return review_report(report)
+
+
+def test_the_review_judges_the_worst_period_and_keeps_the_average():
+    from services.adequacy.verdict_line import verdict_line
+
+    out = _review(_late_failure().payload)
+    assert out["summary"]["mc_lole_h_per_year"] == pytest.approx(2.92)
+    assert out["summary"]["worst_stage"]["period"] == "2035"
+    title = next(f["title"] for f in out["findings"] if f["id"] == "certification_fail")
+    assert "4.38 h/yr in the 2035 period" in title
+    assert "4.4 h/yr of shortfall in the 2035 period vs a 3 h/yr goal" in verdict_line(
+        out["summary"]
+    )
+
+
+def test_the_report_lists_every_period():
+    from services.reports.evidence import _t_certification
+
+    rows = dict(_t_certification(_late_failure().payload).rows)
+    assert "4.38 h/yr" in rows["Period 2035 (worst, gives the verdict)"]
+    assert rows["Period 2030"].endswith("pass")
+
+
+def test_without_a_goal_the_periods_are_listed_without_a_verdict():
+    p = _late_failure(goal=None).payload
+    assert p["verdict"] is None and p["worst_stage"]["period"] == "2035"
+    assert [s["verdict"] for s in p["stages"]] == [None, None]
+
+
+def test_the_review_reads_the_unresolved_hours_of_one_period_as_before():
+    payload = {
+        "verdict": "inconclusive",
+        "target_lole_h": 25.0,
+        "mc_lole_h": 10.5,
+        "lole_h_per_year": 12.4,
+        "feeder_bound": {"target_h_per_year": 25.0, "pockets": [{"bus": "it"}]},
+    }
+    out = _review(payload)
+    assert out["summary"]["mc_lole_h_per_year"] == 10.5
+    assert "about 10.5 h/yr of shortfall" in " ".join(
+        f["title"] for f in out["findings"]
+    )
+
+
+def test_the_verdict_of_one_stage_is_not_held_back():
+    n = _hub_with_one_critical_feeder(feeder_rate=0.0005)
+    assert _run(n, _pack(30.0)).sections["certification"].payload["verdict"] == "pass"
+
+
+def test_stages_of_unknown_length_hold_back_a_pass_and_no_failure(monkeypatch):
+    real = MC.mc_adequacy
+
+    def no_years(*a, **k):
+        res = real(*a, **k)
+        for row in res["by_period"].values():
+            row.pop("years")
+        return res
+
+    monkeypatch.setattr(MC, "mc_adequacy", no_years)
+    p = _late_failure().payload
+    assert p["verdict"] == "inconclusive" and p["stages"] is None
+    assert _late_failure(goal=1.0).payload["verdict"] == "fail"
+
+
+def test_the_note_names_the_worst_period_and_why(monkeypatch):
+    from services.adequacy import eh_study as ES
+
+    assert _late_failure().note.startswith("In the 2035 period: LOLE fails the target")
+    real = ES.certification_verdict
+    monkeypatch.setattr(ES, "certification_verdict", lambda **k: (real(**k)[0], None))
+    assert (
+        _late_failure().note == "In the 2035 period: 4.38 h/yr against a goal of 3 h/yr"
+    )
+
+
+def test_rare_outages_are_simulated_again_until_every_stage_passes(monkeypatch):
+    """The average passes at 2.92 h/yr; 2035 does not, so its lines are worth sharpening."""
+    from services.adequacy import rare_outages as RO
+
+    words = []
+    real = RO.with_rare_outages
+
+    def spy(res, *a, passes, **k):
+        words.append(passes(res))
+        return real(res, *a, passes=passes, **k)
+
+    monkeypatch.setattr(RO, "with_rare_outages", spy)
+    _late_failure(goal=3.0)
+    _late_failure(goal=5.0)
+    assert words == [False, True]
+
+
+def test_the_start_check_skips_hours_of_no_weight():
+    from services.adequacy.eh_study import resolution_weight
+
+    n = _staged(_hub_with_one_critical_feeder())
+    n.snapshot_weightings.iloc[0] = 0.0
+    weight, _years = resolution_weight(n)
+    assert weight > 0.0
+
+
+@pytest.mark.parametrize("years", [(5, None), (0, 0)])
+def test_the_monte_carlo_goal_never_passes_stages_of_unknown_length(years):
+    from services.adequacy.lole_verdict import plan_verdict
+
+    def goal(hours):
+        rows = {
+            str(i): {"years": y, "lole_hours": hours, "lole_ci": [hours, hours]}
+            for i, y in enumerate(years)
+        }
+        metrics = {
+            "lole_hours": hours,
+            "lole_ci": [hours, hours],
+            "event_h": 0.0,
+            "n_samples": 500,
+            "by_period": rows,
+        }
+        return plan_verdict(metrics, 5.0, 2000)
+
+    assert goal(1.0)["verdict"] == "not_confident"
+    assert goal(9.0)["verdict"] == "miss"
+
+
+def test_a_rare_outage_s_line_needs_no_years():
+    """A result from before ``years`` keeps its line, over the stage's own hours."""
+    from services.adequacy import rare_outages as RO
+
+    rare = RO.RareOutage
+    fields = {f: None for f in rare.__dataclass_fields__}
+    line = RO._stage_line(
+        rare(
+            **{
+                **fields,
+                "name": "gas",
+                "kind": "unit",
+                "chance": (0.01,),
+                "hours": (4.0,),
+            }
+        ),
+        0,
+        {},
+        {"n_samples": 100},
+    )
+    assert line["upper_h_per_year"] == line["upper_h"] == 4.0

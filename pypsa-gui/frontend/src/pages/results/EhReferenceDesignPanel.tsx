@@ -23,6 +23,7 @@ import {
   type EhLeverTable,
   type EhPipelineStage,
   type EhRareOutagesHeld,
+  type EhStage,
   type EhRedundancyTable,
   type EhReferenceDesignReport,
   type EhScrVerdict,
@@ -30,6 +31,7 @@ import {
   type EhStudyPayload,
   type EhStudyRequestBody,
 } from '../../api/simulation'
+import { StageGoalList } from '../../components/StageGoalList'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -327,6 +329,8 @@ export function belowFloorNext(minDraws: unknown, partSteps = false): string {
 /** MC certification headline from the `certification` section, if it ran. */
 export function certificationHeadline(report: EhReferenceDesignReport): {
   perYear: number
+  /** The period of a staged plan the figures are for (E4-11); null with one period. */
+  period: string | null
   ci: [number, number] | null
   verdict: string | null
   target: number | null
@@ -337,13 +341,14 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   if (!payload) return null
   // A report stored by a build without `lole_h_per_year` carried the LOLE as
   // `mc_lole_h` on a one-year basis (merge 2026-09-28).
-  const perYear = typeof payload.lole_h_per_year === 'number'
+  const worst = payload.worst_stage as EhStage | null | undefined
+  const perYear = worst ? worst.lole_h_per_year : typeof payload.lole_h_per_year === 'number'
     ? payload.lole_h_per_year
     : typeof payload.mc_lole_h === 'number' ? payload.mc_lole_h : null
   if (perYear == null) return null
   const years = typeof payload.horizon_years === 'number' ? payload.horizon_years : 1
   const raw = Array.isArray(payload.lole_ci) ? payload.lole_ci : null
-  const ci = raw && years > 0
+  const ci = worst ? worst.lole_ci_h_per_year : raw && years > 0
     && typeof raw[0] === 'number' && typeof raw[1] === 'number'
     ? [raw[0] / years, raw[1] / years] as [number, number]
     : null
@@ -361,6 +366,7 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
           ? CERTIFICATION_NEXT.noTarget : null
   return {
     perYear,
+    period: worst?.period ?? null,
     ci,
     verdict,
     target: typeof payload.target_lole_h === 'number' ? payload.target_lole_h : null,
@@ -1683,7 +1689,7 @@ export function EhReferenceDesignPanel() {
                   <span data-testid="eh-report-lole">
                     <span className="text-muted">MC LOLE </span>
                     <span className="text-text font-mono">
-                      {cert.perYear.toFixed(2)} h/yr
+                      {cert.perYear.toFixed(2)} h/yr{cert.period ? ` (${cert.period})` : ''}
                     </span>
                     {cert.ci && (
                       <span className="text-muted font-mono">
@@ -1836,13 +1842,15 @@ export function EhReferenceDesignPanel() {
                       <span data-testid="eh-certification-lole">
                         <span className="text-muted">LOLE </span>
                         <span className="text-text font-mono">
-                          {Number(certification.mc_lole_h).toFixed(2)} h
+                          {(cert?.perYear ?? Number(certification.mc_lole_h)).toFixed(2)} h
                           {certification.horizon_years != null ? '/yr' : ''}
+                          {cert?.period ? ` (${cert.period})` : ''}
                           {cert?.ci
                             ? ` [${cert.ci[0].toFixed(2)}, ${cert.ci[1].toFixed(2)}]`
                             : ''}
                         </span>
                       </span>
+                      <StageGoalList stages={certification.stages} worst={cert?.period} goal={cert?.target != null} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>

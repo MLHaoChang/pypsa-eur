@@ -24,8 +24,13 @@ the array the MC accumulated LOLE with (snapshot weight × period years, so it
 is per-horizon on a multi-period network). The ``w_max`` floor keeps an
 estimate with nothing sampled (0 h) from passing a goal it cannot resolve.
 ``n`` is the draws that produced the estimate (adaptive stopping), never the
-requested budget. Only the horizon's ``event_h`` is emitted; no per-period
-verdict exists (E3).
+requested budget. The horizon and each of its stages carry their own
+``event_h``: E4-11 replaces the earlier decision that no per-period verdict
+exists (E3).
+
+``stage_verdicts`` holds a goal in h/yr in EVERY stage of a staged plan
+(E4-11): the sum over the horizon would let a good early stage pay for a bad
+later one.
 
 ``settle_draws`` names what would settle a ``not_confident`` estimate: about
 ``ceil(n · ((ci_hi − lole) / (goal − lole))²)`` draws if the mean and spread
@@ -41,12 +46,15 @@ from __future__ import annotations
 import math
 
 __all__ = [
+    "LOOP_JUDGES_THE_AVERAGE",
     "deciding_outages",
     "event_hours",
     "goal_fields",
     "lole_verdict",
     "not_confident_copy",
+    "plan_verdict",
     "settle_text",
+    "stage_verdicts",
 ]
 
 
@@ -136,6 +144,102 @@ def lole_verdict(
             out["settle_draws"] = max(need, out["settle_draws"] or 0)
             out["settle_reason"] = None
     return out
+
+
+#: Said beside a loop's verdict on a staged plan until the loops judge every stage (E4-11, second part).
+LOOP_JUDGES_THE_AVERAGE = (
+    "This loop judges the goal on average over the plan, while the Energy Hub study and the Monte Carlo result "
+    "judge every period. A plan that reaches the goal here can still miss it in one period."
+)
+
+#: How bad a stage's word is, for both LOLE rules (``lole_verdict`` and the
+#: certification's own words).
+_RANK = {
+    None: 0,
+    "pass": 0,
+    "not_confident": 1,
+    "inconclusive": 1,
+    "miss": 2,
+    "fail": 2,
+}
+
+
+def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | None:
+    """``{verdict, stages, worst}`` of a staged plan against a goal in h/yr;
+    without a goal the worst stage is the one with the most hours per year.
+
+    ``judge(row, target_h)`` applies one LOLE rule to one stage of the MC's
+    ``by_period``, both in hours over that stage, and returns at least
+    ``{"verdict"}``. The plan's verdict is that of its ``worst`` stage: the
+    worst word first, then the most hours per year. None when no stage is
+    given or one has no length (an MC result from before ``years``): the
+    caller then has no stages to judge.
+
+    Each stage keeps its own 95 % interval, with no correction for their
+    number. A false pass gets no likelier, since every stage must pass; a
+    false fail does, by at most 2.5 % per stage (GK A2 (14))."""
+    rows = list((by_period or {}).items())
+    if not rows or any(not float(r.get("years") or 0.0) > 0.0 for _p, r in rows):
+        return None
+    stages = []
+    for period, row in rows:
+        years = float(row["years"])
+        lo, hi = (float(x) for x in row["lole_ci"])
+        stages.append(
+            {
+                "period": str(period),
+                "years": years,
+                "lole_h_per_year": float(row["lole_hours"]) / years,
+                "lole_ci_h_per_year": [lo / years, hi / years],
+                **judge(
+                    row,
+                    None if goal_h_per_year is None else float(goal_h_per_year) * years,
+                ),
+            }
+        )
+    worst = max(stages, key=lambda s: (_RANK[s["verdict"]], s["lole_h_per_year"]))
+    return {"verdict": worst["verdict"], "stages": stages, "worst": worst}
+
+
+def plan_verdict(metrics: dict, target_h, max_draws) -> dict:
+    """``lole_verdict`` of an MC result against ``target_h`` over its horizon.
+    A staged plan reaches the goal in every stage (E4-11): its verdict and the
+    figures behind it are the worst stage's, over that stage's hours, with all
+    ``stages`` listed and ``worst_stage`` the one the verdict is about. One stage is the horizon
+    itself. Stages that cannot be judged one by one leave no pass standing."""
+
+    def judge(row: dict, target: float) -> dict:
+        return lole_verdict(
+            row["lole_hours"],
+            row.get("lole_ci"),
+            target,
+            row.get("event_h"),
+            metrics["n_samples"],
+            max_draws,
+            row.get("rare_outages"),
+        )
+
+    whole = judge(metrics, float(target_h))
+    by_period = metrics.get("by_period") or {}
+    if len(by_period) < 2:
+        return whole
+    years = sum(float(r.get("years") or 0.0) for r in by_period.values())
+    staged = (
+        stage_verdicts(by_period, float(target_h) / years, judge) if years > 0 else None
+    )
+    if staged is None:
+        return (
+            {**whole, "verdict": "not_confident"}
+            if whole["verdict"] == "pass"
+            else whole
+        )
+    shown = ("period", "years", "lole_h_per_year", "lole_ci_h_per_year", "verdict")
+    worst = staged["worst"]
+    return {
+        **{k: v for k, v in worst.items() if k not in shown[:-1]},
+        "stages": [{k: s[k] for k in shown} for s in staged["stages"]],
+        "worst_stage": {k: worst[k] for k in shown},
+    }
 
 
 def settle_text(goal: dict) -> str:

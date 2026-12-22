@@ -148,9 +148,18 @@ def review_report(report: dict, record: dict | None = None,
                 else cert.get("lole_h_per_year"))
     target = _num(cert.get("target_lole_h"))
     ci = cert.get("lole_ci")
+    # E4-11: a staged plan is judged on its worst stage, and so are the words
+    # below; the average over all years stays in ``mc_lole_h_per_year``.
+    worst = cert.get("worst_stage") if isinstance(cert.get("worst_stage"), dict) else None
+    average = lole
+    if worst is not None:
+        lole = _num(worst.get("lole_h_per_year"))
+    where = f" in the {worst['period']} period" if worst else ""
     ev = {"verdict": verdict, "lole_h_per_year": lole, "target_lole_h": target,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
+    if worst is not None:
+        ev["stages"] = cert.get("stages")
     if verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
         energy_limited = (achieved0 is not None and pack_ens
@@ -159,7 +168,7 @@ def review_report(report: dict, record: dict | None = None,
         if energy_limited:
             tighter = max(round((pack_ens or 10.0) / 4.0, 4), 0.01)
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
+                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target",
                 ev,
                 "The plan sits near its ENS limit, so it sheds energy by design "
@@ -175,7 +184,7 @@ def review_report(report: dict, record: dict | None = None,
             # (unit / import unavailability the deterministic solve never
             # sees). Only the user can choose which firm capacity to add.
             add("certification_fail", "high",
-                f"Not certified: LOLE {_fmt(lole, 'h/yr')} exceeds the "
+                f"Not certified: LOLE {_fmt(lole, 'h/yr')}{where} exceeds the "
                 f"{_fmt(target, 'h/yr')} target — outage-driven",
                 ev,
                 "The deterministic plan already serves the demand "
@@ -203,7 +212,8 @@ def review_report(report: dict, record: dict | None = None,
         # ``feederHeld``): the expected shortfall against the goal first,
         # then each pocket's hours of it the study did not resolve. A pocket
         # with no recorded bound gets no number, never 0.
-        lole = _num(cert.get("mc_lole_h"))
+        if worst is None:
+            lole = average = _num(cert.get("mc_lole_h"))
         goal = _num(fb.get("target_h_per_year"))
         if goal is None:
             goal = _num(cert.get("target_lole_h"))
@@ -216,7 +226,7 @@ def review_report(report: dict, record: dict | None = None,
                     + ("no shortfall expected" if lole < 0.05 else
                        f"about {lole:.1f} h/yr of shortfall expected")
                     + f", {'under' if shown <= goal else 'over'} the "
-                    f"{goal:g} h/yr goal.")
+                    f"{goal:g} h/yr goal{where}.")
 
         def _unresolved(p: dict) -> str:
             pb = _num(p.get("bound_h_per_year"))
@@ -277,6 +287,8 @@ def review_report(report: dict, record: dict | None = None,
         need = cert.get("min_draws")
         years = _num(cert.get("horizon_years")) or 1.0
         floor = (_num(cert.get("resolution_floor_h")) or 0.0) / years
+        if worst is not None:
+            floor = _num(worst.get("resolution_floor_h_per_year")) or 0.0
         # E4-03: on steps other than 1 h a part of a step can count, so the
         # floor is one whole step without supply, not the least it can show.
         parts = any(s != 1 for s in (cert.get("clock") or {}).get("step_hours") or [])
@@ -316,20 +328,20 @@ def review_report(report: dict, record: dict | None = None,
                                 "to narrow the confidence interval"))
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: the LOLE interval straddles "
-            f"{_fmt(target, 'h/yr')}",
+            f"{_fmt(target, 'h/yr')}{where}",
             ev,
             "Not a failure: the sample cannot yet tell pass from fail. More MC "
             "draws narrow the interval; a slightly tighter plan moves it clear.",
             acts)
     elif verdict == "pass":
         add("certification_pass", "info",
-            f"Certified: LOLE {_fmt(lole, 'h/yr')} is below the "
+            f"Certified: LOLE {_fmt(lole, 'h/yr')}{f'{where}, the highest,' if worst else ''} is below the "
             f"{_fmt(target, 'h/yr')} target with 95 % confidence", ev,
             "The plan meets the LOLE standard. Check the frontier for whether "
             "a looser (cheaper) ENS target would still pass.")
     elif lole is not None and target is None:
         add("certification_no_target", "info",
-            f"LOLE {_fmt(lole, 'h/yr')} reported but not certified (no target)",
+            f"LOLE {_fmt(lole, 'h/yr')}{where} reported but not certified (no target)",
             ev,
             "Set a LOLE target to get a pass / fail verdict (3 h/yr is a "
             "common planning standard).",
@@ -589,7 +601,8 @@ def review_report(report: dict, record: dict | None = None,
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         **({"rare_outages_held": cert["rare_outages_held"]}
            if isinstance(cert.get("rare_outages_held"), dict) else {}),
-        "mc_lole_h_per_year": lole,
+        "mc_lole_h_per_year": average,
+        **({"worst_stage": worst, "stages": cert.get("stages")} if worst else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,
