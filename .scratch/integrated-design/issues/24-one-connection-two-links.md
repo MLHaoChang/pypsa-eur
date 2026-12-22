@@ -37,3 +37,7 @@ They hold over the text above.
 5. The flow at the connection, the open-connection rule and `_open_tie_rating` count the group once. A changed field makes the campus draft out of date.
 
 B and D in one PR. This issue goes first, then 23, 26 and the first part of 25.
+
+## State
+
+Part D started on `claude/one-connection-checks` @694b62021e093a603c112f4463475d97ce36e2a7, not reviewed. The campus file carries a list `pypsa_names` for a connection of several links; a single link keeps `pypsa_name` (condition 3). A fresh session goes on and rereads all five issues first.
