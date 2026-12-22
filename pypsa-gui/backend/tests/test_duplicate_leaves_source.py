@@ -34,13 +34,21 @@ def _folder(world, name):
         return project_registry.project_dir(row)
 
 
-@pytest.mark.parametrize("who", ["viewer", "editor", "owner"])
-def test_duplicating_leaves_every_source_file_unchanged(world, client, as_user, who):
+@pytest.mark.parametrize(
+    ("who", "owner_holds_the_lock"),
+    [("viewer", False), ("viewer", True), ("editor", True), ("owner", False)],
+)
+def test_duplicating_leaves_every_source_file_unchanged(
+    world, client, as_user, who, owner_holds_the_lock
+):
     source = world["path"]
     for name, text in CHAT.items():
         (source / name).write_text(text, encoding="utf-8")
     (source / "uploads" / "u1").mkdir(parents=True)
     (source / "uploads" / "u1" / "note.txt").write_text("reference")
+    if owner_holds_the_lock:
+        locked = client.post(f"/api/projects/{world['project']}/lock")
+        assert locked.status_code == 200, locked.text
     before = _disk(source)
 
     http = client if who == "owner" else as_user(world[who])
@@ -78,3 +86,24 @@ def test_after_a_duplicate_the_next_turn_is_written_to_the_copy(world, client):
     ]
     assert bound
     assert chat_service.get_persist_path(bound[0]) == copy / "chat.jsonl"
+
+
+@pytest.mark.parametrize("rebind", [True, False])
+@pytest.mark.parametrize("source_chat", [[], ["chat.jsonl"], list(CHAT)])
+def test_overwriting_a_project_leaves_none_of_its_chat(
+    world, client, rebind, source_chat
+):
+    for name in source_chat:
+        (world["path"] / name).write_text(CHAT[name], encoding="utf-8")
+    first = client.post("/api/projects/overwritten", params={"rebind": False})
+    assert first.status_code == 200, first.text
+    target = _folder(world, "overwritten")
+    for name in CHAT:
+        (target / name).write_text("the overwritten project's own chat\n")
+
+    saved = client.post(
+        "/api/projects/overwritten", params={"rebind": rebind, "force": True}
+    )
+    assert saved.status_code == 200, saved.text
+    left = {n: (target / n).read_text() for n in CHAT if (target / n).exists()}
+    assert left == {n: CHAT[n] for n in source_chat}

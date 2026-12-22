@@ -416,6 +416,9 @@ transition:
 | `create_project_snapshot` | chat.jsonl **included** in snapshot bundle |
 | `restore_project_snapshot` | active chat.jsonl **overwritten** from snapshot bundle; cache invalidated |
 
+A save over an existing project replaces that project's chat history, also when
+the source has none.
+
 All lineage operations are best-effort: a failure copying chat history
 NEVER aborts the underlying project save / rename / restore.
 

@@ -815,12 +815,15 @@ def handle_save_lineage(
             ):
                 # Always a COPY (owner decision CHAT-COPY-1): the source is a
                 # project other people may share, and the caller may only be
-                # allowed to read it. Replaces a chat already at the target.
-                if src_path.exists():
-                    dst_path.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(str(src_path), str(dst_path))
-                if src_backup.exists():
-                    shutil.copy2(str(src_backup), str(dst_backup))
+                # allowed to read it. A chat already at the target belongs to
+                # the project being overwritten, so none of it may stay: a file
+                # the source lacks is removed there.
+                for src, dst in ((src_path, dst_path), (src_backup, dst_backup)):
+                    if src.exists():
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(str(src), str(dst))
+                    elif src.parent.is_dir():
+                        dst.unlink(missing_ok=True)
                 if mode == SAVE_LINEAGE_REBIND:
                     # The context now belongs to the target: the next
                     # `get_persist_path(ctx)` must resolve its directory.
