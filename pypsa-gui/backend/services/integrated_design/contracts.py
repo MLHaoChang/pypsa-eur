@@ -330,6 +330,9 @@ class UnitSet:
             self, "counts", {c: k for c, k in sorted(self.counts.items()) if k}
         )
 
+    def __hash__(self) -> int:
+        return hash(tuple(self.counts.items()))
+
     def covers(self, other: UnitSet) -> bool:
         """Whether this set has at least as many of every unit as ``other``."""
         return all(self.counts.get(c, 0) >= k for c, k in other.counts.items())
