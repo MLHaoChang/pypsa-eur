@@ -542,15 +542,15 @@ def _hours_to_judge(plan, hourly, island_unit_hourly) -> tuple:
     return sorted(plan - set(no_row)), no_row
 
 
-def island_frequency_campus(run_dir, workers=1, should_stop=None) -> dict:
+def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None) -> dict:
     """The island frequency check of a ranked run (plan I6, see the module
     docstring). Needs the campus island requirements and the island tables
     (plan I3a). Every hour of the plan is judged (``_hours_to_judge``); the
     reruns at other current limits, which decide nothing, run at the ranking's
     island hours and where an event comes nearest to a limit. The hours run over ``workers`` processes (default 1, this one; the count
     used is noted in ``WORKERS_JSON``); ``should_stop()`` is asked between
-    them (``parallel.Stopped``, nothing written). Returns the summary it
-    writes."""
+    them (``parallel.Stopped``, nothing written) and ``progress(done, total)``
+    told as they finish. Returns the summary it writes."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
 
@@ -571,11 +571,11 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None) -> dict:
     scenarios = campus.island["requirements"]["scenarios"]
     f0 = float(campus.net.f_hz)
 
-    def check(hours, reruns):
+    def check(hours, reruns, progress=None):
         return F.campus_frequency_study(campus, hourly, hours, island_unit_hourly=unit, f0=f0, workers=workers,
-                                        should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns)
+                                        should_stop=should_stop, tie_open=tie_open, rerun_hours=reruns, progress=progress)
 
-    study = check(hours, critical)
+    study = check(hours, critical, progress)
     worst = F.worst_events(study.events)
     worst = worst[worst["event"].isin(["E1", "E2"])]         # the events that are rerun
     more = sorted({(int(p), int(h)) for p, h in zip(worst["period"], worst["hour"])} - set(critical))
@@ -660,13 +660,13 @@ def island_static_campus(run_dir) -> dict:
     return summary
 
 
-def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
+def cuts_campus(run_dir, workers=1, should_stop=None, progress=None) -> pd.DataFrame:
     """I7's frequency cuts for a run whose frequency check has run
     (``island_frequency_campus``): the failing E1, E2, E3 and E5 events of
     every hour, each re-run and inverted
     (``frequency.propose_cuts``), ``current`` from the run's I3a tables.
     The events run over ``workers`` processes and ``should_stop`` is asked
-    between them, as in ``island_frequency_campus``. Writes
+    between them, as in ``island_frequency_campus``, and ``progress`` told. Writes
     ``campus_freq_cuts.csv`` (``frequency.CUT_COLUMNS``); returns it."""
     from gridspine.static import frequency as F
     from gridspine.static import parallel
@@ -684,7 +684,7 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
                           island_hourly=tables[1] if tables is not None else None,
                           island_unit_hourly=tables[0] if tables is not None else None,
                           f0=float(campus.net.f_hz), workers=workers, should_stop=should_stop,
-                          tie_open=_tie_open_hours(pcc))
+                          tie_open=_tie_open_hours(pcc), progress=progress)
     _record_workers(run_dir, "cuts", parallel.used(workers, len(F.cut_events(events))))
     _write_text_atomic(run_dir / FREQ_CUTS_CSV, cuts.to_csv(index=False))
     return cuts
@@ -722,7 +722,7 @@ MAX_SETTINGS_CHECKS = 150_000
 
 
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
-                        should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS) -> dict:
+                        should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS, progress=None) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
     run (``island_frequency_campus``): one droop and one equivalent inertia
     for every GFM converter that make the events of every hour pass with margin
@@ -739,7 +739,8 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     ``gfm_tuning_margin`` (0.1 when absent; never ``gfm_margin``, which is
     I2b's capacity margin). The search ranges are ledgered as assumed
     (``ledger``). ``should_stop`` is the search's cooperative stop
-    (``gfm_tuning.SearchStopped``, nothing written). Writes
+    (``gfm_tuning.SearchStopped``, nothing written); ``progress(done, total)``
+    counts the check on every hour. Writes
     ``campus_gfm_settings.json`` and returns it."""
     from gridspine.static import frequency as F
     from gridspine.static import gfm_tuning as T
@@ -800,7 +801,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
         try:
             held = parallel.ordered_map(_settings_hold, [(events.loc[i], rec.chosen) for i in rest], _settings_context,
                                         (campus, hourly, iu, tie_open, f0, T.shrunk(limits, margin, f0), eq, window,
-                                         rec.bounds), n_workers=workers, should_stop=should_stop)
+                                         rec.bounds), n_workers=workers, should_stop=should_stop, progress=progress)
         except parallel.Stopped as exc:
             raise T.SearchStopped("the GFM settings check on every hour was stopped") from exc
         checked += len(rest)

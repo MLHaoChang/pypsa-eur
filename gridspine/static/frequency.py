@@ -1734,7 +1734,7 @@ def _hours_alike(hours, tables, *marks):
 
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
                            dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
-                           rerun_hours=None) -> FrequencyStudy:
+                           rerun_hours=None, progress=None) -> FrequencyStudy:
     """E1–E6 at ``hours``, ``[(period, hour)]`` (plan I6b; the driver gives
     every hour of the plan), in each of the campus's island ``scenarios``:
 
@@ -1757,6 +1757,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     (``_hours_alike``) are run once, and each has its rows.
 
     ``rerun_hours``: the hours that get the Q8 reruns (default all of them).
+    ``progress(done, total)`` counts the different hours as they finish.
 
     ``tie_open``: the ``(period, hour)`` pairs whose solved PCC tie is open
     (``campus_pcc.csv``): there E1 is written ``TIE_OPEN_NA`` with ``ok``
@@ -1780,7 +1781,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     first = list(dict.fromkeys(alike.values()))
     ran = dict(zip(first, parallel.ordered_map(_study_hour, first, _study_context,
                                                (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours),
-                                               n_workers=workers, should_stop=should_stop)))
+                                               n_workers=workers, should_stop=should_stop, progress=progress)))
     ev, losses, bridge, planned, ups, keep, whole = (
         [{**row, "period": p, "hour": h} for p, h in hours for row in ran[alike[(p, h)]][i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
@@ -2159,7 +2160,8 @@ def event_keys(rows, tables, tie_open) -> list:
 
 
 def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_unit_hourly=None, f0=F0,
-                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None, tie_open=()):
+                 study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None, tie_open=(),
+                 progress=None):
     """I7's cuts (``CUT_COLUMNS``) for the failing events of a frequency
     study: E1, E2, E3 and E5 in ``events`` (``FrequencyStudy.events``, Q8
     reruns aside) and E1 in ``sweep`` (``e1_every_hour``). Each event is
@@ -2187,7 +2189,7 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
         first.setdefault(k, r)                       # the same event is inverted once
     ran = dict(zip(first, parallel.ordered_map(_event_cuts, list(first.values()), _cuts_context,
                                                (campus, hourly, ih, iu, f0, study, sweep_run, tie_open),
-                                               n_workers=workers, should_stop=should_stop)))
+                                               n_workers=workers, should_stop=should_stop, progress=progress)))
     rows_out = [{**row, "hour": int(r["hour"])} for k, r in zip(keys, failing) for row in ran[k]]
     df = pd.DataFrame(rows_out, columns=list(CUT_COLUMNS))
     if not len(df):

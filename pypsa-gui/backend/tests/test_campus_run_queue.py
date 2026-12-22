@@ -87,6 +87,26 @@ def test_the_run_is_a_campus_job_with_its_settings_its_stage_and_its_row(hub, mo
     assert state["stage"] == "done" and state["stage_done"] == state["stage_total"]
 
 
+def test_the_state_counts_the_hours_within_a_stage(hub, monkeypatch):
+    db, user, project = hub
+    told = []
+
+    def run(project, settings, *, progress=None, should_stop=None):
+        progress("island_checks", 2, 8)
+        progress("island_checks", 2, 8, (3, 24))
+        told.append(ce.run_job_state(project_row))
+        progress("cuts", 3, 8)
+        told.append(ce.run_job_state(project_row))
+        return {}
+
+    project_row = project
+    monkeypatch.setattr(ce, "run", run)
+    job = ce.enqueue_run(project, {}, user)
+    assert _wait(lambda: _job(job["id"])["status"] == "completed"), _job(job["id"])
+    assert [(s["stage"], s["stage_done"], s["items_done"], s["items_total"]) for s in told] == [
+        ("island_checks", 2, 3, 24), ("cuts", 3, None, None)]
+
+
 def test_a_second_run_while_one_is_queued_is_a_409(hub, monkeypatch):
     import threading
 

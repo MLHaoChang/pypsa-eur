@@ -47,7 +47,7 @@ def _frequency_checked(project):
 
 
 def fake_recommend(seen, *, fail=None):
-    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def recommend(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         seen.append({"run_dir": run_dir, "allow_i_max": allow_i_max})
         if fail:
             raise ce.ContractError(fail)
@@ -202,7 +202,7 @@ def test_an_abort_mid_search_stops_it_and_writes_nothing(hub, monkeypatch):  # n
     _frequency_checked(project)
     started, sims = threading.Event(), []
 
-    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None):
+    def searching(run_dir, *, allow_i_max=False, max_sims=400, should_stop=None, progress=None):
         started.set()
         for _ in range(max_sims):
             if should_stop():

@@ -2599,7 +2599,7 @@ def _island_hours_files() -> tuple:
             cs.WORKERS_JSON, cs.GFM_SETTINGS_JSON)
 
 
-def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
+def _run_island_hours(run_dir: Path, should_stop=None, progress=None) -> bool:
     """The island-hours checks of a ranked run (campus island plan I9b;
     owner, 2026-10-14: inside the Run, whenever the campus has island data).
     The steady state and short circuit (I4, I5, I5b) run when a unit has an
@@ -2621,15 +2621,15 @@ def _run_island_hours(run_dir: Path, should_stop=None) -> bool:
     if island["requirements"] is None or not (run_dir / ISLAND_UNIT_HOURLY_CSV).is_file():
         return False
     with _aborted_on_stop("island_checks"):
-        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.island_frequency_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress)
     return True
 
 
-def _run_cuts(run_dir: Path, should_stop=None) -> None:
+def _run_cuts(run_dir: Path, should_stop=None, progress=None) -> None:
     """I7: the cuts what fails in the frequency check would need,
     ``should_stop`` asked between the failing events."""
     with _aborted_on_stop("cuts"):
-        cs.cuts_campus(run_dir, workers=parallel.workers(), should_stop=should_stop)
+        cs.cuts_campus(run_dir, workers=parallel.workers(), should_stop=should_stop, progress=progress)
 
 
 PSSE_STATUS_FILE = "psse_status.json"
@@ -2772,7 +2772,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
-    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``;
+    ``progress(stage, done, total)`` is told before each of ``RUN_STAGES``,
+    and within the island checks and the cuts with a fourth argument, the
+    ``(done, total)`` of their hours or events;
     ``should_stop()`` is asked there too, and a True ends the run with
     ``CampusRunAborted`` (the queue job's abort). The run is a solve-queue
     job (``enqueue_run``); this is its body, and what tests call directly.
@@ -2806,6 +2808,10 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
         if progress is not None:
             progress(name, RUN_STAGES.index(name), total)
 
+    def within(name):
+        if progress is not None:
+            return lambda *items: progress(name, RUN_STAGES.index(name), total, items)
+
     with _lock(published):
         _recover_run(published)
         if work.exists() or work.is_symlink():
@@ -2821,10 +2827,10 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")
-                frequency = _run_island_hours(work, should_stop)
+                frequency = _run_island_hours(work, should_stop, within("island_checks"))
                 stage("cuts")
                 if frequency:
-                    _run_cuts(work, should_stop)
+                    _run_cuts(work, should_stop, within("cuts"))
                 stage("size")
                 cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
@@ -2945,10 +2951,12 @@ def run_queued(job, progress, stop_event) -> None:
                               org_id=org or None, id=pid or None)
     settings = json.loads(job.solver_config_json or "{}")
 
-    def report(stage, done, total):
+    def report(stage, done, total, items=None):
         with _RUN_PROGRESS_LOCK:
-            _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "at": time.time()}
-        progress(stage, done, total)
+            _RUN_PROGRESS[str(job.id)] = {"stage": stage, "done": done, "total": total, "items": items,
+                                          "at": time.time()}
+        if items is None:                          # the queue's log names the stages, not each hour
+            progress(stage, done, total)
 
     if settings.get("action") == "gfm_settings":       # recommended GFM settings (GFM-b)
         from services import campus_island_tuning as cit
@@ -2971,7 +2979,9 @@ def run_job_state(project):
     job = max(jobs, key=lambda j: j.get("enqueued_at") or 0.0)
     with _RUN_PROGRESS_LOCK:
         stage = dict(_RUN_PROGRESS.get(job["id"]) or {})
-    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total")}
+    done, count = stage.get("items") or (None, None)
+    return {**job, "stage": stage.get("stage"), "stage_done": stage.get("done"), "stage_total": stage.get("total"),
+            "items_done": done, "items_total": count}
 
 
 # ── the joint optimisation (MILP) as a background job (plan C12) ────────────

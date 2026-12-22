@@ -77,7 +77,7 @@ import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
 import { useCampusMilpJob } from './useCampusMilpJob'
-import { elapsed, failureLine, stageLabel, stepText, useTick } from './campusRunProgress'
+import { elapsed, failureLine, itemText, stageLabel, stepText, useTick } from './campusRunProgress'
 
 export const CAMPUS_KEY = (name: string) => ['campusElectrical', 'state', name] as const
 /** How often the state is re-read while a run goes on without an answer. */
@@ -604,7 +604,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Recommending grid-forming settings from the island hours · {elapsed(job.started_at)}. The campus results
+        Recommending grid-forming settings{itemText(job) ? ` (${itemText(job)})` : ''} · {elapsed(job.started_at)}. The campus results
         below are current.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>
@@ -626,7 +626,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px]" data-testid="campus-run-status" role="status">
         <Tag tone="accent">running</Tag>{' '}
-        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes; please wait.
+        Running: {stageLabel(stage)}{step} · {elapsed(job.started_at)}. The study takes several minutes, for a year of hours a few hours; please wait.
         The results below are the previous run's until it finishes.{' '}
         <Btn onClick={onAbort} disabled={aborting}><Square size={12} /> Abort</Btn>
       </p>

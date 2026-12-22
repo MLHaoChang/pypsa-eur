@@ -62,12 +62,12 @@ MAX_SIMS = 1500
 
 
 def recommend(run_dir: Path, *, allow_i_max: bool = False, max_sims: int = MAX_SIMS,
-              should_stop=None) -> dict:
+              should_stop=None, progress=None) -> dict:
     """gridspine's recommender on a run directory (replaced in tests);
     ``should_stop`` is asked before every simulation and, in the check on
     every hour, between the events."""
     return ce.cs.gfm_settings_campus(run_dir, allow_i_max=allow_i_max, max_sims=max_sims,
-                                     should_stop=should_stop, workers=ce.parallel.workers())
+                                     should_stop=should_stop, workers=ce.parallel.workers(), progress=progress)
 
 
 def _run_dir(project) -> Path:
@@ -220,7 +220,7 @@ def run_queued(project, settings: dict, *, progress, should_stop) -> None:
     progress(STAGE, 0, 1)
     try:
         recommend(_run_dir(project), allow_i_max=bool(settings.get("allow_i_max")), max_sims=MAX_SIMS,
-                  should_stop=should_stop)
+                  should_stop=should_stop, progress=lambda *items: progress(STAGE, 0, 1, items))
     except SearchStopped as exc:
         raise ce.CampusRunAborted(f"aborted during {STAGE}") from exc
     progress(STAGE, 1, 1)

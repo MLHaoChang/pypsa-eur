@@ -768,6 +768,9 @@ export interface CampusRunJob {
   stage?: CampusRunStage | null
   stage_done?: number | null
   stage_total?: number | null
+  /** Within the island checks, the cuts and the settings search: hours or events. */
+  items_done?: number | null
+  items_total?: number | null
 }
 
 export const isActiveRun = (j: CampusRunJob | null | undefined): boolean =>
