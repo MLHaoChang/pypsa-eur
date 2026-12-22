@@ -567,10 +567,10 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
     assert d["availability"] == a["availability"]
     # Only an availability VALUE is out of date: a reason and CO2 stay.
     refused = fork({"value": None, "reason": "no diagram"})
-    refused["result"]["figures"]["co2"] = {"value": 5.0}
+    refused["result"]["figures"]["co2_t_per_yr"] = {"value": 5.0}
     (e,) = OR.mix_figures([refused])
     assert e["availability"]["reason"] == "no diagram"
-    assert e["co2"]["value"] == 5.0
+    assert e["co2_t_per_yr"]["value"] == 5.0
     for state in (None, {}):
         (f,) = OR.mix_figures([{**fork(old), "state": state}])
         assert f["availability"]["value"] == 0.9861
