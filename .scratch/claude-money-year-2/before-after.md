@@ -17,6 +17,16 @@ purchase cost before the case's 5 % contingency (with it, the plant without grid
 
 The base run gives the same figures as "today" (12,888,498.92).
 
+The chain check (E7-04, `claude/engine-check-e7-chain`) measured the same fault on its own and gives 1.91 m. It carries only the first
+investment to 2030 money. Its case, run through the same engine and then widened, reaches this table:
+
+| Carried from 2025 to 2030 money | project NPV | project IRR | before tax | PPA price for 8 % |
+|---|---|---|---|---|
+| nothing (today) | 12.89 m | 7.99 % | 9.58 % | 65.30 EUR/MWh |
+| first investment (E7-04) | 1.91 m | 7.14 % | 8.54 % | 86.87 EUR/MWh |
+| and battery replacements (83.48 → 92.16 m) and end value (63.63 → 70.25 m) | 0.30 m | 7.02 % | 8.41 % | 89.83 EUR/MWh |
+| and fixed upkeep (this PR) | -1.26 m | 6.91 % | 8.28 % | 92.58 EUR/MWh |
+
 ## The same plant after a grid study (EUR 2.75 m of switchgear in 2025 money)
 
 Today the case is refused (`campus_assets_money_year_mismatch`) and gives no figure. The first row is what it would give with the
