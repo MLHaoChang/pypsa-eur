@@ -42,7 +42,7 @@ from gridspine.drivers.campus_study import (
 )
 from gridspine.ingest.campus import build_campus
 from gridspine.ingest.contingency_list import read_contingency_list
-from gridspine.schema.campus import P_TOL_MW
+from gridspine.schema.campus import HOURLY_CSV, P_TOL_MW, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.static import strength_outages
 from gridspine.static.campus_sc import campus_fault_levels
@@ -323,6 +323,34 @@ def test_a_period_that_exports_names_its_max_export_hour(tmp_path):
     assert _pcc(tmp_path, [5.0, -3.0, 8.0]) == [("max_import", 2), ("max_export", 1)]
 
 
+@pytest.mark.parametrize(
+    "lost_mw, first",
+    [
+        ([9.0], [("max_import", 3)]),
+        ([8.0], []),
+        ([2.0], []),
+        ([1.0], [("min_import", 3)]),
+        ([-1.0], [("max_export", 3)]),
+        ([9.0, -1.0], [("max_import", 3), ("max_export", 4)]),
+    ],
+)
+def test_an_hour_without_a_solution_is_screened_when_it_is_beyond_the_others(
+    tmp_path, lost_mw, first
+):
+    solved, n = [5.0, 2.0, 8.0], 3 + len(lost_mw)
+    base = {"period": 2030, "hour": range(n)}
+    pd.DataFrame({**base, "import_mw": solved + lost_mw}).to_csv(
+        tmp_path / "campus_pcc.csv", index=False
+    )
+    lost = [float("nan")] * len(lost_mw)
+    ok = [True] * 3 + [False] * len(lost_mw)
+    pd.DataFrame(
+        {**base, "case": "intact", "converged": ok, "p_mw": solved + lost}
+    ).to_csv(tmp_path / LF_PCC_CSV, index=False)
+    got = _gc03_hours(tmp_path, [2030])[2030]
+    assert got == [*first, ("max_import", 2), ("min_import", 1)]
+
+
 def test_a_period_at_exactly_zero_exchange_does_not_export(tmp_path):
     assert _pcc(tmp_path, [5.0, 0.0]) == [("max_import", 0), ("min_import", 1)]
 
@@ -385,6 +413,24 @@ def test_the_import_hour_is_the_voltage_stability_pick(sized):
                 1e9,
             )[-1]
         )
+
+
+def test_the_largest_import_is_screened_and_fails_when_it_has_no_solution(sized):
+    """One hour of 2030 draws far more than the grid can carry."""
+    hourly, pcc = campus_tables(sized)
+    load = load_run_campus(sized).units.query("kind == 'load'").index[0]
+    at = (hourly["period"] == 2030) & (hourly["hour"] == 1)
+    more = 50000.0
+    hourly.loc[at & (hourly["unit_id"] == load), "p_mw"] -= more
+    pcc.loc[(pcc["period"] == 2030) & (pcc["hour"] == 1), "import_mw"] += more
+    hourly.to_csv(sized / HOURLY_CSV, index=False)
+    pcc.to_csv(sized / PCC_CSV, index=False)
+    rank_campus(sized, k=2)
+    size_campus(sized)
+    assert _gc03_hours(sized, [2030])[2030][0] == ("max_import", 1)
+    out = planning_campus(sized)
+    assert out["verdict"] == "fail"
+    assert out["not_converged"] == ["period 2030 hour 1 (max_import)"]
 
 
 def test_an_empty_set_is_not_evaluated_never_pass(sized):

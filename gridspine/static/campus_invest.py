@@ -973,12 +973,10 @@ def _excursion(compliance):
 
 
 def _failures(study, compliance, needs, req, criteria):
-    """``[(need key, check, detail, direction)]`` for the re-checked state."""
+    """``[(need key, check, detail, direction)]`` for the re-checked state.
+    With a case that does not converge: the overloads of the other cases, and
+    the load flow last."""
     out = []
-    if not study.converged:
-        bad = [k for k, r in study.reactive.items() if not r.converged] + \
-              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
-        return [(None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
     camp = study.campus
     buses = _group_buses(camp)
     sizing = study.sizing.set_index("group")
@@ -989,7 +987,8 @@ def _failures(study, compliance, needs, req, criteria):
         members = trafo_groups(camp)[group]
         peak = float(study.trafo.loc[study.trafo["trafo"].isin(members), "loading_pct"].astype(float).max())
         row = sizing.loc[group]
-        if peak > 100.0 + 1e-9 or not bool(row["adequate"]):
+        small = not bool(row["adequate"]) if study.converged else row["utilisation"] > 1.0
+        if peak > 100.0 + 1e-9 or small:
             out.append((need.key, "transformer_loading",
                         f"{group}: loading up to {peak:.1f} %; with the {criteria.margin:.0%} margin "
                         f"{row['worst_unit']} carries {row['utilisation']:.1%} of its own rating", 0))
@@ -997,6 +996,10 @@ def _failures(study, compliance, needs, req, criteria):
         peak = float(rows["loading_pct"].astype(float).max())
         if peak > 100.0 + 1e-9:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
+    if not study.converged:
+        bad = [k for k, r in study.reactive.items() if not r.converged] + \
+              [k for k, cs in study.flows.items() if not all(f.converged for f in cs.values())]
+        return [*out, (None, "load_flow", f"the re-solve did not converge at (period, hour) {sorted(set(bad))}", 0)]
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
     if (excess > Q_TOL).any():
@@ -1474,6 +1477,13 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                 history.append({"iteration": it, "need": key, "from": label, "to": label, "check": check,
                                 "detail": detail})
         fails = [f for f in fails if f[1] != "pcc_voltage"]
+        # the overloads of the other cases are repaired first; then a case without a solution ends the search
+        lost = [f for f in fails if f[1] == "load_flow"]
+        fails = [f for f in fails if f[1] != "load_flow"]
+        if lost and (not fails or stop or it == max_iter):
+            needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=lost[0][2]))
+            history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
+                            "detail": lost[0][2]})
         if not fails or stop:
             break
         if it == max_iter:
@@ -1484,11 +1494,6 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                                                 f"{check}: {detail}; stopped at the iteration cap ({max_iter})")
             break
         by_key = {n.key: n for n in needs}
-        if fails[0][1] == "load_flow":
-            needs.append(Need("load flow", "load_flow", {}, [], periods[0], unresolved=fails[0][2]))
-            history.append({"iteration": it, "need": "load flow", "from": "", "to": "", "check": "load_flow",
-                            "detail": fails[0][2]})
-            break
         done = set()
         for key, check, detail, extra in fails:
             if key in done:

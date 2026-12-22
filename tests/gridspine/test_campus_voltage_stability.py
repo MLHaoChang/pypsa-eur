@@ -189,6 +189,35 @@ def test_no_converged_hour_with_a_rated_import_probes_the_rated_import(tmp_path)
     assert r["pf"] == VoltageStabilitySettings().pf and "no converged hour" in r["note"]
 
 
+def _model(run, imports):
+    """The capacity expansion's import of the first hours, for every period."""
+    pcc = pd.read_csv(run / "campus_pcc.csv")
+    for hour, mw in imports.items():
+        pcc.loc[pcc["hour"] == hour, "import_mw"] = mw
+    pcc.to_csv(run / "campus_pcc.csv", index=False)
+
+
+def test_an_hour_without_a_solution_binds_with_its_import_when_it_is_the_largest(tmp_path):
+    run = _prepared(tmp_path, [(0, True, 40.0, 10.0, 1.0), (1, False, math.nan, math.nan, math.nan)],
+                    p_connection_mw=50.0)
+    _model(run, {0: 39.0, 1: 5000.0})
+    voltage_stability_campus(run)
+    r, _ = _one(run)
+    assert r["planned_mw"] == 5000.0 and r["margin_mw"] < 0
+    assert "the import of hour 1 in the capacity expansion binds" in r["note"]
+    # the power factor and the hour stay those of the solved one
+    assert r["hour"] == 0 and r["pf"] == pytest.approx(40.0 / math.hypot(40.0, 10.0))
+
+
+@pytest.mark.parametrize("hour_1, planned", [(45.0, 50.0), (-80.0, 50.0), (50.5, 50.5)])
+def test_a_smaller_import_without_a_solution_changes_nothing(tmp_path, hour_1, planned):
+    run = _prepared(tmp_path, [(0, True, 40.0, 10.0, 1.0), (1, False, math.nan, math.nan, math.nan)],
+                    p_connection_mw=50.0)
+    _model(run, {0: 39.0, 1: hour_1})
+    voltage_stability_campus(run)
+    assert _one(run)[0]["planned_mw"] == planned
+
+
 # ── refusals ────────────────────────────────────────────────────────────────
 
 def test_the_drafts_typical_fault_level_is_no_sk_min_entered(tmp_path):

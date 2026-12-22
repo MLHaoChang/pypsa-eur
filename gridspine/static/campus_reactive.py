@@ -69,7 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
+from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour, no_solution
 from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
@@ -496,7 +496,9 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     is the worst selected hour. ``recommended_mvar`` adds the sizing margin
     and rounds up to whole Mvar. A direction never needed is 0. A
     ``q_dyn_mvar`` > 0 (the STATCOM's dynamic slice for flicker, AS-05) adds a
-    ``dynamic`` row of its own, so it is never summed into the steady rows."""
+    ``dynamic`` row of its own, so it is never summed into the steady rows.
+    With hours without a result the column ``not_judged`` says so: the size
+    stands for the other hours only."""
     if not q_dyn_mvar >= 0:
         raise ValueError(f"q_dyn_mvar {q_dyn_mvar!r} must be >= 0")
     rows = []
@@ -518,4 +520,9 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
+    lost = [(*key, "intact") for key, r in results.items() if not r.converged and not r.no_supply]
+    if lost:
+        why = f"Not judged: the load flow {no_solution(len(lost), len(results), lost[0], 'hours')}"
+        for row in rows:
+            row[SIZING_REASON] = " ".join(x for x in (row.get(SIZING_REASON), why) if x)
     return pd.DataFrame(rows)

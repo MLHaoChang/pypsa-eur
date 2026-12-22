@@ -1858,9 +1858,18 @@ def _vs_net(vn_kv, e_pu, sk_min_mva, rx, c, f_hz):
     return net
 
 
-def _vs_period(lf, bus, period, rated_mw):
+def _unsolved_imports(lf_pcc, pcc, period):
+    """``{hour: import_mw}`` of the period's sized hours whose intact load flow found no solution: the import of
+    the capacity expansion (``PCC_CSV``), which stands without a load flow and has no campus losses in it."""
+    rows = lf_pcc[(lf_pcc["period"] == period) & (lf_pcc["case"] == "intact") & ~lf_pcc["converged"].astype(bool)]
+    model = pcc[(pcc["period"] == period) & pcc["hour"].isin(rows["hour"])]
+    return {int(h): float(p) for h, p in zip(model["hour"], model["import_mw"])}
+
+
+def _vs_period(lf, bus, period, rated_mw, unsolved=None):
     """The operating point of one period from its converged intact hours: ``(planned_mw, planned_from, pf,
-    pf_note, e_pu, e_note, hour)``, or the reason there is none (a string)."""
+    pf_note, e_pu, e_note, hour)``, or the reason there is none (a string). ``unsolved``
+    (``_unsolved_imports``): an hour without a solution binds with its import when that is the largest."""
     from gridspine.static.voltage_stability import VoltageStabilitySettings
 
     pcc = lf["pcc"]
@@ -1893,6 +1902,12 @@ def _vs_period(lf, bus, period, rated_mw):
         planned, frm = rated_mw, f"planned load {rated_mw:.4g} MW: the rated import (the connection capacity) binds"
     else:
         return "no converged hour imports from the grid and no rated import (the connection capacity) is entered"
+    if unsolved:
+        lost = max(unsolved, key=unsolved.get)
+        if unsolved[lost] > planned:
+            planned = unsolved[lost]
+            frm = (f"planned load {planned:.4g} MW: the import of hour {lost} in the capacity expansion binds; the "
+                   "load flow found no solution there, so the campus losses are not in it")
     return planned, frm, pf, pf_note, e_pu, e_note, hour
 
 
@@ -1906,8 +1921,9 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     source behind Z = c_min·Un²/S_k''min (c_min from IEC 60909, R/X the
     PCC's ``rx_min``), intact only, since S_k''min already is the user's
     weakest grid state and campus-internal outages do not move the grid-side
-    nose. Per period the probe is the larger of the largest converged PCC
-    import and the rated import (``p_connection_mw``), at the max-import
+    nose. Per period the probe is the largest of the converged PCC imports,
+    the rated import (``p_connection_mw``) and the imports of the hours
+    without a load flow solution (``_unsolved_imports``), at the max-import
     hour's lagging power factor; the source EMF is the lowest converged PCC
     voltage of the period when below 1.0 pu. ``profile`` is accepted with the
     other screens' signature; the limits are the readiness rows'."""
@@ -1945,10 +1961,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     rated_mw = float(rated.iloc[0]) if len(rated) and float(rated.iloc[0]) > 0 else None
     c = c_factor(vn, "min")
     lf = {"pcc": pd.read_csv(_require(run_dir, LF_PCC_CSV)), "bus": pd.read_csv(_require(run_dir, LF_BUS_CSV))}
-    periods = sorted(int(x) for x in campus_tables(run_dir)[1]["period"].unique())
+    pcc = campus_tables(run_dir)[1]
+    periods = sorted(int(x) for x in pcc["period"].unique())
     rows, notes = [], []
     for period in periods:
-        op = _vs_period(lf, name, period, rated_mw)
+        op = _vs_period(lf, name, period, rated_mw, _unsolved_imports(lf["pcc"], pcc, period))
         base = {"period": period, "sk_min_mva": sk, "rx_min": rx, "c": c, "vn_kv": vn}
         if isinstance(op, str):
             rows.append({**base, "verdict": VS_NO_OPERATING_POINT, "note": op})
@@ -1972,7 +1989,8 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     ledger = [*VOLTAGE_STABILITY_LEDGER,
               "grid-side equivalent: source behind Z = c_min·Un²/S_k''min (IEC 60909 c_min) with the PCC's "
               "rx_min; intact only, as S_k''min is the weakest grid state entered",
-              "planned load per period: the larger of the largest converged PCC import and the rated import; "
+              "planned load per period: the largest of the converged PCC imports, the rated import, and the capacity "
+              "expansion's import in hours without a load flow solution; "
               "power factor from the max-import hour (lagging), else the default",
               "source EMF: 1.0 pu, or the period's lowest converged PCC voltage when lower"]
     return {"ledger": ledger, "notes": notes, "basis": SCREENING_BASIS, "sk_min_mva": sk, "rx_min": rx,
@@ -2104,8 +2122,14 @@ def _gc03_hour_net(campus, rows, hour: int):
 def _gc03_hours(run_dir, periods):
     """Per period, the max-import and max-export intact converged hours of
     the sized run (``LF_PCC_CSV``, ``p_mw`` > 0 imports), or the reason none.
-    A period that never exports labels its second hour "min_import"."""
+    A period that never exports labels its second hour "min_import".
+
+    An hour without a solution that imports or exports more than those, by
+    the capacity expansion (``_unsolved_imports``), comes first under the same
+    label: it is screened too, and one whose base case does not converge
+    there fails the screen."""
     pcc = pd.read_csv(_require(Path(run_dir), LF_PCC_CSV))
+    model = pd.read_csv(_require(Path(run_dir), PCC_CSV)) if not pcc["converged"].astype(bool).all() else None
     out = {}
     for period in periods:
         rows = pcc[(pcc["period"] == period) & (pcc["case"] == "intact") & pcc["converged"].astype(bool)]
@@ -2117,6 +2141,12 @@ def _gc03_hours(run_dir, periods):
         # A period that never exports has no export hour: its least-import hour is named so.
         low = "max_export" if float(p.min()) < 0 else "min_import"
         out[period] = [("max_import", imp)] + ([] if exp == imp else [(low, exp)])
+        lost = {} if model is None else _unsolved_imports(pcc, model, period)
+        if lost:
+            most, least = max(lost, key=lost.get), min(lost, key=lost.get)
+            above = [("max_import", most)] if lost[most] > float(p.max()) else []
+            below = [("max_export" if lost[least] < 0 else low, least)] if lost[least] < float(p.min()) else []
+            out[period] = above + [x for x in below if x[1] != most or not above] + out[period]
     return out
 
 

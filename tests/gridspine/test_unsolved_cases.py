@@ -341,3 +341,66 @@ def test_equal_units_keep_their_own_size_when_it_is_no_standard_one():
     spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(45.0)
     got, _ = study(spec, 3.0, 5000.0)
     assert got.sizing["recommended_unit_mva"].tolist() == [45.0]
+
+
+def existing(spec):
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    return spec
+
+
+def test_a_group_that_is_too_small_by_the_design_margin_only_is_not_kept():
+    """32 MVA with one out, on 40 MVA: within the rating, and not with a margin of 30 %."""
+    spec = existing(lopsided(40.0))
+    spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(40.0)
+    got, _ = study(spec, 32.0, 5000.0)
+    assert got.trafo["loading_pct"].max() < 100.0
+    for margin, keeps in ((0.0, True), (0.3, False)):
+        got.sizing = F.size_transformers(
+            got.flows, got.campus, F.SizingCriteria(margin=margin)
+        )
+        (need,) = transformer_needs(spec, got, margin)
+        assert any(c.existing for c in need.candidates) == keeps
+
+
+def test_with_the_largest_unit_out_the_others_are_the_floor():
+    """63 + 5 MVA: 5 MVA are left with the large one out, so a purchase need not carry 63 there."""
+    got, _ = study(lopsided(), 25.0)
+    (need,) = transformer_needs(lopsided(), got)
+    (row,) = got.sizing.to_dict("records")
+    assert need.target["s_n1"] == pytest.approx(max(row["max_s_n1_mva"], 5.0))
+    assert need.target["s_n1"] < 63.0 and need.target["s_tot"] == pytest.approx(68.0)
+
+
+def test_overloads_are_repaired_before_an_hour_without_a_solution_ends_the_search():
+    def bought(*loads):
+        spec = lopsided(5.0)
+        spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(5.0)
+        hours = [{"DC_LOAD": p} for p in loads]
+        spent, left = purchases(spec, *hours)
+        return spent["transformer TR1+TR2"], left
+
+    alone, left = bought(25.0)
+    assert alone > 0.0 and "did not converge" not in left
+    beside, left = bought(25.0, 5000.0)
+    assert beside == alone
+    assert "did not converge" in left
+
+
+def test_the_compensation_says_that_an_hour_has_no_solution():
+    campus = build_campus(lopsided(63.0))
+    needs = {
+        (2030, h): I.reactive_need(
+            campus,
+            pd.DataFrame({"unit_id": ["DC_LOAD"], "p_mw": [-p], "status": [1]}),
+            REQ,
+        )
+        for h, p in enumerate((25.0, 5000.0))
+    }
+    size = I.size_compensation(needs)
+    assert (
+        size[F.SIZING_REASON]
+        == "Not judged: the load flow found no solution in 1 of 2 hours. First one: period 2030, hour 1, intact."
+    ).all()
+    del needs[(2030, 1)]
+    assert F.SIZING_REASON not in I.size_compensation(needs)
