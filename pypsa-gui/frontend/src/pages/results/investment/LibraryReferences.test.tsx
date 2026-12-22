@@ -94,7 +94,7 @@ describe('LibraryReferences', () => {
     expect(row.getAttribute('data-differs')).toBe('true')
     expect(row.textContent).toContain('€\u00a0482.48/kW (2020 prices)')
     expect(row.textContent).toContain('€\u00a0556.22/kW (2025 prices)')
-    expect(screen.getByTestId('lib-reference-comparison').textContent).not.toMatch(/\bEUR\b/)
+    expect(container.textContent).not.toMatch(/\bEUR\b/)
     const notes = screen.getByTestId('lib-reference-notes').textContent!
     expect(notes).toContain('fixed O&M (FOM) includes land rent')
     expect(notes.match(/fixed O&M \(FOM\)/g)).toHaveLength(1)
@@ -136,14 +136,18 @@ describe('ReferenceApplyDrawer', () => {
     expect(needs.textContent).toContain('Compared with the default it replaces (2020 EUR)')
     expect(screen.queryByTestId('ref-apply-confirm-grid_connection')).toBeNull()
     expect((screen.getByTestId('ref-apply-choice') as HTMLSelectElement).textContent)
-      .toContain('2025 prices · per MW AC output')
+      .toContain('2025 EUR per MW AC output')
     // The drawer's figures stay in the backend's notation, one notation with its sentences and card.
     const table = screen.getByTestId('ref-apply-comparison')
     expect(table.textContent).toContain('556.22 EUR/kW (2025 EUR)')
     expect(table.textContent).not.toContain('€')
     fireEvent.click(screen.getByTestId('ref-apply-confirm-dc_ac'))
     fireEvent.click(screen.getByTestId('ref-apply-confirm-money_year'))
-    fireEvent.click(await screen.findByTestId('ref-apply-apply'))
+    // With the card showing, nothing in the whole drawer is in the symbol notation.
+    const apply = await screen.findByTestId('ref-apply-apply')
+    expect(screen.getByTestId('ref-apply-drawer').textContent).toContain('EUR')
+    expect(document.body.textContent).not.toContain('€')
+    fireEvent.click(apply)
     await waitFor(() => expect(api.apply).toHaveBeenCalledWith(expect.objectContaining({
       digest: 'd1', confirm: ['dc_ac', 'money_year'] })))
     const receipt = await screen.findByTestId('ref-apply-receipt')

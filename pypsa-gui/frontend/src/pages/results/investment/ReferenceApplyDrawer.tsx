@@ -139,7 +139,7 @@ export function ReferenceApplyDrawer({ open, onClose, componentClass, name, tech
             <option value="">Choose a reference…</option>
             {choices.map(r => (
               <option key={`${r.technology}@${r.projection_year}`} value={`${r.technology}@${r.projection_year}`}>
-                {technologyWords(r.technology)}, {r.projection_year} projection, {r.currency_year} prices ·{' '}
+                {technologyWords(r.technology)}, {r.projection_year} projection, {r.currency_year} {r.currency}{' '}
                 {basisWords(r.capacity_basis_code)}
               </option>
             ))}
