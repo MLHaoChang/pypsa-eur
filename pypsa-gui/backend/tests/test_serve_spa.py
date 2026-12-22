@@ -357,10 +357,14 @@ def test_only_hashed_names_are_kept_for_a_year(local_spa_client, dist):
         (dist / folder).mkdir()
     (dist / "fonts" / "inter-latin-wght-normal.woff2").write_bytes(b"font")
     (dist / "img" / "login-bg.jpg").write_bytes(b"image")
+    looks_hashed = dist / "img" / "roof-textures.jpg"  # eight letters after the dash
+    looks_hashed.write_bytes(b"image")
+    _set_age(looks_hashed, 3600)
     _set_age(dist / "assets" / "spa.js", 3600)  # old, so only its name keeps it from a year
     for path, expected in {
         "/fonts/inter-latin-wght-normal.woff2": "no-cache",
         "/img/login-bg.jpg": "no-cache",
+        "/img/roof-textures.jpg": "no-cache",
         "/brand.css": "no-store",
         "/assets/spa.js": "no-store",
     }.items():
