@@ -48,7 +48,9 @@ class Split:
     ``free`` ones, with the power they have left, serve ``rest``. What ``rest`` leaves is held. ``mixed``: the draws
     in which the two passes differ, where two batteries may trade places without end inside a step."""
 
-    first: np.ndarray  # (draws,): the deficit, or the planned part of it; a surplus stays negative
+    first: (
+        np.ndarray
+    )  # (draws,): the deficit, or the planned part of it; a surplus stays negative
     rest: np.ndarray  # (draws,)
     free: np.ndarray  # (S, draws) bool
     mixed: np.ndarray  # (draws,) bool
@@ -61,12 +63,29 @@ class Relief:
     ``up``'s rows. ``unknown``: the app cannot tell which connection limits the site, so one counts as in service in
     every step (B5). ``use_controls=False`` holds the controlled batteries too (the figure without the control)."""
 
-    def __init__(self, stores, connections, *, seed, draws: int, unknown: bool = False, use_controls: bool = True):
+    def __init__(
+        self,
+        stores,
+        connections,
+        *,
+        seed,
+        draws: int,
+        unknown: bool = False,
+        use_controls: bool = True,
+    ):
         self.unknown = bool(unknown)
         self.draws = int(draws)
         self.names = tuple(connections)
-        self.controls = {s.name: s.control for s in stores if s.control is not None} if use_controls else {}
-        base = seed if isinstance(seed, np.random.SeedSequence) else np.random.SeedSequence(seed)
+        self.controls = (
+            {s.name: s.control for s in stores if s.control is not None}
+            if use_controls
+            else {}
+        )
+        base = (
+            seed
+            if isinstance(seed, np.random.SeedSequence)
+            else np.random.SeedSequence(seed)
+        )
         # One number per step, draw and battery, drawn whether or not it is needed (B6): another design or an ELCC
         # run keeps the same starts.
         self.rng = {
@@ -102,15 +121,24 @@ class Relief:
         if not over.any():
             return None
         if not self.matters:
-            able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(axis=0)
+            able = ((soc > 0.0) & (np.reshape(p_nom, (len(self.rows), -1)) > 0.0)).any(
+                axis=0
+            )
             self.matters = bool((over & able).any())
         free = np.zeros((len(self.rows), self.draws), dtype=bool)
         for i, name in enumerate(self.rows):
             if name in self.controls and not self.unknown:
-                free[i] = ~self.failed[name] & ~(up & ~self.watched[name][:, None]).any(axis=0)
+                free[i] = ~self.failed[name] & ~(up & ~self.watched[name][:, None]).any(
+                    axis=0
+                )
         # Where every battery may help, one pass is the whole of it.
         split = over & ~free.all(axis=0)
         if not split.any():
             return None
         first = np.where(split, np.minimum(deficit, planned), deficit)
-        return Split(first, np.where(split, deficit - first, 0.0), free & split, split & free.any(axis=0))
+        return Split(
+            first,
+            np.where(split, deficit - first, 0.0),
+            free & split,
+            split & free.any(axis=0),
+        )

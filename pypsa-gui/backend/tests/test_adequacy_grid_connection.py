@@ -21,7 +21,14 @@ from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.occurrence import OutageRateError
 
 
-def _site(links=(("a", 60.0), ("b", 60.0)), load=80.0, control=None, tag="eh_role", q=0.05, hours=168):
+def _site(
+    links=(("a", 60.0), ("b", 60.0)),
+    load=80.0,
+    control=None,
+    tag="eh_role",
+    q=0.05,
+    hours=168,
+):
     n = pypsa.Network(snapshots=pd.date_range("2030-01-01", periods=hours, freq="h"))
     for c in ("AC", "gas", "grid", "battery"):
         n.add("Carrier", c)
@@ -30,8 +37,14 @@ def _site(links=(("a", 60.0), ("b", 60.0)), load=80.0, control=None, tag="eh_rol
     n.add("Generator", "supply", bus="grid", carrier="grid", p_nom=500.0)
     for name, mw in links:
         n.add("Link", name, bus0="grid", bus1="site", carrier="AC", p_nom=mw)
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=25.0, max_hours=80.0)
-    for c, v in {"outage_rate_value": q, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+    n.add(
+        "StorageUnit", "bess", bus="site", carrier="battery", p_nom=25.0, max_hours=80.0
+    )
+    for c, v in {
+        "outage_rate_value": q,
+        "outage_rate_basis": "FOR",
+        "mttr_hours": 6.0,
+    }.items():
         n.links[c] = v
     if tag == "eh_role":
         n.links["eh_role"] = "grid_import"
@@ -100,7 +113,11 @@ def test_no_sign_of_a_connection_or_none_with_a_size_is_off_the_grid(change):
     n = _site()
     change(n)
     n.add("Generator", "genset", bus="site", carrier="gas", p_nom=80.0)
-    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+    for c, v in {
+        "outage_rate_value": 0.05,
+        "outage_rate_basis": "FOR",
+        "mttr_hours": 6.0,
+    }.items():
         n.generators[c] = np.where(n.generators.index == "genset", v, None)
     inp = _fleet(n)
     assert not inp.connection_unknown
@@ -124,10 +141,19 @@ def test_the_words_say_what_hides_the_connection_and_what_settles_it():
     n.add("Line", "line_3", bus0="site", bus1="grid", x=0.1, s_nom=10.0)
     first, cause = _words(_fleet(n))
     assert "can't tell which connection limits this site" in first and "“bess”" in first
-    assert cause.endswith("“line_3” also joins the two sides. Check whether “line_3” belongs there.")
+    assert cause.endswith(
+        "“line_3” also joins the two sides. Check whether “line_3” belongs there."
+    )
     n.remove("Line", "line_3")
     n.add("Bus", "way", carrier="AC")
-    n.add("Line", ["l1", "l2"], bus0=["grid", "way"], bus1=["way", "site"], x=0.1, s_nom=10.0)
+    n.add(
+        "Line",
+        ["l1", "l2"],
+        bus0=["grid", "way"],
+        bus1=["way", "site"],
+        x=0.1,
+        s_nom=10.0,
+    )
     assert "another line, transformer or link also joins" in _words(_fleet(n))[1]
 
 
@@ -150,7 +176,9 @@ def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
     n.links.loc["b", "outage_rate_basis"] = ""
     boundary = {"import_links": ["a", "b"], "removed_buses": ["grid"],
                 "excluded_import_links": [{"link": "b", "reason": "no data"}]}  # fmt: skip
-    inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec(), boundary=boundary))
+    inp = link_supply.assemble_fleet(
+        n, hub_fleet_scope(n, ImportOverlaySpec(), boundary=boundary)
+    )
     assert inp.connection_unknown == (("no_outage_data", ("b",), ""),)
     assert _words(inp)[1] == "Enter the outage data of “b”: it has none."
 
@@ -174,7 +202,10 @@ def test_two_statements_about_one_connection_are_refused_by_name():
     n = _site()
     n.links["physical_connection"] = "cable 1"
     n.links.loc["b", "mttr_hours"] = 12.0
-    with pytest.raises(OutageRateError, match="“a” and “b” are entered as one connection .“cable 1”., but their outage"):
+    with pytest.raises(
+        OutageRateError,
+        match="“a” and “b” are entered as one connection .“cable 1”., but their outage",
+    ):
         _fleet(n)
     n.links.loc["b", "mttr_hours"] = 6.0
     n.add("Bus", "grid 2", carrier="AC")
@@ -233,13 +264,19 @@ def test_a_load_side_battery_is_named_as_not_counted():
 
 def test_the_hashes_follow_the_control_and_the_connection():
     def keys(inp):
-        return snapshot_hash(inp), elcc.baseline_key(inp, draws=10, seed=1, cov_target=0.1, max_draws=10, batch=10)
+        return snapshot_hash(inp), elcc.baseline_key(
+            inp, draws=10, seed=1, cov_target=0.1, max_draws=10, batch=10
+        )
 
     base = _fleet(_site())
     seen = [keys(base)]
     seen.append(keys(_fleet(_site(control=STATED))))
-    seen.append(keys(_fleet(_site(control={**STATED, "relief_failure_on_demand": 0.5}))))
-    seen.append(keys(dataclasses.replace(base, connection_unknown=(("no_link", ("x",), ""),))))
+    seen.append(
+        keys(_fleet(_site(control={**STATED, "relief_failure_on_demand": 0.5})))
+    )
+    seen.append(
+        keys(dataclasses.replace(base, connection_unknown=(("no_link", ("x",), ""),)))
+    )
     seen.append(keys(dataclasses.replace(base, import_idx=())))
     for column in zip(*seen):
         assert len(set(column)) == len(seen)
@@ -257,7 +294,9 @@ def test_the_figure_beside_is_the_same_run_with_the_batterys_help():
     for k in ("lole_hours", "lole_ci", "eue_mwh", "eue_ci", "by_period"):
         assert beside[k] == want[k]
     assert beside["lole_hours"] < got["lole_hours"]
-    assert {k: v for k, v in _mc(inp).items() if k != "batteries"} == {k: v for k, v in got.items() if k != "batteries"}
+    assert {k: v for k, v in _mc(inp).items() if k != "batteries"} == {
+        k: v for k, v in got.items() if k != "batteries"
+    }
     assert span_both(got) is got and either_h(got) is None
 
 
@@ -265,7 +304,11 @@ def test_with_a_control_the_figure_beside_is_without_it():
     got = _mc(_fleet(_site(control=STATED)), beside=True)
     held = _mc(_fleet(_site()))
     assert got["batteries"]["beside"]["id"] == "without_control"
-    assert got["batteries"]["beside"]["lole_hours"] == held["lole_hours"] > got["lole_hours"]
+    assert (
+        got["batteries"]["beside"]["lole_hours"]
+        == held["lole_hours"]
+        > got["lole_hours"]
+    )
 
 
 def test_without_a_difference_there_is_no_figure_beside():
@@ -276,14 +319,22 @@ def test_without_a_difference_there_is_no_figure_beside():
 def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
     n = _site()
     n.add("Generator", "genset", bus="site", carrier="gas", p_nom=70.0)
-    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+    for c, v in {
+        "outage_rate_value": 0.05,
+        "outage_rate_basis": "FOR",
+        "mttr_hours": 6.0,
+    }.items():
         n.generators[c] = np.where(n.generators.index == "genset", v, None)
     n.remove("Link", ["a", "b"])
     n.generators.loc["supply", "carrier"] = "gas"
     n.buses["eh_poc"] = [True, False]
     n.loads.loc["it", "p_set"] = 60.0
     n.generators.loc["supply", "p_nom"] = 45.0
-    for c, v in {"outage_rate_value": 0.05, "outage_rate_basis": "FOR", "mttr_hours": 6.0}.items():
+    for c, v in {
+        "outage_rate_value": 0.05,
+        "outage_rate_basis": "FOR",
+        "mttr_hours": 6.0,
+    }.items():
         n.generators[c] = v
     got = _mc(_fleet(n), beside=True)
     both = span_both(got)
@@ -299,7 +350,10 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
         return lole_verdict(both["lole_hours"], both["lole_ci"], goal, got["event_h"], got["n_samples"], 2000,
                             either_h(both))  # fmt: skip
 
-    assert verdict(between)["verdict"] == "not_confident" and verdict(between)["settle_draws"] is None
+    assert (
+        verdict(between)["verdict"] == "not_confident"
+        and verdict(between)["settle_draws"] is None
+    )
     assert verdict(beside["lole_hours"] / 2)["verdict"] == "miss"
     assert verdict(got["lole_ci"][1] * 2)["verdict"] == "pass"
 
@@ -316,20 +370,39 @@ def test_a_control_on_a_connection_out_of_use_is_read(links, watches, use):
     (battery,) = _fleet(n).battery_uses
     assert battery.use == use
     if use == "held":
-        assert battery.code == "connection_not_watched" and "does not watch “a”" in battery.reason
+        assert (
+            battery.code == "connection_not_watched"
+            and "does not watch “a”" in battery.reason
+        )
 
 
 def test_a_connection_without_capacity_is_named():
     inp = _fleet(_site(links=(("a", 0.0),)))
     (note,) = battery_field(inp)["batteries"]["notes"]
-    assert note.startswith("“a” has no capacity in any hour. The site is treated as off the grid")
+    assert note.startswith(
+        "“a” has no capacity in any hour. The site is treated as off the grid"
+    )
 
 
 def _hidden(lole, ci, other, other_ci):
     row = lambda h, c: {"lole_hours": h, "lole_ci": c, "eue_mwh": h, "eue_ci": c}  # noqa: E731
-    beside = {"id": "battery_help", **row(other, other_ci), "by_period": {"ALL": row(other, other_ci)}}
-    batteries = {"connection_unknown": [{"cause": "no_link"}], "matters": True, "beside": beside}
-    return {**row(lole, ci), "by_period": {"ALL": row(lole, ci)}, "batteries": batteries, "n_samples": 400, "event_h": 5.0}
+    beside = {
+        "id": "battery_help",
+        **row(other, other_ci),
+        "by_period": {"ALL": row(other, other_ci)},
+    }
+    batteries = {
+        "connection_unknown": [{"cause": "no_link"}],
+        "matters": True,
+        "beside": beside,
+    }
+    return {
+        **row(lole, ci),
+        "by_period": {"ALL": row(lole, ci)},
+        "batteries": batteries,
+        "n_samples": 400,
+        "event_h": 5.0,
+    }
 
 
 def test_the_goal_of_a_run_reads_the_range_over_both_results():
@@ -338,7 +411,10 @@ def test_the_goal_of_a_run_reads_the_range_over_both_results():
     goal = {"value": 2.0, "source": "project"}
     run = _hidden(1.9, [1.7, 1.99], 1.8, [1.4, 2.4])
     assert _goal_block(run, goal, 2.0)["verdict"] == "not_confident"
-    assert _goal_block(_hidden(1.9, [1.7, 1.99], 1.8, [1.4, 1.95]), goal, 2.0)["verdict"] == "pass"
+    assert (
+        _goal_block(_hidden(1.9, [1.7, 1.99], 1.8, [1.4, 1.95]), goal, 2.0)["verdict"]
+        == "pass"
+    )
 
 
 def test_a_stopped_run_without_the_other_result_decides_no_goal():
@@ -349,7 +425,9 @@ def test_a_stopped_run_without_the_other_result_decides_no_goal():
     got = _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)
     assert got["verdict"] == "not_confident" and "stopped" in got["settle_reason"]
     run["batteries"]["matters"] = False
-    assert _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"
+    assert (
+        _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"
+    )
 
 
 def test_two_equal_results_leave_no_figure_beside():
@@ -365,7 +443,10 @@ def test_one_connection_with_two_common_mode_statements_is_refused():
 
     n = _site()
     n.links["physical_connection"] = "cable 1"
-    n.links["common_mode_rate"], n.links["common_mode_mttr_hours"] = [0.01, 0.05], [10.0, 100.0]
+    n.links["common_mode_rate"], n.links["common_mode_mttr_hours"] = (
+        [0.01, 0.05],
+        [10.0, 100.0],
+    )
     with pytest.raises(OutageRateError, match="failures together with the grid"):
         _fleet(n)
     n.links["common_mode_rate"], n.links["common_mode_mttr_hours"] = 0.01, 10.0
@@ -428,7 +509,10 @@ def test_many_batteries_are_cut_with_their_true_number():
     notes = _notes(uses, ())
     assert len([x for x in notes if x.startswith("No automatic")]) == 10
     assert "20 more batteries are not counted at the grid connection either." in notes
-    whole = {"a": [{"batteries": {"uses": [u.as_payload() for u in uses], "notes": []}}], "b": 1}
+    whole = {
+        "a": [{"batteries": {"uses": [u.as_payload() for u in uses], "notes": []}}],
+        "b": 1,
+    }
     short = shortened(whole)["a"][0]["batteries"]
     assert len(short["uses"]) == 25 and short["uses_total"] == 30
     assert len(whole["a"][0]["batteries"]["uses"]) == 30

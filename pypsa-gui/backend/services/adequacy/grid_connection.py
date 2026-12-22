@@ -45,15 +45,25 @@ class BatteryUse:
     source: str | None = None
 
     def as_payload(self) -> dict:
-        return {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(self).items()}
+        return {
+            k: list(v) if isinstance(v, tuple) else v for k, v in asdict(self).items()
+        }
 
 
 def _text(frame, name, column: str) -> str:
     if column not in frame.columns:
         return ""
     value = frame.at[name, column]
-    text = "" if value is None or (isinstance(value, float) and math.isnan(value)) else str(value).strip()
-    return "" if text.casefold() in ("nan", "none") and column != "relief_control" else text
+    text = (
+        ""
+        if value is None or (isinstance(value, float) and math.isnan(value))
+        else str(value).strip()
+    )
+    return (
+        ""
+        if text.casefold() in ("nan", "none") and column != "relief_control"
+        else text
+    )
 
 
 def _number(frame, name, column: str) -> float | None:
@@ -81,7 +91,9 @@ def _has_size(n, links) -> bool:
     ctx = ActivityContext(n, "links", period_blocks(n.snapshots))
     for lk in links:
         cap, series = ctx.capacity_series(lk, n.links.loc[lk])
-        pu = np.maximum(_series(n, lk, "p_max_pu", 1.0), -_series(n, lk, "p_min_pu", 0.0))
+        pu = np.maximum(
+            _series(n, lk, "p_max_pu", 1.0), -_series(n, lk, "p_min_pu", 0.0)
+        )
         if np.max((cap if series is None else series) * pu, initial=0.0) > 0.0:
             return True
     return False
@@ -126,13 +138,26 @@ def unknown_causes(n, scope) -> tuple:
 
     if scope.mode == "hub_side":
         # Every other Link separates the sides; with none of a size the site is off the grid.
-        left_out = [m for m in scope.link_models if m.model == "excluded" and m.cap_mw_max > 0.0]
-        known = {m.name for m in left_out if m.source == "asset" and _number(n.links, m.name, "mttr_hours") is not None}
+        left_out = [
+            m for m in scope.link_models if m.model == "excluded" and m.cap_mw_max > 0.0
+        ]
+        known = {
+            m.name
+            for m in left_out
+            if m.source == "asset"
+            and _number(n.links, m.name, "mttr_hours") is not None
+        }
         no_data = tuple(m.name for m in left_out if m.name not in known)
         other = tuple(m.name for m in left_out if m.name in known)
-        return tuple((cause, names, "") for cause, names in ((LEFT_OUT, other), (NO_OUTAGE_DATA, no_data)) if names)
+        return tuple(
+            (cause, names, "")
+            for cause, names in ((LEFT_OUT, other), (NO_OUTAGE_DATA, no_data))
+            if names
+        )
     links, rule = list(scope.import_links), "carrier" if scope.import_links else "none"
-    named, named_rule = select_import_links_with_rule(n, ImportOverlaySpec(import_carriers=[]))
+    named, named_rule = select_import_links_with_rule(
+        n, ImportOverlaySpec(import_carriers=[])
+    )
     if named:
         links, rule = named, named_rule
     if links:
@@ -153,7 +178,11 @@ def _quoted(names) -> str:
     shown = [f"“{x}”" for x in names[:5]]
     if len(names) > 5:
         return f"{', '.join(shown)} and {len(names) - 5} more"
-    return " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else "".join(shown)
+    return (
+        " and ".join([", ".join(shown[:-1]), shown[-1]])
+        if len(shown) > 1
+        else "".join(shown)
+    )
 
 
 _MISSING = {
@@ -171,7 +200,9 @@ def protected_names(value) -> tuple[str, ...]:
             value = json.loads(value or "[]")
         except (TypeError, ValueError):
             return ()
-    if not isinstance(value, (list, tuple)) or not all(isinstance(x, str) for x in value):
+    if not isinstance(value, (list, tuple)) or not all(
+        isinstance(x, str) for x in value
+    ):
         return ()
     return tuple(sorted({x.strip() for x in value if x.strip()}))
 
@@ -192,7 +223,11 @@ def control_tags(n) -> list[tuple[str, Any]]:
     for a network without one."""
     out = []
     for label, frame in (("storage_units", n.storage_units), ("stores", n.stores)):
-        held = [c for c in RELIEF_COLUMNS if c in frame.columns and (frame[c].notna() & (frame[c] != "")).any()]
+        held = [
+            c
+            for c in RELIEF_COLUMNS
+            if c in frame.columns and (frame[c].notna() & (frame[c] != "")).any()
+        ]
         if held:
             out.append((f"battery-control-{label}/1", frame[held]))
     return out
@@ -207,9 +242,13 @@ def check_protected(n, value) -> None:
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy.archetypes import select_import_links
 
-    known = select_import_links(n, ImportOverlaySpec(import_carriers=[])) or [str(x) for x in n.links.index]
+    known = select_import_links(n, ImportOverlaySpec(import_carriers=[])) or [
+        str(x) for x in n.links.index
+    ]
     if strange := [x for x in names if x not in known]:
-        raise ValueError(f"Connections it watches: {_quoted(strange)} is no grid connection of this site.")
+        raise ValueError(
+            f"Connections it watches: {_quoted(strange)} is no grid connection of this site."
+        )
 
 
 def rename_protected(n, old: str, new: str) -> None:
@@ -220,10 +259,14 @@ def rename_protected(n, old: str, new: str) -> None:
         for name in frame.index:
             names = protected_names(_text(frame, name, "relief_protects"))
             if old in names:
-                frame.at[name, "relief_protects"] = protected_text(new if x == old else x for x in names)
+                frame.at[name, "relief_protects"] = protected_text(
+                    new if x == old else x for x in names
+                )
 
 
-def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, ReliefControl | None]:
+def _statement(
+    frame, name, connections, known, groups
+) -> tuple[BatteryUse, ReliefControl | None]:
     """The treatment of one battery behind the ``connections`` in use, of all the ``known`` ones, and, for a complete
     statement, its control."""
 
@@ -234,19 +277,26 @@ def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, Rel
     if control == "none":
         return held("no_control", f"“{name}” has no automatic control."), None
     if control != "automatic":
-        return held("no_control_stated", f"No automatic control is stated for “{name}”."), None
+        return held(
+            "no_control_stated", f"No automatic control is stated for “{name}”."
+        ), None
     protects = protected_names(_text(frame, name, "relief_protects"))
     response = _number(frame, name, "relief_response_s")
     fails = _number(frame, name, "relief_failure_on_demand")
     ok = {
         "relief_failure_on_demand": fails is not None and 0.0 <= fails <= 1.0,
         "relief_protects": bool(protects),
-        "relief_response_s": response is not None and 0.0 < response <= RELIEF_RESPONSE_MAX_S,
+        "relief_response_s": response is not None
+        and 0.0 < response <= RELIEF_RESPONSE_MAX_S,
     }
     missing = [field for field, good in ok.items() if not good]
     start = f"“{name}” is not counted at the grid connection: "
     if missing:
-        return held("control_incomplete", start + "; ".join(_MISSING[f] for f in missing) + ".", missing), None
+        return held(
+            "control_incomplete",
+            start + "; ".join(_MISSING[f] for f in missing) + ".",
+            missing,
+        ), None
     strange = [x for x in protects if x not in known]
     if strange:
         words = f"its control watches {_quoted(strange)}, which is no grid connection of this site."
@@ -256,7 +306,10 @@ def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, Rel
     watched = tuple(c for c in connections if c in protects or groups.get(c) in covered)
     made = ReliefControl(watched, response, fails) if watched else None
     if open_ := [c for c in connections if c not in watched]:
-        return held("connection_not_watched", start + f"its control does not watch {_quoted(open_)}."), made
+        return held(
+            "connection_not_watched",
+            start + f"its control does not watch {_quoted(open_)}.",
+        ), made
     source = _text(frame, name, "relief_source") or None
     return BatteryUse(name, CONTROLLED, failure_on_demand=fails, source=source), made
 
@@ -278,10 +331,21 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
         frame = side.stores if e.layout == SPLIT else side.storage_units
         spec = counted.get(e.name)
         if spec is None:
-            role = bess_roles.store_role(frame, e.name) if e.layout == SPLIT else bess_roles.role_of(frame, e.name)
+            role = (
+                bess_roles.store_role(frame, e.name)
+                if e.layout == SPLIT
+                else bess_roles.role_of(frame, e.name)
+            )
             slack = is_slack_name(e.name) or is_slack_carrier(e.carrier)
             if not slack and not bess_roles.hourly_credit(role):
-                uses.append(BatteryUse(e.name, NOT_COUNTED, "ups", f"“{e.name}” carries the load for minutes only."))
+                uses.append(
+                    BatteryUse(
+                        e.name,
+                        NOT_COUNTED,
+                        "ups",
+                        f"“{e.name}” carries the load for minutes only.",
+                    )
+                )
             continue
         use, controls[e.name] = _statement(frame, e.name, connections, known, groups)
         if spec.p_nom_mw <= 0.0:
@@ -290,10 +354,17 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
             words = "The app can't tell which connection limits this site."
             use = BatteryUse(e.name, UNKNOWN, "connection_unknown", words)
         elif not connections:
-            tie = f"{_quoted(known)} {'have' if len(known) > 1 else 'has'} no capacity in any hour." if known else None
+            tie = (
+                f"{_quoted(known)} {'have' if len(known) > 1 else 'has'} no capacity in any hour."
+                if known
+                else None
+            )
             use = BatteryUse(e.name, OFF_GRID, reason=tie)
         uses.append(use)
-    specs = tuple(dataclasses.replace(s, control=controls[s.name]) if controls.get(s.name) else s for s in storage)
+    specs = tuple(
+        dataclasses.replace(s, control=controls[s.name]) if controls.get(s.name) else s
+        for s in storage
+    )
     return specs, tuple(uses)
 
 
@@ -343,8 +414,12 @@ def _notes(uses, causes) -> list[str]:
     if counted[0].use == OFF_GRID:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
         if counted[0].reason:
-            return [f"{counted[0].reason} The site is treated as off the grid, so {what} in full."]
-        return [f"No grid connection found: treated as off the grid, so {what} in full."]
+            return [
+                f"{counted[0].reason} The site is treated as off the grid, so {what} in full."
+            ]
+        return [
+            f"No grid connection found: treated as off the grid, so {what} in full."
+        ]
     controlled = [u for u in counted if u.use == CONTROLLED]
     notes = [
         "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an "
@@ -354,7 +429,9 @@ def _notes(uses, causes) -> list[str]:
     held = [u.reason for u in counted if u.use == HELD]
     notes += held[:NOTES_MAX]
     if len(held) > NOTES_MAX:
-        notes.append(f"{len(held) - NOTES_MAX} more batteries are not counted at the grid connection either.")
+        notes.append(
+            f"{len(held) - NOTES_MAX} more batteries are not counted at the grid connection either."
+        )
     for u in controlled[:NOTES_MAX]:
         notes.append(
             f"“{u.battery}” counts at the grid connection through its automatic control, which fails in "
@@ -363,12 +440,18 @@ def _notes(uses, causes) -> list[str]:
         if not u.source:
             notes.append(f"No source is given for the control of “{u.battery}”.")
     if len(controlled) > NOTES_MAX:
-        notes.append(f"{len(controlled) - NOTES_MAX} more batteries count through their own automatic control.")
+        notes.append(
+            f"{len(controlled) - NOTES_MAX} more batteries count through their own automatic control."
+        )
     if controlled:
-        notes.append("The start time is not compared with how long the connection can carry an overload.")
+        notes.append(
+            "The start time is not compared with how long the connection can carry an overload."
+        )
     if len(controlled) > 1:
         names = _quoted(u.battery for u in controlled)
-        notes.append(f"The app assumes that the controls of {names} fail independently of each other.")
+        notes.append(
+            f"The app assumes that the controls of {names} fail independently of each other."
+        )
     return notes
 
 
@@ -388,7 +471,10 @@ def battery_field(inputs) -> dict:
     return {
         "batteries": {
             "uses": [u.as_payload() for u in uses],
-            "connection_unknown": [{"cause": c, "names": list(names), "beside": b or None} for c, names, b in causes],
+            "connection_unknown": [
+                {"cause": c, "names": list(names), "beside": b or None}
+                for c, names, b in causes
+            ],
             "notes": _notes(uses, causes),
         }
     }
@@ -403,9 +489,17 @@ def shortened(payload):
     if not isinstance(payload, dict):
         return payload
     new = {k: shortened(v) for k, v in payload.items()}
-    uses = (payload.get("batteries") or {}).get("uses") if isinstance(payload.get("batteries"), dict) else None
+    uses = (
+        (payload.get("batteries") or {}).get("uses")
+        if isinstance(payload.get("batteries"), dict)
+        else None
+    )
     if isinstance(uses, list) and len(uses) > USES_MAX:
-        new["batteries"] = {**new["batteries"], "uses": uses[:USES_MAX], "uses_total": len(uses)}
+        new["batteries"] = {
+            **new["batteries"],
+            "uses": uses[:USES_MAX],
+            "uses_total": len(uses),
+        }
     return new if any(new[k] is not v for k, v in payload.items()) else payload
 
 
@@ -425,9 +519,18 @@ def span_both(metrics: dict) -> dict:
     other = batteries.get("beside")
     if not other or not batteries.get("connection_unknown"):
         return metrics
-    out = {**metrics, **{k: _either(metrics[k], other[k]) for k in ("lole_ci", "eue_ci")}}
+    out = {
+        **metrics,
+        **{k: _either(metrics[k], other[k]) for k in ("lole_ci", "eue_ci")},
+    }
     out["by_period"] = {
-        label: {**row, **{k: _either(row[k], other["by_period"][label][k]) for k in ("lole_ci", "eue_ci")}}
+        label: {
+            **row,
+            **{
+                k: _either(row[k], other["by_period"][label][k])
+                for k in ("lole_ci", "eue_ci")
+            },
+        }
         for label, row in metrics["by_period"].items()
     }
     return out
@@ -436,11 +539,19 @@ def span_both(metrics: dict) -> dict:
 def undecided(metrics: dict) -> bool:
     """Whether the figure beside may decide a goal too (B5) and is missing, because the run was stopped."""
     batteries = metrics.get("batteries") or {}
-    return bool(batteries.get("connection_unknown") and batteries.get("matters") and not batteries.get("beside"))
+    return bool(
+        batteries.get("connection_unknown")
+        and batteries.get("matters")
+        and not batteries.get("beside")
+    )
 
 
 def either_h(metrics: dict) -> float | None:
     """The LOLE beside where it may be the right one as well (B5), for ``lole_verdict``."""
     batteries = metrics.get("batteries") or {}
     other = batteries.get("beside")
-    return float(other["lole_hours"]) if other and batteries.get("connection_unknown") else None
+    return (
+        float(other["lole_hours"])
+        if other and batteries.get("connection_unknown")
+        else None
+    )

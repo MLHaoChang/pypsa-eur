@@ -73,7 +73,9 @@ def corrected_text(n=None) -> str:
 def battery_note_field(n, text: str) -> dict:
     """``{"battery_note": text}`` for a result on ``n`` that counts the batteries another way than the reliability
     simulation; ``{}`` where that rule changes nothing (no battery, or no connection)."""
-    return {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
+    return (
+        {"battery_note": text} if n is not None and _battery_rule_may_matter(n) else {}
+    )
 
 
 def corrected_fields(payload) -> dict:

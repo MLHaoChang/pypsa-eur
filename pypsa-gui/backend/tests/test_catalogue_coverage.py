@@ -23,7 +23,13 @@ from services.attribute_catalog import input_attributes
 #: E4: the whole not-offered table, pinned as a literal (class → column → reason). A row added or removed changes this
 #: on purpose, in review.
 PENDING_RELIEF = dict.fromkeys(
-    ("relief_control", "relief_protects", "relief_response_s", "relief_failure_on_demand", "relief_source"),
+    (
+        "relief_control",
+        "relief_protects",
+        "relief_response_s",
+        "relief_failure_on_demand",
+        "relief_source",
+    ),
     "pending: the battery's stated control at the grid connection; its form follows in the next change.",
 )
 PINNED_NOT_OFFERED = {

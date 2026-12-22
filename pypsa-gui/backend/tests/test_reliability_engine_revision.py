@@ -81,7 +81,15 @@ def test_a_link_marks_it_with_outage_data_or_without(rate):
 
 def _battery_net(tie=100.0, role="grid_import", **bess):
     n = _net()
-    n.add("StorageUnit", "bess", bus="b", carrier="battery", p_nom=10.0, max_hours=4.0, **bess)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="b",
+        carrier="battery",
+        p_nom=10.0,
+        max_hours=4.0,
+        **bess,
+    )
     if tie is not None:
         n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
     return n

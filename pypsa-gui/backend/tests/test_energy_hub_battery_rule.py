@@ -13,7 +13,11 @@ import pandas as pd
 import pypsa
 import pytest
 
-from models.energy_hub import AvailabilityTarget, default_strong_grid_pack, default_weak_flexible_pack
+from models.energy_hub import (
+    AvailabilityTarget,
+    default_strong_grid_pack,
+    default_weak_flexible_pack,
+)
 from services.adequacy import eh_study as S
 from services.adequacy.eh_review import review_report
 from services.reports.evidence import _t_certification
@@ -33,7 +37,15 @@ def _hub(link_data: bool, link_mw=80.0, **bess):
           outage_rate_value=0.05, **data)  # fmt: skip
     n.add("Link", "grid_import", bus0="grid", bus1="site", carrier="AC", p_nom=link_mw, eh_role="grid_import",
           outage_rate_value=0.05 if link_data else float("nan"), **(data if link_data else {}))  # fmt: skip
-    n.add("StorageUnit", "bess", bus="site", carrier="battery", p_nom=65.0, max_hours=8.0, **bess)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="site",
+        carrier="battery",
+        p_nom=65.0,
+        max_hours=8.0,
+        **bess,
+    )
     return n
 
 
@@ -47,7 +59,9 @@ def _certificate(n, goal, base=None, **overlay):
         "mc_cov_target": 10.0,  # one batch: two studies then share their draws
     })  # fmt: skip
     if overlay:
-        pack = pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(update=overlay)})
+        pack = pack.model_copy(
+            update={"import_overlay": pack.import_overlay.model_copy(update=overlay)}
+        )
     PyPSAService.set_network(n)
     report = S.run_eh_study(
         n, pack, SolverConfig(voll=150.0), lock=PyPSAService.get_lock(), stop_event=threading.Event(),
@@ -64,26 +78,49 @@ def unknown():
 def test_an_import_link_without_data_leaves_the_goal_undecided(unknown):
     _report, cert = unknown
     batteries = cert["batteries"]
-    assert batteries["connection_unknown"] == [{"cause": "no_outage_data", "names": ["grid_import"], "beside": None}]
+    assert batteries["connection_unknown"] == [
+        {"cause": "no_outage_data", "names": ["grid_import"], "beside": None}
+    ]
     beside = batteries["beside"]
-    assert beside["id"] == "battery_help" and beside["lole_h_per_year"] < 350.0 < cert["mc_lole_h"]
-    assert cert["lole_ci"][0] <= beside["lole_ci"][0] and cert["verdict"] == "inconclusive"
+    assert (
+        beside["id"] == "battery_help"
+        and beside["lole_h_per_year"] < 350.0 < cert["mc_lole_h"]
+    )
+    assert (
+        cert["lole_ci"][0] <= beside["lole_ci"][0] and cert["verdict"] == "inconclusive"
+    )
     assert cert["undecided_by_battery"] is True and cert["met_on_mean"] is None
 
 
 def test_the_review_asks_for_the_data_not_for_draws(unknown):
     report, _cert = unknown
-    (finding,) = [f for f in review_report(report.model_dump(mode="json"))["findings"] if f["id"] == "certification_inconclusive"]
+    (finding,) = [
+        f
+        for f in review_report(report.model_dump(mode="json"))["findings"]
+        if f["id"] == "certification_inconclusive"
+    ]
     assert "met by only one of the two results" in finding["title"]
-    assert "Enter the outage data of “grid_import”: it has none." in finding["recommendation"] and not finding["actions"]
+    assert (
+        "Enter the outage data of “grid_import”: it has none."
+        in finding["recommendation"]
+        and not finding["actions"]
+    )
 
 
 def test_the_report_says_how_the_batteries_count(unknown):
     _report, cert = unknown
     rows = {r[0]: r[1] for r in _t_certification(cert).rows}
-    assert "can't tell which connection limits this site" in rows["Batteries after a failure"]
+    assert (
+        "can't tell which connection limits this site"
+        in rows["Batteries after a failure"]
+    )
     assert any(k.endswith("with the batteries' help") for k in rows)
-    assert not any("atter" in r[0] for r in _t_certification({k: v for k, v in cert.items() if k != "batteries"}).rows)
+    assert not any(
+        "atter" in r[0]
+        for r in _t_certification(
+            {k: v for k, v in cert.items() if k != "batteries"}
+        ).rows
+    )
 
 
 def test_both_results_over_the_goal_still_fail_it():
@@ -99,7 +136,11 @@ def test_a_stated_control_counts_and_the_figure_beside_is_without_it():
     _r, cert = _certificate(_hub(True, 30.0, **control), 3.0)
     assert held["batteries"]["uses"][0]["code"] == "no_control_stated"
     assert cert["batteries"]["uses"][0]["use"] == "controlled"
-    assert cert["mc_lole_h"] == held["batteries"]["beside"]["lole_h_per_year"] < held["mc_lole_h"]
+    assert (
+        cert["mc_lole_h"]
+        == held["batteries"]["beside"]["lole_h_per_year"]
+        < held["mc_lole_h"]
+    )
     assert cert["batteries"]["beside"]["id"] == "without_control"
     assert cert["batteries"]["beside"]["lole_h_per_year"] == held["mc_lole_h"]
 
@@ -109,7 +150,10 @@ def test_the_readers_carry_the_treatment(unknown):
 
     report, cert = unknown
     wire = report.model_dump(mode="json")
-    assert review_report(wire)["summary"]["batteries"]["notes"] == cert["batteries"]["notes"]
+    assert (
+        review_report(wire)["summary"]["batteries"]["notes"]
+        == cert["batteries"]["notes"]
+    )
     assert _battery_notes(wire) == cert["batteries"]["notes"] != []
     assert _battery_notes({}) == []
 
@@ -130,12 +174,26 @@ def test_results_that_keep_the_batteries_help_say_so():
 def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
     from services.adequacy.mc_zonal import _a_battery_counts
 
-    ups, held = {"battery": "ups", "use": "not_counted"}, {"battery": "bess", "use": "held"}
-    assert not _a_battery_counts({"batteries": {"uses": [ups]}}) and not _a_battery_counts({})
+    ups, held = (
+        {"battery": "ups", "use": "not_counted"},
+        {"battery": "bess", "use": "held"},
+    )
+    assert not _a_battery_counts(
+        {"batteries": {"uses": [ups]}}
+    ) and not _a_battery_counts({})
     assert _a_battery_counts({"batteries": {"uses": [ups, held]}})
 
 
 def test_a_connection_with_a_yearly_energy_limit_is_named_as_left_out_not_as_without_data():
-    _report, cert = _certificate(_hub(link_data=True), 100.0, default_weak_flexible_pack(), import_p_nom_mw=80.0, import_energy_mwh_per_year=300000.0)
+    _report, cert = _certificate(
+        _hub(link_data=True),
+        100.0,
+        default_weak_flexible_pack(),
+        import_p_nom_mw=80.0,
+        import_energy_mwh_per_year=300000.0,
+    )
     assert [c["cause"] for c in cert["batteries"]["connection_unknown"]] == ["left_out"]
-    assert "The study leaves out “grid_import”, because its yearly energy is limited." in cert["batteries"]["notes"]
+    assert (
+        "The study leaves out “grid_import”, because its yearly energy is limited."
+        in cert["batteries"]["notes"]
+    )

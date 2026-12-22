@@ -90,7 +90,9 @@ def test_off_the_grid_it_counts_as_before(states):
 
 def test_planned_use_stays_and_only_that(states):
     load = np.where(np.arange(H) < 6, 130.0, 80.0)
-    _is(_run(_inputs(TWO, load, [_bat()])), 0.0, 0.0)  # nothing out: 10 MW of peak shaving
+    _is(
+        _run(_inputs(TWO, load, [_bat()])), 0.0, 0.0
+    )  # nothing out: 10 MW of peak shaving
     states(a=range(4))
     inp = _inputs(TWO, load, [_bat()])
     _is(_run(inp), 4.0, 4 * (70.0 - 10.0))  # 10 of the 70 MW missing are planned
@@ -101,7 +103,9 @@ def test_a_connection_without_capacity_in_the_hour_is_not_up(states):
     """Its schedule gives it nothing in hours 0 to 2: the site is alone and the battery counts."""
     states(g=range(5))
     series = np.where(np.arange(H) < 3, 0.0, 60.0)
-    link = CoptUnit(name="a", capacity_mw=60.0, q=0.01, mttr_hours=6.0, capacity_series=series)
+    link = CoptUnit(
+        name="a", capacity_mw=60.0, q=0.01, mttr_hours=6.0, capacity_series=series
+    )
     inp = _inputs([link, _unit("g", 80.0)], 20.0 + series, [_bat()])
     # 80 MW of genset gone: load 20 with no connection (battery carries it), then 80 against 60, held.
     _is(_run(inp), 2.0, 2 * 20.0)
@@ -110,7 +114,13 @@ def test_a_connection_without_capacity_in_the_hour_is_not_up(states):
 def test_a_connection_that_never_fails_is_up(states):
     """A firm block: 60 MW netted from the load of 80."""
     states(g=range(5))
-    inp = _inputs([_unit("g", 20.0)], 20.0, [_bat()], imports=(), import_firm=(("tie", np.full(H, 60.0)),))
+    inp = _inputs(
+        [_unit("g", 20.0)],
+        20.0,
+        [_bat()],
+        imports=(),
+        import_firm=(("tie", np.full(H, 60.0)),),
+    )
     _is(_run(inp), 5.0, 100.0)
 
 
@@ -127,14 +137,18 @@ def test_planned_maintenance_is_known_ahead(states):
 
 
 def _pocket(load, units=(), stores=()):
-    return M.PocketSpec("ward", (("f", 0.01, 6.0),), np.full(H, load), units=units, stores=stores)
+    return M.PocketSpec(
+        "ward", (("f", 0.01, 6.0),), np.full(H, load), units=units, stores=stores
+    )
 
 
 def test_a_section_cut_off_takes_its_load_out_of_the_planned_part(states):
     """With nothing out the battery shaves 100 - 80 = 20 MW. The section's 30 MW are gone, so the rest of the site
     would need no shaving: the 30 MW missing with ``a`` out are all held."""
     states(f=range(4), a=range(4))
-    inp = _inputs([_unit("a", 40.0), _unit("b", 40.0)], 100.0, [_bat()], pockets=(_pocket(30.0),))
+    inp = _inputs(
+        [_unit("a", 40.0), _unit("b", 40.0)], 100.0, [_bat()], pockets=(_pocket(30.0),)
+    )
     # The section itself has nothing: 30 MW lost there, 70 - 40 = 30 in the rest.
     _is(_run(inp), 4.0, 4 * (30.0 + 30.0))
 
@@ -143,7 +157,9 @@ def test_supply_lost_with_a_section_is_not_planned(states):
     """The section's own 30 MW fed the rest of the site. Cut off, 75 MW stand against a connection of 60."""
     states(f=range(4))
     units = [_unit("a", 60.0), _unit("p", 30.0)]
-    inp = _inputs(units, 80.0, [_bat()], imports=("a",), pockets=(_pocket(5.0, units=("p",)),))
+    inp = _inputs(
+        units, 80.0, [_bat()], imports=("a",), pockets=(_pocket(5.0, units=("p",)),)
+    )
     _is(_run(inp), 4.0, 4 * 15.0)
 
 
@@ -170,7 +186,9 @@ def test_a_control_that_never_fails_gives_the_figure_with_help(states):
     (4000.0, 2000.0, 70.0 - 10.0 - 20.0),
     (2000.0, 4000.0, 70.0 - 20.0),
 ])  # fmt: skip
-def test_all_batteries_shave_then_only_the_controlled_one_helps(states, step, free, controlled, lost):
+def test_all_batteries_shave_then_only_the_controlled_one_helps(
+    states, step, free, controlled, lost
+):
     states(a=range(4))
     load = np.where(np.arange(H) < 4, 130.0, 80.0)
     dt = 1.0 if step is None else step
@@ -219,7 +237,9 @@ def test_the_next_overload_is_a_new_start(states):
 
 def test_a_period_starts_new(states):
     states(a=range(8, 16))  # one run of hours across the edge of two periods
-    inp = _inputs(TWO, 80.0, [_bat(control=_control(0.5))], periods=((1, 0, 12), (2, 12, H)))
+    inp = _inputs(
+        TWO, 80.0, [_bat(control=_control(0.5))], periods=((1, 0, 12), (2, 12, H))
+    )
     lole, _ = _run(inp, MANY)
     assert _share(lole, 4.0) == pytest.approx(0.5, abs=0.032)
 
@@ -276,7 +296,9 @@ def test_the_mean_is_the_exact_chance(units, load, help_, hours):
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypatch, seed):
+def test_a_long_step_equals_many_short_ones_for_mixed_batteries(
+    states, monkeypatch, seed
+):
     """Four times 30 random sites, every second battery with a control: one 8 h step against 1,600 parts, each taken
     whole."""
     rng = np.random.default_rng(seed)
@@ -284,7 +306,12 @@ def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypa
     trade, helped = M._TRADE, 0
     for _ in range(30):
         stores = [
-            _bat(f"s{i}", float(rng.integers(2, 21)), float(rng.integers(4, 90)), control=_control() if i % 2 else None)
+            _bat(
+                f"s{i}",
+                float(rng.integers(2, 21)),
+                float(rng.integers(4, 90)),
+                control=_control() if i % 2 else None,
+            )
             for i in range(int(rng.integers(2, 5)))
         ]
         load = 120.0 + float(rng.integers(1, 30))
@@ -323,7 +350,9 @@ def _area(hub, grid, idx=None, **kw):
 
 
 def _zonal(hub, *areas, draws=2, **kw):
-    out = Z.simulate_zonal_blocks(Z.ZonalInputs(hub=hub, areas=areas), draws=draws, seed=3, **kw)
+    out = Z.simulate_zonal_blocks(
+        Z.ZonalInputs(hub=hub, areas=areas), draws=draws, seed=3, **kw
+    )
     return tuple(np.sum([v[k] for v in out.values()], axis=0) for k in (0, 1))
 
 
@@ -335,7 +364,12 @@ def test_an_unbounded_grid_area_gives_the_single_area_figure(step, firm):
     if firm:
         load, kw["import_firm"] = load - 20.0, (("tie", np.full(H, 20.0)),)
     units = [_unit("a", 60.0, 0.2), _unit("b", 60.0, 0.2), _unit("g", 20.0, 0.2)]
-    inp = _inputs(units, load, [_bat(), _bat("ctl", control=_control(0.3, ("a", "b", "tie")))], **kw)
+    inp = _inputs(
+        units,
+        load,
+        [_bat(), _bat("ctl", control=_control(0.3, ("a", "b", "tie")))],
+        **kw,
+    )
     for help_ in (None, True, False):
         one = _run(inp, 300, battery_help=help_)
         two = _zonal(inp, _area(inp, None), draws=300, battery_help=help_)
