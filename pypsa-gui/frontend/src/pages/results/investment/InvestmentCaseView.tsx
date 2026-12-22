@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi } from '../../../api/finance'
-import type { InvestmentCaseReportPayload } from '../../../api/types'
+import type { InvestmentCaseReportPayload, ShortLivedCells } from '../../../api/types'
 import { CompletenessChips, type CompletenessRow } from '../../../components/CompletenessChips'
 import SensitivitiesSection, { NOT_MODELLED, type Blocked } from './SensitivitiesSection'
 import { useUIStore } from '../../../store/uiStore'
@@ -31,6 +31,7 @@ import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
+import { CellLifeNote } from './cellLife'
 import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
@@ -406,7 +407,8 @@ function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
   )
 }
 
-function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload; sensitivities: Blocked }) {
+function Report({ report, sensitivities, cells }:
+  { report: InvestmentCaseReportPayload; sensitivities: Blocked; cells?: ShortLivedCells[] }) {
   const rows = withUncertaintyWords(completenessRows(report))
   return (
     <div className="space-y-4" data-testid="ic-report">
@@ -423,6 +425,7 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
+        <CellLifeNote cells={cells} />
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
@@ -530,7 +533,7 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
       {report.isError && !running && (
         <p className="text-warn" data-testid="ic-report-error">The report could not be loaded.</p>
       )}
-      {r && <Report report={r} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
+      {r && <Report report={r} cells={stale ? undefined : s?.short_lived_cells} sensitivities={r.npv_at_wacc == null ? 'refused' : stale ? 'out_of_date' : null} />}
       {!r && !report.isLoading && <SensitivitiesSection blocked={running ? 'running' : 'not_run'} />}
     </div>
   )

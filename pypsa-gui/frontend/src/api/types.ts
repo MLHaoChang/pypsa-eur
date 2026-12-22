@@ -1512,7 +1512,12 @@ export interface GraphVerdict {
  *  neither a run nor a report exists. Read defensively: the progress is a
  *  fraction / record (`progress`) or the runner's stages; the staleness is
  *  the stored report's block (`report`), whose `verdict` is the one source (PG-05). */
+/** A battery the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`). */
+export interface ShortLivedCells { asset: string; part: string; sizing_years: number; finance_years: number }
+
 export interface InvestmentCaseStudy {
+  /** Only with a report that is up to date. */
+  short_lived_cells?: ShortLivedCells[]
   status: 'idle' | 'running' | 'done' | 'aborted' | 'error' | 'refused' | 'failed' | (string & {})
   study?: string
   /** A fraction in [0, 1], or a stage record. */

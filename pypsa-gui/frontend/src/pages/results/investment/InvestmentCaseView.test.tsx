@@ -327,6 +327,19 @@ describe('InvestmentCaseView', () => {
     expect(gate.textContent).toMatch(/differs/)
   })
 
+  it('notes a shorter cell life beside the NPV only while the case is up to date', async () => {
+    api.getReport.mockResolvedValue(REPORT)
+    const short_lived_cells = [{ asset: 'bess', part: 'energy', sizing_years: 25, finance_years: 7 }]
+    api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, verdict: { state: 'fresh', broken: [] } }, short_lived_cells })
+    renderView()
+    expect((await screen.findByTestId('ic-cell-life')).textContent).toContain('they wear out after 7 years')
+    cleanup()
+    api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, stale: true }, short_lived_cells })
+    renderView()
+    await screen.findByTestId('ic-stale')
+    expect(screen.queryByTestId('ic-cell-life')).toBeNull()
+  })
+
   it('says which inflation the sizing and the finance inputs used, from the record of the solve', async () => {
     const gates = (legs: object, values: object) => {
       const rep = structuredClone(REPORT)

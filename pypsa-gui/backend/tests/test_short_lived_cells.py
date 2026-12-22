@@ -1,0 +1,75 @@
+"""The note beside a battery's size and the NPV: the sizing's cell life against the finance step's (issue 05)."""
+
+from __future__ import annotations
+
+import dataclasses
+import time
+
+from services.results.finance_case import short_lived_cells
+
+
+def _wait(client, url):
+    for _ in range(600):
+        r = client.get(url).json()
+        if r.get("status") not in ("running", "queued"):
+            return r
+        time.sleep(0.2)
+    raise TimeoutError(url)
+
+
+def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives(
+    client, session_ctx, monkeypatch
+):
+    from services.finance import engine
+
+    cases, run_case = [], engine.run_case
+    monkeypatch.setattr(
+        engine,
+        "run_case",
+        lambda case, *a, **k: cases.append(case) or run_case(case, *a, **k),
+    )
+    r = client.post("/api/projects/from_template/eh_h2_hub", params={"name": "cells"})
+    assert r.status_code in (200, 201), r.text
+    assert client.post("/api/simulation/run").status_code == 200
+    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    assert client.post("/api/results/investment_case", json={}).status_code == 200
+    study = _wait(client, "/api/results/investment_case")
+    ctx = session_ctx(client)
+    n, cfg = ctx.network, ctx.solver_state["solver_config"]
+
+    # The finance step's own record is the reference: same battery, same lives.
+    record = {d.asset: d for d in cases[-1].degradation}
+    d = record["bess_new"]
+    assert d.scheduled and d.binding == "degradation" and d.stated_life_years == 25.0
+    named = [
+        {
+            "asset": "bess_new",
+            "part": "energy",
+            "sizing_years": 25.0,
+            "finance_years": d.life_years,
+        }
+    ]
+    assert study["report"]["stale"] is False
+    # `site_battery` stands already: the sizing chose nothing there.
+    assert study["short_lived_cells"] == named == short_lived_cells(n, cfg)
+
+    def cells(**finance):
+        return short_lived_cells(
+            n, dataclasses.replace(cfg, finance={**cfg.finance, **finance})
+        )
+
+    assert cells(replacement_rule="fixed") == []  # finance shortens nothing
+    life = n.storage_units.at["bess_new", "inv_energy_lifetime"]
+    n.storage_units.loc["bess_new", "inv_energy_lifetime"] = d.life_years
+    assert cells() == []  # the sizing was told the same life
+    n.storage_units.loc["bess_new", "inv_energy_lifetime"] = life
+    n.storage_units.loc["bess_new", "p_nom_extendable"] = False
+    assert cells() == []
+    n.storage_units.loc["bess_new", "p_nom_extendable"] = True
+    n.storage_units.loc["bess_new", "p_nom_opt"] = 0.0
+    assert cells() == []  # nothing was built
+
+    # An edit makes the case out of date: no note until it is run again.
+    n.storage_units.loc["bess_new", "p_nom_opt"] = 1.0
+    out = client.get("/api/results/investment_case").json()
+    assert out["report"]["stale"] is True and "short_lived_cells" not in out

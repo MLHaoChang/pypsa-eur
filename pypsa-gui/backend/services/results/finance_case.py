@@ -2327,6 +2327,50 @@ def can_degrade(n, comp: str, name: str) -> bool:
     return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
 
 
+def short_lived_cells(n, cfg) -> list[dict]:
+    """The owner's batteries whose size the solve chose with a longer cell life than the finance step gives them:
+    `{"asset", "part", "sizing_years", "finance_years"}` each, read from the solved network, so a stored case says
+    it too. The sizing annuitises the cells over their stated life (the config's default when blank); the finance
+    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. Empty
+    under `replacement_rule` `fixed` and for cells the owner does not buy again. The caller holds the network lock."""
+    from models.finance import FinanceInputs
+
+    fin = FinanceInputs.model_validate(cfg.finance)
+    vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
+    owner, owned = _resolve_owner(vf, None)
+    owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
+             and _is_extendable(n, c, a)]
+    if not owned:
+        return []
+    templates = []
+    for p in _periods(n):
+        year, hours, _majority = _period_year_and_hours(n, p)
+        per_year = 8760.0 / hours if hours > 0 else 1.0
+        storage = {}
+        for c, a in owned:
+            cycles, counts = _cycling(n, c, a, _mask(n, p), 0.0, [])
+            storage[a] = StorageYear(0.0, 0.0, None, None, cycles=cycles, cycle_counts=counts)
+        templates.append(Template(first_year=year, lines=(), storage=_scale_storage(storage, per_year, year)))
+    assets, _rates, _flags = _assets(n, owned, discount_rate=cfg.discount_rate)
+    cods, _flags = _asset_cods(n, fin, owned)
+    case = FinanceCase(inputs=fin, owner=owner, base_year=templates[0].first_year, cod=min(cods.values()),
+                       templates=tuple(templates), assets=assets, asset_cod=cods)
+    out = []
+    for d in apply_degradation(case)[0].degradation:
+        stated = d.stated_life_years
+        sizing = stated if stated is not None and math.isfinite(stated) else float(cfg.default_lifetime)
+        worn = d.cycling_life_years
+        if d.scheduled and worn is not None and worn < sizing:
+            out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn)})
+    return out
+
+
+def _is_extendable(n, comp: str, name: str) -> bool:
+    df = getattr(n, _STORAGE_FRAMES[comp][0])
+    column = "p_nom_extendable" if comp == "StorageUnit" else "e_nom_extendable"
+    return column in df.columns and bool(df.at[name, column])
+
+
 def degradation_digest(n, commercial) -> str | None:
     """The investment-case key's `degradation` part (DC chain 45, GK A C6):
     the curve's digest (`degradation.GENERIC_LFP` and its source) when some

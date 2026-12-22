@@ -3042,7 +3042,9 @@ def get_investment_case():
     any input changed since the run — the finance inputs, the value flows, the
     commercial config, the solve (dispatch digest), a pack, the owner assets'
     investment columns or the campus study (IC G3) — with `changed` naming
-    them; a report whose current key cannot be read is stale too.
+    them; a report whose current key cannot be read is stale too. With a
+    current report, `short_lived_cells` names each battery whose cells the
+    sizing expected to last longer than the finance step does.
     204 when neither a run nor a report exists.
     """
     from services.finance.investment_case_runner import public_record, staleness
@@ -3056,7 +3058,29 @@ def get_investment_case():
     current, why = _ic_current_assumptions() if stored else (None, None)
     body = record or {"status": "idle", "study": "investment_case"}
     body["report"] = _ic_report_after_stale_run(staleness(stored, current, reason=why))
+    if stored and body["report"].get("stale") is False:
+        body["short_lived_cells"] = _ic_short_lived_cells()
     return body
+
+
+def _ic_short_lived_cells() -> list[dict]:
+    """The batteries the sizing gave a longer cell life than the finance step (`finance_case.short_lived_cells`), of
+    the run a current case values; empty when they cannot be read now."""
+    from services.results.finance_case import short_lived_cells
+
+    run = _ic_run()
+    if run is None:
+        return []
+    lock = PyPSAService.get_lock()
+    if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
+        return []
+    try:
+        return short_lived_cells(run.network, _ic_cfg(run))
+    except Exception as exc:  # noqa: BLE001 — a note must not fail the status read
+        logger.warning("investment_case: the cell lives could not be read: %s", exc)
+        return []
+    finally:
+        lock.release()
 
 
 def _ic_report_after_stale_run(report: dict) -> dict:

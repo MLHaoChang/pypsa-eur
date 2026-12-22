@@ -6,4 +6,8 @@
 
 * Fix(pypsa-gui): A contract price fixed in nominal money that takes part in dispatch is now deflated to the money of the first modelled year in the sizing. Billing and the finance step are unchanged.
 
-* Change(pypsa-gui): A discount rate and an inflation that leave a real rate below 0 % are refused, naming both; a stored project, snapshot or bundle with such rates is not opened, and the open project stays as it was. Cost figures for reliability upgrades change where the project's rate is not 7 %.
+* Change(pypsa-gui): A discount rate and an inflation that leave a real rate below 0 % are refused, naming both; a stored project, snapshot or bundle with such rates is not opened, and the open project stays as it was.
+
+* Known fault(pypsa-gui): Sizing assumes that battery cells last their stated life, 25 years in the examples, while the finance step replaces them when they wear out, for example after 7 years. Sizing can therefore build a battery that is too large, and the new rate makes it larger still. New projects from the hybrid plant, hydrogen hub and concentrator examples are affected. Results now say so beside the battery's size and beside the NPV, with both lives. A later update corrects the sizing.
+
+* Change(pypsa-gui): Costs of reliability upgrades now use the project's own rate instead of a fixed 7 %. In a saved project with 0 % inflation, typing an inflation now changes the sizing, because it is taken out of the discount rate.

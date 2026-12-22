@@ -3,6 +3,7 @@ import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testi
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi, simulationApi } from '../../api/simulation'
+import { financeApi } from '../../api/finance'
 import { networkApi } from '../../api/network'
 import type { Line, StorageUnit } from '../../api/types'
 import CapacityExpansion from './CapacityExpansion'
@@ -622,4 +623,15 @@ describe('CapacityExpansion asset costs', () => {
     act(() => useUIStore.setState({ currentProject: 'Other' }))
     await waitFor(() => expect(cell()).toContain('29.2'))
   })
+})
+
+it('says under a battery\'s size when its cells wear out before the life it was sized with', async () => {
+  vi.spyOn(financeApi, 'getInvestmentCase').mockResolvedValue({
+    status: 'done', report: { present: true, verdict: { state: 'fresh' } as never }, short_lived_cells: [{ asset: 'Battery', part: 'energy', sizing_years: 25, finance_years: 7 }],
+  })
+  vi.mocked(networkApi.getStorageUnits).mockResolvedValue([{ ...extendableBattery, p_nom_opt: 5, max_hours: 4 } as unknown as StorageUnit])
+  renderPage()
+  const note = await screen.findByTestId('cell-life-Battery')
+  expect(note.textContent).toContain('they wear out after 7 years, so the battery may be too large')
+  expect(note.closest('tr')!.previousElementSibling!.textContent).toContain('Battery')
 })
