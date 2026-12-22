@@ -150,3 +150,16 @@ All sizes, the charge per battery and period, and both lives:
    W bess_new_2035 2035 E -0.00 cyc 0  0 EUR/yr life None of 25.0
    finance life []
 ```
+
+## The hybrid plant's 2 EUR/MWh, shown apart
+
+The example's battery had a running cost of 2 EUR/MWh, which the finance step also books as cash. Wind stays 60 MW and solar 41.67 MW in every row.
+
+| Step | Battery MW | NPV after tax, m EUR | NPV before tax, m EUR |
+| --- | --- | --- | --- |
+| Real rate, with 2 EUR/MWh | 46.80 | 8.81 | 32.23 |
+| Same sizes, 0 EUR/MWh | 46.80 | 9.90 | 33.68 |
+| 0 EUR/MWh, sized again, no wear counted | 49.20 | 8.63 | 32.28 |
+| 0 EUR/MWh, wear counted | 0 | 28.75 | 53.10 |
+
+So 1.09 m EUR after tax is the running cost (cash and the changed dispatch), and 18.85 m EUR is the battery that is no longer built.

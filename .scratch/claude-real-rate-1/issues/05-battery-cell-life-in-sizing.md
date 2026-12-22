@@ -104,3 +104,11 @@ Status bar and toast, Guided cost, sizing loop cost, levers, frontier, front, is
 
 - B. The sizing stays before tax and says so. Open: the line "sized before tax", and naming an asset whose addition lowers the NPV after tax.
 - C. A saved project solved again gets the wear, with the old and new size and without blaming the wear for the change (done). Open: the hybrid plant's old 2 EUR/MWh in saved projects. Proposed: name it with one press to remove it, rather than change a saved project unasked.
+
+## GK finance (3), 22 December 23:39Z: GO for the method, five conditions
+
+1. The 2 EUR/MWh of the hybrid plant shown apart: done, end of `table/wear.md`.
+2. A saved project keeps its own cost per MWh, and the text under the battery's size names it. Nothing changes the typed value.
+3. Whole years in the finance step: named (`table/wear.md`, condition 6 above), not copied into the sizing.
+4. W is a line of its own in the yearly cost, and now also in the battery's cost per MWh and net profit: Economics tab, asset panel, cost per carrier, workbook. With it the net profit of a battery at its optimum size is 0 again; without it the page showed a profit no plan earns. Not in the finance case, capex or payback.
+5. The curve is read from `services.finance.degradation` itself (`GENERIC_LFP`), never copied. #3168 keeps the replacement by that curve even where a yearly loss is stated, and so does W. What #3168 adds, lower earnings as capacity fades, is in the finance step only: the sizing keeps the full capacity for the whole study and stays optimistic by that amount. Open, for a later issue.

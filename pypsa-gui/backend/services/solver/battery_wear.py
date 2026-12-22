@@ -201,6 +201,7 @@ def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
     record = n.meta.setdefault(
         META_KEY, {"batteries": {}, "factor": {}, "before_mw": {}}
     )
+    record["basis"] = factor
     record["batteries"].update(found)
     record["factor"].update(
         {"" if p is None else str(p): factor * w for p, (_h, _s, w) in periods.items()}
@@ -265,12 +266,25 @@ def not_charged(n, cfg) -> list[str]:
 
 def charged(n) -> list[dict]:
     """What the last solve charged, per battery and period: `eur_per_year` (W), `objective_eur` (as the objective
-    carries it), `mwh`, `mwh_per_year`, `life_years` (by the curve at full depth, at most the stated life) and
+    carries it), `basis_eur` (W on the basis of a yearly fixed cost), `mwh`, `mwh_per_year`, `life_years` (by the curve at full depth, at most the stated life) and
     `may_be_too_small` (the charge is well above the curve's own over the solved cycles, depth by depth)."""
     record = (n.meta or {}).get(META_KEY) if isinstance(n.meta, dict) else None
     if not record:
         return []
     return record["charged"] if "charged" in record else _read(n, record)
+
+
+def by_asset(n) -> dict[str, dict]:
+    """W per battery and period, EUR over the period's years: the basis `/results/asset_economics` puts a fixed cost
+    on. A flat horizon has the one key None; a battery bought in stages is one battery."""
+    from services.period_utils import period_years_map
+
+    years = period_years_map(n) if isinstance(n.snapshots, pd.MultiIndex) else {}
+    out: dict[str, dict] = {}
+    for w in charged(n):
+        p, mine = w["period"], out.setdefault(w["asset"], {})
+        mine[p] = mine.get(p, 0.0) + w["basis_eur"] * float(years.get(p, 1.0))
+    return out
 
 
 def finish(n) -> None:
@@ -336,6 +350,7 @@ def _read(n, record) -> list[dict]:
                     "mwh_per_year": use,
                     "eur_per_year": cost,
                     "objective_eur": cost * factor,
+                    "basis_eur": cost * record.get("basis", 1.0),
                     "life_years": life,
                     "stated_years": info["stated_years"],
                     "own_cost": info["own_cost"],

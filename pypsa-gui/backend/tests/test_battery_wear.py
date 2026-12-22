@@ -357,3 +357,70 @@ def test_the_cost_split_names_the_wear():
     assert split["residual"]["unexplained"] == pytest.approx(
         0.0, abs=1e-3 * split["objective"]
     )
+
+
+def _live(net, attr, key, source):
+    return getattr(net, attr)[key]
+
+
+def _economics(n):
+    from services.results.asset_economics import compute_asset_economics
+
+    (row,) = compute_asset_economics(n, cfg(), result_df=_live)["storage_units"]
+    return row
+
+
+def test_the_cost_per_mwh_names_the_wear_and_the_battery_breaks_even():
+    """At an optimum size the prices repay every cost of the objective, the wear among them: net profit 0."""
+    n = run(net(), cfg())
+    row, (w,) = _economics(n), W.charged(n)
+    assert (
+        row["wear_cost_eur"] == pytest.approx(w["eur_per_year"])
+        and w["eur_per_year"] > 0
+    )
+    assert row["net_profit_eur"] == pytest.approx(0.0, abs=1e-3 * row["fixed_cost_eur"])
+    paid = row["fixed_cost_eur"] + row["vom_cost_eur"] + row["charge_cost_eur"]
+    assert row["lcos_eur_per_mwh"] * row["discharge_mwh"] == pytest.approx(
+        paid + row["wear_cost_eur"]
+    )
+    assert _economics(run(net(), cfg("fixed")))["wear_cost_eur"] == 0.0
+
+
+def test_the_asset_panel_and_the_carrier_table_give_the_same_cost_per_mwh():
+    from services.asset_results import compute as C
+    from services.compare.economics import _compute_economics_summary
+
+    n = net()
+    n.storage_units["carrier"] = "battery"
+    n = run(n, cfg())
+    row = _economics(n)
+    ctx = C.build_ctx(
+        n, "StorageUnit", "bat", source="lopf", sns=n.snapshots, solver_config=cfg()
+    )
+    assert C.su_wear(ctx) == pytest.approx(row["wear_cost_eur"])
+    assert C.su_lcos(ctx) == pytest.approx(row["lcos_eur_per_mwh"])
+    table = _compute_economics_summary(
+        n, [], False, True, cfg=cfg(), result_df=_live
+    ).by_carrier["battery"]
+    assert table.lcoe_eur_per_mwh.total == pytest.approx(row["lcos_eur_per_mwh"])
+    assert table.wear_cost_meur.total * 1e6 == pytest.approx(row["wear_cost_eur"])
+    assert C.su_net_profit(ctx) == pytest.approx(row["net_profit_eur"], abs=1.0)
+    half = C.build_ctx(
+        n,
+        "StorageUnit",
+        "bat",
+        source="lopf",
+        sns=n.snapshots[:12],
+        solver_config=cfg(),
+    )
+    assert C.su_wear(half) == pytest.approx(row["wear_cost_eur"] / 2)
+
+
+def test_each_period_shows_the_wear_of_its_years():
+    n = run(two_periods(), cfg(multi_investment_periods=True))
+    row = _economics(n)
+    years = n.investment_period_weightings["years"]
+    got = {p["period"]: p["wear_cost_eur"] for p in row["by_period"]}
+    for w in W.charged(n):
+        assert got[w["period"]] == pytest.approx(w["eur_per_year"] * years[w["period"]])
+    assert row["wear_cost_eur"] == pytest.approx(sum(got.values()))

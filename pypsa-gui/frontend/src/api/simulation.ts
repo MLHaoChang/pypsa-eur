@@ -2179,9 +2179,10 @@ export interface StorageUnitEconomicsRow {
   discharge_revenue_eur: number | null
   charge_cost_eur: number | null
   vom_cost_eur: number
+  wear_cost_eur?: number              // cells' wear the sizing charged by use; absent from an older backend
   fixed_cost_eur: number | null
   fom_cost_eur: number | null
-  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − fixed
+  net_profit_eur: number | null       // discharge_revenue − charge_cost − vom − wear − fixed
   lcos_eur_per_mwh: number | null
   spread_eur_per_mwh: number | null
   avg_discharge_price_eur_per_mwh: number | null
@@ -2195,6 +2196,7 @@ export interface StorageUnitEconomicsRow {
     fixed_cost_eur: number | null
     fom_cost_eur: number | null
     vom_cost_eur: number
+    wear_cost_eur?: number
     net_profit_eur: number | null
     lcos_eur_per_mwh: number | null
     spread_eur_per_mwh: number | null

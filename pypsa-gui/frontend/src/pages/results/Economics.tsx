@@ -64,6 +64,8 @@ interface AggregatedAssetRow {
   revenue_eur: number | null     // for storage: discharge_revenue
   charge_cost_eur: number | null // 0 for generators
   vom_cost_eur: number
+  // Batteries: the cells' wear the sizing charged by use. A cost of the plan, not a payment.
+  wear_cost_eur?: number
   // The four capital-cost-derived figures. `null` means the backend's
   // capital-cost resolver raised, so the value could not be computed — see
   // COST_UNAVAILABLE below. Never coalesce these to 0.
@@ -84,6 +86,7 @@ interface AggregatedAssetRow {
     revenue_eur: number | null   // discharge revenue for storage
     charge_cost_eur: number | null
     vom_cost_eur: number
+    wear_cost_eur?: number
     fixed_cost_eur: number | null
     fom_cost_eur: number | null
     net_profit_eur: number | null
@@ -189,6 +192,7 @@ export function makeSURow(s: StorageUnitEconomicsRow): AggregatedAssetRow {
     revenue_eur: s.discharge_revenue_eur,
     charge_cost_eur: s.charge_cost_eur,
     vom_cost_eur: s.vom_cost_eur,
+    wear_cost_eur: s.wear_cost_eur,
     fixed_cost_eur: s.fixed_cost_eur,
     fom_cost_eur: s.fom_cost_eur,
     net_profit_eur: s.net_profit_eur,
@@ -201,6 +205,7 @@ export function makeSURow(s: StorageUnitEconomicsRow): AggregatedAssetRow {
       revenue_eur: p.discharge_revenue_eur,
       charge_cost_eur: p.charge_cost_eur,
       vom_cost_eur: p.vom_cost_eur,
+      wear_cost_eur: p.wear_cost_eur,
       fixed_cost_eur: p.fixed_cost_eur,
       fom_cost_eur: p.fom_cost_eur,
       net_profit_eur: p.net_profit_eur,
@@ -212,7 +217,7 @@ export function makeSURow(s: StorageUnitEconomicsRow): AggregatedAssetRow {
 // bus1 — so it reuses the storage columns rather than adding new ones:
 // `revenue_eur` carries the GROSS value delivered and `charge_cost_eur` the
 // energy bought. `sumGroup` already builds its unit cost as
-// (fixed + vom + charge_cost) / energy, which is the all-in basis the backend
+// (fixed + vom + wear + charge_cost) / energy, which is the all-in basis the backend
 // and the LCOH panel use, so group totals come out right without special-casing.
 export function makeLinkRow(l: LinkEconomicsRow): AggregatedAssetRow {
   return {
@@ -286,7 +291,7 @@ function sumGroup(rows: AggregatedAssetRow[], group: GroupKey, period?: number |
   // When `period` is non-null we sum the matching by_period entry instead of
   // the row's top-level totals. The capacity label / LCOE come from a
   // weighted aggregation since per-asset capacities differ.
-  let energy = 0, charge = 0, vom = 0, lcoe_denom = 0
+  let energy = 0, charge = 0, vom = 0, wear = 0, lcoe_denom = 0
   // revenue / charge cost go null when any part is withheld (integer solve).
   let revenue: number | null = 0, charge_cost: number | null = 0
   let fixed: number | null = 0, fom: number | null = 0, net: number | null = 0
@@ -301,10 +306,11 @@ function sumGroup(rows: AggregatedAssetRow[], group: GroupKey, period?: number |
       // Exact per-period charge MWh from the backend payload.
       charge += pe.charge_mwh ?? 0
       vom += pe.vom_cost_eur
+      wear += pe.wear_cost_eur ?? 0
       fixed = addOrNull(fixed, pe.fixed_cost_eur)
       fom = addOrNull(fom, pe.fom_cost_eur)
       net = addOrNull(net, pe.net_profit_eur)
-      lcoe_num = addOrNull(lcoe_num, addOrNull(pe.fixed_cost_eur, addOrNull(pe.vom_cost_eur, pe.charge_cost_eur)))
+      lcoe_num = addOrNull(lcoe_num, addOrNull(pe.fixed_cost_eur, addOrNull(pe.vom_cost_eur + (pe.wear_cost_eur ?? 0), pe.charge_cost_eur)))
       lcoe_denom += pe.energy_mwh
     } else {
       energy += r.energy_mwh
@@ -312,10 +318,11 @@ function sumGroup(rows: AggregatedAssetRow[], group: GroupKey, period?: number |
       revenue = addOrNull(revenue, r.revenue_eur)
       charge_cost = addOrNull(charge_cost, r.charge_cost_eur)
       vom += r.vom_cost_eur
+      wear += r.wear_cost_eur ?? 0
       fixed = addOrNull(fixed, r.fixed_cost_eur)
       fom = addOrNull(fom, r.fom_cost_eur)
       net = addOrNull(net, r.net_profit_eur)
-      lcoe_num = addOrNull(lcoe_num, addOrNull(r.fixed_cost_eur, addOrNull(r.vom_cost_eur, r.charge_cost_eur)))
+      lcoe_num = addOrNull(lcoe_num, addOrNull(r.fixed_cost_eur, addOrNull(r.vom_cost_eur + (r.wear_cost_eur ?? 0), r.charge_cost_eur)))
       lcoe_denom += r.energy_mwh
     }
   }
@@ -347,6 +354,7 @@ function sumGroup(rows: AggregatedAssetRow[], group: GroupKey, period?: number |
     revenue_eur: revenue,
     charge_cost_eur: charge_cost,
     vom_cost_eur: vom,
+    wear_cost_eur: wear,
     fixed_cost_eur: fixed,
     fom_cost_eur: fom,
     net_profit_eur: net,
@@ -512,6 +520,7 @@ export default function Economics() {
           revenue_eur: r.revenue_eur == null ? null : 0,
           charge_cost_eur: r.charge_cost_eur == null ? null : 0,
           vom_cost_eur: 0,
+          wear_cost_eur: 0,
           fixed_cost_eur: r.fixed_cost_eur == null ? null : 0,
           fom_cost_eur: r.fom_cost_eur == null ? null : 0,
           net_profit_eur: r.net_profit_eur == null ? null : 0,
@@ -528,6 +537,7 @@ export default function Economics() {
         revenue_eur: pe.revenue_eur,
         charge_cost_eur: pe.charge_cost_eur,
         vom_cost_eur: pe.vom_cost_eur,
+        wear_cost_eur: pe.wear_cost_eur,
         fixed_cost_eur: pe.fixed_cost_eur,
         fom_cost_eur: pe.fom_cost_eur,
         net_profit_eur: pe.net_profit_eur,
@@ -536,6 +546,9 @@ export default function Economics() {
       }
     })
   }, [allRows, filter.selectedPeriod])
+
+  // The column stands only where sizing charged wear for a battery.
+  const showWear = projectedRows.some(r => (r.wear_cost_eur ?? 0) > 0)
 
   const sortedAssets = useMemo(() => {
     const arr = [...projectedRows]
@@ -562,7 +575,7 @@ export default function Economics() {
 
   // Top KPIs — horizon-wide totals (or selected-period totals when filtered).
   const kpis = useMemo(() => {
-    let vom = 0, energy = 0
+    let vom = 0, wear = 0, energy = 0
     // null when any asset's figure is withheld (integer solve) — no partial sum.
     let revenue: number | null = 0, charge_cost: number | null = 0
     // `fixed` is the portfolio CAPEX headline. It goes null the moment ANY
@@ -574,6 +587,7 @@ export default function Economics() {
       revenue = addOrNull(revenue, r.revenue_eur)
       charge_cost = addOrNull(charge_cost, r.charge_cost_eur)
       vom += r.vom_cost_eur
+      wear += r.wear_cost_eur ?? 0
       fixed = addOrNull(fixed, r.fixed_cost_eur)
       energy += r.energy_mwh
       if (r.net_profit_eur == null) continue
@@ -581,12 +595,12 @@ export default function Economics() {
       else if (r.net_profit_eur < -1) unprofitable += 1
     }
     const net = fixed == null || revenue == null || charge_cost == null
-      ? null : revenue - charge_cost - vom - fixed
-    // System-level LCOE = (Σ fixed + Σ vom + Σ charge_cost) / Σ energy.
+      ? null : revenue - charge_cost - vom - wear - fixed
+    // System-level LCOE = (Σ fixed + Σ vom + Σ cell wear + Σ charge_cost) / Σ energy.
     // For generators charge_cost is 0; for storage it's the discharged-MWh
     // weighted purchase cost. Useful for comparing whole-portfolio €/MWh.
     const sysLcoe = fixed != null && charge_cost != null && energy > 1e-6
-      ? (fixed + vom + charge_cost) / energy
+      ? (fixed + vom + wear + charge_cost) / energy
       : null
     // Volume-weighted avg capture price — pair with sysLcoe (price vs cost).
     const avgCapture = revenue != null && energy > 1e-6 ? revenue / energy : null
@@ -595,7 +609,7 @@ export default function Economics() {
       ? (net / revenue) * 100
       : null
     return {
-      revenue, charge_cost, vom, fixed, energy, net,
+      revenue, charge_cost, vom, wear, fixed, energy, net,
       profitable, unprofitable, sysLcoe, avgCapture, profitMarginPct,
     }
   }, [projectedRows])
@@ -669,6 +683,7 @@ export default function Economics() {
         r.revenue_eur != null ? r.revenue_eur.toFixed(2) : '',
         r.charge_cost_eur != null ? r.charge_cost_eur.toFixed(2) : '',
         r.vom_cost_eur.toFixed(2),
+        (r.wear_cost_eur ?? 0).toFixed(2),
         // Empty cell, never "0.00": a spreadsheet SUM over this column must
         // not silently absorb an unavailable capital cost as a zero.
         r.fixed_cost_eur != null ? r.fixed_cost_eur.toFixed(2) : '',
@@ -684,6 +699,7 @@ export default function Economics() {
           pe.revenue_eur != null ? pe.revenue_eur.toFixed(2) : '',
           pe.charge_cost_eur != null ? pe.charge_cost_eur.toFixed(2) : '',
           pe.vom_cost_eur.toFixed(2),
+          (pe.wear_cost_eur ?? 0).toFixed(2),
           pe.fixed_cost_eur != null ? pe.fixed_cost_eur.toFixed(2) : '',
           pe.net_profit_eur != null ? pe.net_profit_eur.toFixed(2) : '',
           pe.lcoe_or_lcos != null ? pe.lcoe_or_lcos.toFixed(4) : '',
@@ -696,7 +712,7 @@ export default function Economics() {
       [
         'group', 'asset', 'carrier', 'bus', 'period',
         'energy_mwh', 'revenue_eur', 'charge_cost_eur',
-        'vom_cost_eur', 'fixed_cost_eur',
+        'vom_cost_eur', 'wear_cost_eur', 'fixed_cost_eur',
         'net_profit_eur', 'lcoe_lcos_eur_per_mwh', 'spread_or_avg_price_eur_per_mwh',
       ],
       rows,
@@ -819,10 +835,10 @@ export default function Economics() {
                sub={kpis.net == null && !priceLimit
                  ? 'needs fixed cost, which could not be computed'
                  : kpis.profitMarginPct != null
-                 ? `margin ${kpis.profitMarginPct >= 0 ? '' : '−'}${Math.abs(kpis.profitMarginPct).toFixed(1)}% · = revenue − ${(kpis.charge_cost ?? 0) > 0 ? 'charge − ' : ''}vom − fixed`
-                 : `= revenue − ${(kpis.charge_cost ?? 0) > 0 ? 'charge − ' : ''}vom − fixed`}
+                 ? `margin ${kpis.profitMarginPct >= 0 ? '' : '−'}${Math.abs(kpis.profitMarginPct).toFixed(1)}% · = revenue − ${(kpis.charge_cost ?? 0) > 0 ? 'charge − ' : ''}vom − ${kpis.wear > 0 ? 'cell wear − ' : ''}fixed`
+                 : `= revenue − ${(kpis.charge_cost ?? 0) > 0 ? 'charge − ' : ''}vom − ${kpis.wear > 0 ? 'cell wear − ' : ''}fixed`}
                deltaState={kpis.net == null ? 'warn' : kpis.net > 0 ? 'ok' : kpis.net < 0 ? 'err' : undefined}
-               hint="Sum of per-asset net profits (revenue − charge − VOM − fixed). Margin = net ÷ revenue. Negative means the portfolio doesn't recover its annualised costs at market prices." />
+               hint="Sum of per-asset net profits (revenue − charge − VOM − cell wear − fixed). Margin = net ÷ revenue. Negative means the portfolio doesn't recover its annualised costs at market prices." />
         </div>
         <div className="mt-3 grid gap-3 grid-cols-2 md:grid-cols-4">
           <KPI label="Energy delivered"
@@ -841,7 +857,7 @@ export default function Economics() {
                value={kpis.sysLcoe != null
                  ? `${kpis.sysLcoe.toFixed(2)} €/MWh`
                  : costsAvailable ? '—' : COST_UNAVAILABLE}
-               sub="(Σ fixed + vom + charge) / Σ energy"
+               sub={`(Σ fixed + vom + ${kpis.wear > 0 ? 'cell wear + ' : ''}charge) / Σ energy`}
                {...(nothingDispatched ? NOTHING_DISPATCHED
                  : kpis.sysLcoe == null && kpis.charge_cost == null ? withheld : {})}
                hint={`${figureTag('system_cost_per_mwh')}: ${figureBasis('system_cost_per_mwh')} The avg capture price needs to exceed it for the portfolio to recover costs.`} />
@@ -983,6 +999,7 @@ export default function Economics() {
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Revenue</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Storage only — cost to charge from the market.">Charge cost</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Σ |output| × running cost.">VOM</th>
+                {showWear && <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Batteries only — what sizing charged for replacing worn cells earlier than their stated life. A cost of the plan, not a payment.">Cell wear</th>}
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (yearly capital cost + fixed O&M) × optimised capacity × horizon years — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Net profit</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="LCOE for generators, LCOS for storage, and for converters the all-in cost per MWh of output — capital + VOM + the energy bought. That last one matches the LCOH panel exactly.">LCOE/LCOS</th>
@@ -1019,6 +1036,7 @@ export default function Economics() {
                       isMultiPeriod={payload.is_multi_period}
                       selectedPeriod={filter.selectedPeriod}
                       costsAvailable={costsAvailable}
+                      showWear={showWear}
                       priceLimit={priceLimit}
                     />
                   )
@@ -1041,6 +1059,7 @@ export default function Economics() {
                       // since we're already viewing one period.
                       showByPeriod={filter.selectedPeriod == null}
                       costsAvailable={costsAvailable}
+                      showWear={showWear}
                       priceLimit={priceLimit}
                     />
                   )
@@ -1074,6 +1093,10 @@ export default function Economics() {
             matches the dispatch sign convention; storage applies the running cost to discharge only (PyPSA's standard formulation).
           </p>
           <p>
+            <span className="font-mono">cell wear</span> (batteries) = what sizing charged for replacing cells that their use wears out before
+            their stated life. It is a cost of the plan, not a payment, so it is not in the investment case, which books the replacement itself.
+          </p>
+          <p>
             <span className="font-mono">fixed_cost</span> = (yearly capital cost + fixed O&M) × optimised capacity × horizon years. The yearly capital cost is already annualised
             (overnight × annuity if you typed an overnight cost) and the LP objective adds fixed O&M on top of it, so this equals the
             LP-objective contribution; Fixed O&amp;M is the O&M share of it, shown separately, not an extra.
@@ -1087,13 +1110,13 @@ export default function Economics() {
             from a genuinely free asset.
           </p>
           <p>
-            <span className="font-mono">net_profit</span> = revenue − charge_cost − vom_cost − fixed_cost. Negative means the
+            <span className="font-mono">net_profit</span> = revenue − charge_cost − vom_cost − cell wear − fixed_cost. Negative means the
             asset doesn't recover its annualised costs at market prices — common for must-run thermal or for storage that's
             sized for reliability rather than arbitrage.
           </p>
           <p>
             <span className="font-mono">LCOE</span> (generators) = (fixed_cost + vom_cost) / energy_dispatched.
-            <span className="font-mono"> LCOS</span> (storage) = (fixed_cost + vom_cost + charge_cost) / discharge_mwh — every
+            <span className="font-mono"> LCOS</span> (storage) = (fixed_cost + vom_cost + cell wear + charge_cost) / discharge_mwh — every
             MWh delivered into the market has to pay for the asset itself plus the electricity it consumed to fill the reservoir.
           </p>
           <p>
@@ -1110,7 +1133,7 @@ export default function Economics() {
 // ── Group section ────────────────────────────────────────────────────────
 function GroupSection({
   groupKey, open, onToggle, total, assets, openAssets, setOpenAssets,
-  isMultiPeriod, selectedPeriod, costsAvailable, priceLimit,
+  isMultiPeriod, selectedPeriod, costsAvailable, showWear, priceLimit,
 }: {
   groupKey: GroupKey
   open: boolean
@@ -1125,6 +1148,7 @@ function GroupSection({
   // undefined" (render `—`) and "capital costs unavailable" (render the
   // marker). The value alone cannot tell them apart.
   costsAvailable: boolean
+  showWear: boolean
   // Set on an integer solve: a null price-based figure reads withheldCell.
   priceLimit?: string
 }) {
@@ -1152,6 +1176,7 @@ function GroupSection({
             : total.charge_cost_eur > 0 ? fmtCurrency(total.charge_cost_eur) : '—'}
         </td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">{fmtCurrency(total.vom_cost_eur)}</td>
+        {showWear && <td className="px-2 py-1 text-right font-mono text-[11px]">{total.wear_cost_eur ? fmtCurrency(total.wear_cost_eur) : '—'}</td>}
         <td className="px-2 py-1 text-right font-mono text-[11px]">
           {total.fixed_cost_eur != null ? fmtCurrency(total.fixed_cost_eur) : <Unavailable />}
         </td>
@@ -1181,6 +1206,7 @@ function GroupSection({
             isMultiPeriod={isMultiPeriod}
             showByPeriod={selectedPeriod == null}
             costsAvailable={costsAvailable}
+            showWear={showWear}
             priceLimit={priceLimit}
           />
         )
@@ -1192,7 +1218,7 @@ function GroupSection({
 // ── Asset row + (optional) per-period sub-table ───────────────────────────
 function AssetRow({
   row, indent = false, zebra = false, open, onToggle, isMultiPeriod, showByPeriod,
-  costsAvailable, priceLimit,
+  costsAvailable, showWear, priceLimit,
 }: {
   row: AggregatedAssetRow
   indent?: boolean
@@ -1202,6 +1228,7 @@ function AssetRow({
   isMultiPeriod: boolean
   showByPeriod: boolean
   costsAvailable: boolean
+  showWear: boolean
   priceLimit?: string
 }) {
   const lcoeWithheld = !!priceLimit && priceBasedLcoe(row.group)
@@ -1233,6 +1260,7 @@ function AssetRow({
             : row.charge_cost_eur > 0 ? fmtCurrency(row.charge_cost_eur) : '—'}
         </td>
         <td className="px-2 py-1 text-right font-mono text-[11px]">{fmtCurrency(row.vom_cost_eur)}</td>
+        {showWear && <td className="px-2 py-1 text-right font-mono text-[11px]">{row.wear_cost_eur ? fmtCurrency(row.wear_cost_eur) : '—'}</td>}
         <td className="px-2 py-1 text-right font-mono text-[11px]">
           {row.fixed_cost_eur != null ? fmtCurrency(row.fixed_cost_eur) : <Unavailable />}
         </td>
@@ -1249,7 +1277,7 @@ function AssetRow({
       </tr>
       {expandable && open && (
         <tr className="bg-bg-2/50 border-b border-border/40">
-          <td colSpan={12} className="px-4 py-2">
+          <td colSpan={showWear ? 13 : 12} className="px-4 py-2">
             <div className="text-[10px] text-muted mb-1.5 uppercase tracking-wider">
               Per-period breakdown
             </div>
@@ -1261,6 +1289,7 @@ function AssetRow({
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">Revenue</th>
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">Charge cost</th>
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">VOM</th>
+                  {showWear && <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">Cell wear</th>}
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">Fixed</th>
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">Net profit</th>
                   <th className="text-right px-2 py-0.5 text-muted font-semibold uppercase tracking-wider">LCOE/LCOS</th>
@@ -1279,6 +1308,7 @@ function AssetRow({
                         : pe.charge_cost_eur > 0 ? fmtCurrency(pe.charge_cost_eur) : '—'}
                     </td>
                     <td className="px-2 py-0.5 text-right font-mono">{fmtCurrency(pe.vom_cost_eur)}</td>
+                    {showWear && <td className="px-2 py-0.5 text-right font-mono">{pe.wear_cost_eur ? fmtCurrency(pe.wear_cost_eur) : '—'}</td>}
                     <td className="px-2 py-0.5 text-right font-mono">
                       {pe.fixed_cost_eur != null ? fmtCurrency(pe.fixed_cost_eur) : <Unavailable />}
                     </td>
