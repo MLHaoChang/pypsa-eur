@@ -286,10 +286,15 @@ class Candidate:
     note: str = ""
 
 
+#: The kind of a need nothing is bought for: its transformers or cable may be parts of one connection
+#: (``select_assets``' ``not_judged``), so what it needs is not known. ``unresolved`` is the reason.
+NOT_JUDGED = "not_judged"
+
+
 @dataclasses.dataclass
 class Need:
     key: str                     # "transformer <group>", "reactive", "cable <name>", "switchgear <bus>"
-    kind: str                    # transformer | reactive | cable | switchgear
+    kind: str                    # transformer | reactive | cable | switchgear | NOT_JUDGED
     target: dict                 # what the candidates are applied to, and the need's figures
     candidates: list
     first_period: int
@@ -341,6 +346,8 @@ class SelectionState:
     feasible: bool
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
+    #: The transformers and cables nothing is bought for (``select_assets``).
+    not_judged: frozenset = frozenset()
 
 
 def _label(items):
@@ -737,8 +744,9 @@ def _fail_period(group, members, study, criteria, periods):
 
 
 def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozenset(),
-           parallel: ParallelRules = ParallelRules()):
+           parallel: ParallelRules = ParallelRules(), not_judged=None):
     camp, c = study.campus, spec["campus"]
+    not_judged = not_judged or {}
     first = periods[0]
     needs = []
     buses = _group_buses(camp)
@@ -746,6 +754,10 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
     trafos = c.get("transformers") or {}
     for r in study.sizing.itertuples(index=False):
         members = trafo_groups(camp)[r.group]
+        why = next((not_judged[m] for m in members if m in not_judged), None)
+        if why:
+            needs.append(Need(f"transformer {r.group}", NOT_JUDGED, {"members": members}, [], first, unresolved=why))
+            continue
         hv, lv = buses[r.group]
         s_tot = float(r.max_s_intact_mva)
         s_n1 = float(r.max_s_n1_mva) * (r.units - 1) if r.units >= 2 else s_tot
@@ -780,6 +792,10 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
                       _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id), first))
     over = study.line[study.line["loading_pct"].astype(float) > 100.0 + 1e-9]
     for name in dict.fromkeys(over["cable"]):
+        if str(name) in not_judged:
+            needs.append(Need(f"cable {name}", NOT_JUDGED, {"members": [str(name)]}, [], first,
+                              unresolved=not_judged[str(name)]))
+            continue
         needs.append(_cable_need(str(name), study, library, criteria, spec))
     sc = study.short_circuit
     for bus, rows in sc.groupby("bus", sort=False):
@@ -792,7 +808,7 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
         elif not rated and library_entries(library, "switchgear", vn_kv=float(rows["vn_kv"].iloc[0])):
             needs.append(_switchgear_need(str(bus), study, library, first))
     for n in needs:
-        if not n.candidates:
+        if not n.candidates and n.kind != NOT_JUDGED:
             n.unresolved = _no_candidate(n)
     return needs
 
@@ -936,8 +952,9 @@ def _excursion(compliance):
     return max((abs(float(r.value) - float(r.limit)) for r in rows.itertuples(index=False)), default=0.0)
 
 
-def _failures(study, compliance, needs, req, criteria):
-    """``[(need key, check, detail, direction)]`` for the re-checked state."""
+def _failures(study, compliance, needs, req, criteria, not_judged=()):
+    """``[(need key, check, detail, direction)]`` for the re-checked state.
+    The cables in ``not_judged`` are left out, as are its groups (no need of theirs is a transformer's)."""
     out = []
     if not study.converged:
         bad = [k for k, r in study.reactive.items() if not r.converged] + \
@@ -959,7 +976,7 @@ def _failures(study, compliance, needs, req, criteria):
                         f"{row['worst_unit']} carries {row['utilisation']:.1%} of its own rating", 0))
     for name, rows in study.line.groupby("cable", sort=False):
         peak = float(rows["loading_pct"].astype(float).max())
-        if peak > 100.0 + 1e-9:
+        if peak > 100.0 + 1e-9 and str(name) not in not_judged:
             out.append((f"cable {name}", "cable_loading", f"{name}: loading up to {peak:.1f} %", 0))
     q = study.q[study.q["converged"].astype(bool)]
     excess = q["q_final_mvar"].abs() - req.q_limit_mvar
@@ -1377,7 +1394,7 @@ def _dispatch_table(study):
 def select_assets(campus_spec, hourly, selection, library, req, profile, criteria: SizingCriteria = SizingCriteria(),
                   max_iter: int = MAX_ITER, pcc_switchgear: bool = True,
                   parallel: ParallelRules = ParallelRules(), pcc_tap_control: str = "campus",
-                  period_years=None) -> dict:
+                  period_years=None, not_judged=None) -> dict:
     """Least-cost assets for ``campus_spec`` at the selected hours, AC-checked
     (module docstring). ``profile`` is a grid-code profile or its name.
 
@@ -1401,7 +1418,13 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
 
     ``period_years`` is ``{period: years}``, the project's investment-period
     weightings (plan C14, ``period_spans``); None takes every span as
-    assumed. The horizon they give, and its notes, are ``scope["horizon"]``."""
+    assumed. The horizon they give, and its notes, are ``scope["horizon"]``.
+
+    ``not_judged`` is ``{transformer or cable: why}``: elements that may be
+    parts of one connection. Nothing is bought for them (for a transformer,
+    its whole group); the reason is in ``unresolved`` and the investment
+    table, and the other needs are met as usual."""
+    not_judged = not_judged or {}
     profile = load_grid_code(profile) if isinstance(profile, str) else profile
     if pcc_tap_control not in PCC_TAP_CONTROL:
         raise ContractError(f"pcc_tap_control is {pcc_tap_control!r}; allowed {list(PCC_TAP_CONTROL)}")
@@ -1417,15 +1440,15 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
     base = _study(build_campus(campus_spec), hours, rows_of, installed, req, criteria, recheck=False)
     as_is = _compliance(base, req, profile)
     skip = frozenset() if pcc_switchgear else frozenset({str(campus_spec["campus"]["pcc"]["bus"])})
-    needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel)
-    history, last_voltage, stop = [], None, any(n.unresolved for n in needs)
+    needs = _needs(campus_spec, base, library, criteria, periods, lib_by_id, skip, parallel, not_judged)
+    history, last_voltage, stop = [], None, any(n.unresolved and n.kind != NOT_JUDGED for n in needs)
     pcc_reported = {}                                   # need key -> its set-point reason
     for it in range(1, max_iter + 1):
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control)
         compliance = _compliance(study, req, profile)
-        fails = [f for f in _failures(study, compliance, needs, req, criteria)
+        fails = [f for f in _failures(study, compliance, needs, req, criteria, not_judged)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
         # at once, on the reactive need, and never escalated; nothing is bought for it
@@ -1500,4 +1523,5 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
             "scope": {"pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": parallel.scope(),
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
-                                    skip, not fails and not unresolved, (spans, span_source))}
+                                    skip, not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs),
+                                    (spans, span_source), frozenset(not_judged))}

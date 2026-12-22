@@ -61,7 +61,9 @@ export interface TransformerSizing {
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
-  adequate: boolean
+  /** Empty while the group's transformers may be parts of one connection; `note` says why. */
+  adequate: boolean | null
+  note?: string
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number

@@ -193,6 +193,7 @@ from gridspine.static.campus_flow import (
     held_transformers,
     size_transformers,
     solve_cases,
+    trafo_groups,
 )
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
@@ -410,6 +411,23 @@ def run_unstated(run_dir) -> dict:
     except ContractError:                     # changed since: the run is out of date, and the stages that need it refuse
         return {}
     return unstated_connections(n, _run_campus_spec(run_dir))
+
+
+def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataFrame:
+    """The sizing table with no group called adequate that has a transformer
+    of ``unstated`` (``run_unstated``): ``adequate`` is empty and the added
+    ``note`` says why. A group that is too small stays so, with the note."""
+    if not unstated or sizing.empty:
+        return sizing
+    out = sizing.assign(adequate=sizing["adequate"].astype(object), note="")
+    for i, group in out["group"].items():
+        pair = {m: unstated[m] for m in trafo_groups(campus)[group] if m in unstated}
+        if pair:
+            fits = bool(sizing.at[i, "adequate"])
+            out.at[i, "note"] = f"{UNJUDGED_NOTE if fits else SPLIT_FAIL_NOTE}{unstated_reason(pair)}"
+            if fits:
+                out.at[i, "adequate"] = None
+    return out
 
 
 def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
@@ -945,7 +963,6 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     else:
         _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, pd.DataFrame(
             cap_rows, columns=["period", "hour", "case", *SERIES_CAP_COLUMNS]).to_csv(index=False))
-    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, pd.DataFrame(q_rows).to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))
     _write_text_atomic(run_dir / REQUIREMENT_JSON, json.dumps(requirement, indent=2))
@@ -959,6 +976,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
     )
     compliance = _compliance_not_judged(run_dir, compliance)
+    sizing = _sizing_not_judged(campus, sizing, run_unstated(run_dir))
+    _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1093,7 +1112,9 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
     out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
                  pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                 period_years=manifest.get("period_weightings"), **hooks)
+                 period_years=manifest.get("period_weightings"),
+                 not_judged={eid: f"{UNJUDGED_NOTE}{unstated_reason({eid: pair})}" for eid, pair in run_unstated(run_dir).items()},
+                 **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
@@ -2097,6 +2118,8 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
 PLANNING_CSV = "campus_planning.csv"
 STRENGTH_CSV = "campus_strength.csv"
 STRENGTH_GROUPS_CSV = "campus_strength_groups.csv"
+#: The columns of both tables that rest on the fault level at a PoC.
+STRENGTH_JUDGED = ("sk_", "scr_", "escr_", "wscr_", "band_")
 
 #: Converter-interfaced unit kinds: off for the strength fault levels and the
 #: PoCs of the SCR screen. A genset is not a converter, so not a PoC (GENSET_SK_NOTE).
@@ -2534,16 +2557,29 @@ def strength_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) ->
     nothing, ``GENSET_IDLE_NOTE``), and the grid is the campus spec's
     S_k''min and rx_min. A PoC is each bus carrying a converter;
     a stage is a period, with P the RATED power of the converters built in it.
-    Capacitor banks off every PoC are subtracted at every PoC (worst case)."""
+    Capacitor banks off every PoC are subtracted at every PoC (worst case).
+
+    While two links may be one connection (``run_unstated``), two cables in
+    parallel give too high a fault level and one backs up the other: the
+    fault levels, ratios and bands stay empty, each row's note says why, and
+    the summary has ``unstated_connections`` as in ``planning_campus``."""
     del profile, profile_dirs  # the bands are strength.py's; the limits are the readiness rows'
     run_dir = Path(run_dir)
     _unchanged_project(run_dir)
     campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
     per_poc, groups, method, notes = _gc03_strength(campus, hourly)
+    unstated = run_unstated(run_dir)
+    if unstated:
+        why = f"{UNJUDGED_NOTE}{unstated_reason(unstated)}"
+        for table in (per_poc, groups):
+            judged = [c for c in table.columns if c.startswith(STRENGTH_JUDGED)]
+            table[judged] = table[judged].astype(object).where(False, None)
+            table["note"] = why
     _write_text_atomic(run_dir / STRENGTH_CSV, per_poc.to_csv(index=False))
     _write_text_atomic(run_dir / STRENGTH_GROUPS_CSV, groups.to_csv(index=False))
-    return {"pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
+    said = {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
+    return {**said, "pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
             "outage_method": method, "notes": notes, "basis": "static screen; binding answer is the RMS/EMT study"}
 
 

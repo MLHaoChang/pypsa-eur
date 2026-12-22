@@ -211,7 +211,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria, size_transformers, solve_cases
 from gridspine.static.campus_invest import (
-    ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
+    NOT_JUDGED, ParallelRules, _apply, _bays, _compliance, _dispatch_table, _failures, _investment, _pcc_table, open_candidates,
     ranked_annual,
     select_assets, study_from, taps_dispatch, with_measures,
 )
@@ -464,6 +464,7 @@ class _Problem:
         self.comp_bus = compensation_bus(base)
         self.skip = state.skip_buses
         self.needs = [n for n in state.needs if n.kind in ("transformer", "reactive", "cable", "switchgear")]
+        self.not_judged = state.not_judged
         self.groups = {f"{n.target['hv_bus']}/{n.target['lv_bus']}" for n in self.needs if n.kind == "transformer"}
         # the inverters each hour may use, with their P (campus_reactive's rule)
         units = base.units
@@ -698,10 +699,14 @@ class _Problem:
                         put(("q", key, cls, "PCC", -1), -q, self.req.q_limit_mvar, key, case, [(("pcc_q",), -1.0)],
                             sc_q)
                     for t, load in zip(f.trafo["trafo"], f.trafo["loading_pct"]):
+                        if t in self.not_judged:
+                            continue
                         gk, r = group_of[t], rating[t]
                         put(("tl", key, cls, gk, 1), (float(load) / 100.0 - 1.0) * r, 0.0, key, case,
                             [(("trafo_load", t), 1.0)], 0.01 * smallest[gk])
                     for cb, ika in zip(f.line["cable"], f.line["i_ka"]):
+                        if cb in self.not_judged:
+                            continue
                         put(("cl", key, cls, cb, 1), float(ika) - cap[cb], 0.0, key, case, [(("line_i", cb), 1.0)],
                             0.01 * cap[cb])
         g.update(self.ts_values(campus, ref))
@@ -739,6 +744,8 @@ class _Problem:
                 for case in by_cls.get(cls) or ["intact"]:
                     f = cases[case]
                     for t, s_mva in zip(f.trafo["trafo"], f.trafo["s_mva"]):
+                        if t in self.not_judged:
+                            continue
                         gk, r = group_of[t], rating[t]
                         if not (cls == "intact" or (n1 and cls[4:] == gk)):
                             continue
@@ -1128,7 +1135,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
                        criteria: SizingCriteria = SizingCriteria(), max_iter: int = MAX_ITER,
                        pcc_switchgear: bool = True, adaptive: bool = True, c8=None,
                        progress=None, should_stop=None, parallel: ParallelRules = ParallelRules(),
-                       pcc_tap_control: str = "campus", period_years=None) -> dict:
+                       pcc_tap_control: str = "campus", period_years=None, not_judged=None) -> dict:
     """The joint asset choice (module docstring). ``adaptive=False`` holds
     ``beta`` at 1 and ``Delta`` at its start, for comparison. ``c8`` is
     C8's result if already computed; else C8 runs with ``parallel``, the
@@ -1136,7 +1143,8 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     the MILP's open candidates then follow too, ``pcc_tap_control``
     (plan C15): the taps are set by C8's rule inside every AC evaluation,
     and ``period_years``, the project's investment-period weightings (plan
-    C14), passed to C8; the purchases and their renewals are written as C8
+    C14), passed to C8, as is ``not_judged`` (nothing is bought for those
+    elements here either, and their loading is no constraint); the purchases and their renewals are written as C8
     writes them, and the ranking, as C8's, leaves the renewals out
     (``ranked_annual``).
 
@@ -1162,7 +1170,7 @@ def select_assets_milp(campus_spec, hourly, selection, library, req, profile,
     if c8 is None:
         c8 = select_assets(campus_spec, hourly, selection, library, req, profile, criteria,
                            pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
-                           period_years=period_years)
+                           period_years=period_years, not_judged=not_judged)
     state = c8["state"]
     prob = _Problem(campus_spec, hourly, library, req, criteria, state, pcc_tap_control)
     prob.should_stop = should_stop
@@ -1334,14 +1342,16 @@ def _fallback(c8, prob, hist, why, c8_cost, stop="fallback"):
 def _result(c8, prob, best, hist, c8_cost, stop):
     needs, spec, added = prob.realise(best.point)
     study = best.study
-    investment, cost, horizon = _investment(needs, added, spec, study, prob.library, prob.lib_by_id,
+    open_ = [n for n in prob.st.needs if n.kind == NOT_JUDGED]
+    investment, cost, horizon = _investment([*needs, *open_], added, spec, study, prob.library, prob.lib_by_id,
                                             prob.st.periods, *prob.st.horizon)
     final = with_measures(prob.st.as_is, best.compliance)
     summary = {"method": "milp", "fallback": False, "reason": "", "stop": stop, "c8_cost": c8_cost,
                "milp_cost": best.cost, "c8_feasible": bool(prob.st.feasible),
                "iterations": int(hist["iteration"].max())}
     return {"investment": investment.drop(columns=["lifetime_a"]), "cost": cost, "compliance": final,
-            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"], "unresolved": [],
+            "dispatch": _dispatch_table(study), "spec": spec, "history": c8["history"],
+            "unresolved": [{"need": n.key, "reason": n.unresolved} for n in open_],
             "pcc": _pcc_table(study), "short_circuit": study.short_circuit, "scope": {**c8["scope"], "horizon": horizon},
             "taps": study.taps,
             "milp_history": hist, "comparison": _comparison(c8, prob, best), "fallback": None, "summary": summary}

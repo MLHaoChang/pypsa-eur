@@ -2970,6 +2970,11 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
             reason = _gc03_missing(run, "strength screen", CAMPUS_YAML)
         elif meta.get("verdict") == ce.STRENGTH_NOT_EVALUATED:
             reason = f"{meta.get('note') or 'There is no grid infeed'}. Strength is not evaluated."
+        elif isinstance(meta.get("unstated_connections"), dict):
+            reason = f"Not judged: {meta['unstated_connections'].get('reason')}"
+            links = meta["unstated_connections"].get("links")
+            if links:
+                target = _target("connection", "Link", str(links[0]), "physical_connection")
         else:
             try:
                 # ids and outage names stay text: "001" or "7" reads as written, never as a number

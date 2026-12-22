@@ -661,6 +661,8 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  investment buys the group anyway (for N-1, or because the drafted rating is
  *  a placeholder), the group is planned, and the verdict is shown as context. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
+  // Its transformers may be parts of one connection: the note says which links to settle.
+  if (t.adequate == null) return <><Tag tone="neutral">not judged</Tag>{t.note && <span className="ml-1 text-muted">{t.note.replace(/^Not judged: /, '')}</span>}</>
   const verdict = t.adequate ? 'adequate' : 'undersized'
   if (!bought) return <Tag tone={t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
   return (
