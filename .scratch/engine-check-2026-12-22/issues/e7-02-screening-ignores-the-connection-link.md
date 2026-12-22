@@ -13,7 +13,7 @@ On a project that joins the grid through a Link, the COPT screening puts all uni
 | Microgrid, tie normally open (`p_max_pu` 0), 100 MW supply behind it | **0.0 h/yr** | **138.55 h/yr** | 138.55 |
 | Data centre, 40 MW import link (outage rate 0.002), 500 MW supply behind it | **0.0020 h/yr** | **0.529 h/yr** | 0.527; 0.5305 with the import exact |
 
-**Who sees it.** The Reliability tab's chip "COPT screening, LOLE 0.0 h/yr", the FMEA rows (severity and criticality of all three diesels 0 EUR), the report's COPT chapter, the workbook and the assistant's `get_copt`. No note names the Link. The same page's hub study says 87.6 h/yr (the hospital feeder's own outage) and "fail".
+**Who sees it.** The Reliability tab's chip "COPT screening, LOLE 0.0 h/yr", the FMEA rows (severity and criticality of all three diesels 0 EUR), and the report's COPT chapter (0.000 and 0.002, read in the stored reports). By the code, not run: the assistant's `get_copt`. The workbook's FMEA sheet takes the hub study's figures once that study has run. No note names the Link. The same page's hub study says 87.6 h/yr (the hospital feeder's own outage) and "fail".
 
 **Reproduce.** `harness/e7_chain.py mg <out>`, then `harness/e7_lole.py <mg/network.nc>`: every hour, all 2^n states of the units with an outage rate, must-take output netted.
 

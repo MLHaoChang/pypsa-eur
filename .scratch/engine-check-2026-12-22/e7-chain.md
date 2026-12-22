@@ -14,6 +14,9 @@ Projects: `eh_ipp_hybrid` (ipp), `eh_datacenter` (dc), `eh_microgrid` (mg), as s
 | [E7-01](issues/e7-01-power-flow-crash-marks-the-solve-failed.md) | C | The AC power flow crashes on dc and mg, marks the solve failed and blocks the workbook |
 | [E7-02](issues/e7-02-screening-ignores-the-connection-link.md) | A | The reliability screening ignores the connection link: 0.0 against 138.55 h/yr on mg |
 | [E7-03](issues/e7-03-out-of-date-never-clears.md) | B | After an edit of a load, PV or wind unit, "out of date" never clears |
+| [E7-04](issues/e7-04-library-costs-of-2025-read-as-2030-money.md) | A | Power producer: 2025 equipment prices spent as 2030 prices; IRR 9.58 % against 8.54 % |
+| [E7-05](issues/e7-05-copies-lose-the-grid-model-and-its-cost.md) | B | Save As and scenario copies lose the grid model and 6.8 m EUR of equipment |
+| [E7-06](issues/e7-06-margin-loop-refuses-the-microgrid.md) | C | Neither planning loop can repair the microgrid's shortfall as shipped |
 
 Known, not filed again: the server process ended when a report was made while a campus study ran (matches #3122); opex differs between report and workbook (shared walk 12); out-of-date not marked everywhere (shared walk 17).
 
@@ -33,3 +36,46 @@ Known, not filed again: the server process ended when a report was made while a 
 ## Open
 
 (b) hand-off table with both numbers, finance included; (c) change test, undo, Save As, copy, export, import; (d) the way back; (e) one chain test per use case; Guided's own step list; input sources (SOURCE-FLAG-1).
+
+## (b) Hand-offs that hold, checked with numbers from the runs
+
+| Quantity | From, to | Both sides |
+|---|---|---|
+| Unit sizes, MW and MWh | solve, campus file | Every built unit, load, tie and feeder of the microgrid (11 of 13) and data centre (12 of 15) is there with its size. Left out: the supply behind the connection (it is the grid itself) and units built at 0 MW |
+| Battery energy | solve, campus file | 7.519 MW x 4 h = 30.077 MWh; UPS 40 MW, 10 MWh |
+| Sizes and connection | solve, hub study | 27.0 MW and 0 MW off grid; 80.667 MW and 40 MW |
+| Yearly cost | solve, hub study | 3 473 806.33 and 49 382 975.22 EUR on both |
+| First investment | solve, investment case | 122 241 220 x 1.05 contingency = 128 353 281 EUR (money year: E7-04) |
+| Revenue and O&M, first year | solve, investment case | export 16 453 689, contract settlement -376 700, O&M 1 507 537 + 23 278 + 85 895 = 1 616 710 EUR |
+| NPV and IRR | cash flow lines, headline | by hand 12 888 499 EUR, 7.987 %; 36 181 600 EUR, 9.581 % |
+| Grid equipment | grid run, investment case | 6 800 100 EUR on both |
+
+After grid equipment is bought: the data centre's NPV, after-tax IRR and cost per MWh go blank until a write-off class is set per item; the power producer's whole case is refused (2025 against 2030 money). Both say why.
+
+## (c) Change test: the microgrid's solar unit from 12 to 6 MW
+
+| Moment | Say they are out of date | Say nothing, and show the old figures |
+|---|---|---|
+| Edited | project flow, hub study, Monte Carlo, FMEA, investment case, load flow, workbook (refused) | `status` reads "fresh"; costs, prices, energy, screening, grid results. Known: walk 17 |
+| Saved | also the grid results | the same |
+| Solved again | hub study, Monte Carlo, FMEA, grid results | the investment report is removed, not marked |
+| All steps again | the project flow and the hub study stay "stale" (E7-03) | |
+
+After all steps again, **every figure equals** that of a new project that had 6 MW from the start.
+
+Undo gives every figure back. The solve reads "fresh" again; the hub study, Monte Carlo and FMEA stay "out of date" (safe side).
+
+| Copy | Keeps | Loses |
+|---|---|---|
+| Export and import | plan, hub study, campus file, equipment, reports, investment report | grid results tables and run settings, Monte Carlo |
+| Save As, scenario | plan, hub study, reports, investment report | also the campus file and the equipment (E7-05) |
+
+## (d) The way back
+
+| Shortfall found late | Reaches the plan? | Reaches the money? |
+|---|---|---|
+| Island battery short of reserve (microgrid, 6 MW solar: 4.41 MW) | "Apply" is refused with the reason: island constraints are off in this template. Turned on, the next solve builds 2.36 MW of battery and no cut is left | yes: 6 218 750 to 6 544 840 EUR a year |
+| Outage hours above the goal, microgrid | no, both loops refuse or cannot help (E7-06) | after E7-06's workaround, yes |
+| Outage hours above the goal, data centre | the loop reads "met … the certified plan" at 1.25 h/yr; the hub study fails the same plan at 44.4 h/yr. Known: asset-investment 09, the loops do not sample feeders inside the hub and carry a note | nothing to buy |
+| Grid equipment needed | does not change the plan | yes, after the investment case is run again; it is marked out of date until then |
+

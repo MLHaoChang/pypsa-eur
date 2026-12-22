@@ -6,7 +6,7 @@
 Status: needs-triage
 Area: E7 chain, change test
 
-Solve a project, save any edit on the first of several elements that have an hourly profile (an edit that changes nothing is enough), solve again. The project flow still reads "stale" after that solve and after every later one. The figures themselves are right: they equal those of a fresh project with the same input. The user is told to solve again for ever, and learns to ignore the mark.
+Solve a project, save any edit on the first of several elements that have an hourly profile (an edit that changes nothing is enough), solve again. The project flow still reads "stale" after that solve and after every later one. The mark goes away without a solve once the project is loaded from disk again. The figures themselves are right: they equal those of a fresh project with the same input. The user is told to solve again for ever, and learns to ignore the mark.
 
 | Template | Edited | Solved, edited, solved, solved |
 |---|---|---|
