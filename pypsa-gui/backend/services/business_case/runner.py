@@ -46,6 +46,8 @@ from models.business_case import (
     CaseDefault,
 )
 from services import project_write_gate
+from services.adequacy import activity
+from services.adequacy.private_study import RULE_STAMPS
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.investment_case_runner import json_digest
 
@@ -306,7 +308,35 @@ def report_body(
         "flags": list(result.flags),
         "assumed": assumed_defaults(inputs),
         "created_at": time.time(),
+        # Read by `capacity_rule_moved`; the route leaves it out.
+        **RULE_STAMPS,
     }
+
+
+_LINK_CAPACITY = "linked:capacity.Link."
+
+
+def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, n) -> bool | None:
+    """Whether ``stored`` priced a Link's capacity before `activity.CAPACITY_RULE`
+    and that Link is built in steps on ``n``, so the report paid for its final
+    size in every period. None when ``n`` cannot be read."""
+    if not stored or stored.get(activity.CAPACITY_RULE_KEY) == activity.CAPACITY_RULE:
+        return False
+    lines = ((inputs_raw or {}).get("inputs") or {}).get("lines") or []
+    sources = [str(ln.get("quantity_source") or "") for ln in lines]
+    links = {
+        s.removeprefix(_LINK_CAPACITY).rsplit("@", 1)[0]
+        for s in sources
+        if s.startswith(_LINK_CAPACITY)
+    }
+    if not links:
+        return False
+    if n is None:
+        return None
+    try:
+        return activity.link_steps_move(n, links)
+    except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
+        return None
 
 
 def staleness(
@@ -314,8 +344,11 @@ def staleness(
     *,
     inputs_raw: dict | None,
     ic_current: tuple[str | None, str | None],
+    rule_moved: bool | None = False,
 ) -> dict:
     """Whether the stored report still describes the current inputs and investment case.
+    `rule_moved` is `capacity_rule_moved`: True reads stale and None unconfirmed, both with
+    their own reason, unless changed inputs already say why.
     `ic_current` is (the current IC key, why it is None): None when no current IC report
     exists or its key is not readable now. Either is stale, never silently current."""
     if not stored:
@@ -333,6 +366,13 @@ def staleness(
         }
     if stored.get("ic_assumptions_hash") != cur:
         changed.append("investment_case")
+    if not changed and rule_moved is not False:
+        return {
+            "present": True,
+            "stale": rule_moved,
+            "changed": [],
+            "reason": "link_capacity_rule_changed",
+        }
     return {
         "present": True,
         "stale": bool(changed),

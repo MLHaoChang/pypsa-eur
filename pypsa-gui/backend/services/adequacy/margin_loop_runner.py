@@ -136,6 +136,7 @@ def start_margin_loop(
     from services.adequacy.private_study import (
         FINAL_WITHHELD,
         RESTORE_NOT_NEEDED,
+        RULE_STAMPS,
         enter_private_study,
         final_apply_allowed,
         mark_basis,
@@ -764,6 +765,7 @@ def start_margin_loop(
         # LC-37: the edit counter when the loop STARTED, as the EH study
         # keeps it; `edited_since_study` compares it.
         "network_revision": preflight_revision,
+        **RULE_STAMPS,
         "thread": None,
         "stop_event": stop_event,
     }

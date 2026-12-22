@@ -1289,7 +1289,8 @@ def publish_queue_run(job: Any, status: str | None = None, ctx: Any = None) -> d
 # Keys on a study or report worker record that are process state, not the
 # record: the worker thread, its stop event, and this module's run token
 # (which holds the server's evidence root path).
-_PROCESS_KEYS = frozenset({'thread', 'stop_event', '_run_evidence'})
+# `capacity_rule` is `private_study.RULE_STAMPS`' key: read by `edited_since`, no reader's figure.
+_PROCESS_KEYS = frozenset({'thread', 'stop_event', '_run_evidence', 'capacity_rule'})
 
 
 def wire_record(record: dict | None) -> dict | None:

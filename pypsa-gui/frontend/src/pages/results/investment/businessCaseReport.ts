@@ -397,6 +397,7 @@ export const KPI_REASON: Record<string, string> = {
   not_established: 'an input section is not established',
   investment_case_missing: 'there is no current investment case',
   current_assumptions_not_established: 'the current inputs cannot be read now',
+  link_capacity_rule_changed: 'how capacity built in steps is counted changed',
 }
 
 /** "operating_not_established: x, y" → "the operating section is not established (x, y)". */

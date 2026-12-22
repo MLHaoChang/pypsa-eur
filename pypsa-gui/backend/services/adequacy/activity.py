@@ -28,6 +28,11 @@ per vintage ``build_year``, ``p_nom_opt``, ``lifetime``) and replicates
 PyPSA's activity rule for rows that no longer exist; ``test_adequacy_activity``
 E1 pins it against PyPSA on rows that do.
 
+It holds for Links as for Generators and StorageUnits (adequacy-loops 05): the
+grid import, the conversion Links, and a split battery's charger and discharger,
+whose Store then gives energy in proportion to their power. A Store built in
+steps of its own is not read per period (adequacy-loops 06).
+
 **The breakdown is used only when it is CONSISTENT with the row**:
 ``initial + Σ_v opt_v == p_nom_opt(parent)`` (rel 1e-9 / abs 1e-6). The restore
 writes exactly that identity; a breakdown that no longer describes the row
@@ -67,7 +72,12 @@ import math
 import numpy as np
 import pandas as pd
 
-_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
+_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link"}
+#: Stamped on every record whose figures read a Link's capacity per period. A
+#: record without it counted a Link built in steps at its final size in every
+#: period (adequacy-loops 05); `link_steps_move` says where that matters.
+CAPACITY_RULE_KEY = "capacity_rule"
+CAPACITY_RULE = "link_steps"
 _REL = 1e-9
 _ABS = 1e-6
 #: a series is "constant" when every block is within this of the maximum
@@ -254,6 +264,30 @@ class ActivityContext:
         for (_label, start, end), c in zip(self.blocks, caps):
             series[start:end] = c
         return cap_max, series
+
+
+def link_steps_move(n, names=None) -> bool:
+    """Whether some Link (of ``names``, or any) is built in steps that give it,
+    in some period of ``n``, another capacity than its solved size while active:
+    the figures ``CAPACITY_RULE`` moves."""
+    from services.adequacy.copt import solved_capacity
+
+    meta = getattr(n, "meta", None)
+    root = meta.get("vintage_results") if isinstance(meta, dict) else None
+    entries = root.get("Link") if isinstance(root, dict) else None
+    if not isinstance(entries, dict) or not entries:
+        return False
+    ctx = ActivityContext(n, "links", period_blocks(n.snapshots))
+    for name in n.links.index:
+        if str(name) not in entries or (names is not None and str(name) not in names):
+            continue
+        row = n.links.loc[name]
+        size = float(solved_capacity(row))
+        for P, c in zip(ctx.labels, ctx.capacity_by_period(name, row)):
+            plain = size if ctx.is_active(name, P) else 0.0
+            if not math.isclose(c, plain, rel_tol=_REL, abs_tol=_ABS):
+                return True
+    return False
 
 
 def split_power_by_period(n, e, link_ctx: ActivityContext,

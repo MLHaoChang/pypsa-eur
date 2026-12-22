@@ -103,6 +103,8 @@ def start_frontier(
     # cost-vs-eps-at-margin-m". Measured on the IEEE 39-bus network: with the
     # margin already covering every swept target, all three points came back
     # with identical cost and zero ENS and nothing on the panel said why.
+    from services.adequacy.private_study import RULE_STAMPS
+
     record: dict = {"status": "running", "points": [], "error": None,
                     "warning": None, "knee": None,
                     "reserve_margin": (
@@ -115,6 +117,7 @@ def start_frontier(
                     # LC-37: the edit counter when the study STARTED, as the
                     # EH study keeps it; `edited_since_study` compares it.
                     "network_revision": preflight_revision,
+                    **RULE_STAMPS,
                     "thread": None,
                     "stop_event": stop_event}
     study_ctx = PyPSAService.get_active_context()

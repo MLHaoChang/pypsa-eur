@@ -264,6 +264,12 @@ describe('the run', () => {
       .toContain('Out of date: the business-case lines and the investment case changed')
   })
 
+  it('a report from before Link steps were counted per period says so', () => {
+    mount({ ...DONE, staleness: { stale: true, changed: [], reason: 'link_capacity_rule_changed' } })
+    expect(screen.getByTestId('bc-out-of-date').textContent)
+      .toContain('Out of date: how capacity built in steps is counted changed since this report was computed.')
+  })
+
   it('the break-even select stores through the caller', () => {
     const { onBreakEvenLine } = mount(DONE)
     fireEvent.change(screen.getByLabelText('Break-even on'), { target: { value: 'H2 sales' } })

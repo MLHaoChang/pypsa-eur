@@ -34,6 +34,7 @@ from services.project_context import (
     STUDY_LABELS,
     record_is_running,
 )
+from services.adequacy import activity
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
@@ -181,7 +182,8 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
+def edited_since(record, *, revision: int | None = None, ctx=None,
+                 network=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -220,6 +222,11 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
+
+    A record from before an engine rule (``_ENGINE_RULES``, stamped by
+    ``private_study.RULE_STAMPS``) reads True when the rule moves its figures
+    on the project's ``network`` (the named one, else ``ctx``'s), and None when
+    there is no network to tell by.
     """
     if not isinstance(record, dict):
         return None
@@ -228,12 +235,16 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
+    named = revision is not None
     if revision is None:
         from services import dirty_state
 
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
+    moved = _engine_rules_moved(record, network, ctx, named)
+    if moved is not False:
+        return moved
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":
@@ -261,6 +272,42 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
             return True
         return None if ram is None else changed
     return False
+
+
+def _reads_link_capacity(record: dict) -> bool:
+    """Whether the study's figures can read a Link's capacity per period: all
+    but the investment case and the decision studies, whose campaign entries
+    and records `edited_since` reads too."""
+    return record.get("study") not in ("investment_case", "decision_study")
+
+
+#: ``(stamp key, stamp, whether a record is subject to the rule, whether the
+#: rule moves a network's figures)``, one row per engine rule that changed what
+#: a stored study says without an edit.
+_ENGINE_RULES = (
+    (activity.CAPACITY_RULE_KEY, activity.CAPACITY_RULE,
+     _reads_link_capacity, activity.link_steps_move),
+)
+
+
+def _engine_rules_moved(record: dict, network, ctx, named: bool) -> bool | None:
+    """Whether a rule ``record`` was not computed under moves its figures.
+    ``named``: the caller gave the revision of a project that need not be the
+    active one, so the active network is not read for it."""
+    checks = [moves for key, stamp, subject, moves in _ENGINE_RULES
+              if record.get(key) != stamp and subject(record)]
+    if not checks:
+        return False
+    if network is None:
+        if ctx is None and not named:
+            ctx = PyPSAService.get_active_context()
+        network = getattr(ctx, "network", None)
+    if network is None:
+        return None
+    try:
+        return any(moves(network) for moves in checks)
+    except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
+        return None
 
 
 def _ram_record_changed(record: dict) -> bool | None:

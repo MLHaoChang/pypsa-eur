@@ -193,6 +193,7 @@ def start_coupling_loop(
     from services.adequacy.private_study import (
         FINAL_WITHHELD,
         RESTORE_NOT_NEEDED,
+        RULE_STAMPS,
         enter_private_study,
         final_apply_allowed,
         mark_basis,
@@ -501,6 +502,7 @@ def start_coupling_loop(
         # LC-41b: the edit counter when the loop STARTED (as margin_loop_runner);
         # `edited_since_study` compares it.
         "network_revision": preflight_revision,
+        **RULE_STAMPS,
         "thread": None,
         "stop_event": stop_event,
     }

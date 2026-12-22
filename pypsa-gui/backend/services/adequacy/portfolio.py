@@ -285,6 +285,12 @@ def network_fingerprint(n) -> str:
         import json
         h.update(b"\x1dvintage_results")
         h.update(json.dumps(vr, sort_keys=True, default=str).encode())
+        # Adequacy-loops 05: a report from before Links were read in steps is
+        # another one. Only where they move a capacity, so every other network
+        # keeps its fingerprint.
+        from services.adequacy import activity
+        if activity.link_steps_move(n):
+            h.update(f"\x1d{activity.CAPACITY_RULE}".encode())
     return f"{FINGERPRINT_VERSION}:{h.hexdigest()}"
 
 

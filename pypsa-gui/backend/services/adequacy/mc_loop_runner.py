@@ -20,6 +20,7 @@ from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
     FRESHNESS_STUDY_BASIS,
+    RULE_STAMPS,
     write_if_current,
 )
 
@@ -292,6 +293,7 @@ def start_mc(
                     "ram_inputs_basis": ram_inputs_basis,
                     "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+                    **RULE_STAMPS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 

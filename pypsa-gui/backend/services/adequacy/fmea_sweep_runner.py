@@ -55,6 +55,7 @@ def start_fmea_sweep(
     if _no_location:
         raise HTTPException(422, _no_location)
 
+    from services.adequacy.private_study import RULE_STAMPS
     from services.adequacy.stress import (
         StressValidationError,
         run_class_c_sweep,
@@ -82,6 +83,7 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    **RULE_STAMPS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 

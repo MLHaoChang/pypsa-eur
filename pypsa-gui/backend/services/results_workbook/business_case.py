@@ -99,6 +99,12 @@ def _put(ws, row: int, col: int, value: Any):
     return put(ws, row, col, value)
 
 
+#: A stale reason that is no input's name, in words.
+_STALE_WORDS = {
+    "link_capacity_rule_changed": "how capacity built in steps is counted",
+}
+
+
 def business_case_text(report: dict | None, state: dict | None) -> str:
     """The About row and the sheet's status line."""
     if not report:
@@ -106,7 +112,9 @@ def business_case_text(report: dict | None, state: dict | None) -> str:
     st = state or {}
     if st.get("stale") is not False:
         changed = (
-            ", ".join(st.get("changed") or []) or st.get("reason") or "not readable now"
+            ", ".join(st.get("changed") or [])
+            or _STALE_WORDS.get(st.get("reason"), st.get("reason"))
+            or "not readable now"
         )
         return (
             f"Out of date: changed since the run ({changed}). The figures describe an earlier "

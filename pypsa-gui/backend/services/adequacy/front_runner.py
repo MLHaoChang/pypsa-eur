@@ -20,6 +20,7 @@ from pydantic import BaseModel as _BaseModel
 from pydantic import ConfigDict, StrictInt
 
 from models.schemas import Finite as _Finite
+from services.adequacy.private_study import RULE_STAMPS
 from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
@@ -215,6 +216,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         # The edit counter when the study STARTED; `edited_since` and the
         # apply compare against it.
         "network_revision": None,
+        **RULE_STAMPS,
         "thread": None,
         "stop_event": stop_event,
     }

@@ -19,6 +19,8 @@ import shutil
 from collections.abc import Callable
 from typing import Any
 
+from services.adequacy.activity import CAPACITY_RULE, CAPACITY_RULE_KEY
+
 
 @dataclasses.dataclass(frozen=True)
 class PrivateStudy:
@@ -138,6 +140,11 @@ FINAL_WITHHELD = "withheld (network edited during the run)"
 # Not "basis": the loops' records already use that key for the time basis.
 FRESHNESS_KEY = "freshness_basis"
 FRESHNESS_STUDY_BASIS = "study_basis"
+
+#: The engine rules a study record was computed under, spread into every record
+#: `study_state.edited_since` reads when it is opened. That function reads a
+#: record without one by the rule's own check (`study_state._ENGINE_RULES`).
+RULE_STAMPS = {CAPACITY_RULE_KEY: CAPACITY_RULE}
 
 
 def closing_solve_ran(word) -> bool:

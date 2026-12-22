@@ -3721,6 +3721,7 @@ def get_business_case():
     """The business-case run: its status (stage, refusal code and field) and the stored
     report with its staleness (on its own inputs digest and the IC key it ran on). 204
     when neither a run nor a report exists."""
+    from services.adequacy.private_study import RULE_STAMPS
     from services.business_case.runner import REPORT_KEY, STUDY_KEY
     from services.finance.investment_case_runner import public_record
 
@@ -3729,7 +3730,7 @@ def get_business_case():
     if not record and not stored:
         return Response(status_code=204)
     body = record or {"status": "idle", "study": STUDY_KEY}
-    body["report"] = stored
+    body["report"] = stored and {k: v for k, v in stored.items() if k not in RULE_STAMPS}
     body["staleness"] = _bc_staleness_now(stored)
     return body
 
@@ -3738,7 +3739,7 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     """The stored business-case report's staleness now: on its own inputs digest and on
     the current investment case, which must still have a current report. `ic_key` is an
     already-read `_ic_current_assumptions()` result, so one response reads it once."""
-    from services.business_case.runner import staleness
+    from services.business_case.runner import capacity_rule_moved, staleness
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
@@ -3746,8 +3747,10 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
         return staleness(stored, inputs_raw=_bc_raw(),
                          ic_current=(None, "investment_case_missing"))
     current, why = ic_key if ic_key is not None else _ic_current_assumptions()
-    return staleness(stored, inputs_raw=_bc_raw(),
-                     ic_current=(current[0] if current else None, why))
+    raw = _bc_raw()
+    return staleness(stored, inputs_raw=raw,
+                     ic_current=(current[0] if current else None, why),
+                     rule_moved=capacity_rule_moved(stored, raw, PyPSAService.get_network()))
 
 
 @results_router.post("/business_case/abort")
