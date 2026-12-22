@@ -255,8 +255,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // The solve is named only once the read says which one answered: with no dispatch solve it is the study's.
   const solveName = decompositionRead?.served_from === 'study' ? "In the study's solve: "
     : decompositionRead?.served_from === 'live' ? 'In the dispatch solve: ' : ''
-  const reliabilityLine = studyFigure != null
+  const studyLeads = studyFigure != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
+  const reliabilityLine = studyLeads
     ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
         + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
       solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
@@ -351,6 +352,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       <CardRows
         status={status} onOpenTab={onOpenTab} onOpenGroup={onOpenGroup}
         isIn={card => !scopeRead || inScope(flowScope, card)}
+        studyCorrected={studyCorrected(study) && (studyLeads || (studyFigure != null && solveReliability == null))}
         headline={{
           // The strip above already carries the total cost and the unserved energy.
           capacity: !c ? null
@@ -507,12 +509,14 @@ const ROW_HINT: Partial<Record<CardGroupId, string>> = {
   handoff: 'Reports and exports.',
 }
 
-function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports, openScorecard }: {
+function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, studyCorrected, openReports, openScorecard }: {
   status: SimulationStatus | undefined
   onOpenTab: (t: SummaryLink) => void
   onOpenGroup?: (g: CardGroupId) => void
   isIn: (card: ScopeCardId) => boolean
   headline: Partial<Record<CardGroupId, string | null>>
+  /** The reliability row shows a figure of a study that an app update corrected since. */
+  studyCorrected: boolean
   openReports: () => void
   openScorecard: () => void
 }) {
@@ -536,6 +540,9 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports,
                 {g.id === 'grid' && headline.grid && (
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
                     className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
+                )}
+                {g.id === 'reliability' && studyCorrected && (
+                  <span className="block text-warn" data-testid="summary-row-corrected">{CORRECTED_REASON}</span>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

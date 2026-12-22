@@ -46,7 +46,7 @@ import { Co2LimitRefusal } from '../../results/Co2LimitRefusal'
 import { WhyThisNumber } from './WhyThisNumber'
 import { PlantResult } from './PlantResult'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
-import { CORRECTED_BANNER_TEXT, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
+import { correctedBannerText, studyCorrected, studyOutOfDate } from '../../../utils/correctedStudy'
 import { WhatWeAssumed } from './AssumptionsBehindResult'
 
 
@@ -255,7 +255,7 @@ export function ResultsCard() {
       {outOfDate && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {studyCorrected(study) ? CORRECTED_BANNER_TEXT : EDITED_TEXT}
+          {studyCorrected(study) ? correctedBannerText(study?.edited_since_study) : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

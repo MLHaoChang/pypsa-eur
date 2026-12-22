@@ -441,7 +441,27 @@ describe('the Summary card rows (W10 R1)', () => {
     const rows = await screen.findByTestId('summary-card-rows')
     await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
       .toContain('0.6 h/yr, goal 3 h/yr, from the study (out of date)'))
+    expect(screen.queryByTestId('summary-row-corrected')).toBeNull()
   })
+
+  it.each([['pass', true], [null, false]])(
+    'a corrected study (verdict %s) names the cause only beside a study figure', async (verdict, shown) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false, corrected_since_study: true })
+      api.getEhReview.mockResolvedValue({ status: 'ok', stale: true, summary: { verdict, mc_lole_h_per_year: 0.6, target_lole_h: 3 } })
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const row = within(await screen.findByTestId('summary-card-rows')).getByTestId('summary-row-reliability')
+      await waitFor(() => expect(row.textContent).toContain('unserved of'))
+      if (shown) {
+        await waitFor(() => expect(row.textContent).toContain('from the study (out of date)'))
+        expect(within(row).getByTestId('summary-row-corrected').textContent).toBe(
+          'An app update corrected the reliability calculation after the study ran. Run the study again to refresh.')
+      } else {
+        await act(async () => { await new Promise(r => setTimeout(r, 20)) })
+        expect(within(row).queryByTestId('summary-row-corrected')).toBeNull()
+      }
+    })
 })
 
 // A1.6 / A1.7: an unknown total or shadow price is '—', never 0.

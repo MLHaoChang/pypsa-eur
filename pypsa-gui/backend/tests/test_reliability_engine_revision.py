@@ -262,7 +262,11 @@ def test_every_surface_says_the_same_sentence():
     assert f"const CAUSE = '{R.CORRECTED_TEXT}'" in ts
     # The card and the greeting run on after "after".
     said = R.CORRECTED_TEXT.split(" the study ran")[0]
-    for name in ("CORRECTED_BANNER_TEXT", "CORRECTED_GREETING"):
+    for name in (
+        "CORRECTED_BANNER_TEXT",
+        "CORRECTED_AND_EDITED_BANNER_TEXT",
+        "CORRECTED_GREETING",
+    ):
         assert f"export const {name} =\n  '{said} " in ts
     cause = R.CORRECTED_TEXT[1:]
     assert (

@@ -22,6 +22,10 @@ import { resultsApi, simulationApi } from './api/simulation'
 import { ResultsCard } from './pages/hubDesign/cards/ResultsCard'
 import { McPanel } from './pages/results/McPanel'
 import { EhReferenceDesignPanel } from './pages/results/EhReferenceDesignPanel'
+import SummaryTab from './pages/results/SummaryTab'
+import { ResultsFilterProvider } from './pages/results/filterContext'
+import * as displayed from './api/displayedResults'
+import { displayedFromRoutes } from './test/displayedFromRoutes'
 const q = new URLSearchParams(location.search), view = q.get('view')
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
 useUIStore.setState({ uiMode: view === 'card' ? 'guided' : 'expert', currentProject: 'Demo' } as never)
@@ -34,7 +38,7 @@ const cert = { status: 'ok', payload: { metric: 'mc_lole', verdict: 'pass', targ
   target_lole_h_per_horizon: 3, horizon_years: 1, lole_ci: [1.5, 2.3], eue_mwh: 12.4, eue_ci: [9.8, 15], n_samples: 2000, draws: 2000, draws_requested: 2000, converged: true,
   ens_met: true, confident: true, met_on_mean: true, resolution_floor_h: 0.0015, time_basis: 'hours_per_year', engine: 'mc', fidelity: 'sequential_mc', clock } }
 const report = { ...REPORT, certified: true, mc_lole_h: 1.9, sections: { ...REPORT.sections, certification: view === 'eh' && !corrected ? cert : REPORT.sections.certification } }
-const marks = { edited_since_study: false, ...(corrected ? { corrected_since_study: true } : {}) }
+const marks = { edited_since_study: q.get('edited') === '1', ...(corrected ? { corrected_since_study: true } : {}) }
 const never = async () => null
 for (const k of Object.keys(resultsApi)) if (k.startsWith('get')) (resultsApi as never)[k] = never
 Object.assign(resultsApi, {
@@ -46,11 +50,20 @@ Object.assign(resultsApi, {
     metrics: { lole_hours: 9.32, lole_ci: [9.11, 9.54], eue_mwh: 412.5, eue_ci: [388.1, 437], by_period: {}, n_samples: 500, converged: true,
       time_basis: 'hours_per_year', horizon_years: 1, resolution_floor_h: 0.006, clock } } }),
 })
-void simulationApi
+if (view === 'summary') {
+  Object.assign(displayed.displayedResultsApi, displayedFromRoutes(displayed).displayedResultsApi)
+  Object.assign(resultsApi, {
+    getCostBreakdown: async () => ({ capex: 9e6, capex_expansion: 3e6, opex: 1e6, total: 1e7, by_period: [] }),
+    getEmissions: async () => ({ total_tCO2: 2500, caps: [], by_period: [] }),
+    getStatistics: async () => [{ level_0: 'Generator', level_1: 'solar', 'Optimal Capacity': 120, 'Installed Capacity': 20 }],
+    getAdequacy: async () => ({ target: { system: { achieved_ens_mwh: 0, cap_mwh: 382.44 } } }),
+  })
+  Object.assign(simulationApi, { getStatus: async () => ({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4, dispatch: 'none' }) })
+}
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <div id="frame" style={{ width: 760 }} className="bg-bg text-text flex flex-col gap-3 p-3">
-      {view === 'card' ? <ResultsCard /> : view === 'mc' ? <McPanel /> : <EhReferenceDesignPanel />}
+      {view === 'card' ? <ResultsCard /> : view === 'mc' ? <McPanel /> : view === 'summary' ? <ResultsFilterProvider value={{ fromIso: null, toIso: null, selectedPeriod: null }}><SummaryTab onOpenTab={() => {}} /></ResultsFilterProvider> : <EhReferenceDesignPanel />}
     </div>
   </QueryClientProvider>)
 `)
@@ -59,11 +72,11 @@ try {
   vite = spawn(path.join(FE, 'node_modules/.bin/vite'), ['--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: FE, stdio: 'ignore' })
   const b = await chromium.launch()
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/src/harnessE4.tmp.html`)).ok) break } catch {} await new Promise(r => setTimeout(r, 1000)) }
-  const shoot = async (name, view, theme, corrected, toggle, wait, crop) => {
+  const shoot = async (name, view, theme, corrected, toggle, wait, crop, edited = 0) => {
     const p = await (await b.newContext({ viewport: { width: 800, height: 1000 }, deviceScaleFactor: 2 })).newPage()
     p.on('pageerror', e => console.log(name, 'pageerror', String(e).slice(0, 300)))
     await p.route(/:\d+\/api\//, r => r.fulfill({ status: 404, json: { detail: 'mock' } }))
-    await p.goto(`http://127.0.0.1:${PORT}/src/harnessE4.tmp.html?view=${view}&theme=${theme}&corrected=${corrected ? 1 : 0}`)
+    await p.goto(`http://127.0.0.1:${PORT}/src/harnessE4.tmp.html?view=${view}&theme=${theme}&corrected=${corrected ? 1 : 0}&edited=${edited}`)
     try {
       if (toggle) await p.click(toggle, { timeout: 60000 })
       await p.waitForSelector(wait, { timeout: 60000 })
@@ -81,6 +94,8 @@ try {
     shoot('study-panel-corrected', 'eh', 'light', true, '[data-testid=eh-reference-design-toggle]', '[data-testid=eh-report-stale]', 300),
     shoot('results-card-corrected-light', 'card', 'light', true, null, '[data-testid=hub-results-edited]', 80),
     shoot('results-card-corrected-dark', 'card', 'dark', true, null, '[data-testid=hub-results-edited]', 80),
+    shoot('results-card-corrected-edited', 'card', 'light', true, null, '[data-testid=hub-results-edited]', 80, 1),
+    shoot('summary-corrected-dark', 'summary', 'dark', true, null, '[data-testid=summary-row-corrected]', 320),
   ])
   await b.close()
 } finally { vite?.kill(); fs.rmSync(html, { force: true }); fs.rmSync(tsx, { force: true }) }
