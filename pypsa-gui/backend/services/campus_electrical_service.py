@@ -1614,8 +1614,8 @@ INVESTMENT_NOTES = (
     "compensation cannot shrink is reported unresolved with the reason (range exhausted, or no on-load tap data); "
     "the PCC voltage is the grid's set-point and never a campus measure: it is reported at once, with nothing "
     "bought for it. taps lists every position used.",
-    "A steady-state study at the critical hours, with an asset bought from the first period that needs it; "
-    "unresolved needs are priced but not summed.",
+    "A steady-state study at the critical hours and the worst hours of the sizing, with an asset bought from the "
+    "first period that needs it; unresolved needs are priced but not summed.",
     "An asset whose life ends inside the study horizon (the project's investment-period weightings, in "
     "scope.horizon; a single-period study spans one year) is bought again like for like: renew rows, one per "
     "purchase, linked by lineage and replaces. An existing asset is renewed from its commissioning year, or "

@@ -5,7 +5,7 @@
 // - transformer ratings;
 // - reactive compensation at the PCC;
 // - short circuit against the switchgear;
-// - PCC grid-code compliance, at the critical hours, by AC load flow;
+// - PCC grid-code compliance, at every hour, by AC load flow;
 // - what to buy from the asset library to meet it, at least cost (plan C9);
 // - optionally, the joint optimisation (a MILP, plan C11), run as a background
 //   job with progress and cancel (plan C12), its result beside the least-cost one.
@@ -253,7 +253,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <div data-testid="campus-intro">
           <PageSection title={PART_TITLE[part]} hint="From the solved hub to its electrical design">
             <p className="text-[12px] text-muted">
-              A steady-state AC load-flow study at the hub's critical hours. It sizes the transformers and the
+              A steady-state AC load-flow study of every hour of the hub's run. It sizes the transformers and the
               reactive compensation, checks short circuit against the switchgear, and checks the PCC against
               the chosen grid code. It is not a dynamic study, and not a compliance certificate.
             </p>

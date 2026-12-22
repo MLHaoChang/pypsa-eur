@@ -207,7 +207,7 @@ RESULT_VIEWS: tuple[ResultView, ...] = (
                "the campus investment", "results",
                (_rp("campus_get_study", "results"), _rp("campus_get_investment", probed=False),
                 _rp("campus_get_milp", probed=False)),
-               claim_limits="Proposals from the campus study at its critical hours; nothing is "
+               claim_limits="Proposals from the campus study of every hour; nothing is "
                             "adopted into the model until the user applies it.",
                units="MVA, Mvar, kA, EUR",
                card="grid", sub_option="grid_code", card_tab="electrical_design"),
