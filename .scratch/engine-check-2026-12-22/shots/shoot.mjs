@@ -65,8 +65,8 @@ try {
     await p.route(/:\d+\/api\//, r => r.fulfill({ status: 404, json: { detail: 'mock' } }))
     await p.goto(`http://127.0.0.1:${PORT}/src/harnessE4.tmp.html?view=${view}&theme=${theme}&corrected=${corrected ? 1 : 0}`)
     try {
-      if (toggle) await p.click(toggle, { timeout: 20000 })
-      await p.waitForSelector(wait, { timeout: 20000 })
+      if (toggle) await p.click(toggle, { timeout: 60000 })
+      await p.waitForSelector(wait, { timeout: 60000 })
     } catch (e) { console.log(name, String(e).slice(0, 200), (await p.locator('body').innerText()).slice(0, 600)) }
     await p.waitForTimeout(700)
     const box = await p.locator(wait).first().boundingBox().catch(() => null)
