@@ -231,6 +231,36 @@ def to_pypsa(net, snapshots=24, load_shape=None, res_cf=None) -> pypsa.Network:
     return n
 
 
+def add_ac_data(n, net) -> None:
+    """Give a network of ``to_pypsa`` what an AC power flow reads and a dispatch does not: which machines hold the
+    voltage and at what value, the loads' Mvar, line charging and transformer taps.
+
+    Separate from ``to_pypsa``, so the planning study's network stays as it is: a tap also shifts the flows of a
+    linear dispatch a little. The Mvar follow each load's own MW shape. Known edges: a machine that the dispatch
+    switched off still holds its voltage, and no reactive limit is kept, as PyPSA's flow has neither; a net whose
+    buses a closed switch merged is refused by the missing bus name.
+    """
+    name = net.bus["name"]
+    for table, control in ((net.gen, "PV"), (net.ext_grid, "Slack")):
+        for _, g in table.iterrows():
+            n.generators.at[g["name"], "control"] = control
+            n.buses.at[name.at[g["bus"]], "v_mag_pu_set"] = float(g["vm_pu"])
+    for bus, load in net.load.groupby("bus")[["p_mw", "q_mvar"]].sum().iterrows():
+        unit = f"LD_{name.at[bus]}"
+        if load["p_mw"]:
+            n.loads_t.q_set[unit] = n.loads_t.p_set[unit] * load["q_mvar"] / load["p_mw"]
+        else:
+            n.loads.at[unit, "q_set"] = float(load["q_mvar"])
+    for i, ln in net.line.iterrows():
+        farad = ln["c_nf_per_km"] * 1e-9 * ln["length_km"] * ln["parallel"]
+        n.lines.at[f"L_{i:02d}", "b"] = 2 * np.pi * net.f_hz * farad
+    for i, tr in net.trafo.iterrows():
+        if np.isfinite(tr["tap_pos"]) and np.isfinite(tr["tap_step_percent"]):
+            steps = tr["tap_pos"] - tr["tap_neutral"]
+            n.transformers.at[f"T_{i:02d}", "tap_ratio"] = 1.0 + steps * tr["tap_step_percent"] / 100.0
+            n.transformers.at[f"T_{i:02d}", "tap_side"] = 1 if tr["tap_side"] == "lv" else 0
+
+
 def _series_caps(net):
     """
     ``([(name, from bus, to bus, r ohm, x ohm)] to write, {bus: merged into},
