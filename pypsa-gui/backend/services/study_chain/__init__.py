@@ -53,6 +53,8 @@ class NetworkProbe:
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
     digests: frozenset = field(default=frozenset(), compare=False)
+    #: Its start-up costs carry a weight (`process_uc.counts_starts`).
+    start_costs: bool = field(default=False, compare=False)
 
     def matching(self, pinned: str) -> str | None:
         return (
@@ -106,13 +108,16 @@ def context_probe(ctx) -> NetworkProbe:
     """``network_probe`` on a context already in hand (a study worker's
     pinned project); ``None`` reads as not open."""
     from services.provenance_graph import runs
+    from services.solver.process_uc import counts_starts
 
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
     if not settled:
         return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None, digests) if fp else NetworkProbe(None, NO_FINGERPRINT)
+    if not fp:
+        return NetworkProbe(None, NO_FINGERPRINT)
+    return NetworkProbe(fp, None, digests, start_costs=counts_starts(ctx.network))
 
 
 def _resident(name: str, registry_key: str):
@@ -565,7 +570,11 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "started": stored is not None or problem is not None,
         "readable": problem is None,
         "problems": problems,
-        "network": {"compared": probe.fingerprint is not None, "note": probe.note},
+        "network": {
+            "compared": probe.fingerprint is not None,
+            "note": probe.note,
+            **({"start_costs": True} if probe.start_costs else {}),
+        },
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,

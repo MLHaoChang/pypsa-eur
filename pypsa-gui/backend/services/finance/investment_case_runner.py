@@ -119,7 +119,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        owner_assets: str | None = None, extra_assets: str | None = None,
                        energization: str | None = None,
                        degradation: str | None = None,
-                       run_source: str | None = None) -> tuple[str, dict[str, Any]]:
+                       run_source: str | None = None,
+                       network_rules: dict[str, int] | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -143,7 +144,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     energization schedule (`energization.schedule_digest`): the case reads it
     at build time (`finance_case._import_capacity`), outside the dispatch.
     A part only when the network carries one, so a key without it stays as
-    it was."""
+    it was.
+
+    `network_rules` is `finance_case.network_rules`: the app's own rules, as
+    {rule: version}, that reach this network. They are the part `case_rules`,
+    present only when there is one."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -165,6 +170,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
+    if network_rules:
+        parts["case_rules"] = dict(network_rules)
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it

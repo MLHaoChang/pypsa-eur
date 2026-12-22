@@ -434,6 +434,42 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+#: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
+_WEIGHTED = "eh_starts_weighted"
+
+
+#: What a stored figure notes when it counted starts as `weight_starts` does (`counts_starts`).
+STARTS_WEIGHTED = "weighted"
+
+
+def counts_starts(n) -> bool:
+    """Whether a figure stored from ``n`` before `weight_starts` left out part of its start-up or shut-down
+    costs, so a reader asks the stored figure for `STARTS_WEIGHTED`."""
+    return bool(start_cost_term_units(n))
+
+
+def weight_starts(view) -> None:
+    """Make ``view.statistics`` price a start-up or shut-down as the objective did: PyPSA's ``opex`` adds
+    ``var × cost`` without a weight. The frames are replaced by ``var × snapshot weight`` for the units the term
+    covers; the period's weight stays the reader's, as for every other cost. ``view`` is a private copy
+    (`periodized_costs.statistics_view`) whose time series are shared, so a frame is replaced, never written."""
+    w = view.snapshot_weightings["objective"].to_numpy(float)
+    if np.allclose(w, 1.0):
+        return
+    for comp, df in (("Generator", view.generators), ("Link", view.links)):
+        units = [g for g in df.index[committable_mask(df)] if _term_covers(view, comp, g)]
+        dyn = view.c[comp].dynamic
+        for var in UNWEIGHTED_COSTS.values():
+            frame = dyn[var]
+            cols = [g for g in units if g in frame.columns]
+            if not cols or frame.attrs.get(_WEIGHTED):
+                continue
+            frame = frame.copy()
+            frame[cols] = frame[cols].mul(w, axis=0)
+            frame.attrs[_WEIGHTED] = True
+            dyn[var] = frame
+
+
 # ── the binary operational check ───────────────────────────────────────────
 
 
