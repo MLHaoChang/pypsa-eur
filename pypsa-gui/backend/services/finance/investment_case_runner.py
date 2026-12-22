@@ -119,6 +119,7 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        owner_assets: str | None = None, extra_assets: str | None = None,
                        energization: str | None = None,
                        degradation: str | None = None,
+                       money_years: str | None = None,
                        run_source: str | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
@@ -143,7 +144,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     energization schedule (`energization.schedule_digest`): the case reads it
     at build time (`finance_case._import_capacity`), outside the dispatch.
     A part only when the network carries one, so a key without it stays as
-    it was."""
+    it was.
+
+    `money_years` (MONEY-YEAR-2, -3) is the digest of the owner assets' costs
+    recorded in another money year than the case's (`case_money.money_years_digest`):
+    a part only when the case converts one, so every other key stays as it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -170,6 +175,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # with, and its source (`finance_case.degradation_digest`), only when it
         # can reach the case; a new curve marks such a report stale.
         parts["degradation"] = degradation
+    if money_years is not None:
+        parts["money_years"] = money_years
     return json_digest(parts), parts
 
 

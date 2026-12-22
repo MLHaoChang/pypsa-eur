@@ -72,6 +72,7 @@ from services.finance.case import (
 from services.finance.cashflow import _templates_by_year, build_operating
 from services.finance.engine import _net, run_case
 from services.finance.metrics import npv
+from services.finance.money_year import in_money_of
 from services.finance.report import _fallback_hash
 from services.finance.timeline import Timeline, build_timeline
 
@@ -522,11 +523,7 @@ def _depreciation_class(ln: LineItem) -> str:
 def _to_base(v: float | None, money_year: int, base: int, r_capex: float | None):
     """Capex in another money year, in base-year money at the capex rate (GK B Q1). A
     missing rate is not established, never 0 %."""
-    if v is None or money_year == base:
-        return v
-    if r_capex is None:
-        return None
-    return v * (1.0 + r_capex) ** (base - money_year)
+    return in_money_of(v, money_year, base, r_capex)
 
 
 def _operating_line(

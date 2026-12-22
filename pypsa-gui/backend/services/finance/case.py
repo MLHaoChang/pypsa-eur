@@ -32,6 +32,7 @@ from datetime import date
 import numpy as np
 
 from models.finance import FinanceInputs
+from services.finance.money_year import MoneyConversion
 
 # Escalation classes of a template line (plan C4): the six nominal classes, or
 # the line's own contract indexation.
@@ -418,7 +419,9 @@ class ExtraOwnerAsset:
     mappings with those keys (the flag optional: the campus producer's
     `extra_owner_assets` shape), normalised to a tuple of `ExtraAssetPart`;
     `upfront_per_unit` per basis unit in the
-    case's `currency` and `currency_year` (the caller converts); `quantity` is units
+    case's `currency` and, with no `money_year`, its `currency_year`; `money_year` is the
+    year the prices and the renewals are stated in, which the case builder converts from
+    (`services.results.case_money`) and then clears; `quantity` is units
     (`lump`), km (`per_km`: units × length) or bays (`per_bay`); `build_year` the year
     it is built; `source_hash` sha256[:16] of the solved campus study that chose it.
     The name may contain ':' (§8's `campus:<library_id>#<k>`): reason codes that end in
@@ -460,6 +463,7 @@ class ExtraOwnerAsset:
     renewals: tuple[CampusRenewal, ...] = ()
     service_to: float | None = None
     existing_renewal: bool = False
+    money_year: int | None = None
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
@@ -509,6 +513,10 @@ class ExtraOwnerAsset:
             fom = _real(p.fom_share)
             if fom is None or not 0.0 <= fom <= 1.0:
                 bad("fom_share", f"part {p.name!r}: {p.fom_share!r} is not a share in [0, 1]")
+        if self.money_year is not None and (
+                isinstance(self.money_year, bool) or not isinstance(self.money_year, numbers.Integral)
+                or not 1900 <= self.money_year <= 2200):
+            bad("money_year", f"{self.money_year!r} is not a year in 1900..2200")
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
         if self.service_to is not None:
@@ -597,8 +605,9 @@ class ProductShortfall:
 class FinanceCase:
     inputs: FinanceInputs
     owner: str
-    # Typed costs are real prices in base-year money, whatever `inputs.currency_year`
-    # states (convention: models/finance.py); escalation runs from here.
+    # The costs, in the case's own money (`money_conversions`), are read as real prices in
+    # base-year money, whatever `inputs.currency_year` states (convention:
+    # models/finance.py); escalation runs from here.
     base_year: int
     cod: date
     templates: tuple[Template, ...]
@@ -646,6 +655,11 @@ class FinanceCase:
     # Empty for a single party, and then left out of the case hash; read by
     # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
+    # The costs recorded in another money year than the case's (MONEY-YEAR-2,
+    # `services.results.case_money`): `assets`, the upkeep lines and `extra_assets` hold
+    # the converted ones already; this is the record the report shows. Only the
+    # converted ones enter the case hash.
+    money_conversions: tuple[MoneyConversion, ...] = ()
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

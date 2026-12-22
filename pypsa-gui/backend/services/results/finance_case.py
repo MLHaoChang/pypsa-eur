@@ -224,6 +224,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.results.case_money import extras_to_case_money, to_case_money, worth_naming
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2642,8 +2643,6 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             # resolved COD (`cod_mismatch`), a refusal `not_built` must not cause.
             fin = fin.model_copy(update={"cod_by_asset": {
                 k: v for k, v in fin.cod_by_asset.items() if k not in dropped}})
-    extras = tuple(extra_assets)
-    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
 
     # C3: the template must be a year.
     info: dict[str, tuple[int, float]] = {}
@@ -2666,6 +2665,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     contracts = {c.id: c for c in parsed.contracts}
     owned_names = {name for _c, name in owned_list}
     base_year = info[_key(periods[0])][0]
+    extras, conversions = extras_to_case_money(tuple(extra_assets), fin, base_year)
+    extra_finance, extra_flags = _extra_assets(extras, owned_list, invest_list)
     site_gens = _lp.site_generators(n, parsed)
     gen_links = _lp.site_generating_links(n, parsed)
     gens: dict[str, dict[str, float | None]] = {}
@@ -2816,17 +2817,20 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     # H2e: the CO2 lines priced per operating year, now that the COD is known.
     templates, counterfactual = _price_co2(templates, counterfactual,
                                            getattr(parsed, "co2_price", None), cod.year, flags)
+    # MONEY-YEAR-2, -3: the costs the network records in another money year, in the case's.
+    money = to_case_money(n, owned_list, assets, templates, counterfactual, fin, base_year)
+    conversions = worth_naming(money.conversions + conversions)
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates)
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
-                       templates=tuple(templates), assets=assets + extra_finance,
+                       templates=money.templates, assets=money.assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
-                       counterfactual=tuple(counterfactual), lp_basis=lp,
+                       counterfactual=money.counterfactual, lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall,
+                       product_shortfall=shortfall, money_conversions=conversions,
                        party_scope=_party_scope(ledger, vf, owner))
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
@@ -2868,6 +2872,8 @@ def _canon(o):
                 del out["service_to"]
             if o.existing_renewal is False:
                 del out["existing_renewal"]
+            if o.money_year is None:            # MONEY-YEAR-2: in the case's money
+                del out["money_year"]
         # P5 (staged builds) likewise: a case without stages, at the default
         # lead, keeps its pre-P5 hash.
         if isinstance(o, FinanceCase):
@@ -2883,6 +2889,12 @@ def _canon(o):
             # them it enters the hash, since the report reads it.
             if not o.party_scope:
                 del out["party_scope"]
+            # MONEY-YEAR-2: only a converted cost changes a figure, so only it enters
+            # the hash; a case that converts nothing keeps its hash.
+            out["money_conversions"] = [_canon(c) for c in o.money_conversions
+                                        if c.converted is not None]
+            if not out["money_conversions"]:
+                del out["money_conversions"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the
