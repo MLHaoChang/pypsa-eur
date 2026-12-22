@@ -22,8 +22,10 @@ def joined(net) -> dict:
 
 
 def at_connection_point(campus) -> frozenset:
-    """The names of the buses that closed switches join to the PCC bus: they
-    are at the connection point and are judged there, not inside the campus."""
+    """
+    The names of the buses that closed switches join to the PCC bus: they
+    are at the connection point and are judged there, not inside the campus.
+    """
     net, node = campus.net, joined(campus.net)
     pcc = int(net.ext_grid["bus"].iloc[0])
     return frozenset(
@@ -48,8 +50,10 @@ def _named(names, most=5) -> str:
 
 
 def never_supplied(kind, names) -> str:
-    """Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
-    without supply in every hour."""
+    """
+    Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
+    without supply in every hour.
+    """
     many = len(names) > 1
     ending = ("es" if kind == "bus" else "s") if many else ""
     have = "have" if many else "has"
@@ -57,8 +61,10 @@ def never_supplied(kind, names) -> str:
 
 
 def hours_without_result(count, total, first, why) -> str:
-    """How many hours have units without supply, and ``why`` for the ``first``
-    one, ``(period, hour, case)``."""
+    """
+    How many hours have units without supply, and ``why`` for the ``first``
+    one, ``(period, hour, case)``.
+    """
     period, hour, case = first
     return (
         f"No result in {count} of {total} hours. "
