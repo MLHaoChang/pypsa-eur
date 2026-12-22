@@ -38,6 +38,16 @@ UNITS = {
     50.0: ("TR_132_33_50", 25, 160, 0, 12.5, 99.696, 99.734),
     63.0: ("TR_132_33_63", 27, 190, 4, 12.5, 99.709, 99.745),
 }
+#: The impedance of the 132/33 kV units, %, by producers/campus.py's class rule.
+VK_132_33 = {
+    16.0: 8.0,
+    20.0: 8.0,
+    25.0: 8.0,
+    31.5: 10.0,
+    40.0: 10.0,
+    50.0: 11.0,
+    63.0: 11.0,
+}
 SEK_EUR = 0.10378  # 1 SEK (2022) in EUR (2025), the library's own conversion
 CAPEX_16 = (10635175, "R-NR-T-5-1")
 
@@ -45,24 +55,29 @@ SOURCE = """\
 #   [IEEMA-SM]  Indian Electrical and Electronics Manufacturers' Association
 #               (IEEMA), "Power Transformer - Standardisation Manual", Chapter 1,
 #               Annexure 1.1 "Standardised losses for power transformers", p. 11,
-#               table "145kV class transformer", column "Low loss": no-load loss,
-#               full-load loss and impedance. No edition is printed; the PDF was
+#               table "145kV class transformer": impedance, and no-load and
+#               full-load loss in the column "Low loss". No edition is printed; the PDF was
 #               made on 2014-02-14 and read on 2026-12-22.
-#               sha256 a062b1daf6e80de9117767848e3b779deaaedb2d6a9a1e571833230193be6552d
+#               sha256 a062b1daf6e80de9117767848e3b779deaedb2d6a9a1e571833230193be6552d
 #               https://ieema.org/wp-content/uploads/2020/07/TManual-Chapter-01.pdf
+#   [EU-548]    Commission Regulation (EU) No 548/2014, Annex I, Table I.7, as
+#               amended by Regulation (EU) 2019/1783: minimum Peak Efficiency
+#               Index of large liquid-immersed power transformers, Tier 1 (from
+#               2015-07-01) and Tier 2 (from 2021-07-01).
 """
 PARAGRAPH = """\
 # The 110/33 kV units (2026-12-22, integrated design 27) are R10 sizes from 16
 # to 63 MVA priced from the [EI-NVL] rows R-NR-T-5-1..6 (123-145/36-52 kV), as
 # the 132/33 kV units are. Their impedance and losses are [IEEMA-SM]'s
-# standardised low-loss values, unchanged. The table is for the 145 kV class; no
-# usable table for the 123 kV class was found. They stay tagged assumed: a
-# rating may not be tagged literature, and the voltage class is not the unit's
-# own. The impedance of 10 % at 16 to 25 MVA is above the 8 % of the 132/33 kV
-# units of 20 and 25 MVA: the safe side for grid strength, but not for the
+# standardised values (low loss), unchanged. The table is for the 145 kV class:
+# no table for 110 or 123 kV that covers all seven sizes was found (a maker's
+# typical 110 kV values start at 31.5 MVA). They stay tagged assumed: a rating
+# may not be tagged literature, and the voltage class is not the unit's own. The
+# impedance is above that of the 132/33 kV class rule (10 against
+# 8 %, 12.5 against 10 or 11 %): the safe side for grid strength, but not for the
 # breaking duty of the switchgear behind the transformer. Each unit's Peak
 # Efficiency Index, 1 - 2 sqrt(P0 Pk) / Sr, stands in its loss note beside the
-# Ecodesign minimum. A new unit placed on the EU market must meet Tier 2: 16,
+# minimum of [EU-548]. A new unit placed on the EU market must meet Tier 2: 16,
 # 20, 25 and 31.5 MVA miss it, and 16 and 20 MVA miss Tier 1 too, so an EU
 # project buys units with lower losses there than these.
 """
@@ -101,9 +116,7 @@ def library(text):
         cooling = (
             f"; the {aux} kW of auxiliary (cooling) loss is left out" if aux else ""
         )
-        table = (
-            f"[IEEMA-SM] p. 11, 145 kV class (not 123 kV), {mva:g} MVA, low-loss column"
-        )
+        table = f"[IEEMA-SM] p. 11, 145 kV class (not 123 kV), {mva:g} MVA"
         eu = "; new units on the EU market must meet Tier 2" if index < tier2 else ""
         out += f"  - id: {unit_id(mva)}\n"
         klass = "[EI-NVL] R-NR-T-5 voltage class 123-145/36-52 kV"
@@ -121,18 +134,24 @@ def library(text):
             "assumed",
             "R10 size, a row of [IEEMA-SM]'s 145 kV class table",
         )
-        out += field("vk_percent", vk, "assumed", table)
+        out += field(
+            "vk_percent",
+            vk,
+            "assumed",
+            f"{table}. Above the {VK_132_33[mva]:g} % of the 132/33 kV class: the safe side for grid strength, not "
+            "for switchgear duty",
+        )
         out += field(
             "vkr_percent",
             f"{pk / (mva * 1000) * 100:.6g}",
             "assumed",
-            f"{table}: full-load loss {pk} kW / {mva:g} MVA",
+            f"{table}, low loss: full-load loss {pk} kW / {mva:g} MVA",
         )
         out += field(
             "pfe_kw",
             float(p0),
             "assumed",
-            f"{table}: no-load loss {p0} kW{cooling}. Peak Efficiency Index {index:.3f} %, minimum "
+            f"{table}, low loss: no-load loss {p0} kW{cooling}. Peak Efficiency Index {index:.3f} %, [EU-548] minimum "
             f"{tier1:.3f} % (Tier 1) and {tier2:.3f} % (Tier 2): {misses}{eu}",
         )
         out += field(
@@ -226,7 +245,7 @@ def main():
     man["version"] = NEW
     seed = man["seeded_from"]
     why = (
-        "integrated design 27 (GK GridSpine, GK A): the campus library gains seven 110/33 kV transformers, "
+        "integrated design 27: the campus library gains seven 110/33 kV transformers, "
         "TR_110_33_16/20/25/31p5/40/50/63"
     )
     seed["from"], seed["why"] = PREV, f"{why}; every {PREV} row is unchanged"

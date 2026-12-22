@@ -4,10 +4,10 @@
   "title": "Generic defaults pack (technology costs, finance defaults, illustrative tariffs, synthetic load profiles)",
   "seeded_from": {
     "from": "2026-12-19",
-    "why": "integrated design 27 (GK GridSpine, GK A): the campus library gains seven 110/33 kV transformers, TR_110_33_16/20/25/31p5/40/50/63; every 2026-12-19 row is unchanged",
+    "why": "integrated design 27: the campus library gains seven 110/33 kV transformers, TR_110_33_16/20/25/31p5/40/50/63; every 2026-12-19 row is unchanged",
     "campus_equipment": {
       "path": "gridspine/templates/data/campus_assets.yaml",
-      "sha256": "544cbe9b9683ad7883b0e54864f81879cc42e6fca50062ebd104151a796d2a20",
+      "sha256": "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2",
       "entries": 93,
       "currency": "EUR",
       "price_year": 2025,
@@ -206,7 +206,7 @@
   },
   "campus_110_33_transformers": {
     "from": "2026-12-19",
-    "why": "integrated design 27 (GK GridSpine, GK A): the campus library gains seven 110/33 kV transformers, TR_110_33_16/20/25/31p5/40/50/63, priced from Ei Normvärdeslista rows R-NR-T-5-1..6 (123-145/36-52 kV) as the 132/33 kV units, with impedance and losses from IEEMA's standardised low-loss table for the 145 kV class (tagged assumed); every 2026-12-19 row, the finance defaults, tariffs and load profiles are unchanged",
+    "why": "integrated design 27: the campus library gains seven 110/33 kV transformers, TR_110_33_16/20/25/31p5/40/50/63, priced from Ei Normvärdeslista rows R-NR-T-5-1..6 (123-145/36-52 kV) as the 132/33 kV units, with impedance and losses from IEEMA's standardised low-loss table for the 145 kV class (tagged assumed); every 2026-12-19 row, the finance defaults, tariffs and load profiles are unchanged",
     "rows": [
       "transformer.tr_110_33_16.investment.overnight",
       "transformer.tr_110_33_16.investment.lifetime",

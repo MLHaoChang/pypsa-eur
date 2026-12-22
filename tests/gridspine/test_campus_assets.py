@@ -86,7 +86,7 @@ def test_every_entry_carries_every_field_tagged():
 #: sha256 of the shipped library: the defaults pack 2026-12-22 manifest pins the same bytes
 #: (2026-10-23 .. 2026-10-30 pinned the library before the 220/110 kV units, 2026-11-06 .. 2026-11-10
 #: before their sourced losses, 2026-11-13 before the cables' r_basis, LG-05 PR2, 2026-12-19 before the 110/33 kV units).
-SHIPPED_SHA256 = "544cbe9b9683ad7883b0e54864f81879cc42e6fca50062ebd104151a796d2a20"
+SHIPPED_SHA256 = "3a24632a91f3f37a59a27c0c2edc2dea132884654490722974b4ab50baa04ca2"
 #: How many cost fields of each kind are cited reference values (tag literature).
 LITERATURE_COUNTS = {
     ("transformers", "capex_eur"): 36,
@@ -839,12 +839,23 @@ def test_the_110_33_units_carry_the_cited_low_loss_values_and_say_which_ecodesig
         assert 100 * (1 - 2 * math.sqrt(p0 * pk) / (s * 1000)) == pytest.approx(pei, abs=1e-4)
         for f in ("vk_percent", "vkr_percent", "pfe_kw"):
             assert u[f]["source"] == "assumed" and "145 kV class (not 123 kV)" in u[f]["note"], (s, f)
-            assert "[IEEMA-SM] p. 11" in u[f]["note"] and "low-loss column" in u[f]["note"], (s, f)
+            assert "[IEEMA-SM] p. 11" in u[f]["note"], (s, f)
+            assert ("low loss" in u[f]["note"]) == (f != "vk_percent"), (s, f)     # impedance has its own column
+        rule = _trafo_class(s)[0]
+        assert vk > rule and f"Above the {rule:g} % of the 132/33 kV class" in u["vk_percent"]["note"]
+        assert "not for switchgear duty" in u["vk_percent"]["note"]
         note = u["pfe_kw"]["note"]
         said = ("misses Tier 1 and Tier 2" if pei < tier1 else "meets Tier 1, misses Tier 2" if pei < tier2
                 else "meets Tier 1 and Tier 2")
-        assert said in note and f"{tier1:.3f} % (Tier 1) and {tier2:.3f} % (Tier 2)" in note
+        assert said in note and f"[EU-548] minimum {tier1:.3f} % (Tier 1) and {tier2:.3f} % (Tier 2)" in note
         assert ("new units on the EU market must meet Tier 2" in note) == (s < 40)
+
+
+def test_every_full_checksum_in_the_header_has_64_hex_digits():
+    header = DEFAULT_PATH.read_text(encoding="utf-8").split("\ntransformers:")[0]
+    sums = [w for w in header.split() if len(w) > 40 and set(w) <= set("0123456789abcdef")]
+    assert sums == ["a062b1daf6e80de9117767848e3b779deaedb2d6a9a1e571833230193be6552d"]       # [IEEMA-SM], as read
+    assert all(len(w) == 64 for w in sums)
 
 
 def test_the_110_33_units_cost_what_the_132_33_units_of_the_same_rows_cost():
