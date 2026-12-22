@@ -160,6 +160,17 @@ def test_a_unit_switched_off_after_the_draft_is_not_in_service(periods):
     assert set(genset["status"]) == {0} and set(genset["p_mw"]) == {0.0}
 
 
+@pytest.mark.parametrize("periods", [(), (2030, 2040)])
+def test_a_load_switched_off_after_the_draft_draws_nothing(periods):
+    """Its power is read from ``p_set`` where the solve left no column."""
+    n = site(periods)
+    draft = draft_campus(n)
+    n.loads.loc["it", "active"] = False
+    n.loads_t.p = n.loads_t.p.drop(columns="it")
+    it = _unit(campus_hourly(n, draft.spec)[0], draft.spec, "it")
+    assert set(it["status"]) == {0} and set(it["p_mw"]) == {0.0}
+
+
 def test_a_deployment_unit_layout_leaves_out_a_switched_off_storage_and_feeder():
     n = DU.du_hub()
     n.storage_units.loc["ups_battery", "active"] = False
@@ -264,6 +275,30 @@ def test_a_switched_off_branch_at_the_connection_point_carries_no_import():
     assert imports(n, draft_campus(n)) == pytest.approx([40.0, 30.0, 20.0])
 
 
+def test_with_only_switched_off_branches_the_import_is_the_grid_generators():
+    """
+    The campus file was drafted before the switching. The grid generator
+    then feeds only what is on its own bus; switched off, it gives nothing.
+    """
+    n = site()
+    draft = draft_campus(n)
+    n.links.loc["tr", "active"] = False
+    _set(n, "generators_t", "p", grid=[1.0, 2.0, 3.0])
+    assert imports(n, draft) == pytest.approx([1.0, 2.0, 3.0])
+    n.generators.loc["grid", "active"] = False
+    n.generators_t.p = n.generators_t.p.drop(columns="grid")
+    assert imports(n, draft) == pytest.approx([0.0, 0.0, 0.0])
+
+
+def test_the_import_reads_a_generators_and_a_loads_sign():
+    """An export sink modelled as a generator that draws: sign -1."""
+    n = site()
+    n.add("Generator", "sink", bus="poc", carrier="solar", p_nom=9.0, sign=-1.0)
+    _set(n, "generators_t", "p", sink=[1.0, 2.0, 3.0])
+    draft = draft_campus(site())
+    assert imports(n, draft) == pytest.approx([41.0, 32.0, 23.0])
+
+
 def test_a_line_fed_site_reads_the_grid_generators_dispatch():
     n = site()
     n.remove("Link", "tr")
@@ -304,6 +339,15 @@ def test_a_flag_that_cannot_be_read_leaves_the_tie_closed(flag):
     assert not pcc_tie_open(n, "poc").any()
 
 
+def test_a_links_third_port_at_the_connection_point_holds_the_tie_closed():
+    n = site()
+    n.links.loc["tr", "p_max_pu"] = 0.0
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "chp", bus0="gas", bus1="heat", bus2="poc", p_nom=9.0)
+    assert not pcc_tie_open(n, "poc").any()
+
+
 def test_a_branch_outside_its_build_window_still_holds_the_tie_closed():
     n = site((2030, 2040))
     n.links.loc["tr", "p_max_pu"] = 0.0
@@ -341,7 +385,22 @@ def test_a_links_losses_are_not_a_gap():
 def test_the_gap_is_stated_above_a_tenth_of_a_megawatt(off_mw, stated):
     n = site()
     _set(n, "generators_t", "p", genset=np.array([0.0, 10.0, 20.0]) + off_mw)
-    assert bool(balance(draft_campus(n))) is stated
+    lines = balance(draft_campus(n))
+    assert bool(lines) is stated
+    assert all("tolerance 0.1 MW" in s and "not drafted" in s for s in lines)
+
+
+def test_an_hour_without_load_keeps_the_tenth_of_a_megawatt():
+    n = site()
+    _set(n, "loads_t", "p", it=0.0)
+    grid = np.array([0.0, -10.0, -20.0])
+    _set(n, "links_t", "p0", tr=grid)
+    _set(n, "links_t", "p1", tr=-grid)
+    _set(n, "generators_t", "p", grid=grid)
+    assert balance(draft_campus(n)) == []
+    _set(n, "generators_t", "p", genset=[0.11, 10.0, 20.0])
+    (gap,) = balance(draft_campus(n))
+    assert "hour 0" in gap and "tolerance 0.1 MW" in gap
 
 
 @pytest.mark.parametrize("off_mw, stated", [(0.9, False), (1.1, True)])
@@ -352,7 +411,9 @@ def test_a_large_site_tolerates_a_thousandth_of_its_load(off_mw, stated):
     _set(n, "links_t", "p0", tr=grid)
     _set(n, "links_t", "p1", tr=-grid)
     _set(n, "generators_t", "p", genset=np.array([0.0, 10.0, 20.0]) + off_mw, grid=grid)
-    assert bool(balance(draft_campus(n))) is stated
+    lines = balance(draft_campus(n))
+    assert bool(lines) is stated
+    assert all("tolerance 1 MW" in s for s in lines)
 
 
 def test_an_unsolved_network_or_an_unreadable_flow_reads_not_checked():

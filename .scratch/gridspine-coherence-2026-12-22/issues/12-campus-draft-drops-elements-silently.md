@@ -19,7 +19,7 @@ Not read and not in `skipped`: the Transformer component, shunts, a Store on an 
 Slice 1: honour `active`, count every branch at the connection point, list everything not read, close the hourly balance or say by how much not. Slice 2: draft Transformers with their own x, r, taps and solved rating.
 
 - [ ] An imported grid with transformers drafts and matches its source load flow (slice 2)
-- [ ] Shipped templates draft byte-identical
+- [x] Shipped templates draft byte-identical (the campus file; the notes gain lines, see Built)
 
 ## Files
 
@@ -47,12 +47,19 @@ Slice 2 (Transformers), early view: agreed. Name three-winding star legs and pha
 
 For all: each condition has a test that fails on master or when its guard is reverted, and the PR body names what is skipped.
 
-Build notes, 2026-12-22. `tests/gridspine/test_campus_draft_lists_all.py` holds the tests, written before any code and NOT RUN yet: check that each fails on master for the right reason, and fix the test where it does not. The producer is untouched. Design they assume:
+Refined plan GO, GridSpine gatekeeper, 2026-12-22. Additions to the nine conditions, verbatim:
 
-- `_switched_off(df, name)`: True only for a readable False. pypsa 1.1.2 has `active` on every component except Bus, so "a switched-off connection-point bus" means one that only switched-off branches join: refused by name.
-- A branch is a Line, a Transformer, or a Link with both ends on AC buses. Check `active` first in each loop, before the bus, carrier and rating checks. `_unit_tree` considers active elements only.
-- Import in `campus_hourly`: every active Link port (bus0 and up), Line and Transformer at the bus, plus loads there, minus generators outside `GRID_CARRIERS`, storage units and Stores there. With no branch there, the grid generators' dispatch as today.
-- `_active` returns False for a switched-off element, single- and multi-period.
-- `pcc_tie_open` and `_open_tie_rating` leave out switched-off branches. A branch outside its build window conducts.
-- The balance line reuses `campus_hourly` on the drafted spec: units + import - (p0 + p1) of every active Link and Line between AC buses, the replaced feeder of a DC 14 layout included. Above max(0.1 MW, 0.1 % of the hour's load) it states period, hour and signed MW. A ContractError, a NaN or an unsolved network reads "not checked".
-- Still to write: the backend test through the draft route, the template comparison (YAML, `campus_hourly.csv`, `campus_pcc.csv`), the release note, and the pointer to issue 02 (condition 6).
+1. Import formula: a branch that touches the bus but is switched off does not count as "touching". If only switched-off branches touch it, say which source the import then uses and test it. A switched-off grid generator gives 0, not a missing-column error.
+2. `active` False on an existing campus file: `campus_hourly` gives zero power and status 0 for loads too, whose power is read from `p_set` when there is no solved column.
+3. Balance tolerance (0.1 MW or 0.1 % of that hour's load, whichever is larger): the note prints the tolerance used. Pin both sides of it, on a small campus and on a large one. In an hour with no load, 0.1 MW applies.
+4. The balance leaves out what the draft lists as not drafted, so an undrafted Store, shunt or extra Link port shows up as the gap. The note then points to that list, so the user can connect the two.
+5. Templates: "solved" means one solved copy per template that can be solved in test time. Name any template you could not solve.
+
+Built (slice 1), 2026-12-22:
+
+- With no branch in service at the connection point, the import is what the grid generators there give, 0 from one that is switched off.
+- pypsa has no `active` on a Bus, so "a switched-off connection-point bus" is one that only switched-off branches join.
+- The tie state also reads a Link's extra ports at the connection point, as the import does. A Link there that can carry power holds the tie closed.
+- Condition 6, open: the balance line belongs to the draft and goes out of date after a re-solve. Issue 02 asks for the run-time balance.
+- Templates, first 48 hours of each period, solved with HiGHS: 9 of 10 give the same campus file, `campus_hourly.csv` and `campus_pcc.csv` as master, so peak import and the compliance rows do not move. All 9 balance. The hybrid IPP template solves to 0 MW everywhere without its market data, so master and this branch both refuse its hours as not solved; its unsolved draft is the same.
+- Templates whose notes gain a line for a Store: ammonia (H2, NH3), ore concentrator (ore, concentrate) and hydrogen hub (H2), the staged ones included. Every unsolved draft gains "hourly balance: not checked".
