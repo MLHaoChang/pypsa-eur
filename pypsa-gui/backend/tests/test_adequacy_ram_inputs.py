@@ -1360,6 +1360,9 @@ VERDICT_MAKERS = {
     # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
+    # Only withholds a pass of the two above (the MC run's and the loops'), whose
+    # records keep their own disclosure.
+    ("services/adequacy/site_shortfall.py", "bounded_verdict"): "withholds, never passes",
 }
 
 

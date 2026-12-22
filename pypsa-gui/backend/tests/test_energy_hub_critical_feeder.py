@@ -753,18 +753,19 @@ def test_staged_island_microgrid_certifies_the_hospital_feeder_in_each_stage():
     assert pay["lole_h_per_horizon"] == pytest.approx(sum(stages.values()))
 
 
-def test_the_copper_plate_views_say_they_leave_the_feeder_out():
-    # GK A F8: the loops and Expert's Monte Carlo read `loop_scope`.
-    from services.adequacy.link_supply import assemble_fleet, loop_scope
+def test_the_loops_and_the_run_count_the_feeder():
+    # E4-13: the loops and Expert's Monte Carlo read `loop_scope`, and add what
+    # the certification adds.
+    from services.adequacy import site_shortfall
+
+    def lole(n):
+        site = site_shortfall.loop_site(n, None)
+        return site_shortfall.sample(site, draws=50, max_draws=50, seed=1)["lole_hours"]
 
     n = _hub_with_one_critical_feeder()
-    notes = assemble_fleet(n, loop_scope(n)).fleet_notes
-    assert any("crit_feeder" in x and "certification does" in x for x in notes)
-    m = _hub_with_one_critical_feeder()
-    m.add("Line", "crit_cable", bus0="island", bus1="crit", x=0.1, s_nom=50.0)
-    assert not any(
-        "certification does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
-    )
+    assert lole(n) == pytest.approx(87.6)
+    n.add("Line", "crit_cable", bus0="island", bus1="crit", x=0.1, s_nom=50.0)
+    assert lole(n) == 0.0
 
 
 def _assert_still_bounded(report):

@@ -344,21 +344,29 @@ def test_a_pocket_with_own_units_and_an_unread_feeder_names_both_reasons():
     assert "own units" not in _why_bound(unread)
 
 
-def test_the_loop_note_names_a_no_data_feeder_of_a_bounded_pocket():
-    from services.adequacy.critical_feeders import loop_note
+def _withheld(n):
+    """Why the loops and the Monte Carlo run call no goal met on ``n``."""
+    from services.adequacy import site_shortfall
 
+    metrics = {"lole_hours": 0.0, "lole_ci": [0.0, 0.0]}
+    return site_shortfall.withheld(site_shortfall.loop_site(n, None), metrics, 100.0)
+
+
+def test_a_no_data_feeder_of_a_bounded_pocket_withholds_a_loops_met():
     n = _second_path(_hub_with_one_critical_feeder(), rate=float("nan"))
-    note = loop_note(_rows(n))
-    assert "crit_feeder, crit_feeder_2" in note
+    n.links.loc["crit_feeder", "outage_rate_value"] = 0.5
+    held = _withheld(n)
+    assert held["names"] == ["crit_feeder", "crit_feeder_2"]
+    assert "“crit_feeder” and “crit_feeder_2” (hours not known here)" in held["text"]
 
 
-def test_the_loop_note_names_an_unread_feeder_of_a_chained_pocket():
-    # A chained pocket's unread feeder is neither composed, unsampled nor
-    # bounded; only ``chained`` puts it in the copper-plate caveat.
-    from services.adequacy.critical_feeders import loop_note
-
-    row = {"name": "nd", "model": NO_OUTAGE_DATA, "chained": True, "upper_bound": False}
-    assert "nd" in loop_note([row])
+def test_an_unread_feeder_of_a_chained_pocket_withholds_a_loops_met():
+    n = _hub_with_one_critical_feeder()
+    n.add("Bus", "mid", carrier="AC")
+    n.links.loc["crit_feeder", "bus0"] = "mid"
+    n.add("Link", "nd", bus0="island", bus1="mid", p_nom=20.0, carrier="AC")
+    held = _withheld(n)
+    assert "nd" in held["names"] and held["reason"] == "feeder"
 
 
 def _stage_rows(monkeypatch, nyears):
