@@ -734,6 +734,12 @@ const NOT_PERMITTED = 'the pack does not permit this plan'
  *  "Meets, but above the connection's current 40 MW rating: the pack does
  *  not permit this plan." The engine's `autonomy_note` names the limit. */
 export function leverNote(o: EhLeverOption): string {
+  if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
+  const verdict = leverVerdict(o)
+  return o.size_note ? [verdict, o.size_note].filter(Boolean).join('; ') : verdict
+}
+
+function leverVerdict(o: EhLeverOption): string {
   const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
   if (o.ineffective) {
     const reason = o.ineffective_reason ?? 'ineffective'
@@ -752,9 +758,10 @@ export function leverNote(o: EhLeverOption): string {
 }
 
 /** The levers CSV's note: the table's Note on an ineffective row or one
- *  the pack does not permit, else empty (meets_target has its own column). */
+ *  the pack does not permit or that was not solved, the solved size where the
+ *  cap leaves room, else empty (meets_target has its own column). */
 export function leverCsvNote(o: EhLeverOption): string {
-  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+  return o.refusal || o.ineffective || o.exceeds_pack_cap ? leverNote(o) : (o.size_note ?? '')
 }
 
 /** CSV rows for lever options. */

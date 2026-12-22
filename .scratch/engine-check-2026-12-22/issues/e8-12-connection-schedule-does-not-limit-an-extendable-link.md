@@ -35,3 +35,12 @@ The gatekeeper's GO (22 December 2026), with conditions:
 5. `E` in the row is in the unit of the flow, also under objective or unit scaling.
 
 The gatekeeper on the steps (22 December 2026): agreed, the row limits the sum of the parent and its active steps. Conditions 1 to 8 apply to the sum too: a reader after the solve that takes parent and steps one by one holds them together to `E`, and `E` is counted once. A project without per-period bounds gives the same rows as without this addition. The PR goes to GK A2 (9).
+
+Built, 22 December 2026:
+
+- Two solves fix the solved sizes on a copy and so lost the schedule: the binary unit-commitment check (`process_uc._solve_window`, 100 MW against a 30 MW schedule) and the island check of a link with size limits per period (`island_survival`, 80 MW). Both now add the row.
+- `site-import/1` (hours at the import limit) takes the smaller of the two limits, for a fixed link too. It counted no hour at the limit before.
+- The reliability import, reserve margin, curtailment and finance case already took the smaller limit (`capped_mw`); a test now covers the reliability import of a sized link.
+- `test_every_solve_call_of_the_app_is_listed` lists every solve call and fails on a new one.
+
+Left as they are, for the gatekeeper: `flow_service._import_limits` reads the entered size, and the flow shows the schedule beside it; `load_shape` flags against the capacity alone, as its note says; `plausibility._links` checks a looser limit, so it raises no false finding; `rbd` credits a grid import at its full size, with a schedule or without, for a fixed link too; `pcs_statcom._check` bounds the reach from above.

@@ -915,6 +915,28 @@ describe('EH sibling table CSV helpers', () => {
   })
 })
 
+describe('leverNote — an import cap on a connection the solve sizes (E8-11)', () => {
+  const row = { kind: 'import_cap', value: 80, unit: 'MW', status: 'ok', meets_target: true, cost_at_target_eur: 1 }
+  const note = (o: Parameters<typeof leverNote>[0]) =>
+    leverCsvRows({ options: [o] } as Parameters<typeof leverCsvRows>[0])[0].at(-1)
+
+  it('shows the solved size beside the cap, in the table and the CSV', () => {
+    const o = { ...row, size_note: 'builds 30 MW' }
+    expect(leverNote(o)).toBe('meets; builds 30 MW')
+    expect(leverNote({ ...o, meets_target: null })).toBe('builds 30 MW')
+    expect(note(o)).toBe('builds 30 MW')
+    expect(note(row)).toBe('')
+  })
+
+  it('says why a cap was not solved, ending in one full stop', () => {
+    const o = { ...row, status: 'refused', meets_target: null, cost_at_target_eur: null,
+      refusal: 'the minimum size of import, 50 MW, is above this cap' }
+    expect(leverNote(o)).toBe('Not solved: the minimum size of import, 50 MW, is above this cap.')
+    expect(leverNote({ ...o, refusal: 'Unset the margin.' })).toBe('Not solved: Unset the margin.')
+    expect(note(o)).toBe(leverNote(o))
+  })
+})
+
 describe('leverNote — a row the pack does not permit (te 49)', () => {
   const NOTE = "above the connection's current 40 MW rating: the pack does not permit this plan"
   const MEETS = `Meets, but ${NOTE}.`

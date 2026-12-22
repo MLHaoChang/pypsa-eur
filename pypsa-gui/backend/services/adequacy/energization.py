@@ -96,10 +96,10 @@ def _steps(n, link: str) -> list[str]:
     """The links `link` is split into for a solve when it has size bounds per period, one per period it may be built
     in (``<link>@<period>``, `vintage_service.apply_vintage_bounds`). Outside the solve there are none."""
     periods = getattr(n, "investment_periods", ())
-    return [f"{link}@{p}" for p in periods if f"{link}@{p}" in n.links.index] if _split(n, link) else []
+    return [f"{link}@{p}" for p in periods if f"{link}@{p}" in n.links.index] if built_in_steps(n, link) else []
 
 
-def _split(n, link: str) -> bool:
+def built_in_steps(n, link: str) -> bool:
     """Whether the solve splits `link` into steps."""
     from services.vintage_service import get_all_bounds
 
@@ -121,7 +121,7 @@ def apply_energization(n):
     for link in energized_links(n):
         e = energization_mw(n, link)
         p_nom = float(n.links.at[link, "p_nom"])
-        if e is None or not p_nom > 0 or bool(n.links.at[link, "p_nom_extendable"]) or _split(n, link):
+        if e is None or not p_nom > 0 or bool(n.links.at[link, "p_nom_extendable"]) or built_in_steps(n, link):
             continue
         ts = n.links_t.p_max_pu
         saved[link] = ts[link].copy() if link in ts.columns else None

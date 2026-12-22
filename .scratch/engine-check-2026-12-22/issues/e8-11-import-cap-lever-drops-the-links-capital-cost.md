@@ -29,3 +29,11 @@ The gatekeeper's GO (22 December 2026): a rung is a limit, not a size. The link 
 8. An entered size that is only a start value is not sunk: say how the code tells the two apart.
 
 With a reserve margin, the refusal of an extendable import link shows on the rung with its reason. The "above the current rating" note reads `p_nom_max` for an extendable link.
+
+Built, 22 December 2026. A link the solve sizes stays extendable, `p_nom_max` at the smaller of the entered maximum and the cap, `p_nom` as entered.
+
+- Condition 6: the 0 MW cap keeps the link extendable too, closed by `p_max_pu`. A test runs 0, 40, 60, 80 and 250 MW around an entered 60 MW, against the base.
+- Condition 7: a minimum size or a set capacity above the cap refuses that cap by name; the other caps still compare. A link with size limits per period is refused by name, as one cap does not replace them.
+- Condition 8: the code does not tell the two apart and need not. PyPSA takes the annual cost of the entered `p_nom` off the objective of every cap and of the base alike, so no difference between them depends on it.
+
+Not covered: a fixed link under a firm agreement with a connection fee. The agreement makes it extendable inside the solve, after the lever set its `p_nom` to the cap, so a capital cost entered on the link itself is taken off at the cap.

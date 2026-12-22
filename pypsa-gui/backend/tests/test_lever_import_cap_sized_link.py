@@ -1,0 +1,106 @@
+"""E8-11: an import cap is a limit on a link the solve sizes, whose annual cost is in every option.
+
+The network of `test_energization_extendable`: 60 EUR/MWh on the grid, 90 EUR/MWh on site, a 100 MW load, a link up to
+100 MW at 50,000 EUR/MW a year. Each MW of import saves 30 x 8,760 = 262,800 EUR a year and costs 50,000.
+"""
+from __future__ import annotations
+
+import queue
+import threading
+
+import pytest
+
+from models.energy_hub import AvailabilityTarget
+from services.adequacy import levers as L
+from services.solver_service import SolverConfig
+from tests.test_energization_extendable import LINK, network
+
+ALL_ON_SITE = 100.0 * 90.0 * 8760.0
+SAVED, CC = 30.0 * 8760.0, 50_000.0
+
+
+def table(n, values, **cfg):
+    return L.compare_lever_scenarios(
+        n, SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0, **cfg), lock=threading.Lock(),
+        stop_event=threading.Event(), log_queue=queue.SimpleQueue(), kind="import_cap", values=values,
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0))["options"]
+
+
+def cost_with(mw, entered=0.0):
+    return ALL_ON_SITE - mw * SAVED + (mw - entered) * CC
+
+
+@pytest.mark.parametrize("entered", [0.0, 60.0])
+def test_every_cap_and_the_base_hold_the_links_cost_on_one_basis(entered):
+    """Across the entered size (60 MW), at no import and above the largest size: the entered part comes off all alike."""
+    options = table(network(None, p_nom=entered), (0.0, 40.0, 60.0, 80.0, 250.0))
+    assert [o["cost_at_target_eur"] for o in options] == [
+        pytest.approx(cost_with(mw, entered)) for mw in (0.0, 40.0, 60.0, 80.0, 100.0)]
+    from tests.test_energization_extendable import solve
+
+    base = network(None, p_nom=entered)
+    solve(base)
+    assert base.objective == pytest.approx(cost_with(100.0, entered))
+
+
+def test_the_issues_two_caps():
+    a, b = table(network(None), (40.0, 80.0))
+    assert a["cost_at_target_eur"] == pytest.approx(70_328_000.0) and a["size_note"] is None
+    assert b["cost_at_target_eur"] == pytest.approx(61_816_000.0)
+
+
+def test_a_fixed_links_cost_stays_out_of_every_cap():
+    options = table(network(None, p_nom_extendable=False, p_nom=100.0), (0.0, 40.0, 80.0))
+    assert [o["cost_at_target_eur"] for o in options] == [
+        pytest.approx(ALL_ON_SITE - mw * SAVED) for mw in (0.0, 40.0, 80.0)]
+    assert not any(o["refusal"] or o["size_note"] for o in options)
+
+
+def test_a_size_below_the_cap_is_shown_beside_it():
+    n = network(30.0)
+    [o] = table(n, (80.0,))
+    assert o["size_note"] == "builds 30 MW" and o["exceeds_pack_cap"] is False
+
+
+def test_a_cap_above_the_largest_size_is_not_permitted():
+    within, above = table(network(None), (100.0, 120.0))
+    assert within["exceeds_pack_cap"] is False and within["autonomy_note"] is None
+    assert above["exceeds_pack_cap"] is True
+    assert above["autonomy_note"] == (
+        "above the connection's largest size, 100 MW: the pack does not permit this plan")
+
+
+@pytest.mark.parametrize("column,words", [("p_nom_min", "minimum size"), ("p_nom_set", "set capacity")])
+def test_a_size_above_the_cap_is_refused_by_name_and_the_other_caps_compare(column, words):
+    low, equal, high = table(network(None, **{column: 50.0}), (40.0, 50.0, 80.0))
+    assert (low["status"], low["cost_at_target_eur"]) == ("refused", None)
+    assert low["refusal"] == f"the {words} of {LINK}, 50 MW, is above this cap"
+    assert equal["status"] == high["status"] == "ok" and equal["refusal"] is None
+
+
+def test_a_link_with_size_limits_per_period_is_refused_by_name():
+    n = network(None, periods=[2030, 2040])
+    n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 0.0, "p_nom_max": 60.0}}}}
+    [o] = table(n, (40.0,), multi_investment_periods=True)
+    assert o["status"] == "refused" and LINK in o["refusal"] and "per period" in o["refusal"]
+
+
+def test_the_reserve_margin_refusal_shows_on_the_cap():
+    n = network(None)
+    n.buses["carrier"] = "AC"
+    n.generators["outage_rate_value"], n.generators["outage_rate_basis"] = 0.02, "FOR"
+    n.generators["mttr_hours"] = 24.0
+    [o] = table(n, (40.0,), reserve_margin=0.1)
+    assert o["status"] not in ("ok", "optimal")
+    assert o["refusal"].startswith("The reserve margin cannot credit supply behind an extendable grid import")
+
+
+def test_the_lever_leaves_the_link_as_it_was():
+    n = network(None, p_nom=60.0)
+    before = n.links.copy()
+    undo, mutation = L.apply_lever_scenario(n, "import_cap", value=40.0)
+    row = n.links.loc[LINK]
+    assert (row.p_nom, row.p_nom_max, bool(row.p_nom_extendable)) == (60.0, 40.0, True)
+    assert mutation["sized_links"] == [LINK]
+    undo()
+    assert n.links.equals(before)

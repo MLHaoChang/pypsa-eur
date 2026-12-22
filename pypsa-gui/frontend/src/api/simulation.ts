@@ -1288,6 +1288,10 @@ export interface EhLeverOption {
   exceeds_pack_cap?: boolean | null
   /** The engine's plain-words note, e.g. why the pack does not permit it. */
   autonomy_note?: string | null
+  /** Why this import cap was not solved, in words; null when it was. */
+  refusal?: string | null
+  /** The connection's solved size where it is smaller than the cap, e.g. "builds 62 MW". */
+  size_note?: string | null
 }
 
 export interface EhLeverTable {
