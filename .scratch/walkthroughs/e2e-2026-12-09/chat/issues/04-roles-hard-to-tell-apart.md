@@ -1,6 +1,6 @@
 # User and assistant messages differ only by a faint background
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: polish
 Area: chat (walkthrough e2e-2026-12-09)
 

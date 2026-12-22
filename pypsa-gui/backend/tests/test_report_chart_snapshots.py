@@ -360,6 +360,22 @@ def test_v4_the_route_stamps_the_active_solve_and_earlier_solve_is_computed(
     )
 
 
+def test_a_chart_is_refused_for_a_project_that_is_not_open(
+    client, project, api_project
+):
+    """A tab still showing one project must not store the open one's figures in it."""
+    name, _ = project
+    api_project("other")
+    assert client.post("/api/projects/other/activate").status_code == 200
+    refused = _post(client, name)
+    assert refused.status_code == 409
+    assert _kind(refused) == "project_not_open"
+    assert refused.json()["detail"]["message"].endswith("then save the chart.")
+    assert client.get(f"/api/projects/{name}/report-charts").json()["charts"] == []
+    assert client.post(f"/api/projects/{name}/activate").status_code == 200
+    assert _post(client, name).status_code == 201
+
+
 def test_v4_earlier_solve_compares_fingerprints(tmp_path):
     snap = cs.add(tmp_path, _spec_model(), _png(), solve_fingerprint="fp-1")
     assert cs.earlier_solve(snap, "fp-1") is False
