@@ -62,7 +62,7 @@ from gridspine.handoff.psse_system_cases import (
     ASSUMED,
     CONL_SPLIT,
     GRID_CORNERS,
-    ONE_CORNER,
+    ISLANDED,
     QUANTITIES,
     SYSTEM_EVENT_CALLS,
     DispatchPoint,
@@ -370,17 +370,28 @@ def _check_source(c, point) -> None:
             )
 
 
-def _check_corners(cases) -> None:
+def _check_corners(cases, dispatch_points) -> None:
     """
     Refuse an event that runs at one grid corner without saying why the other is
-    not run, and one that says so beside a case at that corner.
+    not run, and one that says so beside a case at that corner. An islanding runs
+    at the minimum corner only, and :data:`ISLANDED` is the reason.
     """
     events = {}
     for c in cases:
-        if c.kind not in ONE_CORNER:
-            event = (c.kind, c.dispatch_point, c.target, *c.params.items())
-            event += (c.clear_branch, c.playback, c.t_event_s, c.t_end_s)
-            events.setdefault(event, []).append(c)
+        if _forms_island(c, dispatch_points[c.dispatch_point].campus.net):
+            for field, ok in (
+                ("grid_corner", c.grid_corner == "minimum"),
+                ("other_corner_not_run", not c.other_corner_not_run),
+            ):
+                if not ok:
+                    raise ContractError(
+                        f"system case {c.case_id}: {field}: an islanding runs at the "
+                        f"minimum corner only: {ISLANDED}"
+                    )
+            continue
+        event = (c.kind, c.dispatch_point, c.target, *c.params.items())
+        event += (c.clear_branch, c.playback, c.t_event_s, c.t_end_s)
+        events.setdefault(event, []).append(c)
     for same in events.values():
         both = {c.grid_corner for c in same} == set(GRID_CORNERS)
         for c in same:
@@ -400,13 +411,9 @@ def _other(c) -> str:
     return next(corner for corner in GRID_CORNERS if corner != c.grid_corner)
 
 
-def _not_run(c) -> dict | None:
+def _not_run(c, net) -> dict | None:
     """The grid corner ``c``'s event is not run at, with the reason; None when a case runs there."""
-    why = (
-        f"{c.kind} runs at one corner, see its note"
-        if c.kind in ONE_CORNER
-        else c.other_corner_not_run
-    )
+    why = ISLANDED if _forms_island(c, net) else c.other_corner_not_run
     return {"grid_corner": _other(c), "not_run": why} if why else None
 
 
@@ -468,7 +475,6 @@ def check_system_request(
             )
         if c.source is not None:
             _check_source(c, dispatch_points[c.dispatch_point])
-    _check_corners(cases)
     unused = sorted(set(dispatch_points) - {c.dispatch_point for c in cases}, key=str)
     if unused:
         raise ContractError(
@@ -488,6 +494,7 @@ def check_system_request(
             point, label, os.devnull, case, xdpp
         )  # its own refusals, now
     cases = check_cases(cases, dyr=SYSTEM_DYR, ids=ids)
+    _check_corners(cases, dispatch_points)
     records = machine_records(campus.net)
     following = set(_following(campus, records))
     recorded = _dyr_heads(sync_lines) | {
@@ -553,25 +560,40 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
     return new, {"dispatch_points": points, "system_cases": rows}
 
 
-def _still_supplied(net, opened) -> bool:
+def _forms_island(c, net) -> bool:
+    """Whether ``c`` opens a branch and cuts a bus of ``net`` off the grid."""
+    return c.kind == "islanding" and _still_supplied(net, c.target) is None
+
+
+def _still_supplied(net, opened) -> list | None:
     """
-    Whether the grid still reaches every in-service bus with the RAW branch
-    ``opened`` open, so that opening it forms no island.
+    None when the grid no longer reaches every in-service bus with the RAW
+    branch ``opened`` open. Otherwise the branches of a shortest other path
+    between its two ends; empty when each end has a grid source of its own.
     """
     raw = raw_elements(net)
     live = {b for b, (on, _kv) in raw.buses.items() if on}
     links = [
-        {i, j}
+        (i, j, ckt)
         for (i, j, ckt), on in raw.branches.items()
-        if on and (i, j, ckt) != opened and (j, i, ckt) != opened
+        if on and {i, j} <= live and (i, j, ckt) != opened and (j, i, ckt) != opened
     ]
-    reached = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
-    grown = True
-    while grown:
-        more = {b for link in links if link & reached for b in link & live} - reached
-        reached |= more
-        grown = bool(more)
-    return live <= reached
+
+    def paths(starts):
+        found, wave = {b: [] for b in starts}, list(starts)
+        for b in wave:
+            for link in links:
+                if b in link[:2]:
+                    (far,) = {*link[:2]} - {b}
+                    if far not in found:
+                        found[far] = [*found[b], link]
+                        wave.append(far)
+        return found
+
+    grid = {b for (b, _), m in raw.machines.items() if m.kind == "swing" and m.on}
+    if not live <= set(paths(grid & live)):
+        return None
+    return paths([opened[0]]).get(opened[1], [])
 
 
 def _case_notes(c, campus, ids) -> list:
@@ -579,13 +601,12 @@ def _case_notes(c, campus, ids) -> list:
     from gridspine.handoff.campus_bundle import steam_partner  # noqa: PLC0415 (cycle)
 
     notes = []
-    if c.kind == "islanding" and _still_supplied(campus.net, c.target):
+    if c.kind == "islanding" and not _forms_island(c, campus.net):
+        path = _still_supplied(campus.net, c.target)
+        other = f"branch {', '.join(map(str, path))}" if path else "another grid source"
         notes.append(
-            f"opening branch {c.target} forms no island: another path still connects "
-            f"every bus to the grid, and only the {c.grid_corner} grid corner is run"
+            f"opening {c.target} forms no island; the site stays connected through {other}"
         )
-    elif c.kind in ONE_CORNER:
-        notes.append(ONE_CORNER[c.kind][1])
     if c.kind == "unit_trip":
         machines = raw_elements(campus.net).machines
         name = machines[c.target].name
@@ -624,7 +645,7 @@ def _case_row(c, out, point, campus, ids) -> dict:
         ],
         "outputs": case_outputs(c),
         "grid_corner": c.grid_corner,
-        "other_corner": _not_run(c),
+        "other_corner": _not_run(c, campus.net),
         "grid": [
             dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)}
             for g in case_grids(c, ids[c.raw])
@@ -963,6 +984,14 @@ def _cell(v) -> str:
     return str(v).replace("|", "\\|")
 
 
+def _event_name(row) -> str:
+    """A case row's kind for a reader; an opening that forms no island is none."""
+    corner = row["other_corner"] or {}
+    if row["kind"] == "islanding" and corner.get("not_run") != ISLANDED:
+        return "branch opening"
+    return row["kind"]
+
+
 def _system_readme(m) -> list:
     """The README's system-case sections; nothing without system cases."""
     if "system_cases" not in m:
@@ -995,7 +1024,7 @@ def _system_readme(m) -> list:
             )
         cells = [
             f"`run_{cid}.py`",
-            c["kind"],
+            _event_name(c),
             f"`{c['raw']}`",
             c["grid_corner"],
             tuple(c["target"]) if len(c["target"]) > 1 else c["target"][0],

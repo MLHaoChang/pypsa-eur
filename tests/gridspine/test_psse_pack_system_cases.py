@@ -57,7 +57,9 @@ CHAIN = "0123456789abcdef" * 4
 SOLVE = "ab" * 32  # the solve's network file
 RUN = "cd" * 32  # the smoothing run a series was read from
 HOURS = {"peak": (2030, 18), "night": (2030, 3)}
-NO_STRENGTH = "the grid's strength does not affect this case"
+ISLANDED = "the grid is disconnected, so its strength does not affect this case"
+PATH = "forms no island; the site stays connected through branch (1, 2, '2')"
+REAL = {"other_corner_not_run": ""}  # a real islanding needs no reason
 WHY = "one corner is enough for this test"
 
 
@@ -108,7 +110,7 @@ def sys_case(kind="unit_trip", /, point="peak", **kw):
         "t_end_s": 5.0,
         "channels": (FB,),
         "grid_corner": "minimum",
-        "other_corner_not_run": "" if kind == "islanding" else WHY,
+        "other_corner_not_run": WHY,
     } | {
         "unit_trip": {"target": GEN},
         "bess_trip": {"target": BESS},
@@ -502,7 +504,8 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     text = (pack / "README.md").read_text()
     assert f"- fingerprint: `{CHAIN}`" in text
     for c in CASES:
-        assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
+        name = "branch opening" if c.kind == "islanding" else c.kind  # TR2 stays
+        assert f"| `run_{c.case_id}.py` | {name} | `{c.raw}` |" in text
     assert (
         "| `dp_peak.raw` | minimum | (3, '1') | none |" in text
     )  # unit_trip: no parameters
@@ -514,11 +517,11 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
     assert "base unverified" in text
     assert "each event at both corners unless the table says why one is not run" in text
-    assert "only the minimum grid corner is run" in text  # TR2 stays: no island
+    assert f"**sys_islanding**: opening (1, 2, '1') {PATH}" in text  # TR2 stays
     not_run = "| not run | unit_trip | `dp_peak.raw` | maximum | (3, '1') |"
     assert f"{not_run} {WHY} | | |" in text
-    row = "| not run | islanding | `dp_peak.raw` | maximum | (1, 2, '1') |"
-    assert f"{row} islanding runs at one corner, see its note | | |" in text
+    row = "| not run | branch opening | `dp_peak.raw` | maximum | (1, 2, '1') |"
+    assert f"{row} {WHY} | | |" in text
     assert (
         "load DC_LOAD, period 2030 hour 3, 60 s from 600 s of the smoothing_run" in text
     )
@@ -528,7 +531,9 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert text.count(z1) == 2  # one line per dispatch point and corner
     line = "- `dp_peak.raw`, maximum corner, bus 1, id '1': Sk'' 3000 MVA, R/X 0.1, c 1: Z1 ="
     assert text.count(line) == text.count("maximum corner, bus") == 1
-    assert "| `run_sys_islanding.py` | islanding | `dp_peak.raw` | minimum |" in text
+    assert (
+        "| `run_sys_islanding.py` | branch opening | `dp_peak.raw` | minimum |" in text
+    )
     assert "| `run_sys_load_step.py` | load_step | `dp_peak.raw` | maximum |" in text
     top = (exported[0].path / "README.md").read_text()
     assert "an infinite bus, until the islanding trip; it sits behind the RAW's" in top
@@ -1210,7 +1215,8 @@ def test_a_fault_closes_the_bypasses_of_its_own_dispatch_point(tmp_path):
 def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, direct):
     hc, case, lines, grid = direct
     flipped = sys_case("islanding", case_id="flipped", target=(2, 1, "1"))
-    cable = sys_case("islanding", case_id="cable", target=CABLE)
+    plain = sys_case("islanding")
+    cable = sys_case("islanding", case_id="cable", target=CABLE, **REAL)
     one = campus_at()
     one.net.trafo.loc[1, "in_service"] = False  # TR2 out: TR1 is the only path
 
@@ -1224,20 +1230,60 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
             system_cases=cases,
             dispatch_points={"peak": at(point)},
         )
-        return {cid: c["notes"] for cid, c in m["system_cases"].items()}
+        return {
+            cid: (c["notes"], c["other_corner"]) for cid, c in m["system_cases"].items()
+        }
 
-    got = notes(campus_at(), sys_case("islanding"), flipped, cable)
-    assert "forms no island" in got["sys_islanding"][0]
-    assert "forms no island" in got["flipped"][0]
-    assert got["cable"] == [NO_STRENGTH]
-    assert (
-        "**sys_islanding**: opening branch (1, 2, '1') forms no island"
-        in (tmp_path / "p" / "README.md").read_text()
-    )
-    assert notes(one, sys_case("islanding"), flipped) == {
-        "sys_islanding": [NO_STRENGTH],
-        "flipped": [NO_STRENGTH],
+    left_out = {"grid_corner": "maximum", "not_run": WHY}
+    island = {"grid_corner": "maximum", "not_run": ISLANDED}
+    assert notes(campus_at(), plain, flipped, cable) == {
+        "sys_islanding": ([f"opening (1, 2, '1') {PATH}"], left_out),
+        "flipped": ([f"opening (2, 1, '1') {PATH}"], left_out),
+        "cable": ([], island),
     }
+    text = (tmp_path / "p" / "README.md").read_text()
+    assert f"**sys_islanding**: opening (1, 2, '1') {PATH}" in text
+    assert "| `run_sys_islanding.py` | branch opening |" in text
+    assert "| `run_cable.py` | islanding |" in text
+    real = [dataclasses.replace(c, **REAL) for c in (plain, flipped)]
+    assert notes(one, *real) == {"sys_islanding": ([], island), "flipped": ([], island)}
+
+
+def test_an_opening_that_forms_no_island_runs_at_both_corners(tmp_path, direct):
+    hc, case, lines, grid = direct
+    both = [
+        sys_case("islanding", case_id=c, grid_corner=c, **REAL)
+        for c in ("minimum", "maximum")
+    ]
+
+    def write(point, cases):
+        return PP.write_psse_pack(
+            tmp_path / "p",
+            hc,
+            case,
+            lines,
+            grid,
+            system_cases=cases,
+            dispatch_points={"peak": at(point)},
+        )["system_cases"]
+
+    rows_ = write(campus_at(), both)
+    assert [c["other_corner"] for c in rows_.values()] == [None, None]
+    z = [c["grid"][0]["z1_pu"] for c in rows_.values()]
+    assert z[0] != z[1]
+    assert ISLANDED not in (tmp_path / "p" / "README.md").read_text()
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: no case"):
+        write(campus_at(), both[:1])
+    # the other transformer is open already: a real islanding, one corner
+    one = campus_at()
+    one.net.trafo.loc[1, "in_service"] = False
+    (row,) = write(one, both[:1]).values()
+    assert row["other_corner"] == {"grid_corner": "maximum", "not_run": ISLANDED}
+    with pytest.raises(ContractError, match="maximum: grid_corner: an islanding runs"):
+        write(one, both)
+    said = [dataclasses.replace(both[0], other_corner_not_run=WHY)]
+    with pytest.raises(ContractError, match="minimum: other_corner_not_run: an island"):
+        write(one, said)
 
 
 def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
@@ -1252,24 +1298,22 @@ def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
         grid,
         system_cases=[
             sys_case("islanding", case_id="two_paths"),
-            sys_case("islanding", point="night", case_id="one_path"),
+            sys_case("islanding", point="night", case_id="one_path", **REAL),
         ],
         dispatch_points={"peak": at(campus_at()), "night": at(one, "night")},
     )
     notes = {cid: c["notes"] for cid, c in m["system_cases"].items()}
-    assert "forms no island" in notes["two_paths"][0]
-    assert "only the minimum grid corner is run" in notes["two_paths"][0]
-    assert notes["one_path"] == [NO_STRENGTH]
+    assert notes == {"two_paths": [f"opening (1, 2, '1') {PATH}"], "one_path": []}
 
 
 def test_a_grid_source_out_of_service_supplies_no_bus():
     camp = campus_at()
-    assert PP._still_supplied(camp.net, TR1)
+    assert PP._still_supplied(camp.net, TR1) == [(1, 2, "2")]
     camp.net.trafo.loc[1, "in_service"] = False
     second = pp.create_ext_grid(camp.net, 1, name="GRID2")  # on MV1, behind TR1
-    assert PP._still_supplied(camp.net, TR1)
+    assert PP._still_supplied(camp.net, TR1) == []  # a grid source on each side
     camp.net.ext_grid.loc[second, "in_service"] = False
-    assert not PP._still_supplied(camp.net, TR1)
+    assert PP._still_supplied(camp.net, TR1) is None
 
 
 def _combined_cycle(**island):

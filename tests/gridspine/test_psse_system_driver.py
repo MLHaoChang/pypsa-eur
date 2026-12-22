@@ -35,8 +35,8 @@ from tests.gridspine.test_psse_pack import _gfl_bess
 from tests.gridspine.test_psse_pack_system_cases import (
     CHAIN,
     GEN,
-    HOURS,
     SOLVE,
+    direct,  # noqa: F401 (a fixture)
     hour_of,
     parse_raw,
     source,
@@ -135,6 +135,21 @@ def test_over_a_cap_is_refused_before_a_copy_or_a_file(
     with pytest.raises(ContractError, match=why):
         _bundle(tmp_path, cases(), dispatch, camp)
     assert not (tmp_path / "b").exists()
+
+
+def test_what_is_no_case_and_no_dispatch_point_is_refused(direct):
+    hc, case, lines, _grid = direct
+    with pytest.raises(ContractError, match="'unit_trip' is not a SystemCase"):
+        SC.check_caps(["unit_trip"], 1, "x")
+    with pytest.raises(
+        ContractError, match="point peak: Campus is not a DispatchPoint"
+    ):
+        PP.check_system_request(
+            hc, case, lines, system_cases=[sys_case()], dispatch_points={"peak": hc}
+        )
+    for bad in ("AB" * 32, None, ["x"]):
+        with pytest.raises(ContractError, match="dispatch point: network_sha256: "):
+            PP.DispatchPoint(2030, 1, bad, hc, ())
 
 
 # --- which gensets run -----------------------------------------------------------------
@@ -280,21 +295,6 @@ def test_an_event_at_both_corners_needs_no_reason(tmp_path):
 def test_a_corner_left_out_says_why(tmp_path, cases, why):
     with pytest.raises(ContractError, match=why):
         _bundle(tmp_path, cases)
-
-
-@pytest.mark.parametrize(
-    ("kw", "why"),
-    [
-        ({"grid_corner": "maximum"}, "grid_corner: islanding runs at the minimum"),
-        (
-            {"other_corner_not_run": "x"},
-            "other_corner_not_run: islanding has one corner",
-        ),
-    ],
-)
-def test_an_islanding_has_one_corner(kw, why):
-    with pytest.raises(ContractError, match=f"sys_islanding: {why}"):
-        sys_case("islanding", **kw)
 
 
 @pytest.mark.parametrize("bad", ["a\nb", " x", "x" * 201, 1, None, "a\x00b"])
@@ -821,6 +821,21 @@ def test_a_wrong_type_in_the_battery_is_refused_or_read(written):
             except Exception as exc:  # noqa: BLE001
                 pytest.fail(f"{path} = {wrong!r}: {type(exc).__name__}: {exc}")
     assert len(seen) > 10
+
+
+@pytest.mark.parametrize(
+    "name", ["", "/etc/x", "../x", "a/../x", "a\\x", "a\nb", "x" * 256, "."]
+)
+def test_a_listed_name_that_is_no_plain_file_is_refused(fresh, name):
+    _edit(fresh, lambda m: m["files"].update({name: "0" * 64}))
+    with pytest.raises(ContractError, match="which is not a file inside the pack"):
+        read_manifest(fresh)
+
+
+@pytest.mark.parametrize("version", [["2"], {"2": 1}, 2])
+def test_a_battery_version_that_is_not_text_is_refused(version):
+    with pytest.raises(ContractError, match="contract_version .* is not a text"):
+        RB.cases_from_json(json.dumps({"contract_version": version, "cases": []}))
 
 
 def test_a_refusal_never_quotes_a_whole_value(fresh, tmp_path):

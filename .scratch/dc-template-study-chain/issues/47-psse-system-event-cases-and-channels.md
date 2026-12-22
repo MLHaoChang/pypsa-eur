@@ -134,4 +134,12 @@ Security (15) PR 3 plan GO with S1 to S8, 2026-12-22, recorded verbatim:
 >
 > Please send me the head when it is pushed, with a line for each of S1 to S8 that names its test.
 
+GK GridSpine (12) ruling on C1, an opening that forms no island, 2026-12-22, recorded verbatim:
+
+> Condition C1: take (b). My reason for one corner was that the grid is gone after the opening. Where another path still reaches the grid, that reason is not there, and the case is an ordinary switching event, so the rule for the other events holds: both corners, or a "not run" row with its own reason.
+> - Decide per dispatch point from the network of that point (open switches and branches included), with the function the export already has. If it cannot be decided, treat it as "still connected".
+> - The case is not called an islanding in its note and README: "opening <branch> forms no island; the site stays connected through <other path>".
+> - For a real islanding, the "not run" row gives the reason itself ("the grid is disconnected, so its strength does not affect this case"), not only "see its note". C8 is otherwise right as built.
+> - Tests: two parallel connections, one opened: two corners, the traces' source data differ, no sentence about grid strength; the second one already open: a real islanding, one corner.
+
 PR 3 as built, 2026-12-22: `cs.psse_campus` takes the cases; the campus job passes none until issue 28 builds them.

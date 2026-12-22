@@ -40,8 +40,8 @@ constant MVA on top of the converted load (D3).
 **Grid.** Every script sets the source impedance of each in-service grid
 machine to its dispatch point's short-circuit data at the case's own
 ``grid_corner`` (:data:`GRID_CORNERS`), with the battery's formula. Every kind
-runs at both corners, but one (:data:`ONE_CORNER`); a case without a twin at the
-other corner says why (``other_corner_not_run``).
+runs at both corners, but an islanding (:data:`ISLANDED`); a case without a twin
+at the other corner says why (``other_corner_not_run``).
 
 **Playback** is a zero-order hold: at each sample time ``T_EVENT + t`` the
 script sets PL to the sample's value, then runs to the next sample (the last
@@ -273,12 +273,12 @@ GRID_CORNERS = {
     "minimum": ("s_sc_min_mva", "rx_min", "skmin", "c_max"),
     "maximum": ("s_sc_max_mva", "rx_max", "skmax", "c_min"),
 }
-#: The kinds that run at one corner only, and why. The grid machine is the
+#: Why an islanding runs at the minimum corner only. The grid machine is the
 #: power flow's swing and holds its own bus voltage, so both corners start from
-#: one campus state, and an opened connection leaves its impedance out.
-ONE_CORNER = {
-    "islanding": ("minimum", "the grid's strength does not affect this case"),
-}
+#: one campus state, and an opened connection leaves its impedance out. An
+#: opening that leaves another path to the grid is no islanding (``psse_pack``
+#: reads that from the dispatch point's network).
+ISLANDED = "the grid is disconnected, so its strength does not affect this case"
 #: What a playback series was read from (``PlaybackSource.kind``).
 SOURCE_KINDS = ("hires_window", "smoothing_run")
 
@@ -324,7 +324,7 @@ class PlaybackSource:
                 f"playback source: {name}: {quoted(getattr(self, name))} {why}"
             )
 
-        if not isinstance(self.kind, str) or self.kind not in SOURCE_KINDS:
+        if self.kind not in SOURCE_KINDS:
             no("kind", f"is not one of {list(SOURCE_KINDS)}")
         _check_hour(self, "playback source", "digest", "network_sha256")
         for name in ("start_s", "length_s", "dispatch_load_mw"):
@@ -467,17 +467,6 @@ class SystemCase:
                 f"other_corner_not_run: {quoted(why)} is not one line of at most "
                 f"{MAX_REASON} characters",
             )
-        if self.kind in ONE_CORNER:
-            corner, reason = ONE_CORNER[self.kind]
-            if self.grid_corner != corner:
-                _fail(
-                    cid,
-                    f"grid_corner: {self.kind} runs at the {corner} corner only: {reason}",
-                )
-            if why:
-                _fail(
-                    cid, f"other_corner_not_run: {self.kind} has one corner: {reason}"
-                )
 
     def _check_clear_branch(self):
         cid = self.case_id
