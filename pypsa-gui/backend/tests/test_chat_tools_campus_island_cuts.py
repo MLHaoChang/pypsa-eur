@@ -11,11 +11,14 @@ like the other multi-solve jobs, so it goes through the confirmation card in
 Expert and in Guided, and it checks the edit lock of the project it NAMES
 before it starts, as the HTTP handler does.
 """
+import json
+
 import pytest
 from fastapi import HTTPException
 
 from db.models import Project, User
 from harness import confirm
+from harness.results import _truncate_result
 from services import campus_island_cuts as cic
 from services import chat_tools, project_registry
 from services.chat_tools_schema import TOOL_ROUTES, TOOLS, safety_tier_for
@@ -67,11 +70,31 @@ def test_the_read_tool_answers_the_cuts_and_the_job(hub, monkeypatch):
 
     monkeypatch.setattr(projects, "_check_project_lock", lambda *a: pytest.fail("a read checks no lock"))
     seen = []
-    monkeypatch.setattr(cic, "get_cuts", lambda p: seen.append(p) or {"proposed": [], "applied": []})
+    monkeypatch.setattr(cic, "get_cuts", lambda p: seen.append(p) or {"proposed": [], "applied": [], "trials": []})
     monkeypatch.setattr(cic, "apply_status", lambda p: {"state": "running", "trials": 1})
     out = chat_tools.DISPATCHERS["campus_island_cuts"](project_id="Cut Chat Hub")
-    assert out == {"proposed": [], "applied": [], "job": {"state": "running", "trials": 1}}
+    assert out == {"proposed": [], "proposed_total": 0, "applied": [], "applied_total": 0, "trials": [],
+                   "job": {"state": "running", "trials": 1}}
     assert isinstance(seen[0], Project) and seen[0].name == "Cut Chat Hub"
+
+
+def test_the_read_tool_answers_a_long_plan_with_its_first_cuts_and_how_many_there_are(hub, monkeypatch):
+    """Every hour is judged: a year can have thousands, and the model would read a cut-off preview."""
+    cut = {"period": 2030, "scenario": "seamless", "event": "E3", "kind": "headroom_up", "required": 12.5,
+           "current": 11.0, "delta": 1.5, "unit": "MW", "binding": "frequency collapse: no grid-forming headroom",
+           "derivation": "headroom: what the event takes", "heuristic": True, "feasible": True, "note": None,
+           "applicable": True, "reason": "", "candidate": "bess", "added_mw": 1.5, "estimate": 1e6,
+           "label": "estimate (primal): the unit's capital cost, not a solve"}
+    many = [{**cut, "hour": h} for h in range(8760)]
+    put = [{k: c[k] for k in ("period", "hour", "scenario", "kind", "required")} for c in many]
+    monkeypatch.setattr(cic, "get_cuts", lambda p: {
+        "limit": cic.LIMIT, "max_trials": 3, "proposed": many, "applied": put,
+        "trials": [{"trial": n, "added": put, "objective": 1e8, "verdict": "fails in 1 hour"} for n in (1, 2, 3)]})
+    monkeypatch.setattr(cic, "apply_status", lambda p: None)
+    out = chat_tools.DISPATCHERS["campus_island_cuts"](project_id="Cut Chat Hub")
+    assert [c["hour"] for c in out["proposed"]] == [0, 1, 2] and len(out["applied"]) == 3
+    assert (out["proposed_total"], out["applied_total"], out["trials"][0]["added_total"]) == (8760, 8760, 8760)
+    assert _truncate_result(out) == json.loads(json.dumps(out))
 
 
 def test_the_apply_tool_starts_the_job_for_the_named_project_as_its_user(hub, seeded_identity, monkeypatch):
