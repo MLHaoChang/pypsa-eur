@@ -69,7 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import NO_SOLUTION, P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
+from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
 from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
@@ -526,10 +526,10 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
     lost = [key for key, r in results.items() if not r.converged and not r.no_supply]
     if lost:
-        count = f"the load flow {NO_SOLUTION} in {len(lost)} of {len(results)} hours"
+        count = f"the load flow found no solution in {len(lost)} of {len(results)} hours"
         if len(lost) == len(results):
             where = f"any of the {len(lost)} studied hours" if len(lost) > 1 else "the studied hour"
-            why = f"Not judged: the load flow {NO_SOLUTION} in {where}."
+            why = f"Not judged: the load flow found no solution in {where}."
         else:
             only = ", so the size is for the other hours only" if solved else ""
             why = f"T{count[1:]}{only}. First one: period {lost[0][0]}, hour {lost[0][1]}."

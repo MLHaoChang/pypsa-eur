@@ -6,12 +6,14 @@ Two transformers of 63 and 5 MVA side by side carry about 25 MVA well. With
 the large one out the small one cannot, and the load flow has no solution.
 """
 
+import dataclasses
 import re
 
 import pandas as pd
 import pytest
 
 from gridspine.ingest.campus import build_campus
+from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
 from gridspine.static import campus_invest as I
 from gridspine.static.campus_reactive import ReactiveRequirement
@@ -444,8 +446,7 @@ def test_the_compensation_has_no_size_when_no_hour_has_a_solution(loads, where):
     ).all()
 
 
-@pytest.mark.parametrize("loads", [(25.0, 5000.0), (5000.0,)])
-def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(loads):
+def test_the_joint_optimisation_ends_when_an_hour_has_no_solution():
     from gridspine.static.campus_milp import select_assets_milp
 
     spec = lopsided(63.0)
@@ -453,7 +454,7 @@ def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(loads):
         x["existing"] = True
     hourly = pd.DataFrame(
         [{"unit_id": "DC_LOAD", "period": 2030, "hour": h, "p_mw": -p, "status": 1}
-         for h, p in enumerate(loads)]
+         for h, p in enumerate((25.0, 5000.0))]
     )  # fmt: skip
     out = select_assets_milp(spec, hourly, hourly[["period", "hour"]], LIBRARY, REQ, PROFILE,
                              F.SizingCriteria(margin=0.0))  # fmt: skip
@@ -463,9 +464,20 @@ def test_the_joint_optimisation_ends_when_an_hour_has_no_solution(loads):
     assert "pass" not in set(rows.drop("switchgear"))
 
 
-def test_the_purchases_do_not_read_a_missing_size_as_zero():
-    _, left = purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
+def test_the_purchases_do_not_read_a_missing_size_as_zero(monkeypatch):
+    # the hour has a load flow, and its reactive correction has none
+    need = I.reactive_need
+    monkeypatch.setattr(
+        I, "reactive_need",
+        lambda *a, **k: dataclasses.replace(need(*a, **k), converged=False),
+    )  # fmt: skip
+    _, left = purchases(lopsided(63.0), {"DC_LOAD": 25.0})
     assert "compensation is not sized: no studied hour has a load flow result" in left
+
+
+def test_nothing_is_bought_when_no_hour_has_a_solution():
+    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+        purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
 
 
 def test_an_overload_by_the_design_margin_only_is_repaired_too():
