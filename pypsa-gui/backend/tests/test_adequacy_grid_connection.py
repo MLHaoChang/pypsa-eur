@@ -385,3 +385,36 @@ def test_one_physical_connection_moves_the_fingerprint_and_marks_an_older_study(
     assert outdated(record, n) is False
     n.links["physical_connection"] = "cable 1"
     assert network_fingerprint(n) != plain and outdated(record, n) is True
+
+
+@pytest.mark.parametrize("protects, response, fails, words", [
+    ((), 1.0, 0.1, "connections it watches"),
+    (("a",), 0.0, 0.1, "start"),
+    (("a",), np.inf, 0.1, "start"),
+    (("a",), 1.0, 1.01, "fail"),
+    (("a",), 1.0, -0.01, "fail"),
+])  # fmt: skip
+def test_the_sampler_refuses_a_control_it_cannot_draw(protects, response, fails, words):
+    with pytest.raises(ValueError, match=words):
+        M.ReliefControl(protects, response, fails)
+
+
+def test_a_long_list_of_names_is_cut_and_counted():
+    from services.adequacy.grid_connection import _quoted
+
+    assert _quoted("abcde") == "“a”, “b”, “c”, “d” and “e”"
+    assert _quoted(iter("abcdefg")) == "“a”, “b”, “c”, “d”, “e” and 2 more"
+
+
+def test_a_connection_is_looked_for_where_there_is_no_generator():
+    from services.adequacy.grid_connection import _grid_units
+
+    n = _site()
+    n.remove("Generator", "supply")
+    assert _grid_units(n, {"grid", "site"}) == []
+
+
+def test_import_links_that_do_not_separate_and_have_no_size_hide_nothing():
+    n = _site(links=(("a", 0.0), ("b", 0.0)))
+    n.add("Line", "around", bus0="grid", bus1="site", s_nom=10.0, x=0.1)
+    assert _fleet(n).connection_unknown == ()
