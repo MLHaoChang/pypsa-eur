@@ -91,6 +91,8 @@ Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 
 ## Added after the second round
 
 - **Share of a fixed reference (HYBRID-GOAL-1):** may exceed 100 %. "A share is at most 1" (R12, K11) holds only for a share of a contract (GK A2 (9)).
+- **`Index.beside`, agreed with P0's new builder:** figures shown beside, never used for a target, a curve or the verdict: a battery's help against an overload (BATTERY-RELIEF-1), re-dispatch, and perhaps issue 31. No rule on their direction. A stated control is a project input.
+- **Units without a price, agreed:** no `capex_eur`, every sum names them. Sets with the same unpriced units compare by their known part; otherwise the known part is the least a set costs. Nothing is "proven" while a set that may cost less is open. Test: the data centre, where every set that reaches the goal has the unpriced transformer.
 - **R13 (LATE-DELIVERY-1):** a product goal carries its make-up period: days, default 30, with its source.
 - **Battery cost:** 973,371.9 EUR/MW from its parts, issue 06, point 2. Not calculated back.
 - **UX (64):** GO for the two marks. Mark "Not validated" is never green; the reason stands below: "No load flow was run for the outages. Overloads and voltage problems inside the site's network are not counted, so the real shortfall can be higher." When something is held back, the page says what. The answer names the cost of first dimensioning when there is one.
