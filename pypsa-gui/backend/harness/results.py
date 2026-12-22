@@ -97,6 +97,18 @@ def _truncate_result(result: Any, limit: int = 4000) -> Any:
     return result
 
 
+# Tools whose tool_result frame feeds a card that needs the whole result. Each
+# caps its own payload (live_fetch_tariff: `live_fetch_tool.RESULT_MAX_CHARS`,
+# 40 000, P5); the limit adds room for the loop's own keys (`_assurance`).
+FRAME_LIMITS: dict[str, int] = {"live_fetch_tariff": 48_000}
+
+
+def frame_result(tool_name: str, result: Any) -> Any:
+    """The result as the chat's tool_result frame carries it (SCU 05 PR4c3b):
+    `_truncate_result` at the tool's own frame limit, 4000 by default."""
+    return _truncate_result(result, limit=FRAME_LIMITS.get(tool_name, 4000))
+
+
 def _truncation_marker(total: int, shown: int, hint: str | None = None) -> str:
     """The explicit sentinel appended when a tool result is cut for the model.
     `hint` (issue 16) names the tool's own paging when it has one."""

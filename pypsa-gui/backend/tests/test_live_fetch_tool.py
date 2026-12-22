@@ -1768,3 +1768,68 @@ def test_values_past_the_held_cap_have_no_page(held_tool, monkeypatch):
     _card, out = _run(held_tool.tool)
     assert [v["page"] for v in out["values"]] == [1, None]
     assert len(_held_entry(held_tool, out).values) == 1
+
+
+# --- PR4c3b second pass: the chat's tool_result frame keeps the whole result ---
+
+
+def _big_result(n: int) -> dict:
+    """A live_fetch_tariff result shaped like `_payload`, with n values whose
+    quotes are at the held cap (300 characters)."""
+    quote = "q" * 300
+    return {
+        "summary": T._SUMMARY,
+        "fetch_id": "att-1",
+        "source": {
+            "host": "tariffs.fixture.test",
+            "final_host": "tariffs.fixture.test",
+        },
+        "values": [
+            {
+                "page": i + 1,
+                "item_id": f"item_{i}",
+                "period": T._fence("2026"),
+                "value": 0.01 * i,
+                "unit": "per_kwh",
+                "source_value": T._fence("1,00"),
+                "source_unit": T._fence("ct/kWh"),
+                "span": {"loc": T._fence("row"), "quote": T._fence(quote)},
+            }
+            for i in range(n)
+        ],
+        "values_total": n,
+        "refused": [],
+        "refused_total": 0,
+        "next": T._NEXT,
+        "links": [],
+        "truncated": False,
+    }
+
+
+def test_the_chat_frame_keeps_a_live_lookup_result_whole_up_to_its_cap():
+    from harness.results import _truncate_result, frame_result
+
+    big = _big_result(8)
+    assert len(json.dumps(big)) > 4000
+    assert _truncate_result(big).get("_truncated") is True  # the default cap cuts it
+    assert frame_result("live_fetch_tariff", big) == big  # the card can read it
+    at_cap = _big_result(1)
+    while len(json.dumps(_big_result(len(at_cap["values"]) + 1))) <= T.RESULT_MAX_CHARS:
+        at_cap = _big_result(len(at_cap["values"]) + 1)
+    assert frame_result("live_fetch_tariff", at_cap) == at_cap
+    # Every other tool keeps the default cap.
+    assert frame_result("list_components", big).get("_truncated") is True
+
+
+def test_the_loop_sends_the_frame_result_on_both_tool_result_paths():
+    import inspect
+
+    from harness import loop
+
+    big = _big_result(8)
+    kind, frame = next(loop._served_late("call-1", "live_fetch_tariff", big, []))
+    assert (kind, frame["result"]) == ("tool_result", big)
+    # The ordinary success path builds its frame the same way.
+    assert '"result": frame_result(tool_name, result_for_model)' in inspect.getsource(
+        loop
+    )
