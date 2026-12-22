@@ -5,6 +5,7 @@ figure hold a NaN in ``options[].applied[].pricing.inv_energy_fom_share``. The
 response encoder refuses NaN, so the route answered 500 and the redundancy
 table never loaded.
 """
+
 from __future__ import annotations
 
 import json
@@ -23,14 +24,21 @@ def _old_table() -> dict:
         "cost_at_target_eur": 1234.5,
         "achieved_ens_mwh": 0.0,
         "meets_target": True,
-        "applied": [{"name": "eh_spare_storage", "pricing": {
-            "technology": "battery",
-            "inv_power_fom_share": 0.0,
-            "inv_energy_fom_share": float("nan"),
-        }}],
+        "applied": [
+            {
+                "name": "eh_spare_storage",
+                "pricing": {
+                    "technology": "battery",
+                    "inv_power_fom_share": 0.0,
+                    "inv_energy_fom_share": float("nan"),
+                },
+            }
+        ],
     }
-    return {"options": [option],
-            "selection": {"selected_id": "base", "dominated": [option]}}
+    return {
+        "options": [option],
+        "selection": {"selected_id": "base", "dominated": [option]},
+    }
 
 
 def _assert_readable(r):
@@ -38,8 +46,8 @@ def _assert_readable(r):
     body = json.loads(r.text, parse_constant=lambda c: pytest.fail(f"{c} on the wire"))
     for option in (body["options"][0], body["selection"]["dominated"][0]):
         pricing = option["applied"][0]["pricing"]
-        assert pricing["inv_energy_fom_share"] is None   # missing, never 0
-        assert pricing["inv_power_fom_share"] == 0.0     # a stated zero stays
+        assert pricing["inv_energy_fom_share"] is None  # missing, never 0
+        assert pricing["inv_power_fom_share"] == 0.0  # a stated zero stays
         assert option["cost_at_target_eur"] == 1234.5
         assert option["meets_target"] is True
 
@@ -49,7 +57,8 @@ def test_no_comparison_is_204(client):
 
 
 def test_an_old_saved_study_with_a_blank_share_opens(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     name = hub_project(client, install_network, "old-redundancy")
     session_state(client)["eh_redundancy_comparison"] = _old_table()
     _assert_readable(client.get(URL))
@@ -61,8 +70,9 @@ def test_an_old_saved_study_with_a_blank_share_opens(
     _assert_readable(client.get(URL))
 
 
-def test_the_assistant_reads_the_same_nulls(client, install_network, session_state,
-                                            _auth_db):
+def test_the_assistant_reads_the_same_nulls(
+    client, install_network, session_state, _auth_db
+):
     from services import chat_tools
     from tests.test_eh_study_edited_since import _as_session
 
