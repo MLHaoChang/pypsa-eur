@@ -197,17 +197,24 @@ def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
     refused by name unless ``reader``, a module name, is in ``SWITCH_READERS``.
-    An empty block counts as none.
+    An empty block counts as none. A block beside ``campus``, where nothing
+    reads it, is refused for every reader.
     """
     block = spec.get("campus") if isinstance(spec, dict) else None
     if not isinstance(block, dict):
         return
-    found = [key for key in BLOCKS if block.get(key)]
+    beside = [key for key in BLOCKS if spec.get(key)]
+    found = [key for key in BLOCKS if key in beside or block.get(key)]
     if found and reader not in SWITCH_READERS:
         named = " and ".join(found)
         raise ContractError(
             f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
             f"and give a wrong result. Take the {named} out of the campus file and save it."
+        )
+    if beside:
+        raise ContractError(
+            f"Campus file: {' and '.join(beside)} stand beside “campus”, where no study reads them. "
+            "Move them under “campus”, or take them out of the file."
         )
 
 
@@ -467,7 +474,7 @@ def check_load_interruption(where, kind, spec, control) -> dict:
     The interruption fields of one unit, checked: for a load ``ride_through_s``
     (the longest interruption it survives) and ``restart_time_h``, each
     ``{value, source, note}`` or None when not entered, never a stored default;
-    for a battery ``takes_over_without_gap``, False when not entered. True needs
+    for a battery ``takes_over_without_gap``, None when not entered. True needs
     ``control``, the control of the unit's island block, to be grid-forming.
     ``kind`` is one of ``INTERRUPTION_FIELDS``.
     """
@@ -475,7 +482,9 @@ def check_load_interruption(where, kind, spec, control) -> dict:
         return {
             f: _number(where, f, spec[f]) if f in spec else None for f in _LOAD_NUMBERS
         }
-    takes = spec.get(TAKES_OVER, False)
+    if TAKES_OVER not in spec:
+        return {TAKES_OVER: None}
+    takes = spec[TAKES_OVER]
     if not isinstance(takes, bool):
         raise ContractError(
             f"{where}.{TAKES_OVER} must be true or false, got {_short(takes)}"

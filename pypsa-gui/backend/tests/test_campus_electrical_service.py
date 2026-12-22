@@ -179,8 +179,23 @@ def test_a_file_that_is_no_campus_but_names_switches_is_not_replaced(hub, raw):
     assert path.read_bytes() == raw
 
 
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub):
-    path, text = _with_blocks(hub, switches=SWITCHES)
+@pytest.mark.parametrize("blocks, named", [({"switches": SWITCHES}, "switches"), ({"interlocks": INTERLOCKS}, "interlocks")])
+@pytest.mark.parametrize("draft", [ce.draft, ce.planned_draft])
+def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named, draft):
+    path, text = _with_blocks(hub)
+    path.write_text(text := text + yaml.safe_dump(blocks))
+    with pytest.raises(HTTPException) as exc:
+        draft(hub, overwrite=True)
+    assert exc.value.status_code == 422
+    assert f"The campus file has {named}, which a new draft would delete" in exc.value.detail
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+    path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
+    if beside:
+        path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()

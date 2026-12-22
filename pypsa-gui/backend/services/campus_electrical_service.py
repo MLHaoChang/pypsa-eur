@@ -1947,7 +1947,7 @@ def _refuse_dropping_switches(path: Path) -> None:
         spec = None
     campus = spec.get("campus") if isinstance(spec, dict) else None
     if isinstance(campus, dict):
-        found = [key for key in SWITCH_BLOCKS if campus.get(key)]
+        found = [key for key in SWITCH_BLOCKS if campus.get(key) or spec.get(key)]
     else:
         found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
     if found:

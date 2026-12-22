@@ -26,6 +26,7 @@ from gridspine.drivers import campus_study as cs
 from gridspine.ingest import campus as ingest
 from gridspine.ingest.aggregate import aggregate, freeze
 from gridspine.ingest.campus import build_campus, load_campus
+from gridspine.ranking.campus import campus_metrics
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_invest import select_assets
@@ -82,6 +83,14 @@ def interlocks_only():
     return spec
 
 
+def beside(spec, *blocks):
+    """``spec`` with ``blocks`` one level up, beside ``campus``."""
+    spec = copy.deepcopy(spec)
+    for key in blocks:
+        spec[key] = spec["campus"].pop(key)
+    return spec
+
+
 def stored_run(run, spec):
     run.mkdir(exist_ok=True)
     (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec, sort_keys=False))
@@ -109,14 +118,20 @@ ENTRIES = {
     "aggregate": lambda s, d: aggregate(s),
     "freeze": lambda s, d: freeze(s, {}),
     "freeze, detailed only": lambda s, d: freeze(s, {}, aggregated=False),
+    "campus_metrics": lambda s, d: campus_metrics(None, None, s),
 }
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
 @pytest.mark.parametrize(
     "spec, named",
-    [(two_bars(), "switches"), (interlocks_only(), "interlocks")],
-    ids=["switches", "interlocks"],
+    [
+        (two_bars(), "switches"),
+        (interlocks_only(), "interlocks"),
+        (beside(two_bars(), "switches"), "switches"),
+        (beside(interlocks_only(), "interlocks"), "interlocks"),
+    ],
+    ids=["switches", "interlocks", "switches beside", "interlocks beside"],
 )
 def test_every_entry_refuses_a_campus_with_switches_by_name(
     tmp_path, entry, spec, named
@@ -126,14 +141,39 @@ def test_every_entry_refuses_a_campus_with_switches_by_name(
     assert not (tmp_path / "run").exists()
 
 
-def test_both_blocks_are_named():
+def both_blocks():
     spec = two_bars()
     spec["campus"]["interlocks"] = interlocks_only()["campus"]["interlocks"]
+    return spec
+
+
+@pytest.mark.parametrize("up", [(), ("switches",), ("interlocks",), S.BLOCKS])
+def test_both_blocks_are_named(up):
+    spec = beside(both_blocks(), *up)
     with pytest.raises(
         ContractError,
         match="switches and interlocks are not supported yet.*Take the switches and interlocks out",
     ):
         build_campus(spec)
+
+
+@pytest.mark.parametrize("up", [("switches",), ("interlocks",), S.BLOCKS])
+def test_a_block_beside_the_campus_is_refused_for_a_listed_reader_too(up):
+    named = " and ".join(up)
+    with pytest.raises(ContractError) as exc:
+        build_campus(beside(both_blocks(), *up), reader=READER)
+    assert str(exc.value) == (
+        f"Campus file: {named} stand beside “campus”, where no study reads them. "
+        "Move them under “campus”, or take them out of the file."
+    )
+
+
+def test_the_ranking_refuses_switches_also_when_the_study_reads_them(monkeypatch):
+    listed = S.SWITCH_READERS | {"gridspine.drivers.campus_study"}
+    monkeypatch.setattr(S, "SWITCH_READERS", listed)
+    S.refuse_switches(two_bars(), cs.__name__)
+    with pytest.raises(ContractError, match="switches are not supported yet"):
+        campus_metrics(None, None, two_bars())
 
 
 @pytest.mark.parametrize("select", [select_assets, select_assets_milp])
@@ -170,6 +210,7 @@ def test_the_investment_choice_refuses_switches(select):
 def test_an_empty_block_counts_as_no_switches(empty):
     spec = campus_spec()
     spec["campus"].update(switches=empty, interlocks=empty)
+    spec.update(switches=empty, interlocks=empty)
     campus = build_campus(spec)
     assert campus.switches == {} and campus.interlocks == {}
     assert campus.net.switch.empty
@@ -195,7 +236,6 @@ def test_the_gate_leaves_a_file_that_is_no_campus_to_its_reader(spec):
 
 GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
-CALLER = "takes a description that its only caller, campus_study, read through the gate"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 LIBRARY = "names the kinds of the equipment library"
@@ -220,7 +260,7 @@ HOW = {
     "gridspine/ingest/psse_import.py": GRID,
     "gridspine/producers/campus.py": DRAFT,
     "gridspine/producers/pypsa_nodal.py": GRID,
-    "gridspine/ranking/campus.py": CALLER,
+    "gridspine/ranking/campus.py": GATE,
     "gridspine/readback/results.py": GRID,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
@@ -363,20 +403,10 @@ def test_the_table_says_what_the_modules_do():
         assert calls == (how == GATE), module
 
 
-def test_only_the_study_calls_the_ranking_of_a_campus():
-    callers = {
-        module
-        for folder in ("gridspine", "pypsa-gui/backend")
-        for module, tree in _modules(folder, "campus_metrics")
-        if _calls(tree, "campus_metrics")
-    }
-    assert callers == {"gridspine/drivers/campus_study.py"}
-
-
 def test_every_function_that_reads_them_from_a_campus_file_is_listed():
     found = {}
     for module, how in HOW.items():
-        if how in (GATE, BUILT, CALLER):
+        if how in (GATE, BUILT):
             names = _raw_readers(ast.parse((ROOT / module).read_text()))
             if names:
                 found[module] = names
@@ -384,7 +414,10 @@ def test_every_function_that_reads_them_from_a_campus_file_is_listed():
 
 
 def _wrong_readers(module, tree):
-    """The ``build_campus`` calls that name a reader other than their own listed module."""
+    """
+    The ``build_campus`` calls that name a reader other than their own listed
+    module, and the ``refuse_switches`` calls that name another than their own.
+    """
     name = module.removeprefix("pypsa-gui/backend/")[:-3].replace("/", ".")
     wrong = []
     for call in _calls(tree, "build_campus"):
@@ -392,12 +425,19 @@ def _wrong_readers(module, tree):
         own = [isinstance(r, ast.Name) and r.id == "__name__" for r in given]
         if given and not (all(own) and name in S.SWITCH_READERS):
             wrong.append(ast.unparse(call))
+    for call in _calls(tree, "refuse_switches"):
+        given = [ast.unparse(a) for a in call.args[1:]]
+        given += [ast.unparse(k.value) for k in call.keywords if k.arg != "spec"]
+        # build_campus hands on the reader its own callers name, checked above
+        handed_on = module == "gridspine/ingest/campus.py" and given == ["reader"]
+        if given != ["__name__"] and not handed_on:
+            wrong.append(ast.unparse(call))
     return wrong
 
 
 def test_only_a_module_on_the_list_names_itself_as_a_reader():
     for folder in ("gridspine", "pypsa-gui/backend"):
-        for module, tree in _modules(folder, "build_campus"):
+        for module, tree in _modules(folder, "build_campus", "refuse_switches"):
             assert _wrong_readers(module, tree) == [], module
 
 
@@ -413,6 +453,17 @@ def test_only_a_module_on_the_list_names_itself_as_a_reader():
             False,
         ),
         ("gridspine/static/switches.py", "build_campus(s, **kw)", False),
+        ("gridspine/static/campus_sc.py", "S.refuse_switches(s, __name__)", True),
+        ("gridspine/static/campus_sc.py", "refuse_switches(s, reader=__name__)", True),
+        (
+            "gridspine/static/campus_sc.py",
+            "refuse_switches(s, 'gridspine.static.switches')",
+            False,
+        ),
+        ("gridspine/static/campus_sc.py", "refuse_switches(s, reader)", False),
+        ("gridspine/static/campus_sc.py", "refuse_switches(s, **kw)", False),
+        ("gridspine/ingest/campus.py", "refuse_switches(spec, reader)", True),
+        ("gridspine/ingest/campus.py", "refuse_switches(spec, READER)", False),
     ],
 )
 def test_the_check_of_the_readers_finds_a_borrowed_name(module, call, ok):
@@ -759,7 +810,7 @@ def _unit(name, **fields):
 def test_the_interruption_fields_are_kept_with_their_source_and_none_is_filled_in():
     assert build_campus(campus_spec()).load_interruption == {
         "DC_LOAD": {"ride_through_s": None, "restart_time_h": None},
-        "BESS1": {"takes_over_without_gap": False},
+        "BESS1": {"takes_over_without_gap": None},
     }
     spec = _unit("DC_LOAD", ride_through_s=t(0.02, "datasheet"), restart_time_h=t(0.0))
     campus = build_campus(spec)
@@ -815,14 +866,17 @@ def test_only_a_grid_forming_battery_takes_over_without_a_gap():
             ContractError, match="only a battery with grid-forming control"
         ):
             build_campus(spec)
-    build_campus(_unit("BESS1", takes_over_without_gap=False))
+    # "no" stays apart from "not entered"
+    said_no = build_campus(_unit("BESS1", takes_over_without_gap=False))
+    assert said_no.load_interruption["BESS1"] == {"takes_over_without_gap": False}
 
 
-def test_a_battery_that_takes_over_says_true_or_false():
+@pytest.mark.parametrize("value", ["yes", None])
+def test_a_battery_that_takes_over_says_true_or_false(value):
     with pytest.raises(
         ContractError, match="BESS1.takes_over_without_gap must be true or false"
     ):
-        build_campus(_unit("BESS1", takes_over_without_gap="yes", island=gfm_bess()))
+        build_campus(_unit("BESS1", takes_over_without_gap=value, island=gfm_bess()))
 
 
 @pytest.mark.parametrize("unit", ["PV1", "GEN1"])

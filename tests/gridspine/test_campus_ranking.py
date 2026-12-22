@@ -165,10 +165,11 @@ def test_a_unit_missing_from_the_campus_is_refused():
 def test_the_campus_ranking_stays_engine_free():
     """Same cage as the case39 ranking: pandas/numpy over the stage
     artifacts. Widened, as a decision, by the campus schema and ``select``,
-    whose top-k with tie spreading this reuses."""
+    whose top-k with tie spreading this reuses, and by the switch schema,
+    whose gate refuses a campus the groups would get wrong."""
     import gridspine.ranking.campus as mod
     allowed = {"numpy", "pandas", "collections", "gridspine.schema.contracts", "gridspine.schema.campus",
-               "gridspine.ranking.select"}
+               "gridspine.schema.switches", "gridspine.ranking.select"}
     tree = ast.parse(open(mod.__file__, encoding="utf-8").read())
     imported = set()
     for node in ast.walk(tree):

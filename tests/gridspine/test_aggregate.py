@@ -1271,7 +1271,7 @@ def test_a_battery_that_takes_over_without_a_gap_is_aggregated_and_the_loss_is_n
     assert not any(
         "takes_over_without_gap" in u for u in agg.spec["campus"]["units"].values()
     )
-    assert campus.load_interruption["BESS_ROOT"] == {"takes_over_without_gap": False}
+    assert campus.load_interruption["BESS_ROOT"] == {"takes_over_without_gap": None}
     (note,) = [a for a in agg.assumptions if "without a gap" in a]
     assert inside in note and "BESS_ROOT" in note
     spec = plant()
