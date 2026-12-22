@@ -3,7 +3,7 @@
 PR head: `42b56406a27ab2adb6d4ec51ddd02c5c4345f040` on `claude/island-study-not-checked`. Nothing left to build. This note is only on the holding branch `claude/island-study-not-checked-fixes`; never put it on the PR.
 
 ## 2a: open
-- OKs on 85d96c5cbe94689b04935214f11a709dd41661e9, all without asks: UX (67), Security (14), GK A (74), second pass (16). All need renewal on the new head (three commits of code and tests since); the sha is sent to all four.
+- OKs on 85d96c5cbe94689b04935214f11a709dd41661e9, all without asks: UX (67), Security (14), GK A (74), second pass (16). Now: UX (68), Security (15), GK A (74, offline, context nearly full), second pass (18). All need renewal on the new head (two commits since: db689be9 and 42b56406); the sha is sent to all four.
 - CI on 85d96c5c had three causes, all fixed in the new head:
   1. `test_the_harness_run_profiles_are_unchanged`: "Fuel on site" was a gate of the pinned `eh_datacenter@1`. Now in `DC_NOT_GATED`; pins untouched. A gate needs `eh_datacenter@2`, its own PR. GK A (74) was asked and has not answered.
   2. Pilot case `grid-readiness/1`: `GRID` not_checked 27 -> 28.
