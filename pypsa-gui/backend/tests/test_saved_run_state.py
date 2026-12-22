@@ -244,6 +244,49 @@ def test_a_check_file_that_says_nothing_reads_as_no_check(tmp_path, text):
     assert saved_solve.read_check(tmp_path) is None
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"state": "zzz"},
+        {"reason": 1},
+        {"reason": "x" * 10_000},
+        {"network": None},
+        {"network": "x" * 100_000},
+        {"network_sha256": 5},
+        {"solved": 5},
+        {"solved": ["a"]},
+        {"solved": [1, "b"]},
+        {"solved": ["a", 2]},
+    ],
+)
+def test_a_check_file_of_another_shape_reads_as_no_check(tmp_path, damage):
+    saved_solve.write_check(
+        tmp_path, runs.SavedRun("current", None, "0" * 64, ("a", None)), "network.nc"
+    )
+    whole = saved_solve.read_check(tmp_path)
+    assert whole["solved"] == ["a", None]
+    (tmp_path / saved_solve.CHECK_FILE).write_text(json.dumps(whole | damage))
+    assert saved_solve.read_check(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("solver_config.json", "[1]"),
+        ("solver_config.json", "[" * 200_000),
+        ("user_ts.json", "[1]"),
+        ("metadata.json", "[1]"),
+    ],
+)
+def test_a_project_file_of_another_shape_is_refused(hub, row, name, text):
+    folder = project_registry.project_dir(row())
+    (folder / name).write_text(text)
+    with pytest.raises(HTTPException) as err:
+        saved_solve.require(folder, "Hub")
+    assert err.value.detail["error_kind"] == "saved_solve_out_of_date"
+    assert runs.UNREADABLE in err.value.detail["message"]
+
+
 def test_the_guided_studys_own_solve_is_recorded_as_current(tmp_path):
     """Its run stamp named the run, so the saved project is not judged; the file it read is recorded."""
     nc = tmp_path / ce.study_solve_file()

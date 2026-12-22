@@ -1481,7 +1481,7 @@ def _forget_solve_check(staging: pathlib.Path) -> None:
     """The planning run's solve check, when the bundle holds one, names a network file on the machine it came from:
     that path is never opened here, so the run is not verified (GridSpine coherence 01)."""
     run = staging / "gridspine" / "run"
-    if saved_solve.read_check(run) is not None:
+    if (run / saved_solve.CHECK_FILE).is_file():
         saved_solve.write_check(run, SavedRun("unknown", saved_solve.IMPORTED, ""), "")
 
 
