@@ -185,8 +185,10 @@ def test_no_import_solves_under_a_firm_agreement_with_a_minimum_size():
     assert o["cost_at_target_eur"] == pytest.approx(ALL_ON_SITE + 40.0 * CC)
 
 
-def test_a_link_with_size_limits_per_period_is_refused_by_name():
-    n = network(None, periods=[2030, 2040])
+@pytest.mark.parametrize("sized", [True, False])
+def test_a_link_with_size_limits_per_period_is_refused_by_name(sized):
+    """The solve sizes its steps, whether the link itself is entered as sized or as fixed."""
+    n = network(None, periods=[2030, 2040], p_nom_extendable=sized)
     n.meta["vintage_bounds"] = {
         "Link": {LINK: {"2030": {"p_nom_min": 0.0, "p_nom_max": 60.0}}}
     }
@@ -209,6 +211,15 @@ def test_the_reserve_margin_refusal_shows_on_the_cap():
         "the reserve margin needs a grid import of a fixed size, and the solve sizes "
         f"“{LINK}”. Give it a fixed size, or turn the reserve margin off"
     )
+
+
+def test_a_cap_without_a_solution_gives_no_refusal_of_the_reserve_margin():
+    """Without power on site a 40 MW cap leaves most of the load unserved; no reserve margin is set."""
+    n = network(None)
+    n.generators.loc["onsite", "p_nom"] = 0.0
+    [o] = table(n, (40.0,))
+    assert o["status"] not in ("ok", "optimal", "refused")
+    assert o["refusal"] is None and o["solved_sizes_mw"] is None
 
 
 def test_the_lever_leaves_the_link_as_it_was():
