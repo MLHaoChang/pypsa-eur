@@ -3,7 +3,7 @@
 
 # 66 — An assistant run's queued solve drops the hub study record, an unsaved pack pin and the common-cause groups
 
-Status: ready-for-agent
+Status: done (#3090)
 Type: task
 Gated: the app gatekeeper (plan first)
 Likely files: pypsa-gui/backend/services/solve_queue.py (`_apply_capture`); pypsa-gui/backend/services/solve_capture.py (`sidecars`); pypsa-gui/backend/tests/test_harness_immutable_solve.py
@@ -18,13 +18,23 @@ The captured solve runs on a private context hydrated from the capture folder. `
 2. A market pack pin applied but not yet saved: no pin file is written, and the pending pin is gone from the open project.
 3. `adequacy_common_cause.json` is not among the captured files, so a contingency rule with common-cause groups does not find them (`services/solver/contingency_dispatch.py`). Shown: the file is not in the capture. Not shown: a solve that fails for it.
 
+Found while it was fixed (#3090):
+
+- Point 3 is a refusal, never a silent wrong result: a contingency rule that uses the groups is refused with "no common cause group named ...".
+- 4\. A finance or business-case edit made before the job finished was lost: the job's older settings replaced it.
+- 5\. On a project nobody has open, for example after a restart, the result of a solve with a contingency rule was always discarded, as if the inputs had changed.
+
 An ordinary queued solve keeps 1 and 2.
 
 ## Reproduce
 
 In `tests/test_harness_immutable_solve.py`, before `_enqueued(eh, site)`: put a finished record in `ctx().solver_state["eh_study"]`, a pending pin for the project's folder in `solver_state["pending_market_pack"]`, and write `adequacy_common_cause.json` in the project folder. Resume the queue, wait for the job (`applied` is True), then read `results_state.pkl`, the pending pin and the job's `capture["files"]`.
 
-## Proposed fix (no gatekeeper has seen it)
+## Answer
+
+#3090 fixes all five. Its description lists each condition with its code and test. Left for later: issues 67, 68 and 69.
+
+## Proposed fix (as first written; #3090 differs)
 
 - In `_apply_capture`, under the locks it already holds and after `unchanged` passed, copy a finished `eh_study` from `probe` to `solved` before `_save_context`. A running study is not copied: a save is refused while one runs.
 - The pin cannot travel the same way: `_save_context` ignores a pending pin when it is given `solver_config_override`, as here. Keep the pin aside and put it back on the resident context after its re-hydrate, still pending, or flush it to the project folder explicitly after the save. The plan picks one.
