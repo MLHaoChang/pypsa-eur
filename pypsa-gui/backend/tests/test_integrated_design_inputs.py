@@ -460,6 +460,16 @@ def test_everything_is_taken_under_the_lock(ctx, tmp_path, monkeypatch, where, n
     assert free and not any(free)
 
 
+def test_a_solved_network_can_be_taken(ctx, tmp_path):
+    """PyPSA copies no network that still holds its solver's model."""
+    ctx.network.generators["marginal_cost"] = 1.0
+    ctx.network.optimize(solver_name="highs")
+    with pytest.raises(ValueError, match="solver_model"):
+        ctx.network.copy()
+    taken = inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+    assert taken.network.loads.p_set.to_dict() == {"d": 5.0}
+
+
 def test_a_change_that_may_be_undone_starts_no_run(ctx, tmp_path, monkeypatch):
     monkeypatch.setattr(type(ctx.write_epoch), "held_here", lambda _self: True)
     with pytest.raises(inputs.NotReadable, match="may yet be undone"):

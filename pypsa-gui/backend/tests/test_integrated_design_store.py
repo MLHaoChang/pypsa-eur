@@ -5,6 +5,7 @@ shown as current when something it was made from has changed."""
 
 import dataclasses
 import json
+import types
 
 import pytest
 
@@ -171,6 +172,21 @@ def test_a_long_search_is_cut_and_keeps_its_true_numbers(proj, monkeypatch):
     assert len(store.read(proj, NOW).result.upgrade.simulated) == 4
 
 
+def test_a_cut_keeps_as_many_sets_as_have_room(monkeypatch):
+    class Long:
+        def __init__(self, sets):
+            self.upgrade = types.SimpleNamespace(simulated=range(sets))
+
+        def to_dict(self):
+            return ["x" * 1_000] * len(self.upgrade.simulated)
+
+    monkeypatch.setattr(C, "cut", lambda _result, most: Long(most))
+    monkeypatch.setattr(store, "MOST_BYTES", 60_000)
+    # 100, 75, 56: three quarters at a time.
+    assert len(store._shortened(Long(100))) == 56
+    assert len(store._shortened(Long(50))) == 50
+
+
 # ── a run that ends early, and two runs ──────────────────────────────────────
 
 
@@ -217,6 +233,9 @@ def test_the_goal_is_pinned_and_one_changed_during_the_run_is_refused(proj):
         _step(proj, "upgrade", judged=judged)
     with refused("does not judge"):
         _step(proj, "baseline", judged=judged)
+    basis = study_chain.study_basis(proj)["basis"]
+    with pytest.raises(study_chain.B.BasisError, match="unknown stage"):
+        study_chain.B.limits_for("nobody", basis)
 
 
 # ── is it still current ──────────────────────────────────────────────────────

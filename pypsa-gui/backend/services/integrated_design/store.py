@@ -137,7 +137,7 @@ def store_result(project_dir, result: C.Result, records: Mapping[str, Mapping]) 
 
 def _says_too_little(records: Mapping[str, Mapping], now: Now | None = None) -> bool:
     """Whether a step leaves out the files, the other inputs or the goal it read, or no step pins something that ``now``
-    holds. Such a design cannot be compared."""
+    holds (its files and pins can be read). Such a design cannot be compared."""
     pinned = {"files": set(), "pins": set()}
     for step in R.DESIGN.stages:
         own = records[step]["inputs"]
@@ -148,8 +148,7 @@ def _says_too_little(records: Mapping[str, Mapping], now: Now | None = None) -> 
                 return True
             names.update(own[what])
     return now is not None and not (
-        set(now.files or ()) <= pinned["files"]
-        and set(now.pins or ()) <= pinned["pins"]
+        set(now.files) <= pinned["files"] and set(now.pins) <= pinned["pins"]
     )
 
 
@@ -246,6 +245,7 @@ def read(project_dir, now: Now | None = None) -> Design:
     if because:
         state = OUT_OF_DATE
     elif (
+        # So past this, the files and the pins of ``now`` can be read.
         any(r["freshness"] != R.FRESH for r in rows)
         or now.inputs is None
         or _says_too_little(records, now)
