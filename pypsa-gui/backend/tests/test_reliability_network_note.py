@@ -408,7 +408,14 @@ def _collected(mc, body):
 def test_a_stored_payload_keeps_the_facts_and_no_text():
     served = {
         "result": {nn.TEXT_KEY: "x", nn.SCOPE_KEY: {"grid": [1, 1]}},
-        "sections": [{nn.CLASS_KEY: "x", nn.SHORT_KEY: "x", nn.WORKSHEET_KEY: "x", nn.KINDS_KEY: ["links"]}],
+        "sections": [
+            {
+                nn.CLASS_KEY: "x",
+                nn.SHORT_KEY: "x",
+                nn.WORKSHEET_KEY: "x",
+                nn.KINDS_KEY: ["links"],
+            }
+        ],
     }
     before = copy.deepcopy(served)
     assert nn.without_text(served) == {
@@ -445,7 +452,8 @@ def test_the_evidence_hash_does_not_move_and_the_text_is_shown():
     assert mc_text not in slice_for(new, "certification")["required_disclosures"]
     # The same lines go to the writer of the summary.
     writer = _summary_slice(
-        SimpleNamespace(evidence=new), SimpleNamespace(heading="h", status="ok", blocks=[])
+        SimpleNamespace(evidence=new),
+        SimpleNamespace(heading="h", status="ok", blocks=[]),
     )
     assert f"{title}: {CERT_TEXT}" in writer["required_disclosures"]
 
