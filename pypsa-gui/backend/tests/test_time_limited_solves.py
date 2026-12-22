@@ -396,6 +396,17 @@ def test_an_infeasible_period_is_not_called_stopped(reset_backend, stop_solve, p
     assert not any("was stopped" in line for line in lines), lines
 
 
+@pytest.mark.parametrize("a_later_one_stops", [False, True])
+def test_an_infeasible_first_window_is_what_the_run_reports(
+    reset_backend, stop_solve, a_later_one_stops
+):
+    stop_solve(1, word="infeasible", status="warning")
+    if a_later_one_stops:
+        stop_solve(3)
+    _, status, condition, _, lines = _solve_path(reset_backend, "rolling")
+    assert (status, condition) == ("warning", "infeasible"), lines
+
+
 def test_a_failed_window_is_not_counted_as_a_stopped_plan(reset_backend, stop_solve):
     from services.solver.operational_gap import GAP_KEY
 

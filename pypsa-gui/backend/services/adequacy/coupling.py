@@ -173,7 +173,6 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
     end = unsolved_end(rows, max_solves)
     if end is None:
         return None
-    rows = list(rows)
     failed = _unfinished(rows)
     if end == "no_result":
         lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
