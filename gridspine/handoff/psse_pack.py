@@ -81,6 +81,8 @@ from gridspine.handoff.raw_writer import (
     _bus_numbers,
     fault_bypasses,
     raw_elements,
+    shunts_manifest,
+    shunts_readme,
     write_raw,
 )
 from gridspine.handoff.seq_writer import NOT_WRITTEN, write_seq
@@ -813,6 +815,7 @@ def write_psse_pack(
             if bypasses
             else {}
         ),
+        **shunts_manifest(net),
         "dyr": {"not_written": no_record},
         "contingencies": {
             "written": int(len(cs)) - len(con_skipped),
@@ -988,6 +991,7 @@ def _readme(m) -> str:
             "",
         ]
     lines += _system_readme(m)
+    lines += shunts_readme(m)
     lines += ["## Assumed values", ""]
     lines += [
         f"- {a['unit']}: {', '.join(a['models'])}, every value {a['source']} "
