@@ -1,6 +1,6 @@
 # Opening the in-page companion with no key shows a 'Continuous speech is not enabled' error toast
 
-Status: needs-triage
+Status: needs-triage (2026-12-22: not rechecked)
 Severity: minor
 Area: chat (walkthrough e2e-2026-12-09)
 
