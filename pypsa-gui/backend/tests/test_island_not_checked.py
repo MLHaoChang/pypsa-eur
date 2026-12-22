@@ -918,6 +918,17 @@ ODD = {
 }
 
 
+def _nested(depth):
+    """Lists in lists: the file still loads, but no walk over the study in Python gets to the bottom."""
+    value = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+ODD["a field nested too deep"] = {"facts": {"n_plus_k": _nested(1500)}}
+
+
 def _stored(**odd):
     """A checked study as the file holds it, its seamless case changed by ``odd`` (``facts`` merged)."""
     good = {**CHECKED, "objective": 5.0, "binding": []}
@@ -975,6 +986,7 @@ def test_the_shape_check_lets_a_checked_study_through():
         {"cost_of_seamless": 10**400},
         {"model": "\ud800"},
         {"a field no reader uses": "\ud800"},
+        {"a field no reader uses": _nested(1500)},
     ],
 )
 def test_the_page_and_the_report_open_beside_an_odd_stored_study(project, odd):
@@ -991,7 +1003,12 @@ def test_the_page_and_the_report_open_beside_an_odd_stored_study(project, odd):
 
 @pytest.mark.parametrize(
     "odd",
-    ["missing is a list", "a number no float holds", "half a surrogate pair"],
+    [
+        "missing is a list",
+        "a number no float holds",
+        "half a surrogate pair",
+        "a field nested too deep",
+    ],
 )
 def test_the_route_answers_for_an_imported_study_of_another_shape(
     project, user_and_db, odd

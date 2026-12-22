@@ -867,8 +867,19 @@ def _number(value) -> bool:
         return False
 
 
+def _shallow(value, levels: int = 50) -> bool:
+    """Whether ``value`` nests at most ``levels`` deep (a real study: under ten). The file loads at any depth,
+    but what walks it in Python then raises RecursionError."""
+    if not isinstance(value, (dict, list, tuple)):
+        return True
+    return levels > 0 and all(_shallow(x, levels - 1) for x in (value.values() if isinstance(value, dict) else value))
+
+
 def _writable(record) -> bool:
-    """Whether an answer can carry the record's text: no half of a surrogate pair, in any field or name."""
+    """Whether an answer can carry the record: not nested too deep, and no half of a surrogate pair in any
+    field or name."""
+    if not _shallow(record):
+        return False
     try:
         json.dumps(record, ensure_ascii=False, default=str).encode("utf-8")
     except (ValueError, TypeError):               # UnicodeEncodeError is a ValueError
