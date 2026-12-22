@@ -1353,12 +1353,6 @@ def run_turn(
         yield "session_done", {"reason": "profile_switch_requires_new_chat"}
         return
 
-    # Clear any aborted state from a previous turn so /abort is one-shot
-    # rather than session-wide. Without this, every subsequent turn on the
-    # same session_id exits immediately with session_done reason='aborted'
-    # and the panel appears frozen (E2E QA: INT-004).
-    session.abort_event.clear()
-
     # Issue 02 / C-I1 — optional shared utterance admission. Both fields must
     # be present; omitting either preserves the pre-admission path (#19 alone).
     # A promoted pending correction re-enters with `_held_lease` so we do not
@@ -1431,6 +1425,13 @@ def run_turn(
             yield "session_done", {"reason": "turn_already_in_flight"}
             return
         session._turn_in_flight = True
+        # Clear any aborted state from a previous turn so /abort is one-shot
+        # rather than session-wide. Without this, every subsequent turn on the
+        # same session_id exits immediately with session_done reason='aborted'
+        # and the panel appears frozen (E2E QA: INT-004). Only the turn that
+        # claimed the slot clears it: a send refused above must not un-stop
+        # the turn the user just stopped.
+        session.abort_event.clear()
         session.reset_turn_undo()
 
     _metric_incr("turns")

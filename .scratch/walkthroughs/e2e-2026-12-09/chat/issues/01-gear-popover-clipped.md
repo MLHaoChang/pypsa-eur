@@ -1,6 +1,6 @@
 # Chat panel ⚙ popover is clipped at the right edge
 
-Status: done (#2434)
+Status: done (#2434; rechecked on f11b1555, 2026-12-22)
 Severity: major
 Area: chat (walkthrough e2e-2026-12-09)
 
