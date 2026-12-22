@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
+# ruff: noqa: E402  (the path is set before the app is imported)
 """Seed a scratch app-data dir with the 80 MW import case and run the real campus study. argv: worktree."""
 
 import json
@@ -113,9 +114,7 @@ with TestClient(app) as c:
     )
     st = ce.get_state(p)
     r = st["results"]
-    json.dump(
-        st, open("/tmp/t/shots/state-%s.json" % W.name, "w"), default=str, indent=1
-    )
+    json.dump(st, open(f"/tmp/t/shots/state-{W.name}.json", "w"), default=str, indent=1)
     print(
         [
             (t["group"], t["adequate"], (t.get("note") or "")[:60])
@@ -140,5 +139,5 @@ with TestClient(app) as c:
     print(r["investment"][:0], r.get("unresolved"))
 
     card = ok(c.get(f"/api/campus-electrical/{NAME}/grid-readiness")).json()
-    json.dump(card, open("/tmp/t/shots/card-%s.json" % W.name, "w"), indent=1)
+    json.dump(card, open(f"/tmp/t/shots/card-{W.name}.json", "w"), indent=1)
     print([(x["id"], x["verdict"], (x.get("note") or "")[:70]) for x in card["rows"]])
