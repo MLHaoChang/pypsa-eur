@@ -61,6 +61,10 @@ RAMP_UNKNOWN = (
 )
 RAMP_ISLANDED = "the project has no grid connection"
 LOAD_DIFFERS = "the smoothing run's load is not the generated load profile's"
+HOUR_MISSING = "the smoothing run holds no window at {}"
+HOUR_TWICE = (
+    "more than one stored window is at {}, so its smoothing series cannot be told apart"
+)
 SERIES_UNREADABLE = "the smoothing run's series for this window cannot be read"
 NETWORK_CHANGED = (
     "the project was saved after this study read its network; run the study again"
@@ -68,7 +72,13 @@ NETWORK_CHANGED = (
 NETWORK_UNREADABLE = "the network this study read cannot be read again"
 RUNS_UNREADABLE = "the project's stored runs cannot be read"
 RECORD_UNREADABLE = "the project's study chain cannot be read"
-NO_RECORD = "no study-chain stage that read this network is done and up to date"
+NO_RECORD = (
+    "no study-chain stage that can be matched to this network is done and up to date"
+)
+#: Never "the network changed": a save can drop an all-default series, and the record then matches no longer (issue 85).
+NETWORK_UNMATCHED = (
+    "the network was edited after a later stage ran, or cannot be matched to its record"
+)
 
 
 class EmtInputsUnreadable(ContractError):
@@ -169,7 +179,8 @@ def _campus_context(d: pathlib.Path, name: str, run_dir: pathlib.Path):
 
 def _chain_record(d: pathlib.Path, ctx) -> dict:
     """``{"stage", "fingerprint"}`` of the record cited, or ``{"reason"}``; ``later`` names each later stage that is
-    not done and fresh, a stage that was skipped or never ran aside."""
+    not done and fresh, a stage that was skipped or never ran aside, and ``note`` says so when one of them does not
+    match the network."""
     from services.provenance_graph import runs
 
     fp, digests = runs.input_digest_set(ctx, exact=False)
@@ -181,6 +192,7 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
         return {"reason": state["problems"][0]}
     rows = {row["stage"]: row for row in state["stages"]}
     later: dict[str, str] = {}
+    unmatched = False
     out: dict = {"reason": NO_RECORD}
     for stage in reversed(R.STAGES[: R.STAGES.index(LAST_STAGE) + 1]):
         row = rows[stage]
@@ -190,7 +202,12 @@ def _chain_record(d: pathlib.Path, ctx) -> dict:
             out = {"stage": stage, "fingerprint": R.record_fingerprint(row["record"])}
             break
         later[stage] = row["status"] if row["status"] != R.DONE else R.UNKNOWN
-    return {**out, "later": later} if later else out
+        unmatched = unmatched or "network" in row["stale_because"]
+    if later:
+        out["later"] = later
+    if unmatched:
+        out["note"] = NETWORK_UNMATCHED
+    return out
 
 
 # -- the playback -----------------------------------------------------------------------------------------------
@@ -295,51 +312,58 @@ def _window_parts(d: pathlib.Path, runs: _Runs, w) -> dict:
     load = [float(v) for v in w.facility_mw]
     why = runs.smoothing_reason
     if runs.smoothing is not None:
-        cols = _smoothed_columns(d, runs, w)
-        if cols is None:
-            why = SERIES_UNREADABLE
-        elif len(cols["load_mw"]) != len(load) or not all(
-            abs(float(a) - b) <= LOAD_TOLERANCE_MW
-            for a, b in zip(cols["load_mw"], load)
-        ):
+        cols, why = _smoothed_columns(d, runs, w)
+        if cols is not None:
+            if len(cols["load_mw"]) == len(load) and all(
+                abs(float(a) - b) <= LOAD_TOLERANCE_MW
+                for a, b in zip(cols["load_mw"], load)
+            ):
+                return cols
             why = LOAD_DIFFERS
-        else:
-            return cols
     return {"load_mw": tuple(map(repr, load)), "source_reason": why}
 
 
-def _window_file(smoothing: dict, w):
-    """The file the run names for ``w``'s hour. A smoothing run keeps its windows in time order, the 06 run in the
-    order of its events, so they are matched on the snapshot (``schedule`` names the hour of each file)."""
-    files, hours = smoothing.get("windows"), smoothing.get("schedule")
+def _window_file(runs: _Runs, w) -> tuple[object, str]:
+    """The file the smoothing run names for ``w``'s hour, else None and why. A smoothing run keeps its windows in time
+    order, the 06 run in the order of its events, so they are matched on the hour (``schedule`` names that of each
+    file), never on the place. The time stamp is the whole key on a staged network too: both runs' windows lie on
+    the first phase's year and hold no investment period."""
+    files, hours = runs.smoothing.get("windows"), runs.smoothing.get("schedule")
     if (
         not (isinstance(files, list) and isinstance(hours, list))
         or len(files) != len(hours)
         or not all(isinstance(h, list) and h for h in hours)
     ):
-        return None
-    named = [f for f, h in zip(files, hours) if h[0] == w.snapshot.isoformat()]
-    return named[0] if len(named) == 1 else None
+        return None, SERIES_UNREADABLE
+    hour = w.snapshot.isoformat()
+    named = [f for f, h in zip(files, hours) if h[0] == hour]
+    if not named:
+        return None, HOUR_MISSING.format(hour)
+    if len(named) > 1 or sum(o.snapshot == w.snapshot for o in runs.windows) > 1:
+        return None, HOUR_TWICE.format(hour)
+    return named[0], ""
 
 
-def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> dict | None:
-    """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None when it cannot be
-    read. Only a file of the store's own name in the run's folder is opened, never a link."""
-    name = _window_file(runs.smoothing, w)
+def _smoothed_columns(d: pathlib.Path, runs: _Runs, w) -> tuple[dict | None, str]:
+    """The 07 file of the 06 window ``w``: its load, POC and battery cells as stored, or None and why. Only a file
+    of the store's own name in the run's folder is opened, never a link."""
+    name, why = _window_file(runs, w)
+    if why:
+        return None, why
     if not isinstance(name, str) or _WINDOW_CSV.fullmatch(name) is None:
-        return None
+        return None, SERIES_UNREADABLE
     path = _root(d) / name
     try:
         if path.is_symlink():
-            return None
+            return None, SERIES_UNREADABLE
         with path.open(encoding="utf-8", newline="") as f:
             rows = list(csv.DictReader(f))
         cols = {c: tuple(r[c] for r in rows) for c in _SERIES}
         for c in _SERIES:
             [float(v) for v in cols[c]]
     except (OSError, ValueError, KeyError, TypeError, csv.Error):
-        return None
-    return cols if rows else None
+        return None, SERIES_UNREADABLE
+    return (cols, "") if rows else (None, SERIES_UNREADABLE)
 
 
 def _playback_status(playback: Playback) -> dict:

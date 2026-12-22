@@ -269,6 +269,8 @@ def test_the_reasons_are_apart():
         E.SMOOTHING_OUT_OF_DATE,
         E.RAMP_UNKNOWN,
         E.LOAD_DIFFERS,
+        E.HOUR_MISSING,
+        E.HOUR_TWICE,
         E.SERIES_UNREADABLE,
         E.NETWORK_CHANGED,
         E.NETWORK_UNREADABLE,
@@ -398,6 +400,96 @@ def test_a_smoothing_series_with_fewer_samples_is_on_another_load(site):
     _generate(site)
     _edit_window(site, 0, lambda rows: rows.pop())
     _assert_unsmoothed(site, E.LOAD_DIFFERS, windows=(0,))
+
+
+def _edit_schedule(site, change):
+    """Rewrite the smoothing manifest with ``change(manifest, k)``, k the place of load window 0's hour; that hour."""
+    path = S._root(site.root) / H.MANIFEST
+    stored = json.loads(path.read_text())
+    hires = json.loads((site.root / H.HIRES_DIR / H.MANIFEST).read_text())
+    hour = hires["windows"][0]["snapshot"]
+    change(stored, [h for h, _ in stored["schedule"]].index(hour))
+    path.write_text(json.dumps(stored))
+    return hour
+
+
+def test_an_hour_the_smoothing_run_does_not_hold_is_said(site):
+    """W5d: its own reason, never the file at the same place in the list."""
+    _generate(site)
+
+    def drop(stored, k):
+        del stored["schedule"][k], stored["windows"][k]
+
+    hour = _edit_schedule(site, drop)
+    _assert_unsmoothed(site, E.HOUR_MISSING.format(hour), windows=(0,))
+
+
+def test_an_hour_the_smoothing_run_holds_twice_is_refused_by_name(site):
+    """W5d: neither file is taken, though the first is the right one."""
+    _generate(site)
+
+    def twice(stored, k):
+        stored["schedule"].append(stored["schedule"][k])
+        stored["windows"].append(stored["windows"][k])
+
+    hour = _edit_schedule(site, twice)
+    _assert_unsmoothed(site, E.HOUR_TWICE.format(hour), windows=(0,))
+
+
+def test_an_hour_the_load_profile_holds_twice_is_refused_by_name(site):
+    """W5d, the other side: two load windows of one hour share no smoothing series."""
+    _generate(site)
+    path = site.root / H.HIRES_DIR / H.MANIFEST
+    stored = json.loads(path.read_text())
+    hour = stored["windows"][0]["snapshot"]
+    stored["windows"][1] = stored["windows"][0]
+    path.write_text(json.dumps(stored))
+    _assert_unsmoothed(site, E.HOUR_TWICE.format(hour))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda m, k: m["schedule"].pop(),
+        lambda m, k: m.pop("schedule"),
+        lambda m, k: m.update(windows="x"),
+        lambda m, k: m["schedule"].__setitem__(k, []),
+    ],
+)
+def test_a_schedule_that_does_not_name_each_file_is_unreadable(site, change):
+    _generate(site)
+    _edit_schedule(site, change)
+    _assert_unsmoothed(site, E.SERIES_UNREADABLE)
+
+
+def test_a_staged_network_pairs_each_window_on_its_full_time_stamp(site):
+    """W5e: the staged network holds every hour once per period. Both runs' windows lie on the first phase's year and
+    name no period, so the date with its year is the whole key and the pairing is the unstaged network's."""
+    n = pypsa.Network(str(site.root / "network.nc"))
+    n.set_investment_periods([2030, 2035])
+    assert n.snapshots.nlevels == 2
+    assert n.snapshots.get_level_values(-1).duplicated().any()
+    n.export_to_netcdf(str(site.root / "network.nc"))
+    path = site.run / "campus_manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["network_sha256"] = E._sha256(site.root / "network.nc")
+    path.write_text(json.dumps(manifest))
+    hires, digest = _generate(site)
+    status = _bundles(site)["emt_playback"]
+    assert status == {
+        "windows": 2,
+        "hires_digest": hires.digest,
+        "smoothing_digest": digest,
+    }
+    for pack in _packs(site):
+        rows = _rows(pack / "playback" / "windows.csv")
+        for i, w in enumerate(hires.windows):
+            assert rows[i]["snapshot"] == w.snapshot.isoformat()
+            stored = _rows(_smoothing_file(site, i))
+            packed = list(csv.reader((pack / "playback" / f"window-{i}.csv").open()))
+            assert [r[1:] for r in packed[1:]] == [
+                [r["load_mw"], r["poc_mw"], r["bess_mw"]] for r in stored
+            ]
 
 
 @pytest.mark.parametrize("how", ["missing", "text", "link", "outside"])
@@ -594,6 +686,16 @@ def test_a_later_stage_that_is_not_fresh_is_named_beside_the_one_cited(site, how
         "stage": "planning",
         "fingerprint": planning,
         "later": {"dispatch": {"stale": "out_of_date"}.get(how, how)},
+        **({"note": E.NETWORK_UNMATCHED} if how == "stale" else {}),
+    }
+
+
+def test_a_later_stage_out_of_date_for_another_input_blames_no_network(site):
+    fp = _saved_fingerprint(site)
+    _record(site, "dispatch", fp)  # its upstream planning was never run
+    assert _bundles(site)["chain_record"] == {
+        "reason": E.NO_RECORD,
+        "later": {"dispatch": "out_of_date"},
     }
 
 
@@ -603,6 +705,7 @@ def test_no_fresh_stage_cites_nothing_and_says_so(site):
     assert status["chain_record"] == {
         "reason": E.NO_RECORD,
         "later": {"planning": "out_of_date"},
+        "note": E.NETWORK_UNMATCHED,
     }
     for pack in _packs(site):
         m = json.loads((pack / "manifest.json").read_text())
@@ -662,17 +765,32 @@ def test_a_record_pinned_under_an_older_recipe_reads_fresh(site):
     }
 
 
-def test_a_record_whose_input_series_the_save_drops_is_named_never_cited(site):
-    """PyPSA drops an input series that holds its default in every hour, which the shared input fingerprint reads
-    as a change: the record is out of date everywhere in the app, so it is named here, not cited."""
+@pytest.mark.parametrize("earlier", [False, True])
+def test_a_record_whose_input_series_the_save_drops_is_named_never_cited(site, earlier):
+    """W5 (issue 85): PyPSA drops an input series that holds its default in every hour, which the shared input
+    fingerprint reads as another network. The record is out of date everywhere in the app, so it is named here, not
+    cited; an earlier stage that still matches is, and the text does not say the network changed."""
 
     def all_default(n):
         n.generators_t.marginal_cost = pd.DataFrame(
             {"pv": 0.0}, index=n.snapshots, columns=["pv"]
         )
 
+    late, cited = ("load", "time_base", "ram", "planning"), {"reason": E.NO_RECORD}
+    if earlier:  # recorded on the network as it is saved
+        study_chain.record_stage(site.root, "inputs")
+        fp = _saved_fingerprint(site)
+        pin = [_record(site, s, fp) for s in ("load", "time_base", "ram")][-1]
+        late, cited = ("planning",), {"stage": "ram", "fingerprint": pin}
     ctx = _live(site, all_default)
-    _through_planning(site, runs.input_fingerprint(ctx))
-    cited = _save_and_run(site, ctx)["chain_record"]
-    assert cited["reason"] == E.NO_RECORD
-    assert cited["later"]["planning"] == "out_of_date"
+    live = runs.input_fingerprint(ctx)
+    if earlier:
+        _record(site, "planning", live)
+    else:
+        _through_planning(site, live)
+    assert _save_and_run(site, ctx)["chain_record"] == {
+        **cited,
+        "later": dict.fromkeys(late, "out_of_date"),
+        "note": E.NETWORK_UNMATCHED,
+    }
+    assert "changed" not in E.NETWORK_UNMATCHED and "edited" in E.NETWORK_UNMATCHED
