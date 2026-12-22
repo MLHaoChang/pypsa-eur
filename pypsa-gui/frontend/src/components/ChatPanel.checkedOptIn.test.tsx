@@ -485,7 +485,8 @@ it('edits an older refused message without dropping the answered turn before it'
 it('keeps a refused checked message when checks have become unavailable', async () => {
   mount(); await optIn(); send(); refuse()
   capabilities = { ...capabilities, mode: 'disabled' }
-  await act(async () => { await queryClient.invalidateQueries() })
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: ['chat', 'checked-answer-capabilities'] }) })
+  await screen.findByText('Answer checks are not enabled on this server.')
   fireEvent.click(screen.getByTestId('chat-error-retry'))
   await waitFor(() => expect(useChatStore.getState().error?.error_kind).toBe('assurance_unavailable'))
   expect(createChatStream).toHaveBeenCalledTimes(1)
