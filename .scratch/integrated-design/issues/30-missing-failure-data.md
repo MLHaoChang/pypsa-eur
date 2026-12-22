@@ -43,7 +43,7 @@ Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid co
 |---|---|---|---|
 | Data centre | rooftop solar 4 MW | this issue; value read | as shipped "not reached" already now (37 h/yr against 3); the design found can be decided |
 | Data centre, staged | the same | the same | the same |
-| Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one or two diesels stay "not decided", one diesel with a second feeder reaches the goal (up to 2.9), see below |
+| Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one or two diesels stay "not decided", one diesel with a second feeder reaches the goal (up to 2.95), see below |
 | Microgrid, staged | the same, and new wind and solar of each year | the same | the same |
 | Hydrogen hub | public grid, wind, solar, hydrogen store | grid: the data centre's published value, a small addition; wind, solar: read; store: nothing found | needs its yearly-amount goal too (issue 03) |
 | Hydrogen hub, staged | the same | the same | the same |
@@ -62,5 +62,5 @@ Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid co
   | 2.71 %, 158 h (worst survey) | 0.034 %, 9 h | 2.8 (2.7 to 2.8) |
   | 2.71 %, 158 h | 1 %, 72 h (made up, to test) | 2.8 (2.7 to 2.9) |
 
-  The factor of nine between the surveys does not matter here. **But one diesel is still "not decided" (GK A2):** a shared switchgear (0.30 h/yr, library, assumed) is not in the table. Its size is known, so it stands on the upper end as its own line: every connection of the boards counts (issue 01, condition 9). One diesel goes up to 5.3, two diesels up to 5.1: "not decided". One diesel with a second hospital feeder reaches the goal, but only just: up to 2.9, of which 2.0 are assumed switchgear faults.
+  The factor of nine between the surveys does not matter here. **But one diesel is still "not decided" (GK A2):** a shared switchgear (0.30 h/yr, library, assumed) is not in the table. Its size is known, so it stands on the upper end as its own line: every connection of the boards counts (issue 01, condition 9). One diesel goes up to 5.3, two diesels up to 5.1: "not decided". One diesel with a second hospital feeder reaches the goal, but only just: up to 2.95, of which 2.0 are assumed switchgear faults.
 - **Order:** the grid connection's PR, then the values already read (solar, wind, public grid, ammonia synthesis), then the machines and stores of point 5.

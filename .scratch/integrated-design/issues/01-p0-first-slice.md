@@ -39,7 +39,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
      | Data centre, second transformer, 2 generators | 0.30 | 16 | 3 | **2.8, reached** |
      | Microgrid, 1 diesel | 2.87 | 12 | 4 | 5.3, not decided |
      | Microgrid, 2 diesels | 2.53 | 13 | 4 | 5.1, not decided |
-     | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | **2.9, reached** |
+     | Microgrid, 1 diesel, second feeder | 0.91 | 14 | 2 | **2.95, reached** |
 
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
 11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply. GK A2's limits:
