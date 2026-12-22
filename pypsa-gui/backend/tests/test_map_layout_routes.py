@@ -9,7 +9,7 @@ style, because a foreign lock cannot be produced over HTTP (the second
 identity is another org and sees 404).
 
 A Save-As is NOT a server-side carry for this sidecar — nor for `layout.json`:
-`_carry_sidecars_on_move` moves `chat.jsonl` and copies `uploads/` only, and
+`_carry_sidecars_on_move` copies `chat.jsonl` and `uploads/` only, and
 the frontend re-homes the pending document to the new name through
 `flushPendingMapLayoutToServer(saved, { previousProject })`. That half is
 pinned in `frontend/src/pages/mapLayoutStore.test.ts`.

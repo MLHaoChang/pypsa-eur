@@ -311,7 +311,8 @@ def report(campus, *hours, sc_ok=True, supply=True):
                     {**at, "case": case, **x}
                     for x in getattr(f, name).to_dict("records")
                 ]
-            tables["pcc"].append({**at, "case": case, "p_mw": f.pcc_p_mw})
+            exchange = {"converged": f.converged, "p_mw": f.pcc_p_mw}
+            tables["pcc"].append({**at, "case": case, **exchange})
         q = ("converged", "q0_mvar", "q_final_mvar", "q_inverters_mvar")
         tables["q"].append(
             {
@@ -543,6 +544,24 @@ def test_a_bus_a_closed_switch_joins_to_the_connection_point_is_judged_there_onl
     _, _, _, rows = report(_campus(spec), hour(campus))
     assert rows.at["pcc_voltage", "status_as_is"] == "fail"
     assert "HV2" not in rows.at["campus_voltage", "detail"]
+
+
+def test_an_hour_without_supply_is_not_named_as_one_without_solution():
+    campus = _campus(mill("open"))
+    cut, lost = hour(campus), hour(campus, PUMPS=0.0, PRESS=5000.0)
+    flows, _, sizing, rows = report(campus, cut, lost, hour(campus, PUMPS=0.0))
+    intact = [flows[2030, h]["intact"] for h in (0, 1)]
+    assert [bool(f.no_supply) for f in intact] == [True, False]
+    assert not any(f.converged for f in intact)
+    assert set(sizing["unconverged_hours"]) == {1}
+    for check in ("campus_voltage", "transformer_loading", "pcc_voltage"):
+        detail = rows.at[check, "detail"]
+        assert "No result in 1 of 3 hours. First one: period 2030, hour 0" in detail
+        assert "period 2030 hour 1 intact" in detail and "hour 0 intact" not in detail
+    report(campus, cut, lost)  # a cut hour says what to change, so it stands
+    # without a cut hour a study without any solution is refused, as before
+    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+        report(campus, lost)
 
 
 def test_a_failed_check_stays_failed_beside_a_cut_hour():

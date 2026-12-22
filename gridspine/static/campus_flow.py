@@ -405,8 +405,10 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
 
         for (period, hour), cases in flows.items():
             intact = cases["intact"]
+            counted = [f"N-1:{x}" for x in members] if n >= 2 and criteria.n_minus_1 else []
+            lost = [cases[c] for c in ("intact", *counted) if c in cases and not cases[c].converged]
+            unconverged += any(not f.no_supply for f in lost)
             if not intact.converged:
-                unconverged += not intact.no_supply
                 continue
             t = intact.trafo.set_index("trafo")["s_mva"].reindex(members).fillna(0.0)
             total = float(t.sum())
