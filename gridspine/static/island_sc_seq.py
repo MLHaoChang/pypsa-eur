@@ -708,8 +708,11 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     toward = (seen * total.conjugate()).real
     if in_loop and toward < 0:
         seen, leaves, toward = -seen, -leaves, -toward
-    return RelayFault(float(math.copysign(abs(seen), toward)) * ibase_r, whole * ibase_f, whole * ibase_r,
-                      float(abs(total - leaves)) * ibase_f, in_loop)
+    if abs(seen) <= 1e-9 * whole:                                          # rounding, not a current with a direction
+        relay = 0.0
+    else:
+        relay = float(math.copysign(abs(seen), toward)) * ibase_r
+    return RelayFault(relay, whole * ibase_f, whole * ibase_r, float(abs(total - leaves)) * ibase_f, in_loop)
 
 
 # ── the studies ─────────────────────────────────────────────────────────────

@@ -507,7 +507,7 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
             verdict, detail = "sees the fault", f"{relay_ka:.3f} kA against {need:.3f} kA (s = {s:g} x pickup)"
         else:
             verdict = "protection blind in island"
-            detail = (f"{-relay_ka:.3f} kA flows through the relay away from the fault, from sources beside it"
+            detail = (f"{-relay_ka:.3f} kA flows through the relay away from the fault"
                       if relay_ka < 0 else
                       f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {whole:.3f} kA, "
                       f"against {need:.3f} kA" if whole >= need else

@@ -259,6 +259,7 @@ def test_a_relay_on_a_branch_without_a_source_behind_it_sees_nothing():
     camp = build_campus(feeder([relay("R", "F2", "A", 0.01)]))
     r = the_relay(camp)
     assert r.relay_ka == pytest.approx(0.0, abs=1e-12) and r.verdict == BLIND
+    assert r.bypass_ka == pytest.approx(r.fault_total_ka, rel=1e-9) and "away" not in r.detail
 
 
 def test_in_a_loop_the_direction_is_named_as_not_judged():
