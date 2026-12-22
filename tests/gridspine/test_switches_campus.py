@@ -606,7 +606,10 @@ def test_the_search_agrees_with_trying_every_position_on_random_campuses():
 
 def test_a_search_that_is_too_long_is_refused_and_not_cut_short(monkeypatch):
     lock = {"IL": {"members": ["T-5", "T-6"], "max_closed": 1}}
-    monkeypatch.setattr(S, "MAX_STEPS", 3)
+    monkeypatch.setattr(S, "MAX_STEPS", 5)  # one for each bus it reaches
+    with pytest.raises(ContractError, match=r"\['MV6'\] .* in any position"):
+        _campus(with_bars(chain(), lock))
+    monkeypatch.setattr(S, "MAX_STEPS", 4)
     with pytest.raises(
         ContractError, match="too many ways through the switches of TEST_HUB"
     ):
@@ -634,6 +637,9 @@ def test_the_largest_file_is_searched_in_a_short_time():
         for n, row in switching.switches.items()
         for _, a, b, at in S.contacts(n, row)
     ]
+    # with a supply for every bus it stops as soon as it has found them all
+    supply = ("PCC", "X", "C2")
+    assert S.unfed_buses(switching, "PCC", [*edges, supply], buses) == []
     start = time.process_time()
     with pytest.raises(ContractError, match="too many ways"):
         S.unfed_buses(switching, "PCC", edges, buses)
