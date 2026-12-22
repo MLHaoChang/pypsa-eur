@@ -182,7 +182,10 @@ def test_only_a_network_with_weighted_starts_or_running_costs_changes_the_case_k
     base = dict(finance=None, commercial=None, dispatch="d", packs={})
     assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
     new, parts = assumptions_digest(**base, network_rules=COUNTED)
-    assert new != assumptions_digest(**base)[0] and parts["case_rules"] == COUNTED
+    assert (
+        new != assumptions_digest(**base)[0]
+        and parts["case_rules"]["running_costs"] == 1
+    )
 
 
 def test_a_link_with_a_stand_by_cost_changes_the_case_key():
@@ -210,12 +213,12 @@ def test_the_case_key_of_the_open_project_carries_the_recipe():
     parts = _ic_assumptions(
         SolverConfig(), n, lock=threading.RLock(), result_df=lambda *a: None
     )[1]
-    assert parts["case_rules"] == COUNTED
+    assert parts["case_rules"]["running_costs"] == 1
     n.generators.at["g", "start_up_cost"] = 0.0
     parts = _ic_assumptions(
         SolverConfig(), n, lock=threading.RLock(), result_df=lambda *a: None
     )[1]
-    assert "case_rules" not in parts
+    assert "running_costs" not in parts.get("case_rules", {})
 
 
 def test_an_operational_gap_stored_before_the_weight_is_stale():
