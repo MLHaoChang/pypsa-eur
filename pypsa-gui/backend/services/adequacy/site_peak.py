@@ -54,6 +54,8 @@ import datetime
 import numpy as np
 import pandas as pd
 
+from services.adequacy.demand import loads_in_service
+
 
 def import_links(n) -> list[str]:
     """The import Links, by the EH study's own selector (``eh_role`` →
@@ -223,8 +225,9 @@ def ride_through_batteries(n, island: dict | None, year: int | None = None) -> d
 
 
 def named_load(n, names) -> np.ndarray:
-    """The named loads' total p_set per snapshot (0 where none is in the network)."""
-    names = [x for x in names if x in n.loads.index]
+    """The named loads' total p_set per snapshot (0 where none is in the network and switched on)."""
+    on = loads_in_service(n)
+    names = [x for x in names if x in on]
     if not names:
         return np.zeros(len(n.snapshots))
     ts = n.loads_t.p_set.reindex(columns=names)
@@ -320,11 +323,11 @@ def electric_bus(n, bus) -> bool:
 
 
 def load_split(n) -> tuple[list[str], list[tuple[str, str, str]]]:
-    """(electric Loads, left out as ``(load, bus, carrier)``): every Load
+    """(electric Loads, left out as ``(load, bus, carrier)``): every Load in service
     counts except one on a product bus (``process_products.is_product_bus``)
     or on a non-electric energy carrier (``NON_ELECTRIC_CARRIERS``)."""
     electric, out = [], []
-    for load in n.loads.index:
+    for load in loads_in_service(n):
         bus = n.loads.at[load, "bus"]
         if electric_bus(n, bus):
             electric.append(load)

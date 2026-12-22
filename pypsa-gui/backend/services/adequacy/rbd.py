@@ -475,7 +475,10 @@ class RBDModel:
 
 
 def _critical_peak(n, critical: set) -> float:
-    loads = n.loads[n.loads.bus.isin(critical)]
+    from services.adequacy.demand import loads_in_service
+
+    loads = n.loads.loc[loads_in_service(n)]
+    loads = loads[loads.bus.isin(critical)]
     total = pd.Series(0.0, index=n.snapshots)
     for name, row in loads.iterrows():
         if name in n.loads_t.p_set.columns:

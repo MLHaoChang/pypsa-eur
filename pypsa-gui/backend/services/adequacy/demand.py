@@ -32,6 +32,32 @@ import math
 import pandas as pd
 
 
+def loads_in_service(n) -> pd.Index:
+    """The Loads PyPSA counts in the balance: every one whose ``active`` is
+    not False. A load that is off draws nothing, but its ``p_set`` stays and a
+    solve still writes its ``loads_t.p``, so whoever adds up load takes the
+    names from here. A Load has no build year and no lifetime: the answer is
+    the same in every period."""
+    loads = getattr(n, "loads", None)
+    if loads is None:
+        return pd.Index([])
+    if loads.empty or "active" not in loads.columns:
+        return loads.index
+    from services.adequacy.activity import active_mask
+
+    return loads.index[active_mask(n, "loads", "ALL").reindex(loads.index).to_numpy(bool)]
+
+
+def loads_off(n) -> list[str]:
+    """The Loads that are switched off (``loads_in_service``), in the network's
+    order, for the notes that name them."""
+    loads = getattr(n, "loads", None)
+    if loads is None:
+        return []
+    on = loads_in_service(n)
+    return [str(x) for x in loads.index if x not in on]
+
+
 def load_scale_factors(n, cfg) -> list[tuple]:
     """``[(period, column, carrier_key, factor), ...]`` for every
     (period, load column) whose resolved factor is not 1.0 — the LP's
