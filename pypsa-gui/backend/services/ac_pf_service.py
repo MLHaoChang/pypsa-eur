@@ -405,7 +405,6 @@ def _unserved_by_bus(n) -> pd.DataFrame:
         nonlocal short
         if values is None or values.empty:
             return
-        values = values.fillna(0.0)
         by_bus = values.T.groupby(buses.reindex(values.columns).astype(str)).sum().T
         short = short.add(by_bus.reindex(columns=short.columns, fill_value=0.0), fill_value=0.0)
 

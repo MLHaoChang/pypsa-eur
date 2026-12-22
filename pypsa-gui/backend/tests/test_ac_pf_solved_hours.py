@@ -100,6 +100,20 @@ def test_reading_does_not_change_the_record():
 
 
 @pytest.mark.parametrize(
+    "condition, solved",
+    [
+        ("optimal", True),
+        ("optimal; ac_pf_failed: boom", True),
+        ("infeasible; ac_pf_failed: boom", False),
+        ("infeasible", False),
+        (None, False),
+    ],
+)
+def test_a_failed_flow_after_the_solve_leaves_the_solve_solved(condition, solved):
+    assert run_grid_pf.lp_solved({"condition": condition}) is solved
+
+
+@pytest.mark.parametrize(
     "rows", [None, "ab", [{"ok": True}], [{"ok": True}] * 3, {0: 1, 1: 2}]
 )
 def test_a_record_that_does_not_fit_the_hours_counts_as_not_solved(rows):

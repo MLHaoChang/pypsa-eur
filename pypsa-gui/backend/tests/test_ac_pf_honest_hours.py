@@ -297,6 +297,15 @@ def test_the_flow_carries_the_load_as_the_optimisation_scaled_it():
     assert frames["loads_t.q"]["d"].iloc[0] == pytest.approx(22)
 
 
+def test_an_empty_cell_in_the_optimisations_record_counts_as_the_load_entered():
+    n = _short()
+    n.add("Load", "e", bus="a", p_set=7.0)
+    n.optimize(solver_name="highs")
+    n.loads_t.p["e"] = np.nan
+    frames = _flow(n)["ac_pf_results"]
+    assert frames["loads_t.p"].iloc[0].to_dict() == pytest.approx({"d": 8.0, "e": 7.0})
+
+
 def test_an_hour_without_a_solution_is_not_judged_against_the_rating():
     n = _two_buses([60, 150], 2)
     n.generators.at["g", "p_nom"] = 151.0
