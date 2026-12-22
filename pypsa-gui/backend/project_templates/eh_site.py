@@ -990,10 +990,10 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "fault level at the PoC", "value": f"{p['fault_level_mva']:g} MVA",
              "source": "assumed", "note": "20 × the connection unless set"},
             {"item": "power factor and load damping",
-             "value": "PF 0.98, load damping D = 0 (the studies' built-in values)",
+             "value": "PF 0.95, load damping D = 0 (the studies' built-in values)",
              "source": "assumed",
              "note": "the electrical and frequency studies use their built-in values; "
-                     "PF 0.98 is optimistic for a motor-heavy site, D = 0 is conservative "
+                     "PF 0.95 is a corrected value, motors without compensation are lower, D = 0 is conservative "
                      "(per-site values are a later slice)"},
         ],
         "study_notes": notes,

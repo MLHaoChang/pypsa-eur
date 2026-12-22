@@ -234,6 +234,8 @@ UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 #: What a load can be (``load_kind``). The app's site facts use the same list.
 LOAD_KIND = "load_kind"
 LOAD_KINDS = ("it", "cooling", "offices", "process", "electrolysis", "residential", "hospital", "other")
+#: The kind that is IT alone; a load that also holds the cooling is not.
+IT_LOAD = "it"
 NOT_STATED = "not_stated"
 LOAD_KIND_SOURCES = ("template", "user")
 COMP_KINDS = ("capacitor_bank", "shunt_reactor", "statcom")

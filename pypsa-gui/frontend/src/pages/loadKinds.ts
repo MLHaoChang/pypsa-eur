@@ -13,5 +13,8 @@ export const LOAD_KINDS: Record<string, { option: string; note: string }> = {
   other: { option: 'Other', note: 'A load of another kind.' },
 }
 export const NOT_STATED = 'Not stated'
+/** The power factor a load gets when nobody entered one: `IT_LOAD_PF` and `LOAD_PF` of
+ *  gridspine/producers/campus.py; a test keeps the two in step. */
+export const defaultLoadPf = (kind: unknown): number => (kind === 'it' ? 0.98 : 0.95)
 /** A kind as the campus file form lists it; one the map lacks is never shown raw. */
 export const kindOption = (kind: string): string => (kind in LOAD_KINDS ? LOAD_KINDS[kind].option : 'another kind')

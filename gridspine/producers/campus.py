@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -98,8 +98,12 @@ SIZING_PF = 0.95
 INVERTER_PF = 0.95
 #: Rated power factor of a synchronous genset.
 GENSET_PF = 0.8
-#: Power factor of every load.
-LOAD_PF = 0.98
+#: Power factor (lagging) of a load nobody gave one: the corrected value large sites aim for and grids ask of
+#: them. Motors without compensation are lower, and so is a thyristor rectifier without filters. Sources:
+#: ``.scratch/value-sources/load-pf-table.md``.
+LOAD_PF = 0.95
+#: The same for an IT load, whose power supplies correct theirs. Only for a load that is IT alone.
+IT_LOAD_PF = 0.98
 
 #: Typical transformer data by size class. Each row is ``(upper MVA,
 #: vk %, vkr %)``. vk follows the IEC 60076-5 Table 1 minimum short-circuit
@@ -185,6 +189,22 @@ def short_names(names, taken=()):
 
 def _t(value):
     return {"value": float(value), "source": "assumed"}
+
+
+def default_load_pf(kind) -> float:
+    """The assumed power factor of a load of ``kind`` (``ingest.campus.LOAD_KINDS``); a kind nobody stated, or one
+    this code does not know, gets the common value."""
+    return IT_LOAD_PF if kind == IT_LOAD else LOAD_PF
+
+
+def state_default_load_pf(units: dict) -> None:
+    """Set each load's ``assumed`` power factor to its kind's default, in memory. For a draft whose ``load_kind`` was
+    filled in after ``draft_campus``. A power factor with any other source stays."""
+    for u in units.values():
+        pf = u.get("pf")
+        if u.get("kind") == "load" and isinstance(pf, dict) and pf.get("source") == "assumed":
+            kind = u.get(LOAD_KIND)
+            u["pf"] = _t(default_load_pf(kind.get("value") if isinstance(kind, dict) else kind))
 
 
 def _marked(flag) -> bool:

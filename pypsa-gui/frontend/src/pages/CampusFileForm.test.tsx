@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import CampusFileForm from './CampusFileForm'
+import { defaultLoadPf } from './loadKinds'
 import { campusLabel, itemLabel, parseEdit } from './campusFileForm'
 
 afterEach(() => cleanup())
@@ -156,4 +159,59 @@ it('a kind the form does not know reads in words, never raw', () => {
   showUnits({ value: 'server', source: 'user' })
   expect(chosen()).toBe('Unrecognised kind')
   expect(document.body.textContent).not.toMatch(/server|load_kind/)
+})
+
+// The default power factor follows the kind (LOAD-PF-1).
+const withPf = (pf: unknown, load_kind?: unknown) => {
+  const tree = units(load_kind)
+  const hall = Object.values(tree.campus.units).find(u => u.kind === 'load') as Record<string, unknown>
+  hall.pf = pf
+  const onSet = vi.fn()
+  render(<CampusFileForm tree={tree} onSet={onSet} onRemove={() => {}} />)
+  return { onSet, hall }
+}
+const user = (value: string) => ({ value, source: 'user' })
+const assumed = (value: number) => ({ value, source: 'assumed' })
+
+it('has the engine\'s two default power factors', () => {
+  const py = readFileSync(resolve(process.cwd(), '../../gridspine/producers/campus.py'), 'utf8')
+  const num = (name: string) => Number(new RegExp(`^${name} = ([\\d.]+)$`, 'm').exec(py)![1])
+  expect([defaultLoadPf('it'), defaultLoadPf('cooling'), defaultLoadPf('not_stated')])
+    .toEqual([num('IT_LOAD_PF'), num('LOAD_PF'), num('LOAD_PF')])
+})
+
+it.each([
+  ['not_stated', 0.95, 'it', 0.98],
+  ['it', 0.98, 'cooling', 0.95],
+  ['it', 0.98, 'not_stated', 0.95],
+])('picking a kind moves its default power factor in the same edit: %s to %s', (from, pf, to, want) => {
+  const { onSet, hall } = withPf(assumed(pf as number), user(from as string))
+  fireEvent.change(kindField(), { target: { value: to } })
+  expect(onSet).toHaveBeenCalledTimes(1)
+  expect(onSet.mock.calls[0][0]).toHaveLength(3)
+  expect(onSet.mock.calls[0][1]).toEqual({ ...hall, pf: assumed(want as number), load_kind: user(to as string) })
+})
+
+it.each([
+  ['a given one', { value: 0.95, source: 'datasheet' }],
+  ['a number that is not the default, whatever its source', assumed(0.9)],
+  ['the 0.98 an older draft gave every load', assumed(0.98)],
+])('picking a kind leaves the power factor alone: %s', (_, pf) => {
+  const { onSet } = withPf(pf)
+  fireEvent.change(kindField(), { target: { value: 'it' } })
+  expect(onSet.mock.calls).toEqual([[expect.arrayContaining(['load_kind']), user('it')]])
+})
+
+it('says what the default leaves out for an electrolyser and for IT, and nothing beside a given value', () => {
+  withPf(assumed(0.95), user('electrolysis'))
+  expect(screen.getByTestId('load-pf-note').textContent).toBe(
+    'A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.')
+  cleanup()
+  withPf(assumed(0.98), user('it'))
+  expect(screen.getByTestId('load-pf-note').textContent).toContain('Choose another kind for a load that includes its cooling')
+  for (const [pf, kind] of [[{ value: 0.95, source: 'measured' }, 'electrolysis'], [assumed(0.95), 'cooling']] as const) {
+    cleanup()
+    withPf(pf, user(kind))
+    expect(screen.queryByTestId('load-pf-note')).toBeNull()
+  }
 })

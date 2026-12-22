@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
-import { kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
+import { defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -94,7 +94,14 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const moved = fromProject && typeof known === 'string' && known !== shown  // the study uses neither kind
   const unanswered = inFile === undefined && !fromProject  // "Not stated" shows, but the user has not said it
   const word = shown === OPEN ? `“${NOT_STATED}”` : kindOption(shown)
-  const pick = (kind: string) => onSet([...path, 'load_kind'], { value: kind, source: 'user' })
+  const pf = unit.pf
+  // Only the default of the kind shown until now follows the pick: any other number may be somebody's own.
+  const onDefault = isTagged(pf) && pf.source === 'assumed' && pf.value === defaultLoadPf(shown)
+  const pick = (kind: string) => {
+    const load_kind = { value: kind, source: 'user' }
+    if (onDefault && defaultLoadPf(kind) !== pf.value) onSet(path, { ...unit, pf: { ...pf, value: defaultLoadPf(kind) }, load_kind })
+    else onSet([...path, 'load_kind'], load_kind)
+  }
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       Load kind
@@ -115,6 +122,12 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
                   className="text-link underline" onClick={() => pick(shown)}>Keep {word}</button>
         )}
       </div>
+      {onDefault && shown === 'it' && (
+        <p data-testid="load-pf-note">Power factor {defaultLoadPf('it')} is typical of IT alone. Choose another kind for a load that includes its cooling.</p>
+      )}
+      {onDefault && shown === 'electrolysis' && (
+        <p data-testid="load-pf-note">A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.</p>
+      )}
     </div>
   )
 }

@@ -72,7 +72,7 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
                                           format_record, machine_records)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.raw_writer import raw_elements, write_raw
-from gridspine.ingest.campus import LoadKind, check_load_kind
+from gridspine.ingest.campus import IT_LOAD, LoadKind, check_load_kind
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.campus_flow import apply_hour
@@ -154,11 +154,9 @@ DC_LOAD_CSV = "dc_load_models.csv"
 DC_LOAD_NAMES = "WECC Composite Load Model Specification (MVS, April 2021), Electronic Load Model"
 DC_LOAD_VALUES = ("WECC MVS, Interim Data Center Load Representation in the WECC Composite Load Model, "
                   "draft, September 2025 (interim), generic example (assumed)")
-#: The one load kind (``ingest.campus.LOAD_KINDS``) with a load model here. Every other load is ``missing``.
-IT_LOAD = "it"
 #: The source of a kind the campus does not state and the caller does (``kinds_of_loads``).
 SITE_FACTS = "site_facts"
-#: What a load without a model says after its kind.
+#: What a load without a model says after its kind. Only ``IT_LOAD`` has a model here; every other is ``missing``.
 NO_LOAD_MODEL = "static in the .raw, no dynamic model; how it rides through a voltage dip is not represented"
 DC_LOAD_PARAMS = {"Fel": 0.90, "PFel": 1.0, "Vd1": 0.85, "Vd2": 0.50, "frcel": 0.85}
 DC_LOAD_FEL = (f"Fel {DC_LOAD_PARAMS['Fel']:.2f} (assumed) is the source's share of a whole data centre, its cooling fans "

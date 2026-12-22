@@ -73,6 +73,8 @@ def run_hashes(tmp: Path, cabled: bool) -> dict[str, str]:
     nc = tmp / "n.nc"
     solved_hub(periods=[2030, 2040]).export_to_netcdf(str(nc))
     spec = draft_from_project(nc).spec
+    # The draft's load power factor when the hashes were made. The pin is of the study, not of that default.
+    spec["campus"]["units"]["DC_LOAD"]["pf"] = _v(0.98)
     if cabled:
         c = spec["campus"]
         c["buses"]["MV2"] = {"vn_kv": 20.0}

@@ -116,6 +116,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.producers.campus import state_default_load_pf
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -1937,8 +1938,10 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
 
 
 def state_load_kinds(project, units: dict) -> None:
-    """``site_kinds`` and ``site_facts.state_kinds`` in one, for a draft of the network the campus reads."""
+    """``site_kinds`` and ``site_facts.state_kinds`` in one, for a draft of the network the campus reads, and the
+    default power factor that follows each kind (LOAD-PF-1)."""
     site_facts.state_kinds(site_kinds(project), units)
+    state_default_load_pf(units)
 
 
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
