@@ -55,7 +55,7 @@ def _network_with_conversion(*, p_nom_max=40.0, role="eh_conversion") -> pypsa.N
     n.add("Generator", "remote", bus="b1", carrier="gas",
           p_nom=80.0, marginal_cost=50.0)
     kwargs = dict(
-        bus0="b0", bus1="b1",
+        bus0="b1", bus1="b0",
         p_nom=20.0, p_nom_extendable=True,
         capital_cost=30.0, efficiency=0.95, carrier="H2",
     )

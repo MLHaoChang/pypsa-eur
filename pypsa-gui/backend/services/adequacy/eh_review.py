@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.redundancy import selected_cost_note
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -525,6 +526,14 @@ def review_report(report: dict, record: dict | None = None,
                 {"reason": o.get("ineffective_reason")},
                 "This option changed nothing in the solve (e.g. the Link was "
                 "already islanded) and is excluded from the comparison.")
+
+    # ── redundancy ─────────────────────────────────────────────────────
+    red = (sections.get("redundancy") or {}).get("payload") or {}
+    if (left_out := selected_cost_note(red)) is not None:
+        add("redundancy_unpaid_supply", "medium",
+            "The selected redundancy option looks cheaper than it is",
+            {"scenario_id": red["selection"]["selected_id"]},
+            left_out)
 
     # ── gates ──────────────────────────────────────────────────────────
     gates = sections.get("gates") or {}

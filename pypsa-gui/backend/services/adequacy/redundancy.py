@@ -233,49 +233,44 @@ def _poc_touching_link_ids(n) -> set[str]:
     return out
 
 
-def _select_conversion_link(n) -> str | None:
-    """Pick a conversion Link by positive identity; never guess / never import.
+def _conversion_links(n) -> list[str]:
+    """The site's conversion Links by positive identity, best match first;
+    never guess / never import.
 
     Explicit ``eh_role`` in ``_CONVERSION_ROLES`` always wins, even if the
     link's carrier would also match the import-carrier fallback. Import-role
     or PoC-touching links are never selected (assessor B3). Bare AC /
-    electricity without a conversion role is not conversion identity —
-    return ``None`` and invent a spare path.
+    electricity without a conversion role is not conversion identity: such a
+    link is not listed.
 
     Carrier-only import matches (``select_import_links`` AC/DC fallback)
     must not veto a positive conversion role — that would ban every AC
     ``eh_conversion`` Link used by live N-1 fixtures.
     """
     if n.links is None or n.links.empty:
-        return None
+        return []
     links = n.links
     banned = _import_link_ids(n)
     poc_touch = _poc_touching_link_ids(n)
+    roles = {str(i): str(links.at[i, "eh_role"]) if "eh_role" in links.columns
+             else "" for i in links.index}
+    free = [i for i, role in roles.items() if role not in _IMPORT_ROLES]
 
     # 1) Positive role match (overrides import-carrier false positives).
     #    B3: refuse import-ROLE tags and PoC-touching endpoints only.
-    if "eh_role" in links.columns:
-        for role in _CONVERSION_ROLES:
-            for i in links.index:
-                name = str(i)
-                if "eh_role" in links.columns and str(links.at[i, "eh_role"]) in _IMPORT_ROLES:
-                    continue
-                if name in poc_touch:
-                    continue
-                if str(links.at[i, "eh_role"]) == role:
-                    return name
-
+    out = [i for role in _CONVERSION_ROLES for i in free
+           if roles[i] == role and i not in poc_touch]
     # 2) Conversion carriers only, excluding anything import selection claims.
     if "carrier" in links.columns:
-        carriers = {str(c) for c in _CONVERSION_CARRIERS}
-        for i in links.index:
-            if str(i) in banned:
-                continue
-            if "eh_role" in links.columns and str(links.at[i, "eh_role"]) in _IMPORT_ROLES:
-                continue
-            if str(links.at[i, "carrier"]) in carriers:
-                return str(i)
-    return None
+        out += [i for i in free if i not in out and i not in banned
+                and str(links.at[i, "carrier"]) in _CONVERSION_CARRIERS]
+    return out
+
+
+def _select_conversion_link(n) -> str | None:
+    """The best match of ``_conversion_links``, or None: then the option
+    invents a spare path."""
+    return next(iter(_conversion_links(n)), None)
 
 
 def _site_load_bus(n) -> str | None:
@@ -288,6 +283,45 @@ def _site_load_bus(n) -> str | None:
         return None
     peaks = n.get_switchable_as_dense("Load", "p_set")[names].max()
     return str(n.loads.at[peaks.idxmax(), "bus"])
+
+
+def _buses_that_reach(n, target: str) -> set[str]:
+    """The electrical buses whose power can flow to ``target``: over Lines and
+    Transformers either way, over a Link in its own direction (both ways when
+    it is reversible). A Link that is off or closed (``p_max_pu`` 0) carries
+    nothing."""
+    from services.adequacy.site_peak import electric_bus
+
+    into: dict[str, set[str]] = {}
+    for df in (n.lines, n.transformers):
+        for a, b in zip(df["bus0"], df["bus1"]):
+            into.setdefault(str(b), set()).add(str(a))
+            into.setdefault(str(a), set()).add(str(b))
+    series = set(n.links_t.p_max_pu.columns)
+    for name, row in n.links.iterrows():
+        closed = name not in series and float(row["p_max_pu"]) <= 0.0
+        if not row["active"] or closed:
+            continue
+        a, b = str(row["bus0"]), str(row["bus1"])
+        if electric_bus(n, a) and electric_bus(n, b):
+            into.setdefault(b, set()).add(a)
+            if float(row["p_min_pu"]) < 0.0:
+                into.setdefault(a, set()).add(b)
+    seen, todo = {target}, [target]
+    while todo:
+        new = into.get(todo.pop(), set()) - seen
+        seen |= new
+        todo += new
+    return seen
+
+
+def _delivers_to(n, link: str, buses: set[str]) -> bool:
+    """Whether an output of ``link`` brings power to one of ``buses``."""
+    row = n.links.loc[link]
+    outputs = [(row["bus1"], row["efficiency"])] + [
+        (row[c], row.get(f"efficiency{c[3:]}", 0.0)) for c in n.links.columns
+        if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) >= 2]
+    return any(str(bus) in buses and float(eff) > 0.0 for bus, eff in outputs)
 
 
 def _na_mutation(scenario_id: str, reason: str) -> dict[str, Any]:
@@ -365,7 +399,14 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 "pricing": pricing,
             })
     elif kind == "n1_conversion":
-        link_name = _select_conversion_link(n)
+        conversions = _conversion_links(n)
+        reach = _buses_that_reach(n, bus)
+        link_name = next((x for x in conversions if _delivers_to(n, x, reach)), None)
+        if conversions and link_name is None:
+            return lambda: None, _na_mutation(
+                scenario_id,
+                "no conversion unit of this site delivers power to its load "
+                f"({', '.join(conversions)}), so a larger one cannot back it up")
         if link_name is not None:
             row = n.links.loc[link_name]
             base_mw = _finite_base_mw(row)
@@ -375,8 +416,10 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 old_max_f = float(row["p_nom_max"]) if "p_nom_max" in n.links.columns else None
             except (TypeError, ValueError):
                 old_max_f = None
+            fixed = not bool(row["p_nom_extendable"])
             if old_max_f is not None and math.isfinite(old_max_f):
-                if old_max_f >= target_max:
+                # The limit of a unit that cannot grow says nothing.
+                if old_max_f >= target_max and not fixed:
                     # Would shrink or leave unchanged — not a redundancy enlarge.
                     def undo_na() -> None:
                         pass
@@ -390,8 +433,11 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 # Missing / inf: force finite enlargement from nameplate.
                 new_max = target_max
             n.links.at[link_name, "p_nom_max"] = new_max
-            if "p_nom_extendable" in n.links.columns:
-                n.links.at[link_name, "p_nom_extendable"] = True
+            n.links.at[link_name, "p_nom_extendable"] = True
+            if fixed:
+                # The unit stands already: the solve may add to it, not save
+                # its cost by leaving it out.
+                n.links.at[link_name, "p_nom_min"] = base_mw
             if "eh_role" not in n.links.columns:
                 n.links["eh_role"] = ""
             n.links.at[link_name, "eh_role"] = "eh_n1_conversion"
@@ -403,10 +449,13 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                 "old_p_nom_max": old_max_f,
                 "new_p_nom_max": new_max,
                 "headroom_mw": _PLACEHOLDER_HEADROOM_MW,
+                "priced": any(float(row.get(c, 0.0) or 0.0) > 0.0
+                              for c in ("capital_cost", "overnight_cost")),
             })
         else:
             # No identifiable conversion Link: invent a spare path rather than
-            # mutating an import / random AC link (assessor D1).
+            # mutating an import / random AC link (assessor D1). It runs from
+            # its own supply to the site's load.
             if "eh_n1_conv_bus" not in n.buses.index:
                 n.add("Bus", "eh_n1_conv_bus", carrier="AC")
             if "eh_n1_conv_feeder" not in n.generators.index:
@@ -419,7 +468,7 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                     n.links, "index", []):
                 n.add(
                     "Link", "eh_spare_conversion",
-                    bus0=bus, bus1="eh_n1_conv_bus",
+                    bus0="eh_n1_conv_bus", bus1=bus,
                     p_nom=0.0, p_nom_extendable=True,
                     p_nom_max=_PLACEHOLDER_HEADROOM_MW,
                     efficiency=0.95, carrier="H2",
@@ -452,8 +501,8 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
                     "component": "Link",
                     "name": "eh_spare_conversion",
                     "action": "add_conversion_path",
-                    "bus0": bus,
-                    "bus1": "eh_n1_conv_bus",
+                    "bus0": "eh_n1_conv_bus",
+                    "bus1": bus,
                     "p_nom_max": _PLACEHOLDER_HEADROOM_MW,
                     "capital_cost": conv_pricing["capital_cost"],
                     "fom_cost": conv_pricing["fom_cost"],
@@ -514,6 +563,19 @@ def apply_redundancy_scenario(n, scenario_id: str) -> tuple[Callable[[], None], 
         "trains": int(trains),
         "kind": kind,
     }
+
+
+def _cost_note(applied: list[dict[str, Any]]) -> str | None:
+    """What an option's cost leaves out: the supply behind an invented spare
+    conversion, or an enlarged unit that has no investment cost."""
+    for a in applied:
+        if a.get("note") == "firm_nameplate_zero_capex":
+            return (f"The cost leaves out the {a['p_nom']:g} MW supply behind the "
+                    "spare conversion: only its running cost is counted.")
+        if a.get("priced") is False:
+            return (f"The cost leaves out the investment in a larger {a['name']}: "
+                    "the unit has no investment cost in the model.")
+    return None
 
 
 def _detach_solver_model(network) -> None:
@@ -653,6 +715,7 @@ def compare_redundancy_scenarios(
                 "excludes_shed_cost": True,
                 "cost_basis": mutation["cost_basis"],
                 "applied": mutation["applied"],
+                "cost_note": _cost_note(mutation["applied"]),
                 "not_applicable": False,
                 "effective_voll": effective_voll,
                 "voll_defaulted": voll_defaulted,
@@ -722,4 +785,11 @@ def redundancy_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
         return "not_established", "no redundancy option solved"
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved options"
-    return "ok", None
+    return "ok", selected_cost_note(table)
+
+
+def selected_cost_note(table: dict[str, Any]) -> str | None:
+    """The selected option's ``cost_note``; None without one."""
+    selected = (table.get("selection") or {}).get("selected_id")
+    return next((o.get("cost_note") for o in table.get("options") or []
+                 if selected and o.get("scenario_id") == selected), None)
