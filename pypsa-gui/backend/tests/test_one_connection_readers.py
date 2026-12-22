@@ -338,6 +338,23 @@ def test_the_workbook_keeps_the_rows_and_counts_no_pass(open_run):
     assert len(V._records("PCC compliance", "", rows).frame) == len(rows)
 
 
+@pytest.mark.parametrize("missing", ["unresolved", "investment"])
+def test_the_workbook_reads_a_run_without_one_of_the_two_tables(
+    open_run, monkeypatch, missing
+):
+    """An older run has costs, but not both tables: its page is written, without the note that reads the missing one."""
+    project, _run = open_run
+    state = ce.get_state(project)
+    assert state["results"]["cost"]
+    whole = str(V._electrical_design(RUN, project).notes)
+    state["results"][missing] = None
+    monkeypatch.setattr(ce, "get_state", lambda p: state)
+    notes = str(V._electrical_design(RUN, project).notes)
+    said = {"unresolved": "leave out", "investment": "links as drawn"}
+    assert {k for k, words in said.items() if words in notes} == set(said) - {missing}
+    assert all(words in whole for words in said.values())
+
+
 def test_the_strength_summary_is_kept_with_its_reason(open_run):
     _, run = open_run
     meta = json.loads((run / ce.STRENGTH_META).read_text())
