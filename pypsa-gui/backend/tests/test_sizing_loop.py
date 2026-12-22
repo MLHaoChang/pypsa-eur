@@ -335,7 +335,8 @@ def test_without_a_full_year_solve_an_unfrozen_library_size_is_flagged_as_not_in
     script = Script([_ok(100.0)], [[_check("transformer", True, library={"trafo": 80.0}), _check("pst", True)]])
     out = run_sizing_loop(script.solve, script.forward)
     assert out["final"]["library_in_cost"] is False
-    assert any("not yet in the cost" in w and "trafo 80" in w for w in out["warnings"])
+    assert out["final"]["cost_note"] == ("Not the cost of the final sizes: the last round was solved before “trafo” was "
+                                         "set to 80 MVA.")
 
 
 # ── the round the sizes were solved with (E8-03), the closing solve (C4), a lost cut (C5) ──
@@ -350,7 +351,15 @@ def test_a_convergence_in_the_freeze_round_is_flagged_as_not_in_the_cost():
     out = run_sizing_loop(script.solve, script.forward, freeze_after=1)
     assert out["frozen"] == {"trafo": 80.0} and out["final"]["frozen"] == {}
     assert out["final"]["library_in_cost"] is False
-    assert any("not yet in the cost" in w and "trafo 80" in w for w in out["warnings"])
+    assert out["final"]["cost_note"] == ("Not the cost of the final sizes: the last round was solved before “trafo” was "
+                                         "set to 80 MVA.")
+
+
+def test_the_cost_note_names_every_size_that_is_not_in_the_cost():
+    checks = [_check("transformer", True, library={"a": 125.0, "b": 40.0}), _check("pst", True)]
+    script = Script([_ok(100.0)], [checks])
+    out = run_sizing_loop(script.solve, script.forward)
+    assert out["final"]["cost_note"].endswith("before “a” was set to 125 MVA and “b” to 40 MVA.")
 
 
 def test_the_closing_solve_runs_once_at_the_library_sizes_and_gives_the_verdict():

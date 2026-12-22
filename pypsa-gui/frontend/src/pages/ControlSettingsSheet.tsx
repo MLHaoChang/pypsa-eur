@@ -142,13 +142,21 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
   } else {
     const passed = sheet.outcome === 'pass'
     const flags = sheet.sheet_flag_count ?? 0
+    const uncheckedCost = sheet.state === 'unknown' && sheet.state_reason === 'transformer_cost'
     body = (
       <>
         {sheet.state === 'stale' && (
           <p data-testid="sheet-stale" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
-            The control-settings sheet is out of date: {sheet.stale_reason === 'transformer_cost'
-              ? 'the compared costs left out the transformer.'
+            The control-settings sheet is out of date: {sheet.state_reason === 'transformer_cost'
+              ? 'an app update corrected the compared costs, which left out the transformer.'
               : 'the network or grid code changed since the comparison.'}{' '}
+            <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
+              Run the comparison again ›
+            </button>{' '}and pick a row.
+          </p>)}
+        {uncheckedCost && (
+          <p data-testid="sheet-unknown" role="status" className="text-[12px] text-muted mb-2">
+            Can't tell whether the compared costs include the transformer.{' '}
             <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
               Run the comparison again ›
             </button>{' '}and pick a row.
@@ -157,7 +165,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
           <span>{intentWords(sheet.intent)}</span>
           {!passed && <Tag tone="warn">Picked row did not pass its checks</Tag>}
           {flags > 0 && <Tag tone="warn">{flags} {flags === 1 ? 'setting' : 'settings'} flagged</Tag>}
-          {sheet.state === 'unknown' && (
+          {sheet.state === 'unknown' && !uncheckedCost && (
             <span className="text-muted" data-testid="sheet-unknown">Not checked against this run</span>)}
           {sheet.files.map(f => (
             <SheetFileButton key={f.name} project={name} file={f.name} sheetState={sheet.state}

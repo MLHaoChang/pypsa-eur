@@ -56,6 +56,7 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
               link: str | None = None) -> dict:
     """One intent's row. `link` is the grid link, whose name the loop files the transformer size under."""
     final = result.get("final") or {}
+    grid_code = grid_code_warnings(spec, profile)
     sizes = final.get("sizes") or {}
     assets = {k: {"value": float(v), "unit": _unit(k)} for k, v in sizes.items()}
     statcom = None
@@ -71,14 +72,17 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "assets": assets,
         "transformer_mva": (result.get("library") or {}).get(link, result.get("existing_transformer_mva")),
         "cost_rule": COST_RULE,
+        # Why the cost is not that of the sizes shown (`sizing_loop._flag_cost`), or None.
+        "cost_note": final.get("cost_note"),
         "statcom_mvar": statcom,
         "checks": _check_rows(final),
         "failing": list(result.get("failing") or []),
         "unresolved": list(result.get("unresolved") or []),
         "not_run": list(result.get("not_run") or []),
         "basis_note": result.get("basis_note", ""),
-        "warnings": grid_code_warnings(spec, profile) + list(result.get("warnings") or []),
-        # The loop's own part of `warnings`, so the table can show them as what they are.
+        "warnings": grid_code + list(result.get("warnings") or []),
+        # The two parts of `warnings`, so the table can show each as what it is.
+        "grid_code_warnings": grid_code,
         "loop_warnings": list(result.get("warnings") or []),
         "backup_autonomy_h": spec.backup_autonomy_h if spec.intent == "A" else None,
         "backup_energy_mwh": backup_energy_mwh(spec, critical_mw),

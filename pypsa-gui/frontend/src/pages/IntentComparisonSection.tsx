@@ -84,6 +84,7 @@ export function refusalField(text: string): { label: string; testId: string } | 
     ['Campus link:', 'Campus link', 'intent-in-link'],
     ['Grid ramp limit:', 'Grid ramp limit', 'intent-in-ramp'],
     ['Load swing, oscillation amplitude and period:', 'Load swing', 'intent-in-swing'],
+    ['None of the transformer sizes', 'Transformer sizes', 'intent-in-library'],
   ]
   const hit = FORM.find(([prefix]) => text.startsWith(prefix))
   if (hit) return { label: hit[1], testId: hit[2] }
@@ -102,9 +103,8 @@ const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 const fmt = (v: number | null | undefined, d = 1) => (v == null ? '—' : v.toLocaleString(undefined, { maximumFractionDigits: d }))
 /** The loop's last round is not a final answer unless it converged: its sizes are shown muted, marked as such. */
 const isFinal = (r: IntentRow) => r.status === 'converged'
-/** The sizing loop's own notes on a row, each as a sentence; the rest of `warnings` is the grid code's. */
-const loopNotes = (r: IntentRow) =>
-  (r.loop_warnings ?? []).map(w => `${w.charAt(0).toUpperCase()}${w.slice(1).replace(/\.$/, '')}.`)
+/** The grid code's warnings on a row (an older job's row does not tell them from the loop's notes). */
+const gridWarnings = (r: IntentRow) => r.grid_code_warnings ?? r.warnings
 const notRun = (r: IntentRow) => r.checks.filter(c => c.state === 'not_run').length
 
 export default function IntentComparisonSection({ name, gridCode: savedCode }: { name: string; gridCode: string | null }) {
@@ -387,9 +387,9 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
   const pick = useChooseRow(name)
   return (
     <div className="space-y-2" data-testid="intent-table">
-      {byIntent(rows, r => r.intent).filter(r => r.warnings.length > 0).map(r => (
+      {byIntent(rows, r => r.intent).filter(r => gridWarnings(r).length > 0).map(r => (
         <p key={r.intent} className="text-[11px] text-warn" role="status" data-testid={`intent-warning-${r.intent}`}>
-          {r.intent}. {r.warnings.join(' ')}
+          {r.intent}. {gridWarnings(r).join(' ')}
         </p>
       ))}
       <div className="overflow-x-auto">
@@ -415,8 +415,8 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                       <span className="text-muted" data-testid={`intent-notrun-${r.intent}`}>
                         {' · '}{skipped} {skipped === 1 ? 'check' : 'checks'} not run
                       </span>)}
-                    {r.warnings.length > loopNotes(r).length && <div className="text-warn">Grid-code warning</div>}
-                    {loopNotes(r).map(w => (
+                    {gridWarnings(r).length > 0 && <div className="text-warn">Grid-code warning</div>}
+                    {(r.loop_warnings ?? []).map(w => (
                       <div key={w} className="text-muted" data-testid={`intent-loop-note-${r.intent}`}>{w}</div>))}
                     {!isFinal(r) && <div className="text-muted">not final</div>}
                     {r.verdict && !isFinal(r) && <div className="text-muted">{r.verdict}</div>}
@@ -427,7 +427,8 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                     <PickCell row={r} jobId={jobId} sheet={sheet.data} busy={pick.isPending}
                       onPick={intent => jobId && pick.mutate({ jobId, intent })} />
                   </td>
-                  <td className={`py-1 pr-2 font-mono ${dim}`}>{fmt(r.cost_eur, 0)}</td>
+                  <td className={`py-1 pr-2 ${dim}`}><span className="font-mono">{fmt(r.cost_eur, 0)}</span>
+                    {r.cost_note && <div className="text-warn" data-testid={`intent-cost-note-${r.intent}`}>{r.cost_note}</div>}</td>
                   <td className={`py-1 pr-2 font-mono ${dim}`}>{Object.entries(r.assets).map(([k, a]) => (
                     <div key={k}>{assetLabel(k)}: {fmt(a.value)} {a.unit}</div>))}</td>
                   <td className={`py-1 pr-2 font-mono ${dim}`}>{fmt(r.transformer_mva)}</td>
@@ -435,7 +436,9 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                   <td className="py-1">{r.checks.map(c => (
                     <div key={c.name}>{checkLabel(c.name)}: {!isFinal(r) && c.state === 'ok'
                       ? <Tag tone="neutral">OK in last round</Tag>
-                      : <Tag tone={CHECK_WORDS[c.state].tone}>{CHECK_WORDS[c.state].text}</Tag>}</div>))}</td>
+                      : <Tag tone={CHECK_WORDS[c.state].tone}>{CHECK_WORDS[c.state].text}</Tag>}
+                      {c.name === 'transformer' && c.state === 'fail' && c.note && (
+                        <div className="text-muted" data-testid={`intent-check-note-${r.intent}`}>{c.note}</div>)}</div>))}</td>
                 </tr>
               )
             })}

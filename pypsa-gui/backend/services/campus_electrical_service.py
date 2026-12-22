@@ -3453,7 +3453,7 @@ def powerfactory_bundle_zip(project, name: str) -> tuple:
 #: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
 SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
 #: The listing of no pick (`control_settings_sheet`).
-_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "stale_reason": None, "intent": None, "outcome": None, "sheet_ok": None,
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "state_reason": None, "intent": None, "outcome": None, "sheet_ok": None,
              "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
              "files": []}
 _SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
@@ -3497,29 +3497,29 @@ def _saved_link(path: Path, name: str, network_sha256: str | None) -> dict | Non
 
 
 def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
-    """``(state, stale_reason)`` of the pick: ``transformer_cost`` when its comparison left the transformer out of
-    the costs (`chosen_sheet.cost_left_out`), else ``inputs`` when the run's network or grid code differs. An older
-    pick whose costs cannot be checked is never ``fresh``."""
+    """``(state, state_reason)`` of the pick. ``stale``: ``inputs`` when the run's network or grid code differs, else
+    ``transformer_cost`` when its comparison left the transformer out of the costs (`chosen_sheet.cost_left_out`).
+    An older pick whose costs cannot be checked is ``unknown`` with ``transformer_cost``, never ``fresh``."""
     from services.compare import chosen_sheet
 
     network, grid_code = _run_pins(project)
     state = chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)
+    if state == chosen_sheet.STALE:
+        return state, "inputs"
     ran = chosen["fingerprint"].get("network_sha256")
     left_out = chosen_sheet.cost_left_out(chosen, lambda name: _saved_link(pdir / NETWORK_FILE, name, ran))
-    if left_out:
-        return chosen_sheet.STALE, "transformer_cost"
-    if left_out is None and state == chosen_sheet.FRESH:
-        return chosen_sheet.UNKNOWN, None
-    return state, "inputs" if state == chosen_sheet.STALE else None
+    if left_out is None:
+        return chosen_sheet.UNKNOWN, "transformer_cost"
+    return (chosen_sheet.STALE, "transformer_cost") if left_out else (state, None)
 
 
 def control_settings_sheet(project) -> dict:
-    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, stale_reason, intent, outcome,
+    """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, state_reason, intent, outcome,
     sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is read against the
     latest campus run (`_sheet_state`): ``stale`` when the run's network or grid code differs from the comparison's
-    (``stale_reason`` ``inputs``) or the comparison left the transformer out of its costs (``transformer_cost``),
+    (``state_reason`` ``inputs``) or the comparison left the transformer out of its costs (``transformer_cost``),
     ``unknown`` when that cannot be read (no pick, no run, an unreadable pick, an older pick whose link cannot be
-    read), never ``fresh`` then. ``error`` says why
+    read: ``transformer_cost``), never ``fresh`` then. ``error`` says why
     a pick cannot be read; a pick is then not offered for download."""
     from services.compare import chosen_sheet
 
@@ -3548,7 +3548,7 @@ def control_settings_sheet(project) -> dict:
     out.update(chosen=True, intent=chosen.get("intent"), outcome=chosen.get("outcome"),
                sheet_ok=chosen.get("sheet_ok"), sheet_flag_count=chosen.get("sheet_flag_count"),
                chosen_at=chosen.get("chosen_at"), job_id=chosen.get("job_id"), files=files,
-               state=state, stale_reason=reason)
+               state=state, state_reason=reason)
     return out
 
 

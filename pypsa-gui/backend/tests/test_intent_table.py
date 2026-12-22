@@ -105,4 +105,7 @@ def test_an_existing_transformer_shows_its_own_rating_and_the_loops_notes_are_to
     row = it.build_row(DesignIntentSpec(intent="D"), result, 80.0, {}, "trafo")
     assert row["transformer_mva"] == 110.0
     assert row["loop_warnings"] == ["it was not resized"]
-    assert len(row["warnings"]) == 2 and row["warnings"][1:] == row["loop_warnings"]
+    assert len(row["warnings"]) == 2 and row["warnings"] == row["grid_code_warnings"] + row["loop_warnings"]
+    assert row["cost_note"] is None
+    result["final"] = {**result["final"], "cost_note": "Not the cost."}
+    assert it.build_row(DesignIntentSpec(intent="D"), result, 80.0, {}, "trafo")["cost_note"] == "Not the cost."

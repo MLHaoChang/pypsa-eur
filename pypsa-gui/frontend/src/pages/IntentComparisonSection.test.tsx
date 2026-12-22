@@ -282,15 +282,29 @@ describe('IntentComparisonSection', () => {
     expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
   })
 
-  it("shows the loop's notes as sentences and never as a grid-code warning", async () => {
-    const note = 'transformer trafo is existing (110 MVA, assumed rating): it was not resized, and the transformer sizes entered were not used'
-    api.get.mockResolvedValue(job([row('A', { warnings: [note], loop_warnings: [note] }),
-      row('D', { warnings: ['no ride-through', note], loop_warnings: [note] })]))
+  it("shows a grid-code warning, a loop note and a cost note once each, in their own places", async () => {
+    const note = 'The transformer “poc” is an existing one (110 MVA), so it was not resized.'
+    const cost = 'Not the cost of the final sizes: the last round was solved before “poc” was set to 125 MVA.'
+    api.get.mockResolvedValue(job([row('A', { warnings: [note], grid_code_warnings: [], loop_warnings: [note] }),
+      row('D', { warnings: ['no ride-through', note], grid_code_warnings: ['no ride-through'], loop_warnings: [note], cost_note: cost })]))
     renderIt()
     const a = await screen.findByTestId('intent-row-A')
-    expect(screen.getByTestId('intent-loop-note-A').textContent).toBe(`T${note.slice(1)}.`)
+    expect(screen.getByTestId('intent-loop-note-A').textContent).toBe(note)
     expect(a.textContent).not.toContain('Grid-code warning')
+    expect(screen.queryByTestId('intent-warning-A')).toBeNull()
+    expect(screen.queryByTestId('intent-cost-note-A')).toBeNull()
     expect(screen.getByTestId('intent-row-D').textContent).toContain('Grid-code warning')
+    expect(screen.getByTestId('intent-warning-D').textContent).toBe('D. no ride-through')
+    expect(screen.getByTestId('intent-cost-note-D').textContent).toBe(cost)
+    expect(screen.getByTestId('intent-table').textContent!.split(note)).toHaveLength(3)
+  })
+
+  it('a failed transformer check shows its note under the chip; a passed one does not', async () => {
+    const c = (state: 'ok' | 'fail') => [{ name: 'transformer', state, value: 1, limit: 1, note: `note ${state}` }]
+    api.get.mockResolvedValue(job([row('A', { checks: c('fail') }), row('B', { checks: c('ok') })]))
+    renderIt()
+    expect((await screen.findByTestId('intent-check-note-A')).textContent).toBe('note fail')
+    expect(screen.queryByTestId('intent-check-note-B')).toBeNull()
   })
 
   it('a row that did not converge never shows a Pass or an ok tone on its checks', async () => {

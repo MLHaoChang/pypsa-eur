@@ -22,13 +22,16 @@ export interface IntentRow {
   outcome: Outcome
   verdict: string
   cost_eur: number | null
+  /** Why the cost is not that of the sizes shown; null when it is. */
+  cost_note?: string | null
   assets: Record<string, { value: number; unit: 'MW' | 'MWh' | 'Mvar' }>
   transformer_mva: number | null
   statcom_mvar: number | null
   checks: { name: string; state: CheckState; value: number | null; limit: number | null; note: string }[]
   basis_note: string
   warnings: string[]
-  /** The part of `warnings` the sizing loop wrote (an existing transformer, a size not in the cost). */
+  /** The two parts of `warnings`: the grid code's, and the sizing loop's own notes (an existing transformer). */
+  grid_code_warnings?: string[]
   loop_warnings?: string[]
   backup_autonomy_h: number | null
   backup_energy_mwh: number | null

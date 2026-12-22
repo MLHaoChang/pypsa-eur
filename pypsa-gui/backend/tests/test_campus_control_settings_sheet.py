@@ -55,7 +55,7 @@ def test_no_pick_lists_unknown_and_nothing_to_download(hub):
         "chosen": False,
         "error": None,
         "state": C.UNKNOWN,
-        "stale_reason": None,
+        "state_reason": None,
         "intent": None,
         "outcome": None,
         "sheet_ok": None,
@@ -106,6 +106,9 @@ def test_a_run_on_another_network_or_grid_code_marks_the_sheet_stale(
     _run(hub, network=network, grid=grid)
     assert ce.control_settings_sheet(hub)["state"] == C.STALE
     assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.STALE
+    _run(hub, network="f" * 64)                               # a change the user made is named first
+    s = ce.control_settings_sheet(hub)
+    assert (s["state"], s["state_reason"]) == (C.STALE, "inputs")
 
 
 @pytest.mark.parametrize("setup", ["no_run", "no_grid_code", "unpinned_network"])
@@ -348,7 +351,7 @@ def test_an_old_pick_the_new_cost_rule_can_move_is_out_of_date_with_its_reason(
     _old_pick(hub, **link)
     s = ce.control_settings_sheet(hub)
     assert s["chosen"] is True and s["error"] is None
-    assert (s["state"], s["stale_reason"]) == (C.STALE, "transformer_cost")
+    assert (s["state"], s["state_reason"]) == (C.STALE, "transformer_cost")
     assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.STALE
 
 
@@ -358,11 +361,11 @@ def test_an_old_pick_the_new_cost_rule_can_move_is_out_of_date_with_its_reason(
 def test_an_old_pick_the_new_cost_rule_cannot_move_stays_as_it_is(hub, link):
     _old_pick(hub, **link)
     s = ce.control_settings_sheet(hub)
-    assert (s["state"], s["stale_reason"]) == (C.FRESH, None)
+    assert (s["state"], s["state_reason"]) == (C.FRESH, None)
     assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.FRESH
     _run(hub, network="f" * 64)
     s = ce.control_settings_sheet(hub)
-    assert (s["state"], s["stale_reason"]) == (C.STALE, "inputs")
+    assert (s["state"], s["state_reason"]) == (C.STALE, "inputs")
 
 
 @pytest.mark.parametrize("why", ["changed", "gone", "damaged", "being written"])
@@ -387,7 +390,8 @@ def test_an_old_pick_whose_link_cannot_be_read_is_never_fresh(hub, why):
             grid=chosen["fingerprint"]["grid_code"],
         )
     if why != "being written":
-        assert ce.control_settings_sheet(hub)["state"] == C.UNKNOWN
+        s = ce.control_settings_sheet(hub)
+        assert (s["state"], s["state_reason"]) == (C.UNKNOWN, "transformer_cost")
         return
     held, release = threading.Event(), threading.Event()
 

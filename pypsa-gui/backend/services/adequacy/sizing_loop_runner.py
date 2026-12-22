@@ -413,9 +413,11 @@ def _check_inputs(n, inp: SizingInputs) -> None:
         raise SizingLoopRefusal("the transformer library is empty")
     if sized and not _allowed_sizes(n, inp):
         lo, hi = _size_limits(n, inp.link)
+        limits = f"{lo:g} to {hi:g} MW" if math.isfinite(hi) else f"{lo:g} MW or more"
         raise SizingLoopRefusal(
-            f"none of the transformer sizes ({', '.join(f'{s:g}' for s in sorted(inp.transformer_library_mva))} MVA) "
-            f"fits the capacity limits of link {inp.link} ({lo:g} to {hi:g} MW)")
+            f"None of the transformer sizes ({', '.join(f'{s:g}' for s in sorted(inp.transformer_library_mva))} MVA) "
+            f"fits the capacity limits of the link “{inp.link}” ({limits}). Enter a size within the limits, or change "
+            "the link's limits.")
     for name, v in (("sk_mva", inp.sk_mva), ("pst_limit", inp.pst_limit), ("ramp_mw_per_min", inp.ramp_mw_per_min),
                     ("xr", inp.xr)):
         if not (math.isfinite(float(v)) and float(v) > 0):
@@ -1134,8 +1136,10 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     built = _built_rating(base, inp)
     if built is not None:
         out["existing_transformer_mva"] = built
-        out["warnings"].append(f"transformer {inp.link} is existing ({built:g} MVA{", assumed rating" if inp.rating_assumed else ""}): it was not "
-                               "resized, and the transformer sizes entered were not used")
+        out["warnings"].append(
+            f"The transformer “{inp.link}” is an existing one ({built:g} MVA{', assumed rating' if inp.rating_assumed else ''}), "
+            "so it was not resized."
+            + (" The transformer sizes you entered were not used." if inp.transformer_library_mva else ""))
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:
@@ -1156,7 +1160,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
         try:
             out["sheet"] = control_settings.sheet_from_solved(last["network"], inp.envelope, inp.ramp_mw_per_min)
         except control_settings.ControlSettingsError as exc:
-            out["warnings"].append(f"control-settings sheet not built: {exc}")
+            out["warnings"].append(f"Control-settings sheet not built: {exc}")
         if out["sheet"] is not None and inp.dyr_path:
             out["sheet_paths"] = [str(p) for p in control_settings.write_sheet(out["sheet"], inp.dyr_path)]
     out["bess_requirement"] = bess_requirement(base, out, inp)

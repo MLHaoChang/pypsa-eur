@@ -130,8 +130,13 @@ describe('ControlSettingsBlock', () => {
   })
 
   it('a pick whose compared costs left out the transformer says so', () => {
-    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale', stale_reason: 'transformer_cost' })} />))
-    expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: the compared costs left out the transformer. Run the comparison again › and pick a row.')
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale', state_reason: 'transformer_cost' })} />))
+    expect((screen.getByTestId('sheet-stale')).textContent).toBe('The control-settings sheet is out of date: an app update corrected the compared costs, which left out the transformer. Run the comparison again › and pick a row.')
+  })
+
+  it('an older pick whose costs cannot be checked says so, not that the run was not checked', () => {
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown', state_reason: 'transformer_cost' })} />))
+    expect((screen.getByTestId('sheet-unknown')).textContent).toBe("Can't tell whether the compared costs include the transformer. Run the comparison again › and pick a row.")
   })
 
   it('an unknown pick says it was not checked, never fresh', () => {

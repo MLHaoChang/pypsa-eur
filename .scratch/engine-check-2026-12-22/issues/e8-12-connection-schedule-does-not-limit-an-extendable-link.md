@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E8-12 (B): a connection schedule does not limit an extendable import link
+# E8-12 (A): a connection schedule does not limit an extendable import link
 
 Status: needs-triage
 

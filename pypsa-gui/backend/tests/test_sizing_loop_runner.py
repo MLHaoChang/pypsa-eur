@@ -345,7 +345,7 @@ def test_converging_in_the_freeze_round_says_the_rounded_size_is_not_in_the_cost
     assert out["status"] == "converged" and len(out["rounds"]) == 2
     assert out["final"]["sizes"]["trafo"] < 104.0 and out["library"] == {"trafo": 125.0}
     assert out["final"]["library_in_cost"] is False
-    assert [w for w in out["warnings"] if "library sizes not yet in the cost" in w and "trafo 125" in w]
+    assert "“trafo” was set to 125 MVA" in out["final"]["cost_note"]
 
 
 def test_a_transformer_with_a_module_size_can_be_frozen_at_a_library_size():
@@ -413,9 +413,9 @@ def test_an_existing_transformer_is_never_resized(reduce):
     assert seen and all(row == [110.0, 0.0, 125.0, False] for row in seen)
     assert out["library"] == {} and out["frozen"] == {} and out["final"]["sizes"]["trafo"] == 110.0
     assert out["existing_transformer_mva"] == 110.0
-    assert [w for w in out["warnings"] if w == "transformer trafo is existing (110 MVA): it was not resized, and the "
-                                               "transformer sizes entered were not used"]
-    assert not [w for w in out["warnings"] if "not yet in the cost" in w]
+    assert "The transformer “trafo” is an existing one (110 MVA), so it was not resized. The transformer sizes you " \
+           "entered were not used." in out["warnings"]
+    assert not [w for w in out["warnings"] if "Not the cost" in w]
 
 
 def test_a_flow_above_an_existing_transformers_rating_cuts_the_import_at_that_rating():
@@ -449,7 +449,7 @@ def test_an_existing_transformers_check_says_when_its_rating_is_assumed(assumed,
     out = run_sizing(n, _config(), inp)
     pq = next(c for c in out["final"]["checks"] if c["name"] == "pq")
     assert pq["note"] == tail.strip()
-    assert any(f"is existing (110 MVA{in_warning})" in w for w in out["warnings"])
+    assert any(f"is an existing one (110 MVA{in_warning})" in w for w in out["warnings"])
 
 
 def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
@@ -477,6 +477,33 @@ def test_only_sizes_within_the_links_limits_are_chosen():
     assert allowed(p_nom=90.0, p_nom_min=100.0) == [100.0, 125.0]
 
 
+@pytest.mark.parametrize("sizes, tail", [((63.0, 125.0), " The transformer sizes you entered were not used."), ((), "")])
+def test_the_note_on_an_existing_transformer_names_entered_sizes_only_when_there_are_some(sizes, tail):
+    out = run_sizing(_built(), _config(), _inputs(transformer_library_mva=sizes))
+    assert out["warnings"][0] == "The transformer “trafo” is an existing one (110 MVA), so it was not resized." + tail
+
+
+def test_a_schedule_holds_in_every_hour_of_a_run_on_a_set_capacity():
+    from services.adequacy import energization as en
+
+    n = _campus_24h(p_nom=40.0, p_nom_set=110.0)
+    n.links_t[en.ATTR] = pd.DataFrame({"trafo": 90.0}, index=n.snapshots)
+    flows = []
+
+    def spy(*a, **kw):
+        res = slr.solve_once(*a, **kw)
+        flows.append(res["network"].links_t.p0["trafo"].copy())
+        return res
+
+    out = run_sizing(n, _config(), _inputs(), solve=spy)
+    assert out["status"] == "converged", out["verdict"]
+    assert flows and all((f <= 90.0 + 1e-6).all() for f in flows)
+    # The result the pick is made from: the set capacity, checked at the scheduled flow.
+    assert out["final"]["sizes"]["trafo"] == pytest.approx(110.0)
+    check = next(c for c in out["final"]["checks"] if c["name"] == "transformer")
+    assert check["ok"] and check["value"] <= 90.0 / 0.98 + 1e-6
+
+
 def test_an_existing_transformer_needs_no_sizes_to_choose_from():
     slr._check_inputs(_built(), _inputs(transformer_library_mva=()))
     with pytest.raises(SizingLoopRefusal, match="library is empty"):
@@ -494,7 +521,7 @@ def test_a_need_above_the_largest_allowed_size_cuts_the_import_there():
 
 def test_no_allowed_size_is_refused_by_name_before_the_first_solve():
     solves = []
-    with pytest.raises(SizingLoopRefusal, match=r"63, 80, 100, 125 MVA\) fits the capacity limits of link trafo \(0 to 50 MW\)"):
+    with pytest.raises(SizingLoopRefusal, match=r"63, 80, 100, 125 MVA\) fits the capacity limits of the link “trafo” \(0 to 50 MW\)\. Enter a size"):
         run_sizing(_campus_24h(p_nom_max=50.0), _config(), _inputs(), solve=lambda *a, **kw: solves.append(a))
     assert solves == []
 
