@@ -790,6 +790,7 @@ def test_boot_sweep_settles_sessions_a_dead_process_left(transport, monkeypatch,
         for timer in ls._REAPERS.values():
             timer.cancel()
         ls._REAPERS.clear()
+    ls._OWN_SESSIONS.clear()
     _die_and_restart(monkeypatch)
     assert ls.sweep_at_boot([tmp_path / PROJECT, tmp_path / 'no-such-project']) == 1
     charges = _settled_once(tid, sid)
@@ -820,6 +821,7 @@ def test_boot_sweep_leaves_a_thread_another_live_replica_holds(transport, monkey
         for timer in ls._REAPERS.values():
             timer.cancel()
         ls._REAPERS.clear()
+    ls._OWN_SESSIONS.clear()
     data = _thread_json(tid)
     data['owner_replica_id'] = 'replica-other'
     data['owner_lease_until'] = time.time() + 3600  # the other host is alive

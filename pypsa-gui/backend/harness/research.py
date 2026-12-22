@@ -583,7 +583,7 @@ def _persisted_page_text(session, pages) -> bool:
         for path in _persisted_files(session):
             if not path.exists():
                 continue
-            for line in path.read_text(encoding="utf-8").splitlines():
+            for line in eventlog.jsonl_lines(path.read_text(encoding="utf-8")):
                 if not line.strip():
                     continue
                 try:
