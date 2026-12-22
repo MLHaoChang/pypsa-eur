@@ -889,7 +889,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         q_rows.append({"period": period, "hour": hour, "converged": r.converged, "q0_mvar": r.q0_mvar,
                        "q_final_mvar": r.q_final_mvar, "q_inverters_mvar": r.q_inverters_mvar,
                        "q_comp_mvar": r.q_comp_mvar, "compliant_without": r.compliant_without})
-    require_solved(pd.DataFrame(pcc_rows), [c[:3] for c in Supply(solved).cut()])  # before anything is written
+    require_solved(pd.DataFrame(pcc_rows), {c[:3] for c in Supply(solved).cut()})  # before anything is written
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames, by_position, switch_faults = [], [], []

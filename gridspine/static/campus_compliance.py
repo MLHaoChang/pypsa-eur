@@ -626,7 +626,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     study is refused (``require_solved``)."""
     if supply is None and SIZING_REASON in sizing:
         raise ContractError("campus_compliance: this campus has switches, so it needs supply")
-    cut = tuple(c[:3] for c in supply.cut()) if supply else ()
+    cut = {c[:3] for c in supply.cut()} if supply else ()
     if pcc is not None and "converged" in pcc and not trial:
         require_solved(pcc, cut)
     unsolved = unsolved_cases(reactive, pcc, cut)
