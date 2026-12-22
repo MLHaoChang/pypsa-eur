@@ -3,6 +3,7 @@
 // shows less. Nothing is computed here: the figures are the hub headline's own.
 import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { editedSinceStudy } from '../hubDesign/linkSweepRule'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
 import { loleCi } from '../hubDesign/cards/ResultsCard'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -18,7 +19,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   const target = review?.summary?.target_lole_h ?? null
   // DC-02 (owner): a dispatch solve with no edit since does not make the study out of date.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const stale = (review?.stale === true && !earlierSolve) || study?.edited_since_study === true
+  const stale = (review?.stale === true && !earlierSolve) || editedSinceStudy(study) === true
 
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">

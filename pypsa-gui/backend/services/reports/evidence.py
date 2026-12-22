@@ -842,13 +842,17 @@ def _legacy_caveat(payload: dict) -> str:
 
 
 def _t_fmea_top(payload: dict) -> EvidenceTable:
+    from services.adequacy.connection import data_of_text, mode_name, notes_of
+
     rows = []
-    for r in fmea_top_modes(payload):
+    modes = fmea_top_modes(payload)
+    for r in modes:
+        name, owner = F.fmt_text(mode_name(r)), data_of_text(r)
         rows.append([
             F.fmt_number(r.get("rank")),
             F.fmt_text(r.get("failure_class")),
             F.fmt_text(r.get("component_class")),
-            F.fmt_text(r.get("name")),
+            f"{name}, {owner}" if owner else name,
             F.fmt_number(r.get("occurrence_per_year"), unit="/yr", digits=2),
             F.fmt_number(r.get("severity_eur"), unit="€"),
             F.fmt_number(r.get("criticality_eur_per_year"), unit="€/yr"),
@@ -865,7 +869,8 @@ def _t_fmea_top(payload: dict) -> EvidenceTable:
                  f"included: {F.fmt_text(payload.get('classes_included'))}; "
                  f"{F.fmt_number(payload.get('n_total_modes'))} modes in "
                  f"total; VoLL "
-                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"),
+                 f"{F.fmt_number(payload.get('voll_eur_per_mwh'), unit='€/MWh')}"
+                 + "".join(f". {x.rstrip('.')}" for x in notes_of(modes))),
         source_path=("/sections/fmea_top/payload/top"
                      if isinstance(payload.get("top"), list)
                      else "/sections/fmea_top/payload/rows"))

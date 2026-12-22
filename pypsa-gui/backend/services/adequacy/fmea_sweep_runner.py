@@ -59,7 +59,12 @@ def start_fmea_sweep(
         StressValidationError,
         run_class_c_sweep,
     )
-    from services.adequacy.sweep import SweepBudgetError, run_class_b_sweep
+    from services.adequacy.sweep import (
+        CLASS_B_RULE,
+        CLASS_B_RULE_KEY,
+        SweepBudgetError,
+        run_class_b_sweep,
+    )
 
     # GK A (53) 2: the edit counter the preflight reads against, read before
     # any of them (`dirty_state.capture`, the one capture path). The study's
@@ -82,6 +87,7 @@ def start_fmea_sweep(
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
                     "network_revision": preflight_revision,
+                    CLASS_B_RULE_KEY: CLASS_B_RULE,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -130,8 +136,9 @@ def start_fmea_sweep(
                     rows = rows + rows_c
             # LG-13c: the Links class B did not evaluate (a refused outage
             # basis), named on the record; the key only when there is one.
-            named = ({"basis_refused": _restore_b["basis_refused"]}
-                     if _restore_b.get("basis_refused") else {})
+            # The same for the Links that are not in service (``left_out``).
+            named = {k: _restore_b[k] for k in ("basis_refused", "left_out")
+                     if _restore_b.get(k)}
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
@@ -208,6 +215,8 @@ class FmecaRefusal(ValueError):
 SWEEP_REFERENCE_WORDS = {
     "current": "the last sweep describes the current network",
     "stale": "the network was edited since the last sweep, so its figures are not shown",
+    "rule_changed": "the link-outage check has changed since the last sweep, "
+                    "so its figures are not shown",
     "unknown": "it cannot be told whether the last sweep describes the current network, "
                "so its figures are not shown",
     "none": "no finished contingency sweep",
@@ -221,7 +230,8 @@ _BASIS_WORDS = {None: "per study horizon", "per_horizon": "per study horizon",
 def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     """``(state, {branch name: its class-B failure mode})``: the contingency
     sweep's measured rows, and whether they describe the current network
-    ("current"), an edited one ("stale"), cannot tell ("unknown": a record
+    ("current"), an edited one ("stale"), were made before the
+    link-outage check changed ("rule_changed"), cannot tell ("unknown": a record
     with no captured revision, which is never taken as current), or there is
     no finished sweep ("none")."""
     from services import study_state
@@ -232,12 +242,16 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     if edited is None:
         return "unknown", {}
     if edited:
-        return "stale", {}
+        return ("rule_changed" if study_state.edited_since_cause(sweep_record)
+                else "stale"), {}
     swept: dict = {}
     for r in sweep_record.get("rows") or []:
         fm = r.get("failure_mode") or {}
         if fm.get("failure_class") == "B" and fm.get("name"):
             swept[str(fm["name"])] = fm
+            # One outage took both Links of a grid connection (OUTAGE-DATA-4).
+            for x in (fm.get("connection") or {}).get("links") or ():
+                swept.setdefault(str(x), fm)
     return "current", swept
 
 

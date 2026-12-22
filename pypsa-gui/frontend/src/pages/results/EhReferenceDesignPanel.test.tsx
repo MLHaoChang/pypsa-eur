@@ -42,6 +42,7 @@ import {
 } from './EhReferenceDesignPanel'
 import { ownerWord } from '../../catalogue/fieldWords'
 import { downloadCSV, downloadJSON } from './shared'
+import { STUDY_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { goal } from '../../test/fixtures/reliabilityGoal'
 
 // The site type, targets and draws are the project's one stored goal (W3b-R):
@@ -486,12 +487,21 @@ describe('EhReferenceDesignPanel', () => {
     expect(screen.queryByTestId('eh-pack-stages-assumed')).toBeNull()
   })
 
+  it('says how many links the study may sweep once the plan is sized', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(
+      { ...READINESS, class_b: { ...READINESS.class_b, k: 1, unsized: 20 } } as never)
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    await openPanel()
+    expect((await screen.findByTestId('eh-readiness-solves')).textContent)
+      .toMatch(/Class-B Links 1, up to 21 once the plan is sized$/)
+  })
+
   it('shows readiness for the stored site type before Run', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
     await openPanel()
     const box = await screen.findByTestId('eh-readiness')
     expect(box.textContent).toMatch(/import/)
-    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30/)
+    expect(screen.getByTestId('eh-readiness-solves').textContent).toMatch(/14 \/ 30.*Class-B Links 5$/)
     expect(screen.getByTestId('eh-readiness-boundary').textContent).toMatch(/eh_role/)
     expect(screen.getByTestId('eh-readiness-skipped').textContent)
       .toMatch(/fmea_top — skipped \(budget\): needs 21 solves/)
@@ -1344,6 +1354,7 @@ describe('P18 — pipeline table and whole-report export', () => {
     await openPanel()
     const note = await screen.findByTestId('eh-report-stale')
     expect(note.textContent).toMatch(/^Out of date: the network changed after the study ran/)
+    expect(screen.queryByTestId('eh-report-link-check-changed')).toBeNull()
     expect(note.className).toMatch(/text-warn/)
   })
 
@@ -1358,6 +1369,16 @@ describe('P18 — pipeline table and whole-report export', () => {
     expect(note.className).not.toMatch(/text-warn/)
   })
 
+  it.each([false, true])('names a changed link-outage check beside the export (solved since: %s)', async (stale) => {
+    done()
+    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
+      { ...WITH_PIPE, stale, edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-report-link-check-changed')).textContent).toBe(STUDY_RULE_TEXT)
+    if (stale) expect(screen.getByTestId('eh-report-stale').textContent).toMatch(/^From the last study run/)
+    else expect(screen.queryByTestId('eh-report-stale')).toBeNull()
+  })
+
   it('shows no stale note while the stored report is present', async () => {
     done()
     vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(
@@ -1365,6 +1386,7 @@ describe('P18 — pipeline table and whole-report export', () => {
     await openPanel()
     await screen.findByTestId('eh-report-json')
     expect(screen.queryByTestId('eh-report-stale')).toBeNull()
+    expect(screen.queryByTestId('eh-report-link-check-changed')).toBeNull()
   })
 
   it('says so if the stored report vanished between render and click', async () => {

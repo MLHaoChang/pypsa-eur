@@ -192,6 +192,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
+    study_edited_since_cause: str | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -209,7 +210,8 @@ def build_fmea_modes_payload(
     its refusals (422) cannot block the study's rows. ``study_edited_since``
     (``study_state.edited_since``: True, False or None for cannot tell) and
     the study's finish time travel with the rows so the worksheet can date
-    them and mark them out of date.
+    them and mark them out of date, with ``study_edited_since_cause`` when an
+    edit is not why.
 
     DC chain 72 PR 2d: stored maintenance windows are disclosed with
     ``maintenance_note`` (a note only, never an input): the live rows read the
@@ -223,6 +225,8 @@ def build_fmea_modes_payload(
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
+        if study_edited_since_cause:
+            study["edited_since_study_cause"] = study_edited_since_cause
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
@@ -289,6 +293,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_cause(sweep),
             **_sweep_refused(sweep)}
 
 
@@ -304,14 +309,23 @@ def _edited_since_sweep(sweep: dict | None) -> bool | None:
     return edited_since(sweep)
 
 
+def _sweep_cause(sweep: dict | None) -> dict:
+    """Why ``edited_since_sweep`` is True when it is not an edit."""
+    if not _edited_since_sweep(sweep):
+        return {}
+    from services.study_state import cause_field
+
+    return cause_field("edited_since_sweep_cause", sweep)
+
+
 def _sweep_refused(sweep: dict | None) -> dict:
-    """LG-13c: the Links a finished sweep did not evaluate (a refused outage
-    basis), as ``sweep_basis_refused``; empty when there is none, so the
-    payload keeps master's keys (GK A (38))."""
+    """LG-13c: the Links a finished sweep did not evaluate: a refused outage
+    basis as ``sweep_basis_refused``, not in service as ``sweep_left_out``;
+    empty when there is none, so the payload keeps master's keys (GK A (38))."""
     if not sweep or sweep.get("status") not in ("done", "aborted"):
         return {}
-    refused = sweep.get("basis_refused")
-    return {"sweep_basis_refused": refused} if refused else {}
+    return {f"sweep_{k}": sweep[k] for k in ("basis_refused", "left_out")
+            if sweep.get(k)}
 
 
 def _sweep_fields(sweep: dict | None) -> dict:
@@ -321,6 +335,7 @@ def _sweep_fields(sweep: dict | None) -> dict:
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
+            **_sweep_cause(sweep),
             **_sweep_refused(sweep)}
 
 
@@ -351,8 +366,8 @@ def _study_fmea_modes(
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
-            **({"study_basis_refused": payload["basis_refused"]}
-               if payload.get("basis_refused") else {}),
+            **{f"study_{k}": payload[k] for k in ("basis_refused", "left_out")
+               if payload.get(k)},
             "study_finished_at": finished_at,
             "edited_since_study": edited_since}
 
@@ -368,7 +383,7 @@ def study_fmea_args(state: dict) -> dict:
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import edited_since
+    from services.study_state import cause_field, edited_since
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -388,5 +403,6 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
+            **cause_field("study_edited_since_cause", record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

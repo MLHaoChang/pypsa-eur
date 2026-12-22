@@ -14,6 +14,7 @@ import { headline } from '../headline'
 import { money } from '../../../utils/money'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { DC_TEMPLATE, REPORT, SITE_TEMPLATE, review } from '../testFixtures'
+import { STUDY_RULE_TEXT } from '../linkSweepRule'
 import { EARLIER_SOLVE_TEXT, EDITED_TEXT, FRESHNESS_UNKNOWN_TEXT, ResultsCard } from './ResultsCard'
 import { useProjectFlow } from '../../../hooks/useProjectFlow'
 import { useProjectRun } from '../../../hooks/useProjectRun'
@@ -268,6 +269,24 @@ describe('ResultsCard body', () => {
       .toBe('Also checked: PV, UPS battery: no shortfall, the site copes without them.')
   })
 
+  it('a connection of two links is one risk, with the higher result when their outage data differ', async () => {
+    const connection = { links: ['grid_import', 'grid_export'], stated: true }
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, sections: { ...REPORT.sections,
+      fmea_top: { status: 'ok', payload: { rows: [
+        { mode_id: 'B:x', name: 'grid_export', criticality_eur_per_year: 500, connection: { ...connection, data_of: 'grid_export' } },
+        { mode_id: 'B:i', name: 'grid_import', criticality_eur_per_year: 400, connection: { ...connection, data_of: 'grid_import' } },
+        { mode_id: 'B:b', name: 'genset_1', criticality_eur_per_year: 300 },
+      ] } } } }))
+    mount()
+    const first = await screen.findByTestId('hub-results-risks-0')
+    expect(first.textContent).toContain('Grid import and Grid export (one connection)')
+    expect(first.textContent).toContain(money(500, 'EUR'))
+    expect(first.textContent).toContain('The outage data of its two links differ; the higher result is shown.')
+    expect(screen.getByTestId('hub-results-risks-1').textContent).toContain('Genset 1')
+    expect(screen.getByTestId('hub-results-risks-1').textContent).not.toContain('outage data')
+    expect(screen.queryByTestId('hub-results-risks-2')).toBeNull()
+  })
+
   it('stale banner from the boolean (not the source text) when the server cannot say whether it was edited', async () => {
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true, source: 'stored report' }))
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: null })
@@ -417,6 +436,7 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     mount()
     await screen.findByTestId('hub-results-edited')
     await screen.findByTestId('hub-results-verdict')
+    expect(screen.queryByTestId('hub-results-link-check-changed')).toBeNull()
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
@@ -426,6 +446,32 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     await screen.findByTestId('hub-results-verdict')
     expect(screen.queryByTestId('hub-results-edited')).toBeNull()
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+  })
+
+  it.each([false, true])('only the link-outage check changed (solved since: %s) → its own sentence, no edit', async (stale) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale }))
+    mount()
+    expect((await screen.findByTestId('hub-results-link-check-changed')).textContent).toBe(STUDY_RULE_TEXT)
+    await screen.findByTestId('hub-results-verdict')
+    expect(screen.queryByTestId('hub-results-edited')).toBeNull()
+    expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+    expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
+    expect(screen.queryByTestId('hub-results-earlier-solve') !== null).toBe(stale)
+    expect(screen.getByTestId('hub-results-source').textContent).not.toMatch(/out of date/i)
+  })
+
+  it.each([false, true])('the check changed and other changes cannot be told (solved since: %s) → never current', async (stale) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed_rest_unknown' })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale }))
+    mount()
+    await screen.findByTestId('hub-results-verdict')
+    expect((await screen.findByTestId('hub-results-link-check-changed')).textContent).toBe(STUDY_RULE_TEXT)
+    expect(screen.queryByTestId('hub-results-edited')).toBeNull()
+    expect(screen.queryByTestId('hub-results-earlier-solve')).toBeNull()
+    // As for null: the unknown line, or the stale state once a later solve ran.
+    expect(screen.queryByTestId('hub-results-freshness-unknown')?.textContent).toBe(stale ? undefined : FRESHNESS_UNKNOWN_TEXT)
+    expect(screen.queryByTestId('hub-results-stale') !== null).toBe(stale)
   })
 
   it('edited_since_study: false → current, no freshness line', async () => {

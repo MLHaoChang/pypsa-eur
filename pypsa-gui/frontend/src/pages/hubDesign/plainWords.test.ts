@@ -169,4 +169,11 @@ describe('plainReason (issue 19, RAW-NAMES-1)', () => {
     // a name the reader must type stays as written
     expect(plainReason('Type `reserve_margin` or "p_nom_max" in the field')).toBe('Type `reserve_margin` or "p_nom_max" in the field')
   })
+  it('reads the links the sweep leaves out (coherence issue 15)', async () => {
+    const { plainReason } = await import('./plainWords')
+    expect(plainReason('No link outage was ranked. Left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.'))
+      .toBe('No link outage was ranked. Left out: “Grid import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.')
+    const tooMany = 'up to 21 links with outage data if the plan builds them all, and one sweep takes at most 20'
+    expect(plainReason(tooMany)).toBe(tooMany)
+  })
 })

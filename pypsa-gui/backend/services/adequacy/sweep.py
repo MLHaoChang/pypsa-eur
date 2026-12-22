@@ -551,6 +551,22 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
 
 MAX_CLASS_B_LINKS = 20
 
+#: A link of at most this size (MW) is not built: solver rounding, or the
+#: 1e-6 MW ``freeze_capacities`` leaves above a size of 0.
+UNBUILT_LINK_MW = 1e-5
+
+LEFT_OUT_INACTIVE = "not active in any period"
+LEFT_OUT_NOT_BUILT = "no capacity in this plan (none built, or not solved yet)"
+LEFT_OUT_NO_CAPACITY = "no capacity entered"
+
+#: Stamped on every record that holds class-B rows (``CLASS_B_RULE_KEY``). A
+#: record without it was swept on ``p_nom`` (before coherence issue 15); one
+#: with ``CLASS_B_RULE_SIZE`` took the two Links of a grid connection out one
+#: at a time (before OUTAGE-DATA-4).
+CLASS_B_RULE_KEY = "class_b_rule"
+CLASS_B_RULE_SIZE = "solved_size"
+CLASS_B_RULE = "one_connection"
+
 
 def class_b_contingencies(n) -> list[dict]:
     """The class-B contingencies of ``n`` (see ``class_b_scan``); a Link
@@ -566,44 +582,6 @@ def basis_refused_entry(name, row) -> dict:
 
     return {"name": str(name), "basis": str(row["basis"]),
             "reason": refused_basis_reason(name, row["basis"])}
-
-
-def _one_way(n, name: str) -> bool:
-    """Whether the Link never flows backwards, by its static bound and its series."""
-    if not float(n.links.at[name, "p_min_pu"]) >= 0:
-        return False
-    series = n.links_t.p_min_pu
-    return name not in series.columns or bool((series[name] >= 0).all())
-
-
-def connection_pairs(n) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """The grid connections metered by two Links, read from the network alone.
-
-    A Link tagged ``eh_role = grid_import`` and a Link with exactly its buses
-    reversed, both one-way and the only two Links between those buses, are ONE
-    connection: one failure takes both out (OUTAGE-DATA-4). Returns
-    ``(pairs, unpaired)``: ``pairs`` maps each import Link to its export Link;
-    ``unpaired`` maps an import Link that has some export Link beside it, but
-    not as such a pair (parallel circuits, a two-way Link), to those Links.
-    """
-    links = n.links
-    pairs: dict[str, str] = {}
-    unpaired: dict[str, list[str]] = {}
-    if "eh_role" not in links.columns:
-        return pairs, unpaired
-    ends = {str(x): (str(links.at[x, "bus0"]), str(links.at[x, "bus1"])) for x in links.index}
-    for name in links.index[links["eh_role"].astype(str).str.strip() == "grid_import"]:
-        name = str(name)
-        here = ends[name]
-        reverse = [x for x, e in ends.items() if e == here[::-1] and x != name]
-        if not reverse:
-            continue
-        between = [x for x, e in ends.items() if e in (here, here[::-1])]
-        if len(between) == 2 and _one_way(n, name) and _one_way(n, reverse[0]):
-            pairs[name] = reverse[0]
-        else:
-            unpaired[name] = reverse
-    return pairs, unpaired
 
 
 def _close_links(nn, names):
@@ -644,10 +622,92 @@ def _close_links(nn, names):
     return undo
 
 
+def _links_with_outage_data(n):
+    """``(name, outage row, reason)`` per Link with resolvable occurrence data
+    (asset value or carrier default): ``reason`` is why class B leaves it out,
+    None for a link in service. Activity is read before the size, the solved
+    one (``copt.solved_capacity``), in any investment period."""
+    from services.adequacy.activity import ActivityContext, period_blocks
+    from services.adequacy.copt import _is_extendable, solved_capacity
+    from services.adequacy.occurrence import resolve_outage_params
+
+    links = getattr(n, "links", None)
+    if links is None or links.empty:
+        return
+    params = resolve_outage_params(n, "links")
+    activity = ActivityContext(n, "links", period_blocks(n.snapshots))
+    for name in links.index:
+        if params.at[name, "source"] == "missing":
+            continue
+        row = links.loc[name]
+        reason = None
+        if not any(activity.is_active(name, P) for P in activity.labels):
+            reason = LEFT_OUT_INACTIVE
+        elif solved_capacity(row) <= UNBUILT_LINK_MW:
+            reason = (LEFT_OUT_NOT_BUILT if _is_extendable(row)
+                      else LEFT_OUT_NO_CAPACITY)
+        yield name, params.loc[name], reason
+
+
+def class_b_left_out(n) -> list[dict]:
+    """The Links with outage data that ``class_b_scan`` leaves out because
+    they are not in service, ``{name, reason}`` each (coherence issue 15)."""
+    return [{"name": str(name), "reason": reason}
+            for name, _row, reason in _links_with_outage_data(n)
+            if reason is not None]
+
+
+def class_b_unsized(n) -> int:
+    """How many links ``class_b_scan`` would add if a solve built them: not
+    built in this plan, on an outage basis the sweep takes."""
+    from services.adequacy.occurrence import basis_refusal
+
+    return sum(reason == LEFT_OUT_NOT_BUILT and basis_refusal(row) is None
+               for _name, row, reason in _links_with_outage_data(n))
+
+
+def left_out_text(entries) -> str:
+    """The sentence naming the first five ``class_b_left_out`` entries."""
+    items = [f"“{e['name']}”, {e['reason']}" for e in entries[:5]]
+    if len(entries) > 5:
+        items.append(f"and {len(entries) - 5} more")
+    return f"Left out: {' · '.join(items)}."
+
+
+NO_LINK_RANKED = "No link outage was ranked."
+
+
+def not_swept_text(refused, left_out) -> str:
+    """One sentence per kind of Link the sweep did not evaluate; empty when
+    there is none."""
+    from services.adequacy.occurrence import refused_list_text
+
+    return " ".join(([f"{refused_list_text(refused)}."] if refused else [])
+                    + ([left_out_text(left_out)] if left_out else []))
+
+
+def class_b_rule_moved(n, rule=None) -> bool:
+    """Whether a sweep made under ``rule`` (None: before the stamp) could rank
+    other links on ``n`` than ``CLASS_B_RULE``: one with outage data belongs to
+    a grid connection of two Links; or, before ``CLASS_B_RULE_SIZE``, is sized
+    by a solve, or was swept although it is active in no period."""
+    from services.adequacy.connection import connections
+    from services.adequacy.copt import _is_extendable
+
+    pairs, _notes = connections(n)
+    if any(str(name) in pairs for name, _row, _reason in _links_with_outage_data(n)):
+        return True
+    if rule == CLASS_B_RULE_SIZE:
+        return False
+    return any(reason == LEFT_OUT_INACTIVE or _is_extendable(n.links.loc[name])
+               for name, _row, reason in _links_with_outage_data(n))
+
+
 def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     """
     One contingency per Link with resolvable occurrence data (asset value or
-    carrier default) and positive capacity. Lines/Transformers stay with the
+    carrier default) that is active and has a solved size
+    (``class_b_left_out`` names the others). Lines/Transformers stay with the
     already-shipped SCLOPF machinery (spec §6.2) — this driver covers the
     gap SCLOPF leaves: HVDC / power-to-X links.
 
@@ -661,72 +721,40 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     toward ``MAX_CLASS_B_LINKS`` and is never solved; it is returned on the
     second list, ``basis_refused_entry`` each.
 
-    The two Links of one grid connection (``connection_pairs``) go out
+    The two Links of one grid connection (``connection.connections``) go out
     together. The pair is one contingency, under the import Link, or under the
     export Link when only that one has usable data. When both have data and
     they differ, each keeps its row, and both rows say it is one connection.
     """
-    from services.adequacy.occurrence import basis_refusal, resolve_outage_params
+    from services.adequacy.connection import connections, row_fields
+    from services.adequacy.occurrence import basis_refusal
 
-    links = getattr(n, "links", None)
-    if links is None or links.empty:
-        return [], []
-    params = resolve_outage_params(n, "links")
     out: list[dict] = []
     refused: list[dict] = []
-    pairs, unpaired = connection_pairs(n)
-    partner = {**pairs, **{b: a for a, b in pairs.items()}}
-
-    def usable(name) -> bool:
-        row = params.loc[name]
-        if row["source"] == "missing" or basis_refusal(row) is not None:
-            return False
-        try:
-            cap = float(links.at[name, "p_nom"])
-        except (TypeError, ValueError):
-            return False
-        return math.isfinite(cap) and cap > 0
+    pairs, notes = connections(n)
+    listed = [(name, row, left_out) for name, row, left_out in _links_with_outage_data(n)]
+    usable = {str(name): row for name, row, left_out in listed
+              if left_out is None and basis_refusal(row) is None}
 
     def same_data(a, b) -> bool:
         # Two missing repair times are the same; NaN != NaN would say otherwise.
-        return all(params.at[a, c] == params.at[b, c]
-                   or (params.at[a, c] != params.at[a, c] and params.at[b, c] != params.at[b, c])
+        return all(a[c] == b[c] or (a[c] != a[c] and b[c] != b[c])
                    for c in ("rate", "basis", "mttr_hours"))
 
-    for name in links.index:
-        row = params.loc[name]
-        if row["source"] == "missing":
-            continue
-        try:
-            cap = float(links.at[name, "p_nom"])
-        except (TypeError, ValueError):
-            continue
-        if not (math.isfinite(cap) and cap > 0):
+    for name, row, left_out in listed:
+        if left_out is not None:
             continue
         if basis_refusal(row) is not None:
             refused.append(basis_refused_entry(name, row))
             continue
-        other = partner.get(str(name))
-        both = other is not None and usable(other)
-        if both and str(name) not in pairs and same_data(name, other):
+        pair = pairs.get(str(name))
+        other = usable.get(pair.other(str(name))) if pair else None
+        differ = other is not None and not same_data(row, other)
+        if other is not None and not differ and str(name) != pair.links[0]:
             continue  # the import Link's row covers this one
 
-        def mutate(nn, names=(name,) if other is None else (name, other)):
+        def mutate(nn, names=pair.links if pair else (name,)):
             return _close_links(nn, names)
-
-        connection: dict = {}
-        if other is not None:
-            connection = {"also_out": [other],
-                          "supply_link": str(name) if str(name) in pairs else other}
-            if both and not same_data(name, other):
-                connection["connection_note"] = (
-                    f"{name} and {other} are the same connection, with different outage data. "
-                    "Each row takes both out: do not add the two rows up.")
-        elif str(name) in unpaired:
-            beside = ", ".join(unpaired[str(name)])
-            connection = {"connection_note": (
-                f"Not failed together with {beside}: there are more than two links between these buses, "
-                "or one of them runs both ways.")}
 
         out.append({
             "id": f"link:{name}:forced_outage",
@@ -737,7 +765,7 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
                 "basis": str(row["basis"]),
                 "mttr_hours": float(row["mttr_hours"]),
                 "in_metric_scope": link_in_electricity_metric_scope(n, name),
-                **connection,
+                **row_fields(str(name), pair, notes.get(str(name)), data_differ=differ),
             },
         })
     if len(out) > MAX_CLASS_B_LINKS:
@@ -767,7 +795,8 @@ def _process_loss_rows(network, rows, *, restored) -> None:
             continue
         meta = row["meta"]
         row["process_loss"] = {"status": "ok", **expected_outage_loss(
-            network, meta.get("supply_link", meta["name"]), meta["mttr_hours"], meta["q"])}
+            network, meta.get("connection", {}).get("links", [meta["name"]])[0],
+            meta["mttr_hours"], meta["q"])}
 
 
 def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
@@ -791,6 +820,9 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
     # LG-13c: the Links refused by basis ride out on the second return, the
     # key only when there is one (GK A (38): master's bytes otherwise).
     named = {"basis_refused": refused} if refused else {}
+    # Read before the sweep's own solves, like the scan.
+    if left_out := class_b_left_out(network):
+        named["left_out"] = left_out
     if not contingencies:
         # The 2-tuple on EVERY path. This early return kept the bare list when
         # the rest of the function moved to `(rows, restore)`, and the caller
@@ -883,7 +915,7 @@ def run_class_b_sweep(network, lock, cfg, *, log_queue=None,
                     occurrence_per_year=occ, in_metric_scope=in_scope,
                     voll=voll),
                 # OUTAGE-DATA-4: only on a connection metered by two Links.
-                **{k: meta[k] for k in ("also_out", "connection_note") if k in meta},
+                **{k: meta[k] for k in ("connection", "connection_notes") if k in meta},
             },
             "meta": meta,
         })

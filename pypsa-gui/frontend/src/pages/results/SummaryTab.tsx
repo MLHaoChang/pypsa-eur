@@ -56,6 +56,7 @@ import { useProjectRun } from '../../hooks/useProjectRun'
 import { RUN_NAME } from '../../utils/runStatus'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { editedSinceStudy } from '../hubDesign/linkSweepRule'
 import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
@@ -244,7 +245,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const studyFigure = studyLole == null ? null
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
   const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
+    + (review?.stale === true || editedSinceStudy(study) === true ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
   const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
@@ -276,7 +277,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
         <div className="p-4 flex flex-col gap-2" data-testid="summary-study-only">
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
-            outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
+            outOfDate={(review.stale === true && !earlierSolve) || editedSinceStudy(study) === true}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
           {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
@@ -312,7 +313,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
       {!sourceKnown ? null : fromStudy ? (
         // The study's own solve when the project has no dispatch solve of its own (template-e2e 58).
         <SourceRunLine testId="summary-source" source="study_solve" at={study?.finished_at ?? null}
-          outOfDate={study?.edited_since_study === true} />
+          outOfDate={editedSinceStudy(study) === true} />
       ) : run?.solved && (
         // Which run the figures come from (control-strategy improvement 2); the study offered by name when the
         // project has one that has not run.

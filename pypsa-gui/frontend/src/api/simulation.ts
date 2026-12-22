@@ -985,9 +985,10 @@ export interface EhFmeaTopMode {
   delta_eue_basis?: string | null
   engine?: string
   note?: string
-  /** Links that fail with this one: a grid connection metered by two links. */
-  also_out?: string[]
-  connection_note?: string
+  /** The grid connection this link is one of the two meters of (`fmea.ts`). */
+  connection?: { links: string[]; stated: boolean; data_of?: string }
+  /** Sentences a table shows once below it. */
+  connection_notes?: string[]
 }
 
 /** Durable product artifact from GET /results/eh_reference_design. */
@@ -998,6 +999,8 @@ export interface EhReferenceDesignReport {
   stale?: boolean
   /** Export route only: the study record's `edited_since_study`. */
   edited_since_study?: boolean | null
+  /** Why `edited_since_study` is true when no edit is (`linkSweepRule.ts`); absent for an edit. */
+  edited_since_study_cause?: string | null
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1106,7 +1109,8 @@ export interface EhReadiness {
   dtc: { derivable: boolean; reason: string | null }
   scr: { status: string; note: string | null; min_scr: number | null }
   storage_units: number
-  class_b: { k: number; closed_import_links: string[]; error: string | null }
+  /** `unsized`: links not swept in this plan that may be once the study sizes it; absent for none. */
+  class_b: { k: number; closed_import_links: string[]; error: string | null; unsized?: number }
   mc_boundary: { ok: boolean; error: string | null; hub_buses?: string[] }
   budget_solves: number
   estimated_solves: number
@@ -1250,6 +1254,8 @@ export interface EhStudyPayload {
   /** P33b: true when the network was edited since the study started; null
    *  while running or for a record that cannot say (Unavailable). */
   edited_since_study?: boolean | null
+  /** Why `edited_since_study` is true when no edit is (`linkSweepRule.ts`); absent for an edit. */
+  edited_since_study_cause?: string | null
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

@@ -9,6 +9,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import FmeaTab from './FmeaTab'
+import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -97,6 +99,19 @@ it('renders computed and expert rows together with provenance badges', async () 
   const expertBadges = screen.getAllByText('expert').filter(
     el => el.getAttribute('title')?.includes('Expert-entered'))
   expect(expertBadges).toHaveLength(1)
+})
+
+it('names a connection of two links, whose data each row uses, and explains it once below the table', async () => {
+  const connection = { links: ['imp', 'exp'], stated: true }
+  const row = (name: string) => ({ ...COMPUTED, mode_id: `link:${name}`, name,
+    connection: { ...connection, data_of: name }, connection_notes: ['They are one connection.'] })
+  vi.mocked(resultsApi.getFmeaModes)
+    .mockResolvedValue({ per_mode: [row('imp'), row('exp')], sweep_status: null, sweep_error: null })
+  renderTab()
+  expect(await screen.findAllByText('imp and exp (one connection)')).toHaveLength(2)
+  expect(screen.getByText('with the outage data of imp')).toBeTruthy()
+  expect(screen.getByText('with the outage data of exp')).toBeTruthy()
+  expect(screen.getAllByTestId('fmea-connection-note').map(e => e.textContent)).toEqual(['They are one connection.'])
 })
 
 it('persists a computed row edit as an OVERLAY, leaving manual rows intact', async () => {
@@ -220,7 +235,18 @@ it('a finished sweep edited since reads Out of date; a current one does not', as
   renderTab()
   const box = await screen.findByTestId('fmea-sweep-out-of-date')
   expect(box.textContent).toContain('Out of date')
+  expect(box.textContent).toContain(OUT_OF_DATE_REASON)
   cleanup()
+  // The changed check names itself, also when other changes cannot be told.
+  for (const edited_since_sweep_cause of ['link_sweep_rule_changed', 'link_sweep_rule_changed_rest_unknown']) {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+      per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true, edited_since_sweep_cause })
+    renderTab()
+    const rule = await screen.findByTestId('fmea-sweep-out-of-date')
+    expect(rule.textContent).toContain(SWEEP_RULE_TEXT)
+    expect(rule.textContent).not.toContain(OUT_OF_DATE_REASON)
+    cleanup()
+  }
   vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
     per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: false })
   renderTab()

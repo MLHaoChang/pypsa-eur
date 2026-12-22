@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.connection import mode_name, once_per_connection
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -33,6 +34,10 @@ def _num(v) -> float | None:
         return None
     return f if math.isfinite(f) else None
 
+
+
+def _crit(r) -> float:
+    return _num(r.get("criticality_eur_per_year")) or 0.0
 
 
 def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
@@ -396,8 +401,9 @@ def review_report(report: dict, record: dict | None = None,
 
     # ── fmea_top concentration ─────────────────────────────────────────
     fmea = (sections.get("fmea_top") or {}).get("payload") or {}
-    rows = fmea.get("rows") or []
-    crit = [(r, _num(r.get("criticality_eur_per_year")) or 0.0) for r in rows]
+    # A connection with a row per outage data set counts once (OUTAGE-DATA-4).
+    rows = once_per_connection(fmea.get("rows") or [], _crit)
+    crit = [(r, _crit(r)) for r in rows]
     total = sum(c for _, c in crit)
     if total > 0:
         top, c = max(crit, key=lambda rc: rc[1])
@@ -409,7 +415,8 @@ def review_report(report: dict, record: dict | None = None,
             # rows, as the FMEA table shows them (asset-investment walkthrough
             # 2026-11-17, issue 04). None when any row is unreadable.
             share_all = _share_of_all_ranked(c, rows, fmea.get("class_a"))
-            title = f"{name} carries {share:.0%} of ranked Link risk"
+            shown = mode_name(top)
+            title = f"{shown} carries {share:.0%} of ranked Link risk"
             if share_all is not None:
                 title += f" ({share_all:.0%} of all ranked risk)"
             evidence = {"mode": name, "criticality_eur_per_year": c,
@@ -434,10 +441,10 @@ def review_report(report: dict, record: dict | None = None,
             else:
                 add("fmea_dominant_mode", "medium", title, evidence,
                     f"One failure mode dominates: consider a redundant path or a "
-                    f"spare for {name}, or reduce its outage rate / "
+                    f"spare for {shown}, or reduce its outage rate / "
                     "repair time. The redundancy stage prices GENERIC N+1 "
                     "generation / conversion / storage options (indicative "
-                    f"costs), not a spare {name} itself — use it as "
+                    f"costs), not a spare {shown} itself — use it as "
                     "an order of magnitude.",
                     [_action("run_eh_study",
                              rerun.with_(levers={"redundancy": True},
@@ -632,5 +639,7 @@ def review_latest(store: dict, record: dict | None, *,
     # wire record (`GET /eh_study` derives it), so the route and the chat
     # tool carry the same value; null when the record cannot say.
     out["edited_since_study"] = (record or {}).get("edited_since_study")
+    if (record or {}).get("edited_since_study_cause"):
+        out["edited_since_study_cause"] = record["edited_since_study_cause"]
     out["status"] = "ok"
     return out

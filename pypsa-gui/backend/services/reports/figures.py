@@ -125,20 +125,27 @@ def fmea_pareto_png(top: list[dict] | None) -> bytes | None:
     the cumulative share of total criticality written above each bar.
     Rows without a finite criticality are dropped; none left → ``None``.
     """
+    from services.adequacy.connection import mode_name, once_per_connection
+
+    def criticality(r):
+        return _finite(r.get("criticality_eur_per_year"))
+
+    # The cumulative share counts a grid connection once (OUTAGE-DATA-4).
+    top = once_per_connection([r for r in top or [] if isinstance(r, dict)],
+                              lambda r: criticality(r) or 0.0)
     rows = []
-    for r in (top or [])[:MAX_BARS]:
-        crit = _finite((r or {}).get("criticality_eur_per_year"))
+    for r in top[:MAX_BARS]:
+        crit = criticality(r)
         if crit is None:
             continue
-        label = str(r.get("name") or r.get("mode_id") or "?")
+        label = str(mode_name(r) or r.get("mode_id") or "?")
         cls = r.get("failure_class")
         rows.append((f"{label} ({cls})" if cls else label, crit))
     if not rows:
         return None
     total = sum(c for _, c in rows) or 1.0
     # LC-30: a report saved before the per-year basis is per horizon.
-    legacy = any((r or {}).get("criticality_basis") == "per_horizon_legacy"
-                 for r in (top or []))
+    legacy = any(r.get("criticality_basis") == "per_horizon_legacy" for r in top)
     xlabel = ("Criticality (€ per modelled horizon, saved before the per-year "
               "basis)" if legacy else "Criticality (€/yr)")
 

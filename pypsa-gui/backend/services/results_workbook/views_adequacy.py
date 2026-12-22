@@ -29,6 +29,7 @@ import contextlib
 import pandas as pd
 
 from services.adequacy import metrics as _m
+from services.adequacy.connection import data_of_text, mode_name, notes_of
 from services.results_workbook.views import HORIZON, Key, Table, ViewData
 from services.results_workbook.views_grid import NO_PERIODS, _is_number, _records, _scalar
 from services.results_workbook.scenarios import run_state as _state
@@ -215,10 +216,10 @@ def _fmea_row(m: dict) -> dict:
     crit_col, sev_col, crit_says, sev_says = _BASES.get(
         b, ("criticality, EUR (see its basis)", "severity, EUR (see its basis)", b, b))
     # A grid connection metered by two Links fails as one (OUTAGE-DATA-4).
-    also = ", ".join(str(x) for x in m.get("also_out") or [])
-    said = [f"Fails together with {also}." if also else "", m.get("connection_note") or ""]
-    note = " ".join(x for x in (m.get("note"), *said) if x) if any(said) else m.get("note")
-    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-3]}, "note": _scalar(note),
+    m = {**m, "name": mode_name(m)}
+    if owner := data_of_text(m):
+        m["note"] = "; ".join(x for x in (m.get("note"), owner) if x)
+    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-3]},
             "criticality basis": crit_says, "severity basis": sev_says,
             "ΔEUE basis": _DELTA_BASES.get(db, db),
             **{label: _num(m.get(field)) for field, label in _FMEA_VALUES.items()},
@@ -302,12 +303,14 @@ def _fmea(run) -> ViewData | None:
              f"saved before that are {PER_HORIZON}; class C rows are "
              "frequency per year × the damage of one event. Rows are the route's order; "
              "the worksheet's expert class-D rows are not here (see the tab).",
-             _horizon_note(run.network)]
+             _horizon_note(run.network), *notes_of(modes)]
     if p.get("source") == "eh_study":
         # template-e2e 24: say what the app's worksheet says about these rows.
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
                      "lists them (class B, then class A, each ranked within its class)"
-                     + (" — the network was edited since that study, so they are out of date"
+                     + (" — the link-outage check has changed since that study, so they "
+                        "are out of date" if p.get("edited_since_study_cause")
+                        else " — the network was edited since that study, so they are out of date"
                         if p.get("edited_since_study") else "")
                      + "; a contingency sweep run after the study replaces them.")
     if p.get("sweep_status"):

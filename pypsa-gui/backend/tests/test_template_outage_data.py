@@ -427,3 +427,33 @@ def test_an_outage_rate_row_links_to_a_field_the_write_route_takes(
     assert getattr(live, frame).at["unit", "outage_rate_value"] == 0.002065
     [back] = [r for r in getattr(routes, read)() if r["name"] == "unit"]
     assert back["outage_rate_value"] == 0.002065
+
+
+def test_the_connection_drawn_alone_agrees_with_its_closed_form():
+    # The import Link as the simulation draws it, with nothing behind it, on
+    # the staged data centre's own weeks: 8,760 x u = 18.40 h/yr. A repair
+    # (509 h) outlasts a modelled week, so 40,000 draws hold about 500 outages.
+    import numpy as np
+
+    from services.adequacy import mc
+    from services.adequacy.copt import CoptUnit
+
+    n = T.BUILDERS["eh_datacenter_staged"]()
+    q, repair = n.links.loc["grid_import", ["outage_rate_value", "mttr_hours"]]
+    hours, draws = len(n.snapshots), 40_000
+    weights = n.snapshot_weightings["generators"].to_numpy(dtype=float)
+    years = n.snapshots.get_level_values(0)
+    ends = [(y, np.flatnonzero(years == y)) for y in years.unique()]
+    inputs = mc.MCInputs(
+        units=(CoptUnit("grid_import", 1.0, float(q), mttr_hours=float(repair)),),
+        residual=np.full(hours, 0.5),
+        weights=weights,
+        periods=tuple((y, int(at[0]), int(at[-1]) + 1) for y, at in ends),
+        nyears=weights.sum() / HOURS,
+    )
+    lole, _ = mc.simulate(inputs, draws=draws, seed=7)
+    per_year = lole / inputs.nyears
+    error = per_year.std(ddof=1) / draws**0.5
+    assert error < 0.08 * per_year.mean()  # else the next line resolves nothing
+    assert abs(per_year.mean() - HOURS * q) < 3.0 * error
+    assert HOURS * q == pytest.approx(18.40, abs=5e-3)

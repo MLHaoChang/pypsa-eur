@@ -27,10 +27,13 @@ export interface ModesPayload {
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
+  /** Why that is true when no edit is (`linkSweepRule.ts`); absent for an edit. */
+  edited_since_study_cause?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  edited_since_sweep_cause?: string | null
 }
 
 /**
@@ -93,27 +96,65 @@ export interface WorksheetRow {
   engine: string
   fidelity: string
   zero_reason?: ZeroReason | null
-  /** Links that fail with this one: a grid connection metered by two links. */
-  also_out?: string[]
-  connection_note?: string
+  connection?: Connection
+  connection_notes?: string[]
   // Manual (class-D, expert) rows are fully editable and deletable;
   // computed rows expose ONLY the mitigability cell.
   editable: boolean
 }
 
-/** The links a failure row takes out besides its own (none on most rows). */
-export function alsoOut(r: { also_out?: unknown }): string[] {
-  return Array.isArray(r.also_out) ? r.also_out.filter((x): x is string => typeof x === 'string') : []
+/** A grid connection metered by two links: one failure takes both out
+ *  (backend `services/adequacy/connection.py`). */
+export interface Connection {
+  /** The import link, then the export link. */
+  links: string[]
+  /** Whether the project says they are one connection. */
+  stated: boolean
+  /** Whose outage data the row uses, when the two links differ and each has a row. */
+  data_of?: string
+}
+interface ConnectionRow { connection?: unknown; connection_notes?: unknown }
+
+export function connectionOf(r: ConnectionRow): Connection | null {
+  const c = r.connection as Connection | null | undefined
+  return Array.isArray(c?.links) && c.links.length > 1 ? c : null
 }
 
-/** A failure row's name, with the links that fail with it: "grid_import, with grid_export".
- *  `show` words each name (Guided's plain names). */
+const and = (names: string[]) => `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+
+/** A failure row's name: "grid_import and grid_export (one connection)" for a connection.
+ *  `show` words each link (Guided's plain names). */
 export function modeName(
-  r: { name?: string; mode_id: string; also_out?: unknown }, show: (name: string) => string = n => n,
+  r: ConnectionRow & { name?: string; mode_id: string }, show: (name: string) => string = n => n,
 ): string {
-  const others = alsoOut(r)
-  const name = show(r.name || r.mode_id)
-  return others.length ? `${name}, with ${others.map(show).join(' and ')}` : name
+  const c = connectionOf(r)
+  if (!c) return show(r.name || r.mode_id)
+  return `${and(c.links.map(show))} (${c.stated ? 'one connection' : 'taken as one connection'})`
+}
+
+/** Whose outage data the row uses, when its connection has a row for each link's. */
+export function dataOfText(r: ConnectionRow): string | null {
+  const owner = connectionOf(r)?.data_of
+  return owner ? `with the outage data of ${owner}` : null
+}
+
+/** The name of an exported row, whole in its one cell. */
+export const csvModeName = (r: Parameters<typeof modeName>[0]): string =>
+  [modeName(r), dataOfText(r)].filter(Boolean).join(', ')
+
+/** The sentences about connections, each once, for below a table of `rows`. */
+export function connectionNotes(rows: ConnectionRow[]): string[] {
+  return [...new Set(rows.flatMap(r => Array.isArray(r.connection_notes) ? r.connection_notes.map(String) : []))]
+}
+
+/** One row per connection, its highest: the rows arrive ranked, so the first. */
+export function oncePerConnection<T extends ConnectionRow>(ranked: T[]): T[] {
+  const seen = new Set<string>()
+  return ranked.filter(r => {
+    const key = connectionOf(r)?.links.join('\n')
+    if (!key) return true
+    return !seen.has(key) && !!seen.add(key)
+  })
 }
 
 export interface WorksheetSidecar {
@@ -157,8 +198,8 @@ export function mergeWorksheet(
       engine: String(r.engine ?? ''),
       fidelity: String(r.fidelity ?? ''),
       zero_reason: zeroReasonText(r.zero_reason) ? (r.zero_reason as ZeroReason) : undefined,
-      ...(alsoOut(r).length ? { also_out: alsoOut(r) } : {}),
-      ...(typeof r.connection_note === 'string' ? { connection_note: r.connection_note } : {}),
+      ...(connectionOf(r) ? { connection: connectionOf(r)! } : {}),
+      ...(connectionNotes([r]).length ? { connection_notes: connectionNotes([r]) } : {}),
       editable: false,
     })
   }
@@ -241,7 +282,7 @@ export const WORKSHEET_CSV_HEADER = [
 
 export function worksheetCsvRows(rows: WorksheetRow[], guided = false, studyRows = false): unknown[][] {
   const out: unknown[][] = rows.map(r => [
-    r.mode_id, r.failure_class, r.component_class, modeName(r),
+    r.mode_id, r.failure_class, r.component_class, csvModeName(r),
     r.occurrence_per_year, r.occurrence_basis,
     r.severity_eur ?? '', r.criticality_eur_per_year ?? '', r.delta_eue_mwh ?? '',
     r.delta_eue_basis ?? '',

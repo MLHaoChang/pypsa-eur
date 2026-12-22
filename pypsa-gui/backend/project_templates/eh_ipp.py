@@ -220,7 +220,7 @@ def _tag(n) -> None:
     # The export meter carries no role: `export_link` names it (7a), and `grid_export` is no
     # Energy Hub role, so the Link form would refuse every edit of a Link tagged with it.
     # One connection, metered by two Links: its outage data sit on the import Link, and the failure
-    # ranking closes the export with it (`sweep.connection_pairs`). No voltage change, no transformer.
+    # ranking closes the export with it (`connection.connections`). No voltage change, no transformer.
     T = _templates()
     T._outage(n, "links", "grid_import", *T.grid_connection_outage(transformer=False))
 

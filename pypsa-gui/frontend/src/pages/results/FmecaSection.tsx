@@ -44,7 +44,7 @@ export interface FmecaPayload {
   /** A block too wide to search in full: its rows read 'not established'. */
   capped?: boolean
   max_cut_order: number
-  sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  sweep_reference: 'current' | 'stale' | 'rule_changed' | 'unknown' | 'none'
   /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
   rbd_rows?: import('./RbdSection').RbdRow[]
   not_credited?: { name: string; capacity_mw: number | null; note: string }[]
@@ -85,6 +85,7 @@ export const roleWords = (role: string) => ROLE_WORDS[role] ?? 'Other equipment'
 const SWEEP_MISSING: Record<FmecaPayload['sweep_reference'], string> = {
   current: 'Not switched off in the sweep',
   stale: 'Sweep out of date',
+  rule_changed: 'Link-outage check changed since the sweep',
   unknown: 'Sweep date unknown',
   none: 'No contingency sweep run',
 }

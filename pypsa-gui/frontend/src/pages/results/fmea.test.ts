@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildManualRow, mergeWorksheet, modeName, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
+import { buildManualRow, connectionNotes, dataOfText, mergeWorksheet, modeName, oncePerConnection, unpricedRankingWarning, WORKSHEET_CSV_HEADER, worksheetCsvRows, ZERO_REASON_TEXT, CRITICALITY_PER_YEAR_LABEL, unpricedModeCount, setVollText, SOLVER_VOLL_LABEL, unpricedNote } from './fmea'
 import { GOAL_CARD_TITLE, GOAL_VOLL_LABEL } from '../hubDesign/cards/goalCardWords'
 import type { CoptPayload } from './adequacy'
 import { STUDY_REPRICE } from './fmeaSourceWords'
@@ -282,21 +282,37 @@ describe('unpriced study rows (template-e2e 24)', () => {
 })
 
 describe('a connection metered by two links (OUTAGE-DATA-4)', () => {
-  const pair = { mode_id: 'link:grid_import:forced_outage', name: 'grid_import', also_out: ['grid_export'] }
+  const connection = { links: ['grid_import', 'grid_export'], stated: true }
+  const pair = { mode_id: 'link:grid_import:forced_outage', name: 'grid_import', connection }
 
-  it('names the link that fails with it, in the words of the page', () => {
-    expect(modeName(pair)).toBe('grid_import, with grid_export')
-    expect(modeName(pair, n => n.replace('_', ' '))).toBe('grid import, with grid export')
+  it('names both links, in the words of the page, and says when the app only takes them as one', () => {
+    expect(modeName(pair)).toBe('grid_import and grid_export (one connection)')
+    expect(modeName(pair, n => n.replace('_', ' '))).toBe('grid import and grid export (one connection)')
+    expect(modeName({ ...pair, connection: { ...connection, stated: false } }))
+      .toBe('grid_import and grid_export (taken as one connection)')
     expect(modeName({ mode_id: 'm', name: 'tie' })).toBe('tie')
+    expect(dataOfText(pair)).toBeNull()
   })
 
-  it('keeps both through the merge and the export, and adds nothing to other rows', () => {
-    const row = { ...copt.per_mode[0], ...pair, connection_note: 'Same connection.' }
+  it('keeps it through the merge and the export, and adds nothing to other rows', () => {
+    const differs = { ...connection, data_of: 'grid_import' }
+    const row = { ...copt.per_mode[0], ...pair, connection: differs, connection_notes: ['They differ.'] }
     const [merged] = mergeWorksheet({ ...copt, per_mode: [row] } as CoptPayload, null)
-    expect(merged).toMatchObject({ also_out: ['grid_export'], connection_note: 'Same connection.' })
-    expect(worksheetCsvRows([merged])[0][3]).toBe('grid_import, with grid_export')
+    expect(merged).toMatchObject({ connection: differs, connection_notes: ['They differ.'] })
+    expect(worksheetCsvRows([merged])[0][3])
+      .toBe('grid_import and grid_export (one connection), with the outage data of grid_import')
     const [plain] = mergeWorksheet(copt, null)
-    expect(plain).not.toHaveProperty('also_out')
-    expect(plain).not.toHaveProperty('connection_note')
+    expect(plain).not.toHaveProperty('connection')
+    expect(plain).not.toHaveProperty('connection_notes')
+  })
+
+  it('gives each sentence once and each connection once', () => {
+    const other: Parameters<typeof modeName>[0] = { mode_id: 'tie', name: 'tie' }
+    const rows = [
+      { ...pair, connection_notes: ['a', 'b'] }, other,
+      { ...pair, mode_id: 'link:grid_export:forced_outage', connection_notes: ['a'] },
+    ]
+    expect(connectionNotes(rows)).toEqual(['a', 'b'])
+    expect(oncePerConnection(rows)).toEqual([rows[0], other])
   })
 })

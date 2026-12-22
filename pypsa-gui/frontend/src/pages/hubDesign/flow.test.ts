@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { EhStudyPayload } from '../../api/simulation'
 import {
   BLOCKED_NO_PROJECT, BLOCKED_NO_STUDY, blockedReason, effectiveStep, flowState,
-  initialStep, railState,
+  initialStep, railState, studyFromEarlierSolve,
 } from './flow'
 import { HUB_STEPS } from './hubDesignStore'
 import { REPORT, review } from './testFixtures'
@@ -36,6 +36,12 @@ describe('flowState', () => {
     expect(flowState('p', S('done', REPORT), review({ stale: true }))).toBe('stale')
     // DC-02 (owner): a solve with no edit since (a strict false) leaves the study done; unknown stays stale.
     expect(flowState('p', { ...S('done', REPORT), edited_since_study: false }, review({ stale: true }))).toBe('done')
+    // A changed link-outage check is not an edit (coherence issue 15).
+    expect(flowState('p', { ...S('done', REPORT), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' }, review({ stale: true }))).toBe('done')
+    // ...but when other changes cannot be told, it stays out of date, as null does.
+    expect(studyFromEarlierSolve(review({ stale: true }), { ...S('done', REPORT), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed_rest_unknown' })).toBe(false)
+    expect(flowState('p', { ...S('done', REPORT), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed_rest_unknown' }, review({ stale: true }))).toBe('stale')
+    expect(flowState('p', { ...S('done', REPORT), edited_since_study: true }, review({ stale: true }))).toBe('stale')
     expect(flowState('p', { ...S('done', REPORT), edited_since_study: null }, review({ stale: true }))).toBe('stale')
     expect(flowState('p', S('done', REPORT), review({ stale: false,
       source: 'study record (the stored report was cleared by a later solve)' }))).toBe('done')

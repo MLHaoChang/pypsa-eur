@@ -49,6 +49,15 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Expert FMECA table', () => {
+  it.each([
+    ['stale', 'Sweep out of date'],
+    ['rule_changed', 'Link-outage check changed since the sweep'],
+  ])('says why a sweep figure is not shown: %s', async (sweep_reference, words) => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS, { sweep_reference }) as never)
+    renderIt('expert')
+    expect((await screen.findByTestId('fmeca-table')).textContent).toContain(words)
+  })
+
   it('pins the headers in the xlsx order, with units in words', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
     renderIt('expert')

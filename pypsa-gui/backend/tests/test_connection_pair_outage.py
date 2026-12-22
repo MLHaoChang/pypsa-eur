@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: MIT
 """OUTAGE-DATA-4: a grid connection metered by two Links fails as one.
 
-An import Link and a Link with its buses reversed, both one-way and alone
-between their buses, are one connection. The class-B ranking takes both out in
-one contingency; every other layout keeps one contingency per Link.
+An import Link and a Link with its buses reversed are one connection when the
+project says so, or when it does not say and both are one-way and alone between
+their buses. The class-B ranking takes both out in one contingency; every other
+layout keeps one contingency per Link.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from services.adequacy import connection as C
 from services.adequacy import sweep as S
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
@@ -43,9 +45,24 @@ def _site(imp=(0.002, 12.0), exp=None, import_basis="FOR"):
     return n
 
 
+def _state_connection(n, imp="A", exp="A"):
+    n.links["physical_connection"] = None
+    n.links["physical_connection"] = n.links["physical_connection"].astype(object)
+    n.links.at["imp", "physical_connection"] = imp
+    n.links.at["exp", "physical_connection"] = exp
+    return n
+
+
+BOTH = "imp and exp (taken as one connection)"
+UNSAID = (
+    "The project does not say whether imp and exp are one connection. "
+    "The ranking takes them as one."
+)
+
+
 def _rows(n):
     cons, refused = S.class_b_scan(n)
-    return [(c["meta"]["name"], c["meta"].get("also_out")) for c in cons], refused
+    return [(c["meta"]["name"], C.mode_name(c["meta"])) for c in cons], refused
 
 
 def _closed(n, contingency):
@@ -68,38 +85,116 @@ def _closed(n, contingency):
 def test_a_pair_is_one_failure_under_the_import_link_and_closes_both():
     n = _site()
     cons, refused = S.class_b_scan(n)
-    assert _rows(n) == ([("imp", ["exp"])], [])
+    assert _rows(n) == ([("imp", BOTH)], [])
     assert cons[0]["id"] == "link:imp:forced_outage"
-    assert "connection_note" not in cons[0]["meta"]
+    assert cons[0]["meta"]["connection"] == {"links": ["imp", "exp"], "stated": False}
+    assert cons[0]["meta"]["connection_notes"] == [UNSAID]
     assert _closed(n, cons[0]) == ["imp", "exp"]
 
 
 def test_the_same_data_on_both_links_is_still_one_failure():
-    assert _rows(_site(exp=(0.002, 12.0)))[0] == [("imp", ["exp"])]
+    assert _rows(_site(exp=(0.002, 12.0)))[0] == [("imp", BOTH)]
 
 
 def test_data_on_the_export_link_alone_closes_the_import_too():
     n = _site(imp=None, exp=(0.01, 20.0))
     cons, _ = S.class_b_scan(n)
-    assert _rows(n)[0] == [("exp", ["imp"])]
+    assert _rows(n)[0] == [("exp", BOTH)]
     assert cons[0]["meta"]["q"] == 0.01
     assert _closed(n, cons[0]) == ["imp", "exp"]
 
 
 def test_a_refused_import_basis_is_named_and_the_export_data_serve_the_pair():
     rows, refused = _rows(_site(exp=(0.002, 12.0), import_basis="EAF"))
-    assert rows == [("exp", ["imp"])]
+    assert rows == [("exp", BOTH)]
     assert [r["name"] for r in refused] == ["imp"]
 
 
 def test_different_data_keep_two_rows_that_say_they_are_one_connection():
-    n = _site(exp=(0.01, 20.0))
+    n = _state_connection(_site(exp=(0.01, 20.0)))
     cons, _ = S.class_b_scan(n)
-    assert _rows(n)[0] == [("imp", ["exp"]), ("exp", ["imp"])]
+    said = "imp and exp (one connection)"
+    assert _rows(n)[0] == [("imp", said), ("exp", said)]
     for c in cons:
         assert _closed(n, c) == ["imp", "exp"]
-        assert "are the same connection" in c["meta"]["connection_note"]
-        assert "do not add the two rows up" in c["meta"]["connection_note"]
+        assert (
+            C.data_of_text(c["meta"]) == f"with the outage data of {c['meta']['name']}"
+        )
+    assert C.notes_of([c["meta"] for c in cons]) == [
+        "imp and exp are one connection, but their outage data differ. Each row takes "
+        "both links out, so do not add the two rows up. Enter the same outage data for "
+        "both links to get one row."
+    ]
+
+
+def test_the_project_says_which_links_are_one_connection():
+    n = _state_connection(_site())
+    assert _rows(n)[0] == [("imp", "imp and exp (one connection)")]
+    assert "connection_notes" not in S.class_b_scan(n)[0][0]["meta"]
+    # Stated beats the layout: a two-way export, and a circuit beside them.
+    n.links.at["exp", "p_min_pu"] = -1.0
+    n.add("Link", "circuit2", bus0="grid", bus1="site", p_nom=100.0)
+    n.links.at["circuit2", "physical_connection"] = "B"
+    assert C.connections(n)[0]["exp"] == C.Pair(("imp", "exp"), stated=True)
+    # Two texts are two connections, and nothing is left to say about it.
+    assert C.connections(_state_connection(_site(), exp="B")) == ({}, {})
+    # One text alone does not answer; the layout does.
+    for exp in (None, " ", float("nan")):
+        assert (
+            C.connections(_state_connection(_site(), exp=exp))[0]["imp"].stated is False
+        )
+
+
+def test_three_links_said_to_be_one_connection_are_not_paired():
+    n = _state_connection(_site())
+    n.add("Link", "exp2", bus0="site", bus1="grid", p_nom=100.0)
+    n.links.at["exp2", "physical_connection"] = "A"
+    pairs, notes = C.connections(n)
+    assert pairs == {}
+    assert set(notes) == {"imp", "exp", "exp2"}
+
+
+def test_a_sum_counts_a_connection_once():
+    pair = {"connection": {"links": ["imp", "exp"], "stated": True}}
+    rows = [{**pair, "v": 1.0}, {"name": "tie", "v": 2.0}, {**pair, "v": 3.0}]
+    assert C.once_per_connection(rows, lambda r: r["v"]) == rows[1:]
+
+
+def _ranking():
+    c = {"links": ["imp", "exp"], "stated": True}
+    row = {"failure_class": "B", "component_class": "Link", "zero_reason": None}
+    return [
+        {
+            **row,
+            "name": x,
+            "mode_id": f"link:{x}:forced_outage",
+            "criticality_eur_per_year": crit,
+            "connection_notes": ["Differ."],
+            "connection": {**c, "data_of": x},
+        }
+        for x, crit in (("imp", 60.0), ("exp", 50.0))
+    ] + [{**row, "name": "tie", "mode_id": "tie", "criticality_eur_per_year": 40.0}]
+
+
+def test_the_review_and_the_report_name_and_count_the_connection_once():
+    from services.adequacy.eh_review import review_report
+    from services.reports.evidence import _t_fmea_top
+
+    review = review_report(
+        {"sections": {"fmea_top": {"payload": {"rows": _ranking()}}}}
+    )
+    [found] = [f for f in review["findings"] if f["id"] == "fmea_dominant_mode"]
+    # 60 of 100, not 60 of 150.
+    assert (
+        found["title"] == "imp and exp (one connection) carries 60% of ranked Link risk"
+    )
+    table = _t_fmea_top({"rows": _ranking()})
+    assert [r[3] for r in table.rows] == [
+        "imp and exp (one connection), with the outage data of imp",
+        "imp and exp (one connection), with the outage data of exp",
+        "tie",
+    ]
+    assert table.caption.count("Differ") == 1
 
 
 def _parallel_import(n):
@@ -126,24 +221,29 @@ def _export_runs_both_ways_in_its_series(n):
     n.links_t.p_min_pu = pd.DataFrame({"exp": [0.0, -0.5]}, index=n.snapshots)
 
 
+PARALLEL = "there are more than two links between their buses"
+
+
 @pytest.mark.parametrize(
-    "change",
+    "change, cause",
     [
-        _parallel_import,
-        _parallel_export,
-        _untagged_second_circuit,
-        _export_runs_both_ways,
-        _import_runs_both_ways_in_its_series,
-        _export_runs_both_ways_in_its_series,
+        (_parallel_import, PARALLEL),
+        (_parallel_export, PARALLEL),
+        (_untagged_second_circuit, PARALLEL),
+        (_export_runs_both_ways, "exp can carry power both ways"),
+        (_import_runs_both_ways_in_its_series, "imp can carry power both ways"),
+        (_export_runs_both_ways_in_its_series, "exp can carry power both ways"),
     ],
 )
-def test_any_other_layout_is_not_paired_and_the_row_says_so(change):
+def test_any_other_layout_is_not_paired_and_the_the_row_says_so(change, cause):
     n = _site()
     change(n)
     cons, _ = S.class_b_scan(n)
     row = next(c for c in cons if c["meta"]["name"] == "imp")
-    assert "also_out" not in row["meta"]
-    assert row["meta"]["connection_note"].startswith("Not failed together with exp")
+    assert "connection" not in row["meta"]
+    [note] = row["meta"]["connection_notes"]
+    assert note.startswith("imp and exp") or note.startswith("imp, exp and exp2")
+    assert f" could not be taken out together, because {cause}. Each row takes" in note
     assert _closed(n, row) == ["imp"]
 
 
@@ -151,10 +251,10 @@ def test_a_link_to_another_bus_or_without_the_tag_makes_no_pair():
     n = _site()
     n.add("Bus", "town_bus", carrier="AC")
     n.links.at["exp", "bus1"] = "town_bus"
-    assert S.connection_pairs(n) == ({}, {})
+    assert C.connections(n) == ({}, {})
     n = _site(exp=(0.002, 12.0))
     n.links["eh_role"] = ""
-    assert _rows(n)[0] == [("imp", None), ("exp", None)]
+    assert _rows(n)[0] == [("imp", "imp"), ("exp", "exp")]
     cons, _ = S.class_b_scan(n)
     assert set(cons[0]["meta"]) == {
         "name",
@@ -226,8 +326,8 @@ def test_the_ranking_prices_the_pair_once_and_names_the_other_link():
     )
     [row] = rows
     mode = row["failure_mode"]
-    assert (mode["name"], mode["also_out"]) == ("imp", ["exp"])
-    assert "connection_note" not in mode
+    assert (mode["name"], C.mode_name(mode)) == ("imp", BOTH)
+    assert mode["connection_notes"] == [UNSAID]
     # 10 MW short of the 40 MW load once the wind is alone: 10 x 8,760 h.
     assert mode["full_outage_eue_mwh"] == pytest.approx(10.0 * 8760.0, rel=1e-3)
 
@@ -258,8 +358,18 @@ def test_the_workbook_row_says_what_fails_with_it():
 
     row = {"name": "imp", "failure_class": "B"}
     assert _fmea_row(row)["note"] == _fmea_row({**row, "note": None})["note"]
-    pair = _fmea_row({**row, "also_out": ["exp"], "connection_note": "Same."})
-    assert pair["note"] == "Fails together with exp. Same."
+    pair = _fmea_row({**row, "note": "n", **_ranking()[0]})
+    assert pair["name"] == "imp and exp (one connection)"
+    assert pair["note"] == "n; with the outage data of imp"
+
+
+def test_a_ranking_made_before_reads_out_of_date_where_a_pair_exists():
+    size = S.CLASS_B_RULE_SIZE
+    assert S.CLASS_B_RULE not in (size, None)
+    assert S.class_b_rule_moved(_site(), size) is True
+    assert S.class_b_rule_moved(_site()) is True
+    assert S.class_b_rule_moved(_site(imp=None), size) is False
+    assert S.class_b_rule_moved(_state_connection(_site(), exp="B"), size) is False
 
 
 @pytest.mark.parametrize(
@@ -288,7 +398,7 @@ def test_the_monte_carlo_refuses_the_hybrid_plant():
 
     pack = _PACK_FACTORY[TEMPLATE_META["eh_ipp_hybrid"]["recommended_archetype"]]()
     n = BUILDERS["eh_ipp_hybrid"]()
-    assert S.connection_pairs(n) == ({"grid_import": "grid_export"}, {})
+    assert C.connections(n)[0]["grid_import"].links == ("grid_import", "grid_export")
     with pytest.raises(HubBoundaryError, match="does not separate the hub"):
         hub_boundary_copy(n, pack)
     assert math.isnan(n.links.at["grid_export", "outage_rate_value"])

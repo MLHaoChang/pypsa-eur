@@ -1263,8 +1263,10 @@ def test_the_study_record_is_judged_against_its_own_context(monkeypatch):
 
     seen = {}
 
-    def edited_since(record, *, revision=None, ctx=None):
-        seen.update(record=record, revision=revision, ctx=ctx)
+    def edited_since(record, *, revision=None, ctx=None, link_ranking=True):
+        seen.update(
+            record=record, revision=revision, ctx=ctx, link_ranking=link_ranking
+        )
         return False
 
     monkeypatch.setattr(study_state, "edited_since", edited_since)
@@ -1275,4 +1277,9 @@ def test_the_study_record_is_judged_against_its_own_context(monkeypatch):
         network_revision=4,
     )
     assert runs._records(ctx)["study_edited"] is False
-    assert seen == {"record": record, "revision": 4, "ctx": ctx}
+    assert seen == {
+        "record": record,
+        "revision": 4,
+        "ctx": ctx,
+        "link_ranking": False,
+    }

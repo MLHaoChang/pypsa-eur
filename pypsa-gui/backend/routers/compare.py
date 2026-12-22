@@ -355,7 +355,8 @@ def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:
     if not isinstance(rec, dict) or rec.get("status") != "done":
         return None
     report = rec.get("report") if isinstance(rec.get("report"), dict) else {}
-    edited = edited_since(rec, revision=int(meta.get("network_revision") or 0))
+    edited = edited_since(rec, revision=int(meta.get("network_revision") or 0),
+                          link_ranking=False)
     if edited is False and _inherited_marker_changed(project_dir, rec):
         edited = True
     certified = report.get("certified")

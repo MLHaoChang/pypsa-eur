@@ -47,6 +47,15 @@ describe('RamSummary', () => {
     expect(screen.getByTestId('ram-summary').textContent).not.toContain('Out of date')
   })
 
+  it('does not say out of date when only the link-outage check changed', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: STAGED,
+      edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' } as never)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    renderSummary()
+    await screen.findByText('From the earlier solve')
+    expect(screen.getByTestId('ram-summary').textContent).not.toContain('Out of date')
+  })
+
   // Each cause on its own: an edit, and a stale review whose edit state the server could not tell.
   it.each([
     ['after an edit', false, true],

@@ -34,12 +34,15 @@ import {
   type WorksheetRow,
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
+  connectionNotes,
+  dataOfText,
   modeName,
 } from './fmea'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { isLinkSweepRule, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
@@ -268,12 +271,13 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={studyRuleChanged(modesPayload) ? STUDY_RULE_TEXT : OUT_OF_DATE_REASON} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={isLinkSweepRule(modesPayload?.edited_since_sweep_cause)
+            ? SWEEP_RULE_TEXT : OUT_OF_DATE_REASON} />
         </div>
       )}
 
@@ -381,7 +385,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                         (not counted)
                       </span>
                     )}
-                    {r.connection_note && <div className="font-sans text-[10px] text-muted">{r.connection_note}</div>}                  </td>
+                    {dataOfText(r) && <div className="font-sans text-[10px] text-muted">{dataOfText(r)}</div>}
+                  </td>
                   <td className="py-1 pr-2">
                     {cls ? <Term k={cls.k}>{cls.label}</Term> : r.failure_class}
                   </td>
@@ -446,7 +451,8 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                         (out of scope)
                       </span>
                     )}
-                    {r.connection_note && <div className="font-sans text-[10px] text-muted">{r.connection_note}</div>}                  </td>
+                    {dataOfText(r) && <div className="font-sans text-[10px] text-muted">{dataOfText(r)}</div>}
+                  </td>
                   <td className="py-1 pr-2">{r.failure_class}</td>
                   <td className="py-1 pr-2 font-mono">{r.occurrence_per_year.toFixed(2)}
                     <span className="text-muted"> {r.occurrence_basis}</span></td>
@@ -485,6 +491,10 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       )}
+
+      {connectionNotes(filtered).map(note => (
+        <p key={note} data-testid="fmea-connection-note" className="text-[10px] text-muted">{note}</p>
+      ))}
 
       <div className="border border-border rounded p-2 mt-1" data-testid="fmea-expert-form">
         <p className="text-[10px] font-semibold text-muted uppercase tracking-wide mb-1.5">

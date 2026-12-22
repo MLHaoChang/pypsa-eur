@@ -433,6 +433,18 @@ describe('the Summary card rows (W10 R1)', () => {
       expect(text()).not.toContain('solve:')
     })
 
+  it.each([[false, 'from the study'], [true, 'from the earlier solve']])(
+    'a changed link-outage check (solved since: %s) does not mark the reliability figure', async (stale, origin) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' })
+      api.getEhReview.mockResolvedValue({ status: 'ok', stale, summary: { verdict: 'pass', mc_lole_h_per_year: 0.6000000001, target_lole_h: 3 } })
+      renderTab()
+      const rows = await screen.findByTestId('summary-card-rows')
+      await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+        .toContain(`0.6 h/yr, goal 3 h/yr, ${origin}`))
+      expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('out of date')
+    })
+
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
     api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })
