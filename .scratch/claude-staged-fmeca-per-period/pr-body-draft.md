@@ -63,7 +63,7 @@ The script prints refused reads (409): `study-chain/assumptions` in Expert, and 
 ## Tests
 
 - `prepush.sh`: @@PREPUSH@@
-- Affected backend tests on the head: @@AFFECTED@@ These are the files that name the changed functions and fields (FMECA, reliability diagram, common-cause groups, maintenance windows, RAM chapters, chat reads), the tool and route contracts, and the Monte Carlo readers. The batch runs the full suite.
+- Affected backend tests on the head: 56 files, 2,893 passed, 0 failed, on `a7d7dabd` (before the master merge). These are the files that name the changed functions and fields (FMECA, reliability diagram, common-cause groups, maintenance windows, RAM chapters, chat reads), the tool and route contracts, and the Monte Carlo readers. The batch runs the full suite.
 - A two-axis code review ran twice, the second time on the capped search and the wording. A separate check of 5,500 random diagrams (2,161 of them capped) against a brute force found no wrong list of single points of failure. Its findings are fixed here or named above.
 - `mutants.py` ran on every changed backend module. No mutant is left without a test that fails on it or a reason:
 

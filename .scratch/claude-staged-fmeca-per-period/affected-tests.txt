@@ -1,99 +1,58 @@
-# affected-tests 2026-12-22 09:47:05 238 files, 3 jobs
-tests/test_aa06_displayed_families.py  PASS  41p 0f  70s
-tests/test_aa06_displayed_s3a.py  PASS  113p 0f  209s
-tests/test_aa06_displayed_s3b1.py  PASS  131p 0f  264s
-tests/test_aa06_displayed_s3b2.py  PASS  104p 0f  266s
-tests/test_aa36_card_text.py  PASS  110p 0f  46s
-tests/test_aa06_displayed_s6b.py  PASS  86p 0f  131s
-tests/test_aa06_displayed_s6a.py  PASS  85p 0f  208s
-tests/test_ac_pf_link_dispatch.py  PASS  8p 0f  38s
-tests/test_adequacy_abort.py  PASS  28p 0f  30s
-tests/test_adequacy_common_cause.py  PASS  41p 0f  29s
-tests/test_adequacy_bop.py  PASS  53p 0f  36s
-tests/test_adequacy_activity.py  PASS  26p 0f  51s
-tests/test_adequacy_copt_endpoint.py  PASS  5p 0f  16s
-tests/test_adequacy_demand_basis.py  PASS  11p 0f  19s
-tests/test_adequacy_fmeca.py  PASS  48p 0f  19s
-tests/test_adequacy_coupling_endpoint.py  PASS  44p 0f  38s
-tests/test_adequacy_fmeca_http.py  PASS  21p 0f  15s
-tests/test_adequacy_lg13b_basis_refusal.py  PASS  80p 0f  31s
-tests/test_adequacy_maintenance.py  PASS  39p 0f  12s
-tests/test_adequacy_fmeca_periods.py  PASS  41p 0f  58s
-tests/test_adequacy_mc_endpoint.py  PASS  22p 0f  15s
-tests/test_adequacy_front_http.py  PASS  43p 0f  69s
-tests/test_adequacy_profiled_units.py  PASS  19p 0f  11s
-tests/test_adequacy_ram.py  PASS  31p 0f  11s
-tests/test_adequacy_maintenance_store.py  PASS  121p 0f  40s
-tests/test_adequacy_rbd.py  PASS  97p 0f  19s
-tests/test_adequacy_report.py  PASS  12p 0f  12s
-tests/test_adequacy_ram_inputs.py  PASS  133p 0f  44s
-tests/test_adequacy_rbd_periods.py  PASS  56p 0f  39s
-tests/test_adequacy_stress.py  PASS  11p 0f  25s
-tests/test_asset_detail_horizon_scaling.py  PASS  10p 0f  14s
-tests/test_asset_economics_capital_costs.py  PASS  9p 0f  9s
-tests/test_asset_economics_links.py  PASS  7p 0f  9s
-tests/test_asset_economics_merit_order_parity.py  PASS  2p 0f  8s
-tests/test_adequacy_sweep.py  PASS  13p 0f  35s
-tests/test_asset_economics_reconciliation.py  PASS  3p 0f  9s
-tests/test_asset_results_compute_economics.py  PASS  14p 0f  17s
-tests/test_assistant_b2a_tools.py  PASS  32p 0f  23s
-tests/test_bess_four_stage.py  PASS  77p 0f  31s
-tests/test_business_case_chat_tools.py  PASS  82p 0f  33s
-tests/test_business_case_dc_preset_cells.py  PASS  5p 0f  17s
-tests/test_assistant_b2b_tools.py  PASS  49p 0f  74s
-tests/test_business_case_guided.py  PASS  131p 0f  54s
-tests/test_business_case_guards.py  PASS  49p 0f  74s
-tests/test_business_case_dc_it_outputs.py  PASS  18p 0f  115s
-tests/test_business_case_options.py  PASS  55p 0f  31s
-tests/test_business_case_preset_kw_per_gpu.py  PASS  51p 0f  19s
-tests/test_campus_island_tuning.py  PASS  21p 0f  13s
-tests/test_campus_ic_replacements.py  PASS  67p 0f  21s
-tests/test_capex_line_inclusion_parity.py  PASS  3p 0f  11s
-tests/test_chat_co2_limit.py  PASS  6p 0f  9s
-tests/test_chat_adequacy_tools.py  PASS  53p 0f  19s
-tests/test_business_case_routes.py  PASS  62p 0f  46s
-tests/test_chat_report_roundtrip_tools.py  PASS  12p 0f  16s
-tests/test_chat_tools_endpoint_map.py  PASS  15p 0f  11s
-tests/test_chat_report_template_tools.py  PASS  12p 0f  15s
-tests/test_chat_tools_lock_gate_parity.py  PASS  4p 0f  9s
-tests/test_chat_tools_schema_match.py  PASS  6p 0f  10s
-tests/test_chat_tools_investment_case.py  PASS  33p 0f  26s
-tests/test_compare_cross_surface.py  PASS  12p 0f  19s
-tests/test_compare_link_capex_parity.py  PASS  3p 0f  12s
-tests/test_class_b_delta_eue_basis.py  PASS  13p 0f  29s
-tests/test_compare_seam.py  PASS  12p 0f  14s
-tests/test_compare_store_capex_parity.py  PASS  3p 0f  12s
-tests/test_contingency_dispatch_view.py  PASS  54p 0f  27s
-tests/test_contingency_dispatch_wiring.py  PASS  43p 0f  29s
-tests/test_cost_breakdown_expansion_failure.py  PASS  4p 0f  20s
-tests/test_copt_assurance.py  PASS  26p 0f  40s
-tests/test_contingency_dispatch.py  PASS  105p 0f  81s
-tests/test_cost_breakdown_lifetime_capex.py  PASS  15p 0f  38s
-tests/test_cost_totals_contract.py  PASS  5p 0f  32s
-tests/test_dc21_mix_mutant_kills.py  PASS  44p 0f  21s
-tests/test_dc21_removed_names.py  PASS  9p 0f  18s
-tests/test_dc72_2d_maintenance_note.py  PASS  11p 0f  14s
-tests/test_dc21_gka64_paths.py  PASS  12p 0f  48s
-tests/test_dc72b_chat_copt_disclosure.py  PASS  12p 0f  21s
-tests/test_dc_curtailment.py  PASS  89p 0f  106s
-tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  110s
-tests/test_dc_layout_readers.py  PASS  31p 0f  31s
-tests/test_dc_backup.py  PASS  84p 0f  188s
-tests/test_dc_study_chain_read_tools.py  PASS  51p 0f  42s
-tests/test_dispatch_digest_roundtrip.py  PASS  38p 0f  46s
-tests/test_dc_load_update.py  PASS  55p 0f  263s
-tests/test_e1_planning_staged_dc.py  PASS  52p 0f  134s
-tests/test_e1_set_growth_placeholders.py  PASS  16p 0f  60s
-tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  122s
-tests/test_e1c_planning_ammonia.py  PASS  19p 0f  109s
-tests/test_economics_reading_notes.py  PASS  11p 0f  10s
-tests/test_edit_card_reports.py  PASS  18p 0f  23s
-tests/test_e1d_planning_single_year_ipp.py  PASS  86p 0f  88s
-tests/test_dc_load_candidates.py  PASS  47p 0f  508s
-tests/test_eh_h2_hub_staged_site_today.py  PASS  2p 0f  46s
-tests/test_eh_datacenter_staged_case.py  PASS  17p 0f  194s
-tests/test_eh_ipp.py  PASS  50p 0f  152s
-tests/test_eh_microgrid_case.py  PASS  3p 0f  21s
-tests/test_eh_ammonia_staged.py  PASS  30p 0f  360s
-tests/test_energization_per_period.py  PASS  63p 0f  46s
-tests/test_eh_site_template.py  PASS  77p 0f  190s
+a7d7dabd08f506db6681791fc3ce5753666b6a41
+rc=0 tests/test_adequacy_common_cause.py 41 tests 0 failed
+rc=0 tests/test_adequacy_abort.py 28 tests 0 failed
+rc=0 tests/test_adequacy_bop.py 53 tests 0 failed
+rc=0 tests/test_adequacy_copt.py 19 tests 0 failed
+rc=0 tests/test_adequacy_copt_endpoint.py 5 tests 0 failed
+rc=0 tests/test_adequacy_fmeca.py 52 tests 0 failed
+rc=0 tests/test_adequacy_fmeca_http.py 21 tests 0 failed
+rc=0 tests/test_adequacy_lg13_reliability_evidence.py 18 tests 0 failed
+rc=0 tests/test_adequacy_lg13b_basis_refusal.py 80 tests 0 failed
+rc=0 tests/test_adequacy_maintenance.py 39 tests 0 failed
+rc=0 tests/test_adequacy_link_supply.py 83 tests 0 failed
+rc=0 tests/test_adequacy_fmeca_periods.py 47 tests 0 failed
+rc=0 tests/test_adequacy_mc_endpoint.py 22 tests 0 failed
+rc=0 tests/test_adequacy_ram.py 31 tests 0 failed
+rc=0 tests/test_adequacy_maintenance_store.py 121 tests 0 failed
+rc=0 tests/test_adequacy_rbd.py 97 tests 0 failed
+rc=0 tests/test_adequacy_ram_inputs.py 133 tests 0 failed
+rc=0 tests/test_adequacy_rbd_periods.py 56 tests 0 failed
+rc=0 tests/test_assistant_route_parity.py 49 tests 0 failed
+rc=0 tests/test_adequacy_reserve_margin.py 101 tests 0 failed
+rc=0 tests/test_chat_tools_endpoint_map.py 15 tests 0 failed
+rc=0 tests/test_bess_four_stage.py 77 tests 0 failed
+rc=0 tests/test_chat_tools_lock_gate_parity.py 4 tests 0 failed
+rc=0 tests/test_chat_tools_schema_match.py 6 tests 0 failed
+rc=0 tests/test_class_b_delta_eue_basis.py 13 tests 0 failed
+rc=0 tests/test_contingency_dispatch_view.py 54 tests 0 failed
+rc=0 tests/test_contingency_dispatch_wiring.py 43 tests 0 failed
+rc=0 tests/test_dc21_gka64_paths.py 12 tests 0 failed
+rc=0 tests/test_contingency_dispatch.py 105 tests 0 failed
+rc=0 tests/test_dc21_mix_mutant_kills.py 44 tests 0 failed
+rc=0 tests/test_dc72_2d_maintenance_note.py 11 tests 0 failed
+rc=0 tests/test_dc21_removed_names.py 9 tests 0 failed
+rc=0 tests/test_dc72b_chat_copt_disclosure.py 12 tests 0 failed
+rc=0 tests/test_fmea_modes_single_source.py 26 tests 0 failed
+rc=0 tests/test_dc_study_chain_read_tools.py 51 tests 0 failed
+rc=0 tests/test_guides.py 76 tests 0 failed
+rc=0 tests/test_json_fragments.py 18 tests 0 failed
+rc=0 tests/test_mc_study_facade_surface.py 4 tests 0 failed
+rc=0 tests/test_eh_site_template.py 77 tests 0 failed
+rc=0 tests/test_not_via_chat.py 238 tests 0 failed
+rc=0 tests/test_report_bess_ram_record.py 29 tests 0 failed
+rc=0 tests/test_ram_exchange.py 35 tests 0 failed
+rc=0 tests/test_report_dc51.py 35 tests 0 failed
+rc=0 tests/test_report_ram.py 96 tests 0 failed
+rc=0 tests/test_grid_readiness.py 201 tests 0 failed
+rc=0 tests/test_results_workbook_views_adequacy.py 28 tests 0 failed
+rc=0 tests/test_results_range.py 81 tests 0 failed
+rc=0 tests/test_scenario_bundle_ram_periods.py 29 tests 0 failed
+rc=0 tests/test_study_chain_availability.py 28 tests 0 failed
+rc=0 tests/test_study_chain_record.py 68 tests 0 failed
+rc=0 tests/test_study_chain_mix.py 87 tests 0 failed
+rc=0 tests/test_study_chain_routes.py 51 tests 0 failed
+rc=0 tests/test_study_chain_stage_limits.py 22 tests 0 failed
+rc=0 tests/test_scenario_bundle_chain.py 64 tests 0 failed
+rc=0 tests/test_tool_error_kind_manifest.py 21 tests 0 failed
+rc=0 tests/test_study_solve_fallback.py 27 tests 0 failed
+done
