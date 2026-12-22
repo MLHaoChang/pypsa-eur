@@ -737,10 +737,13 @@ def test_a_gate_file_needs_gk_and_security(repos, path):
 
 
 @pytest.mark.parametrize("change", ["delete", "move"])
-def test_a_gate_file_that_goes_away_needs_gk_and_security(repos, change):
+@pytest.mark.parametrize(
+    "gate", ["scripts/coord/premerge.sh", ".github/workflows/x.yaml", "pixi.toml"]
+)
+def test_a_gate_file_that_goes_away_needs_gk_and_security(repos, gate, change):
     remote, clone = repos
-    gate = "scripts/coord/premerge.sh"
-    commit(remote, {gate: "line\n" * 20}, "gate")
+    text = "[tasks]\na = 'b'\n" if gate == "pixi.toml" else "line\n" * 20
+    commit(remote, {gate: text}, "gate")
     git(remote, "branch", "-f", "pr", "master")
     git(remote, "checkout", "-q", "pr")
     if change == "delete":

@@ -159,8 +159,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 waive_overlap=()  # overlap files that pass if the trial merge and semantic_cmd do
 append_overlap=()  # append-only manifest overlap, waived if only lines were added (below)
 overlap=$(comm -12 \
-  <(git diff --name-only "$mbase" "$base_sha" | sort) \
-  <(git diff --name-only "$mbase" "$head" | sort))
+  <(git diff --name-only --no-renames "$mbase" "$base_sha" | sort) \
+  <(git diff --name-only --no-renames "$mbase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else
