@@ -231,7 +231,7 @@ UNSTATED = "unstated_connections"
 SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
-SPLIT_FAIL_NOTE = "The split of the flow over two links may cause this fail: "
+SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
 SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
@@ -437,13 +437,15 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
         out[detail] = out[detail].fillna("").astype(object)
         for i in out.index[judged | (out["check"] == "switchgear")]:
             was = set(compliance.loc[i, statuses])
-            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ...")
+            # no size is recommended for a group that may be a half ("<group>: 2 x 40 MVA recommended ..."), and an
+            # unjudged row says no "passes within the solver tolerance ..."
             said = "; ".join(x for x in out.at[i, detail].split("; ")
-                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated)))
+                             if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated))
+                             and not (judged[i] and x.startswith("passes ")))
             if not judged[i]:
                 out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
-                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why} {said}".strip()
+                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f" As drawn: {said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
 

@@ -31,7 +31,31 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 
 The session on issue 23 got the same "before" on plain master 05ac647b, solved on its own (concentrator at 0.2 %).
 
-## State, 22 December, 13:55 UTC (read this first; it replaces what differs below)
+## State, 22 December, 14:20 UTC (read this first; it replaces what differs below)
+
+No PR is open. Both branches are pushed; `prepush.sh`, `mutants.py` and the code review skill have not run on either.
+
+**PR 1, `claude/one-connection-checks`.** Open it once #3074 (5a23b053) and #3075 (2bc57b06) are on master (both open at 13:52). Two code changes today, in `campus_study.py`:
+
+- UX (67): one sentence in both PRs, "The split of the flow over two links may be the only cause: <reason>".
+- `_compliance_not_judged`: the row's own figures follow "As drawn: ", and an unjudged row no longer says "passes within the solver tolerance ...". Found in the pictures; UX and the gatekeeper have not seen it.
+
+Tests, on a06ab39d, before those two changes: all files of `tests/gridspine` that were left ran; all pass but `test_packaging.py` (2 of its 3 tests), because this machine's Python does not have gridspine installed; CI has it. After the changes only `test_one_connection.py -k loading` ran (4 passed): run the whole file. Backend: 2 of 193 ran and passed (`test_campus_control_settings_sheet`, `test_campus_contingency_list`); the other 191 are in `tests-left-pr1.txt`, start them with `run_tests.py`. `test_campus_background_harmonics.py` was stopped after 8 minutes, not failed.
+
+Left: those tests, mutants, pictures for UX (the field in the properties panel, the scorecard rows `planning_criteria` and `campus_scr`, the compliance table), code review, `prepush.sh`, the PR body with what can still pass wrongly until PR 2 (listed below).
+
+**PR 2, `claude/one-connection-sizing`** contains PR 1's branch. Built and tested today:
+
+- Harmonic scan table: only "clear" shows as pass, "flag" as a warning, everything else as "Not judged"; the heading counts them. The same pattern in the other tables: none found (all of `Campus*.tsx`, the scorecard and the results tabs were searched).
+- UX's texts: the equipment schedule's chip and its total ("Without N items that have no price", compensation of 0 Mvar not counted), the filter block (names the links), the after-run card (one short line per row, the full reason once below), the sizing table.
+- `test_campus_series_capacitors`, `test_campus_torsional_modes` and `test_ssti_band_limits` failed since f4e64f94: their campuses have no prepared run, so `run_unstated` found no manifest. Two test helpers now say that the campus has no such links; no assertion changed; 218 passed.
+- Pictures in `shots/24-sizing` (`up.sh <worktree>` seeds the gatekeeper's case, runs the real study and starts the app; `shoot.mjs expert|guided light|dark`). In the transformer table the "not judged" row is a copy of the run's one row, changed in the browser. Not shown to UX yet. Missing: the control state.
+
+Of the named files, `test_voltage_control`, `test_campus_voltage_stability`, `test_one_connection*` in gridspine, the five campus stages, `test_dc_load_smoothing_routes` and `test_equipment_schedule*` passed on f4e64f94, before today's changes. To run, first the `test_grid_readiness_*`, `test_load_smoothing*`, `test_torsional_bands`, `test_grid_compliance_ssti_source`, `test_one_connection_readers` and `test_one_connection_screen_rows`; then all in `tests-left-pr2.txt` (in PR 2's branch). Then mutants, code review, `prepush.sh`, the body.
+
+**Others.** GK GridSpine is now (11), session_01G7qCumvtCyjPtUgEFCyGuu. GridSpine 02 (session_01G7qCuj9ozngtj74JpwBhQU) merges campus files in `gridspine/producers/campus_merge.py` (`_key`, `_by_key`, `_name`, `known`, `open_ties`, `legacy_record`); whoever lands second teaches it `pypsa_names`, matching on any shared name.
+
+## State, 22 December, 13:55 UTC (older)
 
 **PR 1** (`claude/one-connection-checks`): code unchanged since 8e569a43. It contains #3074 at 5a23b053 and #3075 at 2bc57b06, both still open. Left: the tests below, `mutants.py`, UX's pictures, the code review skill, `prepush.sh`, the PR.
 

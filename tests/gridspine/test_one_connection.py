@@ -287,7 +287,7 @@ def test_no_case_passes_on_a_connection_that_may_be_two_halves(tmp_path, kv, loa
     assert (a["verdict"] == b["verdict"].replace("pass", "not_judged")).all()
     fails = a["verdict"] == "fail"
     assert a.loc[~fails, "note"].str.startswith(f"Not judged: {REASON}").all()
-    assert a.loc[fails, "note"].str.contains(f"may cause this fail: {REASON}").all()
+    assert a.loc[fails, "note"].str.contains(f"may be the only cause: {REASON}").all()
     assert (s["failures"], s["not_judged"]) == (two["failures"], int((~fails).sum()))
     assert s["verdict"] == ("fail" if fails.any() else "incomplete") and REASON in s[UNSTATED]["reason"]
     assert s[UNSTATED]["links"] == ["grid_export", "grid_import"]
@@ -369,6 +369,9 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(t
     assert set(judged) == {"pcc_voltage", "switchgear"} and rest.at["pcc_voltage", "status_as_is"] == "pass"
     assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_as_is"])
     assert SPLIT_FAULT_NOTE in rest.at["switchgear", "detail"]
+    # the figures are marked as drawn, and no detail says that the check passes
+    unjudged = rest.loc[rest["status_as_is"] == "unknown", "detail"]
+    assert unjudged.str.contains("under Campus file. As drawn: ").any() and not unjudged.str.contains("passes").any()
     invest_campus(out)
     row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
