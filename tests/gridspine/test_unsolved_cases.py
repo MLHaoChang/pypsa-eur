@@ -318,3 +318,15 @@ def test_the_purchase_falls_in_the_period_of_its_own_outage():
         "TR1+TR2", ["TR1", "TR2"], got, F.SizingCriteria(margin=0.0), [2030, 2040]
     )
     assert fails == 2040
+
+
+@pytest.mark.parametrize("load, keeps", [(25.0, True), (80.0, False)])
+def test_a_group_that_is_too_small_is_not_kept_beside_an_hour_without_a_solution(
+    load, keeps
+):
+    spec = lopsided(63.0)
+    for x in spec["campus"]["transformers"].values():
+        x["existing"] = True
+    got, _ = study(spec, load, 5000.0)
+    (need,) = transformer_needs(spec, got)
+    assert any(c.existing for c in need.candidates) == keeps
