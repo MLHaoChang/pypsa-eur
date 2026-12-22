@@ -3,7 +3,7 @@
 
 # 26 Normal and emergency co-optimisation
 
-Status: ready-for-agent
+Status: done — engine #2946, wiring #2984, read route #3005, Results card #3013
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
