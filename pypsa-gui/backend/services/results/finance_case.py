@@ -2395,19 +2395,38 @@ def network_rules(n, cfg=None) -> dict[str, int]:
     return out
 
 
-def _priced_start_sizes(n) -> list[str]:
-    """The assets that may grow from a size above 0 and are not typed as free (E1-14)."""
+def _growing_starts(n):
+    """(component, frame, size column, name) of every asset that may grow from a size above 0."""
     from services.results.baseline import _FRAMES
 
-    out = []
     for comp, (frame, col) in _FRAMES.items():
         df = getattr(n, frame)
-        if df.empty:
-            continue
-        grows = df[f"{col}_extendable"].astype(bool) & (df[col] > _EPS_MW)
-        out += [name for name in df.index[grows]
-                if has_parts(comp, df.loc[name]) or _fin(df.loc[name].get("overnight_cost")) != 0.0]
-    return out
+        if not df.empty:
+            for name in df.index[df[f"{col}_extendable"].astype(bool) & (df[col] > _EPS_MW)]:
+                yield comp, frame, col, name
+
+
+def _priced_start_sizes(n) -> list[str]:
+    """The assets that may grow from a size above 0 and are not typed as free (E1-14)."""
+    return [name for comp, frame, _col, name in _growing_starts(n)
+            if has_parts(comp, getattr(n, frame).loc[name])
+            or _fin(getattr(n, frame).loc[name].get("overnight_cost")) != 0.0]
+
+
+def start_sizes(n, commercial, discount_rate: float | None = None) -> list[dict]:
+    """`[{asset, size}]`: the owners' assets that may grow from a priced start size above 0,
+    for the finance inputs' block (E1-14). Empty when it cannot be read."""
+    try:
+        owned = {o["asset_id"] for o in commercial["value_flows"]["asset_owners"]}
+        out = []
+        for comp, frame, col, name in _growing_starts(n):
+            df = getattr(n, frame)
+            parts, _flags = _parts(n, comp, name, df, float(df.at[name, col]), discount_rate=discount_rate)
+            if name in owned and any((p.overnight_cost or 0.0) > 0.0 for p in parts):
+                out.append({"asset": name, "size": f"{_num(df.at[name, col])} {'MWh' if comp == 'Store' else 'MW'}"})
+        return out
+    except Exception:                               # noqa: BLE001 — a list beside the inputs, never a refusal
+        return []
 
 
 def degradation_digest(n, commercial) -> str | None:

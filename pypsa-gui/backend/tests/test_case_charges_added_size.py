@@ -5,9 +5,10 @@ import time
 import numpy as np
 import pytest
 
+from services.finance.baseline_text import start_size_rows
 from services.finance.engine import run_case
 from services.results import baseline as B
-from services.results.finance_case import network_rules
+from services.results.finance_case import network_rules, start_sizes
 from tests.test_finance_baseline import _baseline_case, _case, _existing, _fin, _site
 from tests.test_value_flow_reconciliation import _commercial, _solve
 from tests.test_finance_case_adapter import OWNED, _edge7
@@ -133,10 +134,19 @@ def test_without_a_comparison_site_the_start_size_is_bought(reset_backend):
 
 def test_the_note_names_the_size_and_how_to_buy_it():
     text = B.flag_text("start_size_not_charged:fuel_cell:10 MW")
-    assert "fuel_cell: 10 MW is already there" in text and "Start sizes" in text
+    assert "10 MW of “fuel_cell” is already on the site" in text
+    assert "only the size that is added" in text
     ask = B.flag_text("start_size_unanswered:fuel_cell:10 MW:7346917")
-    assert "fuel_cell starts at 10 MW, worth 7,346,917 EUR" in ask
-    assert "not established" in ask
+    assert "“fuel_cell” starts at 10 MW, worth €\xa07.3\xa0m." in ask
+    assert "need the answer" in ask
+    rows = start_size_rows(
+        ["start_size_unanswered:a:b:10 MW:7346917", "start_size_not_charged:pv:5 MW"]
+    )
+    assert [(r["asset"], r["size"], r["answer"]) for r in rows] == [
+        ("a:b", "10 MW", None),
+        ("pv", "5 MW", "there"),
+    ]
+    assert "worth $" in B.flag_text("start_size_unanswered:pv:5 MW:9", "USD")
 
 
 @pytest.mark.parametrize(
@@ -161,6 +171,10 @@ def test_the_case_key_changes_only_for_a_priced_start_size(
         extendable,
     ]
     assert (network_rules(n).get("start_size") == 1) is touched
+    commercial = {"value_flows": {"asset_owners": [{"asset_id": "pv"}]}}
+    listed = [{"asset": "pv", "size": "5 MW"}] if touched else []
+    assert start_sizes(n, commercial, 0.07) == listed
+    assert start_sizes(n, None) == []
 
 
 @pytest.mark.live_solve

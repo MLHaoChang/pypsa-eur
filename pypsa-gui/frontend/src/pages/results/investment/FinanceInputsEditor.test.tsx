@@ -200,19 +200,17 @@ describe('FinanceInputsEditor', () => {
     expect(body.debt[0].rate).toEqual([0.05, 0.055])
   })
 
-  it('states a start size as already there or bought, and clears it again (E1-14)', async () => {
+  it('lists the start sizes by itself, the unanswered first, and saves the answer (E1-14)', async () => {
+    api.getFinance.mockResolvedValue({ finance: { ...structuredClone(FINANCE), start_size_by_asset: { pv: 'there' } },
+      digest: 'digest-1', status: 'ok', start_sizes: [{ asset: 'pv', size: '5 MW' }, { asset: 'fuel_cell', size: '10 MW' }] } as never)
     renderEditor()
-    await screen.findByTestId('fi-tranche-1')
-    for (const asset of ['pv', 'bess']) {
-      fireEvent.change(screen.getByLabelText('Start sizes: new asset'), { target: { value: asset } })
-      fireEvent.click(screen.getByRole('button', { name: 'Add a start size for this asset' }))
-    }
-    fireEvent.change(screen.getByLabelText('Start sizes, pv'), { target: { value: 'bought' } })
-    fireEvent.change(screen.getByLabelText('Start sizes, bess'), { target: { value: 'there' } })
-    fireEvent.change(screen.getByLabelText('Start sizes, bess'), { target: { value: '' } })
+    const block = await screen.findByTestId('fi-start-sizes')
+    expect([...block.querySelectorAll('select')].map(x => x.getAttribute('aria-label'))).toEqual(['“fuel_cell”, 10 MW', '“pv”, 5 MW'])
+    fireEvent.change(screen.getByLabelText('“fuel_cell”, 10 MW'), { target: { value: 'bought' } })
+    fireEvent.change(screen.getByLabelText('“pv”, 5 MW'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
     await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
-    expect((putBody() as Record<string, any>).start_size_by_asset).toEqual({ pv: 'bought' })
+    expect((putBody() as Record<string, any>).start_size_by_asset).toEqual({ fuel_cell: 'bought' })
   })
 
   it('a blank new per-asset row is dropped on blur, so no null is saved', async () => {
