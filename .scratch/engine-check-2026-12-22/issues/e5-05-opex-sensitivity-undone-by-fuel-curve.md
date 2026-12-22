@@ -20,3 +20,5 @@ One 6 MW genset with a curve, one day standing for a year (`e5-scripts/curve.py`
 **Who sees it.** The sensitivity chart: the opex bar is missing this generator's whole running cost, so opex looks harmless where fuel is the largest cost. The three shipped templates checked so far have no fuel curve; it takes one typed by the user.
 
 **Fix, for the builder.** Scale the curve's own inputs (`fuel_price`, `om_cost_per_run_hour`) when a curve or a run-hour cost is set. Test: the table above.
+
+**Shipped templates (checked on all nine, `e5-scripts/affected.py`).** No figure changes. None has a fuel curve.

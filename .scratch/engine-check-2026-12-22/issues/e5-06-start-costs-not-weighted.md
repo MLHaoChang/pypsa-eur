@@ -22,3 +22,5 @@ One genset, 100 EUR per start, one day standing for 365 (`e5-scripts/curve.py`):
 **In a complete investment case.** `eh_microgrid` with its three diesel units made committable, minimum load 30 % and 500 EUR per start (`e5-scripts/start.py`; the template models one week, weight 52.14). Two units start once in the modelled week. Each one's running-cost line holds 500 EUR of start costs a year; the solver paid 26 071 EUR for each. The case is 51 143 EUR a year too cheap.
 
 **Fix, for the builder.** Use `priced_start_cost` in the case and in the cost breakdown, and test that the case's running costs plus fixed terms add up to the objective.
+
+**Shipped templates (checked on all nine, `e5-scripts/affected.py`).** No figure changes. None has a start, stop or running-hour cost. The ammonia and concentrator plants switch units on and off, at no cost per start.

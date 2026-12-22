@@ -27,3 +27,5 @@ As shipped, every rate is 2 %, so no shipped figure is wrong. The figure is wron
 1. (Recommended) With the fuel rate for a carrier that burns fuel, and say so beside the line.
 2. Ask the user for the fuel share of the running cost, with 100 % suggested.
 3. Keep the operating-cost rate and say next to the fuel rate that this case has no fuel line.
+
+**Shipped templates (checked on all nine, `e5-scripts/affected.py`).** No figure changes. Fuel and operating costs both grow 2 % a year in every one, so the missing fuel rate makes no difference until a user changes it.

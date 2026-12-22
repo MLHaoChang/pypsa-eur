@@ -19,7 +19,7 @@ The storage cost (real LCOS) uses the same rule (`services/finance/lcos.py:97`),
 
 The nominal LCOE is not affected. These figures also carry e5-01 and e5-02.
 
-The formula itself is SAM's convention, and the SAM parity test in `test_finance_engine.py` pins it. SAM's real figures are in year-0 money. So the figure is a correct closing-year figure under a wrong label.
+The formula itself is SAM's convention, and the SAM parity test in `test_finance_engine.py` pins it. SAM's real figures are in year-0 money. Source: SAM's own output for case S1 (`tests/fixtures/investment_case/sam/s1.json`, PySAM 7.1.1.post1, SSC 306), where year 0 is the year of the investment. From its nominal LCOE (12.3638 ¢/kWh), energy, 9.06 % nominal rate and 2.5 % inflation, the real LCOE is 9.8696 ¢/kWh when prices are taken back to year 0 and 10.1164 when taken back to year 1. SAM reports 9.8696. SAM's help page (samrepo.nlr.gov/help/mtf_lcoe.html) calls the real LCOE a constant-dollar figure and does not name the year. So the figure is a correct closing-year figure under a wrong label.
 
 **Owner's choice.**
 1. (Recommended) Show it in base-year money, like the case's costs: multiply the shown real LCOE and LCOS by (1 + inflation) ^ (base year − closing year). The engine's own value stays as SAM has it.

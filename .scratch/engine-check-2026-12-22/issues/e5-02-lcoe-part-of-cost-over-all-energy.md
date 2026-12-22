@@ -31,4 +31,15 @@ The flag `lcoe_on_incremental_value` says "The LCOE is computed on the increment
 2. The new investment only: its own costs over its own MWh. Not established when it makes no energy, as with a battery.
 3. No LCOE when there is a comparison site; show NPV and IRR.
 
+**Decided: BC-LCOE-1 (22 December).** The LCOE divides by the energy the investment adds; "not established" when it adds almost none. That is option 2.
+
+What the two templates show under it (`e5-scripts/added.py`, year 1):
+
+| Template | New plant | Owner's own generation, today → with it | LCOE under BC-LCOE-1 |
+|---|---|---|---|
+| `eh_datacenter` | gas unit, 31 404 MWh | 70 998 → 70 998 MWh | **not established**: nothing is added |
+| `eh_microgrid` | battery, no generation | 61 263 → 57 026 MWh | **not established**: 4 237 MWh less |
+
+Does the data centre's gas unit count as added? Its plant is new, its energy is not: the same 31 404 MWh came from `genset_4` before. If the decision means the new unit's own output instead, the figure is 247.76 EUR/MWh with the case's tax (257.42 before tax), of which 185.58 is fuel. That says what the new unit costs, not what the investment saves. Recommended: keep "not established", and let NPV and IRR speak.
+
 **Test.** An LCOE is never below the discounted fuel of its own MWh; changing the comparison site alone leaves option 1's figure as it is.
