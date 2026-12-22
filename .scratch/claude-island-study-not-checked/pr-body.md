@@ -42,7 +42,11 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 - Staleness after a network edit is the next PR (M9). The reactive range at solved size 0 is its own PR (M7).
 - The new "Fuel on site" row is also a warning gate of the data-centre run. Where no autonomy is asked for, that gate reads "no evidence", as "Grid-forming ability" does today.
 - Only refusals that start with a limit's engine name are reworded. Other refusals keep the engine's sentence, some with a field name in it.
-- Mutant results: see the comment on the PR.
+
+### Tests
+
+- Mutants on the changed lines of the five backend modules: 386 made, 381 killed, 5 survivors that are equivalent or out of the study's reach, each explained in the comment on the PR.
+- Run locally on the final code: every backend test file that `overlap_tests.py` maps to this diff, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
 
 ## Checklist
 
