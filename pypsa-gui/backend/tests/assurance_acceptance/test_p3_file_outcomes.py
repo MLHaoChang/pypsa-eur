@@ -670,18 +670,29 @@ def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     live.add("Store", "tank", bus=live.buses.index[2], e_nom=5)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("completed", None), out
-    assert out["counts"]["not_carried"] == ["Carrier", "Link", "Store", "series"]
+    assert out["counts"]["not_carried"] == [
+        "Carrier",
+        "Link",
+        "ShuntImpedance",
+        "Store",
+        "Transformer",
+        "series",
+    ]
     assert out["counts"]["not_carried_rows"] == {
         "Carrier": len(live.carriers),
         "Link": 1,
+        "ShuntImpedance": 1,
         "Store": 1,
-        "series": 1,
+        "Transformer": len(live.transformers),
+        "series": 2,  # the loads' p_set and q_set
     }
     # GK B (74) Q1 (a): the notice names each class and its row count.
     for named in (
         "Link (1)",
+        "ShuntImpedance (1)",
         "Store (1)",
-        "series (1)",
+        f"Transformer ({len(live.transformers)})",
+        "series (2)",
         f"Carrier ({len(live.carriers)})",
     ):
         assert named in out["notice"], out["notice"]
