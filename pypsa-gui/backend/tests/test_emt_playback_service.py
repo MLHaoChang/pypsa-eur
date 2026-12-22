@@ -66,12 +66,13 @@ def site(hub, built):
         _island_campus(hub)
         _run(hub)
         shutil.copytree(root, built["at"])
-        built["was"] = str(root)
     else:
         shutil.rmtree(root)
         shutil.copytree(built["at"], root)
         manifest = root / "campus_electrical" / "run" / "campus_manifest.json"
-        manifest.write_text(manifest.read_text().replace(built["was"], str(root)))
+        made = json.loads(manifest.read_text())
+        made["network_path"] = str(root / "network.nc")
+        manifest.write_text(json.dumps(made))
     return SimpleNamespace(row=hub, root=root, run=ce.campus_dir(hub) / "run")
 
 
@@ -228,8 +229,9 @@ def test_the_packs_carry_the_smoothing_runs_own_cells_and_add_nothing_else(site)
             ]
 
 
-def test_a_project_that_is_not_a_data_centre_gets_no_key_and_no_row(site):
-    """W9: nothing for a project without a data-centre load or a chain, a marker or not."""
+def test_a_project_that_is_not_a_data_centre_gets_no_key_and_no_row(site, monkeypatch):
+    """W9: nothing for a project without a data-centre load or a chain, a marker or not; its network is not read."""
+    monkeypatch.setattr(E, "_campus_context", lambda *a: pytest.fail("network read"))
     first = _bundles(site)
     before = _tree(site)
     (site.root / "eh_template.json").write_text(
