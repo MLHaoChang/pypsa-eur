@@ -1,0 +1,131 @@
+"""The recommended settings hold at every hour, not only in the search's cases
+(E3-09). Oracle: the events of the hours run by hand with the settings found."""
+
+import dataclasses
+
+import pandas as pd
+import pytest
+
+from gridspine.drivers import campus_study as D
+from gridspine.static import frequency as F
+from gridspine.static import gfm_tuning as T
+from tests.gridspine.test_every_hour_judged import GOOD, UNSEEN, run_of
+
+
+@pytest.fixture
+def run(tmp_path):
+    out = run_of(tmp_path / "run", [GOOD, UNSEEN["E2"], GOOD, UNSEEN["E5"]])
+    D.island_frequency_campus(out)
+    return out
+
+
+def only_the_first_cases(monkeypatch, n=1):
+    """The search starts from fewer events, so that the check on every hour has something to find."""
+    real = F.worst_events
+    monkeypatch.setattr(F, "worst_events", lambda events: real(events).iloc[:n])
+
+
+def searches(monkeypatch, change=None):
+    """The cases of each search; ``change`` edits what it recommends."""
+    seen, real = [], T.recommend_gfm_settings
+
+    def search(cases, *a, **k):
+        seen.append([c.key for c in cases])
+        rec = real(cases, *a, **k)
+        return change(rec) if change else rec
+
+    monkeypatch.setattr(T, "recommend_gfm_settings", search)
+    return seen
+
+
+def test_an_event_outside_the_cases_that_fails_joins_them(run, monkeypatch):
+    only_the_first_cases(monkeypatch)
+    seen = searches(monkeypatch)
+    out = D.gfm_settings_campus(run, max_sims=1500)
+    assert len(seen) > 1 and set(seen[0]) < set(seen[1])
+    assert out["events_checked"] > 0
+    assert out["status"] == "not_achievable"  # one hour here no setting repairs
+
+
+def test_an_answer_covers_every_event_as_a_case_or_in_the_last_check(run, monkeypatch):
+    only_the_first_cases(monkeypatch)
+    seen = searches(
+        monkeypatch,
+        lambda rec: dataclasses.replace(rec, achievable=True, status="recommended"),
+    )
+    real, checks = D._settings_hold, []
+
+    def hold(c, item):
+        checks.append((len(seen), real(c, item)[0]))
+        return real(c, item)
+
+    monkeypatch.setattr(D, "_settings_hold", hold)
+    out = D.gfm_settings_campus(run, max_sims=1500)
+    last = [ok for search, ok in checks if search == len(seen)]
+    assert len(seen) > 1 and all(last)
+    assert len(last) + len(seen[-1]) == out["events"]
+    assert out["events_checked"] == len(checks)
+
+
+@pytest.mark.parametrize("cap", ["max_checks", "max_sims"])
+def test_a_spent_budget_is_incomplete_never_an_answer(run, monkeypatch, cap):
+    only_the_first_cases(monkeypatch)
+    searches(
+        monkeypatch,
+        lambda rec: dataclasses.replace(
+            rec, achievable=True, status="unchanged", simulations=3
+        ),
+    )
+    out = D.gfm_settings_campus(run, **{cap: 1 if cap == "max_checks" else 4})
+    assert out["achievable"] is None and out["status"] == "incomplete"
+    assert any("incomplete" in note and "cap" in note for note in out["notes"])
+
+
+def test_the_check_gives_the_same_answer_with_workers(run, monkeypatch):
+    one = D.gfm_settings_campus(run, max_sims=300)
+    two = D.gfm_settings_campus(run, max_sims=300, workers=2)
+    assert one == two
+
+
+def test_a_stop_during_the_check_writes_nothing(run, monkeypatch):
+    only_the_first_cases(monkeypatch)
+    searches(
+        monkeypatch,
+        lambda rec: dataclasses.replace(rec, achievable=True, status="unchanged"),
+    )
+    asked = []
+    from gridspine.static import parallel
+
+    real = parallel.ordered_map
+    monkeypatch.setattr(
+        parallel,
+        "ordered_map",
+        lambda *a, **k: real(
+            *a, **{**k, "should_stop": lambda: asked.append(1) or True}
+        ),
+    )
+    with pytest.raises(T.SearchStopped):
+        D.gfm_settings_campus(run, max_sims=300)
+    assert asked and not (run / D.GFM_SETTINGS_JSON).exists()
+
+
+def test_the_check_reads_the_settings_the_search_chose(run):
+    """One event by hand: the check's word is the engine's own on units with those settings."""
+    events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
+    row = events[(events["event"] == "E2") & events["i_max_pu"].isna()].iloc[0]
+    campus = D.load_run_campus(run)
+    hourly, _ = D.campus_tables(run)
+    iu = D._island_tables(run)[0]
+    limits, req = F._limits(campus)
+    eq, window = F.equipment(campus, 50.0), req["values"]["rocof_window_ms"]
+    tie_open = {(2030, h) for h in range(4)}
+    c = D._settings_context(
+        campus, hourly, iu, tie_open, 50.0, limits, eq, window, T.GFM_BOUNDS
+    )
+    units, go, (_, t_end) = F._event_run(
+        campus, hourly, iu, row, {}, (1e-3, 20.0), (5e-3, 10.0), tie_open=tie_open
+    )
+    for chosen in (None, {"d": 1.0, "h": 9.0, "i_max_pu": None}):
+        us = units if chosen is None else T.apply(units, 1.0, 9.0)
+        by_hand = F.judge(F.metrics(go(us, t_end), window), limits, 50.0, eq)
+        assert D._settings_hold(c, (row, chosen)) == (by_hand.ok, by_hand.worst)

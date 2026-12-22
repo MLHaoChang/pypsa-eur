@@ -133,6 +133,7 @@ class Recommendation:
     notes: list = dataclasses.field(default_factory=list)
     label: str = LABEL
     status: str = "unchanged"
+    chosen: dict | None = None  # the common {"d", "h", "i_max_pu"} of ``settings``; None: every unit keeps its own
 
 
 class _Budget(Exception):
@@ -318,7 +319,7 @@ def recommend_gfm_settings(cases, limits, *, f0=F.F0, equipment_=(), window_ms=5
               else "recommended" if changed else "unchanged")
     return Recommendation(achievable=achievable, changed=changed, settings=settings, cases=after,
                           capacity=capacity, comparison=comparison, simulations=sims[0], margin=margin,
-                          bounds=bounds, notes=notes, status=status)
+                          bounds=bounds, notes=notes, status=status, chosen=rec)
 
 
 def _search(passes, d_cur, h_cur, d_lo, d_hi, h_lo, h_hi, search, verify, bounds, allow_i_max, notes):

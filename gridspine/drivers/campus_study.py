@@ -690,17 +690,52 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     return cuts
 
 
+def _settings_context(campus, hourly, iu, tie_open, f0, limits, eq, window, bounds):
+    """What every event of the settings' check on all hours shares; built once
+    per worker (``parallel.ordered_map``)."""
+    return {"campus": campus, "hourly": hourly, "iu": iu, "tie_open": tie_open, "f0": f0, "limits": limits, "eq": eq,
+            "window": window, "bounds": bounds, "ctx": {}}
+
+
+def _settings_hold(c, item):
+    """Whether the event row holds with the common settings ``chosen`` (None:
+    each unit's own), as ``(ok, its relative exceedance)``; the row and the
+    settings are ``item``. True where its island does not form, which no setting changes."""
+    from gridspine.static import frequency as F
+    from gridspine.static import gfm_tuning as T
+
+    row, chosen = item
+    built_ = F._event_run(c["campus"], c["hourly"], c["iu"], row, c["ctx"], (1e-3, 20.0), (5e-3, 10.0), f0=c["f0"],
+                          tie_open=c["tie_open"])
+    if built_ is None:
+        return True, 0.0
+    units, run, (_, t_end) = built_
+    if chosen is not None:
+        units = T.apply(units, chosen["d"], chosen["h"], c["bounds"], chosen["i_max_pu"])
+    v = F.judge(F.metrics(run(units, t_end), c["window"]), c["limits"], c["f0"], c["eq"])
+    return v.ok, v.worst
+
+
+#: How many events the settings' check on every hour may run in all, apart
+#: from the search's own cap: four times the events of a year of 8,760 hours.
+MAX_SETTINGS_CHECKS = 150_000
+
+
 def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 400, margin=None,
-                        should_stop=None) -> dict:
+                        should_stop=None, workers=1, max_checks: int = MAX_SETTINGS_CHECKS) -> dict:
     """Recommended grid-forming settings for a run whose frequency check has
     run (``island_frequency_campus``): one droop and one equivalent inertia
-    for every GFM converter that make the island-hour events pass with margin
+    for every GFM converter that make the events of every hour pass with margin
     (``gfm_tuning.recommend_gfm_settings``), or, when none within the bounds
-    does, the capacity I7 would buy. The cases are the E1, E2, E3 and E5 rows
-    at the island hours, passing and failing alike (a setting must not break
-    a passing event), each rebuilt as the study ran it; E4 has no GFM in it and
-    E6 is not rebuilt, so neither is a case; the every-hour E1 sweep is left
-    to the cuts. ``margin`` defaults to the requirements'
+    does, the capacity I7 would buy. The search's cases are the E1, E2, E3 and
+    E5 rows that come nearest to each limit, passing or failing
+    (``frequency.worst_events``), each rebuilt as the study ran it; E4 has no
+    GFM in it and E6 is not rebuilt, so neither is a case. What the search
+    finds is then run on every event of every hour, over ``workers``
+    processes: where one fails, the worst of them join the cases and the
+    search goes on. Events with the same inputs are run once. ``max_sims``
+    caps the searches together and ``max_checks`` the runs on every hour; at
+    either cap the result is ``incomplete``, never an answer. ``margin`` defaults to the requirements'
     ``gfm_tuning_margin`` (0.1 when absent; never ``gfm_margin``, which is
     I2b's capacity margin). The search ranges are ledgered as assumed
     (``ledger``). ``should_stop`` is the search's cooperative stop
@@ -708,6 +743,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     ``campus_gfm_settings.json`` and returns it."""
     from gridspine.static import frequency as F
     from gridspine.static import gfm_tuning as T
+    from gridspine.static import parallel
 
     run_dir = Path(run_dir)
     events_path = run_dir / FREQ_EVENTS_CSV
@@ -730,32 +766,64 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events = events[events["binding"] != F.TIE_OPEN_NA]          # not run (the tie open): no case
     if "i_max_pu" in events:
         events = events[events["i_max_pu"].isna()]              # Q8's reruns are sensitivities, not cases
-    ctx, cases, seen, not_viable = {}, [], set(), set()
-    for _, r in events.iterrows():
-        key = (int(r["period"]), int(r["hour"]), str(r["scenario"]), str(r["event"]),
-               str(r.get("unit")), round(float(r["dp_mw"]), 9))
-        if key in seen:
-            continue
-        seen.add(key)
-        built_ = F._event_run(campus, hourly, iu, r, ctx, (1e-3, 20.0), (5e-3, 10.0), f0=f0, tie_open=tie_open)
-        if built_ is None:                                      # the running units cannot form the island
-            not_viable.add(f"{key[0]} h{key[1]}")
-            continue
+    formed = ~events["binding"].astype(str).str.startswith(F.NOT_VIABLE)
+    not_viable = sorted({(int(p), int(h)) for p, h in events.loc[~formed, ["period", "hour"]].itertuples(index=False)})
+    events = events[formed]
+    # one row per event with the same inputs
+    keys = F.event_keys([r for _, r in events.iterrows()], [hourly] if iu is None else [hourly, iu], tie_open)
+    events = events[~pd.Series(keys, index=events.index, dtype=object).duplicated()]
+    ctx, cases = {}, {}
 
-        def run(us, dt, t_end, r=r):
-            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0,
-                                tie_open=tie_open)[1](us, t_end)
-        cases.append(T.Case(f"{key[0]} h{key[1]} {key[2]} {key[3]}", built_[0], run))
-    rec = T.recommend_gfm_settings(cases, limits, f0=f0, equipment_=eq, window_ms=window, margin=margin,
-                                   allow_i_max=allow_i_max, max_sims=max_sims, should_stop=should_stop)
+    def case(i):
+        r = events.loc[i]
+        key = f"{int(r['period'])} h{int(r['hour'])} {r['scenario']} {r['event']}"
+
+        def built_(dt, t_end):
+            return F._event_run(campus, hourly, iu, r, ctx, (dt, t_end), (dt, t_end), f0=f0, tie_open=tie_open)
+        return T.Case(key, built_(1e-3, 20.0)[0], lambda us, dt, t_end: built_(dt, t_end)[1](us, t_end))
+
+    for i in F.worst_events(events).index:
+        cases[i] = case(i)
+    sims = checked = 0
+    while True:
+        rec = T.recommend_gfm_settings(list(cases.values()), limits, f0=f0, equipment_=eq, window_ms=window,
+                                       margin=margin, allow_i_max=allow_i_max, max_sims=max_sims - sims,
+                                       should_stop=should_stop)
+        sims += rec.simulations
+        rest = [i for i in events.index if i not in cases]
+        if not rec.achievable or not rest:       # what the worst events rule out, all of them rule out
+            break
+        if checked + len(rest) > max_checks:
+            rec.notes.append(f"the check on every hour is incomplete (cap {max_checks} reached)")
+            rec.achievable, rec.status = None, "incomplete"
+            break
+        try:
+            held = parallel.ordered_map(_settings_hold, [(events.loc[i], rec.chosen) for i in rest], _settings_context,
+                                        (campus, hourly, iu, tie_open, f0, T.shrunk(limits, margin, f0), eq, window,
+                                         rec.bounds), n_workers=workers, should_stop=should_stop)
+        except parallel.Stopped as exc:
+            raise T.SearchStopped("the GFM settings check on every hour was stopped") from exc
+        checked += len(rest)
+        failing = pd.DataFrame([{"at": i, "kind": (events.at[i, "period"], events.at[i, "event"]), "worst": worst}
+                                for i, (ok, worst) in zip(rest, held) if not ok], columns=["at", "kind", "worst"])
+        if failing.empty:
+            break
+        for i in failing.sort_values("worst", ascending=False, kind="stable").drop_duplicates("kind")["at"]:
+            cases[i] = case(i)
+        if max_sims - sims < 2 * len(cases):     # a search and its after-check need at least that
+            rec.notes.append(f"search incomplete (cap {max_sims} reached): these settings fail at {len(failing)} "
+                             "events outside the search")
+            rec.achievable, rec.status = None, "incomplete"
+            break
+    said = [f"{p} h{h}" for p, h in not_viable]
     out = {"label": rec.label, "ledger": T.ledger(rec.bounds), "status": rec.status, "achievable": rec.achievable, "changed": rec.changed,
            "settings": rec.settings,
            "cases": rec.cases, "capacity": rec.capacity, "comparison": rec.comparison,
-           "simulations": rec.simulations, "max_simulations": max_sims, "margin": margin,
-           "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
+           "simulations": sims, "max_simulations": max_sims, "events": len(events), "events_checked": checked,
+           "margin": margin, "bounds": dataclasses.asdict(rec.bounds), "allow_i_max": allow_i_max, "notes": rec.notes,
            "excluded": ["E4 (no grid-forming converter in a UPS-bridged genset start)",
                         "E6 (planned islanding is not rebuilt)",
-                        *([f"{', '.join(sorted(not_viable))}: the running units cannot form the island, "
+                        *([f"{', '.join(said[:20])}{f' and {len(said) - 20} more' if len(said) > 20 else ''}: the running units cannot form the island, "
                            "which no setting changes"] if not_viable else [])]}
     out = _json_ready(out)
     _write_text_atomic(run_dir / GFM_SETTINGS_JSON, json.dumps(out, indent=2, allow_nan=False))

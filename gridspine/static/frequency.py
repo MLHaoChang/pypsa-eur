@@ -2149,6 +2149,15 @@ def cut_events(events, sweep=None) -> list:
     return failing
 
 
+def event_keys(rows, tables, tie_open) -> list:
+    """What each event row of ``rows`` is judged on: the row itself and its
+    hour's inputs (``_hours_alike``), the hour left out. Equal keys, equal
+    events."""
+    hours = [(int(r["period"]), int(r["hour"])) for r in rows]
+    alike = _hours_alike(hours, tables, tie_open)
+    return [(alike[h], repr(r.drop("hour").to_dict())) for h, r in zip(hours, rows)]
+
+
 def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_unit_hourly=None, f0=F0,
                  study=(1e-3, 20.0), sweep_run=(5e-3, 10.0), workers=1, should_stop=None, tie_open=()):
     """I7's cuts (``CUT_COLUMNS``) for the failing events of a frequency
@@ -2172,16 +2181,14 @@ def propose_cuts(campus, hourly, events, sweep=None, island_hourly=None, island_
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     failing = cut_events(events, sweep)
     tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
-    hours = [(int(r["period"]), int(r["hour"])) for r in failing]
-    alike = _hours_alike(hours, [t for t in (hourly, ih, iu) if t is not None], tie_open)
-    keys = [(alike[h], repr(r.drop("hour").to_dict())) for h, r in zip(hours, failing)]
+    keys = event_keys(failing, [t for t in (hourly, ih, iu) if t is not None], tie_open)
     first = {}
     for k, r in zip(keys, failing):
         first.setdefault(k, r)                       # the same event is inverted once
     ran = dict(zip(first, parallel.ordered_map(_event_cuts, list(first.values()), _cuts_context,
                                                (campus, hourly, ih, iu, f0, study, sweep_run, tie_open),
                                                n_workers=workers, should_stop=should_stop)))
-    rows_out = [{**row, "hour": h[1]} for k, h in zip(keys, hours) for row in ran[k]]
+    rows_out = [{**row, "hour": int(r["hour"])} for k, r in zip(keys, failing) for row in ran[k]]
     df = pd.DataFrame(rows_out, columns=list(CUT_COLUMNS))
     if not len(df):
         return df
