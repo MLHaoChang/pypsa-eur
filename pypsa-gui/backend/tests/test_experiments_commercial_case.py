@@ -1061,3 +1061,419 @@ def test_an_unreadable_saved_project_reads_stale(commercial, monkeypatch):
 
     monkeypatch.setattr(ics, "_binding", broken)
     assert ex.get_experiment(eid)["preflight"] == {"status": "stale"}
+
+
+# ── P12: probes for the mutation survivors ─────────────────────────────────
+
+
+def test_finite_rejects_bool_text_and_nonfinite():
+    from harness import experiment_commercial as C
+
+    assert C._finite(1) and C._finite(0.5)
+    assert not any(C._finite(v) for v in (True, "1", None, float("nan"), float("inf")))
+
+
+def _attempt(i, tool=TOOL, status="returned"):
+    return {"id": f"{i:032x}", "tool": tool, "status": status, "started_at": 1.0}
+
+
+LEDGER_CORRUPTIONS = {
+    "version bool": lambda d: d.update(version=True),
+    "version 2": lambda d: d.update(version=2),
+    "cancelled int": lambda d: d.update(cancelled=0),
+    "status bogus": lambda d: d.update(status="bogus"),
+    "job_status": lambda d: d.update(job_status="x"),
+    "started_at inf": lambda d: d.update(started_at=float("inf")),
+    "attempts text": lambda d: d.update(attempts="x"),
+    "npv text": lambda d: d.update(npv="1"),
+    "irr nan": lambda d: d.update(irr=float("nan")),
+    "currency long": lambda d: d.update(currency="X" * 17),
+    "currency int": lambda d: d.update(currency=1),
+    "last_error int": lambda d: d.update(last_error=1),
+    "last_error long": lambda d: d.update(last_error="e" * 101),
+    "evidence digest": lambda d: d.update(evidence_sha256="z" * 64),
+    "evidence int": lambda d: d.update(evidence_sha256=1),
+    "run_id int": lambda d: d.update(run_id=1),
+    "run_id off pattern": lambda d: d.update(run_id="ics-!"),
+    "job_id": lambda d: d.update(job_id="nope"),
+    "project_id": lambda d: d.update(project_id="other"),
+    "experiment_id": lambda d: d.update(experiment_id="other"),
+    "plan digest": lambda d: d.update(plan_sha256="0" * 64),
+    "preflight digest": lambda d: d.update(preflight_sha256="0" * 64),
+    "extra key": lambda d: d.update(extra=1),
+    "attempt keys": lambda d: d.update(attempts=[{"id": "0" * 32}]),
+    "attempt id": lambda d: d.update(
+        status="submitted", attempts=[{**_attempt(0), "id": "z" * 32}]
+    ),
+    "attempt tool": lambda d: d.update(
+        status="submitted", attempts=[_attempt(0, tool="x")]
+    ),
+    "attempt status": lambda d: d.update(
+        status="submitted", attempts=[_attempt(0, status="x")]
+    ),
+    "attempt started_at": lambda d: d.update(
+        status="submitted", attempts=[{**_attempt(0), "started_at": "1"}]
+    ),
+    "attempt duplicate": lambda d: d.update(
+        status="submitted", attempts=[_attempt(0), _attempt(0, tool="wait_for_job")]
+    ),
+    "two submissions": lambda d: d.update(
+        status="submitted", attempts=[_attempt(0), _attempt(1)]
+    ),
+    "too many attempts": lambda d: d.update(
+        status="submitted",
+        attempts=[_attempt(0)]
+        + [_attempt(i, tool="wait_for_job") for i in range(1, 200)],
+    ),
+    "submitted without a submission": lambda d: d.update(status="submitted"),
+    "job without a submission": lambda d: d.update(job_id=str(uuid.uuid4())),
+    "run without a job": lambda d: d.update(
+        status="submitted", attempts=[_attempt(0)], run_id="ics-" + "0" * 24
+    ),
+    "completed while queued": lambda d: d.update(
+        status="completed",
+        attempts=[_attempt(0)],
+        job_id=str(uuid.uuid4()),
+        run_id="ics-" + "0" * 24,
+        job_status="queued",
+        evidence_sha256="0" * 64,
+        npv=1.0,
+    ),
+    "completed without npv": lambda d: d.update(
+        status="completed",
+        attempts=[_attempt(0)],
+        job_id=str(uuid.uuid4()),
+        run_id="ics-" + "0" * 24,
+        job_status="completed",
+        evidence_sha256="0" * 64,
+    ),
+    "ready with attempts": lambda d: d.update(
+        attempts=[_attempt(0, tool="wait_for_job")]
+    ),
+}
+
+
+@pytest.mark.parametrize("name", LEDGER_CORRUPTIONS)
+def test_every_ledger_field_is_checked_before_it_is_trusted(commercial, name):
+    eid = prepared()
+    arm(eid)
+    path = commercial.root / "experiment_execution" / (eid + ".json")
+    data = json.loads(path.read_text())
+    LEDGER_CORRUPTIONS[name](data)
+    path.write_text(json.dumps(data))
+    refused("experiment_checkpoint_unreadable", engine.refresh_experiment, eid)
+    assert not commercial.q.jobs
+
+
+def test_a_symlinked_ledger_is_unreadable(commercial):
+    eid = prepared()
+    directory = commercial.root / "experiment_execution"
+    directory.mkdir(exist_ok=True)
+    (directory / (eid + ".json")).symlink_to(directory / "missing.json")
+    refused("experiment_checkpoint_unreadable", engine.advance_experiment, eid)
+    assert not commercial.q.jobs
+
+
+def test_a_restarted_queue_still_completes_its_own_step(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[-1], monkeypatch)
+    commercial.q._jobs.clear()  # only the public row survives a restart
+    assert engine.refresh_experiment(eid)["status"] == "completed"
+
+
+def test_a_job_with_no_chat_step_is_refused(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    job = commercial.q.jobs[0]
+    spec = json.loads(job.solver_config_json)
+    spec.pop("chat_step")
+    job.solver_config_json = json.dumps(spec)
+    assert (
+        engine.refresh_experiment(eid)["last_error"] == "experiment_source_unavailable"
+    )
+
+
+def test_another_file_claiming_the_run_is_refused(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    directory = commercial.root / "experiment_execution"
+    (directory / "other.json").write_text(json.dumps({"run_id": got["run_id"]}))
+    (directory / "unreadable.json").write_text("{")
+    (directory / "listed.json").write_text("[]")
+    view = engine.refresh_experiment(eid)
+    assert view["last_error"] == "experiment_source_unavailable"
+
+
+def test_unrelated_or_symlinked_ledgers_do_not_claim_the_run(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    directory = commercial.root / "experiment_execution"
+    (directory / "unreadable.json").write_text("{")
+    (directory / "listed.json").write_text("[]")
+    (directory / "linked.json").symlink_to(directory / (eid + ".json"))
+    assert engine.refresh_experiment(eid)["status"] == "completed"
+
+
+@pytest.mark.parametrize("name", ["job_id", "run_id"])
+def test_a_manifest_of_another_run_or_job_never_completes(
+    commercial, monkeypatch, name
+):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    finish(commercial, commercial.q.jobs[0], monkeypatch)
+    _tamper_manifest(commercial, got["run_id"], lambda m: m.update({name: "x"}))
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "unavailable" and view["last_error"] in (
+        "experiment_evidence_unavailable",
+        "experiment_evidence_mismatch",
+    )
+
+
+@pytest.mark.parametrize("currency, shown", [("X" * 16, "X" * 16), ("X" * 17, None)])
+def test_an_overlong_currency_is_never_shown(commercial, monkeypatch, currency, shown):
+    commercial.state["base"]["currency"] = currency
+    _eid, view = completed_case(commercial, monkeypatch)
+    assert view["status"] == "completed" and view["currency"] == shown
+
+
+def test_a_completed_view_names_its_evidence_tools_and_reserved_effect(
+    commercial, monkeypatch
+):
+    eid, view = completed_case(commercial, monkeypatch)
+    run_id = view["run_id"]
+    assert view["evidence_tools"] == {
+        "get_run_evidence": {"run_id": run_id},
+        "export_run_evidence": {"run_id": run_id},
+    }
+    assert view["case_effects_reserved"] is True and view["executed"] is True
+
+
+def test_an_uncertain_case_reads_executed_unknown(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+
+    def boom(**_args):
+        raise RuntimeError("queue down")
+
+    with ics.card_scope(ics.card(state["next_call"]["args"])):
+        with pytest.raises(RuntimeError):
+            engine.invoke(session, TOOL, state["next_call"]["args"], boom)
+    view = engine.refresh_experiment(eid)
+    assert view["status"] == "uncertain" and view["executed"] is None
+    assert view["case_effects_reserved"] is True
+
+
+def test_a_spent_attempt_budget_offers_no_further_call(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    record = json.loads((commercial.root / "experiments" / (eid + ".json")).read_text())
+    path = commercial.root / "experiment_execution" / (eid + ".json")
+    data = json.loads(path.read_text())
+    cap = record["limits"]["max_tool_attempts"]
+    data["attempts"] += [
+        _attempt(i, tool="wait_for_job") for i in range(1, cap)
+    ]  # exactly at the cap
+    path.write_text(json.dumps(data))
+    view = engine.advance_experiment(eid)
+    assert view["status"] == "submitted" and "next_call" not in view
+    refused(
+        "experiment_budget_exhausted",
+        engine.invoke,
+        session,
+        "wait_for_job",
+        {"job_id": data["job_id"], "timeout_seconds": 1},
+        chat_tools.DISPATCHERS["wait_for_job"],
+    )
+
+
+def test_an_advance_after_arming_rechecks_the_stored_plan(commercial):
+    eid = prepared()
+    arm(eid)
+    path = commercial.root / "experiments" / (eid + ".json")
+    record = json.loads(path.read_text())
+    record["preflight"]["status"] = "stale"
+    path.write_text(json.dumps(record))
+    with pytest.raises(HTTPException):
+        engine.advance_experiment(eid)
+    assert not commercial.q.jobs
+
+
+@pytest.mark.parametrize("timeout", [999, -1, "5", float("nan")])
+def test_a_wait_outside_its_bound_is_refused(commercial, timeout):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    refused(
+        "experiment_wait_unavailable",
+        engine.invoke,
+        session,
+        "wait_for_job",
+        {"job_id": got["job_id"], "timeout_seconds": timeout},
+        chat_tools.DISPATCHERS["wait_for_job"],
+    )
+
+
+def test_a_bounded_wait_for_the_tracked_job_is_recorded(commercial, monkeypatch):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    calls = []
+
+    def wait(**args):
+        calls.append(args)
+        return {"status": "queued", "job_id": args["job_id"]}
+
+    engine.invoke(
+        session, "wait_for_job", {"job_id": got["job_id"], "timeout_seconds": 0}, wait
+    )
+    assert calls == [{"job_id": got["job_id"], "timeout_seconds": 0}]
+    tools = [a["tool"] for a in ledger(commercial, eid)["attempts"]]
+    assert tools == [TOOL, "wait_for_job"]
+
+
+def test_a_wait_for_another_job_stays_ordinary(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    submit(session, state["next_call"])
+    other = str(uuid.uuid4())
+    seen = []
+    engine.invoke(
+        session,
+        "wait_for_job",
+        {"job_id": other, "timeout_seconds": 999},
+        lambda **a: seen.append(a) or {"status": "unknown"},
+    )
+    assert seen == [{"job_id": other, "timeout_seconds": 999}]
+    assert [a["tool"] for a in ledger(commercial, eid)["attempts"]] == [TOOL]
+
+
+def test_a_cancelled_case_refuses_its_tracked_wait(commercial):
+    eid = prepared()
+    session, state = arm(eid)
+    got = submit(session, state["next_call"])
+    engine.cancel_experiment(eid)
+    refused(
+        "experiment_effect_already_reserved",
+        engine.invoke,
+        session,
+        "wait_for_job",
+        {"job_id": got["job_id"], "timeout_seconds": 1},
+        chat_tools.DISPATCHERS["wait_for_job"],
+    )
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"status": "failed"},
+        {"status": "queued", "job_id": "nope"},
+        "queued",
+    ],
+)
+def test_a_receipt_that_is_not_queued_is_never_recorded(commercial, result):
+    eid = prepared()
+    session, state = arm(eid)
+
+    def receipt(**args):
+        got = chat_tools.DISPATCHERS[TOOL](**args)
+        if isinstance(result, dict):
+            return {**got, **result}
+        return result
+
+    with ics.card_scope(ics.card(state["next_call"]["args"])):
+        engine.invoke(session, TOOL, state["next_call"]["args"], receipt)
+    data = ledger(commercial, eid)
+    assert data["status"] == "uncertain" and data["job_id"] is None
+
+
+def test_commercial_deltas_report_percent_and_skip_what_is_missing():
+    from harness import experiment_commercial as C
+
+    got = C.deltas(
+        {"npv": 110.0, "irr": 0.1, "currency": "EUR"}, {"npv": 90.0, "irr": 0.08}
+    )
+    assert got["npv"]["delta"] == {"value": 20.0, "unit": "EUR"}
+    assert got["npv"]["delta_pct"] == pytest.approx(20 / 90 * 100)
+    assert "irr" in got
+    assert "irr" not in C.deltas(
+        {"npv": 1.0, "currency": "EUR"}, {"npv": 1.0, "irr": 0.1}
+    )
+    assert C.deltas({"npv": 1e308, "currency": "EUR"}, {"npv": -1e308}) is None
+
+
+# ── P12: experiments.py guards ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "cases",
+    [
+        "x",
+        [1],
+        [{"changes": "x"}],
+        [{"changes": [step(), step()]}],
+        [{"changes": [1]}],
+        [{"changes": [{**step(), "unit": "EUR"}]}],
+        [{"changes": [step(driver="capex.x")]}],
+        [{"changes": [{**step(), "path": "network.sensitivity.capex"}]}],
+    ],
+)
+def test_only_the_one_sensitivity_shape_is_a_commercial_step(cases):
+    assert ex.commercial_step(cases) is None
+
+
+def test_the_step_shape_under_another_domain_is_refused():
+    with pytest.raises(HTTPException):
+        ex.start_experiment(
+            title="t",
+            request_id="n",
+            domain="network",
+            cases=[{"id": "c", "changes": [step()]}],
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda r: r["preflight"].update(exact_input_fingerprint="b" * 64),
+        lambda r: r["preflight"]["baseline"].update(assumptions_hash="h" * 129),
+        lambda r: r["preflight"]["baseline"].update(assumptions_hash=""),
+        lambda r: r["preflight"]["baseline"].update(kind="run"),
+        lambda r: r["operations"].append({"kind": "x"}),
+        lambda r: r.update(baseline_run_id="ics-" + "0" * 24),
+    ],
+)
+def test_a_tampered_commercial_preflight_is_unreadable(commercial, change):
+    eid = prepared()
+    path = commercial.root / "experiments" / (eid + ".json")
+    record = json.loads(path.read_text())
+    change(record)
+    path.write_text(json.dumps(record))
+    refused("experiment_checkpoint_unreadable", ex.get_experiment, eid)
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("fingerprint", "xyz"),
+        ("fingerprint", None),
+        ("assumptions_hash", "h" * 129),
+        ("assumptions_hash", ""),
+        ("assumptions_hash", None),
+    ],
+)
+def test_an_unusable_binding_refuses_prepare(commercial, field, value):
+    eid = plan()["experiment_id"]
+    commercial.state["base"][field] = value
+    before = snapshot(commercial.root)
+    refused("experiment_context_changed", ex.prepare_experiment, eid)
+    assert snapshot(commercial.root) == before
