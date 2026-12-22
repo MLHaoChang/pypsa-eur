@@ -46,14 +46,14 @@ def test_an_abort_inside_the_island_checks_ends_the_run_there(user_and_db, monke
     ce.draft(row)
     job, stages, real_run = {}, [], ce.run
 
-    def run(project, settings, *, progress, should_stop):
+    def run(project, settings, *, progress, should_stop, may_write):
         def report(stage, done, total):
             progress(stage, done, total)
             stages.append(stage)
             if stage == "island_checks":           # the stage has started: abort inside it
                 assert _wait(lambda: "id" in job, timeout=30.0)
                 sq.solve_queue.abort(uuid.UUID(job["id"]))
-        return real_run(project, settings, progress=report, should_stop=should_stop)
+        return real_run(project, settings, progress=report, should_stop=should_stop, may_write=may_write)
 
     raised, real_frequency = [], ce.cs.island_frequency_campus
 
