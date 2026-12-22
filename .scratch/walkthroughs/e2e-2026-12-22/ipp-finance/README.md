@@ -78,4 +78,18 @@ Rechecked findings of 2026-12-09: the Status lines of `finance/`, `finance-2/` a
 - Reliability (not offered for this site), grid-code simulation, control, hand-off and specialist packet.
 - A case with debt; the PPA solve inputs.
 - Charts against their data; dark theme.
-- The fixes in the live app.
+
+## The fixes in the live app (2026-12-22, same day)
+
+Real app, same template and site, solved, case run, then the WACC changed from 7 % to 7.5 % (a real out-of-date case). The failed re-run is a mock: only `status`, `error` and `finished_at` of `GET /results/investment_case` were replaced.
+
+| view | figures | the failed run's error |
+|---|---|---|
+| Guided results, `guided-landing-failed-rerun` | NPV and IRR read "Out of date", no figure, no run time | "The investment case could not finish. Open it in Expert for the details." |
+| Guided Investment case tab, `guided-tab-failed-rerun` | the last case's figures under "Out of date: finance changed since this report was computed" | with its text |
+| Expert Investment case tab, `expert-tab-failed-rerun` | the same | with its text |
+| Expert Summary, `expert-summary-failed-rerun` | the optimisation's own, which is current; no NPV or IRR there | not shown, NPV and IRR are on the tab |
+
+`guided-landing-current` is the same page before the edit, with the case's own time.
+
+Seen while testing, not fixed: after a commercial edit, a value edit that is then undone leaves the case out of date until the next solve (the kept-run marker clears only when the optimisation's whole verdict is fresh). It errs to "out of date".
