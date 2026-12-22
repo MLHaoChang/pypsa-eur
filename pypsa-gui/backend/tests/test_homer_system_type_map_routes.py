@@ -137,7 +137,7 @@ def test_each_cell_reaches_its_fork_with_both_multipliers(
     "patch,code",
     [
         ({"x": {"variable": "wind_resource"}}, "variable_not_in_network"),
-        ({"x": {"variable": "pv_capital_cost"}}, "variable_not_in_network"),
+        ({"x": {"variable": "grid_energy_price"}}, "variable_not_in_network"),
         ({"x": {"variable": "nonsense"}}, "unknown_variable"),
         ({"y": {"variable": "genset_fuel_price"}}, "axes_not_different"),
         (
