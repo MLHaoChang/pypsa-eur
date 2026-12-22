@@ -4,7 +4,7 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 
 **Provider.** Steps 1 to 18 ran the real turn loop with a scripted provider (no network): tools, cards, guards and handlers are real, the model's choices are not. Step 19 is four live turns under KEY-1; nothing else says how the model itself behaves.
 
-"API" means driven over HTTP on the running app. "Browser" means Playwright at 1440x900 against an API process started **before** the backend fixes, so those steps show master's backend behaviour. The fixes were not walked again in the browser.
+"API" means driven over HTTP on the running app. "Browser" means Playwright at 1440x900 against an API process started **before** the backend fixes, so those steps show master's backend behaviour. Steps 30 to 33 were walked afterwards against the fixed backend.
 
 ## Steps
 
@@ -39,8 +39,14 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 | 27 | Two tabs on one project; two tabs on two projects | browser, both modes | old value kept; banner and write block work, but the other project's values show | **fail**, 16 and 15 |
 | 28 | Out-of-date mark after an edit | browser, both modes | on every results tab opened; missing in five other places | **fail**, 17 |
 | 29 | Duplicate the open project with an unsaved edit | browser, both modes, with the frontend fix | edit kept in both; chat history moved to the copy | pass; **fail**, 06 |
+| 30 | Create a report in B's tab while A (solved) is open; then open B and create it | browser, Expert, fixed backend | first refused `project_not_open`, B has no report; then B's report holds none of A's objective | pass |
+| 31 | Editor holds the lock with an unsaved edit; an admin and a viewer open the project and read it again (the second read sent from the page) | browser, both modes, fixed backend | the edit is kept for all three; the editor's undo depth goes from 1 to 0 | pass; undo history lost |
+| 32 | Duplicate tab: nothing picked, dirty source, clean source, another source | browser, Expert | "Save & clone" with its line; the edit is in both copies; no warning before a source is picked | pass |
+| 33 | "Run again" on a study's run | browser, Expert, queue rows stubbed | disabled, with "Start it again from its study" on the row | pass |
 
-Shots of steps 21 to 29 are in `shots/`.
+Shots of steps 21 to 33 are in `shots/`. Not walked: opening a project while its holder's solve runs (`unsaved_edits_not_saved`), which a test covers.
+
+`propose_template_plan` was checked for the fault of step 17: it reads only the stored report and its template, never the session's evidence. A test pins it.
 
 ## Recheck of the 2026-12-09 issues
 
