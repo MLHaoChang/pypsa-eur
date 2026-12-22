@@ -565,13 +565,10 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
                           org_id=project.org_id, id=project.uuid)
     try:
-        ramp = connection_ramp(row)
+        out["dc_load"] = campus_electrical._quiet_read(
+            ctx, lambda n, tz: v.state_view(d, n, connection_ramp(row), timezone=tz))
     except RampUnreadable as exc:
         out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
-        return out
-    try:
-        out["dc_load"] = campus_electrical._quiet_read(
-            ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
     except CoolingPlantUnreadable as exc:
         logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
         out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "

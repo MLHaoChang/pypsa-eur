@@ -18,15 +18,16 @@ const num = (v: unknown): number | null =>
 const g = (v: number): string => String(Number(v.toPrecision(6)))
 
 /** The per-year interval: the report's certification block converts the
- *  horizon interval exactly as the Expert panel does; without a horizon the
- *  finding's evidence is read as it is. */
+ *  horizon interval exactly as the Expert panel does; without a report the
+ *  finding's evidence is converted by its own horizon. */
 function interval(review: OkReview, report: EhReferenceDesignReport | null): [number, number] | null {
   const ci = report ? certificationHeadline(report)?.ci ?? null : null
   if (ci) return ci
   for (const f of review.findings ?? []) {
     const raw = f.evidence?.lole_ci_per_horizon
-    if (Array.isArray(raw) && num(raw[0]) != null && num(raw[1]) != null) {
-      return [raw[0] as number, raw[1] as number]
+    const years = num(f.evidence?.horizon_years) ?? 1
+    if (years > 0 && Array.isArray(raw) && num(raw[0]) != null && num(raw[1]) != null) {
+      return [(raw[0] as number) / years, (raw[1] as number) / years]
     }
   }
   return null

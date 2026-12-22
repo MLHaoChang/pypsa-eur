@@ -683,6 +683,7 @@ class PyPSAService:
                 undo_state = _copy_undo_state(prev.undo)
             else:
                 undo_state = _UndoState()
+            prev.write_epoch.replacements += 1
             cls._publish_active(ProjectContext(
                 network=n,
                 # ★ A COPY, not the same dict (Phase 11 review, BLOCKER 5).
@@ -798,6 +799,7 @@ class PyPSAService:
         # Same project (clustering swaps the network in place): carry identity,
         # solver_state AND undo forward so the user's solver_config / status /
         # undo history survive the swap, matching the pre-split module globals.
+        prev.write_epoch.replacements += 1
         cls._publish_active(ProjectContext(
             network=n,
             loaded_project=prev.loaded_project,

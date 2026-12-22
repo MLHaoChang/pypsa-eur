@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { campusApi, type IslandConfig } from '../../../api/campusElectrical'
+import { resultsApi } from '../../../api/simulation'
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_REQUIREMENT_LABELS } from '../../islandWords'
 import { BackupAndPowerCard } from './BackupAndPowerCard'
@@ -62,5 +63,14 @@ describe('BackupAndPowerCard', () => {
     await waitFor(() => expect(campusApi.getDcLoad).toHaveBeenCalled())
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(screen.queryByTestId('dc-candidate-load-error')).toBeNull()
+  })
+
+  it('keeps the candidate block on a data-centre site', async () => {
+    vi.spyOn(resultsApi, 'getEhTemplate').mockResolvedValue(
+      { dc_load: { spec: { phases: [], backup: { mode: 'diesel' } } } } as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><BackupAndPowerCard /></QueryClientProvider>)
+    // The read is mocked to fail: the block's own alert shows it is mounted.
+    expect(await screen.findByTestId('dc-candidate-load-error')).toBeTruthy()
   })
 })

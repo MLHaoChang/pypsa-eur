@@ -219,3 +219,48 @@ def test_past_the_bound_a_moved_network_is_read_twice_only(monkeypatch):
     with pytest.raises(S.NetworkBusy):
         S.quiet_read(ctx, read)
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("when", ["during the wait", "during the read"])
+def test_a_context_published_in_its_place_is_never_answered_from(monkeypatch, when):
+    """``set_network`` and undo publish a new context with the same lock and
+    epoch: the old one must not be read."""
+    from services.pypsa_service import PyPSAService
+
+    old, new = _ctx(), _ctx()
+    old.registry_key = "org:p"
+    published = {"org:p": old}
+    monkeypatch.setattr(
+        PyPSAService, "get_context", classmethod(lambda cls, k: published.get(k))
+    )
+
+    def replace(*_):
+        published["org:p"] = new
+        if old.mutation_lock.locked():
+            old.mutation_lock.release()
+
+    _clock(monkeypatch, replace)
+    if when == "during the wait":
+        old.mutation_lock.acquire()
+    read = (lambda: replace()) if when == "during the read" else (lambda: "old")
+    with pytest.raises(S.NetworkBusy):
+        S.quiet_read(old, read)
+
+
+def test_an_error_from_a_replaced_context_is_busy_not_its_own(monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    old = _ctx()
+    old.registry_key = "org:p"
+    published = {"org:p": old}
+    monkeypatch.setattr(
+        PyPSAService, "get_context", classmethod(lambda cls, k: published.get(k))
+    )
+    _clock(monkeypatch)
+
+    def read():
+        published["org:p"] = _ctx()
+        raise ValueError("half changed")
+
+    with pytest.raises(S.NetworkBusy):
+        S.quiet_read(old, read)

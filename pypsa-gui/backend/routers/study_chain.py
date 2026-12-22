@@ -59,19 +59,17 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
     from services import reliability_goal
     from services.study_chain import data_gaps
 
-    probe = study_chain.network_probe(proj.name, proj.registry_key)
     ctx = study_chain._resident(proj.name, proj.registry_key)
     run_rows, run_problem = None, None
     from services import flow_service
     from services.flow_service import read_template
 
-    cfg = reliability_goal.stored_config(
-        proj.directory
-    )  # {name}'s own: the live one if open, else its file
     links: frozenset[str] = frozenset()
     if ctx is not None and getattr(ctx, "network", None) is not None:
 
         def take():
+            # {name}'s own config: the live one if open, else its file.
+            cfg = reliability_goal.stored_config(proj.directory)
             template = read_template(proj.directory)
             rows = run_assumptions(ctx.network, cfg, template)
             return rows, frozenset(
@@ -98,6 +96,7 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
     else:
         # No network open: the goal rows still stand (run_assumptions(None, ...)).
         try:
+            cfg = reliability_goal.stored_config(proj.directory)
             run_rows = run_assumptions(None, cfg, read_template(proj.directory))
         except Exception:  # noqa: BLE001
             logger.warning(
@@ -106,6 +105,8 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
                 exc_info=True,
             )
             run_problem = "the run's assumed inputs could not be read"
+    # After the read, so never older than the rows beside it.
+    probe = study_chain.network_probe(proj.name, proj.registry_key)
     return {
         "rows": data_gaps.project_rows(
             proj.directory,
@@ -235,6 +236,7 @@ def record_power_quality(
     if harness_locks.refuses(proj.uuid):
         raise HTTPException(409, harness_locks.detail())
     ctx = _pq_ctx(proj)
+    since = study_chain.replacements(ctx)
     out, windows_state = _pq_read(
         ctx, lambda n, tz: pq_view.checked(proj.directory, n, tz)
     )
@@ -249,6 +251,7 @@ def record_power_quality(
             raise pq_record.InputsMoved("the check no longer runs") from exc
         if (
             epoch is None
+            or study_chain.superseded(ctx, since)
             or study_chain._quiet(ctx) != epoch
             or again["fingerprint"] != out["fingerprint"]
         ):

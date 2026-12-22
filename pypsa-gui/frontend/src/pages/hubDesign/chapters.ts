@@ -91,12 +91,12 @@ export function dispatchSolved(status: SimulationStatus | null | undefined): boo
 
 /** Why the Guided NPV tile shows the pre-tax figure: the one sentence for this cause (UX (32), (ah)). */
 export const NO_TAX_PACK_BASIS = 'No tax pack, so the after-tax figure is not established.'
-/** A pack is set but the tax section could not finish (a depreciation class or another input is missing). */
-export const TAX_INPUT_MISSING_BASIS =
-  'The tax pack misses an input, so the after-tax figure is not established. The investment case names it.'
+/** A pack is set and tax is still not established: for one of several causes the investment case names. */
+export const TAX_NOT_ESTABLISHED_BASIS =
+  'The after-tax figure is not established. The investment case says why.'
 /** Read from the report itself: a reopened project keeps it, not the run record. */
 export const preTaxBasis = (report: InvestmentCaseReportPayload | null | undefined) =>
-  report?.sections?.tax?.payload?.tax_pack_id ? TAX_INPUT_MISSING_BASIS : NO_TAX_PACK_BASIS
+  report?.sections?.tax?.payload?.tax_pack_id ? TAX_NOT_ESTABLISHED_BASIS : NO_TAX_PACK_BASIS
 
 /** The hover text of a figure marked "From the study" (G5). */
 export const FROM_STUDY_HINT =
@@ -191,7 +191,11 @@ function gridPlan({ campus, notHub, count, countRead }: ChapterInputs['grid']): 
     return { label, value: '', state: 'running', open, reason: 'Reading the grid-check results…' }
   }
   const after = count?.after_run
-  if (countRead === 'failed' || after?.state === 'unreadable') {
+  if (countRead === 'failed') {
+    // The page's own read failed: the run may be fine.
+    return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read. Reload the page to try again.' }
+  }
+  if (after?.state === 'unreadable') {
     return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read: run the study again.' }
   }
   if (!after || after.state === 'not_run' || after.pass == null || after.judged == null) {

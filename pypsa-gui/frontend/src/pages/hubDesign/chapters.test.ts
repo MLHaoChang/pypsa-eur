@@ -2,7 +2,7 @@
 // or a state in words, never 0 or "—" for what did not run.
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { describe, expect, it } from 'vitest'
-import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, TAX_INPUT_MISSING_BASIS, type ChapterInputs } from './chapters'
+import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, TAX_NOT_ESTABLISHED_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
 import type { GridReadinessCount } from '../../api/campusElectrical'
 import { countFixture } from '../../components/gridReadiness/countFixture'
@@ -148,12 +148,12 @@ describe('chapterTiles', () => {
   })
 
   // E2E microgrid 2026-12-22: both read as facts the app did not know.
-  it('investment: a pack that misses an input is not called "No tax pack"', () => {
+  it('investment: tax not established with a pack set (unset tax losses) is not called "No tax pack"', () => {
     const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } },
-      tax: { status: 'not_established', payload: { tax_pack_id: 'eu_de' } } } } as unknown as InvestmentCaseReportPayload
+      tax: { status: 'not_established', note: 'tax losses are not set', payload: { tax_pack_id: 'eu_de' } } } } as unknown as InvestmentCaseReportPayload
     // A reopened project has the stored report and no run record.
     const t = byId({ ...NONE, investment: { study: { status: 'idle' }, report } })
-    expect(t.investment.basis).toBe(TAX_INPUT_MISSING_BASIS)
+    expect(t.investment.basis).toBe(TAX_NOT_ESTABLISHED_BASIS)
   })
 
   it('grid plan: a count still being read, or one that could not be, is not "have not run"', () => {
@@ -162,7 +162,7 @@ describe('chapterTiles', () => {
     expect(t.grid_plan).toMatchObject({ state: 'running', reason: 'Reading the grid-check results…' })
     t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'failed' } })
     expect(t.grid_plan).toMatchObject({ state: 'read_failed' })
-    expect(t.grid_plan.reason).toContain('could not be read')
+    expect(t.grid_plan.reason).toBe('The grid-check results could not be read. Reload the page to try again.')
   })
 
   it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {

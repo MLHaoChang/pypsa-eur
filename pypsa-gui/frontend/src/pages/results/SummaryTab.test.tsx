@@ -329,13 +329,21 @@ describe('the Summary under the headline strip (ui-modern 03)', () => {
     expect(cost.textContent).not.toContain('Capital cost per year')
   })
 
-  it('capital cost narrowed to one of several periods stays a yearly figure', async () => {
+  it('capital cost of one investment period, however long, is its sum and not per year', async () => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [{ period: 2030, capex: 4e6, opex: 5e5, total: 4.5e6 }] })
+    renderTab()
+    const cost = await screen.findByTestId('summary-cost')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost, all periods'))
+    expect(cost.textContent).not.toContain('Capital cost per year')
+  })
+
+  it('capital cost narrowed to one of several periods is that period\'s sum', async () => {
     const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
     api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
     renderTab(vi.fn(), 2030)
     const cost = await screen.findByTestId('summary-cost')
-    await waitFor(() => expect(cost.textContent).toContain('Capital cost per year'))
-    expect(cost.textContent).not.toContain('all periods')
+    await waitFor(() => expect(cost.textContent).toContain('Capital cost, this period'))
+    expect(cost.textContent).not.toContain('per year')
   })
 
   it('says "solved" on the status line, never the solver term', async () => {
@@ -438,6 +446,19 @@ describe('the Summary card rows (W10 R1)', () => {
     expect(text()).toContain('from the study')
     expect(text()).not.toMatch(/null|solve:|·/)
   })
+
+  it.each([['failed', () => Promise.reject(new Error('boom')), "The study's verdict could not be read"],
+    ['pending', () => new Promise(() => {}), "Reading the study's verdict…"]])(
+    'while the review read is %s the row says so before the solve\'s unserved energy', async (_, read, words) => {
+      flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+      api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
+      api.getEhReview.mockImplementation(read)
+      api.getAdequacy.mockResolvedValue(CAP)
+      renderTab()
+      const rows = await screen.findByTestId('summary-card-rows')
+      await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+        .toMatch(new RegExp(`${words} · .*unserved of`)))
+    })
 
   it('names the study\'s solve when that is the one that answered', async () => {
     const text = await row('fail', { served: { served_from: 'study' } })

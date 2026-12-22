@@ -163,6 +163,15 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).toContain('Not established: the cash flows never change sign.')
   })
 
+  it('a pre-tax NPV beside a set tax pack does not say there is none', async () => {
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null, sections: {
+      project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } },
+      tax: { status: 'not_established', note: 'tax losses are not set', payload: { tax_pack_id: 'eu_de' } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').textContent)
+      .toContain('The after-tax figure is not established. The investment case says why.'))
+  })
+
   it('the IRR label is Expert\'s own (HEADLINES parity)', async () => {
     mount()
     await waitFor(() => expect(screen.getByTestId('hub-plant-irr')).toBeTruthy())

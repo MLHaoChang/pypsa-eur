@@ -63,7 +63,7 @@ export function useHubReview(enabled: boolean) {
   })
   const review = (q.data ?? null) as EhReview | null
   // A running body is chat-tool prose (gate note N3): the cards never show it.
-  return { review: review?.status === 'ok' ? review : null }
+  return { review: review?.status === 'ok' ? review : null, reading: q.isLoading, failed: q.isError }
 }
 
 /** The report the Expert panel shows: the study record's copy, else the

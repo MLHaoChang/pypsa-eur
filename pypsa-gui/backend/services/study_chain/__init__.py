@@ -102,9 +102,30 @@ class NetworkBusy(Exception):
     """The network never held still for a page read."""
 
 
+def replacements(ctx) -> int:
+    """The count ``superseded`` compares against; take it with ``ctx``."""
+    return getattr(getattr(ctx, "write_epoch", None), "replacements", 0)
+
+
+def superseded(ctx, since: int) -> bool:
+    """Whether another context has been published in ``ctx``'s place
+    (``set_network``, undo). The new one shares the lock and the write epoch,
+    so ``_quiet`` on the old one cannot tell. The count sees a replacement
+    after ``since``; the registry slot sees one that had already happened when
+    ``since`` was taken (undo re-keys the slot after it publishes)."""
+    from services.pypsa_service import PyPSAService
+
+    if replacements(ctx) != since:
+        return True
+    key = getattr(ctx, "registry_key", None)
+    current = PyPSAService.get_context(key) if key else None
+    return current is not None and current is not ctx
+
+
 def _may_wait(ctx, deadline: float) -> bool:
     """Whether a page read may sleep for the lock: before ``deadline``, never
-    while this thread holds the lock, never behind a running solve."""
+    while this thread holds the lock, never behind a solve on the project's own
+    solver thread (a reliability loop's solve is not seen, so it is waited out)."""
     from services.commercial.binding import _solve_running
 
     owned = getattr(getattr(ctx, "mutation_lock", None), "_is_owned", None)
@@ -115,7 +136,9 @@ def _may_wait(ctx, deadline: float) -> bool:
 
 def quiet_read(ctx, read):
     """``read()`` while the context's network holds still (``_quiet`` before
-    and after, the same token), else ``NetworkBusy``.
+    and after, the same token) and ``ctx`` is still the published context, else
+    ``NetworkBusy``. ``read`` takes every input it pairs with the network, so
+    that none is older than the wait.
 
     A read holds the mutation lock too, and a page sends its reads together, so
     one refused try is no write: it is tried again until ``QUIET_WAIT_S`` has
@@ -124,17 +147,20 @@ def quiet_read(ctx, read):
     its own, raised at once. For a page read only, from a plain ``def`` route:
     the flow poll and the pins keep ``_quiet``, which never waits."""
     deadline = time.monotonic() + QUIET_WAIT_S
+    since = replacements(ctx)
     tries = 0
     while True:
         epoch = _quiet(ctx)
+        if superseded(ctx, since):
+            raise NetworkBusy
         if epoch is not None:
             try:
                 out = read()
             except Exception:
-                if _quiet(ctx) == epoch:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
                     raise
             else:
-                if _quiet(ctx) == epoch:
+                if _quiet(ctx) == epoch and not superseded(ctx, since):
                     return out
         tries += 1
         if _may_wait(ctx, deadline):
