@@ -130,7 +130,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
 #: Warnings, how the grid counts, storage, rounding, Monte Carlo, ranking (UX).
 ORDER = [
     "feeder_not_counted", "link_unmarked", "link_bypassed", "link_counted", "link_never_fails", "link_open",
-    "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "ranking",
+    "link_more", "no_limits", "storage", "import_rounded", "ranking",
     "ranking_events"]  # fmt: skip
 
 
@@ -176,8 +176,6 @@ def test_a_link_never_failing_is_said_and_one_that_is_open_too():
          "counted.", ["tie"])]  # fmt: skip
     assert _said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
         counted,
-        ("mc_differs", "The outages of the grid's own units are counted here, but not in "
-         "the Monte Carlo run on this tab, so the two can differ.", []),
         ("ranking", "The failure modes are ranked with the grid's average surplus, so "
          "they need not add up to the total.", [])]  # fmt: skip
     assert _said() == [NO_LIMITS]
@@ -381,10 +379,10 @@ def test_nothing_on_the_site_can_fail():
 
 def test_the_tab_reads_the_fleet_the_monte_carlo_draws():
     n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=BIG)
-    scope, inputs, zonal = copt_endpoint.screened_scope(n, None)
+    _, site = copt_endpoint.screened_site(n, None)
     drawn = link_supply.sampled_fleet(n)
-    assert inputs.units == drawn.units and zonal is None
-    np.testing.assert_array_equal(inputs.residual, drawn.residual)
+    assert site.inputs.units == drawn.units and site.zonal is None
+    np.testing.assert_array_equal(site.inputs.residual, drawn.residual)
 
 
 @pytest.mark.parametrize("tid", EH_TEMPLATES)
@@ -452,13 +450,6 @@ def test_the_shared_outages_left_out_of_the_ranking_are_named(areas, listed, nam
         f"{listed} are left out.", names)])  # fmt: skip
 
 
-def test_the_sentence_on_the_tabs_monte_carlo_row_stays_on_the_tab():
-    from services.adequacy.scope_statements import statement_texts
-
-    said = [{"id": "storage", "text": "a"}, {"id": "mc_differs", "text": "b"}]
-    assert statement_texts({"statements": said}) == ["a"]
-
-
 def test_each_stage_says_how_many_years_it_stands_for():
     import pandas as pd
 
@@ -489,26 +480,30 @@ def test_left_out_feeders_are_named_with_their_hours():
             "known": known,
         }
 
-    (said,) = _feeders(
+    left_out, counted = _feeders(
         [
             pocket("t1", h=43.8, known="exact"),
             pocket("a", "b", h=0.25, known="at_most"),
             pocket("c"),
         ]
     )
+    assert [c["text"] for c in counted] == [
+        "Outages of “t1” (43.8 h/yr) are counted, because it feeds loads that must stay on."
+    ]
+    (said,) = left_out
     assert said["text"] == (
-        "Outages of “t1” (43.8 h/yr), “a” and “b” at the same time (at most 0.25 h/yr) and “c” "
+        "Outages of “a” and “b” at the same time (at most 0.25 h/yr) and “c” "
         "(hours not known here) are not counted here, although they feed loads that must "
         "stay on. The real shortfall is higher. The energy hub study counts them."
     )
-    assert said["names"] == ["t1", "a", "b", "c"]
-    (many,) = _feeders([pocket(f"f{i}") for i in range(7)])
+    assert said["names"] == ["a", "b", "c"]
+    ((many,), _) = _feeders([pocket(f"f{i}") for i in range(7)])
     assert "“f4” (hours not known here) and 2 more are not" in many["text"]
-    (group,) = _feeders([pocket("a", "b")])
+    ((group,), _) = _feeders([pocket("a", "b")])
     assert group["text"].startswith(
         "Outages of “a” and “b” (hours not known here) are not counted here, although they"
     )
-    assert _feeders([]) == []
+    assert _feeders([]) == ([], [])
 
 
 @pytest.mark.parametrize(
@@ -516,6 +511,8 @@ def test_left_out_feeders_are_named_with_their_hours():
     [("alone", "exact"), ("own units", "at_most"), ("no data", "no"), ("chain", "no")],
 )
 def test_the_hours_of_a_left_out_feeder(case, known):
+    from services.adequacy import critical_feeders as cf
+
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=8760, freq="h"))
     n.add("Bus", "hub", carrier="AC")
@@ -552,30 +549,41 @@ def test_the_hours_of_a_left_out_feeder(case, known):
             mttr_hours=24.0,
         )
     n.buses["eh_critical"] = [b == "it" for b in n.buses.index]
-    (entry,) = _copt(n)["scope"]["left_out_feeders"]
+    _, site = copt_endpoint.screened_site(n, None)
+    (entry,) = cf.left_out_feeders(site.feeders, site.pockets, site.inputs)
+    left_out = _copt(n)["scope"]["left_out_feeders"]
+    assert left_out == ([] if known == "exact" else [entry])
     assert (entry["feeders"], entry["known"]) == (["f"], known)
     assert entry["h_per_year"] == (None if known == "no" else pytest.approx(43.8))
 
 
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
-def test_a_feeder_that_only_the_study_counts_is_named(tid):
+def test_a_feeder_is_counted_and_said(tid):
     """The data centre's transformer is 43.8 of the study's 44.4 h."""
     from project_templates import eh_templates as T
 
     n = T.BUILDERS[tid]()
     feeder = {"eh_datacenter": "site_transformer", "eh_microgrid": "hospital_feeder"}
-    scope = _copt(n)["scope"]
-    first, (left_out,) = scope["statements"][0], scope["left_out_feeders"]
-    assert (first["id"], first["names"]) == ("feeder_not_counted", [feeder[tid]])
-    assert left_out["known"] == "exact"
-    assert first["text"] == (
-        f"Outages of “{feeder[tid]}” ({left_out['h_per_year']:.3g} h/yr) are not counted "
-        "here, although it feeds loads that must stay on. The real shortfall is higher. "
-        "The energy hub study counts them."
+    payload = _copt(n)
+    scope, metrics = payload["scope"], payload["metrics"]
+    (said,) = [s for s in scope["statements"] if s["id"] == "feeder_counted"]
+    assert said["names"] == [feeder[tid]] and scope["left_out_feeders"] == []
+    hours = {"eh_datacenter": 43.8, "eh_microgrid": 87.6}[tid]
+    assert said["text"] == (
+        f"Outages of “{feeder[tid]}” ({hours} h/yr) are counted, because it feeds loads "
+        "that must stay on."
     )
-    if tid == "eh_datacenter":
-        assert left_out["h_per_year"] == pytest.approx(43.8)
-    assert _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["left_out_feeders"] == []
+    n.buses["eh_critical"] = False
+    alone = _copt(n)["metrics"]
+    # Independent of the plants' outages, so the overlap is counted once.
+    year = 8760 * metrics["horizon_years"]
+    want = alone["lole_hours"] + hours * metrics["horizon_years"] * (
+        1 - alone["lole_hours"] / year
+    )
+    assert metrics["lole_hours"] == pytest.approx(want)
+    assert metrics["eue_mwh"] > alone["eue_mwh"]
+    assert metrics["lolp_max"] >= max(alone["lolp_max"], hours / 8760)
+    assert set(metrics["by_period"]["ALL"]) == {*alone["by_period"]["ALL"]}
 
 
 def test_no_goal_is_called_met_beside_the_screening():
@@ -603,10 +611,10 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
 
     from services.adequacy.study_report import _sections
 
-    payload = _copt(T.BUILDERS["eh_datacenter"]())
+    payload = _copt(T.BUILDERS["eh_datacenter_staged"]())
     rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith(
-        "Outages of “site_transformer” (43.8 h/yr) are"
+        "Outages of “site_transformer” (at most 43.8 h/yr) are not counted here"
     )
     assert "screening only" in rows["copt"]["caveat"]
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
@@ -642,20 +650,6 @@ def test_exactly_five_names_need_no_count():
     assert quoted(["a"]) == "“a”"
 
 
-@pytest.mark.parametrize("grid, said", [(None, False), ([], False), (["u"], True)])
-def test_the_run_differs_only_where_the_grid_has_units_of_its_own(grid, said):
-    from types import SimpleNamespace as N
-
-    from services.adequacy.link_supply import loop_scope
-    from services.adequacy.scope_statements import scope_statements, statement_texts
-
-    n = _site([(10.0, 0.1)])
-    area = N(grid=None if grid is None else N(units=grid), common_mode=[])
-    ids = [s["id"] for s in scope_statements(n, loop_scope(n), N(areas=[area]))]
-    assert ("mc_differs" in ids) is said
-    assert statement_texts(None) == []
-
-
 @pytest.mark.parametrize("mw, rounded", [(12.0, None), (12.5, 1.0)])
 def test_a_grid_without_limits_of_its_own_gives_the_links_figure(mw, rounded):
     import dataclasses
@@ -663,11 +657,11 @@ def test_a_grid_without_limits_of_its_own_gives_the_links_figure(mw, rounded):
     from services.adequacy.mc_zonal import exact_import_metrics
 
     link = (mw, 1.0, 0.02)
-    _, _, zonal = copt_endpoint.screened_scope(
+    _, site = copt_endpoint.screened_site(
         _site(DIESELS, link=link, supply=[(500.0, 0.01)]), None
     )
-    firm = tuple(dataclasses.replace(a, grid=None) for a in zonal.areas)
-    out = exact_import_metrics(dataclasses.replace(zonal, areas=firm))
+    firm = tuple(dataclasses.replace(a, grid=None) for a in site.zonal.areas)
+    out = exact_import_metrics(dataclasses.replace(site.zonal, areas=firm))
     assert out["rounded_mw"] == rounded
     if rounded is None:
         want = _counted(DIESELS, link, BIG)[0]

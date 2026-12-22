@@ -33,20 +33,20 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
-def screened_scope(n, cfg):
-    """What the COPT screens on ``n`` → ``(scope, inputs, zonal)``.
+def screened_site(n, cfg):
+    """What the COPT screens on ``n`` → ``(scope, site)``.
 
     E7-02: the same boundary as the Monte Carlo tab and the loops
-    (``link_supply.loop_scope``), through the study's own ``scope_fleet``: a
+    (``link_supply.loop_scope``), through ``site_shortfall.read_site``: a
     network that joins the grid through a Link is read on its own side, with
     the Link as a unit. Without such a Link, the whole network. Call under
     the PyPSAService lock.
     """
-    from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
+    from services.adequacy.site_shortfall import read_site
 
     scope = loop_scope(n)
-    return (scope, *scope_fleet(n, scope, cfg=cfg))
+    return scope, read_site(n, scope, cfg=cfg)
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -80,7 +80,6 @@ def build_copt_payload(
     )
     from services.adequacy import critical_feeders as cf
     from services.adequacy.eh_stages import (
-        _critical_pockets,
         _rank_import_links_once,
         _screen,
         exact_headline,
@@ -88,6 +87,7 @@ def build_copt_payload(
     from services.adequacy.link_supply import grid_side_assets
     from services.adequacy.mc_zonal import exact_import_metrics
     from services.adequacy.scope_statements import scope_statements, with_rounding
+    from services.adequacy.site_shortfall import screened
 
     # Phase 12c-0: under the mutation lock, like /mc — a solve scales the
     # load frame IN PLACE for its duration, and a bare read mid-solve saw a
@@ -97,17 +97,16 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
-        scope, inputs, zonal = screened_scope(n, cfg)
+        scope, site = screened_site(n, cfg)
+        inputs, zonal = site.inputs, site.zonal
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(set(must_take_generators(n))
                           - grid_side_assets(n, scope, ("generators",)))
         index = n.snapshots
-        # What the study adds for the feeders of must-stay-on loads (E7-02).
-        pockets = _critical_pockets(n, scope, inputs, cfg=cfg)
-        cf.mc_pocket_specs(n, scope.critical_feeders, pockets, inputs)
-        left_out = cf.left_out_feeders(scope.critical_feeders, pockets, inputs)
-        statements = scope_statements(n, scope, zonal, left_out)
+        feeders = cf.left_out_feeders(site.feeders, site.pockets, inputs)
+        left_out = [f for f in feeders if f["known"] != "exact"]
+        statements = scope_statements(n, scope, zonal, feeders)
         # Phase 12d: the activity disclosure reads the NETWORK (must-take
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
@@ -128,6 +127,8 @@ def build_copt_payload(
         exact = exact_import_metrics(zonal)
         metrics = exact_headline(metrics, exact)
         statements = with_rounding(statements, exact)
+    # The feeders of must-stay-on loads, as the study adds them (E4-13).
+    metrics = screened(site, metrics)
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]

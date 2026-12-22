@@ -16,6 +16,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
+from services.adequacy import site_shortfall
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
@@ -181,7 +182,6 @@ def start_mc(
         # the fleet and the demand, the Link a sampled unit; the grid side
         # drops out instead of being netted as must-take on a copper plate.
         from services.adequacy.link_supply import (
-            assemble_fleet,
             fleet_side,
             grid_side_assets,
             grid_side_refusal,
@@ -212,9 +212,10 @@ def start_mc(
                         and series_is_informative(pmp[nm])):
                     vre_names.append(nm)
         try:
-            inputs = assemble_fleet(
+            site = site_shortfall.read_site(
                 n, scope, side=side, vre_assets=vre_names,
                 cfg=solver_state.get("solver_config"))
+            inputs = site.inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # DC chain 72: the project's common-cause groups, applied to the
@@ -227,6 +228,7 @@ def start_mc(
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
             n, inputs, project_dir, ram_inputs_basis)
+        site = site_shortfall.with_fleet(site, inputs)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -262,9 +264,9 @@ def start_mc(
     # §2.2's inconsistent-pair rejection, pulled forward: it is a property of
     # the (q, MTTR) pair alone, so there is no reason to discover it a batch
     # into a background run and report it as a failed study.
-    for u in inputs.units:
+    for name, q, mttr in site_shortfall.sampled_rates(site):
         try:
-            transition_probs(u.q, u.mttr_hours, name=u.name)
+            transition_probs(q, mttr, name=name)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -305,8 +307,9 @@ def start_mc(
             # The ONLY call in the codebase that may carry the flag: this
             # is the study's own baseline, not a replay of one. Every ELCC
             # and loop call passes `stop_event=None` (see `mc_adequacy`).
-            metrics = mc_adequacy(inputs, draws=draws, seed=seed,
-                                  cov_target=cov_target, stop_event=stop_event)
+            sampling = {"draws": draws, "seed": seed, "cov_target": cov_target,
+                        "stop_event": stop_event}
+            metrics = site_shortfall.sample(site, **sampling)
             # Phase 12c: the headline metrics ARE the baseline every ELCC
             # row needs, argument for argument; injected with a content key
             # the callee recomputes (the N+1 baseline, closed with CRN kept).
@@ -316,6 +319,11 @@ def start_mc(
                                 cov_target=cov_target, max_draws=_MAX_DRAWS,
                                 batch=250)
             rows = []
+            # The capacity credits are priced on the site's own side, without
+            # the feeders (their own issue), so they need that side's baseline.
+            baseline = metrics
+            if (site.zonal is not None or site.pockets) and (assets or want_portfolio):
+                baseline = mc_adequacy(inputs, **sampling)
             for kind, name in assets:
                 # Between assets: a stopped study keeps the rows it priced and
                 # never starts another. The bisection inside each asset is
@@ -325,7 +333,7 @@ def start_mc(
                 try:
                     rows.append(elcc_for_asset(
                         inputs, kind, name, seed=seed, draws=draws,
-                        cov_target=cov_target, baseline=metrics,
+                        cov_target=cov_target, baseline=baseline,
                         baseline_key=key, stop_event=stop_event))
                 except KeyError as exc:
                     # Belt-and-braces for the 404 the POST already raised
@@ -347,7 +355,7 @@ def start_mc(
                 portfolio = portfolio_block(
                     inputs, population, margin_payload=margin_payload,
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
-                    cov_target=cov_target, baseline=metrics, baseline_key=key,
+                    cov_target=cov_target, baseline=baseline, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
             write_if_current(
                 study_ctx, KEY, record,
@@ -367,7 +375,7 @@ def start_mc(
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
                     "goal": _with_maintenance(_with_common_cause(
-                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
+                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon, site),
                         common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
@@ -552,21 +560,25 @@ def _sidecar_basis(project_dir) -> dict | None:
         shutil.rmtree(snap, ignore_errors=True)
 
 
-def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
+def _goal_block(metrics: dict, target: dict, target_horizon, site) -> dict | None:
     """``lole_verdict`` of this run against the project's goal, with the goal
     in h/yr and where it came from (``default`` = the site type's assumed
     goal); None when no goal applies. Stored with the result, so a later
     goal change never re-labels it."""
     if target_horizon is None:
         return None
-    from services.adequacy.lole_verdict import lole_verdict
+    from services.adequacy.lole_verdict import hold, lole_verdict
     from services.adequacy.mc import MAX_DRAWS
+    from services.adequacy.scope_statements import no_rate_text
 
-    return {"target_lole_h": float(target["value"]),
+    goal = {"target_lole_h": float(target["value"]),
             "target_source": target["source"],
             **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
                            target_horizon, metrics.get("event_h"),
                            metrics["n_samples"], MAX_DRAWS)}
+    goal = hold(goal, site_shortfall.withheld(site, metrics, target_horizon))
+    note = no_rate_text(site.uncounted)
+    return {**goal, "not_counted": note} if note else goal
 
 
 def _installed(n, name: str) -> dict | None:

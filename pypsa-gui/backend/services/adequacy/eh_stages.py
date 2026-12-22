@@ -184,8 +184,9 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
-    # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
-    loop_note: str | None = None
+    # The only feed of some load that no figure counts, whatever its type
+    # (``critical_feeders.uncounted_feeds``).
+    uncounted_feeds: list = field(default_factory=list)
 
     @property
     def zonal(self) -> bool:
@@ -298,6 +299,8 @@ class FleetScope:
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
+            **({"uncounted_feeds": [dict(r) for r in self.uncounted_feeds]}
+               if self.uncounted_feeds else {}),
             "note": self.note,
         }
 
@@ -370,15 +373,20 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
     so an outage of such a Link is never drawn by the MC itself."""
-    from services.adequacy.critical_feeders import critical_feeder_rows
+    from services.adequacy.critical_feeders import (
+        critical_feeder_rows,
+        uncounted_feeds,
+    )
 
     scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
                              boundary=boundary,
                              keep_zero_capacity=keep_zero_capacity)
     ex = set(scope.excluded_buses)
-    scope.critical_feeders = critical_feeder_rows(
-        n, hub_buses=[str(b) for b in n.buses.index if str(b) not in ex],
-        import_links=list(scope.import_links))
+    hub = {"hub_buses": [str(b) for b in n.buses.index if str(b) not in ex],
+           "import_links": list(scope.import_links)}
+    scope.critical_feeders = critical_feeder_rows(n, **hub)
+    scope.uncounted_feeds = uncounted_feeds(
+        n, **hub, counted={r["name"] for r in scope.critical_feeders})
     return scope
 
 
@@ -1161,19 +1169,19 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
 
 def scope_fleet(network, scope: FleetScope, *, cfg=None,
-               import_model: str = "auto"):
+               import_model: str = "auto", **fleet):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
     residual, and the two-area inputs when the grid behind a Link can be
-    sampled (else ``None``). The one way the screening reads a network,
-    behind both ``freeze_fixed_plan`` and ``/results/copt``. Call under the
-    PyPSAService lock.
+    sampled (else ``None``). The one way a site is read
+    (``site_shortfall.read_site``). ``fleet``: ``assemble_fleet``'s options.
+    Call under the PyPSAService lock.
     """
     from services.adequacy.link_supply import assemble_fleet
 
     # Adequacy loops 01 (Q1 = a): the loops' own assembly of units, residual
     # and notes, on the caller's scope.
-    inputs = assemble_fleet(network, scope, cfg=cfg)
+    inputs = assemble_fleet(network, scope, cfg=cfg, **fleet)
     zonal, why = None, None
     if scope.mode == "hub_side":
         if import_model == "auto":
@@ -1228,6 +1236,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
+    from services.adequacy import critical_feeders as cf
+    from services.adequacy import site_shortfall
     from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
@@ -1241,20 +1251,17 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            inputs, snap.zonal_inputs = scope_fleet(
+            site = site_shortfall.read_site(
                 network, scope, cfg=cfg, import_model=import_model)
-            snap.critical_pockets = _critical_pockets(network, scope, inputs,
-                                                      cfg=cfg)
-            from services.adequacy import critical_feeders as cf
-            snap.mc_pockets = cf.mc_pocket_specs(
-                network, scope.critical_feeders, snap.critical_pockets, inputs)
+            inputs, snap.zonal_inputs = site.inputs, site.zonal
+            snap.critical_pockets, snap.mc_pockets = site.pockets, site.mc_pockets
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
         said = scope_statements(
             network, scope, snap.zonal_inputs,
-            cf.left_out_feeders(scope.critical_feeders, snap.critical_pockets, inputs))
+            cf.left_out_feeders(scope.critical_feeders, site.pockets, inputs))
     snap.scope = scope.as_payload()
     if not inputs.units and snap.zonal_inputs is not None:
         # Nothing sampled on the hub side, but the grid behind a firm Link
@@ -1295,6 +1302,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                 snap.copt_metrics["import_exact"] = {
                     "lole_hours": None, "eue_mwh": None,
                     "note": f"exact import metric not computed: {exc}"}
+        snap.copt_metrics = site_shortfall.screened(site, snap.copt_metrics)
         snap.copt_scope = {"mode": scope.mode, "statements": said}
     except Exception as exc:  # noqa: BLE001
         logger.exception("EH fixed-plan COPT screening failed")

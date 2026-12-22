@@ -115,16 +115,21 @@ def _unmarked(lk: str) -> dict:
     )
 
 
-def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
+def scope_statements(n, scope, zonal, feeders=()) -> list[dict]:
     """What a screening of ``n`` on ``scope`` counts: warnings first, then how
-    the grid counts, storage, the Monte Carlo run and the ranking. Reads the
+    the grid counts, storage and the ranking. Reads the
     network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
-    else None. ``left_out``: ``critical_feeders.left_out_feeders``."""
+    else None. ``feeders``: ``critical_feeders.left_out_feeders``."""
     split = scope.mode == "hub_side"
     unmarked = _unmarked_grid_links(n, set(scope.import_links))
-    out = _feeders(left_out) + _named(unmarked, _unmarked)
+    warned, counted = _feeders(feeders)
+    out = warned + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
+    if rated := [f for f in scope.uncounted_feeds if f["has_rate"]]:
+        names = [f["name"] for f in rated][:_LINKS_NAMED]
+        out.append(_statement("only_feed_not_counted", withheld_text(rated), *names))
+    out += counted
     out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
     if not split:
         out.append(
@@ -142,15 +147,6 @@ def scope_statements(n, scope, zonal, left_out=()) -> list[dict]:
         )
     )
     if zonal is not None:
-        if any(a.grid is not None and a.grid.units for a in zonal.areas):
-            out.append(
-                _statement(
-                    "mc_differs",
-                    "The outages of the grid's own units are counted "
-                    "here, but not in the Monte Carlo run on this tab, so the two "
-                    "can differ.",
-                )
-            )
         out.append(
             _statement(
                 "ranking",
@@ -174,6 +170,28 @@ def quoted(names) -> str:
     return _listed(parts)
 
 
+def withheld_text(feeds: list[dict]) -> str:
+    """Why a goal isn't called met: ``critical_feeders.uncounted_feeds`` entries
+    with an outage rate."""
+    one = len(feeds) == 1
+    return (
+        f"The outages of {quoted([f['name'] for f in feeds])} are not counted, although "
+        f"{'it is' if one else 'each is'} the only supply of a load."
+    )
+
+
+def no_rate_text(feeds: list[dict]) -> str | None:
+    """What a verdict leaves out for want of outage data; None with nothing."""
+    names = [f["name"] for f in feeds if not f["has_rate"]]
+    if not names:
+        return None
+    one = len(names) == 1
+    return (
+        f"Not counted: {quoted(names)} {'is' if one else 'are'} the only supply of "
+        f"{'a load' if one else 'some loads'} and {'has' if one else 'have'} no outage data."
+    )
+
+
 _HOURS = {
     "exact": "{:,.3g} h/yr",
     "at_most": "at most {:,.3g} h/yr",
@@ -181,32 +199,76 @@ _HOURS = {
 }
 
 
-def _feeders(left_out: list[dict]) -> list[dict]:
-    """The feeders of loads that must stay on, with the hours the study adds for
-    them (``critical_feeders.left_out_feeders``)."""
-    if not left_out:
-        return []
-    parts, names = [], []
-    for e in left_out[:_LINKS_NAMED]:
+def _with_hours(entries: list[dict]) -> str:
+    """“a” (1 h/yr), “b” and “c” at the same time (at most 0.2 h/yr): the feeders
+    of ``critical_feeders.left_out_feeders`` entries."""
+    parts = []
+    for e in entries[:_LINKS_NAMED]:
         # Of a group without hours, one may lie behind another.
         many = len(e["feeders"]) > 1 and e["known"] != "no"
         hours = _HOURS[e["known"]].format(e["h_per_year"])
         parts.append(f"{quoted(e['feeders'])}{' at the same time' * many} ({hours})")
-        names += e["feeders"][:_LINKS_NAMED]
-    if (k := len(left_out) - _LINKS_NAMED) > 0:
+    if (k := len(entries) - _LINKS_NAMED) > 0:
         parts.append(f"{k} more")
-    feed = (
-        "it feeds" if len(left_out) == len(left_out[0]["feeders"]) == 1 else "they feed"
+    return _listed(parts)
+
+
+def _they_feed(entries: list[dict]) -> str:
+    return "it feeds" if len(entries) == len(entries[0]["feeders"]) == 1 else "they feed"
+
+
+def feeders_held_text(entries: list[dict]) -> str:
+    """Why a goal isn't called met: the hours of these feeders aren't settled."""
+    return (
+        f"Outages of {_with_hours(entries)} could put it above the goal, because "
+        f"{_they_feed(entries)} loads that must stay on."
     )
-    return [
-        _statement(
+
+
+def feeders_bar_text(entries: list[dict], goal_h_per_year: float) -> str:
+    """Why a sizing loop doesn't start: no plant size makes up for a feeder."""
+    return (
+        f"No plant size can show the goal of {goal_h_per_year:g} h/yr met: outages of "
+        f"{_with_hours(entries)} cut off loads that must stay on. Add a second feeder, "
+        "lower the feeder's outage rate or allow more shortfall."
+    )
+
+
+def feeders_miss_text(entries: list[dict]) -> str:
+    """What a loop that found no plan says of the feeders."""
+    return (
+        f"Outages of {_with_hours(entries)} cut off loads that must stay on. Only supply "
+        "on the load's own side, a second feeder or a lower outage rate helps against them."
+    )
+
+
+def _feeders(entries: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The feeders of loads that must stay on (``critical_feeders.left_out_feeders``):
+    ``(left out, in the figure)``. Exact hours are in it."""
+    counted = [e for e in entries if e["known"] == "exact"]
+    left_out = [e for e in entries if e["known"] != "exact"]
+
+    def say(sid, some, text):
+        if not some:
+            return []
+        names = [f for e in some[:_LINKS_NAMED] for f in e["feeders"][:_LINKS_NAMED]]
+        return [_statement(sid, text(some), *names)]
+
+    return (
+        say(
             "feeder_not_counted",
-            f"Outages of {_listed(parts)} are not counted here, although {feed} loads "
-            "that must stay on. The real shortfall is higher. The energy hub study "
-            "counts them.",
-            *names,
-        )
-    ]
+            left_out,
+            lambda e: f"Outages of {_with_hours(e)} are not counted here, although "
+            f"{_they_feed(e)} loads that must stay on. The real shortfall is "
+            "higher. The energy hub study counts them.",
+        ),
+        say(
+            "feeder_counted",
+            counted,
+            lambda e: f"Outages of {_with_hours(e)} are counted, because "
+            f"{_they_feed(e)} loads that must stay on.",
+        ),
+    )
 
 
 def _left_out_events(zonal) -> list[dict]:
@@ -244,7 +306,12 @@ def with_rounding(statements: list[dict], exact: dict) -> list[dict]:
 
 
 # The sentences that say a figure can be wrong by more than a rounding matter.
-WARNINGS = ("feeder_not_counted", "link_unmarked", "link_bypassed")
+WARNINGS = (
+    "feeder_not_counted",
+    "link_unmarked",
+    "link_bypassed",
+    "only_feed_not_counted",
+)
 
 
 def warning_texts(scope: dict | None) -> list[str]:
@@ -256,10 +323,9 @@ def warning_texts(scope: dict | None) -> list[str]:
 
 def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
-    print them; the one about the tab's own Monte Carlo row stays on the tab.
-    ``but``: ids the surface already says in its own words."""
+    print them. ``but``: ids the surface already says in its own words."""
     return [
         s["text"]
         for s in (scope or {}).get("statements", ())
-        if s["id"] not in ("mc_differs", *but)
+        if s["id"] not in but
     ]

@@ -18,8 +18,8 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
-from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import snapshot_hash as _snapshot_hash
+from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy import site_shortfall
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
 
@@ -131,7 +131,6 @@ def start_margin_loop(
         MAX_DRAWS,
         MC_WARNING_V1,
         clock_field,
-        mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
@@ -244,13 +243,15 @@ def start_margin_loop(
         try:
             # Phase 12c-0: the LP's demand basis — the plan the loop
             # certifies was built on it (the fifteenth finding).
-            inputs = sampled_fleet(n, keep_zero_capacity=True, cfg=cfg)
+            site = site_shortfall.loop_site(n, cfg)
+            inputs = site.inputs
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         nyears = float(horizon_years(n))
 
-    # Adequacy loops 01 (AL-7): the one refusal every loop site shares.
-    _refusal = nothing_to_sample(inputs)
+    # Adequacy loops 01 (AL-7): the one refusal every loop site shares. E4-13:
+    # and no search for a goal that the feeders alone keep out of reach.
+    _refusal = nothing_to_sample(inputs) or site_shortfall.out_of_reach(site, target)
     if _refusal is not None:
         raise HTTPException(422, _refusal)
 
@@ -364,9 +365,9 @@ def start_margin_loop(
         # `base_cfg` is captured in the request — the worker never reads
         # `solver_state` — and the scalers do not change across iterates.
         with lock:
-            return sampled_fleet(n, keep_zero_capacity=True, cfg=base_cfg)
+            return site_shortfall.loop_site(n, base_cfg)
 
-    def _hash(mc_inputs) -> str:
+    def _hash(site) -> str:
         """sha256 over exactly what the MC reads — the sorted
         ``(name, capacity_mw)`` unit vector, the sorted
         ``(name, p_nom_mw, e_nom_mwh)`` storage vector, and the residual
@@ -375,7 +376,7 @@ def start_margin_loop(
         draw count, so the controller's plateau reuse is exact."""
         # Phase 12d: one implementation for both loops, testable
         # (`tests/test_adequacy_activity.py` E8).
-        return _snapshot_hash(mc_inputs)
+        return site_shortfall.fingerprint(site)
 
     def _margin_out_of_reach(m: float) -> str | None:
         """Is THIS margin impossible from the candidate set — the same
@@ -607,21 +608,23 @@ def start_margin_loop(
     def evaluate():
         """IDENTICAL to the coupling loop's (§2.1): the same snapshot with
         `keep_zero_capacity=True`, the same pinned
-        `mc_adequacy(inputs, draws=N, seed=S, max_draws=N)` call — merely
+        `site_shortfall.sample(site, draws=N, seed=S, max_draws=N)` call — merely
         ignoring `cov_target` would leave the adaptive cap in play and
         `n_samples` would drift between iterates, breaking the common random
         numbers the plateau reuse rests on — and the same plan hash."""
-        mc_inputs = _snapshot()
+        site = _snapshot()
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(mc_inputs, draws=draws, seed=seed,
-                              max_draws=draws, stop_event=None)
+        metrics = site_shortfall.sample(
+            site, draws=draws, seed=seed, max_draws=draws, stop_event=None
+        )
+        metrics = {**metrics, "withheld": site_shortfall.withheld(site, metrics, target)}
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
         except AttributeError:                                # noqa: BLE001
             pass
-        return _hash(mc_inputs), metrics
+        return _hash(site), metrics
 
     def _plan_hash():
         return _hash(_snapshot())
@@ -1053,7 +1056,8 @@ def start_margin_loop(
                 base_restored=bool(base_restored),
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                      base_restored=bool(base_restored)),
+                                      base_restored=bool(base_restored))
+                + site_shortfall.loop_note(site, status, target),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),

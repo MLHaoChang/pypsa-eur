@@ -73,10 +73,6 @@ CAVEAT = (
     "hub simulation still counts the cut-off load as demand, so its own "
     "shortfall is conservative in those hours"
 )
-LOOP_CAVEAT = (
-    "this view does not sample the feeders of must-stay-on buses inside the "
-    "hub ({names}); the reliability study's certification does"
-)
 
 
 @dataclass
@@ -790,6 +786,88 @@ def _why_bound(p: Pocket) -> str:
     return "upper bound: " + "; ".join(why)
 
 
+def uncounted_feeds(n, *, hub_buses, import_links, counted) -> list[dict]:
+    """The links, lines and transformers inside the hub that are some load's only
+    way to any supply, and that no row in ``counted`` (link names) stands for:
+    ``[{name, component, loads, has_rate}]`` in network order. One with a zero
+    outage rate never fails and is left out. ``has_rate`` is False without
+    usable outage data."""
+    import networkx as nx
+
+    from services.adequacy.metrics import electrical_columns
+    from services.adequacy.occurrence import (
+        basis_refusal,
+        rate_is_usable,
+        resolve_outage_params,
+    )
+
+    buses = {str(b) for b in electrical_columns(n, [str(b) for b in hub_buses])}
+    demand = n.get_switchable_as_dense("Load", "p_set").abs().max()
+    on = n.loads["active"].astype(bool) & (demand.reindex(n.loads.index) > 0)
+    load_buses = {str(b) for b in n.loads.bus[on]} & buses
+    if not load_buses:
+        return []
+    root, skip = ("root",), {str(x) for x in import_links}
+    graph = nx.DiGraph()
+    graph.add_node(root)
+    fed = _supplied_buses(n) & buses
+    edges: dict[tuple, tuple[str, str]] = {}
+    for frame, size in (("links", "p_nom"), ("lines", "s_nom"), ("transformers", "s_nom")):
+        df = getattr(n, frame)
+        df = df[df["active"].astype(bool)] if "active" in df.columns else df
+        for name in map(str, df.index):
+            ends = [str(df.at[name, "bus0"]), str(df.at[name, "bus1"])]
+            if frame == "links" and (name in skip or ends[0] not in buses):
+                # The grid's own link, or a unit that makes power from a fuel.
+                fed |= {b for b in ends if b in buses}
+                continue
+            if not (_cap(df, name, size) > 0 or bool(df.at[name, f"{size}_extendable"])):
+                continue
+            ways = [tuple(ends)]
+            if frame != "links" or _cap(df, name, "p_min_pu") < 0:
+                ways.append((ends[1], ends[0]))
+            for k, (a, b) in enumerate(ways):
+                if a in buses and b in buses and a != b:
+                    node = (frame, name, k)
+                    edges[node] = (frame, name)
+                    graph.add_edge(a, node)
+                    graph.add_edge(node, b)
+    graph.add_edges_from((root, b) for b in fed)
+    over = nx.immediate_dominators(graph, root)
+    behind: dict[tuple[str, str], set[str]] = {}
+    for bus in load_buses & set(over):
+        at = bus
+        while (at := over[at]) is not None and at != root:
+            if at in edges:
+                behind.setdefault(edges[at], set()).add(bus)
+    out = []
+    for frame in ("links", "lines", "transformers"):
+        params = resolve_outage_params(n, frame)
+        for name in map(str, getattr(n, frame).index):
+            loads = behind.get((frame, name))
+            if not loads or (frame == "links" and name in counted):
+                continue
+            occ = params.loc[name]
+            mttr = float(occ["mttr_hours"]) if occ["source"] != "missing" else math.nan
+            has_rate = (
+                occ["source"] != "missing"
+                and basis_refusal(occ) is None
+                and bool(rate_is_usable(occ["rate"]))
+                and mttr > 0
+            )
+            if has_rate and float(occ["rate"]) <= 0:
+                continue
+            out.append(
+                {
+                    "name": name,
+                    "component": frame,
+                    "loads": sorted(loads),
+                    "has_rate": has_rate,
+                }
+            )
+    return out
+
+
 def bounded_verdict(
     verdict: str | None,
     note: str | None,
@@ -800,6 +878,7 @@ def bounded_verdict(
     weights: np.ndarray,
     target_h: float | None,
     years: float,
+    uncounted=(),
 ) -> tuple[str | None, str | None, dict | None]:
     """GK A F6': a ``pass`` stands only if the pockets this certification
     cannot simulate cannot break it. A bounded pocket's figure (its units
@@ -807,7 +886,12 @@ def bounded_verdict(
     stay at or under the target; a chained pocket has no bound. Otherwise
     ``inconclusive`` — never ``fail`` — naming the pocket, its bound and what
     clears it. The third item, set only when it withholds the pass, says why
-    in fields the review and the Guided headline read (``feeder_bound``)."""
+    in fields the review and the Guided headline read (``feeder_bound``).
+
+    ``uncounted`` (``uncounted_feeds``): a load's only feed that has an outage
+    rate and is in no figure withholds the pass too (E4-13)."""
+    from services.adequacy.scope_statements import withheld_text
+
     if verdict != "pass" or target_h is None:
         return verdict, note, None
     chained = sorted({str(r["name"]) for r in rows if r.get("chained")})
@@ -854,6 +938,10 @@ def bounded_verdict(
             "bus with no supply of its own, which this certification cannot "
             "bound. A feeder straight from a bus with supply would settle it"
         )
+    if out := [f for f in uncounted if f["has_rate"]]:
+        held["uncounted"] = [f["name"] for f in out]
+        held["uncounted_text"] = withheld_text(out)
+        parts.append(held["uncounted_text"].rstrip("."))
     if not parts:
         return verdict, note, None
     held["target_h_per_year"] = target_h / per_year
@@ -994,16 +1082,3 @@ def left_out_feeders(rows: list[dict], pockets: list[Pocket], inputs) -> list[di
         for r in chained.values()
     ]
     return out
-
-
-def loop_note(rows: list[dict]) -> str | None:
-    """The caveat for the views that keep the copper plate (the coupling and
-    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
-    names = [
-        str(r["name"])
-        for r in rows
-        if r["model"] in (COMPOSED, UNSAMPLED, SAMPLED)
-        or r.get("upper_bound")
-        or r.get("chained")
-    ]
-    return LOOP_CAVEAT.format(names=", ".join(names)) if names else None

@@ -43,6 +43,7 @@ import math
 __all__ = [
     "event_hours",
     "goal_fields",
+    "hold",
     "lole_verdict",
     "not_confident_copy",
     "settle_text",
@@ -101,6 +102,23 @@ def lole_verdict(lole_h, lole_ci, target_h, event_h, n_samples, max_draws) -> di
     return out
 
 
+def hold(goal: dict | None, held: dict | None) -> dict | None:
+    """``goal`` with a pass withheld when ``held`` says that something that can
+    fail is not in the estimate (``site_shortfall.withheld``). More draws don't
+    settle it, and ``held["text"]`` says what is missing. Outages only add
+    hours, so a miss stays a miss."""
+    if goal is None or held is None or goal["verdict"] != "pass":
+        return goal
+    return {
+        **goal,
+        "verdict": "not_confident",
+        "confident": False,
+        "settle_draws": None,
+        "settle_reason": None,
+        "held": held,
+    }
+
+
 def settle_text(goal: dict) -> str:
     """What would settle a ``not_confident`` verdict, in plain words (D5;
     UX (20) asked for plainer words than "if the mean and spread hold")."""
@@ -123,6 +141,13 @@ def not_confident_copy(
     sentence says the network is unchanged; False still says the network may
     not be the user's plan rather than claiming it is (GK A (26))."""
     goal = mc["goal"]
+    if goal.get("held"):
+        return (
+            f"Not decided: at {lever} the plan estimates "
+            f"{float(mc['lole_hours']):.3g} h, at or below the goal of {target_h:g} h, "
+            f"but not everything that can fail is counted. {goal['held']['text']} "
+            + _closing(base_restored)
+        )
     hi = mc["lole_ci"][1]
     event = goal.get("event_h")
     # UX (20): no figure here; on a one-draw estimate it equals the estimate
@@ -139,14 +164,18 @@ def not_confident_copy(
         f"or below the goal, but the top of its 95% range is "
         f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
         f"{settle[0].upper()}{settle[1:]}. "
-        + (
-            "The study ran on a copy, so your network is unchanged and does "
-            "not hold that plan."
-            if base_restored
-            else "The closing re-solve of your original plan did not complete, "
-            "so the network you have now may be neither your own plan nor "
-            "that one: re-solve before you use it."
-        )
+        + _closing(base_restored)
+    )
+
+
+def _closing(base_restored: bool) -> str:
+    return (
+        "The study ran on a copy, so your network is unchanged and does "
+        "not hold that plan."
+        if base_restored
+        else "The closing re-solve of your original plan did not complete, "
+        "so the network you have now may be neither your own plan nor "
+        "that one: re-solve before you use it."
     )
 
 

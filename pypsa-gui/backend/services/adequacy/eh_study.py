@@ -571,8 +571,10 @@ def _stage_mc_certify(st: _Study) -> None:
     opt-in common-mode events. ``import_model`` / ``import_firmness`` /
     ``fleet_scope`` disclose which applied.
     """
+    from services.adequacy import critical_feeders as cf
     from services.adequacy import mc as mc_mod
-    from services.adequacy import mc_zonal as zonal_mod
+    from services.adequacy import site_shortfall
+    from services.adequacy.scope_statements import no_rate_text
 
     pack = st.pack
     target = pack.availability.target_lole_h
@@ -607,14 +609,14 @@ def _stage_mc_certify(st: _Study) -> None:
             frozen.mc_error or "MC inputs unavailable", dict(disclosure))
     inputs = frozen.mc_inputs
     zonal = frozen.zonal_inputs
-    sampled = list(inputs.units)
-    for area in (getattr(zonal, "areas", None) or ()):
-        if area.grid is not None:
-            sampled += list(area.grid.units)
-    pocket_feeders = [(str(f[0]), float(f[1]), float(f[2]))
-               for p in (getattr(frozen, "mc_pockets", ()) or ())
-               for f in p.feeders]
-    for name, q, mttr in [(u.name, u.q, u.mttr_hours) for u in sampled] + pocket_feeders:
+    # GK A M1: copies of the rows, so ``bound_undrawn`` never writes into the
+    # cached frozen plan a later stage (fmea_top) records.
+    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
+    site = site_shortfall.Site(
+        inputs, zonal, list(frozen.critical_pockets or []),
+        tuple(getattr(frozen, "mc_pockets", ()) or ()), feeders,
+        scope.get("uncounted_feeds") or [])
+    for name, q, mttr in site_shortfall.sampled_rates(site):
         try:
             mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
@@ -635,22 +637,11 @@ def _stage_mc_certify(st: _Study) -> None:
              "max_mttr_hours": max_mttr})
 
     try:
-        # DC COH 28: the pockets' feeder outages are drawn in this run;
-        # every other MC reader keeps the copper plate.
-        mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
-        if zonal is not None:
-            if mc_pockets:
-                zonal = dataclasses.replace(zonal, hub=dataclasses.replace(
-                    zonal.hub, pockets=mc_pockets))
-            res = zonal_mod.zonal_mc_adequacy(
-                zonal, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
-        else:
-            pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
-                        if mc_pockets else inputs)
-            res = mc_mod.mc_adequacy(
-                pocketed, draws=st.mc_draws, seed=st.mc_seed,
-                cov_target=st.mc_cov_target, stop_event=st.stop_event)
+        res = site_shortfall.sample(
+            site, draws=st.mc_draws, seed=st.mc_seed,
+            cov_target=st.mc_cov_target, stop_event=st.stop_event)
+    except cf.PeriodMismatch as exc:
+        return _not_established(str(exc), dict(disclosure))
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
         return _not_established(f"MC certification failed: {exc}",
@@ -662,24 +653,6 @@ def _stage_mc_certify(st: _Study) -> None:
             "not_established", None, "MC aborted — no verdict")
         return
 
-    # Walkthrough 2026-11-17 issue 02: a must-stay-on bus whose only feeder
-    # is out loses supply whatever the hub's fleet does; the copper-plate MC
-    # never draws that, so its hours are added here (`critical_feeders`).
-    from services.adequacy import critical_feeders as cf
-
-    # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
-    # frozen plan a later stage (fmea_top) records.
-    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    try:
-        res = cf.compose(res, list(frozen.critical_pockets or []),
-                         weights=inputs.weights, periods=inputs.periods)
-        # DC COH 29b: a sampled pocket whose draws held no outage carries its
-        # closed-form figure on the interval's upper end, not a bare [0, 0].
-        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                               weights=inputs.weights, periods=inputs.periods,
-                               years=horizon_years)
-    except cf.PeriodMismatch as exc:
-        return _not_established(str(exc), dict(disclosure))
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
@@ -700,9 +673,10 @@ def _stage_mc_certify(st: _Study) -> None:
     verdict, note, feeder_bound = cf.bounded_verdict(
         verdict, note, hi=hi, pockets=list(frozen.critical_pockets or []),
         rows=feeders, weights=inputs.weights, target_h=target_h,
-        years=horizon_years)
+        years=horizon_years, uncounted=site.uncounted)
     if verdict != "pass" and confident:
         confident = False
+    rateless = no_rate_text(site.uncounted)
     pocket_bound_h = cf.bound_hours(list(frozen.critical_pockets or []),
                                     inputs.weights)
     dsr_on = bool(getattr(st.cfg, "dsr_buses", None)) and float(
@@ -751,6 +725,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # Why a pass was withheld (F6'), or None: read by the review and the
         # Guided headline so they name the feeder, not "more draws".
         "feeder_bound": feeder_bound,
+        # Beside the verdict: a load's only feed without outage data (E4-13).
+        **({"feeds_without_rate_note": rateless} if rateless else {}),
         "critical_pocket_lole_h_per_year": (
             res["critical_pocket_lole_hours"] / horizon_years
             if "critical_pocket_lole_hours" in res else None),

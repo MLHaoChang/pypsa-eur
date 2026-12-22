@@ -1,0 +1,364 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""E4-13: one site, one shortfall. The Monte Carlo run, both sizing loops, the
+screening and the energy hub study count the same outages, and none of them calls
+a goal met while something that can fail is left out."""
+
+from __future__ import annotations
+
+import dataclasses
+import pathlib
+
+import pytest
+
+from services.adequacy import critical_feeders as cf
+from services.adequacy import lole_verdict as lv
+from services.adequacy import scope_statements as words
+from services.adequacy import site_shortfall
+from services.adequacy.link_supply import loop_scope
+from tests.test_adequacy_copt_site import DIESELS, _site
+from tests.test_adequacy_mc_endpoint import _poll, _set_goal
+from tests.test_adequacy_ram_inputs import _g, _save
+from tests.test_energy_hub_critical_feeder import (
+    _hub_with_one_critical_feeder,
+    _pack,
+    _run,
+    _staged,
+)
+
+GRID = [(30.0, 0.04), (25.0, 0.1)]
+
+
+def _tab(client, install_network, n, goal=3.0, draws=200, **body):
+    if n is not None:
+        install_network(n)
+    if n is not None:
+        _set_goal(target_lole_h=goal)
+    r = client.post(
+        "/api/results/mc", json={"draws": draws, "seed": 0, "cov_target": 1.0, **body}
+    )
+    assert r.status_code == 200, r.text
+    out = _poll(client)
+    assert out["status"] == "done", out
+    return out["result"]
+
+
+def _hub(rate=0.01, mttr=8.0):
+    n = _hub_with_one_critical_feeder(feeder_rate=rate)
+    n.links.at["crit_feeder", "mttr_hours"] = mttr
+    n.links["p_max_pu"] = [0.0 if x == "import_poc" else 1.0 for x in n.links.index]
+    return n
+
+
+# ── The run and the study ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("staged", [False, True])
+@pytest.mark.parametrize("rate, verdicts", [(0.01, ("fail", "miss")), (1e-9, ("pass",) * 2)])  # fmt: skip
+def test_the_run_and_the_study_give_one_figure(client, install_network, rate, verdicts, staged):  # fmt: skip
+    n = _hub(rate)
+    if verdicts[0] == "fail":  # with outages to draw, so that both are sampled figures
+        n.generators["outage_rate_value"] = 0.05
+        n.generators["mttr_hours"] = 4.0
+    if staged:
+        _staged(n)
+    pack = _pack()
+    study = _run(n, pack).sections["certification"].payload
+    res = _tab(client, install_network, n, draws=study["draws"], seed=study["seed"],
+               cov_target=study["cov_target"])  # fmt: skip
+    m = res["metrics"]
+    if verdicts[0] == "fail":
+        assert m["lole_hours"] > 1.05 * 87.6 * study["horizon_years"]
+    assert m["n_samples"] == study["n_samples"]
+    assert m["lole_hours"] == study["lole_h_per_horizon"]
+    assert m["lole_ci"] == study["lole_ci"]
+    assert (m["eue_mwh"], m["eue_ci"]) == (study["eue_mwh"], study["eue_ci"])
+    assert [v["lole_hours"] for v in m["by_period"].values()] == [
+        v["lole_hours"] for v in study["by_period"].values()
+    ]
+    assert (study["verdict"], res["goal"]["verdict"]) == verdicts
+
+
+def test_the_run_draws_the_grids_own_units(client, install_network):
+    """4.24 h by full enumeration (``repro/e7/grid_side.py``); 3.25 h before."""
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=GRID, grid_load=35.0)
+    n.generators["mttr_hours"] = 4.0
+    n.links["mttr_hours"] = 4.0
+    want = _screened(n)["lole_hours"]
+    res = _tab(client, install_network, n, draws=2000, seed=3)
+    lo, hi = res["metrics"]["lole_ci"]
+    assert lo - (hi - lo) / 2 <= want <= hi + (hi - lo) / 2
+    assert "held" not in res["goal"]
+
+
+def _screened(n):
+    from services.adequacy import copt_endpoint
+    from services.pypsa_service import PyPSAService
+
+    return copt_endpoint.build_copt_payload(n, None, get_lock=PyPSAService.get_lock)[
+        "metrics"
+    ]
+
+
+# ── Groups with a grid that can fail ──────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "supply, goal, verdict, held",
+    [
+        (GRID, 8000.0, "not_confident", True),
+        (GRID, 0.5, "miss", False),
+        ([(500.0, None)], 8000.0, "pass", False),
+    ],
+)
+def test_a_project_with_groups(client, install_network, session_ctx, supply, goal, verdict, held):  # fmt: skip
+    n = _site([(20.0, 0.05), (15.0, 0.05)], link=(12.0, 1.0, 0.02), supply=supply, grid_load=5.0)  # fmt: skip
+    install_network(n)
+    r = client.post("/api/projects/site-groups", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    folder = pathlib.Path(session_ctx(client).storage_dir)
+    _save(folder, [_g(members=["engine_0", "engine_1"], beta=0.3)])
+    state = session_ctx(client).solver_state
+    state["solver_config"] = dataclasses.replace(
+        state["solver_config"], target_lole_h=goal
+    )
+    res = _tab(client, install_network, None)
+    assert res["common_cause"]["applied"] == ["gas"]
+    assert res["goal"]["verdict"] == verdict
+    if held:
+        assert res["goal"]["held"] == {
+            "reason": "common_cause",
+            "names": [],
+            "text": "The outages of the grid's own units are not counted, because this "
+            "project has common-cause groups. The energy hub study counts them.",
+        }
+    else:
+        assert "held" not in res["goal"]
+
+
+# ── A load's only feed, whatever it is ────────────────────────────────────
+
+
+def _feed(kind, *, rate=0.01, critical=False, loads=1.0):
+    n = _hub()
+    n.remove("Link", "crit_feeder")
+    n.buses.at["crit", "eh_critical"] = critical
+    n.loads.at["hospital", "p_set"] = 10.0 * loads
+    size = {"p_nom": 20.0} if kind == "Link" else {"s_nom": 20.0, "x": 0.1}
+    data = {} if rate is None else dict(outage_rate_value=rate, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    n.add(kind, "feed", bus0="island", bus1="crit", **size, **data)
+    return n
+
+
+def _uncounted(n):
+    return [(f["name"], f["component"], f["loads"], f["has_rate"])
+            for f in loop_scope(n).uncounted_feeds]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "kind, critical", [("Line", True), ("Transformer", True), ("Line", False), ("Link", False)]
+)  # fmt: skip
+def test_a_goal_is_not_met_while_a_loads_only_feed_is_left_out(
+    client, install_network, kind, critical
+):
+    n = _feed(kind, critical=critical)
+    table = kind.lower() + "s"
+    assert _uncounted(n) == [("feed", table, ["crit"], True)]
+    text = "The outages of “feed” are not counted, although it is the only supply of a load."
+    study = _run(n, _pack()).sections["certification"]
+    assert study.payload["verdict"] == "inconclusive" and not study.payload["confident"]
+    assert study.payload["feeder_bound"]["uncounted"] == ["feed"]
+    assert study.payload["feeder_bound"]["uncounted_text"] == text
+    assert text in study.note
+    goal = _tab(client, install_network, n)["goal"]
+    assert (goal["verdict"], goal["confident"]) == ("not_confident", False)
+    assert goal["held"] == {"reason": "feeder", "names": ["feed"], "text": text}
+
+
+def test_a_feed_without_outage_data_is_named_beside_the_verdict(
+    client, install_network
+):
+    n = _feed("Transformer", rate=None)
+    assert _uncounted(n) == [("feed", "transformers", ["crit"], False)]
+    note = "Not counted: “feed” is the only supply of a load and has no outage data."
+    study = _run(n, _pack()).sections["certification"].payload
+    assert (study["verdict"], study["feeds_without_rate_note"]) == ("pass", note)
+    goal = _tab(client, install_network, n)["goal"]
+    assert (goal["verdict"], goal["not_counted"]) == ("pass", note)
+    n = _feed("Line", rate=0.0)
+    assert _uncounted(n) == []
+    assert "not_counted" not in _tab(client, install_network, n)["goal"]
+
+
+def test_which_feeds_are_a_loads_only_one():
+    assert _uncounted(_feed("Line", loads=0.0)) == []
+    n = _feed("Line")
+    n.add("Line", "second", bus0="island", bus1="crit", s_nom=5.0, x=0.1)
+    assert _uncounted(n) == []
+    n.lines.at["second", "s_nom"] = 0.0
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+    n.lines.loc["second", ["s_nom_extendable"]] = True
+    assert _uncounted(n) == []
+    n.lines.loc["second", "active"] = False
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+    # Supply of its own, then a second bus behind the first.
+    n = _feed("Line")
+    n.add("Generator", "own", bus="crit", carrier="gas", p_nom=1.0)
+    assert _uncounted(n) == []
+    n = _feed("Line")
+    n.add("Bus", "far", carrier="AC")
+    n.add("Load", "far", bus="far", p_set=1.0)
+    n.add("Transformer", "t", bus0="crit", bus1="far", s_nom=5.0, x=0.1)
+    assert _uncounted(n) == [
+        ("feed", "lines", ["crit", "far"], True),
+        ("t", "transformers", ["far"], False),
+    ]
+    # A load in no service has no feed to lose.
+    n.loads["active"] = [name == "town" for name in n.loads.index]
+    assert _uncounted(n) == []
+
+
+def test_a_link_feeds_only_the_way_it_can_carry():
+    n = _feed("Link")
+    n.links.loc["feed", ["bus0", "bus1"]] = ["crit", "island"]
+    assert _uncounted(n) == []  # the load has no supply at all, feed or not
+    n.links["p_min_pu"] = -1.0
+    assert _uncounted(n) == [("feed", "links", ["crit"], True)]
+    # A unit that makes power from a fuel is supply, not a feed.
+    n = _feed("Link")
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "well", bus="gas", p_nom=9.0)
+    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=5.0, carrier="gas")
+    assert _uncounted(n) == []
+
+
+# ── The loops ─────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("loop", ["coupling_loop", "margin_loop"])
+def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(client, install_network, loop):  # fmt: skip
+    n = install_network(_hub())
+    _set_goal(voll=1000.0)
+    sizes = n.generators.p_nom.to_dict()
+    r = client.post(f"/api/results/{loop}", json={"target_lole_h": 1.0, "draws": 2000})
+    assert r.status_code == 422
+    # 1 h over the week's 8,760 weighted hours is 1 h/yr.
+    assert r.json()["detail"] == (
+        "No plant size can show the goal of 1 h/yr met: outages of “crit_feeder” "
+        "(87.6 h/yr) cut off loads that must stay on. Add a second feeder, lower the "
+        "feeder's outage rate or allow more shortfall."
+    )
+    assert client.get(f"/api/results/{loop}").status_code == 204
+    assert n.generators.p_nom.to_dict() == sizes
+
+
+def _read(n):
+    return site_shortfall.loop_site(n, None)
+
+
+def test_which_goals_a_feeder_keeps_out_of_reach():
+    site = _read(_hub())
+    reach = site_shortfall.out_of_reach
+    assert reach(site, 87.5) and not reach(site, 87.6 * (1 + 1e-9))
+    assert reach(site, None) is None
+    assert reach(_read(_feed("Line")), 0.1) is None
+    chained = _hub()
+    chained.add("Bus", "mid", carrier="AC")
+    chained.links.at["crit_feeder", "bus1"] = "mid"
+    chained.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
+                outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    assert "“f2” (hours not known here)" in reach(_read(chained), 1e6)
+
+
+def test_what_a_loops_verdict_adds():
+    note, site = site_shortfall.loop_note, _read(_hub())
+    missed = (
+        " Outages of “crit_feeder” (87.6 h/yr) cut off loads that must stay on. Only "
+        "supply on the load's own side, a second feeder or a lower outage rate helps "
+        "against them."
+    )
+    assert (
+        note(site, "unreachable", 1.0) == note(site, "budget_exhausted", 1.0) == missed
+    )
+    assert note(site, "unreachable", 90.0) == note(site, "aborted", 1.0) == ""
+    assert note(site, "met", 1.0) == ""
+    bare = _read(_feed("Line", rate=None))
+    assert note(bare, "met", 1.0).startswith(" Not counted: “feed”")
+    assert note(bare, "unreachable", 1.0) == ""
+
+
+def test_the_fingerprint_reads_all_that_is_drawn():
+    def print_of(n):
+        return site_shortfall.fingerprint(_read(n))
+
+    link = dict(link=(12.0, 1.0, 0.02), grid_load=5.0)
+    base = print_of(_site(DIESELS, supply=GRID, **link))
+    assert base == print_of(_site(DIESELS, supply=GRID, **link))
+    for other in (
+        _site(DIESELS, supply=[(30.0, 0.04), (25.0, 0.2)], **link),
+        _site(DIESELS, supply=[(31.0, 0.04), (25.0, 0.1)], **link),
+        _site(DIESELS[:2], supply=GRID, **link),
+        _site(DIESELS, supply=GRID, **{**link, "grid_load": 6.0}),
+    ):
+        assert print_of(other) != base
+    assert print_of(_hub()) != print_of(_hub(rate=0.02))
+    shifted = _hub()
+    shifted.loads["p_set"] = [51.0, 9.0]  # the same total, split otherwise
+    assert print_of(shifted) != print_of(_hub())
+
+
+# ── The verdict and its words ─────────────────────────────────────────────
+
+
+def test_only_a_pass_is_held():
+    held = {"reason": "feeder", "names": ["f"], "text": "Why."}
+    goal = {"verdict": "pass", "confident": True, "event_h": 0.1,
+            "settle_draws": None, "settle_reason": None}  # fmt: skip
+    out = lv.hold(goal, held)
+    assert (out["verdict"], out["confident"], out["held"]) == (
+        "not_confident",
+        False,
+        held,
+    )
+    assert lv.hold(goal, None) is goal and lv.hold(None, held) is None
+    for verdict in ("miss", "not_confident"):
+        other = {**goal, "verdict": verdict}
+        assert lv.hold(other, held) is other
+    text = lv.not_confident_copy({"goal": out, "lole_hours": 0.5, "lole_ci": [0, 1]}, 1.0, "ε = 2‱")  # fmt: skip
+    assert text == (
+        "Not decided: at ε = 2‱ the plan estimates 0.5 h, at or below the goal of 1 h, "
+        "but not everything that can fail is counted. Why. The study ran on a copy, so "
+        "your network is unchanged and does not hold that plan."
+    )
+
+
+def test_a_bounded_feeder_holds_a_pass_by_the_studys_rule():
+    """A load-side unit that is not credited: the feeder's hours are a bound."""
+    site = _read(_hub())
+    (pocket,) = site.pockets
+    site = dataclasses.replace(site, pockets=[dataclasses.replace(pocket, bound=True)])
+    metrics = {"lole_hours": 0.0, "lole_ci": [0.0, 1.0]}
+    held = site_shortfall.withheld(site, metrics, 88.0)
+    assert held["names"] == ["crit_feeder"]
+    assert held["text"] == (
+        "Outages of “crit_feeder” (at most 87.6 h/yr) could put it above the goal, "
+        "because it feeds loads that must stay on."
+    )
+    assert site_shortfall.withheld(site, metrics, 89.0) is None
+    assert site_shortfall.withheld(site, metrics, None) is None
+    assert cf.bounded_verdict("pass", None, hi=1.0, pockets=site.pockets, rows=[],
+                              weights=site.inputs.weights, target_h=88.0,
+                              years=site.years)[0] == "inconclusive"  # fmt: skip
+
+
+def test_several_feeds_in_one_sentence():
+    feeds = [{"name": x, "has_rate": x != "c"} for x in "abcd"]
+    assert words.withheld_text(feeds[:2]) == (
+        "The outages of “a” and “b” are not counted, although each is the only supply of a load."
+    )
+    assert words.no_rate_text(feeds[:2]) is None
+    two = [{**f, "has_rate": False} for f in feeds[2:]]
+    assert words.no_rate_text(two) == (
+        "Not counted: “c” and “d” are the only supply of some loads and have no outage data."
+    )
