@@ -1159,7 +1159,8 @@ def test_the_mc_without_a_pack_uses_the_single_area_engine(monkeypatch):
     from services.adequacy import eh_stages, mc
 
     def freeze(work, cfg, lock, **kw):
-        assert kw == {}
+        # E7-02: the site's own side of a marked grid link, no carrier guess.
+        assert set(kw) == {"overlay"} and kw["overlay"].import_carriers == []
         return types.SimpleNamespace(mc_inputs="MC", zonal_inputs=None, mc_error=None)
 
     monkeypatch.setattr(eh_stages, "freeze_fixed_plan", freeze)

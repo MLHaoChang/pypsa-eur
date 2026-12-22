@@ -72,7 +72,8 @@ def _unmarked_grid_links(n) -> list[str]:
 def site_statements(n, scope, zonal) -> list[str]:
     """What the figure counts, in the sentences every surface shows beside it
     (the tab, the report, the workbook, the assistant)."""
-    out = ["Batteries and other storage are not counted."]
+    out = ["Batteries and other storage are not counted; the Monte Carlo run and the "
+           "energy hub study count them."]
     for m in scope.link_models:
         through = f"The grid counts only through {m.name}, up to {m.cap_mw_max:,.4g} MW"
         if m.model == "sampled_unit":

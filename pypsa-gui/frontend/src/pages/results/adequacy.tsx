@@ -178,6 +178,11 @@ export interface CoptPayload {
     /** P7: per-unit outage-rate provenance (library vs asset override). */
     units_provenance?: RateProvenanceEntry[]
   }
+  /** E7-02: which part of the network was screened, and what of its supply counts. */
+  site?: {
+    mode: 'hub_side' | 'whole_network'
+    statements: string[]
+  }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
   /** Phase 12d: the activity disclosure (see `ActivitySummary`). */
@@ -335,14 +340,21 @@ export function basisSuffix(
   return hours && hours > 0 ? `h / ${hours} h horizon` : 'h / horizon'
 }
 
+/** What the screening counts of the site and its grid link, in the backend's own sentences
+ *  (`copt_endpoint.site_statements`), so the tabs, the report and the workbook say the same. */
+export function SiteStatements({ lines, testId }: { lines?: string[] | null; testId: string }) {
+  if (!lines?.length) return null
+  return <p className="basis-full text-[11px] text-muted" data-testid={testId}>{lines.join(' ')}</p>
+}
+
 export function CoptChips({ copt, proxyEnsMwh }: {
   copt: CoptPayload | null
   proxyEnsMwh: number | null
 }) {
   if (!copt) return null
   const tip =
-    'COPT screening (analytic convolution): thermal-only, storage-excluded, ' +
-    'network-free. NOT comparable to a statutory standard. Its divergence ' +
+    'COPT screening (analytic convolution): no storage, and no line or link ' +
+    'limits inside the site. NOT comparable to a statutory standard. Its divergence ' +
     'from the LP proxy is the diagnostic.'
   const diverges =
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
@@ -353,7 +365,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         COPT screening
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
-        screening, thermal only
+        screening, no storage
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         LOLE {copt.metrics.lole_hours.toFixed(1)} {basisSuffix(copt.metrics)}
@@ -414,6 +426,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           screening ≫ proxy — storage/network carry the adequacy
         </span>
       )}
+      <SiteStatements lines={copt.site?.statements} testId="copt-site" />
     </div>
   )
 }

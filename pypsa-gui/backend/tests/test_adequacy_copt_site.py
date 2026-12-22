@@ -129,7 +129,10 @@ def test_a_link_never_failing_is_said_and_one_that_is_open_too():
         )
         assert modes["site_statements"] == out["site"]["statements"]
         first, *rest = out["site"]["statements"]
-        assert first == "Batteries and other storage are not counted."
+        assert (
+            first
+            == "Batteries and other storage are not counted; the Monte Carlo run and the energy hub study count them."
+        )
         return rest
 
     one_bus = "Limits of lines and links are not counted."

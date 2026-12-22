@@ -38,13 +38,14 @@ import {
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
+import { SiteStatements } from './adequacy'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
 import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
   analytic_convolution:
-    'COPT screening (analytic convolution): thermal-only, storage-excluded, ' +
-    'network-free. Not comparable to a statutory standard.',
+    'COPT screening (analytic convolution): no storage, and no line or link ' +
+    'limits inside the site. Not comparable to a statutory standard.',
   deterministic_scenario:
     'LP proxy (deterministic, perfect foresight, one realisation). Not ' +
     'comparable to a statutory standard.',
@@ -263,6 +264,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        <SiteStatements lines={modesPayload?.site_statements} testId="fmea-site" />
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (

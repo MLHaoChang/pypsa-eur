@@ -91,6 +91,17 @@ describe('CoptChips — the screening row', () => {
     expect(screen.getByText(/LOLE 1\.7 h/)).toBeTruthy()
     expect(screen.getByText(/EUE 33\.6 MWh/)).toBeTruthy()
   })
+  it('says what the figure counts, beside it', () => {
+    const statements = ['Batteries and other storage are not counted.',
+      'The grid counts only through tie, up to 12 MW and with its own outages.']
+    render(<CoptChips copt={coptPayload({ site: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
+    expect(screen.getByTestId('copt-site').textContent).toBe(statements.join(' '))
+    expect(screen.getByText('screening, no storage')).toBeTruthy()
+  })
+  it('says nothing about the site on a payload from before', () => {
+    render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
+    expect(screen.queryByTestId('copt-site')).toBeNull()
+  })
   it('flags divergence when the screening EUE dwarfs the LP proxy', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={2.0} />)
     expect(screen.getByText(/storage\/network carry the adequacy/)).toBeTruthy()

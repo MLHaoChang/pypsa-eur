@@ -310,7 +310,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
       engine: 'copt', label: 'COPT', metric: 'EUE / LOLE',
       value: copt
         ? `EUE ${trim(copt.metrics.eue_mwh)} MWh · LOLE `
-          + `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`
+          + `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}, batteries not counted`
         : null,
       fidelity: copt?.fidelity ?? 'analytic_convolution',
       storage: { text: '—', title: COPT_STORAGE_TIP, structural: true },

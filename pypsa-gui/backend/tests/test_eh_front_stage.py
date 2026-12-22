@@ -531,6 +531,20 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # E7-02: the screening's totals are the exact calculation's; those it ranks
+    # with stay beside them. Pinned here by value; the digest sees master's form.
+    totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    metrics = fmea["class_a"]["copt_metrics"]
+    exact, ranking = metrics["import_exact"], metrics["ranking_totals"]
+    assert {k: metrics[k] for k in totals} == {k: exact[k] for k in totals}
+    assert exact["lole_hours"] == pytest.approx(576.222945)
+    assert exact["eue_mwh"] == pytest.approx(12165.5376)
+    screening = {
+        **{k: ranking.get(k, v) for k, v in metrics.items() if k != "ranking_totals"},
+        "import_exact": {
+            k: v for k, v in exact.items() if k not in ("lolp_max", "by_period")
+        },
+    }
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,
@@ -543,6 +557,7 @@ def test_a_study_without_front_is_masters():
         ],
         "class_a": {
             **fmea["class_a"],
+            "copt_metrics": screening,
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
