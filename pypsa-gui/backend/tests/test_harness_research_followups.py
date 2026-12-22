@@ -294,6 +294,9 @@ def test_the_read_back_finds_an_unscrubbed_page_on_disk(granted, profile):
     base = Scripted([*_search_pair(), _row_call()], [{"type": "text", "text": "Done."}])
     _, run, _ = _run(granted, profile, base)
     assert not research._persisted_page_text(run, [])
+    # A line separator inside a record does not cut it into unreadable halves.
+    eventlog.record(run, "context/injected", kind="x", text="a\u2028b")
+    assert not research._persisted_page_text(run, [])
     eventlog.record(
         run,
         "context/injected",
