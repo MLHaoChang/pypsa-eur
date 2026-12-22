@@ -47,6 +47,8 @@ import re
 import pathlib
 from typing import Any
 
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
+
 logger = logging.getLogger(__name__)
 try:
     from gridspine.drivers.process_chain import truthy as _truthy
@@ -219,7 +221,7 @@ def _judge(value: float, limit: float, rule: dict) -> str:
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -2527,7 +2529,10 @@ def _lole_row(inp: _Inputs) -> dict:
     bound = _num(payload.get("critical_pocket_bound_h_per_year"))
     # E4-11: a staged plan meets the limit in every stage, so the row judges and
     # shows the stage that comes out worst on this row's own rule.
-    stages = [s for s in payload.get("stages") or [] if isinstance(s, dict)]
+    read = read_stages(payload)
+    if read is None:
+        return unknown(STAGES_UNREADABLE)
+    stages = read[0]
     stage = max(stages, key=lambda s: _lole_rank(s, limit), default=None)
     if stage is not None:
         mean = _num(stage.get("lole_h_per_year"))
@@ -2585,7 +2590,8 @@ def _lole_row(inp: _Inputs) -> dict:
                                "horizon_years": years,
                                **({} if stage is None else {"period": stage["period"]})},
                 verdict=verdict, assumed=assumed,
-                note=("" if stage is None else f"The worst of {len(stages)} periods, {stage['period']}. The goal holds in each of them. ")
+                note=("" if stage is None else f"This is the {stage['period']} period, the worst of {len(stages)}. "
+                      "The goal has to be met in every period. ")
                      + f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 

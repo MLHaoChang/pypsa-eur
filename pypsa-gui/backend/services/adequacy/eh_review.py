@@ -21,6 +21,7 @@ import math
 from typing import Any
 
 from models.energy_hub import MAX_EH_BUDGET_SOLVES
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, read_stages
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 _MC_MAX_DRAWS = 2000
@@ -29,7 +30,7 @@ _MC_MAX_DRAWS = 2000
 def _num(v) -> float | None:
     try:
         f = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -150,7 +151,13 @@ def review_report(report: dict, record: dict | None = None,
     ci = cert.get("lole_ci")
     # E4-11: a staged plan is judged on its worst stage, and so are the words
     # below; the average over all years stays in ``mc_lole_h_per_year``.
-    worst = cert.get("worst_stage") if isinstance(cert.get("worst_stage"), dict) else None
+    read = read_stages(cert)
+    stages, worst = read or ([], None)
+    if read is None:
+        verdict = lole = None
+        add("certification_unreadable", "high", STAGES_UNREADABLE, {},
+            "The stored result is damaged, so no verdict is given.",
+            [_action("run_eh_study", rerun.with_(), "run the reliability study again")])
     average = lole
     if worst is not None:
         lole = _num(worst.get("lole_h_per_year"))
@@ -159,7 +166,7 @@ def review_report(report: dict, record: dict | None = None,
           "lole_ci_per_horizon": ci, "draws": cert.get("draws"),
           "converged": cert.get("converged")}
     if worst is not None:
-        ev["stages"] = cert.get("stages")
+        ev["stages"] = stages
     if verdict == "fail":
         achieved0 = _num(report.get("achieved_ens_permyriad"))
         energy_limited = (achieved0 is not None and pack_ens
@@ -594,7 +601,7 @@ def review_report(report: dict, record: dict | None = None,
     findings.sort(key=lambda f: SEVERITY_ORDER.get(f["severity"], 9))
     summary = {
         "archetype": report.get("archetype"),
-        "certified": report.get("certified"),
+        "certified": False if read is None else report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
         "feeder_bound": (cert.get("feeder_bound")
@@ -602,7 +609,7 @@ def review_report(report: dict, record: dict | None = None,
         **({"rare_outages_held": cert["rare_outages_held"]}
            if isinstance(cert.get("rare_outages_held"), dict) else {}),
         "mc_lole_h_per_year": average,
-        **({"worst_stage": worst, "stages": cert.get("stages")} if worst else {}),
+        **({"worst_stage": worst, "stages": stages} if worst else {}),
         "target_lole_h": target,
         "ens_cap_permyriad": pack_ens,
         "achieved_ens_permyriad": achieved,

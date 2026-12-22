@@ -3,7 +3,7 @@
 // `review_report` from the report — and the report's own `mc_lole_h`; nothing
 // is re-computed here, only rounded for reading.
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
-import { inPeriod, judgedLole } from '../../utils/stageGoal'
+import { averageLole, inPeriod, judgedLole } from '../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { countsPartSteps } from '../results/StepClockNote'
 import { displayName } from '../../utils/displayName'
@@ -115,7 +115,7 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number, wher
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
   const s = review.summary ?? {}
   const verdict = typeof s.verdict === 'string' ? s.verdict : null
-  const lole = num(judgedLole(s.worst_stage, s.mc_lole_h_per_year ?? report?.mc_lole_h))
+  const lole = num(judgedLole(s.worst_stage, s.mc_lole_h_per_year ?? averageLole(report)))
   const where = inPeriod(s.worst_stage)
   const most = where && `${where}, the highest`
   const target = num(s.target_lole_h)

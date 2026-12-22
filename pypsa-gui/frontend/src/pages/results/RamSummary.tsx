@@ -1,10 +1,9 @@
 // DC chain 18 (Step 4, "Where it can fail"): the shortfall against the goal and the
 // single-point-of-failure count, shown in Guided and Expert alike so Expert never
 // shows less. Nothing is computed here: the figures are the hub headline's own.
-import type { EhStage } from '../../api/simulation'
 import ResultState from '../../components/ResultState'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
-import { judgedLole } from '../../utils/stageGoal'
+import { averageLole, judgedLole } from '../../utils/stageGoal'
 import { StageGoalList } from '../../components/StageGoalList'
 import { correctedReason, studyCorrected, studyOutOfDate } from '../../utils/correctedStudy'
 import { ReliabilityBullet } from '../hubDesign/cards/ResultsHeadline'
@@ -18,7 +17,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, running)
-  const lole = judgedLole(review?.summary?.worst_stage, review?.summary?.mc_lole_h_per_year ?? report?.mc_lole_h)
+  const lole = judgedLole(review?.summary?.worst_stage, review?.summary?.mc_lole_h_per_year ?? averageLole(report))
   const target = review?.summary?.target_lole_h ?? null
   // DC-02 (owner): a dispatch solve with no edit since does not make the study out of date.
   const earlierSolve = studyFromEarlierSolve(review, study)
@@ -34,8 +33,8 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
       ) : (
         <ResultState state="not_run" reason="The reliability study has not run. Run it to compare the expected shortfall (h/yr) with the goal." />
       )}
-      <StageGoalList stages={report?.sections?.certification?.payload?.stages as EhStage[] | null | undefined}
-        worst={review?.summary?.worst_stage?.period} goal={target != null} />
+      <StageGoalList stages={report?.sections?.certification?.payload?.stages}
+        worst={report?.sections?.certification?.payload?.worst_stage} goal={target != null} />
       {lole != null && corrected && (
         <p data-testid="ram-summary-corrected" className="text-[11px] text-warn">{correctedReason(study)}</p>
       )}

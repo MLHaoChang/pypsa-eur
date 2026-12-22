@@ -3,7 +3,35 @@
 // SPDX-License-Identifier: MIT
 // E4-11: a goal in h/yr holds in every period of a staged plan. The verdict comes from the worst period, so the
 // figures beside a verdict are that period's, never the average over all years.
-import type { EhStage } from '../api/simulation'
+import type { EhReferenceDesignReport, EhStage } from '../api/simulation'
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function readable(s: unknown): s is EhStage {
+  if (!s || typeof s !== 'object') return false
+  const { period, years, lole_h_per_year: hours, lole_ci_h_per_year: ci } = s as Partial<Record<keyof EhStage, unknown>>
+  return typeof period === 'string' && period !== '' && period.length <= 40 && isNumber(years) && years > 0
+    && isNumber(hours) && hours >= 0 && Array.isArray(ci) && ci.length === 2 && ci.every(isNumber)
+}
+
+/** The periods of a stored study: [] with one period, null when any of them cannot be read. A study travels with an
+ *  exported project, so its fields can hold anything; nothing is judged on the periods that are left. */
+export function readStages(stages: unknown, worst: unknown): { stages: EhStage[]; worst: EhStage | null } | null {
+  if (stages == null && worst == null) return { stages: [], worst: null }
+  if (!Array.isArray(stages) || !stages.every(readable) || !worst || typeof worst !== 'object') return null
+  const named = stages.find(s => s.period === (worst as Partial<EhStage>).period)
+  return named ? { stages, worst: named } : null
+}
+
+/** What the pages say when a period of a stored study cannot be read (the server's `STAGES_UNREADABLE`). */
+export const STAGES_UNREADABLE = "The study's periods cannot be read. Run the reliability study again."
+
+/** The study's average over the plan, or null when its periods cannot be read: the average alone could look like a goal
+ *  that is met. */
+export function averageLole(report: EhReferenceDesignReport | null | undefined): number | null {
+  const p = report?.sections?.certification?.payload
+  return p && !readStages(p.stages, p.worst_stage) ? null : report?.mc_lole_h ?? null
+}
 
 /** The hours per year a verdict is about: the worst period's, or the plan's when it has one period. */
 export function judgedLole(

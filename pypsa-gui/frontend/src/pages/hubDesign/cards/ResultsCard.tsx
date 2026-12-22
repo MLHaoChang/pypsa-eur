@@ -7,7 +7,7 @@ import { Download, FileText } from 'lucide-react'
 import Kpi from '../../../components/Kpi'
 import ResultState from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
-import { judgedLole } from '../../../utils/stageGoal'
+import { averageLole, judgedLole } from '../../../utils/stageGoal'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
@@ -197,9 +197,10 @@ export function ResultsCard() {
   const freshnessUnknown = !outOfDate && study?.edited_since_study !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
-    lole: judgedLole(summary.worst_stage, summary.mc_lole_h_per_year ?? report?.mc_lole_h),
+    lole: judgedLole(summary.worst_stage, summary.mc_lole_h_per_year ?? averageLole(report)),
     period: summary.worst_stage?.period ?? null,
     stages: report ? certificationPayload(report)?.stages : null,
+    worstStage: report ? certificationPayload(report)?.worst_stage : null,
     target: summary.target_lole_h ?? null,
     horizonYears: horizonYearsOf(report),
     stale,

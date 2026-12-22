@@ -716,7 +716,7 @@ export function McPanel() {
                   )}
                 </span>
               )}
-              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage?.period} goal />
+              <StageGoalList stages={result?.goal?.stages} worst={result?.goal?.worst_stage} goal />
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}

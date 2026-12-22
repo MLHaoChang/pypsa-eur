@@ -897,7 +897,10 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
     body = _poll(client)
     assert "per period" in body["warning"]
     # E4-11: the loop's word can differ from the study's, which judges every period.
-    assert "judges the goal on average over the plan" in body["warning"]
+    assert (
+        "judges the goal on average over the plan, so the goal can still be missed in one period. "
+        "Run the Monte Carlo study afterwards: it judges every period."
+    ) in body["warning"]
     assert set(body["iterations"][0]["mc"]["by_period"]) == {"2030", "2040"}
 
 

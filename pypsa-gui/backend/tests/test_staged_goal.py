@@ -270,7 +270,34 @@ def test_the_report_lists_every_period():
 
     rows = dict(_t_certification(_late_failure().payload).rows)
     assert "4.38 h/yr" in rows["Period 2035 (worst, gives the verdict)"]
-    assert rows["Period 2030"].endswith("pass")
+    assert rows["Period 2030"].endswith(": goal reached")
+    assert rows["Period 2035 (worst, gives the verdict)"].endswith(": goal missed")
+
+
+def test_the_report_s_interval_is_per_year_like_its_figure():
+    """``lole_ci`` holds hours over the whole plan; the row says h/yr."""
+    from services.reports.evidence import _t_certification
+
+    row = "LOLE interval"
+    payload = {"lole_ci": [42.0, 46.5], "horizon_years": 15.0}
+    assert dict(_t_certification(payload).rows)[row] == "2.80 – 3.10 h/yr"
+    staged = dict(_t_certification(_late_failure().payload).rows)[row]
+    assert staged.endswith("h/yr on average over the plan")
+    for years in (None, 0.0):
+        broken = {**payload, "horizon_years": years}
+        assert "h/yr" not in dict(_t_certification(broken).rows)[row]
+
+
+@pytest.mark.parametrize(
+    "word, says", [("inconclusive", ": not decided"), (None, " years")]
+)
+def test_a_period_row_says_the_page_s_words_and_nothing_without_a_goal(word, says):
+    from services.reports.evidence import _t_certification
+
+    stage = {"period": "2030", "years": 5.0, "lole_h_per_year": 1.0}
+    stage |= {"lole_ci_h_per_year": [0.5, 1.5], "verdict": word}
+    rows = dict(_t_certification({"stages": [stage], "worst_stage": stage}).rows)
+    assert rows["Period 2030 (worst, gives the verdict)"].endswith(says)
 
 
 def test_without_a_goal_the_periods_are_listed_without_a_verdict():

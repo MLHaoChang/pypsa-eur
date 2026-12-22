@@ -47,6 +47,9 @@ import math
 
 __all__ = [
     "LOOP_JUDGES_THE_AVERAGE",
+    "STAGES_UNREADABLE",
+    "finite",
+    "read_stages",
     "deciding_outages",
     "event_hours",
     "goal_fields",
@@ -148,8 +151,8 @@ def lole_verdict(
 
 #: Said beside a loop's verdict on a staged plan until the loops judge every stage (E4-11, second part).
 LOOP_JUDGES_THE_AVERAGE = (
-    "This loop judges the goal on average over the plan, while the Energy Hub study and the Monte Carlo result "
-    "judge every period. A plan that reaches the goal here can still miss it in one period."
+    "This search judges the goal on average over the plan, so the goal can still be missed in one period. "
+    "Run the Monte Carlo study afterwards: it judges every period."
 )
 
 #: How bad a stage's word is, for both LOLE rules (``lole_verdict`` and the
@@ -199,6 +202,62 @@ def stage_verdicts(by_period, goal_h_per_year: float | None, judge) -> dict | No
         )
     worst = max(stages, key=lambda s: (_RANK[s["verdict"]], s["lole_h_per_year"]))
     return {"verdict": worst["verdict"], "stages": stages, "worst": worst}
+
+
+#: What a reader says when ``read_stages`` finds a period it cannot read.
+STAGES_UNREADABLE = (
+    "The study's periods cannot be read. Run the reliability study again."
+)
+
+
+def finite(v) -> float | None:
+    """A number of a stored record as a float; None for anything else, a
+    truth value, infinity and an integer too large for a float included."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _readable_stage(s) -> bool:
+    if not isinstance(s, dict):
+        return False
+    period, ci, word = s.get("period"), s.get("lole_ci_h_per_year"), s.get("verdict")
+    if not isinstance(period, str) or not 0 < len(period) <= 40:
+        return False
+    if not isinstance(ci, (list, tuple)) or len(ci) != 2:
+        return False
+    years, hours, lo, hi = map(finite, (s.get("years"), s.get("lole_h_per_year"), *ci))
+    if None in (years, hours, lo, hi) or years <= 0 or hours < 0 or lo > hi:
+        return False
+    bound = s.get("critical_pocket_bound_h_per_year")
+    if bound is not None and (finite(bound) is None or finite(bound) < 0):
+        return False
+    return word is None or (isinstance(word, str) and word in _RANK)
+
+
+def read_stages(payload: dict) -> tuple[list[dict], dict | None] | None:
+    """``(stages, worst)`` of a STORED certification, ``([], None)`` for a plan
+    with one period. A study record travels with an exported project, so its
+    fields can hold anything: None when any stage, or the one named the worst,
+    cannot be read. The reader then says ``STAGES_UNREADABLE`` and judges
+    nothing, never the stages that are left."""
+    stages, worst = payload.get("stages"), payload.get("worst_stage")
+    if stages is None and worst is None:
+        return [], None
+    if not isinstance(stages, list) or not stages or not isinstance(worst, dict):
+        return None
+    if not all(map(_readable_stage, stages)):
+        return None
+    by_period = {s["period"]: s for s in stages}
+    name = worst.get("period")
+    if len(by_period) < len(stages) or not isinstance(name, str):
+        return None
+    named = by_period.get(name)
+    return None if named is None else (stages, named)
 
 
 def plan_verdict(metrics: dict, target_h, max_draws) -> dict:

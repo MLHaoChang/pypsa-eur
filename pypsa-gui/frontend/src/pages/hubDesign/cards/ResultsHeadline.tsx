@@ -322,7 +322,7 @@ export function ResultsHeadline({ reliability, cost, costEur = null, ci, freshne
           stale={reliability.stale === true} freshnessUnknown={freshnessUnknown}
           feederBound={reliability.feederBound === true} belowFloor={reliability.belowFloor === true} period={reliability.period} />
       )}
-      <StageGoalList stages={reliability.stages} worst={reliability.period} goal={reliability.target != null} />
+      <StageGoalList stages={reliability.stages} worst={reliability.worstStage} goal={reliability.target != null} />
     </section>
   )
 }

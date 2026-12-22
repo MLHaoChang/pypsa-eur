@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { EhReferenceDesignReport, EhStage, McGoalVerdict } from '../api/simulation'
 import { certificationHeadline } from '../pages/results/EhReferenceDesignPanel'
 import { mcGoalText } from '../pages/results/McPanel'
+import { averageLole, STAGES_UNREADABLE } from '../utils/stageGoal'
 import { StageGoalList } from './StageGoalList'
 
 const stage = (period: string, years: number, h: number, verdict: string | null): EhStage =>
@@ -14,7 +15,7 @@ const stages = [stage('2030', 5, 0, 'pass'), stage('2035', 10, 4.38, 'fail')]
 
 describe('a staged plan against its goal (E4-11)', () => {
   it('lists every period with its years and result', () => {
-    render(<StageGoalList stages={stages} worst="2035" goal />)
+    render(<StageGoalList stages={stages} worst={stages[1]} goal />)
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
       '2030 (5 years): 0 h/yr [0.00–0.00], goal reached',
       '2035 (10 years): 4.38 h/yr [4.38–4.38], goal missed (worst)',
@@ -22,9 +23,10 @@ describe('a staged plan against its goal (E4-11)', () => {
   })
 
   it('never rounds a small shortfall to zero, and says when a period was not judged', () => {
-    render(<StageGoalList stages={[stage('2030', 1, 0.004, null)]} worst="2030" goal />)
+    const small = { ...stage('2030', 1, 0.004, null), lole_ci_h_per_year: [0, 0.008] as [number, number] }
+    render(<StageGoalList stages={[small]} worst={small} goal />)
     expect(screen.getByRole('listitem').textContent)
-      .toBe('2030 (1 year): under 0.01 h/yr [0.00–0.00], not checked (worst)')
+      .toBe('2030 (1 year): under 0.01 h/yr [0.00–under 0.01], not checked (worst)')
   })
 
   it('names at most five missed periods', () => {
@@ -35,6 +37,30 @@ describe('a staged plan against its goal (E4-11)', () => {
       .toBe('Goal missed in 2030, 2035, 2040, 2045, 2050 and 2 more, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
     expect(mcGoalText({ ...goal, stages: many.slice(5) }))
       .toBe('Goal missed in 2055 and 2060, worst in 2060: 35 h/yr. The goal is 3 h/yr in every period.')
+  })
+
+  const good = { ...stages[0] }
+  it.each([
+    ['not a list', 'x', good], ['an entry that is not a record', [good, null], good],
+    ['no name', [{ ...good, period: undefined }], good], ['a name that is an object', [{ ...good, period: {} }], good],
+    ['no years', [{ ...good, years: 0 }], good], ['hours as text', [{ ...good, lole_h_per_year: '1' }], good],
+    ['one end of the range', [{ ...good, lole_ci_h_per_year: [0] }], good],
+    ['endless range', [{ ...good, lole_ci_h_per_year: [0, Infinity] }], good],
+    ['no worst period', [good], null], ['a worst period that is not listed', [good], { period: '2050' }],
+  ])('judges nothing when a stored period cannot be read: %s', (_name, bad, worst) => {
+    render(<StageGoalList stages={bad} worst={worst} goal />)
+    expect(screen.queryByTestId('stage-goal-list')).toBeNull()
+    expect(screen.getByTestId('stage-goal-unreadable').textContent).toBe(STAGES_UNREADABLE)
+    const payload = { lole_h_per_year: 1, mc_lole_h: 1, horizon_years: 15, verdict: 'pass', stages: bad, worst_stage: worst }
+    const report = { mc_lole_h: 1, sections: { certification: { payload } } } as unknown as EhReferenceDesignReport
+    expect(certificationHeadline(report)).toBeNull()
+    expect(averageLole(report)).toBeNull()
+  })
+
+  it('keeps the average of a plan with one period', () => {
+    const report = { mc_lole_h: 1, sections: { certification: { payload: { mc_lole_h: 1 } } } } as unknown as EhReferenceDesignReport
+    expect(averageLole(report)).toBe(1)
+    expect(averageLole({ mc_lole_h: 2 } as EhReferenceDesignReport)).toBe(2)
   })
 
   it('shows nothing for a plan with one period', () => {

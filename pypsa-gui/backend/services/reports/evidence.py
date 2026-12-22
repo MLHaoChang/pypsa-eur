@@ -46,6 +46,7 @@ from services.adequacy.study_report import (
     SECTION_ORDER,
 )
 from services.adequacy.eh_report import CONNECTION_TOL_MW
+from services.adequacy.lole_verdict import STAGES_UNREADABLE, finite, read_stages
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
 
@@ -506,26 +507,42 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
         source_path="/sections")
 
 
+#: A period's stored word in the words of the results page (UX (68)).
+_GOAL_WORDS = {"pass": "goal reached", "fail": "goal missed", "inconclusive": "not decided"}
+
+
 def _stage_rows(payload: dict) -> list[tuple[str, str]]:
     """One row per period of a staged plan; the one the verdict comes from says so."""
-    worst = (payload.get("worst_stage") or {}).get("period")
+    read = read_stages(payload)
+    if read is None:
+        return [("Periods", STAGES_UNREADABLE)]
+    stages, worst = read
+    worst = worst and worst["period"]
     return [
         (f"Period {s.get('period')}" + (" (worst, gives the verdict)" if s.get("period") == worst else ""),
          f"{F.fmt_number(s.get('lole_h_per_year'), unit='h/yr', digits=2)}, "
          f"{F.fmt_ci(s.get('lole_ci_h_per_year'), unit='h/yr')}, "
-         f"over {F.fmt_number(s.get('years'))} years: {F.fmt_text(s.get('verdict'))}")
-        for s in payload.get("stages") or []
+         f"over {F.fmt_number(s.get('years'))} years"
+         + (f": {_GOAL_WORDS.get(s['verdict'], 'not checked')}" if s.get("verdict") else ""))
+        for s in stages
     ]
 
 
 def _t_certification(payload: dict) -> EvidenceTable:
+    # ``lole_ci`` holds hours over the whole plan; the rows here are h/yr.
+    years, ci = finite(payload.get("horizon_years")) or 0.0, payload.get("lole_ci")
+    ends = [finite(x) for x in ci] if isinstance(ci, (list, tuple)) else []
+    ci = [x / years for x in ends] if years > 0 and None not in ends else None
+    # E4-11: no verdict stands on periods that cannot be read.
+    verdict = None if read_stages(payload) is None else payload.get("verdict")
+    average = " on average over the plan" if payload.get("stages") else ""
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)
-         + (" on average over the plan" if payload.get("stages") else "")),
-        ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
+         + average),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr") + (average if ci else "")),
         # E4-11: a staged plan is judged period by period; the figure above is the average.
         *_stage_rows(payload),
         ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
@@ -535,7 +552,7 @@ def _t_certification(payload: dict) -> EvidenceTable:
          f"{F.fmt_number(payload.get('draws_requested'))}"),
         ("Converged", F.fmt_number(payload.get("converged"))),
         ("ENS target met by the plan", F.fmt_number(payload.get("ens_met"))),
-        ("Verdict", F.fmt_text(payload.get("verdict"))),
+        ("Verdict", F.fmt_text(verdict)),
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]

@@ -23,7 +23,6 @@ import {
   type EhLeverTable,
   type EhPipelineStage,
   type EhRareOutagesHeld,
-  type EhStage,
   type EhRedundancyTable,
   type EhReferenceDesignReport,
   type EhScrVerdict,
@@ -32,6 +31,7 @@ import {
   type EhStudyRequestBody,
 } from '../../api/simulation'
 import { StageGoalList } from '../../components/StageGoalList'
+import { readStages, STAGES_UNREADABLE } from '../../utils/stageGoal'
 import { useUIStore } from '../../store/uiStore'
 import { MAX_GOAL_DRAWS, goalText, useReliabilityGoal } from '../../hooks/useReliabilityGoal'
 import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
@@ -341,7 +341,9 @@ export function certificationHeadline(report: EhReferenceDesignReport): {
   if (!payload) return null
   // A report stored by a build without `lole_h_per_year` carried the LOLE as
   // `mc_lole_h` on a one-year basis (merge 2026-09-28).
-  const worst = payload.worst_stage as EhStage | null | undefined
+  const periods = readStages(payload.stages, payload.worst_stage)
+  if (!periods) return null
+  const worst = periods.worst
   const perYear = worst ? worst.lole_h_per_year : typeof payload.lole_h_per_year === 'number'
     ? payload.lole_h_per_year
     : typeof payload.mc_lole_h === 'number' ? payload.mc_lole_h : null
@@ -1346,6 +1348,7 @@ export function EhReferenceDesignPanel() {
   const meCarriers = report ? multiEnergyCarrierEntries(report) : []
   const meLoads = report ? multiEnergyLoadEntries(report) : []
   const certification = report ? certificationPayload(report) : null
+  const certificationReadable = readStages(certification?.stages, certification?.worst_stage) !== null
   const fmeaTop = report ? fmeaTopModes(report) : []
   const fmeaClassABlock = report ? fmeaClassA(report) : null
   const fmeaClassAReason = fmeaClassABlock?.status === 'not_established'
@@ -1837,7 +1840,10 @@ export function EhReferenceDesignPanel() {
                   <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     MC LOLE certification
                   </h4>
-                  {certification && certification.mc_lole_h != null && (
+                  {certification && !certificationReadable && (
+                    <p data-testid="eh-certification-unreadable" className="text-[11px] text-warn">{STAGES_UNREADABLE}</p>
+                  )}
+                  {certification && certificationReadable && certification.mc_lole_h != null && (
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                       <span data-testid="eh-certification-lole">
                         <span className="text-muted">LOLE </span>
@@ -1850,7 +1856,7 @@ export function EhReferenceDesignPanel() {
                             : ''}
                         </span>
                       </span>
-                      <StageGoalList stages={certification.stages} worst={cert?.period} goal={cert?.target != null} />
+                      <StageGoalList stages={certification.stages} worst={certification.worst_stage} goal={cert?.target != null} />
                       {certification.eue_mwh != null && (
                         <span data-testid="eh-certification-eue">
                           <span className="text-muted">EUE </span>

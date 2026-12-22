@@ -1617,7 +1617,85 @@ def test_lole_row_judges_a_staged_plan_on_its_worst_period(tmp_path, late, verdi
     payload = study["report"]["sections"]["certification"]["payload"]
     payload.update(horizon_years=15.0, verdict=verdict if verdict != "warn" else "inconclusive",
                    stages=[stage("2030", 5.0, 0.0, 0.0, 0.0), stage("2035", 10.0, *late)])
+    payload["worst_stage"] = payload["stages"][1]
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
     assert row["verdict"] == verdict
     assert row["project_value"]["lole_h_per_year"] == late[0] and row["project_value"]["period"] == "2035"
-    assert "worst of 2 periods, 2035" in row["note"]
+    assert row["note"].startswith(
+        "This is the 2035 period, the worst of 2. The goal has to be met in every period. "
+    )
+
+
+ODD = [None, True, 0, -1, 10**400, float("nan"), float("inf"), "", "x" * 400, "1", [], [None], [1, 2, 3], {}, {"a": 1}]
+#: The values above that a field may hold.
+FINE = {
+    ("period", "1"),
+    ("lole_h_per_year", "0"),
+    ("critical_pocket_bound_h_per_year", "0"),
+    ("critical_pocket_bound_h_per_year", "None"),
+    ("verdict", "None"),
+}
+
+
+def _odd_stages():
+    """``(stages, worst_stage)`` of a stored study with one odd value each."""
+    good = {"period": "2030", "years": 5.0, "lole_h_per_year": 0.0, "lole_ci_h_per_year": [0.0, 0.0], "verdict": "pass"}
+    later = {**good, "period": "2035"}
+    for v in ODD:
+        yield v, good
+        yield [good, v], good
+        yield [good, later], v
+        yield [good, later], {**good, "period": v}
+        for i in (0, 1):
+            ci = [0.0, 0.0]
+            ci[i] = v
+            if (repr(v) != "0") and not (v == -1 and i == 0):
+                yield [good, {**later, "lole_ci_h_per_year": ci}], good
+        for key in (*good, "critical_pocket_bound_h_per_year"):
+            if (key, str(v)) not in FINE:
+                yield [good, {**later, key: v}], good
+    for key in ("period", "years", "lole_h_per_year", "lole_ci_h_per_year"):
+        yield [good, {k: x for k, x in later.items() if k != key}], good
+    yield [good, good], good
+    yield [good, later], {**good, "period": "2050"}
+
+
+def test_a_damaged_period_of_an_imported_study_is_unknown_for_every_reader(tmp_path):
+    """Security (15): the record travels with an exported project. No reader raises, and none passes the periods left."""
+    from services.adequacy.eh_review import review_report
+    from services.adequacy.lole_verdict import STAGES_UNREADABLE
+    from services.adequacy.verdict_line import verdict_line
+    from services.reports.evidence import _t_certification
+
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _study(0.0, [0.0, 0.0], target=3.0)
+    payload = study["report"]["sections"]["certification"]["payload"]
+    payload.update(horizon_years=15.0, verdict="pass", mc_lole_h=0.0)
+    study["report"].update(certified=True, mc_lole_h=0.0)
+    inp = G._Inputs(d, n, None, None, study, False)
+    count = 0
+    for stages, worst in _odd_stages():
+        if stages is None and worst is None:
+            continue
+        payload.update(stages=stages, worst_stage=worst)
+        case = f"{str(stages)[:200]} / {str(worst)[:80]}"
+        row = G._lole_row(inp)
+        assert (row["verdict"], row["note"]) == ("unknown", STAGES_UNREADABLE), case
+        rows = dict(_t_certification(payload).rows)
+        assert rows["Periods"] == STAGES_UNREADABLE and "pass" not in rows["Verdict"], case
+        out = review_report(study["report"])
+        assert out["summary"]["verdict"] is None and out["summary"]["certified"] is False, case
+        assert out["summary"]["mc_lole_h_per_year"] is None and "worst_stage" not in out["summary"], case
+        assert [f["title"] for f in out["findings"] if f["id"].startswith("certification")] == [STAGES_UNREADABLE], case
+        assert verdict_line(out["summary"]) == "The study could not certify reliability", case
+        count += 1
+    assert count > 100
+
+
+@pytest.mark.parametrize("ci", ODD)
+@pytest.mark.parametrize("years", [15.0, *ODD])
+def test_the_report_s_interval_reads_any_stored_value(ci, years):
+    from services.reports.evidence import _t_certification
+
+    _t_certification({"lole_ci": ci, "horizon_years": years})
+    _t_certification({"lole_ci": [0.0, ci], "horizon_years": years})
