@@ -15,11 +15,10 @@ the project's investment periods (``electrolyser_new_{year}``), so a project bui
 
 from __future__ import annotations
 
-import json
 import logging
-import pathlib
-import re
 from dataclasses import dataclass
+
+from services import template_marker
 
 _log = logging.getLogger(__name__)
 
@@ -37,7 +36,6 @@ LOAD_KINDS = (
 #: The network tables a site's loads are in: a consumer that makes a product is a Link.
 _TABLES = {"Load": "loads", "Link": "links"}
 _YEAR = "{year}"
-_TEMPLATES = pathlib.Path(__file__).parent.parent / "project_templates"
 
 
 @dataclass(frozen=True)
@@ -55,16 +53,7 @@ def _stated_loads(marker: dict | None) -> list[dict]:
         return []
     site = marker.get("site")
     if site is None:
-        tid = marker.get("id")
-        if not isinstance(tid, str) or not re.fullmatch(r"[a-z0-9_]+", tid):
-            return []
-        try:
-            shipped = json.loads(
-                (_TEMPLATES / tid / "eh_template.json").read_text("utf-8")
-            )
-        except (OSError, ValueError):
-            return []
-        site = shipped.get("site") if isinstance(shipped, dict) else None
+        site = (template_marker.shipped_marker(marker.get("id")) or {}).get("site")
     rows = site.get("loads") if isinstance(site, dict) else None
     out = []
     for r in rows if isinstance(rows, list) else []:

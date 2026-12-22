@@ -41,6 +41,7 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
+import re
 import uuid
 from dataclasses import dataclass
 
@@ -295,4 +296,15 @@ def read_marker(project_dir) -> dict | None:
     """The project's template metadata (its base's for a case), or None."""
     path = source_path(project_dir)
     raw = _read_json(path) if path is not None else None
+    return raw if isinstance(raw, dict) else None
+
+
+def shipped_marker(template_id) -> dict | None:
+    """The metadata template ``template_id`` ships today, whatever a project
+    holds; None for an id that is no shipped template (an id comes from a
+    project's file, so only a plain name is ever put in a path)."""
+    if not isinstance(template_id, str) or not re.fullmatch(r"[a-z0-9_]+", template_id):
+        return None
+    folder = pathlib.Path(__file__).parent.parent / "project_templates"
+    raw = _read_json(folder / template_id / MARKER_FILE)
     return raw if isinstance(raw, dict) else None

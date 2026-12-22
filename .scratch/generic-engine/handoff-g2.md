@@ -22,7 +22,7 @@ WECC MVS, "Interim Data Center Load Representation in the WECC Composite Load Mo
 
 These add to L1 to L8 and to UX's five conditions. Except where a line says "done", they are **not in the pushed commit**.
 
-**GK GridSpine (9)** `session_01G7qCunJt3QEuSrQaq8jNCQ`
+**GK GridSpine (9)**, replaced by (10) `session_01G7qCukigTbf5qMiHJFbkrA`; the GO with L1 to L8 and M1 to M8 stands
 
 - **M1** Only the chip changes. Every count, README line or readiness check that treats `missing` as open keeps doing so for a static load. Test: a case with one static load does not read as complete.
 - **M2** The kind carries its source, written at drafting: from the project's template, or the user's pick. The form shows which. Never worked out later by comparing with the site facts. The gatekeeper's example: tagged like the draft's other values, plain text read as the user's entry.
@@ -60,7 +60,7 @@ These add to L1 to L8 and to UX's five conditions. Except where a line says "don
 - Run `.scratch/generic-engine/g2_export_all.py` on the templates for the before-and-after list of the PR body (L8). It calls `psse_campus` without `load_kinds`, so pass them. Cooling and offices change on both data centres.
 - Shots, Guided and Expert: a mixed case (IT, electrolysis, not stated; also dark), the older run, the form.
 - `mp-code-review`, mutants on `site_facts.py` and `campus_bundle.py`, `scripts/coord/prepush.sh`.
-- Reviews: GK GridSpine (9), UX (66), GK app (7) `session_01G7qCuje3dK4SLk9ZUMaGsH`, second pass (15) `session_01G7qCumFoxMknDZ4qG1YRyL`. #3062 and #3079 also change `campus_bundle.py`, #3081 `campus_electrical_service.py`.
+- Reviews: GK GridSpine (10), UX (66), GK app (7) `session_01G7qCuje3dK4SLk9ZUMaGsH`, second pass (15) `session_01G7qCumFoxMknDZ4qG1YRyL`. #3062 and #3079 also change `campus_bundle.py`, #3081 `campus_electrical_service.py`.
 
 ## G1: field names, settled with P0
 
@@ -76,3 +76,9 @@ From the planning lead, files on `claude/reliability-network-spec` @fd8d1d367f06
 ## Then
 
 The rest of G1, G0 (state in the earlier hand-off), G4, G3 after #3059.
+
+## Tests run, all passed
+
+On 0d536cdb, except that `test_template_marker` and `test_site_facts` ran again after the shipped marker file moved behind `template_marker.shipped_marker` (a guard test had failed on it).
+
+gridspine: `test_dyr_dc48`, `test_campus_bundle`, `test_campus_psse_driver`, `test_campus` (309). App: `test_site_facts`, `test_campus_psse_bundles`, `test_campus_psse_declared_plant`, `test_template_marker`, `test_eh_ammonia_staged`. Screen: `CampusPsseSection.test.tsx` (24), type check. Not run: the other app tests that read `eh_template.json`, the rest of the frontend, prepush, CI. The re-recorded byte pins moved only README.md, manifest.json, model_assignment.csv and dc_load_models.csv.
