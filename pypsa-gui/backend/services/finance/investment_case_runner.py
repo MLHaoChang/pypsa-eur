@@ -254,6 +254,9 @@ def staleness(stored: dict | None, current: tuple[str, dict] | None,
                    assumptions_hash=stored_hash, current_hash=None)
     else:
         changed = [x.field for x in v.broken if x.dst.startswith(studies.IC_PART)]
+        if "commercial" in changed:
+            # Which rules reach the case follows from the commercial config: the app did not change.
+            changed = [x for x in changed if x != "case_rules"]
         out.update(changed=sorted(changed) if stale else [],
                    reason=None if not stale else ("inputs_changed" if changed else "hash_differs"),
                    assumptions_hash=stored_hash, current_hash=current[0])
