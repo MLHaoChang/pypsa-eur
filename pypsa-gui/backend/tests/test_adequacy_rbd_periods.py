@@ -445,6 +445,10 @@ def test_load_shedding_is_never_named_as_a_unit_without_a_derate():
     n.add("Generator", "shed", bus="it_bus", carrier="load_shedding", p_nom=99.0)
     n.add("Generator", "unbuilt", bus="it_bus", p_nom=0.0)
     n.generators.loc[["shed", "unbuilt"], ["build_year", "lifetime"]] = [2035, 40]
+    # Nor is a unit whose output follows a series: its nameplate credits nothing.
+    n.add("Generator", "pv_2035", bus="it_bus", p_nom=9.0)
+    n.generators.loc["pv_2035", ["build_year", "lifetime"]] = [2035, 40]
+    n.generators_t.p_max_pu["pv_2035"] = 0.5
     models = rbd.period_rbds(n)
     assert rbd.undrawn_generators(n, models) == ["genset_new_2035"]
 

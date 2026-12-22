@@ -244,6 +244,50 @@ def test_the_report_source_carries_that_the_network_is_staged(tmp_path):
     assert src["ram_record"] == {"record": {"run_id": "r1"}, "staged": True}
 
 
+@pytest.mark.parametrize("staged_network", [True, False])
+def test_a_report_on_an_open_project_reads_whether_it_is_staged(
+    monkeypatch, tmp_path, staged_network
+):
+    """The whole way from the open network to the RAM record's source."""
+    from fastapi import HTTPException
+
+    from routers import reports
+    from routers import results as results_router
+    from services import flow_service
+    from services.provenance_graph import runs
+    from services.pypsa_service import PyPSAService
+
+    ctx = SimpleNamespace(
+        network=staged() if staged_network else flat(),
+        loaded_project="p1",
+        project_uuid="other",
+    )
+    for name in ("get_context", "get_active_context"):
+        monkeypatch.setattr(PyPSAService, name, classmethod(lambda cls, *a: ctx))
+    monkeypatch.setattr(
+        runs, "settled_digest_set", lambda ctx, quiet: (True, ("fp", frozenset()))
+    )
+
+    def no_case(**_):
+        raise HTTPException(404, "no case")
+
+    monkeypatch.setattr(results_router, "get_investment_case_report", no_case)
+    monkeypatch.setattr(results_router, "_state", {})
+    monkeypatch.setattr(flow_service, "read_template", lambda d: {"id": "t"})
+    monkeypatch.setattr(reports, "_current_eh_report", lambda: None)
+    for name in ("_study_load_sources", "_study_time_base_source", "_study_ram_source"):
+        monkeypatch.setattr(reports, name, lambda *a: {})
+    (tmp_path / BC.RAM_FILE).write_text(json.dumps({"run_id": "r1"}))
+    out = reports._current_chapter_sources(
+        SimpleNamespace(
+            directory=tmp_path, uuid="p1", org_id="o", name="p1", registry_key="p1"
+        )
+    )
+    lines = C.ram_record_lines(out["ram_record"])
+    assert any(line.startswith("Out of date:") for line in lines) is staged_network
+    assert not any(line.startswith("Not checked:") for line in lines)
+
+
 def test_the_chain_feedback_judges_the_worst_period():
     from services.study_chain import feedback_template as FT
 
@@ -263,15 +307,22 @@ def test_the_chain_feedback_judges_the_worst_period():
         assert said in got["source"], got["source"]
 
 
-def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period():
-    """The worst period is 2035; the floor and ``genset_1``'s derate rest on
-    2027, where it is assumed failed."""
+@pytest.mark.parametrize(
+    ("unknown", "cover"),
+    [({"genset_1": 2027}, 2027), ({"genset_1": 2027, "genset_new_2035": 2035}, 2035)],
+)
+def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period(unknown, cover):
+    """The worst period is 2035. First the floor and ``genset_1``'s derate rest
+    on 2027 instead; then no one period's diagram names both units."""
     from services.study_chain import feedback_template as FT
 
     n = staged()
-    n.generators.loc["genset_1", "carrier"] = "unknown"
-    n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
+    for name in unknown:
+        n.generators.loc[name, "carrier"] = "unknown"
+        n.generators.loc[name, "outage_rate_value"] = float("nan")
     t = SimpleNamespace(network=n, caps={}, target=0.9, run_id="t")
     source = FT.Template.ram(t, {}, {"round": 1})["source"]
-    assert " · worst period 2035 · " in source and "firm cover from 2027" in source
-    assert "genset_1 failed in 2027 for want of outage data" in source
+    assert " · worst period 2035 · " in source
+    assert f"firm cover from {cover}" in source
+    for name, period in unknown.items():
+        assert f"{name} failed in {period} for want of outage data" in source

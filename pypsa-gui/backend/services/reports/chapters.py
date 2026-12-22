@@ -1204,8 +1204,8 @@ def ram_record_lines(src: dict | None) -> list[str]:
     per = rec.get("by_period")
     listed = lists_periods(per)
     if not listed and "staged" in src and src["staged"] is None:
-        out.append("Not checked: the project is not open, so the report cannot tell whether it has investment "
-                   "periods. If it has, run the RAM stage again.")
+        out.append("Not checked: the project is not open or its study chain could not be read, so the report cannot "
+                   "tell whether it has investment periods. If it has, run the RAM stage again.")
     elif not listed and src.get("staged"):
         out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
                    "stage again.")
