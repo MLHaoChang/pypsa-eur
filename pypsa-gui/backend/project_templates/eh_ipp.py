@@ -188,10 +188,11 @@ def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # no
           efficiency=1.0, marginal_cost=0.0)
     wind, sun = profiles(year)
     # Forced-size candidates (G5): the investment case counts their capex and the
-    # counterfactual (the site without its candidates) is empty.
+    # counterfactual (the site without its candidates) is empty. They start at 0: a
+    # start size is plant the site already has, and these are bought (E1-14).
     for name, carrier, mw, tech in (("wind_farm", "wind", WIND_MW, "onwind"),
                                     ("pv_plant", "solar", PV_MW_AC, "solar-utility")):
-        n.add("Generator", name, bus="poi", carrier=carrier, p_nom=mw, p_nom_extendable=True,
+        n.add("Generator", name, bus="poi", carrier=carrier, p_nom=0.0, p_nom_extendable=True,
               p_nom_min=mw, p_nom_max=mw, marginal_cost=0.0)
         if name == "pv_plant":
             n.generators.loc[name, "dc_ac_ratio"] = PV_DC_AC_RATIO
