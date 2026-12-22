@@ -3,6 +3,8 @@
 """The integrated design's three steps as a second stage group beside the eight study steps (integrated design P0)."""
 
 import datetime as dt
+import hashlib
+import json
 
 import pytest
 
@@ -52,6 +54,21 @@ def test_each_design_stage_reads_the_one_before():
         "compliance": ("upgrade",),
     }
     assert R.DESIGN.reads_network == set(R.DESIGN.stages)
+
+
+def test_the_eight_steps_records_have_the_bytes_that_were_stored_before_the_design():
+    """The digest was made with the code before this group, so every stored fingerprint still fits."""
+    records = {}
+    cut = dict(key="derate", direction="derate", target="g", value=0.9, source="x")
+    for s in R.STAGES:
+        skipped = dict(status=R.SKIPPED, reason="not needed") if s == "report" else {}
+        net = NET if s in R.READS_NETWORK else None
+        cuts = [cut] if s == "ram" else []
+        kw = dict(network_fingerprint=net, constraints_out=cuts, **skipped)
+        _run(records, s, R.STUDY, **kw)
+    digest = hashlib.sha256(json.dumps(records, indent=2).encode()).hexdigest()
+    assert digest == "16b528b1e7156f4840c7204501c73f92a2de83247be680ffcdabf533291ee351"
+    assert R.record_fingerprint(records["report"]).startswith("5e40db9291c8")
 
 
 def test_a_group_refuses_the_stages_of_the_other():

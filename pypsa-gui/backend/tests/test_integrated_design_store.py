@@ -109,8 +109,22 @@ def test_the_records_of_the_eight_stages_keep_their_bytes(proj):
     assert _stored(proj)["design"] == design
 
 
+def test_what_else_the_chain_holds_reads_the_same_beside_a_design(proj):
+    empty = {"schema_version": 1, "records": {}}
+    basis = study_chain.study_basis(proj)["basis"]
+    for stored in (empty, {**empty, "attempts": {}}, {**empty, "basis": basis}):
+        _put(proj, stored)
+        before = study_chain.stored_state(proj), study_chain.chain_state(proj, NET)
+        assert before[0] == "readable"
+        if stored is not empty:
+            _run(proj)
+            assert "design" in _stored(proj)
+        after = study_chain.stored_state(proj), study_chain.chain_state(proj, NET)
+        assert after == before
+
+
 def test_a_malformed_chain_stays_unreadable_beside_a_design(proj):
-    _run(proj)
+    records = _run(proj)
     good = _stored(proj)
     for bad in ({**good, "schema_version": 9}, {**good, "records": []}, [good]):
         _put(proj, bad)
@@ -118,6 +132,8 @@ def test_a_malformed_chain_stays_unreadable_beside_a_design(proj):
         assert store.read(proj, NOW).state == store.UNREADABLE
         with refused("not overwritten"):
             _step(proj, "baseline")
+        with refused("not overwritten"):
+            store.store_result(proj, RESULT, records)
 
 
 @pytest.mark.parametrize("stage", ["load", "baseline"])
@@ -133,13 +149,18 @@ def test_each_group_writes_only_its_own_stages(proj, stage):
 
 def test_a_long_search_is_cut_and_keeps_its_true_numbers(proj, monkeypatch):
     _run(proj)
-    whole = len(json.dumps(RESULT.to_dict(), indent=2))
+
+    def size():
+        design = {"result": _stored(proj)["design"]["result"]}
+        return len(json.dumps({"study_chain": {"design": design}}, indent=2))
+
+    whole = size()
     monkeypatch.setattr(store, "MOST_BYTES", whole - 1)
     _run(proj)
     got = store.read(proj, NOW)
     kept = got.result.upgrade
     assert len(kept.simulated) < len(RESULT.upgrade.simulated) == kept.count
-    assert len(json.dumps(_stored(proj)["design"]["result"], indent=2)) < whole
+    assert size() < whole
     assert (kept.outcome, kept.answer) == (C.PROVEN, RESULT.upgrade.answer)
     monkeypatch.setattr(store, "MOST_BYTES", whole)
     _run(proj)
@@ -199,6 +220,49 @@ def test_the_goal_is_pinned_and_one_changed_during_the_run_is_refused(proj):
 
 
 # ── is it still current ──────────────────────────────────────────────────────
+
+
+def test_a_step_that_does_not_say_what_it_read_keeps_no_result(proj):
+    for step, less in (
+        ("baseline", dict(files=None)),
+        ("compliance", dict(pins={})),
+        ("upgrade", dict(judged=None)),
+    ):
+        records = {
+            s: _step(proj, s, **(less if s == step else {})) for s in R.DESIGN.stages
+        }
+        with refused("does not say what it read"):
+            store.store_result(proj, RESULT, records)
+        # Nor does one that got into the file read as current.
+        _put_result(proj, records)
+        assert store.read(proj, NOW).state == store.UNKNOWN
+
+
+def _put_result(proj, records):
+    stored = _stored(proj)
+    stored["design"] |= {
+        "result": RESULT.to_dict(),
+        "made_from": {s: R.record_fingerprint(r, R.DESIGN) for s, r in records.items()},
+        "stored_at": "2026-12-22T00:00:00+00:00",
+    }
+    _put(proj, stored)
+
+
+@pytest.mark.parametrize("what", ["files", "pins"])
+def test_an_input_that_no_step_pinned_is_unknown(proj, what):
+    """One that a later version of the app pins."""
+    _run(proj)
+    more = {**getattr(NOW, what), "later": "x"}
+    got = store.read(proj, dataclasses.replace(NOW, **{what: more}))
+    assert (got.state, got.because) == (store.UNKNOWN, ())
+
+
+def test_a_result_that_shows_no_input_is_unknown_until_they_are_read(proj):
+    _run(proj, dataclasses.replace(RESULT, inputs=()))
+    assert store.read(proj, dataclasses.replace(NOW, inputs=())).state == store.CURRENT
+    assert (
+        store.read(proj, dataclasses.replace(NOW, inputs=None)).state == store.UNKNOWN
+    )
 
 
 @pytest.mark.parametrize(
@@ -281,6 +345,9 @@ def test_a_design_that_does_not_fit_its_schema_is_unreadable(proj):
         (dict(result={k: v for k, v in raw.items() if k != "goal"}), "its schema"),
         (dict(result=[raw]), "its schema"),
         (dict(result="x"), "its schema"),
+        (dict(result=None), "its schema"),
+        (dict(result=...), "its schema"),
+        (dict(result=None, made_from=...), "its schema"),
         (dict(made_from=...), "its schema"),
         (dict(made_from={"baseline": "x"}), "its schema"),
         (dict(made_from=dict.fromkeys(R.DESIGN.stages, 1)), "its schema"),
@@ -293,7 +360,7 @@ def test_a_design_that_does_not_fit_its_schema_is_unreadable(proj):
         got = store.read(proj, NOW)
         assert got.state == store.UNREADABLE and got.result is None, changed
         assert words in got.problem, changed
-    for bad in ([], "x", 1):
+    for bad in ([], "x", 1, None):
         _put(proj, {"schema_version": 1, "records": {}, "design": bad})
         assert store.read(proj, NOW).state == store.UNREADABLE
 
@@ -305,12 +372,32 @@ def test_a_step_that_does_not_fit_its_schema_leaves_the_result_out_of_date(proj)
     _put(proj, stored)
     got = store.read(proj, NOW)
     assert (got.state, got.because) == (store.OUT_OF_DATE, ("record:compliance",))
+    # Without a result there is nothing to keep, and it is not "none" either.
+    del stored["design"]["result"], stored["design"]["made_from"]
+    _put(proj, stored)
+    assert store.read(proj, NOW).state == store.UNREADABLE
 
 
-def test_a_file_nested_too_deep_is_unreadable_and_not_overwritten(proj):
-    (proj / "metadata.json").write_text(
-        '{"study_chain": ' + "[" * 100_000 + "]" * 100_000 + "}"
-    )
+@pytest.mark.parametrize("bad", [float("inf"), float("nan")])
+def test_a_number_that_is_not_finite_raises_nowhere(proj, bad):
+    limit = dict(key="derate", direction="derate", target="g", value=0.9, source="x")
+    records = _run(proj, constraints_out=[limit])
+    stored = _stored(proj)
+    stored["design"]["records"]["upgrade"]["constraints_out"][0]["value"] = bad
+    _put(proj, stored)
+    got = store.read(proj, NOW)
+    assert (got.state, got.because[0]) == (store.OUT_OF_DATE, "record:upgrade")
+    with refused("replaced during the run"):
+        store.store_result(proj, RESULT, records)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 100_000 + "]" * 100_000, "1" * 5_000],
+    ids=["nested too deep", "a number too long"],
+)
+def test_a_file_that_python_refuses_is_unreadable_and_not_overwritten(proj, text):
+    (proj / "metadata.json").write_text('{"study_chain": ' + text + "}")
     assert project_meta.read_meta(proj) == {}
     got = store.read(proj, NOW)
     assert (got.state, got.problem) == (

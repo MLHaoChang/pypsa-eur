@@ -26,6 +26,7 @@ from typing import Any
 
 from services import project_meta, study_chain
 from services.integrated_design import contracts as C
+from services.study_chain import basis as B
 from services.study_chain import record as R
 
 NONE, CURRENT, OUT_OF_DATE = "none", "current", "out_of_date"
@@ -33,8 +34,8 @@ UNKNOWN, UNREADABLE = "unknown", "unreadable"
 #: ``Design.state``. A run under way or failed stands beside it (``attempts``), as the last result stays.
 STATES = (NONE, CURRENT, OUT_OF_DATE, UNKNOWN, UNREADABLE)
 
-#: The most a stored result takes. ``metadata.json`` is read by every list of projects and by polls, and a search can
-#: simulate thousands of sets.
+#: The simulated sets of a longer result are cut, down to four. ``metadata.json`` is read by every list of projects and
+#: by polls, and a search can simulate thousands of sets.
 MOST_BYTES = 300_000
 
 
@@ -91,8 +92,14 @@ def mark_attempt(
 
 def _shortened(result: C.Result) -> dict:
     """``result`` as stored, with as many simulated sets as ``MOST_BYTES`` has room for (``contracts.cut``)."""
+
+    def size(raw: dict) -> int:
+        # As it stands in the file, where each level is indented.
+        nested = {study_chain.META_KEY: {study_chain.DESIGN_KEY: {"result": raw}}}
+        return len(json.dumps(nested, indent=2))
+
     raw, most = result.to_dict(), len(result.upgrade.simulated)
-    while len(json.dumps(raw, indent=2)) > MOST_BYTES and most > 4:
+    while size(raw) > MOST_BYTES and most > 4:
         most = max(4, most * 3 // 4)
         raw = C.cut(result, most).to_dict()
     return raw
@@ -100,7 +107,12 @@ def _shortened(result: C.Result) -> dict:
 
 def store_result(project_dir, result: C.Result, records: Mapping[str, Mapping]) -> None:
     """Keep ``result``, made from ``records``: those ``record_step`` returned in this run, one per step. Refused when
-    one of them is no longer the stored one, so a result never stands beside the steps of another run."""
+    one of them is no longer the stored one, so a result never stands beside the steps of another run, and when one does
+    not say what it read."""
+    if _says_too_little(records):
+        raise study_chain.StudyChainStoreError(
+            "a step of the design does not say what it read; the result is not stored"
+        )
     made_from = {s: R.record_fingerprint(records[s], R.DESIGN) for s in R.DESIGN.stages}
     raw = _shortened(result)
 
@@ -123,6 +135,24 @@ def store_result(project_dir, result: C.Result, records: Mapping[str, Mapping]) 
     project_meta.update_key(project_dir, study_chain.META_KEY, write)
 
 
+def _says_too_little(records: Mapping[str, Mapping], now: Now | None = None) -> bool:
+    """Whether a step leaves out the files, the other inputs or the goal it read, or no step pins something that ``now``
+    holds. Such a design cannot be compared."""
+    pinned = {"files": set(), "pins": set()}
+    for step in R.DESIGN.stages:
+        own = records[step]["inputs"]
+        if not set(B.DESIGN_CRITERIA.get(step, ())) <= set(own.get("basis", ())):
+            return True
+        for what, names in pinned.items():
+            if not own.get(what):
+                return True
+            names.update(own[what])
+    return now is not None and not (
+        set(now.files or ()) <= pinned["files"]
+        and set(now.pins or ()) <= pinned["pins"]
+    )
+
+
 def _fingerprints(records: Mapping[str, Any]) -> dict[str, str]:
     valid = study_chain._valid_records(records, R.DESIGN)
     return {s: R.record_fingerprint(r, R.DESIGN) for s, r in valid.items()}
@@ -130,7 +160,7 @@ def _fingerprints(records: Mapping[str, Any]) -> dict[str, str]:
 
 def _of_the_store(part: Mapping) -> tuple[C.Result, dict, str]:
     """The result, the records it was made from and its time; ValueError when one of them cannot be read."""
-    result = C.Result.from_dict(part["result"])
+    result = C.Result.from_dict(part.get("result"))
     made_from, at = part.get("made_from"), part.get("stored_at")
     if not (
         isinstance(made_from, Mapping)
@@ -183,8 +213,8 @@ def read(project_dir, now: Now | None = None) -> Design:
             UNREADABLE, problem="the stored attempt does not fit the attempt schema"
         )
     part = study_chain._part(stored, R.DESIGN) or {}
-    raw = part.get("result")
-    if raw is None:
+    raw, current = part.get("result"), _fingerprints(records)
+    if not {"result", "made_from"} & set(part) and len(current) == len(records):
         return Design(NONE, attempts=attempts)
     if isinstance(raw, Mapping) and raw.get("schema_version") != C.SCHEMA_VERSION:
         problem = "the design was stored by another version of the app"
@@ -195,7 +225,6 @@ def read(project_dir, now: Now | None = None) -> Design:
         problem = "the stored design does not fit its schema"
         return Design(UNREADABLE, attempts=attempts, problem=problem)
 
-    current = _fingerprints(records)
     because = [f"record:{s}" for s, fp in made_from.items() if current.get(s) != fp]
     rows = R.evaluate(
         records,
@@ -216,8 +245,10 @@ def read(project_dir, now: Now | None = None) -> Design:
     because += [f"input:{x.id}" for x in changed if x.known and x.id in kept]
     if because:
         state = OUT_OF_DATE
-    elif any(r["freshness"] != R.FRESH for r in rows) or any(
-        not x.known for x in changed
+    elif (
+        any(r["freshness"] != R.FRESH for r in rows)
+        or now.inputs is None
+        or _says_too_little(records, now)
     ):
         state = UNKNOWN
     else:

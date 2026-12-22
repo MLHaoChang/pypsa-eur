@@ -92,7 +92,7 @@ Earlier rules and where they are:
 
 `services/study_chain/record.py`, `services/study_chain/__init__.py`, `services/integrated_design/store.py`, `services/integrated_design/inputs.py`. Tests: `test_study_chain_design_group.py` (group), `test_integrated_design_store.py` (store), `test_integrated_design_inputs.py` (inputs), `test_integrated_design_routes.py` (routes).
 
-| Condition (`p0-verdict-app.md`) | In the code | Test (starts with `test_`) |
+| Condition (`.scratch/handoffs-2026-12-22/p0-verdict-app.md`) | In the code | Test (starts with `test_`) |
 |---|---|---|
 | 1a: a design run is invisible to the eight stages | `study_chain._without_design` | store: `a_design_run_is_invisible_to_the_eight_stages`; routes: `a_design_run_shows_in_no_study_step` |
 | 1b: a group as an argument, the eight by default | `record.StageGroup`, `STUDY`, `DESIGN` | group: `no_stage_is_in_both_groups`, `a_group_refuses_the_stages_of_the_other`; store: `each_group_writes_only_its_own_stages` |

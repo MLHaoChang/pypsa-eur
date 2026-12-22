@@ -10,7 +10,7 @@ the tags of a site. So a step pins these too:
   not (None).
 * ``outage_inputs``: the columns of ``OUTAGE_COLUMNS`` and the site tags, for every component.
 * ``settings``: the solver settings that are not the default, of an open project.
-* ``grid_code``: the project's grid code with the content of its profile.
+* ``grid_code``: the project's grid code, as its id and the content of its profile.
 * ``rules``: the code of the reliability engine, which has no version of its own.
 
 ``take`` reads all of it once, under the project's lock, for a run; ``now`` reads it for a reader and never waits.
@@ -18,6 +18,7 @@ the tags of a site. So a step pins these too:
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import hashlib
@@ -99,9 +100,9 @@ def files(project_dir, into=None) -> dict[str, str | None]:
             continue
         out[name] = ABSENT if data is None else hashlib.sha256(data).hexdigest()
         if into is not None and data is not None:
-            copy = pathlib.Path(into) / name
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_bytes(data)
+            own = pathlib.Path(into) / name
+            own.parent.mkdir(parents=True, exist_ok=True)
+            own.write_bytes(data)
     return out
 
 
@@ -112,12 +113,15 @@ def _set_value(value: Any) -> Any:
     if value is None or value is False or value == "":
         return None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return None if math.isnan(value) else float(value)
+        value = float(value)
+        if math.isfinite(value):
+            return value
+        return None if math.isnan(value) else str(value)
     return value if isinstance(value, (bool, str)) else str(value)
 
 
-def outage_inputs(n) -> str:
-    """The digest of what a reliability run reads from the tables of ``n`` and the network fingerprint leaves out."""
+def outage_inputs(n) -> dict[str, dict]:
+    """What a reliability run reads from the tables of ``n`` and the network fingerprint leaves out."""
     from services.adequacy.eh_columns import eh_columns_for
 
     found: dict[str, dict] = {}
@@ -132,18 +136,18 @@ def outage_inputs(n) -> str:
             }
             if cells:
                 found.setdefault(c.name, {})[col] = cells
-    return fingerprint(found)
+    return found
 
 
-def settings(config) -> str:
-    """The digest of the solver settings that are not the default."""
+def settings(config) -> dict:
+    """The solver settings that are not the default."""
     default = dataclasses.asdict(type(config)())
     own = dataclasses.asdict(config)
-    return fingerprint({k: v for k, v in own.items() if v != default[k]})
+    return {k: v for k, v in own.items() if v != default[k]}
 
 
-def grid_code(project_dir) -> str | None:
-    """The digest of the project's grid code: its id and its content. None when it cannot be read."""
+def grid_code(project_dir) -> dict | None:
+    """The project's grid code: its ``id`` and its ``profile``. None when it cannot be read."""
     from services import campus_electrical_service, grid_code_setting
     from services.study_chain import basis
 
@@ -156,8 +160,16 @@ def grid_code(project_dir) -> str | None:
         profile = basis.load_project_profile(
             code["id"], grid_code_setting.profile_dirs(project_dir)
         )
-        return fingerprint({"id": code["id"], "profile": profile})
     except (OSError, ValueError, TypeError, RecursionError):
+        return None
+    return {"id": code["id"], "profile": profile}
+
+
+def _digest(value: Any) -> str | None:
+    """The digest of ``value``, None when it is None or holds what has no digest (an infinite number)."""
+    try:
+        return None if value is None else fingerprint(value)
+    except (ValueError, TypeError, RecursionError):
         return None
 
 
@@ -195,14 +207,10 @@ def rules() -> str:
     return fingerprint(out)
 
 
-def _of_project(project_dir) -> dict[str, str | None]:
-    return {GRID_CODE: grid_code(project_dir), RULES: rules()}
-
-
 def _of_context(ctx) -> dict[str, str | None]:
     return {
-        OUTAGE_INPUTS: outage_inputs(ctx.network),
-        SETTINGS: settings(ctx.solver_state["solver_config"]),
+        OUTAGE_INPUTS: _digest(outage_inputs(ctx.network)),
+        SETTINGS: _digest(settings(ctx.solver_state["solver_config"])),
     }
 
 
@@ -212,10 +220,13 @@ class NotReadable(RuntimeError):
 
 @dataclasses.dataclass(frozen=True)
 class Taken:
-    """What one run reads: a private copy of the network, the files in the folder they were copied to, and the digests
-    of exactly these, which its steps pin."""
+    """What one run reads: private copies of the network and the solver settings, the grid code, the files in the
+    folder they were copied to, and the digests of exactly these, which its steps pin. A run reads nothing else of the
+    project: what it read there later could be another value than the one pinned."""
 
     network: Any
+    solver_config: Any
+    grid_code: Mapping[str, Any]
     network_fingerprint: str
     files: Mapping[str, str]
     pins: Mapping[str, str]
@@ -228,17 +239,21 @@ def take(ctx, project_dir, into) -> Taken:
     from services.adequacy.redundancy import _detach_solver_model
     from services.provenance_graph import runs
 
+    if ctx.write_epoch.held_here():
+        raise NotReadable("the project is inside a change that may yet be undone")
     if not ctx.mutation_lock.acquire(timeout=LOCK_TIMEOUT_SECONDS):
         raise NotReadable("the project is busy with another change")
     try:
         found = files(project_dir, into)
-        pins = {**_of_context(ctx), **_of_project(project_dir)}
+        code, config = grid_code(project_dir), ctx.solver_state["solver_config"]
+        pins = {**_of_context(ctx), GRID_CODE: _digest(code), RULES: rules()}
         net = runs.input_fingerprint(ctx, exact=False)
         missing = [k for k, v in {**found, **pins, "network": net}.items() if v is None]
         if missing:
             raise NotReadable(f"cannot be read: {', '.join(missing)}")
         _detach_solver_model(ctx.network)
-        return Taken(ctx.network.copy(), net, found, pins)
+        own = copy.deepcopy(config)
+        return Taken(ctx.network.copy(), own, code, net, found, pins)
     finally:
         ctx.mutation_lock.release()
 
@@ -258,5 +273,5 @@ def now(project_dir, ctx=None) -> Now:
     return Now(
         network=study_chain.context_probe(ctx),
         files=files(project_dir),
-        pins={**pins, **_of_project(project_dir)},
+        pins={**pins, GRID_CODE: _digest(grid_code(project_dir)), RULES: rules()},
     )

@@ -3,12 +3,16 @@
 """What a run of the integrated design pins (P0): every input it reads that the network fingerprint leaves out, taken at
 one moment, so an edit during or after the run never leaves its result current."""
 
+import copy
+import dataclasses
 import hashlib
 import json
 import subprocess
 import sys
 import threading
 
+import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 
@@ -20,6 +24,28 @@ from services.project_context import ProjectContext
 from services.provenance_graph import runs
 
 MARKER = "eh_template.json"
+#: The columns that only a reliability run reads, and the modules that turn outages into hours. Written out, so one that
+#: is dropped from the code fails here.
+OUTAGE_COLUMNS = (
+    "outage_rate_value",
+    "outage_rate_basis",
+    "mttr_hours",
+    "p_max_pu_includes_outages",
+    "common_mode_rate",
+    "common_mode_mttr_hours",
+    "common_mode_basis",
+)
+RULE_MODULES = {
+    "services.adequacy.mc",
+    "services.adequacy.copt",
+    "services.adequacy.critical_feeders",
+    "services.adequacy.link_supply",
+    "services.adequacy.lole_verdict",
+    "services.adequacy.occurrence",
+    "services.adequacy.common_cause",
+    "services.adequacy.maintenance",
+    "services.adequacy.eh_stages",
+}
 #: A value for each kind of column, other than what a blank one says.
 OTHER = {"bool": True, "number": 3.0, "float": 3.0, "int": 3}
 
@@ -58,7 +84,7 @@ def _columns():
         ("Store", "stores"),
         ("StorageUnit", "storage_units"),
     ):
-        own = inputs.OUTAGE_COLUMNS if name in ("Generator", "Link") else ()
+        own = OUTAGE_COLUMNS if name in ("Generator", "Link") else ()
         for col in dict.fromkeys((*own, *eh_columns_for(name))):
             yield component, col, OTHER.get(eh_columns_for(name).get(col), 0.25)
 
@@ -103,6 +129,15 @@ def test_a_blank_and_a_false_are_no_input_and_0_is_one():
     assert zero != plain
     n.generators["outage_rate_value"] = 0
     assert inputs.outage_inputs(n) == zero
+    # A column of mixed cells holds numpy's own numbers.
+    n.generators["outage_rate_value"] = pd.Series([np.int64(0)], ["g"], dtype=object)
+    assert inputs.outage_inputs(n) == zero
+    n.generators["outage_rate_value"] = pd.Series([np.False_], ["g"], dtype=object)
+    assert inputs.outage_inputs(n) == plain
+    # An import can hold an infinity: a value of its own.
+    n.generators["outage_rate_value"] = float("inf")
+    infinite = inputs.outage_inputs(n)
+    assert infinite not in (plain, zero) and inputs._digest(infinite)
     n = network()
     n.generators["p_max_pu_includes_outages"] = False
     assert inputs.outage_inputs(n) == plain
@@ -158,7 +193,9 @@ def test_the_settings_that_are_not_the_default_are_pinned(ctx):
     config = ctx.solver_state["solver_config"]
     before = inputs.settings(config)
     assert inputs.settings(type(config)()) == before
+    assert before == {}
     config.mc_draws = 1234
+    assert inputs.settings(config) == {"mc_draws": 1234}
     assert inputs.settings(config) != before
 
 
@@ -185,6 +222,10 @@ def test_the_grid_code_is_pinned_with_its_content(ctx, monkeypatch):
     for bad in ("{", '{"profile": "nobody_knows_it"}'):
         setting.write_text(bad)
         assert inputs.grid_code(d) is None
+    # A code that is not found is unknown, whatever would load in its place.
+    monkeypatch.setattr(basis, "load_project_profile", lambda *_a: {})
+    assert inputs.grid_code(d) is None
+    monkeypatch.setattr(basis, "load_project_profile", load)
 
     def broken(*_a):
         raise ValueError("no")
@@ -215,6 +256,16 @@ def test_the_rules_change_with_what_the_code_does_and_not_with_comments():
         assert _code(base.replace(old, new)) != _code(base), new
 
 
+def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
+    from services.adequacy import occurrence
+
+    assert occurrence.FLAG_COL in OUTAGE_COLUMNS
+    assert set(inputs.RULE_MODULES) == RULE_MODULES
+    whole = inputs.rules()
+    monkeypatch.setattr(inputs, "RULE_MODULES", inputs.RULE_MODULES[1:])
+    assert inputs.rules.__wrapped__() != whole
+
+
 def test_the_rules_are_the_same_in_every_process():
     script = "from services.integrated_design import inputs; print(inputs.rules())"
     runs_ = [
@@ -242,7 +293,11 @@ def _record(ctx, taken):
         files=taken.files,
         pins=taken.pins,
     )
-    return {s: store.record_step(d, s, **kw) for s in study_chain.R.DESIGN.stages}
+    goal = {"upgrade": dict(judged=study_chain.stage_limits(d, "upgrade"))}
+    return {
+        s: store.record_step(d, s, **kw, **goal.get(s, {}))
+        for s in study_chain.R.DESIGN.stages
+    }
 
 
 def _state(ctx):
@@ -255,7 +310,8 @@ def _state(ctx):
         study_chain.R.DESIGN,
     )[0]
     store.store_result(d, result, records)
-    got = store.read(d, inputs.now(d, ctx))
+    # What the result shows of the inputs is the engine's to say (PR 2); here it shows none.
+    got = store.read(d, dataclasses.replace(inputs.now(d, ctx), inputs=()))
     return got.state, got.because
 
 
@@ -302,7 +358,10 @@ def test_an_edit_during_the_run_leaves_the_result_out_of_date(
     # What the run reads did not move with it.
     assert taken.network.loads.p_set.to_dict() == before
     assert "outage_rate_value" not in taken.network.generators
-    assert inputs.outage_inputs(taken.network) == taken.pins["outage_inputs"]
+    assert (
+        inputs._digest(inputs.outage_inputs(taken.network))
+        == taken.pins["outage_inputs"]
+    )
 
 
 def test_the_bytes_that_are_pinned_are_the_ones_copied(ctx, tmp_path, monkeypatch):
@@ -320,6 +379,64 @@ def test_the_bytes_that_are_pinned_are_the_ones_copied(ctx, tmp_path, monkeypatc
     taken = inputs.take(ctx, d, tmp_path / "run")
     copied = (tmp_path / "run" / MARKER).read_bytes()
     assert copied == old and taken.files[MARKER] == hashlib.sha256(old).hexdigest()
+
+
+def test_a_run_has_the_settings_and_the_grid_code_that_are_pinned(ctx, tmp_path):
+    ctx.solver_state["solver_config"].mc_draws = 55
+    taken = inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+    ctx.solver_state["solver_config"].mc_draws = 56
+    assert taken.solver_config.mc_draws == 55
+    assert taken.pins["settings"] == inputs._digest({"mc_draws": 55})
+    assert taken.grid_code == inputs.grid_code(ctx.storage_dir)
+    assert set(taken.grid_code) == {"id", "profile"}
+    assert taken.pins["grid_code"] == inputs._digest(taken.grid_code)
+
+
+@pytest.mark.parametrize(
+    "where, name",
+    [
+        (inputs, "files"),
+        (inputs, "grid_code"),
+        (inputs, "outage_inputs"),
+        (inputs, "settings"),
+        (runs, "input_fingerprint"),
+        (pypsa.Network, "copy"),
+        (copy, "deepcopy"),
+    ],
+)
+def test_everything_is_taken_under_the_lock(ctx, tmp_path, monkeypatch, where, name):
+    real, free = getattr(where, name), []
+
+    def try_lock():
+        if ctx.mutation_lock.acquire(blocking=False):
+            ctx.mutation_lock.release()
+            free.append(True)
+        else:
+            free.append(False)
+
+    def watched(*a, **kw):
+        t = threading.Thread(target=try_lock)
+        t.start()
+        t.join(10)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(where, name, watched)
+    inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+    monkeypatch.undo()
+    assert free and not any(free)
+
+
+def test_a_change_that_may_be_undone_starts_no_run(ctx, tmp_path, monkeypatch):
+    monkeypatch.setattr(type(ctx.write_epoch), "held_here", lambda _self: True)
+    with pytest.raises(inputs.NotReadable, match="may yet be undone"):
+        inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+
+
+def test_a_value_without_a_digest_is_unknown_and_starts_no_run(ctx, tmp_path):
+    ctx.solver_state["solver_config"].mc_draws = float("nan")
+    assert inputs.now(ctx.storage_dir, ctx).pins["settings"] is None
+    with pytest.raises(inputs.NotReadable, match="settings"):
+        inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
 
 
 def test_a_run_does_not_start_on_what_cannot_be_read(ctx, tmp_path):

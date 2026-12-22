@@ -378,7 +378,7 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             pinned = _fp_map(_or_empty(inputs.get(name)), f"inputs.{name}")
             if pinned:
                 more[name] = pinned
-    return {
+    out = {
         "stage": stage,
         "status": status,
         "reason": reason if status == SKIPPED else None,
@@ -402,6 +402,13 @@ def validate(raw: Any, group: StageGroup = STUDY) -> dict:
             _constraint(c) for c in _list(raw.get("constraints_out"), "constraints_out")
         ],
     }
+    if group.pins_inputs:
+        # NaN and infinity are read from a file as numbers and have no fingerprint.
+        try:
+            fingerprint(out)
+        except ValueError:
+            raise StageRecordError("the record holds a number that is not finite")
+    return out
 
 
 def validate_attempt(raw: Any) -> dict:

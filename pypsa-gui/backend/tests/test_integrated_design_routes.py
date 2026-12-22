@@ -3,6 +3,7 @@
 """An integrated design travels with its project, shows nowhere else, and is kept by every other writer of the study
 chain (P0)."""
 
+import dataclasses
 import json
 
 import pytest
@@ -35,13 +36,16 @@ def designed(client, api_project, project_storage_dir, ctx_of, tmp_path):
         files=taken.files,
         pins=taken.pins,
     )
-    records = {s: store.record_step(d, s, **kw) for s in R.DESIGN.stages}
+    goal = {"upgrade": dict(judged=study_chain.stage_limits(d, "upgrade"))}
+    records = {
+        s: store.record_step(d, s, **kw, **goal.get(s, {})) for s in R.DESIGN.stages
+    }
     store.store_result(d, RESULT, records)
     return name, d, before
 
 
 def _read(d, ctx=None):
-    return store.read(d, inputs.now(d, ctx))
+    return store.read(d, dataclasses.replace(inputs.now(d, ctx), inputs=()))
 
 
 def test_a_design_is_current_right_after_its_run_and_after_a_save(
