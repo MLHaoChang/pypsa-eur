@@ -3,7 +3,7 @@
 
 # The island frequency check misses hours that fail
 
-Status: ready-for-agent
+Status: done in this branch, see Result
 Rank: A
 Area: E3, control design and dynamics
 
@@ -16,7 +16,23 @@ Measured on #3124's engine (ac98fd6f), the shipped examples:
 | `eh_microgrid` | 168 | 4 | 18 |
 | `eh_microgrid_staged` | 504 | 1 | 48 |
 
-Master chooses its hours the same way. The other island templates are not measured yet.
+Master chooses its hours the same way.
+
+## Result
+
+Before (critical hours) and after (every hour), each template on its own plan:
+
+| Template | Hours judged before | Failing hours before | Hours judged after | Failing hours after | Not judged after |
+|---|---|---|---|---|---|
+| `eh_microgrid` | 10 | 3 | 168 of 168 | 16 | 0 |
+| `eh_microgrid_staged` | 33 | 1 | 504 of 504 | 48 | 0 |
+| `eh_datacenter` | 9 | 0 | 168 of 168 | 0 | 0 |
+| `eh_datacenter_staged` | 36 | 36 | 504 of 504 | 504 | 0 |
+| `eh_h2_hub` | 15 | 7 | see the note | 69 | 109 without a viable island load flow |
+
+`eh_datacenter_staged` fails the start of a dead island (E4) and the bridging energy in every hour, as before. In `eh_h2_hub`, 10 of the 109 hours without a load flow fail an event all the same.
+
+## Why
 
 Who sees it: the events table, the failing hours, the verdict, the cuts, the recommended battery settings.
 Lines: `gridspine/ranking/campus.py`, `island_metrics` and `select_campus_hours`; `gridspine/drivers/campus_study.py`, `island_frequency_campus`.

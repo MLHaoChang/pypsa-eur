@@ -19,8 +19,10 @@ hour of both templates E1 and the bridge read "not applicable: tie open",
 none failing, and the summary says they were not evaluated.
 
 OFFGRID-DIESEL-1 (2026-12-22): a diesel that stands still no longer counts.
-The passes above rested on such diesels: 4 results fail now, exactly those in
-``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
+The passes above rested on such diesels. Since E3-09 the check judges every
+island hour, not the critical ones only: 18 results in 16 of 168 hours fail in
+``eh_microgrid`` and 48 in 48 of 504 in ``eh_microgrid_staged``, exactly those
+in ``FAILS`` (owner's rule MG-TEMPLATE-FAIL-1). The repair, which makes both
 templates pass again, is
 ``.scratch/offgrid-running-diesels/issues/04-microgrid-templates-fail-their-own-frequency-check.md``.
 """
@@ -40,15 +42,61 @@ from tests.test_eh_staged_hubs import H, T, _solve
 from tests.test_microgrid_gfm_demo import _frequency_check
 
 MICROGRIDS = ("eh_microgrid", "eh_microgrid_staged")
-#: ``(event, period, hour)`` of every result that fails today; empty once issue 04 is done.
+#: ``{(event, period): hours}`` of every result that fails today; empty once issue 04 is done.
 FAILS = {
-    "eh_microgrid": [
-        ("E2", 2030, 68),
-        ("E2", 2030, 141),
-        ("E2", 2030, 165),
-        ("E3", 2030, 68),
-    ],
-    "eh_microgrid_staged": [("E5", 2030, 157)],
+    "eh_microgrid": {
+        ("E2", 2030): [44, 68, 141, 165],
+        ("E3", 2030): [11, 12, 13, 14, 15, 37, 44, 68, 107, 108, 109, 110, 111, 132],
+    },
+    "eh_microgrid_staged": {
+        ("E2", 2027): [93],
+        ("E5", 2027): [15, 38, 39, 136, 158, 159],
+        ("E5", 2030): [
+            14,
+            15,
+            38,
+            39,
+            40,
+            85,
+            87,
+            110,
+            112,
+            133,
+            135,
+            136,
+            156,
+            157,
+            158,
+            159,
+        ],
+        ("E5", 2035): [
+            15,
+            16,
+            36,
+            37,
+            38,
+            39,
+            40,
+            60,
+            61,
+            62,
+            85,
+            87,
+            88,
+            110,
+            111,
+            112,
+            132,
+            133,
+            134,
+            135,
+            136,
+            156,
+            157,
+            158,
+            159,
+        ],
+    },
 }
 
 
@@ -128,11 +176,10 @@ def test_the_template_fails_the_island_frequency_check_only_where_issue_04_says(
     assert summary["island_hours"]  # the check judged some hours
     events = pd.read_csv(run / "campus_freq_events.csv")
     failing = events[events["ok"].map(failed) & events["i_max_pu"].isna()]
-    assert (
-        sorted(zip(failing["event"], failing["period"], failing["hour"])) == FAILS[tid]
-    )
+    expected = sorted((e, p, h) for (e, p), hours in FAILS[tid].items() for h in hours)
+    assert sorted(zip(failing["event"], failing["period"], failing["hour"])) == expected
     assert summary["failing_hours"] == [
-        list(x) for x in sorted({(p, h) for _, p, h in FAILS[tid]})
+        list(x) for x in sorted({(p, h) for _, p, h in expected})
     ]
     assert summary["planned_infeasible_hours"] == []
     # SH40-BRIDGE-2: the subsea tie is open (p_max_pu 0), so there is no

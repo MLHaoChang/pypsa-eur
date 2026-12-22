@@ -4,7 +4,7 @@
 # The island plan leaves no room for losses
 
 Status: ready-for-agent
-Rank: to be set by the coordinator
+Rank: A
 Area: E3, control design and dynamics
 
 The hub solve's rows for the island's own events (`services/solver/island.py`, `_event_rows`) hold exactly the power an event takes. The solve has no losses inside the site. The campus study has them, so a plan that uses the row to its limit fails the frequency check.
@@ -22,5 +22,5 @@ The rows also count a battery that is empty or full. With the frequency check co
 
 Basis, from the units' own data instead of a flat share:
 
-- Losses: the island load flow's losses in the worst hour (0.025 MW here), added in MW to every row that needs headroom up; repeat the solve until the figure settles.
+- Losses: the island load flow's losses in the worst hour (0.025 MW here), added in MW to the rows of the island's events in both directions, up and down; repeat the solve until the figure settles. Both directions, because the plan and the load flow differ either way: up to 0.025 MW more to supply in `eh_microgrid_staged`, up to 0.010 MW more to absorb in `eh_microgrid`. Held upwards only, the 15 trips of a charging battery still fail.
 - Energy: at the end of every hour, each grid-forming battery holds its rated power for the time the gensets need to take over (`start_s` + `sync_s` + 1 / `ramp_pu_per_s`: 20 s here), above its own minimum, and has room for the same below its maximum.
