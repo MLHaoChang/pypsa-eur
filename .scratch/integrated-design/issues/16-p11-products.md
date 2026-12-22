@@ -53,9 +53,9 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Ammonia, staged | ammonia, per period |
 | Concentrator, staged | concentrate, per period |
 
-## Second pass: NOT OK, T1 to T8, worked in
+## Second pass, T1 to T8, worked in
 
-The full text is on `claude/coordinator-v104-1797911074`, `.scratch/handoffs-2026-12-22/site-types-second-pass.md`. The reviewer says of the second version whether it is OK. Where a row adds to a condition above, both hold.
+The full text is on `claude/coordinator-v104-1797911074`, `.scratch/handoffs-2026-12-22/site-types-second-pass.md`. **Second pass (13): OK** @eb46e6e24cb07161b354ce2aa6a825c4c1c27626, for the plan only; ammonia and staged hydrogen are run again before anyone uses their figures. Where a row adds to a condition above, both hold.
 
 | # | Finding | What holds now |
 |---|---|---|
