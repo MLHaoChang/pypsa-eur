@@ -57,6 +57,7 @@ vi.mock('../../components/gridReadiness/GridReadinessScorecard', async (orig) =>
   } }
 })
 
+import { networkApi } from '../../api/network'
 import SummaryTab from './SummaryTab'
 import { displayedResultsApi } from '../../api/displayedResults'
 
@@ -329,21 +330,19 @@ describe('the Summary under the headline strip (ui-modern 03)', () => {
     expect(cost.textContent).not.toContain('Capital cost per year')
   })
 
-  it('capital cost of one investment period, however long, is its sum and not per year', async () => {
-    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [{ period: 2030, capex: 4e6, opex: 5e5, total: 4.5e6 }] })
-    renderTab()
+  it.each([
+    ['one period of 18 years', [2030], 18, null, 'Capital cost, whole period'],
+    ['one period picked of two', [2030, 2040], 10, 2030, 'Capital cost, whole period'],
+    ['a period of one year', [2030], 1, null, 'Capital cost per year'],
+    ['several periods, none picked', [2030, 2040], 10, null, 'Capital cost, all periods'],
+  ])('capital cost with %s is named for what it sums', async (_, years, length, picked, label) => {
+    api.getCostBreakdown.mockResolvedValue({ ...COST,
+      by_period: years.map(period => ({ period, capex: 4e6, opex: 5e5, total: 4.5e6 })) })
+    vi.spyOn(networkApi, 'getInvestmentPeriods').mockResolvedValue(
+      { periods: years, weightings: years.map(period => ({ period, years: length })) })
+    renderTab(vi.fn(), picked)
     const cost = await screen.findByTestId('summary-cost')
-    await waitFor(() => expect(cost.textContent).toContain('Capital cost, all periods'))
-    expect(cost.textContent).not.toContain('Capital cost per year')
-  })
-
-  it('capital cost narrowed to one of several periods is that period\'s sum', async () => {
-    const period = (p: number) => ({ period: p, capex: 4e6, opex: 5e5, total: 4.5e6 })
-    api.getCostBreakdown.mockResolvedValue({ ...COST, by_period: [period(2030), period(2040)] })
-    renderTab(vi.fn(), 2030)
-    const cost = await screen.findByTestId('summary-cost')
-    await waitFor(() => expect(cost.textContent).toContain('Capital cost, this period'))
-    expect(cost.textContent).not.toContain('per year')
+    await waitFor(() => expect(cost.textContent).toContain(label))
   })
 
   it('says "solved" on the status line, never the solver term', async () => {

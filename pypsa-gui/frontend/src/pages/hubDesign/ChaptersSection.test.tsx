@@ -119,7 +119,8 @@ describe('ChaptersSection', () => {
   })
 
   it.each([['is still on its way', () => new Promise(() => {}), 'running'],
-    ['failed', () => Promise.reject(new Error('boom')), 'read_failed']])(
+    ['failed', () => Promise.reject(new Error('boom')), 'read_failed'],
+    ['was refused', () => Promise.reject({ response: { status: 409 } }), 'unavailable']])(
     'grid checks whose read %s are not called "have not run"', async (_, read, state) => {
       vi.mocked(campusApi.state).mockResolvedValue({ results: null, stale: false } as never)
       vi.mocked(campusApi.gridReadiness).mockImplementation(read as never)

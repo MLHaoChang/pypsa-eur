@@ -1,6 +1,7 @@
 // The Guided report entry (UX overhaul S6, G4/G6): the four category tiles
 // under the Results card, at Guided density, each opening its own detail.
 // Reads share the Expert views' query keys, so one cache serves both.
+import { failedReadState } from '../../components/ResultState'
 import { OpenScorecardLink } from '../../components/gridReadiness/GridConnectionCard'
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -95,7 +96,7 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
     grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null,
-      countRead: readiness.isLoading ? 'reading' : readiness.isError ? 'failed' : undefined },
+      countRead: readiness.isLoading ? 'reading' : readiness.isError ? failedReadState(readiness.error) : undefined },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
     operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
       current: dispatchRun?.solved ? dispatchRun.current : undefined },

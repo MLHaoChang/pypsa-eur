@@ -52,7 +52,7 @@ export interface ChapterInputs {
   /** `notHub`: the campus route answered that this project has no campus (409). */
   grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null
           /** The count is still being read, or its read failed: neither means the checks have not run. */
-          countRead?: 'reading' | 'failed' }
+          countRead?: 'reading' | 'unavailable' | 'read_failed' }
   reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
@@ -191,9 +191,9 @@ function gridPlan({ campus, notHub, count, countRead }: ChapterInputs['grid']): 
     return { label, value: '', state: 'running', open, reason: 'Reading the grid-check results…' }
   }
   const after = count?.after_run
-  if (countRead === 'failed') {
-    // The page's own read failed: the run may be fine.
-    return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read. Reload the page to try again.' }
+  if (countRead === 'read_failed' || countRead === 'unavailable') {
+    // The page's own read failed or was refused (409): the run may be fine.
+    return { label, value: '', state: countRead, open, reason: 'The grid-check results could not be read. Try again in a moment.' }
   }
   if (after?.state === 'unreadable') {
     return { label, value: '', state: 'read_failed', open, reason: 'The grid-check results could not be read: run the study again.' }

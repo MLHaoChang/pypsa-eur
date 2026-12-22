@@ -160,9 +160,9 @@ describe('chapterTiles', () => {
     const campus = { results: { compliance: [{}] }, stale: false } as never
     let t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'reading' } })
     expect(t.grid_plan).toMatchObject({ state: 'running', reason: 'Reading the grid-check results…' })
-    t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'failed' } })
+    t = byId({ ...NONE, grid: { campus, notHub: false, count: null, countRead: 'read_failed' } })
     expect(t.grid_plan).toMatchObject({ state: 'read_failed' })
-    expect(t.grid_plan.reason).toBe('The grid-check results could not be read. Reload the page to try again.')
+    expect(t.grid_plan.reason).toBe('The grid-check results could not be read. Try again in a moment.')
   })
 
   it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {

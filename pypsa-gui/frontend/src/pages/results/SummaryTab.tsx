@@ -185,6 +185,15 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
 
   const c = costView(cost, selectedPeriod)
   const multiPeriod = (cost?.by_period?.length ?? 0) >= 2
+  const periods = useQuery({
+    queryKey: nk(project, 'investmentPeriods'), queryFn: networkApi.getInvestmentPeriods,
+    enabled: !!project && !!cost?.by_period?.length,
+  })
+  // One period's capital is its sum over its years: a yearly figure only when that is one year.
+  const onePeriod = c?.period ?? (cost?.by_period?.length === 1 ? cost.by_period[0].period : null)
+  const periodYears = Number(periods.data?.weightings.find(w => Number(w.period) === Number(onePeriod))?.years)
+  const capitalLabel = !cost?.by_period?.length || periodYears === 1 ? COST_WORDS.capital
+    : onePeriod == null ? 'Capital cost, all periods' : 'Capital cost, whole period'
   // Why the LP objective is not the total (template-e2e 18); only an LP objective has a gap to explain.
   // Read whenever there is a status: it also says which solve the figures came from (template-e2e 58).
   const { data: decompositionRead, isError: decompositionReadFailed, isPending: decompositionPending } = useQuery({
@@ -374,8 +383,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               {!inStrip('system_cost') && <Headline value={totalCostWords(c.total).value}
                 sub={[`total system cost ${totalCostBasis(multiPeriod && c.period == null)}`, totalCostWords(c.total).note].filter(Boolean).join(' ')} />}
               {/* With investment periods this is a sum over their years, never a yearly figure. */}
-              <Line label={!(cost?.by_period?.length) ? COST_WORDS.capital
-                : c.period == null ? 'Capital cost, all periods' : 'Capital cost, this period'} value={fmtCurrency(c.capital)} />
+              <Line label={capitalLabel} value={fmtCurrency(c.capital)} />
               <Line label="Operating cost" value={fmtCurrency(c.operating)} />
               {/* Horizon only (new build is not split per period). A null on
                   the horizon is a failed expansion compute: it reads as
