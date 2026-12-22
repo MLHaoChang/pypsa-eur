@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""Which value the reliability loops try next, and what they may conclude.
+
+The loops look for the loosest standard whose plan meets the target. These
+tests drive `run_coupling_loop` against `World`, a small model of a network:
+below one cap no plan exists, the sampled LOLE falls in steps as the cap
+tightens, and above another cap the standard no longer binds. So the right
+answer is known and every value the search tries can be judged against it.
+"""
+
+import math
+
+import pytest
+
+from services.adequacy.coupling import EPS_FLOOR_PERMYRIAD, run_coupling_loop
+
+
+class World:
+    """`lole` maps a cap to hours: the first `(limit, hours)` with
+    `cap <= limit` applies. `solve_at` fails on the caps in `broken`."""
+
+    def __init__(self, lole, *, wall=0.0, slack=math.inf, scale=1.0, broken=()):
+        self.lole, self.wall, self.slack = lole, wall, slack
+        self.scale, self.broken = scale, broken
+        self.asked: list[float] = []
+
+    def hours(self, eps: float) -> float:
+        return next(hours for limit, hours in self.lole if eps <= limit)
+
+    def solve_at(self, eps: float) -> dict:
+        self.asked.append(eps)
+        n = len(self.asked)
+        if n in self.broken:
+            return {"status": "warning", "condition": "time_limit"}
+        if eps < self.wall:
+            return {"status": "warning", "condition": "infeasible"}
+        held = min(eps, self.slack)
+        self.at = held
+        return {
+            "status": "ok", "condition": "optimal",
+            "cost_eur": self.scale * (2000.0 - held),
+            "ens_mwh": self.scale * held * 0.24, "cap_mwh": self.scale * eps * 0.24,
+            "binding": "voll" if eps > self.slack else "system_cap",
+        }
+
+    def evaluate(self):
+        hours = self.hours(self.at)
+        return f"plan-{hours}", {
+            "lole_hours": hours, "lole_ci": (hours * 0.99, hours * 1.01),
+            "eue_mwh": hours, "eue_ci": (hours, hours), "by_period": {},
+            "n_samples": 2000, "event_h": 1.0,
+        }
+
+
+def search(world, *, target=2.0, eps0=100.0, max_solves=8, **kw) -> dict:
+    return run_coupling_loop(world.solve_at, world.evaluate, target_lole_h=target,
+                             eps0=eps0, max_solves=max_solves, **kw)
+
+
+STEP = [(60.0, 1.33), (math.inf, 4.04)]      # meets 2 h at a cap of 60 or less
+
+
+# ── both sides of the answer ────────────────────────────────────────────────
+
+
+def test_an_infeasible_step_is_the_other_end_of_the_search_not_its_end():
+    """E8-06: 100 misses, the step to 25 has no plan, and 60 meets the target."""
+    res = search(World(STEP, wall=40.0))
+    assert res["status"] == "met"
+    assert 55.0 < res["eps_star"] <= 60.0
+    assert res["iterations"][1]["condition"] == "infeasible"
+
+
+def test_the_answer_is_named_with_the_next_looser_value_that_missed():
+    res = search(World(STEP, wall=40.0))
+    bracket = res["bracket"]
+    assert (bracket["tight"], bracket["tight_outcome"]) == (res["eps_star"], "met")
+    assert bracket["loose_outcome"] == "miss" and bracket["loose"] > 60.0
+
+
+def test_the_search_goes_on_looser_when_a_looser_cap_gives_the_same_plan():
+    """The same plan at two caps says nothing about the caps above them."""
+    res = search(World([(80.0, 1.33), (math.inf, 4.04)]))
+    assert res["eps_star"] > 75.0
+
+
+@pytest.mark.parametrize("scale", [1e-3, 1.0, 100.0])
+def test_the_size_of_the_network_does_not_change_the_search(scale):
+    """E8-07: 100 kW, 100 MW and 10 GW are the same question."""
+    reference, scaled = World(STEP), World(STEP, scale=scale)
+    a, b = search(reference), search(scaled)
+    assert b["status"] == "met"
+    assert scaled.asked == reference.asked
+    assert (b["eps_star"], b["bracket"]) == (a["eps_star"], a["bracket"])
+
+
+def test_a_network_that_sheds_almost_nothing_is_still_searched():
+    """E8-07: a cap far below 1 MWh is an ordinary cap on a small network."""
+    res = search(World(STEP, scale=1e-6))
+    assert res["status"] == "met" and res["solves_used"] > 1
+
+
+def test_nothing_between_a_slack_plan_and_its_edge_is_solved_again():
+    """At 100 the cap is slack: the plan sheds what a cap of 70 allows, so it is
+    also the plan at every cap from 70 to 100."""
+    world = World(STEP, slack=70.0)
+    res = search(world)
+    assert res["status"] == "met"
+    assert not [e for e in world.asked[1:] if 70.0 <= e < 100.0], world.asked
+
+
+# ── what "unreachable" needs ────────────────────────────────────────────────
+
+NEVER = [(math.inf, 4.04)]
+
+
+def test_unreachable_when_no_untried_value_is_left_above_the_infeasible_one():
+    res = search(World(NEVER, wall=40.0))
+    assert (res["status"], res["proof"]) == ("unreachable", "bracket_closed")
+    assert res["bracket"]["tight_outcome"] == "infeasible"
+    assert res["bracket"]["loose"] <= res["bracket"]["tight"] * 1.025
+
+
+def test_a_spent_budget_with_untried_values_left_is_not_unreachable():
+    res = search(World(NEVER, wall=40.0), max_solves=4)
+    assert (res["status"], res["proof"], res["solves_used"]) == ("budget_exhausted", None, 4)
+
+
+def test_unreachable_when_the_tightest_value_itself_misses():
+    world = World(NEVER)
+    res = search(world)
+    assert (res["status"], res["proof"]) == ("unreachable", "tightest_missed")
+    assert min(world.asked) == EPS_FLOOR_PERMYRIAD
+
+
+def test_a_plan_that_sheds_nothing_goes_straight_to_the_tightest_value():
+    world = World(NEVER, slack=0.0)
+    res = search(world)
+    assert (res["status"], world.asked) == ("unreachable", [100.0, EPS_FLOOR_PERMYRIAD])
+
+
+def test_unreachable_when_the_loosest_value_has_no_plan():
+    world = World(NEVER, wall=1e9)
+    res = search(world, loosest=10_000.0)
+    assert (res["status"], res["proof"]) == ("unreachable", "none_feasible")
+    assert world.asked == [100.0, 10_000.0]
+
+
+def test_an_infeasible_first_value_is_followed_by_a_looser_one():
+    res = search(World([(300.0, 1.33), (math.inf, 4.04)], wall=200.0), loosest=10_000.0)
+    assert res["status"] == "met"
+    assert 200.0 <= res["eps_star"] <= 300.0
+
+
+@pytest.mark.parametrize("broken", [(1,), (2,), (1, 2, 3)])
+def test_a_run_with_a_failed_solve_is_never_unreachable(broken):
+    """A solve that ran out of time says nothing about its cap (A12)."""
+    res = search(World(NEVER, wall=40.0, broken=broken))
+    assert res["status"] == "budget_exhausted" and res["proof"] is None
+
+
+# ── the ends of the range ───────────────────────────────────────────────────
+
+
+def test_a_pass_at_the_first_value_asks_whether_a_standard_is_needed_at_all():
+    world = World([(math.inf, 1.0)])
+    res = search(world, loosest=10_000.0)
+    assert (res["status"], res["eps_star"], world.asked) == ("met", 10_000.0, [100.0, 10_000.0])
+
+
+def test_a_pass_at_the_users_own_value_stops_there():
+    """A1: without a stated `loosest` the first value is the user's own."""
+    world = World([(math.inf, 1.0)])
+    assert search(world)["eps_star"] == 100.0 and world.asked == [100.0]
+
+
+def test_the_tightest_value_is_solved_at_most_once_and_nothing_beyond_it():
+    """A11: a fleet's ceiling. The value reported is the value solved."""
+    world = World([(30.0, 1.33), (math.inf, 4.04)])
+    res = search(world, tightest=28.0)
+    assert min(world.asked) == 28.0 and world.asked.count(28.0) == 1
+    assert res["eps_star"] in world.asked and 28.0 <= res["eps_star"] <= 30.0
+
+
+def test_a_looser_answer_than_the_tightest_value_is_found():
+    """E8-08: the ceiling passes, and so do many cheaper values below it."""
+    res = search(World(STEP), tightest=50.0)
+    assert res["eps_star"] > 55.0
+
+
+# ── the start ───────────────────────────────────────────────────────────────
+
+
+def _started(world, **kw):
+    seen, rows = [], []
+    res = search(world, on_start=seen.append, on_iteration=rows.append, **kw)
+    assert res["start"] is seen[0] and rows == res["iterations"]
+    return res
+
+
+def test_a_start_that_meets_the_target_is_the_answer_without_another_solve():
+    """E8-09: the plan the user started with already met the target."""
+    world = World([(math.inf, 1.0)])
+    res = _started(world, start=100.0)
+    assert (res["status"], res["final"], res["solves_used"]) == ("met", res["start"], 0)
+    assert world.asked == [100.0] and res["iterations"] == []
+
+
+def test_the_step_after_the_start_is_the_callers():
+    world = World(STEP)
+    res = _started(world, start=100.0, after_start=lambda: 70.0)
+    assert world.asked[:2] == [100.0, 70.0]
+    assert res["status"] == "met" and res["solves_used"] == len(world.asked) - 1
+
+
+def test_the_start_does_not_spend_the_budget():
+    world = World(NEVER, wall=40.0)
+    res = _started(world, start=100.0, max_solves=2)
+    assert res["solves_used"] == 2 and len(world.asked) == 3
+
+
+def test_an_abort_before_the_start_solves_nothing():
+    class Stopped:
+        def is_set(self):
+            return True
+
+    world = World(STEP)
+    res = search(world, start=100.0, stop_event=Stopped())
+    assert (res["status"], res["start"], world.asked) == ("aborted", None, [])
+
+
+# ── the choice among passes ─────────────────────────────────────────────────
+
+
+def test_one_plan_is_reported_at_its_loosest_value_whatever_the_rounding():
+    """A2: the same plan at two caps, the looser one dearer by a rounding."""
+    world = World([(60.0, 1.33), (math.inf, 4.04)])
+    solve = world.solve_at
+    world_cost = {}
+
+    def rounded(eps):
+        out = solve(eps)
+        if out["cost_eur"] is not None:
+            out["cost_eur"] = 1500.0 + 1e-7 * eps
+            world_cost[eps] = out["cost_eur"]
+        return out
+
+    res = run_coupling_loop(rounded, world.evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8)
+    passed = [e for e in world.asked if e <= 60.0]
+    assert len(passed) > 1 and res["eps_star"] == max(passed)
