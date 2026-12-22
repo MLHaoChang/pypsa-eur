@@ -3,25 +3,24 @@
 
 # Hand-off: sourced failure data in the templates (OUTAGE-DATA-1 to -3)
 
-Written 22 December 2026, about 13:30Z. **PR 1 is #3101**, branch `claude/sourced-outage-data`, base master 05ac647b. The gatekeeper's conditions O1 to O9 in full are in this file at commit 968a46a4.
+Written 22 December 2026, about 14:15Z. **PR 1 is #3101**, branch `claude/sourced-outage-data`, base master 05ac647b. The gatekeeper's conditions O1 to O9 in full are in this file at commit 968a46a4; the plan for PR 2 with the gatekeeper's answers in full is in it at 6e775788.
 
 ## State of PR 1 (#3101)
 
-- Review done (standards and spec); findings fixed. `prepush.sh` passed before the last test-only commits; its mapped backend step was cut at 600 s, its random-order step was left out and is still to run.
-- Mutants: `bop.py` 28 of 28 killed, `data_gaps.py` 12 of 13 and `flow_service.py` 5 of 6; both survivors have a test now.
-- Test files: `.scratch/claude-sourced-outage-data/affected-tests.txt`. **`affected-tests.py` misses files**: tests that hold a recorded digest of a template are not all in its list. To find them, search `tests/` for hex digests together with a template's name. CI covers them too.
-- Digest tests keep their digest and put the old failure data back first: `tests/_outage_data_before.py`, `tests/_fmeca_master_pin.py`. Use the same for any further one.
-- CI: Guards failed once (a file not formatted), fixed. Run the pinned ruff's `format --check` on every changed test file before a push.
+- **UX's five asks (issuecomment-7952865075) are done:** release note in percent; rate in percent in both lists; "Edit" link on the outage-rate rows, with a write test for link, generator, storage unit and store; "1,178.5 h"; two notes. Both pictures are new.
+- **Two recorded states were stale since the first commits, now updated:** `test_flow_filing_complete.py` (two more rows to check in the microgrids) and `test_project_flow.py` (the hybrid plant's assets section says "warning", because its export connection has no source). More of this kind may turn up in CI.
+- **Local tests on the new code** (table at the end): the files listed there and no others. CI has to cover the rest.
+- Random-order step still to run: `scripts/coord/affected-tests.py --shuffle`.
+- **Next:** wait for CI, fix in one push, bring the PR body's test list up to date, send the final head to GK A2 (13) and UX (67); after the gatekeeper's OK to the second pass (16); then `ready for batch <full sha>` to the merge lead.
 
 ## Reviews
 
 | Who | Session | State |
 |---|---|---|
-| GK A2 (13) | id from the coordinator; (12) was session_01G7qCunKsZWuLXi6atkwAr8 | (12) read the engine, template and test code at ec9018dc: no fault, no verdict. Its two questions (microgrid diagram, narrow range at 2,000 draws) are answered in the PR body. Wants the final head |
-| UX (66) | session_01G7qCuo5vSsVxFTLKPHe9qg | labels OK; has the crops and three wording changes; no verdict on a head yet; waits for the PR 3 design |
-| Second pass | id from the coordinator; (15) handed off | send the final head when the gatekeeper has given its OK |
-| P0 (4) | session_01G7qCuiwEwoPLv4B5QqkfBN | uses the library row `power_transformer_above_10mva`; the name did not change |
-| Planning lead (6) | session_01G7qCukW1hawXxkvn3ud7Yq | tell it when PR 1, and when OUTAGE-DATA-3 with its final values, is on master |
+| GK A2 (13) | session_01G7qCukihwMtV7ajP2tcEjM | wants the final head; (12) found no fault at ec9018dc |
+| UX (67) | session_01G7qCujmycTjSmrzEcewJDk | NOT OK at 6e775788, five asks, done; wants the new head; sees PR 3's design before any code |
+| Second pass (16) | session_01G7qCumiRrvodJQyEsPM9MB | has source, table and page of every value; gets the head after the gatekeeper's OK |
+| Planning lead (6) | session_01G7qCukW1hawXxkvn3ud7Yq | knows the session id of (4); tell it the new one, and when PR 1 and PR 2 are on master |
 | Merge lead (6) | session_01G7qCukWLJoRyh4nHLDzqTs | gets `ready for batch <full sha>` |
 
 ## Before and after, recommended pack, 2,000 draws (the most allowed)
@@ -57,39 +56,66 @@ O2: see issue 02. The shipped staged result does not move; a battery large enoug
 
 Scripts, run from the repo root: `measure.py <backend dir> <out.json> <template> <draws> <stages csv or rbd>` with stages `apply_pack,ens_solve,frontier,mc_certify,fmea_top,assemble`; `show.py <dir of json>`; `o2.py <seed>`. A study takes 20 to 100 s; ammonia and the concentrator take many minutes with several running at once.
 
-## Next, PR 1
-
-1. Wait for CI and fix what it finds; batch the fixes. Finish the test files not listed in `affected-tests.txt`; random-order step.
-2. Bring the test list in the PR body up to date. Send the final head to GK A2 and UX, then to the second pass, then to the merge lead.
-3. Asked by the former planning lead, not done: the shortfall of all load and of critical load apart.
-
 ## PR 2, OUTAGE-DATA-3: the grid connection
 
-Plan sent to GK A2 (12); answer: **GO WITH CONDITIONS**. Nothing is built.
+**The owner's question is with the coordinator (sent 22 December, 14:05Z), not answered. Nothing is built.** Plan and the gatekeeper's conditions 1 to 5: this file at 6e775788.
 
-**Source, read on the page:** Bollen 93-E-276, recommended values of Kloeppel et al. (1990): transformer 110 kV/MV 1/30 a year, 120 h (p. 5); 220 kV/MV 1/20, 180 h (p. 5); circuit breaker 110 kV, open, 1/48, 15 h (p. 21). Cable above 15 kV: 1/90.7 per km, 16 h (IEEE Gold Book 1991, Table 42, p. 94); 110 kV cable 1/11 per km, 40 h (Kloeppel, section 9.1.2).
+Hours without the connection per year, one 110 kV breaker included (1/48 a year, 15 h): (1) one transformer, IEEE survey, no spare, 18.4, recommended; (2) Kloeppel, 4.3 at 110 kV and 9.3 at 220 kV; (3) IEEE with a spare, 3.3; (4) two transformers, 0.35.
 
-**What the link is:** 132/33 kV in the data centres, 220/110 in the hydrogen hubs and ammonia, 110/33 in the concentrator, 110/110 in the hybrid plant (no transformer), 20/10 or 20/20 in the site form.
+Hours short per year in long runs, ± one standard error:
 
-**Proposal:** one breaker in series with one transformer where the voltage changes. Line length not counted, named in the row with both figures (0.18 and 3.6 h/yr per km). The IEEE row of 1.956 interruptions a year is not used: it counts the upstream grid.
+| Template | Today | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| Data centre, by formula (18.1 + the connection) | 35.6 | 36.5 | 22.4 | 21.4 | 18.4 |
+| Data centre, staged | 25.3 ± 2.3 | 29.5 ± 3.2 | 18.0 ± 2.3 | 17.3 ± 2.3 | 16.0 ± 2.2 |
+| Hydrogen hub | 2.83 ± 0.11 | 3.50 ± 0.23 | 1.78 ± 0.15 | 0.73 ± 0.09 | 0.10 ± 0.03 |
+| Hydrogen hub, staged | 0.23 ± 0.03 | 0.51 ± 0.05 | 0.24 ± 0.03 | 0.08 ± 0.02 | not run |
+| Ammonia | 0.33 ± 0.02 | 0.41 ± 0.04 | 0.21 ± 0.03 | 0.07 ± 0.01 | not run |
+| Concentrator | 0 | 0 | 0 | not run | not run |
 
-**The gatekeeper's answers:**
-- Q1, which transformer data: B, the same IEEE row as the site transformer (1/65, 1178.5 h). With the breaker 18.4 h/yr; today's assumption is 17.5. Show 4.0 h/yr (Kloeppel) and the 192 h with a spare as the range. A was the Kloeppel set, about 4.3 h/yr. The owner decides between A and B.
-- Q2: one transformer, said in the row. Also the owner's, in the same question, because a second one changes the result most.
-- Q3: with B the row goes by size, so it covers 220/110 kV. The site form takes it only above 10 MVA, else "assumed, no source" stays. Name that the breaker row is for 110 kV where the voltage differs.
+No pass or fail changes. The hydrogen hubs, ammonia and the hybrid plant have no hours goal in their packs. A study at 2,000 draws scatters widely for the single hydrogen hub: 1.41 today where the long run gives 2.83.
 
-**Conditions:**
-1. Before the owner's question, measure O2 for the connection: stores start each week full although the connection is already out. Give the bias per template. If it can change a verdict, the row and the certificate say so, or stores start empty in those weeks.
-2. Show that `grid_supply` does not already count the connection's transformer or breaker (CEER report: https://www.ceer.eu/wp-content/uploads/2024/04/7th-Benchmarking-Report-2022.pdf; opens, the definition is not looked up yet).
-3. Hybrid plant: import and export are one connection and fail together, not as two independent draws.
-4. Line per km not counted, named with both figures.
-5. Before and after for all templates with ranges, and the drawn hours of the connection alone against the closed form, as in O1.
+- **Condition 1 is measured** (`o2area.py` for the hubs, ammonia and the concentrator, `o2grid.py` for the data centres). With option 1, stores empty instead of full in weeks that begin with the connection out: 0 in both hydrogen hubs and ammonia (the modelled week begins with 24 h of surplus wind, which refills them; checked by hand with one draw), 0.02 ± 0.01 h/yr in the staged data centre, at most 0.12 ± 0.02 in the concentrator, no store in the single data centre. No verdict moves.
+- **Condition 2, half done:** the CEER report's Table 2-18 (p. 79) is **Slovenia's transmission grid**, 110 kV and up; the app's `grid_supply` note does not say so and should. Its whole value is 0.066 h/yr, so an overlap with the connection is at most that. The report does not say whether a customer's own substation is counted.
+- Conditions 3 to 5 are open.
 
-**Condition 1 so far** (`o2grid.py <template> <A|B|now> <draws>`, from the repo root): single data centre has no store in the simulation, so no bias. Staged data centre, B, 2,000 draws: difference 0.000 with 14 weeks that begin with the connection out; its only store is 1.1 MW / 4.4 MWh. The hydrogen hubs and ammonia use the single-area sampler (`mc._simulate_blocks`), which the script does not cover yet: it stops with "not the zonal sampler". Concentrator not run.
-
-Constants: `GRID_CONNECTION_FOR`, `GRID_CONNECTION_MTTR_H`; `eh_ipp.py` has its own literals. The owner's question goes to the coordinator as 2 to 4 options, the recommended one first.
+Constants: `GRID_CONNECTION_FOR`, `GRID_CONNECTION_MTTR_H`; `eh_ipp.py` has its own literals.
 
 ## Then
 
-- **PR 3:** a real length field for the hospital feeder that recalculates its rate, because the owner was told the 1 km is editable. `cable_feeder(length_km)` and `hospital_feeder_outage(length_km)` take the length. UX (66) sees the design before any code.
-- **After that:** `.scratch/integrated-design/issues/30` on `claude/reliability-network-spec`. Its table of published values needs no product code and can be collected while waiting for a review.
+- **PR 3:** a real length field for the hospital feeder that recalculates its rate, because the owner was told the 1 km is editable. `cable_feeder(length_km)` and `hospital_feeder_outage(length_km)` take the length. UX (67) sees the design before any code.
+- **After that:** `.scratch/integrated-design/issues/30` on `claude/reliability-network-spec`. Its table of published values needs no product code and can be collected while waiting for a review. Started: `published-values.md` in this folder.
+
+## Test files run on the new code
+
+The two that failed pass in the cases that had failed; the whole files were not run again.
+
+| File | Result | Time |
+|---|---|---|
+| `tests/test_adequacy_maintenance_store.py` | pass | 99s |
+| `tests/test_adequacy_ram_inputs.py` | pass | 103s |
+| `tests/test_adequacy_rbd.py` | pass | 80s |
+| `tests/test_bess_requirement_pr2.py` | pass | 221s |
+| `tests/test_bess_roles.py` | pass | 95s |
+| `tests/test_business_case_dc_additions.py` | pass | 68s |
+| `tests/test_business_case_dc_preset_cells.py` | pass | 37s |
+| `tests/test_business_case_engine.py` | pass | 68s |
+| `tests/test_business_case_presets.py` | pass | 83s |
+| `tests/test_dc40c_poc_ramp_source.py` | pass | 325s |
+| `tests/test_dc_ccgt_candidate.py` | pass | 74s |
+| `tests/test_dc_genset_co2.py` | pass | 61s |
+| `tests/test_dc_layout.py` | pass | 103s |
+| `tests/test_energy_hub_template_staged.py` | pass | 217s |
+| `tests/test_flow_assumed_connection_rows.py` | pass | 33s |
+| `tests/test_flow_filing_complete.py` | failed, fixed since | 268s |
+| `tests/test_harness_loop_notice.py` | pass | 276s |
+| `tests/test_island_breakeven_name.py` | pass | 26s |
+| `tests/test_project_flow.py` | failed, fixed since | 285s |
+| `tests/test_run_intake_grant.py` | pass | 90s |
+| `tests/test_study_chain_data_gaps.py` | pass | 37s |
+| `tests/test_study_chain_data_request.py` | pass | 35s |
+| `tests/test_study_chain_pq_check.py` | pass | 60s |
+| `tests/test_study_chain_pq_record.py` | pass | 117s |
+| `tests/test_study_chain_pq_view.py` | pass | 98s |
+| `tests/test_template_outage_data.py` | pass | 142s |
+| `tests/test_u2_wp8b_gate_conditions.py` | pass | 75s |
