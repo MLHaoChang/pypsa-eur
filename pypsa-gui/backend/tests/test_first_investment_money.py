@@ -243,7 +243,7 @@ SUNK = (AssetFinance("pv", "Generator", 0.0, 40.0, carrier="solar"),)
     "incentive",
     [
         Incentive(kind="grant", amount=50.0, grant_tax_treatment="taxable"),
-        Incentive(kind="ptc", rate=5.0),
+        Incentive(kind="ptc", rate=5.0, feoc_flag=False),
         Incentive(kind="itc", rate=0.3),
         Incentive(kind="grant", rate=0.1, grant_tax_treatment="reduces_basis"),
     ],
@@ -260,10 +260,13 @@ def test_no_rate_drops_no_incentive_of_a_project_that_builds_nothing(incentive):
             assets=SUNK,
             incentives=list(incentives),
             currency="USD" if ptc else "EUR",
+            construction_start=date(2026, 1, 1),
+            pwa_met=True,
         )
         return run_case(case, pack, layers=LAYER)
 
     without, stated = (run(c, incentive) for c in (None, 0.02))
+    assert without.incentives.reasons == stated.incentives.reasons == []
     assert without.incentives.status == stated.incentives.status == "ok"
     npv = [r.metrics["project_post_tax_npv"] for r in (without, stated)]
     assert npv[0] == pytest.approx(npv[1])
