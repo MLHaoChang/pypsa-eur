@@ -23,11 +23,11 @@ const TABS: Record<Mode, string[]> = {
   expert: ['Summary', 'Integrated design', 'Capacity expansion', 'AC power flow & grid', 'Control', 'Reliability', 'Commercial & finance', 'Hand-off'],
 }
 
-const statesOf = (v: View) => STATES.filter(s => (!s.only || s.only === v.version) && (!s.rule || siteById(v.site).rule))
+const statesOf = (v: View) => STATES.filter(s => (!s.only || s.only === v.version) && (!s.rule || siteById(v.site).rule) && (!s.example || siteById(v.site).example))
 
 function App() {
   const [v, setV] = useState<View>(fromHash)
-  const site = siteById(v.site)
+  const plainSite = siteById(v.site), site = v.state === 'validated' && plainSite.example ? { ...plainSite, ...plainSite.example, id: `${plainSite.id}_example` } : plainSite
   // Per site: the goal being typed, the saved one, and the one the last run used.
   const [goals, setGoals] = useState<Record<string, { typed?: Goal; saved: Goal; ran: Goal }>>({})
   const start = initialGoal(site), mine = goals[site.id] ?? { saved: start, ran: start }
@@ -104,7 +104,7 @@ function App() {
           <select aria-label="Result state" className={sel} value={v.state} onChange={e => set({ screen: 'result', state: e.target.value as RunState })}>{states.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
           <button type="button" aria-label="Next state" onClick={() => step(1)}><ChevronRight size={16} /></button>
           <select aria-label="Version" className={sel} value={v.version} onChange={e => set({ version: e.target.value as Version })}><option value="first">First version</option><option value="full">Full version</option></select>
-          <select aria-label="Site type" className={sel} value={site.id} onChange={e => set({ site: e.target.value })}>{SITES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+          <select aria-label="Site type" className={sel} value={v.site} onChange={e => set({ site: e.target.value })}>{SITES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
         </div>)}
     </div>
   )

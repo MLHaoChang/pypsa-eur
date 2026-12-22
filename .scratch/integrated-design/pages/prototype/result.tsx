@@ -6,11 +6,12 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { CartesianGrid, ErrorBar, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, XAxis, YAxis } from 'recharts'
 import { Check as Tick, Minus, X } from 'lucide-react'
+import { AssumedChip } from '@app/components/AssumedChip'
 import ResultState, { StatePill } from '@app/components/ResultState'
 import { ChartFrame, ChartSourceProvider, CHART_TICK } from '@app/components/charts/chartTheme'
 import { money } from '@app/utils/money'
 import {
-  MARK, MEANINGS, NOT_COVERED, OUTCOME, STEPS, assumedCount, baseFigs, bought, causeWeights, contained, covered, figText, frontOf, goalRows, goalSentence, have, limitWord, loss, plain, rangeText, runOf, show, split, unitCount, unitsText, worstPeriod,
+  MARK, MEANINGS, NOT_COVERED, NOT_COVERED_TITLE, OUTCOME, STEPS, amount, assumedBy, baseFigs, bought, causeWeights, contained, covered, figText, frontOf, goalRows, goalSentence, have, hoursOnly, leftOpen, limitWord, loss, notModelled, plain, rangeText, runOf, show, sizedFor, split, tell, unitCount, unitsText, worstPeriod,
   type Check, type Fig, type Goal, type Meaning, type Outcome, type Point, type Run, type RunState, type Site, type TableRow, type Target, type Version,
 } from './data'
 import { CampusOneLine, OneLineKey, changes } from './oneline'
@@ -19,8 +20,8 @@ export type Mode = 'guided' | 'expert'
 /** One decimal from € 1 m up; below that the app's own notation. */
 export const eur = (m: number) => (m >= 1 ? `€ ${m.toFixed(1)} m` : money(m * 1e6, 'EUR'))
 const card = 'rounded-card border border-border bg-bg-2'
-export const btn = 'rounded-control border border-border-2 bg-bg px-2.5 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:opacity-50'
-export const primary = 'rounded-control bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50'
+export const btn = 'rounded-control border border-border-2 bg-bg px-2.5 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:border-border disabled:text-muted'
+export const primary = 'rounded-control border border-transparent bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:border-border-2 disabled:bg-panel-2! disabled:text-muted!'
 export const link = 'text-[11px] text-link underline underline-offset-2'
 const small = 'block whitespace-normal font-sans text-[10.5px] font-normal text-muted'
 
@@ -42,9 +43,9 @@ function Block({ title, note, source, children, id }: { title: string; note?: Re
 }
 
 const simSource = (run: Run) => run.state === 'quick'
-  ? 'outage simulation · 500 draws · one week of hours · no load flow of the outage states'
-  : run.judged ? 'outage simulation with AC load flow · 20,000 draws · every hour of the year'
-    : 'outage simulation · one week of hours, scaled to a year · no load flow of the outage states'
+  ? `outage simulation · 500 draws · ${run.site.time.source} · no load flow of the outage states`
+  : run.judged ? `outage simulation with AC load flow · 20,000 draws · ${run.site.time.source}`
+    : `outage simulation · ${run.site.time.source} · no load flow of the outage states`
 const OUTCOME_TONE: Record<Outcome, string> = { reached: 'text-success', not_reached: 'text-danger', not_decided: 'text-text' }
 const PILL_TONE: Record<Outcome, keyof typeof TONE> = { reached: 'good', not_reached: 'bad', not_decided: 'plain' }
 const select = 'rounded-control border border-border-2 bg-bg px-2 py-1 text-[12px] text-text'
@@ -179,17 +180,22 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
     : t.held ? <>{t.held.why} Without it the goal cannot be decided. <button type="button" className={link} onClick={opens(say, t.held.fix)}>{t.held.fix} ›</button></>
       : state === 'undecided' && site.unjudged ? <>Hours with the grid out add {site.unjudged} h/yr to the upper end of the range: the project has no island data, so nobody could judge them. <button type="button" className={link} onClick={opens(say, 'Island data')}>Enter the island data ›</button></>
         : 'The goal counts as reached when the whole likely range is within it.'
-  const dim = site.dimensioning, notMade = checked.filter(k => k.state === 'not_checked'), assumed = assumedCount(goal)
+  const dim = site.dimensioning, notMade = site.periods.flatMap((p, i) => site.checks(state, i).filter(k => k.state === 'not_checked').map(k => ({ ...k, year: p.year }))).reduce<(Check & { years: number[] })[]>((all, k) => { const x = all.find(q => q.name === k.name); if (x) x.years.push(k.year); else all.push({ ...k, years: [k.year] }); return all }, []), unjudged = site.open.filter(o => o.text !== 'none'), higher = c.better === 'lower' ? 'shortfall can be higher' : 'delivery can be lower'
   const missing: { text: string; fix?: string; to?: 'run' }[] = quick
     ? [{ text: 'This is a quick estimate. Only a full run can end as “' + MARK.word + '”.', fix: 'Go to Readiness and run', to: 'run' }]
     : [
       ...(version === 'first' ? [{ text: LOAD_FLOW }] : []),
       ...(fails ? [{ text: 'One grid check fails: the fault level at the main switchgear.' }] : []),
       ...(result !== 'reached' ? [{ text: missed ? 'The goal is not reached.' : 'It is not decided whether the goal is reached.' }] : []),
-      ...notMade.map(k => ({ text: `One grid check was not made${yearOf(run, period).replace(' · ', ' for ')}: ${lower(k.name)}. ${k.why}`, fix: k.fix })),
+      ...notMade.map(k => ({ text: `One grid check was not made${run.staged ? ` for ${k.years.join(', ')}` : ''}: ${lower(k.name)}. ${k.why}`, fix: k.fix })),
+      ...(site.time.gap ? [{ text: site.time.gap }] : []),
+      ...(version === 'full' && unjudged.length ? [{ text: `Some outage states were left out: ${unjudged.map(o => `${lower(o.label)}, ${o.text}`).join('; ')}.` }] : []),
+      ...(site.noFailure ? [{ text: `No failure data for ${site.noFailure}. The run takes them as never failing, so the real ${higher}.`, fix: 'Assets & sizing' }] : []),
+      ...shown.unpriced.map(u => ({ text: `The ${u.one} has ${NO_PRICE}, so it is not shown that this design is the cheapest.` })),
     ]
   return (
     <section aria-label="Result" data-block="verdict" className="rounded-card border border-border-2 bg-panel px-4 py-3">
+      {validated && site.exampleNote && <p data-example className="mb-3 rounded-control border border-dashed border-border-3 px-3 py-2 text-[12px] text-text"><span className="font-semibold">Example. </span>{site.exampleNote}</p>}
       <div className="flex flex-wrap items-center gap-2" data-marks>
         {quick ? <Pill tone="info">Quick estimate</Pill> : <Pill tone={PILL_TONE[result]}>Reliability goal {OUTCOME[result]}</Pill>}
         {fails && <Pill tone="bad">1 grid check fails</Pill>}
@@ -221,22 +227,66 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
           <button type="button" className={btn} onClick={opens(say, 'Assets & sizing')}>Offer more units ›</button>
         </div>
       )}
-      {validated ? (
-        <p className="mt-2 text-[12px] text-muted">The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.</p>
-      ) : (
-        <div className="mt-3 border-t border-border pt-2">
-          <h3 className="text-[12px] font-semibold text-text">Missing for “{MARK.word}”</h3>
-          <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">
-            {missing.map(m => (
-              <li key={m.text} className="flex gap-2"><span aria-hidden>·</span><span>{m.text}{' '}
-                {m.fix && <button type="button" className={link} onClick={m.to ? () => go('run') : opens(say, m.fix)}>{m.fix} ›</button>}
-              </span></li>
-            ))}
-          </ul>
+      <div className="mt-3 grid items-start gap-x-8 gap-y-3 border-t border-border pt-2.5 lg:grid-cols-2" data-basis>
+        <div className="flex min-w-0 flex-col gap-3">
+          {validated
+            ? <div><h3 className={basisHead}>{MARK.yes}</h3><p className={basisText}>The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.</p></div>
+            : <div><h3 className={basisHead}>Missing for “{MARK.word}”</h3>
+              <Dots rows={missing.map(m => <>{m.text}{' '}{m.fix && <button type="button" className={link} onClick={m.to ? () => go('run') : opens(say, m.fix)}>{m.fix} ›</button>}</>)} /></div>}
+          <Assumed site={site} goal={goal} look={() => go('missing')} />
         </div>
-      )}
-      {assumed > 0 && <p className="mt-2 text-[11.5px] text-muted">{assumed} assumed {assumed === 1 ? 'value was' : 'values were'} used. <button type="button" className={link} onClick={() => go('missing')}>Look at them ›</button></p>}
+        <div className="flex min-w-0 flex-col gap-3">
+          {!quick && <Added run={run} />}
+          <div data-not-covered><h3 className={basisHead}>{NOT_COVERED_TITLE}</h3><Dots rows={notModelled(site.causes.some(x => x.common && (run.judged || x.fixed)))} /></div>
+        </div>
+      </div>
     </section>
+  )
+}
+
+// ── What stands under the second mark (VALIDATED-1): what is missing, what is assumed, what was added to the range, what no run covers ──
+const basisHead = 'text-[12px] font-semibold text-text', basisText = 'mt-1 text-[12px] leading-snug text-muted'
+const Dots = ({ rows }: { rows: ReactNode[] }) => (
+  <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">{rows.map((x, i) => <li key={i} className="flex gap-2"><span aria-hidden>·</span><span className="min-w-0">{x}</span></li>)}</ul>
+)
+
+function Assumed({ site, goal, look }: { site: Site; goal: Goal; look: () => void }) {
+  const [all, setAll] = useState(false)
+  const kinds = assumedBy(site, goal), more = kinds.some(k => k.labels.length > 5)
+  if (!kinds.length) return <p className={basisText} data-assumed>No input is assumed.</p>
+  return (
+    <div data-assumed>
+      <h3 className="text-[12px]"><AssumedChip bare source="named below" /></h3>
+      <dl className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">{kinds.map(({ kind, labels }) => (
+        <div key={kind}><dt className="inline text-text">{kind}: </dt><dd className="m-0 inline">{(all ? labels : labels.slice(0, 5)).join(' · ')}{!all && labels.length > 5 && ` · and ${labels.length - 5} more`}</dd></div>))}</dl>
+      <p className="mt-1 flex gap-3">{more && <button type="button" aria-expanded={all} className={link} onClick={() => setAll(o => !o)}>{all ? 'Show fewer' : 'Show all'}</button>}<button type="button" className={link} onClick={look}>Look at them ›</button></p>
+    </div>
+  )
+}
+
+/** What is in the worse end of the range beside the draws, one by one: per kind of figure, since hours and a share cannot be added. */
+function Added({ run }: { run: Run }) {
+  const { site, period, shown, limits, target } = run, firsts = [target, ...site.targets.filter(t => t.counted.better !== target.counted.better).slice(0, 1)]
+  const share = site.targets.find(t => t.counted.better === 'higher'), only = share ? hoursOnly(site, share) : []
+  const line = 'flex justify-between gap-4', figure = 'whitespace-nowrap font-mono tabular-nums'
+  return (
+    <div data-added className="flex flex-col gap-3">
+      {firsts.map(q => {
+        const c = q.counted, hours = c.better === 'lower', unit = hours ? c.unit : '%', same = site.targets.filter(t => t.counted.better === c.better)
+        const open = run.judged ? leftOpen(site, q, period) : 0
+        const rows = [...sizedFor(site, q).map(x => [`${x.label} · ${x.source}`, String(amount(q, x))]),
+          ...(open ? [['Outage states not judged or not checked', open < 0.1 && hours ? '< 0.1' : hours ? plain(Math.round(open * 1000) / 1000) : open.toFixed(2)]] : []),
+          ...(run.state === 'undecided' && site.unjudged && !q.held ? [['Hours with the grid out, no island data', String(site.unjudged)]] : [])]
+        return rows.length > 0 && (
+          <div key={q.id}><h3 className={basisHead}>{hours ? 'Added to the upper end of the range' : 'Taken off the lower end of the range'}</h3>
+            <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">
+              {rows.map(([label, x]) => <li key={label} className={line}><span className="min-w-0">{label}</span><span className={figure}>{x} {unit}</span></li>)}
+              {same.map(t => { const f = shown.figs[t.id][period]; return (
+                <li key={t.id} className={`${line} border-t border-border/60 pt-1 text-text`}><span className="min-w-0">{hours ? 'Upper' : 'Lower'} end with these effects{site.targets.length > 1 && `, ${lower(t.name)}`}{yearOf(run, period)}</span>
+                  <span className={`${figure} font-semibold`}>{f.none ? 'no range yet' : `${tell(hours ? f.hi : f.lo, limits[t.id], c.digits + 1)} ${unit}`}</span></li>) })}
+            </ul></div>) })}
+      {only.length > 0 && <p className="text-[12px] leading-snug text-muted">Size known for hours only: {only.map(x => lower(x.label)).join('; ')}.</p>}
+    </div>
   )
 }
 
@@ -357,6 +407,7 @@ function Compare({ run, mode, view, at, goal, meaning, setMeaning, picked }: {
       </div>
       {goal.reliability.some(g => g.makeUp) && <p className="text-[11.5px] text-muted">A missed delivery counts as delivered when it is made up within {goal.reliability.find(g => g.makeUp)?.makeUp?.value} days. What the store delivers during an outage is on time.</p>}
       {site.noMeaning && <p className="text-[11.5px] text-muted">{site.noMeaning}</p>}
+      {run.state !== 'quick' && first.counted.better === 'lower' && sizedFor(site, first).length > 0 && <p className="text-[11.5px] text-muted">Size known for hours only: {sizedFor(site, first).map(q => lower(q.label)).join('; ')}. They are not in the energy or in the number of interruptions.</p>}
       {expert && view && <p className="text-[11px] text-muted">Small figures: 95 % range. The goal is reached when the whole range is within it, hours not judged and not checked included; it is not reached when the whole range is outside; otherwise it is not decided.</p>}
     </Block>
   )
@@ -521,7 +572,7 @@ function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
           </tbody>
         </table>
         <div className="text-[11.5px] text-muted"><p className="font-semibold text-text">Not in these figures, only in the {t.of ? 'lower' : 'upper'} end of the range</p>
-          <dl className="mt-0.5">{site.open.map(o => <div key={o.label} className="flex gap-2"><dt className="w-[76px] shrink-0">{o.label}</dt><dd className="m-0">{o.text}</dd></div>)}</dl></div></>)}
+          <dl className="mt-0.5">{site.open.map(o => <div key={o.label} className="flex gap-2"><dt className="w-[76px] shrink-0">{o.label}</dt><dd className="m-0">{o.text}</dd></div>)}{sizedFor(site, t).length > 0 && !t.of && <div className="flex gap-2"><dt className="w-[76px] shrink-0">Added</dt><dd className="m-0">{plain(Math.round(sizedFor(site, t).reduce((n, q) => n + (amount(t, q) as number), 0) * 1000) / 1000)} {unit}: {sizedFor(site, t).map(q => lower(q.label)).join('; ')}</dd></div>}</dl></div></>)}
     </Block>
   )
 }

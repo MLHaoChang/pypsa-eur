@@ -48,6 +48,60 @@ async function walk() {
   await p.close()
 }
 
+/** The word (VALIDATED-1): once, marked as an example, with its three lists. Every other result names what is missing. */
+async function word() {
+  const p = await open(), text = s => p.locator(s).innerText()
+  await view(p, 'screen=result&version=full&state=validated'); assert.deepEqual(await marks(p), ['Reliability goal reached', 'Validated'])
+  assert.match(await text('[data-example]'), /^Example\. None of the nine templates/); assert.equal(await p.locator('[data-not-covered] li').count(), 5); assert.match(await text('[data-assumed]'), /Failure rates and repair times: .*and \d+ more/)
+  assert.match(await text('[data-basis]'), /Common causes other than the ones counted in this run/)
+  // The range in the headline holds what was added, line by line: 0.55 from the simulation, 0.315 added, 0.865 together.
+  assert.match(await text('[data-added]'), /0\.015 h\/yr[^]*0\.1 h\/yr[^]*0\.2 h\/yr[^]*Upper end with these effects\s*0\.8[67] h\/yr/); assert.match(await text('[data-block=verdict]'), /range 0\.5 to 0\.9/)
+  await p.getByRole('button', { name: 'Show all' }).click(); assert.doesNotMatch(await text('[data-assumed]'), /more/)
+  // A default that the user keeps stays assumed.
+  const go = name => p.getByRole('button', { name }).first().click()
+  await view(p, 'screen=result&version=full'); const kept = await text('[data-assumed]'); await go('Look at them ›'); await go('Confirm all proposed values'); await go('Save goal'); await go('Go to Readiness and run ›'); await go('Run integrated design')
+  await go('Show the finished run'); assert.equal(await text('[data-assumed]'), kept, 'a kept default stays assumed')
+  for (const site of STAGED) { await view(p, `screen=result&version=full&site=${site}`); const open = await p.locator('[data-block=periods]').getByText(/not checked/).count(); if (open) assert.match(await text('[data-basis]'), /One grid check was not made for \d{4}/, `${site}: a missing check of any period is named`) }
+  await view(p, 'screen=result&version=full'); assert.match(await text('[data-added]'), /not judged or not checked\s*0\.3 h\/yr[^]*1\.1[67] h\/yr/)
+  await view(p, 'screen=result&version=full&site=concentrator'); assert.match(await text('[data-added]'), /Added to the upper end of the range/)
+  await view(p, 'screen=result&site=microgrid'); assert.match(await text('[data-not-covered]'), /other than the ones counted/)
+  for (const site of SITES) {
+    await view(p, `screen=result&version=full&site=${site}`); assert.equal(await p.locator('[data-marks]').getByText('Validated', { exact: true }).count(), 0); assert.ok(await p.getByRole('heading', { name: 'Missing for “validated”' }).isVisible())
+    assert.equal(await p.getByText(/^· ?The model covers/).or(p.locator('[data-basis] li', { hasText: 'The model covers' })).count(), site === 'hybrid' ? 0 : 1, `${site}: hours of the model`)
+    await view(p, `screen=result&version=full&site=${site}&state=validated`); if (site !== 'dc') assert.equal(await p.locator('[data-example]').count(), 0, `${site}: the example stands once`)
+  }
+  // The disabled Save button can be read: 4.5 : 1 in both themes.
+  for (const theme of ['light', 'dark']) {
+    await view(p, `screen=goal&theme=${theme}`); const c = await p.getByRole('button', { name: 'Save goal' }).evaluate(b => {
+      const px = (...layers) => { const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); for (const l of layers) { g.fillStyle = l; g.fillRect(0, 0, 1, 1) } return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+      const lum = q => q.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const s = getComputedStyle(b), base = getComputedStyle(document.body).backgroundColor, [x, y] = [lum(px(base, s.backgroundColor)), lum(px(base, s.backgroundColor, s.color))]
+      return s.opacity === '1' ? (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) : 0 })
+    assert.ok(c >= 4.5, `disabled Save, ${theme}: ${c}`)
+  }
+  await p.close()
+}
+
+/** Every text of the answer block at 4.5 : 1, in both themes. */
+async function contrast() {
+  const p = await open()
+  for (const theme of ['light', 'dark']) for (const state of ['validated', 'reached', 'undecided', 'not_reached', 'check_fails', 'quick', 'stale']) {
+    await view(p, `screen=result&version=full&theme=${theme}&state=${state}`)
+    const low = await p.evaluate(() => {
+      const g = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+      const px = l => { g.clearRect(0, 0, 1, 1); for (const c of l) { g.fillStyle = c; g.fillRect(0, 0, 1, 1) } return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+      const lum = q => q.map(v => v / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0)
+      return [...document.querySelectorAll('[data-block=verdict] *')].filter(e => [...e.childNodes].some(t => t.nodeType === 3 && t.textContent.trim())).flatMap(e => {
+        const l = []; for (let x = e; x; x = x.parentElement) l.unshift(getComputedStyle(x).backgroundColor)
+        const [a, t] = [lum(px(l)), lum(px([...l, getComputedStyle(e).color]))], c = (Math.max(a, t) + 0.05) / (Math.min(a, t) + 0.05)
+        return c < 4.5 ? [`${c.toFixed(2)} ${e.textContent.slice(0, 40)}`] : []
+      })
+    })
+    assert.deepEqual([...new Set(low)], [], `${theme} ${state}: contrast`)
+  }
+  await p.close()
+}
+
 const SITES = ['dc', 'dc_staged', 'microgrid', 'microgrid_staged', 'hydrogen', 'hydrogen_staged', 'hybrid', 'ammonia', 'concentrator'], HELD = ['hybrid', 'concentrator'], STAGED = ['dc_staged', 'microgrid_staged', 'hydrogen_staged', 'ammonia', 'concentrator']
 const num = t => Number(t.replace(/[^0-9.]/g, ''))
 /** The two marks, from the owner's rules and not from the page's code. */
@@ -61,7 +115,7 @@ function expected(site, version, state) {
 const sideways = async p => { let x = 1; for (let i = 0; i < 10 && x > 0; i++) { if (i) await p.waitForTimeout(100); x = await over(p) } return x }
 const over = p => p.evaluate(() => { const m = document.querySelector('main'); return Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth) })
 async function states(p, site, version) {
-  const all = ['reached', 'undecided', 'not_needed', 'check_fails', 'not_reached', 'running', 'running_old', 'stopped', 'failed', 'stale', 'empty', 'no_goal', ...(version === 'full' ? ['validated', 'quick'] : []), ...(site === 'dc' ? ['rule_only'] : [])]
+  const all = ['reached', 'undecided', 'not_needed', 'check_fails', 'not_reached', 'running', 'running_old', 'stopped', 'failed', 'stale', 'empty', 'no_goal', ...(version === 'full' ? ['quick'] : []), ...(site === 'dc' ? ['rule_only', ...(version === 'full' ? ['validated'] : [])] : [])]
   for (const state of all) {
     const at = `${site} ${version} ${state}`; await view(p, `screen=result&site=${site}&version=${version}&state=${state}`)
     if (version === 'first' && STAGED.includes(site)) { assert.equal((await p.locator('main > div').last().innerText()).trim(), 'The integrated design does not cover projects with investment periods yet.', at); continue }
@@ -101,7 +155,7 @@ async function widths(width) {
   }
   await p.close()
 }
-const jobs = [['walk', walk], ...[390, 1024, 1360].map(w => [`${w} px`, () => widths(w)]), ...SITES.flatMap(s => [[s, async () => { const p = await open(); await states(p, s, 'first'); await diagram(p, s); await p.close() }], [`${s} full`, async () => { const p = await open(); await states(p, s, 'full'); await p.close() }]])]
+const jobs = [['walk', walk], ['word', word], ['contrast', contrast], ...[390, 1024, 1360].map(w => [`${w} px`, () => widths(w)]), ...SITES.flatMap(s => [[s, async () => { const p = await open(); await states(p, s, 'first'); await diagram(p, s); await p.close() }], [`${s} full`, async () => { const p = await open(); await states(p, s, 'full'); await p.close() }]])]
 const bad = []; let next = 0
 await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) { const [name, run] = jobs[next++]; await run().catch(e => bad.push(`${name}: ${e.message}`)) } }))
 await browser.close()

@@ -3,14 +3,13 @@
 
 # Integrated design: the goal setup (P9a) and the result page (P9b)
 
-Design for review, 22 December 2026. Every figure in the prototype is invented. No production code yet.
+Design for review, 22 December 2026. No production code yet.
 
-**Open it:** `node .scratch/integrated-design/pages/prototype/build.mjs`, then open `prototype/dist/integrated-design-prototype.html`. The dark bar at the bottom switches state, version and site type; Guided/Expert and the theme are in the header. `check.mjs` walks through it, `typecheck.sh` checks its types. Shots: `shots/`.
+**Open it:** `node .scratch/integrated-design/pages/prototype/build.mjs`, then `prototype/dist/integrated-design-prototype.html`. The dark bar at the bottom switches state, version and site type; Guided/Expert and the theme are in the header. Pictures: `shots/` (`r1-*` first version, `r2-*` full version, `s-*` other site types, `g-*` goal and run).
 
-- `b1-*`: the result page of the first slice (P0), all states. `b2-*`: the same page once the later packages are in.
-- `s-*`: the result page for the other site types. `a-*`: the goal, and the choice of run in Readiness and run.
+**Which figures are real:** the shortfall per set of the data centre, the microgrid and hydrogen (single) is calculated without load flow (`../spec.md` on `claude/reliability-network-spec`). Everything else is invented. The line under the header says so per site.
 
-**Owner, 22 December (RESULT-PAGE-1):** the answer first. The arrangement "curve first" is gone.
+**Two versions:** "first" is P0's page (data centre, one period). "Full" adds what P2, P4, P6, P8b and P10 bring.
 
 ## Where they sit
 
@@ -18,106 +17,111 @@ Design for review, 22 December 2026. Every figure in the prototype is invented. 
 |---|---|---|
 | Goal | Section 8, the Goal card, five parts one at a time | Section 8, Scenarios & optimisation, all five parts on one screen |
 | Run | Section 9, Readiness and run | Section 9, and the header Run |
-| Result | Results, new tab "Integrated design" after Summary | the same tab |
+| Result | Results, tab "Integrated design" after Summary | the same tab |
 
-One goal is stored. Both modes edit it, and one sentence states it in the same words on all three screens.
+One goal is stored. Both modes edit it, and one sentence states it in the same words on all three screens. Summary has one line with the two marks, a link and no figures.
 
 ## Result page, top to bottom
 
 1. **Goal** in one sentence, with a link to change it.
-2. **Answer:** what it costs and what it brings. Two marks: the goal is reached, not reached or not decided yet; the design is validated or not. Below them, what is missing for "validated", with a link where a field can fix it.
-3. **Period by period,** staged projects only: what is bought when, before, after, goal. One choice of period drives blocks 4 and 7 and the grid checks. It opens on the period furthest from the goal. No average.
-4. **Before and after,** with the goal per row and a choice of baseline.
-5. **What to add:** units, purchase year, cost, and what is left when that unit is left out. These effects do not add up, so they are never shown as shares.
-6. **Cost against reliability:** goal line, proposed point, 95 % range. In a staged project the figure is that of the period furthest from the goal. Any point can be looked at; the page then says it is not the proposed design.
-7. **Which outages cause it** (P2). Each hour counts once, under the outages present when the shortfall began. Two kinds out together have a line of their own. Lines add up to the total; no start in time and switching over are lines of their own. Not judged and not checked stand below the total: they are only in the upper end of the range.
+2. **Answer** (RESULT-PAGE-1): two marks, then what it costs and what it brings, with the cost of first dimensioning. Several goals: a row each, judged on its own figure; all must be reached. Below a line: what stands under the second mark (next section).
+3. **Period by period,** staged projects only: bought when, before, after, grid checks. One choice of period drives 4, 7, 8 and 9, and their titles name the year. It opens on the period furthest from the goal. No average.
+4. **Before and after,** with the goal per row and a choice of baseline. The choice changes this table only, and the page says so.
+5. **What to add:** units, year, cost, and what happens when that unit is left out. The effects do not add up, so they are never shown as shares.
+6. **Cost against reliability:** goal line, proposed point, 95 % range. Any point can be looked at; the page then says that it is not the proposed design. Staged: each set stands at its own worst period.
+7. **Which outages cause it** (P2). Each hour counts once. Lines add up to the total.
 8. **The campus in an outage** (P4, P3b): the shared diagram.
-9. **Grid checks** with the control strategy: failed first, then not checked, then passed. Checks without meaning for the site are named in one line with the reason.
+9. **Grid checks** with the control strategy: failed first, then not checked, then passed. Checks without meaning for the site stand in one line with the reason.
+
+## "Validated" (VALIDATED-1)
+
+The word needs all of: goal reached, load flow of the outages done, grid checks passed, every step on the same design, nothing left out by the run. The same block stands in every state, in this order:
+
+| Part | Content |
+|---|---|
+| **Missing for "validated"** | each reason, with a link where a field can fix it: no load flow; goal not reached or not decided; a grid check failed or not made, in **any** period; a week repeated for the year; outage states not judged or not checked; units without failure data; a unit without a price. With the word: one sentence on what ran |
+| **Assumed** | names by kind, up to five each, then "and N more" and "Show all". A default the user keeps stays assumed |
+| **Added to the upper end of the range** (a share: "Taken off the lower end of the range") | a row per effect of known size with amount and source, then the end with one digit more than the headline |
+| **Not covered by this result:** | five fixed lines, the words of `NOT_MODELLED` in P0's `contracts.py` (PR #3098). The last one changes when a common cause is counted |
+
+- **Shown once, as an example** (`r2-validated*`): the data centre with a full year, failure data for every unit and a price for the transformer. The page says that no template gets the word as shipped.
+- A size in hours is no size for energy, for the number of interruptions or for a share. There the page says "Size known for hours only".
+- Hours not judged and not checked have a row of their own in that list, so that the end can be added up.
 
 ## Rules for the figures
 
-- **Goal reached** only when the whole range is within the goal, hours not judged and not checked included. **Not reached** when the whole range is above it. Otherwise **not decided yet**. The first slice has no load flow of the outage states, so the prototype never says "reached" there. Asked: the lead, question 1.
-- **Baseline (BASELINE-1).** "As first dimensioned" by default; "exactly as it is today" and "bare site" can be chosen; the column carries its name. One without a figure says why ("without its own units nothing supplies this site"). The choice changes the comparison, never the proposed design. What first dimensioning itself buys has its own row. The answer, the periods and the causes always use "as first dimensioned". Asked: question 2.
-- **Interruptions (SWITCHING-3).** Under the expected shortfall stand two rows, longer than 3 min and up to 3 min, each with hours and number per year. The limit is a value of the goal setup with its source (EN 50160). In the first slice the short ones and all numbers per year read "not judged" or "not counted yet", never 0. Asked: question 3.
-- **No proposed goal:** the field says "No proposal", without a placeholder number. Only the 3 h/yr has a source today.
+- **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. Without failure data for the main producers it stays "not decided".
+- **Defaults:** 3 h/yr; 99 % of a contract; 97 % for the hybrid plant, of what the plant as first dimensioned would deliver without failures. All can be changed. A missed delivery counts when it is made up within 30 days.
+- **A goal for a part of the site** with the same or a looser limit says that it asks for nothing more.
+- **Baseline (BASELINE-1):** "As first dimensioned" by default. One without a figure says why.
+- **Interruptions (SWITCHING-3):** longer than 3 min and up to 3 min apart, the number before the hours. In the first version what is not counted says so, never 0.
+- **Sets that break a project rule:** a marker of their own with a key; one muted line beside the answer when such a set is cheaper; "not reached" when only such sets reach the goal.
+- **No price is not free.** A sum names the unit without one, and such sets are a line of their own on the curve.
+- **Hollow points** on the curve: "another set costs no more and is at least as reliable". Ties count.
+- **Money:** one decimal from € 1 m up.
+
+## Goal setup
+
+Eight points of UX, all in the prototype:
+
+1. One home per value. What lives elsewhere (grid connection, CO₂ price, budget per period, contract) is shown with a link.
+2. One term: "Expected shortfall, at most … h per year".
+3. Energy not supplied in % of demand.
+4. 3 h/yr is named as Great Britain's standard for the national grid. No source means no proposal.
+5. Chips Assumed, Confirmed, Stated, and "Confirm all proposed values".
+6. A disabled Save shows its reason as text.
+7. A missing value never blocks, a wrong one does. The result names the assumed ones, with a link.
+8. Save says that the result becomes out of date.
+
+An index the simulation cannot give yet stands under "Not yet available" with the reason, without a field.
+
+A disabled button is grey with readable text (4.5 : 1 in both themes). The app's half-transparent one is not. In the dark theme, `index.css` sets the text colour of `.bg-accent` with a higher rank, so the disabled colours need `!`.
 
 ## Every site type
 
 One set of components. `data.ts`, `goal.tsx`, `result.tsx` and `oneline.tsx` name no site type; they read facts, which only `sites.ts` fills (GENERIC-1).
 
-| Site type | The goal counts | Counterpart of the critical load | What differs on the page |
-|---|---|---|---|
-| Data centre | shortfall, h/yr | critical load | - |
-| Data centre, staged | the same, in each period | critical load | block 3, purchase years |
-| Microgrid | shortfall, h/yr | hospital | no grid connection: two checks do not apply, "bare site" has no figure |
-| Hydrogen | hydrogen not delivered, t/yr | hours below the contract | contract shown, choice whether the store may bridge, second group for the process load |
-| Hybrid plant | export not delivered, MWh/yr | hours below the promised export | goals on load do not apply, and the page says so |
-| Ammonia, staged | ammonia not delivered, t/yr | hours below the contract | as hydrogen, with periods; no island data is a check not made |
-| Concentrator, staged | shortfall, h/yr | none | second group: concentrate not produced |
-
-**Facts the page needs per site:** what is counted (label, unit, digits), grid connected, exporting or absent, periods with weight, offered units, contract, tables by subject, checks that do not apply with the reason, control strategy, input values still missing. A site without a campus file shows the shared "Not yet available" state in blocks 8 and 9; that state is not drawn.
+| Site type | The goal counts | What differs |
+|---|---|---|
+| Data centre, single and staged | hours | staged: periods, purchase years |
+| Microgrid, single and staged | hours, hospital by itself | no grid connection: two checks do not apply; the shared fuel store is counted and assumed |
+| Hydrogen, single and staged | share of the contract | make-up period; a second group for the process load |
+| Hybrid plant | share of the failure-free export | goals on load do not apply; not decided until wind and solar have failure data |
+| Ammonia, staged | share of the contract | bought-in product is not counted |
+| Concentrator, staged | hours, and share of the contract | not decided until crushers and mills have failure data |
 
 ## The shared campus diagram (`oneline.tsx`)
 
-For the switches editor (its slice 8, normal state) and this page (outage states). It draws what it is given and derives nothing.
-
-- **Campus:** boards, sources, loads, branches (transformer, cable), switches with normal position and control.
-- **State:** per element `in_service`, `out`, `no_supply`, `overloaded`, `not_served` or `interrupted`, with an optional word such as "interrupted 60 min"; and the switches that stand differently from normal.
-- States are told by line style and a word, not by colour alone. The same changes stand below as a list, which is also the text for a screen reader.
-- A position that does not hold its limits is shown and called "gives no relief".
-- Rows of boards come from the number of branches below the top board; boards joined by a switch sit side by side.
-- **Not drawn yet:** transfer switches, a ring of three or more boards, a switch between boards on different rows.
+It draws what it is given and derives nothing. States are told by line style and a word, and stand below as a list. It is built once, in slice 8 of the switches builder. Still missing for that slice: two states at once on one element; a switch that is `out`; `above_rating` and `not_judged`, neither of which may look like a pass; a series capacitor; a grid connection that is a normally open tie; names of interlocks.
 
 ## States
 
 | State | What the page does |
 |---|---|
-| Not run yet | One sentence and one link to Readiness and run |
-| Running | Step x of N, time so far and left, a bar only on the running step, finished figures already shown |
-| Cancelled, failed | Which step, why, what is kept. Resume only once P8b saves parts; P0 says that Run again starts from the beginning |
-| Out of date | What changed, which value the figures are for; figures dimmed, words readable |
-| Not decided yet | Why: no load flow of the outage states (first slice), or a range that crosses the goal |
-| Goal not reached | The closest design is called "closest", never "proposed"; what is left and why more units do not help; change the goal or offer more units |
-| A grid check fails | Said in the headline, not only in the list |
-| Quick estimate (P8b) | Marked beside the answer, never validated, grid checks left out |
-| Read failed | The shared "Read failed" state, no new design |
+| Not run, no goal, not covered | one sentence, and one link where there is a next step |
+| Running | step x of N, time so far and left, a bar only on the running step, finished figures already shown |
+| Cancelled, failed | which step, why, what is kept. Resume only once P8b saves parts |
+| Out of date | what changed; figures muted, no green, red or accent; words readable |
+| Not decided | why, and a link where a field can fix it |
+| Goal not reached | the best design is "closest", never "proposed"; what is left and why |
+| A grid check fails | said in the headline |
+| Quick estimate | marked beside the answer, never validated, grid checks left out |
 
-## First slice (P0): what is on the page and what is not
+## For the builders
 
-On it: 1, 2, 4, 5, 6 and 9, for the data centre in one period. The design is always "Not validated".
+- **From the stored result:** per figure the effects of known size with amount and source; the fixed list by id; what the run left out with a kind, not only a text; the hours the model covers and whether they are repeated; the source of every input, so that "Assumed" never reads a text.
+- **Chart:** both axes need `allowDataOverflow`, and the cost axis starts just below 0. Otherwise the whiskers widen the axis, or the point without upgrades is cut in half.
+- **Report and export** use the same constants for the words. Their pictures are not drawn yet.
 
-Left out, not shown greyed: 3, 7, 8, quick estimate, resume, "Use this design".
+## Open
 
-**Needed from P0's stored result, beyond `contracts.py` @40b6d1d1:** the meaning of the baseline, up to three baselines or the reason one has none, the cost of first dimensioning; an index that is not judged, with its reason; the limit between short and long with its source; what is left in the closest design and from which outage; what changed since the run.
-
-**For the builder of the chart:** give both axes `allowDataOverflow`. The chart library otherwise widens the cost axis by the horizontal whiskers. It also clips, so let the cost axis start just below 0, or the point without upgrades is cut in half.
-
-"With one fewer" needs that smaller set to be simulated. Where the search skipped it, the line is left out.
-
-## Goal setup
-
-1. **Cost:** investment (default) or lifetime cost, with one sentence on the difference.
-2. **Reliability:** one or more, grouped by what they count. Goals without meaning for the site are not offered, and one line says why.
-3. **Sustainability** per campus; all off means none.
-4. **Limits:** budget here; the grid connection is only shown, since section 3 owns it.
-5. **Missing values:** only what the project does not say, prefilled, with the Assumed / Confirmed / Stated chips.
-
-An index the simulation cannot give yet stands under "Not yet available" with the reason, without a field.
-
-## Open points for UX
-
-1. The money helper rounds to two figures, so € 11.8 m and € 12.3 m both read "€ 12 m". Proposal: one decimal for this page, as the front chart's cost column does.
-2. The new tab after Summary, or inside Summary? Proposal: its own tab.
-3. The existing cost-against-reliability front goes when P6 lands: the new curve replaces it (lead).
-4. The words "goal not decided yet" and "as first dimensioned".
-
-## Who builds what
-
-- P0's builder, after UX's OK: the tab, the blocks of the first slice and its states.
-- The page builder: the goal setup after P1; blocks 3, 7 and 8, quick estimate, resume and "Use this design" after P2, P4, P6, P8b and P10.
-- The diagram: with the switches builder; who writes the shared component is not agreed yet.
+- UX: the rows and words listed in the message to UX (68).
+- May an effect sized in hours only stand beside "Validated" when the goal is a share? With GK A2.
+- The grid connection's new value (OUTAGE-DATA-4, 18.4 h/yr) is not in the data centre's figures; they change when the planning lead has the new table.
+- Three microgrid sets with a second cable are estimated (figure without the fuel store plus 0.3 to 0.5 h/yr).
 
 ## Checked and not checked
 
-- **Checked in Chromium:** the walk-through; for all seven sites that the causes add up and none grows with the upgrades; no console error and no sideways scrolling at 1360 px, and at 1024 and 390 px for the full version.
-- **Not checked:** a screen reader; other browsers; the shell around the pages, which is a stand-in; the invented figures against any run.
+- `typecheck.sh`; `check.mjs`, about 35 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes add up, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Three planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list.
+- **Not checked:** a screen reader; other browsers; the shell, which is a stand-in; the invented figures against any run.
+- **Limits of the prototype:** unticking the first goal while another stays ticked leaves the first one on the result page. A run finishes by a button. A goal saved from the "Validated" example is not carried over to the data centre.

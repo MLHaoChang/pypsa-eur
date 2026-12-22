@@ -177,7 +177,7 @@ function Rows({ rows, set, say, tick, grid, within, none = NO_PROPOSAL }: { rows
             {!active && <p className="mt-0.5 pl-[23px] text-[11px] text-muted">{r.source ? <>Proposed: <span className="font-mono text-text">{Number(r.value).toLocaleString('en')}</span> {r.unit} · {r.source}</> : r.typed ? <>Your value: <span className="font-mono text-text">{Number(r.value).toLocaleString('en')}</span> {r.unit}</> : none}</p>}
             {part && <p className="mt-0.5 pl-[23px] text-[11.5px] leading-snug text-text">Asks for nothing more: these hours are part of “{part.label}”, which already has to stay within {part.value} {part.unit}.</p>}
             {err && r.value.trim() !== '' && <p className={`mt-0.5 text-[11.5px] text-warn ${tick ? 'pl-[23px]' : ''}`}>{r.label} {wrong(r)}</p>}
-            {active && (r.source || r.typed) && <p className={`mt-1 text-[10.5px] ${tick ? 'pl-[23px]' : ''}`}><AssumedChip source={r.source} typed={r.typed} confirmed={r.kept} /></p>}
+            {active && r.value.trim() !== '' && (r.source || r.typed) && <p className={`mt-1 text-[10.5px] ${tick ? 'pl-[23px]' : ''}`}><AssumedChip source={r.source} typed={r.typed} confirmed={r.kept} /></p>}
             {active && !r.source && !r.typed && <p className={`mt-1 text-[11px] text-muted ${tick ? 'pl-[23px]' : ''}`}>{none}</p>}
           </li>)
       })}
@@ -185,13 +185,14 @@ function Rows({ rows, set, say, tick, grid, within, none = NO_PROPOSAL }: { rows
   )
 }
 
+const lead = (gap: string) => { const x = gap.split('. ')[0]; return `${x[0].toLowerCase()}${x.slice(1)}.` }
 /** Section 9: what a run takes, before it starts. */
 export function RunPage({ site, version, goal, unsaved, start, go }: { site: Site; version: Version; goal: Goal; unsaved: boolean; start: (kind: 'full' | 'quick') => void; go: (to: 'goal') => void }) {
   const [kind, setKind] = useState<'full' | 'quick'>('full')
   const full = version === 'full'
   const options = [
-    { id: 'full' as const, name: 'Full run', time: full ? 'about 6 h' : 'about 8 min', text: full ? `Every hour of the year, and an AC load flow of each outage state. Only this run can end as “${MARK.word}”.` : `Baseline, cheapest upgrades and grid checks. It cannot end as “${MARK.word}” yet: the load flow of the outage states is not part of it.` },
-    ...(full ? [{ id: 'quick' as const, name: 'Quick estimate', time: 'about 4 min', text: `One week of hours and no load flow of the outage states. Good for trying goals; never counts as “${MARK.word}”.` }] : []),
+    { id: 'full' as const, name: 'Full run', time: full ? 'about 6 h' : 'about 8 min', text: full ? `Every hour the project models, and an AC load flow of each outage state. Only this run can end as “${MARK.word}”.${site.time.gap ? ` This project cannot yet: ${lead(site.time.gap)}` : ''}` : `Baseline, cheapest upgrades and grid checks. It cannot end as “${MARK.word}” yet: the load flow of the outage states is not part of it.` },
+    ...(full ? [{ id: 'quick' as const, name: 'Quick estimate', time: 'about 4 min', text: `Fewer draws and no load flow of the outage states. Good for trying goals; never counts as “${MARK.word}”.` }] : []),
   ]
   if (!covered(site, version)) return <div className="mx-auto max-w-[760px] px-4 pb-24 pt-4"><p data-block="not-covered" className="rounded-card border border-border bg-panel px-4 py-3 text-[13px] text-text">{NOT_COVERED}</p></div>
   return (

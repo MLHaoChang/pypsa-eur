@@ -8,11 +8,20 @@ export type Version = 'first' | 'full'
 export type RunState =
   | 'reached' | 'validated' | 'undecided' | 'not_needed' | 'rule_only' | 'check_fails' | 'not_reached' | 'quick'
   | 'running' | 'running_old' | 'stopped' | 'failed' | 'stale' | 'empty' | 'no_goal'
-/** The second mark, in one place: the owner may still change the word. */
+/** The second mark, in one place. When it may be shown: owner decision VALIDATED-1. */
 export const MARK = { yes: 'Validated', no: 'Not validated', word: 'validated' }
-export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean }[] = [
+/** No run counts these and none has a known size. The same for every project, in the words of the stored result; a run cannot add to it. */
+export const NOT_COVERED_TITLE = 'Not covered by this result:'
+export const notModelled = (statedCause: boolean) => [
+  'Voltage dips during a fault in the grid or on the site',
+  'Wrong protection settings that cut off more than the faulty part',
+  'Operating errors',
+  'Events that the failure data do not include, such as a flood or a storm',
+  statedCause ? 'Common causes other than the ones counted in this run' : 'One cause that takes out several units at the same time: units are taken to fail independently',
+]
+export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean; example?: boolean }[] = [
   { id: 'reached', label: 'Finished' },
-  { id: 'validated', label: MARK.yes, only: 'full' },
+  { id: 'validated', label: `${MARK.yes} (example)`, only: 'full', example: true },
   { id: 'undecided', label: 'Not decided' },
   { id: 'not_needed', label: 'No upgrade needed' },
   { id: 'rule_only', label: 'Only sets that break a rule', rule: true },
@@ -77,12 +86,21 @@ export interface TableRow {
   firstLabel?: string
 }
 /** Shares of the loss, or `fixed`: an amount that no other unit changes, while the set does not replace it. */
-export interface Cause { label: string; base: number; after: number; fixed?: (have: Buy) => number | null }
+export interface Cause { label: string; common?: boolean; base: number; after: number; fixed?: (have: Buy) => number | null }
 
 export type CheckState = 'pass' | 'fail' | 'not_checked'
 export interface Check { name: string; value: string; guided?: [string, string]; limit: string; state: CheckState; engine: string; why?: string; fix?: string }
 
+/** The kinds of assumed inputs, in the order the page names them. */
+export const KINDS = ['Failure rates and repair times', 'Prices', 'Lengths and ratings', 'Load', 'Weather', 'Limits', 'Goal'] as const
+export type Kind = typeof KINDS[number]
+/** An effect that is not simulated but whose size is known: h/yr, or points of the share delivered. A size for one is no size for the other. */
+export interface Sized { label: string; hours?: number; share?: number; source: string }
+
 export interface GoalRow {
+  kind?: Kind
+  /** Its name in a list, where the label is half a sentence. */
+  short?: string
   id: string; label: string; unit: string; value: string; on: boolean; source: string; hint: string
   word?: 'at least' | 'at most' | ''; typed?: boolean; kept?: boolean
   /** The goal sentence's words for it. */
@@ -119,6 +137,15 @@ export interface Site {
   rule?: { words: string; where: string; keeps: (have: Buy) => boolean }
   /** Units on offer in a state that needs fewer of them. */
   offer?: Partial<Record<RunState, (have: Buy) => boolean>>
+  /** The hours the model covers. `gap`: why they may not stand for the year; without it they do. */
+  time: { source: string; gap?: string }
+  /** Units that never fail in the run, because nobody has failure data for them. */
+  noFailure?: string
+  sized: Sized[]
+  /** Assumed inputs that no field of the goal page holds. */
+  assumes?: { kind: Kind; label: string }[]
+  /** What must be different for “Validated”. Shown once, marked as an example. */
+  example?: Partial<Site>; exampleNote?: string
   /** Hours with the grid out that nobody can judge without island data. */
   unjudged?: number
   /** An assumption the answer rests on. */
@@ -131,7 +158,7 @@ export interface Site {
   has: string
   causes: Cause[]; causesTitle: string
   /** In the end of the range only, never in the figure. */
-  open: { label: string; text: string }[]
+  open: { label: string; text: string; hours?: number; amount?: number }[]
   checks: (s: RunState, period: number) => Check[]
   notApplicable?: { names: string; why: string }
   control: { unit: string; does: string }[]
@@ -171,6 +198,20 @@ const spread = (c: Counted, x: number, sure = 0): Fig => {
   return c.better === 'lower' ? { v: x, lo: a, hi: b } : { v: 100 - x, lo: 100 - b, hi: 100 - a }
 }
 const add = (c: Counted, f: Fig, x: number): Fig => (c.better === 'lower' ? { ...f, v: f.v + x, lo: f.lo + x, hi: f.hi + x } : f.none ? f : { ...f, v: f.v - x, lo: f.lo - x, hi: f.hi - x })
+
+/** The effects of known size that belong to this goal's figure, and the ones that have a size in hours only. */
+export const amount = (t: Target, x: Sized) => (t.counted.better === 'lower' ? x.hours : x.share)
+export const sizedFor = (s: Site, t: Target) => s.sized.filter(x => amount(t, x) !== undefined)
+export const hoursOnly = (s: Site, t: Target) => s.sized.filter(x => amount(t, x) === undefined)
+/** Outage states that were not judged or not checked: hours, or an amount not delivered as points of the share. */
+export const leftOpen = (s: Site, t: Target, i: number) => s.open.reduce((a, o) => a + (t.counted.better === 'lower' ? o.hours ?? 0 : t.of && o.amount ? (o.amount / t.of.amount[i]) * 100 : 0), 0)
+/** Both move only the end of the range that is worse for the goal. */
+const worsen = (s: Site, t: Target, f: Fig, i: number, judged: boolean): Fig => {
+  const x = sizedFor(s, t).reduce((a, e) => a + (amount(t, e) as number), 0) + (judged ? leftOpen(s, t, i) : 0)
+  return f.none ? f : t.counted.better === 'lower' ? { ...f, hi: f.hi + x } : { ...f, lo: f.lo - x }
+}
+/** As many digits as it takes to see on which side of the limit a figure lies. */
+export const tell = (v: number, limit: number, digits: number): string => (digits < 6 && v !== limit && r(v, digits) === limit ? tell(v, limit, digits + 1) : fixed(v, digits))
 
 function simulated(s: Site): { buy: Buy[]; figs: Record<string, Fig[]> }[] {
   if (s.sets) return s.sets
@@ -231,7 +272,7 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
     return {
       id: JSON.stringify(buy), buy, capex, yearly: r(capex * 0.102, 1),
       unpriced: s.units.filter(u => !u.price && h[u.id]), breaks: !!s.rule && Object.values(h).some(n => n > 0) && !s.rule.keeps(h),
-      figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map(f => add(t.counted, f, net))])),
+      figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map((f, i) => { const g = add(t.counted, f, net); return state === 'quick' ? g : worsen(s, t, g, i, version === 'full') })])),
     }
   }).sort((a, b) => a.capex - b.capex || a.unpriced.length - b.unpriced.length)
   const base = points[0], first = s.targets[0]
@@ -334,7 +375,12 @@ export const initialGoal = (s: Site): Goal => ({
   missing: s.missing(),
 })
 export const goalRows = (g: Goal) => [...g.reliability.flatMap(x => x.rows), ...g.sustain, ...g.limits]
-export const assumedCount = (g: Goal) => [...g.reliability.flatMap(x => [...x.rows.filter(q => q.on), ...(x.makeUp ? [x.makeUp] : [])]), ...g.missing].filter(q => q.source && !q.typed && !q.kept).length
+/** Every value whose source is assumed or the library, by kind. A default the user keeps stays assumed. */
+export const assumedBy = (s: Site, g: Goal): { kind: Kind; labels: string[] }[] => {
+  const rows = [...g.missing, ...g.reliability.flatMap(x => [...x.rows.filter(q => q.on), ...(x.makeUp ? [x.makeUp] : [])])].filter(q => q.source && !q.typed)
+  const all = [...rows.map(q => ({ kind: q.kind ?? 'Goal', label: q.short ?? q.label })), ...(s.assumes ?? [])]
+  return KINDS.map(kind => ({ kind, labels: all.filter(x => x.kind === kind).map(x => x.label) })).filter(x => x.labels.length)
+}
 
 /** The site with the limits the user typed. A goal that is not ticked is left out; the first one carries the tables and stays. */
 export const withGoal = (s: Site, g: Goal): Site => {

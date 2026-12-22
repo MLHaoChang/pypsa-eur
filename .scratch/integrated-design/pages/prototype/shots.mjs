@@ -22,7 +22,7 @@ const V = {
   'r1-out-of-date': [`${R}&state=stale`, page], 'r1-not-run': [`${R}&state=empty`, page], 'r1-no-goal': [`${R}&state=no_goal`, page], 'r1-not-covered': [`${R}&site=dc_staged`, page], 'r1-summary-line': [R, page, ['[role=tab]:has-text("Summary")']],
   'r1-1024px': [R, page, [], 1024], 'r1-phone': [R, page, [], 390], 'r1-phone-dark-expert': [R + X + D, page, [], 390],
   // The full version: what the later packages add.
-  'r2-causes': [F, block('causes')], 'r2-validated-expert-dark': [`${F}&state=validated${X}${D}`, answer], 'r2-quick-estimate': [`${F}&state=quick`, answer], 'r2-running-dark': [`${F}&state=running_old${D}`, block('progress')],
+  'r2-causes': [F, block('causes')], 'r2-not-validated': [F, answer], 'r2-validated': [`${F}&state=validated`, answer], 'r2-validated-expert-dark': [`${F}&state=validated${X}${D}`, answer], 'r2-validated-phone': [`${F}&state=validated`, answer, [], 390], 'r2-quick-estimate': [`${F}&state=quick`, answer], 'r2-running-dark': [`${F}&state=running_old${D}`, block('progress')],
   'r2-outage-before': [F, block('outage'), outage('t2', true)], 'r2-outage-after': [F, block('outage'), outage('t2')], 'r2-outage-overloaded': [F, block('outage'), outage('t2b')], 'r2-outage-ring-dark': [`${F}&site=concentrator${D}`, block('outage'), outage('r2')],
   // Every other site type.
   's-dc-staged-answer': [`${F}&site=dc_staged`, answer], 's-dc-staged-periods': [`${F}&site=dc_staged`, block('periods')], 's-dc-staged-curve-expert-dark': [`${F}&site=dc_staged${X}${D}`, curve],
