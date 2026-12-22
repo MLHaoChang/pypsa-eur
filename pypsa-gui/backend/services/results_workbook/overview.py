@@ -38,6 +38,7 @@ from typing import Any
 
 from openpyxl.utils import get_column_letter
 
+from services.finance.investment_case_runner import changed_words
 from services.results_workbook import charts
 from services.results_workbook.cells import formula, heading, put, width
 
@@ -370,7 +371,7 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
     r += 2
     put(ws, r, 1, "Investment case")
     if stale:
-        changed = ", ".join(case_state.get("changed") or []) or case_state.get("reason") or "?"
+        changed = ", ".join(map(changed_words, case_state.get("changed") or [])) or case_state.get("reason") or "?"
         put(ws, r, 2, f"investment case from an earlier run (changed since: {changed}); its "
                       f"figures are not shown beside this run's. {RUN_THE_CASE} again.")
     r += 1

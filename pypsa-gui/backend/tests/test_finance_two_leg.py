@@ -143,8 +143,19 @@ def test_one_cash_has_one_lcoe_however_the_ppa_is_written(price):
     got = {k: run_case(_case(v), layers=LAYER).metrics for k, v in _three_ways(price).items()}
     for k, m in got.items():
         assert m["project_post_tax_npv"] == pytest.approx(got["physical"]["project_post_tax_npv"], abs=1e-6), k
+        assert m["project_post_tax_irr"] == pytest.approx(got["physical"]["project_post_tax_irr"], abs=1e-9), k
         assert m["lcoe_nominal_per_mwh"] == pytest.approx(got["physical"]["lcoe_nominal_per_mwh"], rel=1e-12), k
         assert m["lcoe_real_per_mwh"] == pytest.approx(got["physical"]["lcoe_real_per_mwh"], rel=1e-12), k
+
+
+def test_the_mark_moves_the_lcoe_only():
+    """NPV, IRR and the solved PPA price of a losing sale are the same with and without it."""
+    lines = _three_ways(0.5 * REF)["difference"]
+    unmarked = tuple(dataclasses.replace(ln, sale=False) for ln in lines)
+    target = SolvePpa(contract_id="c1", target_irr=0.08, target_year=YEARS)
+    a, b = (run_case(_case(v, solve=target), layers=LAYER).metrics for v in (lines, unmarked))
+    assert a["solve_ppa_status"] == "ok"
+    assert {k for k in a if a[k] != b[k]} == {"lcoe_nominal_per_mwh", "lcoe_real_per_mwh"}
 
 
 def test_a_losing_cfd_sale_is_no_cost_of_the_plant():

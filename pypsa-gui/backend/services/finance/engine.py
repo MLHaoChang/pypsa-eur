@@ -43,7 +43,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from services.finance.case import (
-    CONTRACT_CLASS, DEGRADATION_SOURCE, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
+    CONTRACT_CLASS, FinanceCase, FinanceRefused, TemplateLine, staged_assets,
 )
 from services.finance.cashflow import Operating, build_operating
 from services.finance.debt import Debt, build_debt
@@ -464,7 +464,7 @@ def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
     out = np.zeros(op.tl.n)
     for key, arr in op.lines.items():
         meta = op.line_meta.get(key)
-        if meta is not None and (meta.source == DEGRADATION_SOURCE or meta.sale):
+        if meta is not None and meta.value_not_cost:
             continue
         if arr is not None and key not in shared:
             out += np.clip(-arr, 0.0, None)

@@ -98,6 +98,12 @@ class TemplateLine:
     money_year: int | None = None
 
     @property
+    def value_not_cost(self) -> bool:
+        """Its negative years lower the investment's value and are no cost of it: the C5 bill-effect
+        pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
+        return self.source == DEGRADATION_SOURCE or self.sale
+
+    @property
     def price_leg(self) -> float | None:
         """A difference line's price leg, price × price_qty_mwh; None for any other line."""
         if self.price is None or self.price_qty_mwh is None:

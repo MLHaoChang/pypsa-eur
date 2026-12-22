@@ -1081,6 +1081,7 @@ def test_a_difference_line_without_its_volume_is_disclosed(reset_backend, monkey
 
 @pytest.mark.parametrize("contract,stream,sale", [
     (dict(type="ppa", seller=" Developer", buyer="Site"), "ppa_energy", True),
+    (dict(type="ppa", kind="baseload", seller="developer", buyer="Site"), "ppa_energy", True),
     (dict(type="ppa", seller="Site", buyer="developer"), "ppa_energy", False),
     (dict(type="ppa", seller="developer", buyer="Site"), "ppa_sleeving_fee", False),
     (dict(type="cfd", generator_owner="developer", counterparty="State"), "cfd_difference", True),

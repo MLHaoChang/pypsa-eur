@@ -666,7 +666,7 @@ def from_finance_result(result) -> LifecycleCost:
         if arr is None:
             raise LifecycleCostRefused(f"line_not_established: {key}")
         meta = op.line_meta.get(key)
-        if meta is not None and (meta.source == DEGRADATION_SOURCE or meta.sale):
+        if meta is not None and meta.value_not_cost:
             # The C5 bill-effect pair is avoided-bill value and a sale's
             # settlement is revenue, also in a losing year (E5-01): neither is a
             # cost of the investment, as `engine._asset_costs` skips them.

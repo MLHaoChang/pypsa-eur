@@ -42,6 +42,7 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from models.commercial import contract_type
 from models.finance import FinanceInputs
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
@@ -117,6 +118,15 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
         return {fin.tax_pack_id: "not_found"}
 
 
+# A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
+_CHANGED_WORDS = {"lcoe_rule": "how the app works out the LCOE"}
+
+
+def changed_words(part: str) -> str:
+    """One entry of a staleness block's `changed` as the workbook and the study words print it."""
+    return _CHANGED_WORDS.get(part, part)
+
+
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
@@ -172,7 +182,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    if any(isinstance(c, dict) and c.get("type") in ("ppa", "cfd")
+    # The contract types `finance_case._is_sale` can mark.
+    if any(isinstance(c, dict) and contract_type(c) in ("ppa", "cfd")
            for c in (commercial or {}).get("contracts") or []):
         parts["lcoe_rule"] = LCOE_RULE
     if degradation is not None:
