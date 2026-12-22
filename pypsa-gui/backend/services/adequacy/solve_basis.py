@@ -164,11 +164,14 @@ def _is_heat(n, load: str) -> bool:
 def _demand(n, cols: list[str]) -> pd.DataFrame:
     """Demand per Load of ``cols`` (bus units per hour). A solved network's own ``loads_t.p``:
     the demand the LP was built on, load growth and inactive periods included.
-    Unsolved, or a frame without every Load: ``p_set``, fixed Loads included."""
+    Unsolved, or a Load without a column there (a save drops an all-zero one):
+    its ``p_set``, fixed Loads included."""
+    demand = n.get_switchable_as_dense("Load", "p_set")[cols].astype(float)
     p = getattr(n.loads_t, "p", None)
-    if getattr(n, "is_solved", False) and p is not None and set(cols) <= set(p.columns):
-        return p[cols]
-    return n.get_switchable_as_dense("Load", "p_set")[cols]
+    if getattr(n, "is_solved", False) and p is not None:
+        have = [c for c in cols if c in p.columns]
+        demand[have] = p[have]
+    return demand
 
 
 def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str | None]:
@@ -240,6 +243,8 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
         for s in sources:
             if s.bus != bus:
                 continue
+            if s.p is None and s.source == "generator" and n.is_solved:
+                continue  # a save drops an all-zero dispatch
             if s.p is None or s.flag == "lost_production_capture_stale":
                 known = False
             else:

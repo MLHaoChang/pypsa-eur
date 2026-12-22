@@ -472,7 +472,15 @@ def test_unmet_product_is_a_finding_with_its_quantity_and_share():
 
 @pytest.mark.parametrize(
     ("share", "severity"),
-    [(0.01, "high"), (0.0099, "medium"), (0.001, "medium"), (0.0009, "low")],
+    [
+        (0.0101, "high"),
+        (0.01, "high"),
+        (0.0099, "medium"),
+        (0.0011, "medium"),
+        (0.001, "medium"),
+        (0.0009, "low"),
+        (0.000002, "low"),
+    ],
 )
 def test_how_grave_an_unmet_product_reads(share, severity):
     (f,) = _review(
@@ -722,3 +730,68 @@ def test_without_the_stamp_the_front_has_no_yearly_cost_and_no_co2_price():
     n._objective = 70.0
     assert np.isnan(F._period_shadow_factor(n, gc, "cap"))
     assert F._annual_costs(n, {"cost": {"total_system_cost_eur": 70.0}}) == (None,) * 3
+
+
+# ── saved and reloaded (PyPSA drops all-zero series) ─────────────────────
+
+
+def _reloaded(n, tmp_path) -> pypsa.Network:
+    n.export_to_netcdf(tmp_path / "n.nc")
+    return pypsa.Network(tmp_path / "n.nc")
+
+
+def test_a_saved_network_gives_the_same_figures(tmp_path):
+    n = _staged()
+    n._objective = 316_600_000.0
+    n.loads_t.p = pd.DataFrame({"el": 10.0}, index=n.snapshots)
+    back = _reloaded(n, tmp_path)
+    for net in (n, back):
+        assert SB.period_weights(net) == {2027: 3.0, 2030: 4.0}
+        assert SB.study_cost(net, _capture(net))[0] == pytest.approx(10_000_000.0)
+        assert SB.served_electricity_mwh(net, _capture(net))[0] == pytest.approx(
+            551_880.0
+        )
+
+
+@pytest.mark.parametrize(
+    ("multi", "weights"), [(True, [3.0, 5.0]), (False, [1.0, 1.0])]
+)
+def test_a_saved_network_keeps_whether_its_periods_were_weighted(
+    multi, weights, tmp_path
+):
+    n = _staged()
+    n.meta[SOLVE_DISCOUNT_META], n.meta[SOLVE_MULTI_META] = None, multi
+    assert list(SB.period_weights(_reloaded(n, tmp_path)).values()) == weights
+
+
+def test_a_saved_product_delivered_in_full_is_still_no_finding(tmp_path):
+    """The shortfall generator ran at zero, so its series is not in the file."""
+    back = _reloaded(_solved_hub(0.0), tmp_path)
+    assert "lost" not in back.generators_t.p.columns
+    assert SB.unmet_products(back, {}) == []
+    short = _reloaded(_solved_hub(2.0), tmp_path)
+    (u,) = SB.unmet_products(short, {})
+    assert u["share"] == pytest.approx(0.1)
+
+
+def _solved_hub(short_mw: float) -> pypsa.Network:
+    n = _hub(short_mw)
+    n._objective = 1.0
+    n.loads_t.p = pd.DataFrame({"el": 10.0, "offtake": 20.0}, index=n.snapshots)
+    return n
+
+
+def test_a_missing_slack_capture_stays_unknown_after_a_reload(tmp_path):
+    n = _staged()
+    n.add("Bus", "p", carrier="NH3")
+    n.buses["lost_production_value"] = [0.0, 900.0]
+    n.add("Load", "offtake", bus="p", carrier="NH3", p_set=20.0)
+    n._objective = 1.0
+    (u,) = SB.unmet_products(_reloaded(n, tmp_path), None)
+    assert u["unmet"] is None
+
+
+def test_a_cost_per_mwh_missing_for_no_known_reason_still_says_something():
+    tea = R.compute_tea(cost_eur=None, served_energy_mwh=1.0)
+    assert tea.lcoe_status == "not_established"
+    assert "recorded no cost or no served electricity" in tea.lcoe_note

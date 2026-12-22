@@ -24,12 +24,12 @@ SITES = {
     "eh_site": (78_135_924.11, 82.883782),
 }
 
-#: template: (study cost EUR, the cost the study gives per unit of product)
+#: template: (study cost EUR, served MWh on the charged weights, the cost per unit of product)
 PRODUCT_SITES = {
-    "eh_h2_hub": (7_608_648.51, "lcoh_eur_per_kg"),
-    "eh_h2_hub_staged": (120_293_441.60, "lcoh_eur_per_kg"),
-    "eh_ammonia_staged": (115_678_227.73, "lcoa_eur_per_t"),
-    "eh_concentrator_staged": (174_552_238.65, None),
+    "eh_h2_hub": (7_608_648.51, 348_928.2146, "lcoh_eur_per_kg"),
+    "eh_h2_hub_staged": (120_293_441.60, 4_501_725.425, "lcoh_eur_per_kg"),
+    "eh_ammonia_staged": (115_678_227.73, 4_501_725.425, "lcoa_eur_per_t"),
+    "eh_concentrator_staged": (174_552_238.65, 339_053.5337, None),
 }
 
 
@@ -57,6 +57,25 @@ def _unmet(client) -> list[dict]:
     ]
 
 
+@pytest.fixture
+def energy(monkeypatch) -> dict:
+    """The study's own served electricity on the charged weights, product or not: the
+    figure a product site leaves out would divide by it (GK A L5)."""
+    from services.adequacy import solve_basis as SB
+
+    got: dict = {}
+    orig = SB.served_electricity_mwh
+
+    def spy(n, captured):
+        with monkeypatch.context() as m:
+            m.setattr(SB, "product_loads", lambda _n: [])
+            got["mwh"] = orig(n, captured)[0]
+        return orig(n, captured)
+
+    monkeypatch.setattr(SB, "served_electricity_mwh", spy)
+    return got
+
+
 def _headline(report: dict) -> dict:
     from services.reports.evidence import collect_evidence
 
@@ -80,12 +99,13 @@ def test_the_cost_per_mwh_of_a_site_that_only_uses_electricity(
 @pytest.mark.live_solve
 @pytest.mark.parametrize("tid", PRODUCT_SITES)
 def test_a_product_site_leaves_the_cost_per_mwh_out_and_keeps_its_product_cost(
-    tid, client, tmp_projects_dir, session_state
+    tid, client, tmp_projects_dir, session_state, energy
 ):
     """Owner decision STUDY-LCOE-2."""
-    cost, per_unit = PRODUCT_SITES[tid]
+    cost, mwh, per_unit = PRODUCT_SITES[tid]
     report = _study(client, tid)
     assert report["cost_at_target_eur"] == pytest.approx(cost, rel=1e-5)
+    assert energy["mwh"] == pytest.approx(mwh, rel=1e-5), energy["mwh"]
     tea = report["tea"]
     assert tea["lcoe_eur_per_mwh"] is None and tea["lcoe_status"] == "skipped"
     assert _headline(report)[NAME] == tea["lcoe_note"]
