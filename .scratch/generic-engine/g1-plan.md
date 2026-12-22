@@ -30,7 +30,7 @@ The order is: the network, then the template's `site` block, else None. A fact i
 | eh_h2_hub, _staged | connected | process_load | hydrogen | 3 h/yr, 99 % |
 | eh_ammonia_staged | connected | process_load | ammonia | 3 h/yr, 99 % |
 | eh_concentrator_staged | connected | site_services | concentrate | 3 h/yr, 99 % |
-| eh_ipp_hybrid | connected_export | none | - | 97 % of the delivery without failures |
+| eh_ipp_hybrid | connected_export | none | - | 97 % of what the baseline as first dimensioned would deliver without failures |
 
 - **Critical is a fact of a Load only.** The electrolyser, the synthesis loop, the crusher and the mills are Links on a critical bus. By the bus rule alone they would all become critical. Today's readers count Loads only, and G1 keeps that.
 - **Bought-in and lost product:** `__buy_nh3`, `__lost_nh3` and `__lost_concentrate` are Generators on the product's bus. `bought_in_counts` stays false.
@@ -40,12 +40,24 @@ The order is: the network, then the template's `site` block, else None. A fact i
 1. **1a, from the network, needs no other PR than #3121:** critical loads, grid, physical connection, generating plant, and the guard test.
 2. **1b, needs #3098 on master:** products, goals and islanding, as the `Site`, `Product`, `Target` and `Source` of `integrated_design/contracts.py`.
 
-**Guard test.** It counts, per engine file, the lines that name a template id, data centre, IT load or UPS. The counts are stored as today's exceptions. A higher count fails; a lower one asks to store the new number. Left out: `site_facts.py`, the template folders, and the files marked **D** in `generic.md`. Descriptions per template, such as `run_profiles.py`, stay in the count.
+**Guard test.** Per engine module, one small file stores the lines that name a template id, data centre, IT load or UPS (the lines themselves, trimmed). It reads code only: names and strings, no comments and no docstrings. A line that is not stored fails and is named; so does a stored line that is gone, and a stored file without a module. The modules are found by folder. One command writes the files anew. Left out: `site_facts.py`, the template folders, and the files marked **D** in `generic.md`. Descriptions per template, such as `run_profiles.py`, are stored like the others.
 
 **Tests:** the table above for all nine templates; the generic site and an imported network; a project made before the `site` block; a tie that opens or closes by a time series; an export link with no import link; two connections of which one is open; a tag that is text; a product bus without a stated product.
 
-## Open questions
+## Answers, 22 December
 
-1. **Contract per period (planning lead).** `Product.contract` is one number, but three templates have a contract that grows with the periods, for example hydrogen 10, 18 and 25 MW. A goal must hold in every period. Proposed: `SiteFacts` gives one `Product` per period, and `Product` itself does not change.
-2. **Off-grid tie (GK A).** A tie that is normally open reads `absent`. If the user closes it, the site becomes `connected` by itself. Is that right, or should a site keep `absent` until the user says so?
-3. **Owner decisions.** PRODUCT-GOAL-1, HYBRID-GOAL-1 and LATE-DELIVERY-1 are in the spec on `claude/reliability-network-spec`, not in `docs/agents/owner-decisions.md` on master. They should be there before 1b cites them.
+**GK app (9), GO for 1a with conditions.** The guard test above is as it asked. The rest:
+
+1. A goal the user has set wins (`reliability_goal.effective_goal`). The `site` block only names the default, or a goal that has no setting. Never two values for one goal.
+2. `absent` is a statement. Without a tagged connection the grid is None.
+3. The grid is found in the order of `select_import_links`: role, then `eh_poc` bus, then carrier.
+4. A link built or retired in a later period, or with `active` False, changes the fact: one value per period.
+5. Each fact carries its source: network, project, or the template as shipped today. A stored result pins a digest of the facts it used (#3119).
+6. The module only reads, never raises on a damaged block, and logs no user content. The caller holds the lock or passes a copy.
+7. A blank `physical_connection` is not stated.
+8. `is_generating_plant` is compared with the function on `claude/generating-plant-reactive` now, and is that one function once both are on master.
+9. For 1b: an older project falls back per fact, not per block. A key that is there and empty means "stated: none". Test: a project made between the two PRs.
+
+**Planning lead (6).** One goal and one `Product`. 1b adds an optional field to `Product`, the contract per period; if it is given, it names every period of the site. The field is to be agreed with P0 (issue 16, condition 10b, `claude/reliability-network-spec` @c1c02e98fa4c3a2ff2ddc901a8bfb3fb3bfbd92e). The three owner decisions come to master with #3044; 1b waits for that.
+
+**Open:** GK A2 on the facts, and on the tie that the user closes.
