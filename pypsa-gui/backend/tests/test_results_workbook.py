@@ -488,17 +488,23 @@ def test_route_exports_a_current_run_with_the_stored_case(client, install_networ
         results_router._state.pop(IC_REPORT_STORE_KEY, None)
 
 
-def test_a_case_stale_by_the_lcoe_rule_says_so_in_words(solved):
+def test_a_case_stale_by_the_case_rules_says_so_in_words(solved):
     """E5-01: the rule is the app's own, so no text prints its key."""
+    from services.chat_tools import _ic_summary
     from services.ic_counterfactual import reason_words
+    from services.reports.chapters import investment_disclosures
 
-    state = {"present": True, "stale": True, "changed": ["lcoe_rule"], "reason": "inputs_changed"}
+    state = {"present": True, "stale": True, "changed": ["case_rules"], "reason": "inputs_changed"}
     wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
     texts = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
-    assert sum("changed since: how the app works out the LCOE" in t for t in texts) == 2
-    assert not any("lcoe_rule" in t for t in texts)
-    assert reason_words({"reasons": ["changed:lcoe_rule"]}) == \
-        "How the app works out the LCOE changed since the case"
+    assert sum("changed since: how the app works out this case" in t for t in texts) == 2
+    assert not any("case_rules" in t for t in texts)
+    chat = _ic_summary({"report": {"present": True, "stale": True, "changed": ["finance", "case_rules"]}},
+                       {"sections": {}})
+    assert chat["report"]["changed"] == ["finance", "how the app works out this case"]
+    assert "its inputs or the app's calculation changed" in investment_disclosures({"stale": True})[0]
+    assert reason_words({"reasons": ["changed:case_rules"]}) == \
+        "How the app works out this case changed since the case"
 
 
 def test_a_stale_case_is_labelled_and_its_figures_not_shown(solved):

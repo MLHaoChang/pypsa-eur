@@ -19,7 +19,7 @@ SAM's convention: inflation is taken out from the first year of the case, the fi
 2. The nominal LCOE and LCOS, NPV and IRR do not change.
 3. The checked answer has its own reference. It finds the constant base-year price p with PV of p x (1 + inflation) ^ (year - base year) x energy = the numerator, summed year by year. It does not call the engine's helper and does not use its real rate. It needs the base year in the retained inputs (`lcoe_inputs.base_year`). A report stored without it reads "inputs not retained".
 4. The SAM pins stay exact: SAM states its real LCOE in the closing year's money. The test multiplies SAM's own figure by the same power, written out in the test, and keeps the 1e-10 tolerance.
-5. `lcoe_rule` goes to 2 and is then present for every nominal case with an inflation rate, because each of those figures moves when the closing year is not the base year.
+5. the rule `lcoe` in the digest part `case_rules` goes up by one and is then present for every nominal case with an inflation rate, because each of those figures moves when the closing year is not the base year.
 
 ## Expected, from the finding
 
