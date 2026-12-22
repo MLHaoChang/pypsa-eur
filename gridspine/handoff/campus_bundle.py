@@ -60,6 +60,7 @@ import copy
 import dataclasses
 import json
 import math
+from collections.abc import Mapping
 from fractions import Fraction
 from pathlib import Path
 
@@ -388,8 +389,31 @@ def dc_load_rows(campus) -> pd.DataFrame:
                          for uid in loads for k, v in DC_LOAD_PARAMS.items()], columns=DC_LOAD_COLUMNS)
 
 
+def _hour_campus(campus, rows) -> tuple:
+    """``(hour campus, RAW campus)`` for one hour's ``rows``, on a copy of the
+    network: the RAW campus has its combined-cycle units split."""
+    hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
+    apply_hour(hour_campus, rows)
+    return hour_campus, _split_combined_cycle(hour_campus)
+
+
+def _dispatch_campuses(campus, dispatch_rows) -> dict:
+    """``{label: RAW campus}`` for the system cases' dispatch points."""
+    if not isinstance(dispatch_rows, Mapping):
+        raise ContractError(f"dispatch_rows must map each dispatch point to its rows, got "
+                            f"{type(dispatch_rows).__name__}")
+    out = {}
+    for label, rows in dispatch_rows.items():
+        try:
+            out[label] = _hour_campus(campus, rows)[1]
+        except ContractError as exc:
+            raise ContractError(f"dispatch point {label}: {exc}") from exc
+    return out
+
+
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
-                         variant=None, ratings=None, filter_branches=()) -> CampusBundle:
+                         variant=None, ratings=None, filter_branches=(), system_cases=None, dispatch_rows=None,
+                         chain_fingerprint=None) -> CampusBundle:
     """Write the bundle for one island ``hour`` (a label) from that hour's
     rows of the campus hourly table. ``ledger`` adds the caller's entries
     to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
@@ -400,13 +424,14 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     ratings) goes to both the PSS/E and the EMT pack. ``filter_branches``
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
-    manifest; the EMT pack does not carry them."""
+    manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
+    ``chain_fingerprint`` go to the PSS/E pack."""
+    dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     out.mkdir(parents=True, exist_ok=True)
-    hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
-    apply_hour(hour_campus, rows)
-    raw_campus = _split_combined_cycle(hour_campus)  # the EMT pack keeps the unit whole
+    hour_campus, raw_campus = _hour_campus(campus, rows)  # the EMT pack keeps the unit whole
     net = raw_campus.net
     f_hz = float(net.f_hz)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
@@ -454,7 +479,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
     from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
     psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
-                           model_set=model_set, variant=variant, ratings=ratings)
+                           model_set=model_set, variant=variant, ratings=ratings, system_cases=system_cases,
+                           dispatch_points=dispatch_points, chain_fingerprint=chain_fingerprint)
     assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER

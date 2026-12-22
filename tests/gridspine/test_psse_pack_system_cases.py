@@ -1,0 +1,808 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+DC 47 PR2: the system-event cases in the PSS/E pack.
+
+Oracles: the RAW the pack writes, parsed back here field by field (never the
+writer's own helper), hand-written bus numbers and machine ids of the island
+fixture, and the pack's bytes on origin/master 7f170830 without the new
+arguments.
+"""
+
+import copy
+import dataclasses
+import hashlib
+import json
+
+import pandapower as pp
+import pytest
+
+from gridspine.handoff import campus_bundle as CB
+from gridspine.handoff import psse_pack as PP
+from gridspine.handoff.psse_system_cases import (
+    SysChannel,
+    SystemCase,
+    dispatch_ids,
+    not_held,
+)
+from gridspine.handoff.raw_writer import raw_elements, write_raw
+from gridspine.ingest.campus import build_campus
+from gridspine.readback.pack import judge_pack, read_manifest
+from gridspine.schema.contracts import ContractError
+from gridspine.static import series_caps as SC
+from tests.gridspine.test_campus_series_capacitors import cap_spec
+from tests.gridspine.test_island_flow import rows, spec
+from tests.gridspine.test_island_schema import genset
+from tests.gridspine.test_psse_pack import PLANT, _gfl_bess, _hour_campus, _write
+
+# the fixture's RAW numbering, by hand: PCC 1, MV1 2, MV2 3
+BESS, PV, GEN, LOAD = (2, "1"), (2, "2"), (3, "1"), (3, "1")
+TR1, TR2, CABLE = (1, 2, "1"), (1, 2, "2"), (2, 3, "1")
+FB = SysChannel("fdev_pu", 3)
+SPD = SysChannel("speed_pu", *GEN)
+BP = SysChannel("bess_p_pu", *BESS)
+SERIES = ((0.0, 1.5), (0.02, -2.0), (0.04, 3.0))
+CHAIN = "0123456789abcdef" * 4
+
+
+def sys_case(kind="unit_trip", /, point="peak", **kw):
+    args = {
+        "case_id": f"sys_{kind}",
+        "kind": kind,
+        "dispatch_point": point,
+        "raw": f"dp_{point}.raw",
+        "t_event_s": 1.0,
+        "t_end_s": 5.0,
+        "channels": (FB,),
+    } | {
+        "unit_trip": {"target": GEN},
+        "bess_trip": {"target": BESS},
+        "load_step": {"target": LOAD, "params": {"step_mw": -2.5}},
+        "load_playback": {"target": LOAD, "playback": SERIES},
+        "islanding": {"target": TR1},
+        "bus_fault": {
+            "target": (3,),
+            "params": {"duration_s": 0.12, "base_kv": 20.0},
+            "clear_branch": CABLE,
+        },
+    }[kind]
+    return SystemCase(**(args | kw))
+
+
+def night_rows():
+    """GEN1 off, a lighter load, PV1 down."""
+    r = rows(load=12.0, pv=0.0, gen=0.0, bess=3.0)
+    r.loc[r["unit_id"] == "GEN1", "status"] = 0
+    return r
+
+
+def campus_at(r=None, s=None):
+    camp = build_campus(s or _gfl_bess())
+    return CB._hour_campus(camp, rows() if r is None else r)[1]
+
+
+CASES = (
+    sys_case("unit_trip", channels=(SPD, BP, FB)),
+    sys_case("bess_trip", point="night", channels=(BP,)),
+    sys_case("load_step"),
+    sys_case("load_playback", point="night"),
+    sys_case("islanding"),
+    sys_case("bus_fault"),
+)
+
+
+@pytest.fixture(scope="module")
+def exported(tmp_path_factory):
+    camp = build_campus(_gfl_bess())
+    b = CB.export_campus_bundle(
+        tmp_path_factory.mktemp("sys"),
+        camp,
+        rows(),
+        "h18",
+        plant=PLANT,
+        system_cases=CASES,
+        dispatch_rows={"peak": rows(), "night": night_rows()},
+        chain_fingerprint=CHAIN,
+    )
+    pack = b.path / PP.SUBDIR
+    return b, pack, json.loads((pack / "manifest.json").read_text())
+
+
+@pytest.fixture(scope="module")
+def direct(tmp_path_factory):
+    """``write_psse_pack``'s own inputs, for the refusals."""
+    return _hour_campus(tmp_path_factory.mktemp("direct"), _gfl_bess())
+
+
+def _refused(tmp_path, direct, match, cases=None, points=None, **kw):
+    hc, case, lines, grid = direct
+    out = tmp_path / "pack"
+    with pytest.raises(ContractError, match=match):
+        PP.write_psse_pack(
+            out,
+            hc,
+            case,
+            lines,
+            grid,
+            system_cases=[sys_case()] if cases is None else cases,
+            dispatch_points={"peak": campus_at()} if points is None else points,
+            **kw,
+        )
+    return out
+
+
+# --- the RAW, parsed back by hand --------------------------------------------------------
+
+
+def _section(text, name):
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if f"BEGIN {name} DATA" in ln)
+    stop = next(i for i, ln in enumerate(lines) if f"END OF {name} DATA" in ln)
+    return [
+        [f.strip().strip("'").strip() for f in ln.split(",")]
+        for ln in lines[start + 1 : stop]
+    ]
+
+
+def parse_raw(text):
+    """Bus, load, generator and branch ids with their stated status and values (v35)."""
+    buses = {int(f[0]): (int(f[3]) != 4, float(f[2])) for f in _section(text, "BUS")}
+    loads = {
+        (int(f[0]), f[1]): (f[2] == "1", float(f[5])) for f in _section(text, "LOAD")
+    }
+    # I, ID, PG, QG, QT, QB, VS, IREG, NREG, MBASE, ZR, ZX, RT, XT, GTAP, STAT
+    machines = {
+        (int(f[0]), f[1]): (f[15] == "1", float(f[3]), float(f[4]) > float(f[5]))
+        for f in _section(text, "GENERATOR")
+    }
+    # I, J, CKT, R, X, B, NAME, RATE1..12, GI, BI, GJ, BJ, ST
+    branches = {
+        (int(f[0]), int(f[1]), f[2]): f[23] == "1" for f in _section(text, "BRANCH")
+    }
+    # I, J, K, CKT, CW, CZ, CM, MAG1, MAG2, NMETR, NAME, STAT: the first of four lines
+    for f in _section(text, "TRANSFORMER")[::4]:
+        branches[(int(f[0]), int(f[1]), f[3])] = f[11] == "1"
+    return buses, loads, machines, branches
+
+
+def _dead_bus_campus():
+    """The peak hour with a bus out of service that carries a load, a BESS and a cable."""
+    s = _gfl_bess()
+    s["campus"]["buses"]["MV3"] = {"vn_kv": 11.54701}
+    s["campus"]["cables"]["CB9"] = copy.deepcopy(s["campus"]["cables"]["CB1"])
+    s["campus"]["cables"]["CB9"] |= {"from_bus": "MV2", "to_bus": "MV3"}
+    s["campus"]["buses"]["MV3"]["vn_kv"] = 20.0
+    camp = build_campus(s)
+    b = camp.net.bus.index[camp.net.bus["name"] == "MV3"][0]
+    camp.net.bus.at[b, "vn_kv"] = 11.54701
+    camp.net.bus.at[b, "in_service"] = False
+    camp.net.load.loc[0, "bus"] = b
+    camp.net.sgen.loc[0, "bus"] = b
+    return camp
+
+
+def _cap_campus(closed):
+    camp = build_campus(cap_spec())
+    if closed:
+        camp = dataclasses.replace(camp, net=copy.deepcopy(camp.net))
+        c = SC.series_caps(camp.net, live_only=False).iloc[0]
+        pp.create_switch(camp.net, c["from_bus"], c["to_bus"], et="b", closed=True)
+    return camp
+
+
+CAMPUSES = {
+    "peak": campus_at,
+    "night": lambda: campus_at(night_rows()),
+    "dead bus": _dead_bus_campus,
+    "capacitor": lambda: _cap_campus(False),
+    "capacitor bypassed": lambda: _cap_campus(True),
+}
+
+
+@pytest.mark.parametrize("name", CAMPUSES)
+def test_raw_ids_are_what_the_written_raw_holds(tmp_path, name):
+    camp = CAMPUSES[name]()
+    write_raw(camp.net, tmp_path / "x.raw", version=35)
+    buses, loads, machines, branches = parse_raw((tmp_path / "x.raw").read_text())
+    raw = raw_elements(camp.net)
+    assert raw.buses == buses
+    assert raw.loads == loads
+    assert {
+        k: (on, qg, kind != "fixed")
+        for k, (_name, on, kind, qg) in raw.machines.items()
+    } == machines
+    assert raw.branches == branches
+
+    ids = dispatch_ids(camp, name)
+    assert ids.buses == set(buses) and ids.loads == set(loads)
+    assert ids.branches == set(branches)
+    assert ids.bus_kv == {b: kv for b, (_on, kv) in buses.items()}
+    assert ids.load_mw == {k: pl for k, (_on, pl) in loads.items()}
+    live = {b for b, (on, _kv) in buses.items() if on}
+    want = {("bus", (b,)) for b in set(buses) - live}
+    want |= {("load", k) for k, v in loads.items() if not v[0] or k[0] not in live}
+    want |= {
+        ("branch", k)
+        for k, on in branches.items()
+        if not (on and k[0] in live and k[1] in live)
+    }
+    for kind, keys in (("machine", ids.machines), ("bess", ids.bess)):
+        want |= {(kind, k) for k in keys if not machines[k][0] or k[0] not in live}
+    assert ids.off == want
+
+
+def test_raw_ids_name_the_fixtures_elements_by_hand():
+    ids = dispatch_ids(campus_at(night_rows()), "night")
+    assert (ids.machines, ids.bess, ids.loads) == (
+        {GEN},
+        {BESS},
+        {LOAD},
+    )  # not PV or grid
+    assert ids.branches == {TR1, TR2, CABLE} and ids.buses == {1, 2, 3}
+    assert ids.off == {("machine", GEN)}
+    assert ids.bus_kv == {1: 110.0, 2: 20.0, 3: 20.0} and ids.load_mw == {LOAD: 12.0}
+    dead = dispatch_ids(_dead_bus_campus(), "dead")
+    assert dead.off == {
+        ("bus", (4,)),
+        ("load", (4, "1")),
+        ("bess", (4, "1")),
+        ("branch", (3, 4, "1")),
+    }
+    assert dead.bus_kv[4] == 11.547  # BASKV as the RAW writes it, four decimals
+
+
+def test_a_bypass_breaker_follows_its_switch():
+    closed, opened = (dispatch_ids(_cap_campus(c), "x") for c in (True, False))
+    (bypass,) = opened.off - closed.off
+    assert bypass[0] == "branch" and bypass[1][2] == "2"
+    assert closed.off == set()
+
+
+def test_both_halves_of_a_combined_cycle_unit_are_synchronous_machines():
+    camp = CB._split_combined_cycle(
+        build_campus(spec(gen_island=genset() | {"prime_mover": "combined_cycle"}))
+    )
+    ids = dispatch_ids(camp, "x")
+    raw = raw_elements(camp.net)
+    assert {raw.machines[k][0] for k in ids.machines} == {"GEN1", "GEN1_ST"}
+
+
+def test_two_branches_with_one_id_are_refused():
+    camp = campus_at()
+    ln = camp.net.line.index[0]
+    camp.net.line.at[ln, "from_bus"] = 1  # MV1 -> PCC beside TR1, both circuit 1
+    camp.net.line.at[ln, "to_bus"] = 0
+    with pytest.raises(ContractError, match="two branches are 1-2 circuit '1'"):
+        raw_elements(camp.net)
+
+
+# --- the pack ------------------------------------------------------------------------------
+
+
+def test_each_dispatch_point_has_its_own_raw_of_its_own_hour(exported):
+    b, pack, m = exported
+    peak = parse_raw((pack / "dp_peak.raw").read_text())
+    night = parse_raw((pack / "dp_night.raw").read_text())
+    assert peak[1] == {LOAD: (True, 25.0)} and night[1] == {LOAD: (True, 12.0)}
+    assert peak[2][GEN][0] and not night[2][GEN][0]
+    # the pack's own RAW is the same hour as peak: only its title line differs
+    own = (pack / f"{b.path.name}.raw").read_text().splitlines()
+    mine = (pack / "dp_peak.raw").read_text().splitlines()
+    assert own[:1] + own[2:] == mine[:1] + mine[2:]
+    assert mine[1] == f"{b.path.name} dispatch point peak"
+    for c in CASES:
+        text = (pack / f"run_{c.case_id}.py").read_text()
+        assert f"RAW = os.path.join(HERE, 'dp_{c.dispatch_point}.raw')" in text
+        assert f"DYR = os.path.join(HERE, '{b.path.name}.dyr')" in text
+
+
+def test_the_manifest_binds_case_raw_and_playback(exported):
+    _b, pack, m = exported
+    sha = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in pack.iterdir()}
+    new = {"dp_peak.raw", "dp_night.raw", "sys_load_playback.playback.csv"}
+    new |= {f"run_{c.case_id}.py" for c in CASES}
+    assert new < set(m["files"]) and len(m["files"]) == len(sha) - 1
+    assert all(m["files"][f] == sha[f] for f in m["files"])
+    assert m["chain_fingerprint"] == CHAIN
+    assert list(m["system_cases"]) == [c.case_id for c in CASES]
+    assert {p: (v["raw"], v["sha256"]) for p, v in m["dispatch_points"].items()} == {
+        p: (f"dp_{p}.raw", sha[f"dp_{p}.raw"]) for p in ("peak", "night")
+    }
+    row = m["system_cases"]["sys_load_playback"]
+    assert row["playback"] == {
+        "file": "sys_load_playback.playback.csv",
+        "sha256": sha["sys_load_playback.playback.csv"],
+        "samples": 3,
+    }
+    assert row["conl_split_pct"] == {"PI": 100.0, "PY": 0.0, "QI": 0.0, "QY": 100.0}
+    assert "zero-order hold" in row["load_change"]
+    assert "zero-order" not in m["system_cases"]["sys_load_step"]["load_change"]
+    fault = m["system_cases"]["sys_bus_fault"]
+    assert (fault["target"], fault["clear_branch"]) == ([3], [2, 3, "1"])
+    assert fault["params"] == {"base_kv": 20.0, "duration_s": 0.12}
+    assert (fault["t_event_s"], fault["t_end_s"]) == (1.0, 5.0)
+    assert fault["playback"] is None and "conl_split_pct" not in fault
+    trip = m["system_cases"]["sys_unit_trip"]
+    assert (trip["kind"], trip["dispatch_point"], trip["raw"]) == (
+        "unit_trip",
+        "peak",
+        "dp_peak.raw",
+    )
+    assert trip["clear_branch"] is None
+    assert trip["outputs"] == ["results/sys_unit_trip.out", "results/sys_unit_trip.csv"]
+    assert [(c["name"], c["unit"], c["base"]) for c in trip["channels"]] == [
+        ("speed_pu__3_1", "pu", None),
+        ("bess_p_pu__2_1", "pu", None),
+        ("fdev_pu__3", "pu", None),
+    ]
+    assert all("base unverified" in c["base_note"] for c in trip["channels"])
+    assert not set(m["outputs"]) & set(m["system_cases"])  # the battery's stay its own
+
+
+def test_an_angle_channel_has_no_base_to_verify(tmp_path, direct):
+    hc, case, lines, grid = direct
+    ang = SysChannel("angle_deg", *GEN)
+    m = PP.write_psse_pack(
+        tmp_path,
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=[sys_case(channels=(ang,))],
+        dispatch_points={"peak": campus_at()},
+    )
+    assert m["system_cases"]["sys_unit_trip"]["channels"] == [
+        {"name": "angle_deg__3_1", "unit": "deg"}
+    ]
+    assert "chain_fingerprint" not in m  # allowed without one, and not invented
+
+
+def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
+    _b, pack, m = exported
+    text = (pack / "README.md").read_text()
+    assert f"- fingerprint: `{CHAIN}`" in text
+    for c in CASES:
+        assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
+    assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
+    assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
+    assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
+    assert "base unverified" in text
+    q = "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its"
+    assert f"- GEN1 (bus 3, id '1') QG: {q} reactive support" in text
+    assert "gives no reactive support before the event" in text
+    assert (
+        "every bus VM, VA: flat start; the power flow solves them (starting value"
+        in text
+    )
+
+
+def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
+    hc, case, lines, grid = direct
+    PP.write_psse_pack(
+        tmp_path,
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=[sys_case("load_step")],
+        dispatch_points={"peak": campus_at()},
+    )
+    text = (tmp_path / "README.md").read_text()
+    assert "### Loads" in text and "zero-order" not in text
+
+
+# --- what the RAW fills but the dispatch point does not hold --------------------------------
+
+
+def _held(net):
+    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(net)}
+
+
+def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
+    camp = campus_at()
+    i = camp.net.sgen.index[camp.net.sgen["name"] == "PV1"][0]
+    camp.net.sgen.loc[i, ["min_q_mvar", "max_q_mvar"]] = [-5.0, 5.0]
+    held = _held(camp.net)
+    assert set(held) == {
+        ("every bus", "VM, VA"),
+        ("GRID", "PG, QG"),
+        ("BESS1", "QG"),
+        ("PV1", "QG"),
+        ("PV1", "VS"),
+        ("GEN1", "QG"),
+    }
+    solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
+    assert solved == {("every bus", "VM, VA"), ("GRID", "PG, QG"), ("PV1", "QG")}
+    assert held["GEN1", "QG"]["handling"] == "assumed"
+    assert held["GEN1", "QG"]["reason"] == (
+        "assumed 0 Mvar: the dispatch point does not hold Q; the cases run without its "
+        "reactive support"
+    )
+    assert held["PV1", "VS"]["reason"].startswith("assumed 1 pu")
+    # QT = QB is fixed Q, and one finite limit alone is no range
+    for lo, hi in ((5.0, 5.0), (float("nan"), 5.0), (-5.0, float("nan"))):
+        camp.net.sgen.loc[i, ["min_q_mvar", "max_q_mvar"]] = [lo, hi]
+        assert _held(camp.net)["PV1", "QG"]["handling"] == "assumed"
+
+
+def test_a_pv_generator_regulates_to_its_own_setpoint():
+    camp = campus_at()
+    pp.create_gen(camp.net, 1, p_mw=1.0, vm_pu=1.02, name="G9")
+    held = _held(camp.net)
+    assert held["G9", "QG"]["handling"] == "starting value, solved"
+    assert "within QB to QT" in held["G9", "QG"]["reason"]
+    assert ("G9", "VS") not in held  # vm_pu is the network's, not a default
+
+
+def test_a_machine_out_of_service_assumes_nothing(exported):
+    _b, _pack, m = exported
+    names = {
+        p: {n["element"].split(" (")[0] for n in v["not_held"]}
+        for p, v in m["dispatch_points"].items()
+    }
+    assert "GEN1" in names["peak"] and "GEN1" not in names["night"]
+    # each case row carries its own dispatch point's assumptions
+    peak = m["system_cases"]["sys_load_step"]["assumed"]
+    night = m["system_cases"]["sys_load_playback"]["assumed"]
+    assert [a.split(" ")[0] for a in peak] == ["BESS1", "PV1", "GEN1"]
+    assert [a.split(" ")[0] for a in night] == ["BESS1", "PV1"]
+    assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus().net)}
+
+
+# --- refusals ------------------------------------------------------------------------------
+
+
+def _switched(et, closed, element=0, bus=1, **off):
+    camp = campus_at()
+    pp.create_switch(camp.net, bus, element, et=et, closed=closed)
+    for table in off:
+        getattr(camp.net, table).loc[element, "in_service"] = False
+    return camp
+
+
+@pytest.mark.parametrize(
+    "et, closed, element, bus, why",
+    [
+        ("l", False, 0, 1, "switch 0 opens line '.*'; the RAW would write it closed"),
+        ("t", False, 0, 0, "switch 0 opens transformer 'TR1'"),
+        ("b", True, 2, 1, "closed switch 0 joins buses 'MV1' and 'MV2'"),
+    ],
+)
+def test_a_switch_the_raw_does_not_hold_refuses_the_dispatch_point(
+    tmp_path, direct, et, closed, element, bus, why
+):
+    camp = _switched(et, closed, element, bus)
+    # the case targets none of the switch's elements: the whole point refuses
+    out = _refused(
+        tmp_path, direct, f"dispatch point peak: {why}", points={"peak": camp}
+    )
+    assert not out.exists()
+
+
+def test_a_switch_the_raw_agrees_with_is_accepted():
+    for camp in (
+        _switched("l", True),
+        _switched("t", True, 0, 0),
+        _switched("b", False, 2, 1),
+        _switched("t", False, 1, 0, trafo=True),  # out of service in the RAW too
+    ):
+        dispatch_ids(camp, "x")
+
+
+def test_a_bus_without_a_grid_source_refuses_the_dispatch_point(tmp_path, direct):
+    camp = campus_at()
+    camp.net.ext_grid.loc[:, "in_service"] = False
+    why = r"dispatch point peak: no in-service grid source supplies bus\(es\) \['MV1', 'MV2', 'PCC'\]"
+    _refused(tmp_path, direct, why, points={"peak": camp})
+    camp = campus_at()
+    camp.net.line.loc[:, "in_service"] = False
+    _refused(tmp_path, direct, r"supplies bus\(es\) \['MV2'\]", points={"peak": camp})
+
+
+def test_a_unit_on_at_one_dispatch_point_and_off_at_the_other(tmp_path, direct):
+    points = {"peak": campus_at(), "night": campus_at(night_rows())}
+    hc, case, lines, grid = direct
+    ok = [sys_case(case_id="a"), sys_case("load_step", case_id="b", point="night")]
+    m = PP.write_psse_pack(
+        tmp_path / "ok", hc, case, lines, grid, system_cases=ok, dispatch_points=points
+    )
+    assert set(m["system_cases"]) == {"a", "b"}
+    bad = [sys_case(case_id="a"), sys_case(case_id="b", point="night")]
+    why = (
+        r"system case b: target: machine \(3, '1'\) is out of service at dispatch "
+        "point night"
+    )
+    assert not _refused(tmp_path, direct, why, bad, points).exists()
+
+
+def _with(table, column, value, row=0):
+    def make():
+        camp = campus_at()
+        getattr(camp.net, table).loc[row, column] = value
+        return camp
+
+    return make
+
+
+def _renumbered():
+    camp = campus_at()
+    camp.net.bus = camp.net.bus.iloc[[0, 2, 1]]
+    return camp
+
+
+def _rewired():
+    camp = campus_at()
+    camp.net.line.loc[0, "from_bus"] = 0  # the cable now leaves the PCC
+    return camp
+
+
+@pytest.mark.parametrize(
+    "make, why",
+    [
+        (
+            _with("sgen", "sn_mva", 23.0),
+            r"machine records differ .*\('BESS1', 2, '1', 22.0\)",
+        ),
+        (_with("sgen", "name", "BX"), "machine records differ .*'BX'"),
+        (_renumbered, r"bus records differ .*\('MV1', 3\)"),
+        (_rewired, r"branch records differ .*\(1, 3, '1'\)"),
+    ],
+)
+def test_a_dispatch_point_the_shared_dyr_does_not_fit_is_refused(
+    tmp_path, direct, make, why
+):
+    out = _refused(
+        tmp_path, direct, f"dispatch point peak: its {why}", points={"peak": make()}
+    )
+    assert not out.exists()
+
+
+def test_a_dispatch_point_at_another_frequency_is_refused(tmp_path, direct):
+    camp = campus_at()
+    camp.net.f_hz = 60.0
+    _refused(
+        tmp_path, direct, "peak: its frequency records differ", points={"peak": camp}
+    )
+
+
+@pytest.mark.parametrize(
+    "kw, why",
+    [
+        (
+            dict(cases=[sys_case(point="noon")]),
+            "sys_unit_trip: dispatch_point: 'noon' is not",
+        ),
+        (
+            dict(cases=[sys_case(raw="dp_other.raw")]),
+            "sys_unit_trip: raw: 'dp_other.raw' is not 'dp_peak.raw'",
+        ),
+        (dict(cases=[sys_case(), sys_case()]), "'sys_unit_trip' repeats"),
+        (dict(cases=["x"]), "'x' is not a SystemCase"),
+        (dict(cases=[], points={}), "no system cases"),
+        (dict(points=[("peak", 1)]), "dispatch_points must map"),
+        (
+            dict(cases=[sys_case(target=PV)]),
+            r"target: machine \(2, '2'\) is not in RAW",
+        ),
+        (
+            dict(cases=[sys_case(target=(1, "1"))]),
+            r"target: machine \(1, '1'\) is not in",
+        ),
+        (
+            dict(
+                cases=[
+                    sys_case("bus_fault", params={"duration_s": 0.1, "base_kv": 110.0})
+                ]
+            ),
+            "sys_bus_fault: params.base_kv: 110.0 kV is not the BASKV 20.0 kV of bus 3",
+        ),
+        (
+            dict(cases=[sys_case("load_step", params={"step_mw": -25.1})]),
+            "sys_load_step: params.step_mw: -25.1 MW on the dispatch point's 25.0 MW",
+        ),
+        (
+            dict(cases=[sys_case("load_playback", playback=((0.0, -26.0),))]),
+            "sys_load_playback: playback: -26.0 MW on",
+        ),
+        *(
+            (dict(chain_fingerprint=v), "chain_fingerprint .* is not 64 lower-case hex")
+            for v in (
+                CHAIN.upper(),
+                CHAIN[:-1],
+                CHAIN + "0",
+                CHAIN + "\n",
+                "",
+                5,
+                b"0" * 64,
+            )
+        ),
+    ],
+)
+def test_system_inputs_are_refused_before_anything_is_written(
+    tmp_path, direct, kw, why
+):
+    assert not _refused(tmp_path, direct, why, **kw).exists()
+
+
+def test_a_dispatch_point_no_case_uses_is_refused(tmp_path, direct):
+    points = {"peak": campus_at(), "night": campus_at(night_rows())}
+    _refused(tmp_path, direct, r"no system case uses .*\['night'\]", points=points)
+
+
+@pytest.mark.parametrize("given", ["system_cases", "dispatch_points"])
+def test_cases_and_dispatch_points_come_together(tmp_path, direct, given):
+    hc, case, lines, grid = direct
+    kw = {"system_cases": [sys_case()], "dispatch_points": {"peak": campus_at()}}
+    with pytest.raises(ContractError, match="together, or neither"):
+        PP.write_psse_pack(tmp_path / "p", hc, case, lines, grid, **{given: kw[given]})
+    assert not (tmp_path / "p").exists()
+
+
+def test_a_machine_channel_without_a_dyr_record_is_refused(tmp_path):
+    """The fixture's own BESS1 is grid-forming: the pack has no record for it."""
+    direct = _hour_campus(tmp_path / "b")
+    points = {"peak": campus_at(s=spec())}
+    why = r"sys_unit_trip: channel bess_p_pu__2_1: machine \(2, '1'\) has no record"
+    _refused(tmp_path, direct, why, [sys_case(channels=(FB, BP))], points)
+
+
+def test_a_battery_case_id_is_refused(tmp_path, direct):
+    c = sys_case(case_id="flat_skmax_xrmax")
+    why = "system case flat_skmax_xrmax: case_id: is also a battery case"
+    _refused(tmp_path, direct, why, [c], plant=PLANT)
+
+
+def test_a_name_the_pack_already_has_is_refused(tmp_path, direct):
+    hc, _case, lines, grid = direct
+    # names compare without case: a study run on Windows would overwrite the file
+    with pytest.raises(ContractError, match=r"file\(s\) \['dp_peak.raw'\] are already"):
+        PP.write_psse_pack(
+            tmp_path / "pack",
+            hc,
+            "DP_Peak",
+            lines,
+            grid,
+            system_cases=[sys_case()],
+            dispatch_points={"peak": campus_at()},
+        )
+
+
+@pytest.mark.parametrize(
+    "dispatch_rows, why",
+    [
+        ([1], "dispatch_rows must map each dispatch point to its rows, got list"),
+        (
+            {"peak": rows().iloc[1:]},
+            "dispatch point peak: the hour has no row .*DC_LOAD",
+        ),
+    ],
+)
+def test_the_bundle_names_a_dispatch_point_it_cannot_apply(
+    tmp_path, dispatch_rows, why
+):
+    camp = build_campus(_gfl_bess())
+    with pytest.raises(ContractError, match=why):
+        CB.export_campus_bundle(
+            tmp_path / "b",
+            camp,
+            rows(),
+            "h18",
+            system_cases=[sys_case()],
+            dispatch_rows=dispatch_rows,
+        )
+    assert not (tmp_path / "b").exists()
+
+
+def test_the_dispatch_points_leave_the_callers_campus_alone(tmp_path):
+    camp = build_campus(_gfl_bess())
+    before = camp.net.sgen.copy()
+    CB._dispatch_campuses(camp, {"peak": rows(), "night": night_rows()})
+    assert camp.net.sgen.equals(before)
+
+
+# --- without the new arguments, and the read-back --------------------------------------------
+
+#: sha256 of the plant pack's manifest.json, which holds every other file's, as
+#: origin/master 7f170830 wrote it (computed there and on this branch)
+MASTER_MANIFEST = {
+    "gfm": "bdb0a73b56e6d563eb3b2a4a0f9c6b6d00e00164399510072e6da43d2aaac416",
+    "gfl": "1a2332f42212637e04a0589645c5367727c2c81c2e531d656c2c0c954afb4a5b",
+}
+
+
+@pytest.mark.parametrize("bess", sorted(MASTER_MANIFEST))
+def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(tmp_path, bess):
+    s = _gfl_bess() if bess == "gfl" else None
+    _hc, m, out = _write(tmp_path, s, plant=PLANT)
+    data = (out / "manifest.json").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == MASTER_MANIFEST[bess]
+    assert not {"system_cases", "dispatch_points", "chain_fingerprint"} & set(m)
+    assert read_manifest(out) == m
+    assert "system_case_results" not in judge_pack(out, _profile())["header"]
+
+
+def _profile():
+    from tests.gridspine.test_pack import PROFILE
+
+    return PROFILE
+
+
+@pytest.fixture
+def fresh(exported, tmp_path):
+    import shutil
+
+    shutil.copytree(exported[1], tmp_path / "pack")
+    return tmp_path / "pack"
+
+
+def _edit(pack, change):
+    m = json.loads((pack / "manifest.json").read_text())
+    change(m)
+    (pack / "manifest.json").write_text(json.dumps(m))
+
+
+def test_the_read_back_accepts_the_pack_and_lists_its_system_results(fresh):
+    assert read_manifest(fresh)["chain_fingerprint"] == CHAIN
+    (fresh / "results").mkdir()
+    for f in ("sys_unit_trip.csv", "sys_unit_trip.out", "stray.csv"):
+        (fresh / "results" / f).write_text("x")
+    header = judge_pack(fresh, _profile())["header"]
+    assert header["extra_files"] == ["stray.csv"]
+    assert header["system_case_results"] == ["sys_unit_trip.csv", "sys_unit_trip.out"]
+
+
+@pytest.mark.parametrize("name", ["sys_load_playback.playback.csv", "dp_night.raw"])
+def test_a_changed_or_missing_system_file_is_refused_by_name(fresh, name):
+    with (fresh / name).open("a") as fh:
+        fh.write("9.0,9.0\n")
+    with pytest.raises(ContractError, match=f"{name}'s SHA-256 is not the manifest's"):
+        read_manifest(fresh)
+    (fresh / name).unlink()
+    with pytest.raises(ContractError, match=f"{name} is listed .* but missing"):
+        read_manifest(fresh)
+
+
+def _set(*path, to):
+    def change(m):
+        for k in path[:-1]:
+            m = m[k]
+        m[path[-1]] = to
+
+    return change
+
+
+PLAY = ("system_cases", "sys_load_playback")
+
+
+@pytest.mark.parametrize(
+    "change, why",
+    [
+        (_set(*PLAY, "playback", "sha256", to="0" * 64), "playback: the SHA-256 of"),
+        (
+            _set(*PLAY, "playback", "file", to="gone.csv"),
+            "names 'gone.csv', which is not",
+        ),
+        (_set(*PLAY, "playback", to=None), "sys_load_playback: playback names None"),
+        (_set(*PLAY, "raw", to="dp_peak.raw"), "runs on 'dp_peak.raw', not on the RAW"),
+        (_set(*PLAY, "dispatch_point", to="noon"), "its dispatch point 'noon'"),
+        (_set(*PLAY, "dispatch_point", to=["night"]), "its dispatch point"),
+        (_set(*PLAY, "outputs", to=None), "sys_load_playback is not a case entry"),
+        (_set(*PLAY, to=[]), "sys_load_playback is not a case entry"),
+        (
+            _set("dispatch_points", "night", "sha256", to="0" * 64),
+            "dispatch point night: the SHA-256 of dp_night.raw",
+        ),
+        (_set("dispatch_points", "night", to=7), "dispatch point night names None"),
+        (
+            _set("dispatch_points", "night", "raw", to=["x"]),
+            "dispatch point night names",
+        ),
+        (_set("dispatch_points", to=None), "needs a dispatch_points object"),
+        (_set("system_cases", to=[]), "needs a dispatch_points object"),
+    ],
+)
+def test_a_changed_manifest_entry_is_refused_by_name(fresh, change, why):
+    _edit(fresh, change)
+    with pytest.raises(ContractError, match=why):
+        read_manifest(fresh)

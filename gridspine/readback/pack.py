@@ -189,7 +189,47 @@ def read_manifest(pack_dir) -> dict:
     if (pack, version) not in LEGACY_PACKS:
         for name, sha in sorted(files.items()):
             _check_listed(pack_dir, name, sha)
+    if "system_cases" in manifest:  # DC 47: only a pack written with them has the key
+        _check_system_cases(manifest)
     return manifest
+
+
+def _check_system_cases(manifest) -> None:
+    """
+    Each system case's RAW and playback CSV are the pack's listed files, by the
+    SHA-256 its ``dispatch_points`` and ``playback`` entries give (DC 47); a
+    malformed entry or another hash is refused by name.
+    """
+    files, points = manifest["files"], manifest.get("dispatch_points")
+    cases = manifest["system_cases"]
+    if not isinstance(cases, dict) or not isinstance(points, dict):
+        raise ContractError(f"{MANIFEST}: system_cases needs a dispatch_points object")
+
+    def bound(where, entry, key):
+        name = entry.get(key) if isinstance(entry, dict) else None
+        if not isinstance(name, str) or name not in files:
+            raise ContractError(
+                f"{MANIFEST}: {where} names {name!r}, which is not a listed file"
+            )
+        if entry.get("sha256") != files[name]:
+            raise ContractError(
+                f"{MANIFEST}: {where}: the SHA-256 of {name} is not its files entry"
+            )
+        return name
+
+    raws = {p: bound(f"dispatch point {p}", e, "raw") for p, e in points.items()}
+    for cid, case in cases.items():
+        where = f"system case {cid}"
+        if not isinstance(case, dict) or not isinstance(case.get("outputs"), list):
+            raise ContractError(f"{MANIFEST}: {where} is not a case entry")
+        point = case.get("dispatch_point")
+        if not isinstance(point, str) or case.get("raw") != raws.get(point, ""):
+            raise ContractError(
+                f"{MANIFEST}: {where} runs on {case.get('raw')!r}, not on the RAW of its "
+                f"dispatch point {point!r}"
+            )
+        if case.get("playback") is not None or case.get("kind") == "load_playback":
+            bound(f"{where}: playback", case.get("playback"), "file")
 
 
 def _check_listed(pack_dir: Path, name, sha) -> None:
@@ -578,6 +618,19 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
         ),
         "extra_files": extra,
     }
+    if "system_cases" in manifest:  # their results are not judged here (DC 47)
+        outputs = {
+            f
+            for c in manifest["system_cases"].values()
+            for f in c["outputs"]
+            if isinstance(f, str)
+        }
+        header["extra_files"] = [
+            f for f in extra if f"{RESULTS_DIR}/{f}" not in outputs
+        ]
+        header["system_case_results"] = [
+            f for f in extra if f"{RESULTS_DIR}/{f}" in outputs
+        ]
     if own is not None:  # an unrated pack's header keeps master's keys (GK A R6)
         header["rating_source"] = own.rating_source
         header["campus_data_hash"] = own.campus_data_hash
