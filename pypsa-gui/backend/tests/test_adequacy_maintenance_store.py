@@ -616,7 +616,11 @@ def _payload(n, windows=(), groups=()):
 
 
 def test_fmeca_without_windows_is_unchanged(dc_network):
+    from services.adequacy import network_note
+
     body = _payload(dc_network)
+    assert body.pop("network_note") == network_note.DIAGRAM
+    assert body.pop("network_note_worksheet") == network_note.FMECA
     assert "maintenance" not in body
     # The literal pin of test_adequacy_ram_inputs: no windows is master.
     assert hashlib.sha256(

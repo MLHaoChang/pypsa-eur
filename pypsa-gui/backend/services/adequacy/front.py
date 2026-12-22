@@ -651,7 +651,7 @@ def _mc_point(
     try:
         return {
             **_mc_record(res, cov_target),
-            "network_scope": scope_of_fleet(frozen.scope),
+            "network_scope": scope_of_fleet(getattr(frozen, "scope", None)),
         }, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")

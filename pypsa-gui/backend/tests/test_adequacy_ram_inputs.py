@@ -678,12 +678,15 @@ def _payload(n, groups=()):
 
 
 def test_fmeca_without_groups_is_unchanged(dc_network):
-    from services.adequacy import rbd
+    from services.adequacy import network_note, rbd
 
     import hashlib
     import json
 
     body = _payload(dc_network)
+    # The network note is new since that recording; everything else is master.
+    assert body.pop("network_note") == network_note.DIAGRAM
+    assert body.pop("network_note_worksheet") == network_note.FMECA
     # Recorded from master 5778188c on this exact call: no groups is master.
     assert hashlib.sha256(
         json.dumps(body, sort_keys=True, default=str).encode()

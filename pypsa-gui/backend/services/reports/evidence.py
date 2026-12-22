@@ -1366,11 +1366,13 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
 
 
 def network_lines(evidence: Evidence) -> list[str]:
-    """The evidence's network notes as disclosure lines, each text once with
-    the sections it holds for: two results can leave out different outages."""
+    """The network notes of the results the summary quotes, as disclosure
+    lines: each text once, with the results it holds for, which can leave out
+    different outages. Every other result has its note in its own section."""
     said: dict[str, list[str]] = {}
-    for sid, text in evidence.network_notes.items():
-        said.setdefault(text, []).append(evidence.sections[sid].title)
+    for sid in ("certification", "mc"):
+        if text := evidence.network_notes.get(sid):
+            said.setdefault(text, []).append(evidence.sections[sid].title)
     return [f"{', '.join(titles)}: {text}" for text, titles in said.items()]
 
 
