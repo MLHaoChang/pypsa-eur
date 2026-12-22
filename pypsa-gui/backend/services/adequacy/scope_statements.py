@@ -63,8 +63,9 @@ def _named(links, say) -> list[dict]:
     return out
 
 
-def _import_link(m) -> dict | None:
-    through = f"The grid counts only through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
+def _import_link(m, alone: bool) -> dict | None:
+    """``alone``: no other link looks like the grid connection."""
+    through = f"The grid counts {'only ' * alone}through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
     if m.model == "sampled_unit":
         return _statement(
             "link_counted", f"{through} and with the link's own outages.", m.name
@@ -115,20 +116,16 @@ def _unmarked(lk: str) -> dict:
 
 
 def scope_statements(n, scope, zonal) -> list[dict]:
-    """What a screening of ``n`` on ``scope`` counts. Reads the network: call
-    under the PyPSAService lock. ``zonal``: the two-area inputs, else None."""
-    out = [
-        _statement(
-            "storage",
-            "Batteries and other storage are not counted; the Monte Carlo "
-            "run and the energy hub study count them.",
-        )
-    ]
-    out += _named(scope.link_models, _import_link)
+    """What a screening of ``n`` on ``scope`` counts: warnings first, then how
+    the grid counts, storage, the Monte Carlo run and the ranking. Reads the
+    network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
+    else None."""
     split = scope.mode == "hub_side"
+    unmarked = _unmarked_grid_links(n, set(scope.import_links))
+    out = _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
-    out += _named(_unmarked_grid_links(n, set(scope.import_links)), _unmarked)
+    out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
     if not split:
         out.append(
             _statement(
@@ -137,7 +134,23 @@ def scope_statements(n, scope, zonal) -> list[dict]:
                 "shortfall can be too low.",
             )
         )
+    out.append(
+        _statement(
+            "storage",
+            "Batteries and other storage are not counted; the Monte Carlo "
+            "run and the energy hub study count them.",
+        )
+    )
     if zonal is not None:
+        if any(a.grid is not None and a.grid.units for a in zonal.areas):
+            out.append(
+                _statement(
+                    "mc_differs",
+                    "The outages of the grid's own units are counted "
+                    "here, but not in the Monte Carlo run on this tab, so the two "
+                    "can differ.",
+                )
+            )
         out.append(
             _statement(
                 "ranking",
@@ -145,37 +158,54 @@ def scope_statements(n, scope, zonal) -> list[dict]:
                 "surplus, so they need not add up to the total.",
             )
         )
-        from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
-        from services.adequacy.mc_zonal import _area_common_mode_q
-
-        events = sum(_area_common_mode_q(a) > 0.0 for a in zonal.areas)
-        if (k := events - MAX_SCREENED_CM_AREAS) > 0:
-            out.append(
-                _statement(
-                    "ranking_events",
-                    f"The shared outages of {k} more grid "
-                    f"connection{'s' * (k > 1)} are left out of that ranking.",
-                )
-            )
+        out += _left_out_events(zonal)
     return out
 
 
-def rounding_statements(exact: dict | None) -> list[dict]:
-    """Beside a figure from ``mc_zonal.exact_import_metrics``: the step its import is counted in."""
-    step = (exact or {}).get("rounded_mw")
-    return (
-        []
-        if step is None
-        else [
-            _statement(
-                "import_rounded",
-                f"The power from the grid is rounded down to steps of {step:,.3g} MW, so "
-                "the shortfall can be too high.",
-            )
-        ]
+def _left_out_events(zonal) -> list[dict]:
+    """The grid connections whose shared outages the ranking leaves out."""
+    from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
+    from services.adequacy.mc_zonal import _area_common_mode_q
+
+    areas = [a for a in zonal.areas if _area_common_mode_q(a) > 0.0]
+    links = [c.link for a in areas[MAX_SCREENED_CM_AREAS:] for c in a.common_mode]
+    if not links:
+        return []
+    names = links[:_LINKS_NAMED]
+    parts = [f"“{lk}”" for lk in names]
+    if (k := len(links) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    listed = " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+    return [
+        _statement(
+            "ranking_events",
+            "The ranking covers the shared outages of six grid "
+            f"connections; those of {listed} are left out.",
+            *names,
+        )
+    ]
+
+
+def with_rounding(statements: list[dict], exact: dict) -> list[dict]:
+    """``statements`` of a figure from ``mc_zonal.exact_import_metrics``, with
+    the step its import is counted in after the one on storage."""
+    step = exact.get("rounded_mw")
+    if step is None:
+        return statements
+    at = [s["id"] for s in statements].index("storage") + 1
+    said = _statement(
+        "import_rounded",
+        f"The power from the grid is counted in whole steps of {step:,.3g} MW, "
+        "rounded down, so the shortfall can be too high.",
     )
+    return [*statements[:at], said, *statements[at:]]
 
 
 def statement_texts(scope: dict | None) -> list[str]:
-    """The sentences of a payload's ``scope`` block, for the surfaces that print them."""
-    return [s["text"] for s in (scope or {}).get("statements", ())]
+    """The sentences of a payload's ``scope`` block, for the surfaces that
+    print them; the one about the tab's own Monte Carlo row stays on the tab."""
+    return [
+        s["text"]
+        for s in (scope or {}).get("statements", ())
+        if s["id"] != "mc_differs"
+    ]

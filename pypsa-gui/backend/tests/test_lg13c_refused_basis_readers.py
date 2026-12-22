@@ -770,6 +770,7 @@ def test_an_old_record_without_the_key_reads_as_on_master():
     )
     live.pop("edited_since_sweep")
     study.pop("edited_since_sweep")
+    live.pop("scope")  # what the rows count: worked out on each view, not stored (E7-02)
     assert _digest([live, study]) == OLD_RECORD_MASTER
 
 

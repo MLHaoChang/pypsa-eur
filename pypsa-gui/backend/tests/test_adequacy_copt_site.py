@@ -69,6 +69,13 @@ def _counted(units, link=None, supply=(), grid_load=0.0):
     return lolp.sum() * WEIGHT, eue.sum() * WEIGHT, lolp.max()
 
 
+def _totals(metrics):
+    """``metrics`` as the engine gives them: a stage's years are the tab's own."""
+    stages = metrics["by_period"].items()
+    plain = {p: {k: v for k, v in s.items() if k != "years"} for p, s in stages}
+    return {**metrics, "by_period": plain}
+
+
 def _copt(n):
     return copt_endpoint.build_copt_payload(n, None, get_lock=PyPSAService.get_lock)
 
@@ -113,14 +120,21 @@ def test_without_a_link_to_the_grid_nothing_changes():
 
     units, residual, w = copt.fleet_and_residual(n)
     old = copt.screening_analysis(units, residual, weights=w, voll=0.0, delta_mw=1.0)
-    assert {k: m[k] for k in old["metrics"]} == old["metrics"]
+    assert {k: _totals(m)[k] for k in old["metrics"]} == old["metrics"]
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in old["rows"]
     ]
 
 
+#: Warnings, how the grid counts, storage, rounding, Monte Carlo, ranking (UX).
+ORDER = [
+    "link_unmarked", "link_bypassed", "link_counted", "link_never_fails", "link_open",
+    "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "ranking",
+    "ranking_events"]  # fmt: skip
+
+
 def _said(*args, change=lambda n: None, **kw):
-    """Every sentence but the first, as ``(id, text, names)``."""
+    """Every sentence but the one on storage, as ``(id, text, names)``."""
     n = _site(DIESELS, *args, **kw)
     change(n)
     out = _copt(n)
@@ -128,14 +142,16 @@ def _said(*args, change=lambda n: None, **kw):
         n, None, sweep_record=None, get_lock=PyPSAService.get_lock
     )
     assert modes["scope"] == {k: out["scope"][k] for k in ("mode", "statements")}
-    first, *rest = out["scope"]["statements"]
-    assert first == {
+    said = out["scope"]["statements"]
+    ids = [s["id"] for s in said]
+    assert ids == sorted(ids, key=ORDER.index)
+    assert said[ids.index("storage")] == {
         "id": "storage",
         "names": [],
         "text": "Batteries and other storage are not counted; the Monte Carlo run and "
         "the energy hub study count them.",
     }
-    return [(s["id"], s["text"], s["names"]) for s in rest]
+    return [(s["id"], s["text"], s["names"]) for s in said if s["id"] != "storage"]
 
 
 NO_LIMITS = (
@@ -159,6 +175,8 @@ def test_a_link_never_failing_is_said_and_one_that_is_open_too():
          "counted.", ["tie"])]  # fmt: skip
     assert _said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
         counted,
+        ("mc_differs", "The outages of the grid's own units are counted here, but not in "
+         "the Monte Carlo run on this tab, so the two can differ.", []),
         ("ranking", "The failure modes are ranked with the grid's average surplus, so "
          "they need not add up to the total.", [])]  # fmt: skip
     assert _said() == [NO_LIMITS]
@@ -199,10 +217,12 @@ def test_a_second_grid_link_nobody_marked_is_named_beside_the_marked_one():
         return add
 
     tie = dict(link=(12.0, 1.0, 0.02), supply=BIG)
-    assert [(s, n) for s, _t, n in _said(**tie, change=second("supply"))] == [
-        ("link_counted", ["tie"]),
-        ("link_unmarked", ["tie2"]),
-    ]
+    warned, counted = _said(**tie, change=second("supply"))
+    assert (warned[0], warned[2]) == ("link_unmarked", ["tie2"])
+    # Not "only through": the other link's supply counts too.
+    assert counted == (
+        "link_counted", "The grid counts through “tie”, up to 12 MW and with the link's "
+        "own outages.", ["tie"])  # fmt: skip
     for kind in ("nothing", "demand"):
         assert [s for s, _t, _n in _said(**tie, change=second(kind))] == [
             "link_counted"
@@ -240,8 +260,8 @@ def test_a_rounded_import_is_said(link, grid, grid_load, step):
     said = _said(link=(link, 1.0, 0.02), supply=[(grid, 0.04)], grid_load=grid_load)
     rounded = [t for s, t, _n in said if s == "import_rounded"]
     assert rounded == ([] if step is None else [
-        f"The power from the grid is rounded down to steps of {step:g} MW, so the "
-        "shortfall can be too high."])  # fmt: skip
+        f"The power from the grid is counted in whole steps of {step:g} MW, rounded "
+        "down, so the shortfall can be too high."])  # fmt: skip
 
 
 @pytest.mark.parametrize("more", [0, 1, 2])
@@ -356,7 +376,7 @@ def test_the_tab_agrees_with_the_hub_study(tid):
         assert out is None
         return
     for key in ("lole_hours", "eue_mwh", "lolp_max", "by_period"):
-        assert out["metrics"][key] == study.copt_metrics[key]
+        assert _totals(out["metrics"])[key] == study.copt_metrics[key]
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in study.copt_rows
     ]
@@ -377,3 +397,54 @@ def test_the_worksheet_says_what_a_studys_rows_count_too():
     # A study from before has no sentences to show.
     study["class_a"].pop("scope")
     assert modes(study)["per_mode"] and "scope" not in modes(study)
+
+
+@pytest.mark.parametrize(
+    "areas, listed, names",
+    [
+        (6, None, []),
+        (7, "“tie6”", ["tie6"]),
+        (8, "“tie6” and “tie7”", ["tie6", "tie7"]),
+        (13, "“tie6”, “tie7”, “tie8”, “tie9”, “tie10” and 2 more",
+         ["tie6", "tie7", "tie8", "tie9", "tie10"]),
+    ],
+)  # fmt: skip
+def test_the_shared_outages_left_out_of_the_ranking_are_named(areas, listed, names):
+    from types import SimpleNamespace as N
+
+    from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
+    from services.adequacy.scope_statements import _left_out_events
+
+    assert MAX_SCREENED_CM_AREAS == 6  # the sentence says "six"
+    ties = [N(common_mode=(N(link=f"tie{i}", q=0.01),)) for i in range(areas)]
+    quiet = [N(common_mode=())] * 3  # no shared outage: not one of the six
+    said = _left_out_events(N(areas=[*quiet, *ties]))
+    assert [(s["text"], s["names"]) for s in said] == ([] if listed is None else [(
+        "The ranking covers the shared outages of six grid connections; those of "
+        f"{listed} are left out.", names)])  # fmt: skip
+
+
+def test_the_sentence_on_the_tabs_monte_carlo_row_stays_on_the_tab():
+    from services.adequacy.scope_statements import statement_texts
+
+    said = [{"id": "storage", "text": "a"}, {"id": "mc_differs", "text": "b"}]
+    assert statement_texts({"statements": said}) == ["a"]
+
+
+def test_each_stage_says_how_many_years_it_stands_for():
+    import pandas as pd
+
+    n = _site(DIESELS)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = [5.0, 10.0]
+    n.loads_t.p_set["site"] = [*LOAD, *(1.2 * LOAD)]
+    n.snapshot_weightings.loc[:, :] = 8760.0 / len(LOAD)
+    m = _copt(n)["metrics"]
+    stages = m["by_period"]
+    assert [stages[p]["years"] for p in (2030, 2035)] == pytest.approx([5.0, 10.0])
+    assert sum(s["years"] for s in stages.values()) == pytest.approx(m["horizon_years"])
+    for key in ("lole_hours", "eue_mwh"):
+        assert sum(s[key] for s in stages.values()) == pytest.approx(m[key])
+    assert stages[2035]["lole_hours"] / 10 > stages[2030]["lole_hours"] / 5
+    assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]
