@@ -117,3 +117,26 @@ tests/test_campus_electrical_milp_job.py  PASS  26p 0f  1382s
 tests/test_chat_parameter_tools.py  PASS  48p 0f  56s
 tests/test_chat_pre_dispatch_validation.py  PASS  9p 0f  28s
 tests/test_chat_report_export_tools.py  PASS  5p 0f  28s
+tests/test_chat_report_roundtrip_tools.py  PASS  12p 0f  41s
+tests/test_chat_report_template_tools.py  PASS  12p 0f  37s
+tests/test_chat_report_tools.py  PASS  30p 0f  49s
+tests/test_chat_rotation_race.py  PASS  5p 0f  17s
+tests/test_chat_solver_bridge.py  PASS  10p 0f  17s
+tests/test_chat_site_connection.py  PASS  37p 0f  37s
+tests/test_chat_state_carry.py  PASS  31p 0f  24s
+tests/test_chat_restrictions.py  PASS  40p 0f  64s
+tests/test_chat_time_base_fidelity.py  PASS  4p 0f  23s
+tests/test_chat_tool_dispatch_loop_seam.py  PASS  22p 0f  24s
+tests/test_chat_tool_output_hygiene.py  PASS  13p 0f  21s
+tests/test_chat_tool_project_switch_reaches_the_turn.py  PASS  8p 0f  21s
+tests/test_chat_tools_batch.py  PASS  18p 0f  20s
+tests/test_chat_track_a_e2e.py  PASS  5p 0f  18s
+tests/test_chat_tools_profiles.py  PASS  26p 0f  38s
+tests/test_chat_undo_snapshot.py  PASS  8p 0f  26s
+tests/test_chat_upload_tools.py  PASS  34p 0f  30s
+tests/test_claim_clears_every_result_key.py  PASS  3p 0f  16s
+tests/test_class_b_delta_eue_basis.py  PASS  13p 0f  49s
+tests/test_clustering_meta_carry.py  PASS  5p 0f  19s
+tests/test_chat_unrecorded_confirm.py  PASS  35p 0f  127s
+tests/test_commercial_binding_context.py  PASS  7p 0f  20s
+# 580-file run stopped by hand, unfinished. The two FAILs before 'DONE' were fixed and pass; test_assistant_provider_parity.py passed when run alone (rc=0) on 2a9ac737.
