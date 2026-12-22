@@ -172,7 +172,8 @@ def test_a_window_that_needs_too_long_a_block_is_refused():
 
 
 def test_an_averaged_window_keeps_the_energy_and_records_the_step_it_hides():
-    """72,000 samples in blocks of 2: means 0.5, 2.5, ...; the spike at 5001 gives 5000.5 + 250.
+    """
+    72,000 samples in blocks of 2: means 0.5, 2.5, ...; the spike at 5001 gives 5000.5 + 250.
 
     The largest original step is 501 MW (5000 -> 5501); after averaging it would read 252.
     """
@@ -196,6 +197,33 @@ def test_an_averaged_window_keeps_the_energy_and_records_the_step_it_hides():
         rows[0]["poc_mw [MW]"] == rows[0]["bess_mw [MW]"] == ""
         and r["max_step_bess_mw [MW]"] == ""
     )
+
+
+def test_averaging_keeps_the_poc_and_battery_steps_apart():
+    """W1: each series its own mean, its own hidden step and its own original samples in the focus file."""
+    n = 2 * MAX_SAMPLES
+    bess, poc = np.zeros(n), np.full(n, 10.0)
+    bess[5001], poc[5003] = 4.0, 7.0
+    cells = {"poc_mw": poc, "bess_mw": bess, "load_mw": poc + bess}
+    w = smoothed(
+        resolution_s=0.02,
+        focus_s=(100.0, 100.1),
+        **{k: tuple(repr(float(x)) for x in v) for k, v in cells.items()},
+    )
+    texts, _ = PLAY.playback_texts(Playback((w,), D6, D7), ONE)
+    rows = table(texts["playback/window-0.csv"])
+    names = ("load_mw [MW]", "poc_mw [MW]", "bess_mw [MW]")
+    assert [rows[2500][k] for k in names] == ["12.0", "10.0", "2.0"]
+    assert [rows[2501][k] for k in names] == ["8.5", "8.5", "0.0"]
+    focus = table(texts["playback/window-0-focus.csv"])
+    assert [[r[k] for k in names] for r in focus[1:4]] == [
+        ["14.0", "10.0", "4.0"],
+        ["10.0", "10.0", "0.0"],
+        ["7.0", "7.0", "0.0"],
+    ]
+    (r,) = table(texts["playback/windows.csv"])
+    steps = [r[f"max_step_{k}_mw [MW]"] for k in ("load", "poc", "bess")]
+    assert steps == ["4.0", "3.0", "4.0"]
 
 
 def test_an_averaged_window_writes_the_original_samples_of_its_event():

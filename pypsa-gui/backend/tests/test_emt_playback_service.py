@@ -17,6 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridspine.drivers import campus_study as cs
 from gridspine.handoff import emt_playback as PLAY
 from models.dc_hires_spec import HiresLoadSettings
 from models.load_smoothing import SmoothingSettings
@@ -213,6 +214,12 @@ def test_the_packs_carry_the_smoothing_runs_own_cells_and_add_nothing_else(site)
     assert {k for k in changed if "/emt/" not in k} <= {
         f"{n.removesuffix('/emt')}/manifest.json" for n in names
     }
+    for k in changed:
+        if k.endswith("/to_be_supplied.csv"):  # one row, of the load's split
+            old, now = before[k].splitlines(), after[k].splitlines()
+            assert [r for r in now if r not in old] == now[len(old) :]
+            assert now[: len(old)] == old
+            assert all(r.startswith(b"playback,") for r in now[len(old) :])
     for n in names:
         note = PLAY.README_NOTE.encode()
         assert after[f"{n}/README.md"].replace(note, b"") == before[f"{n}/README.md"]
@@ -274,6 +281,8 @@ def test_the_reasons_are_apart():
         E.SERIES_UNREADABLE,
         E.NETWORK_CHANGED,
         E.NETWORK_UNREADABLE,
+        E.BEING_SAVED,
+        E.TIMEZONE_UNKNOWN,
     ]
     assert len(set(said)) == len(said)
 
@@ -472,7 +481,7 @@ def test_a_staged_network_pairs_each_window_on_its_full_time_stamp(site):
     n.export_to_netcdf(str(site.root / "network.nc"))
     path = site.run / "campus_manifest.json"
     manifest = json.loads(path.read_text())
-    manifest["network_sha256"] = E._sha256(site.root / "network.nc")
+    manifest["network_sha256"] = cs._sha256_file(site.root / "network.nc")
     path.write_text(json.dumps(manifest))
     hires, digest = _generate(site)
     status = _bundles(site)["emt_playback"]
@@ -492,8 +501,12 @@ def test_a_staged_network_pairs_each_window_on_its_full_time_stamp(site):
             ]
 
 
-@pytest.mark.parametrize("how", ["missing", "text", "link", "outside"])
-def test_a_smoothing_series_that_cannot_be_read_is_said(site, how, tmp_path):
+@pytest.mark.parametrize(
+    "how", ["missing", "text", "link", "outside", "folder", "too_large"]
+)
+def test_a_smoothing_series_that_cannot_be_read_is_said(
+    site, how, tmp_path, monkeypatch
+):
     """Only a plain file of the store's own name, in the run's own folder, is opened."""
     _generate(site)
     manifest = S._root(site.root) / H.MANIFEST
@@ -506,6 +519,15 @@ def test_a_smoothing_series_that_cannot_be_read_is_said(site, how, tmp_path):
         away = tmp_path / "away.csv"
         shutil.move(path, away)
         path.symlink_to(away)
+    elif how == "folder":
+        path.unlink()
+        path.mkdir()
+    elif how == "too_large":
+        other = _smoothing_file(site, 1)
+        other.write_text(other.read_text().rstrip("\n") + "\n")
+        path.write_text(path.read_text() + "\n" * 9)
+        monkeypatch.setattr(E, "MAX_CSV_BYTES", path.stat().st_size - 1)
+        assert other.stat().st_size <= E.MAX_CSV_BYTES
     else:
         shutil.copy(path, path.parent.parent / path.name)
         stored = json.loads(manifest.read_text())
@@ -546,6 +568,43 @@ def test_a_network_that_cannot_be_read_again_is_said(site, what):
     else:
         (site.root / "network.nc").write_text("not a network")
     _assert_no_playback(site, E.NETWORK_UNREADABLE)
+
+
+@pytest.mark.parametrize("config", ["[1]", "{", "denied"])
+def test_solver_settings_that_cannot_be_read_are_said(site, monkeypatch, config):
+    """W7: the loader's own errors (AttributeError, ValueError, HTTPException) become the reason."""
+    from routers import projects
+
+    _generate(site)
+    _record(site, "planning", _saved_fingerprint(site))
+    if config == "denied":
+
+        def denied(ctx, d, name):
+            raise projects._access_denied(d / "solver_config.json")
+
+        monkeypatch.setattr(projects, "_hydrate_context_from_disk", denied)
+    else:
+        (site.root / "solver_config.json").write_text(config)
+    _assert_no_playback(site, E.NETWORK_UNREADABLE)
+    assert _bundles(site)["chain_record"] == {"reason": E.NETWORK_UNREADABLE}
+
+
+def test_a_project_saved_over_and_over_while_it_is_read_is_said(site, monkeypatch):
+    from services import ic_sensitivity
+
+    _generate(site)
+    stamps = iter(range(100))
+    monkeypatch.setattr(ic_sensitivity, "_saved_stamp", lambda d: next(stamps))
+    _assert_no_playback(site, E.BEING_SAVED)
+
+
+@pytest.mark.parametrize("zone", ["Mars/Base", "../x"])
+def test_an_unknown_timezone_is_said(site, zone):
+    _generate(site)
+    (site.root / "solver_config.json").write_text(
+        json.dumps({"commercial": {"timezone": zone}})
+    )
+    _assert_no_playback(site, E.TIMEZONE_UNKNOWN.format(repr(zone)))
 
 
 def test_a_file_error_while_the_runs_are_read_is_a_reason(site, monkeypatch):

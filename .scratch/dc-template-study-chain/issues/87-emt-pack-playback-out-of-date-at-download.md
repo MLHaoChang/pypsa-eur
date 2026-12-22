@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 84 The EMT pack's load playback and chain record can be out of date when the pack is shown or downloaded
+# 87 The EMT pack's load playback and chain record can be out of date when the pack is shown or downloaded
 
 Status: ready-for-agent
 Review: GK A

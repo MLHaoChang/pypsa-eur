@@ -11,7 +11,7 @@ row per window. At or below :data:`MAX_SAMPLES` samples a window is written samp
 in the text the caller gives. Above it, the window is averaged over blocks of the smallest whole
 number of samples that divides it (which keeps the energy), the largest step between two
 consecutive original samples is recorded, and ``playback/window-<i>-focus.csv`` holds the
-original samples of the event itself.
+original samples of the event itself, at most :data:`MAX_SAMPLES` around its middle.
 
 **Not known.** A window without a smoothing run leaves the POC and battery columns empty and
 lists them in ``to_be_supplied.csv``; a playback with no window lists why. Neither is ever 0.
@@ -59,15 +59,16 @@ each one's samples. A window is the whole facility's load in its own event hour,
 phase. It is not the load at this bundle's dispatch hour, and nothing here is scaled to it:
 `load_elements` names the pack's load elements and `dispatch_load_mw` is their total at the
 dispatch hour, to compare with `window_mean_load_mw`. With more than one load element, how the
-window divides over them is to be supplied, so do not put a window on one load as it stands.
+window divides over them is to be supplied, so do not put a window on one load as it stands. The network
+does not say which of them are data-centre loads, so all that are in service are named.
 `source` is `{SMOOTHED}` (load, POC and battery power from the load-side battery's smoothing run)
 or `{UNSMOOTHED}` (the load only; `source_reason` says why, and the empty POC and battery columns
 are in `to_be_supplied.csv`, not 0). Battery power is positive when it discharges:
 load = POC + battery. `time_s` is the start of the sample, which holds until the next one.
 A window of more than {MAX_SAMPLES} samples is averaged over `block_samples` original samples; its
 `max_step_*` columns give the largest step between two consecutive original samples, which the
-averaged file does not show. Use its `focus_file`, the original samples of the event, for fast
-events. The digests name the load profile and smoothing runs the windows were read from.
+averaged file does not show. Use its `focus_file` for fast events: the original samples of the event,
+at most {MAX_SAMPLES} around its middle (`focus_file_start_s` and `focus_file_end_s` give its bounds). The digests name the load profile and smoothing runs the windows were read from.
 """
 
 

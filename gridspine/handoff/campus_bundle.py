@@ -486,11 +486,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
-    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
-    ``chain_fingerprint`` go to the PSS/E pack; ``chain_fingerprint`` with
-    ``chain_stage`` (the study-chain record cited, one never without the
-    other) and ``playback`` (``emt_playback.Playback``) go to the EMT pack
-    (DC 50), the record to both."""
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), goes to
+    the PSS/E pack, and ``playback`` (``emt_playback.Playback``, DC 50) to
+    the EMT pack. ``chain_fingerprint`` with ``chain_stage`` (the study-chain
+    record cited, one never without the other) goes to both."""
     system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
     dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
