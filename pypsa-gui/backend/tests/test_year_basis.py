@@ -100,7 +100,10 @@ def test_copied_weeks_of_wind_and_price_are_found(weeks):
         "Generator wind, p_max_pu",
     }
     assert b.time_basis().repeated_series == b.repeated
-    assert "Load a full year" in b.reason
+    assert "Load a full year" in b.reason and all(
+        name in b.reason for name in b.repeated
+    )
+    assert "Load site" not in b.reason
 
 
 @pytest.mark.parametrize("weeks", [1, 4])
@@ -208,15 +211,16 @@ def test_the_least_number_of_different_weeks(load, wind, repeated):
     assert len(read(site(different(load), different(wind) / 10)).repeated) == repeated
 
 
-def test_a_small_noise_on_a_large_load_hides_no_copies():
+@pytest.mark.parametrize("hours", [168, 1030])
+def test_a_small_noise_on_a_large_load_hides_no_copies(hours):
     assert read(
-        site(100 * copies(REAL_LOAD, 168) + 0.1 * RNG.random(8760))
+        site(100 * copies(REAL_LOAD, hours) + 0.1 * RNG.random(8760))
     ).repeated == ("Load site, p_set",)
 
 
-def test_a_run_in_copies_with_one_hour_in_five_changed_is_no_copy():
+def test_a_run_in_copies_with_one_hour_in_ten_changed_is_no_copy():
     x = copies(REAL_LOAD, 1030)
-    x[RNG.random(8760) < 0.2] *= 1.5
+    x[RNG.random(8760) < 0.1] *= 1.5
     assert not Y._copied(x, x.max())
 
 
@@ -369,7 +373,7 @@ def test_a_delivery_interval_covers_the_shipments_only():
     n.stores["delivery_interval_h"] = 168.0
     assert len(read(n).repeated) == 3
     n.generators["process_role"] = ["shortfall", ""]
-    n.generators_t.p_max_pu["grid"] = np.where(H % 168 < 24, WIND[0], 0.0)
+    n.generators_t.p_max_pu["grid"] = np.where(H % 168 < 24, copies(WIND, 168), 0.0)
     b = read(n)
     assert "Generator grid, p_max_pu" in b.schedules and len(b.repeated) == 3
 
