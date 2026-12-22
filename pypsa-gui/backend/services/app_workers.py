@@ -323,12 +323,11 @@ def _hold_projects_root(root: str | os.PathLike) -> None:
                     raise
             with settle:
                 state['late'] = True
-                first = not done.is_set()
+                if not done.is_set():
+                    logger.warning('macOS refused access to %s; its server lock is taken '
+                                   'once access is allowed', store)
                 done.set()
                 reachable.set()
-            if first:
-                logger.warning('macOS refused access to %s; its server lock is taken once '
-                               'access is allowed', store)
             time.sleep(FOLDER_RETRY_S)
 
     def _take() -> None:
