@@ -131,6 +131,23 @@ describe('ControlChapter (control-strategy 06)', () => {
     expect((await screen.findByTestId('cs-state')).textContent).toBe(reason)
   })
 
+  it('says that the last campus run cannot be read, and shows no exception text', async () => {
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockRejectedValue({ isAxiosError: true, response: { status: 422, data: { detail: {
+      error_kind: 'control_strategy_input_unreadable', message: 'cannot be read: Expecting value: line 1' } } } })
+    mount()
+    expect((await screen.findByTestId('cs-error')).textContent)
+      .toBe('Not available: the campus file or the results of the last campus run cannot be read. Run the grid checks again.')
+  })
+
+  it('a state this page does not know shows the chapter, no proposal and no "run the study first"', async () => {
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockResolvedValue({ ...PROPOSAL, state: 'new_state' as never })
+    mount()
+    expect((await screen.findByTestId('cs-state')).textContent).toBe('Not available: the state of this proposal could not be read.')
+    expect(screen.queryByTestId('cs-proposal')).toBeNull()
+  })
+
   it('shows the heading and the control proposal with no island study', async () => {
     api.islandReport.mockRejectedValue(new Error('409'))
     api.controlStrategy.mockResolvedValue(PROPOSAL)

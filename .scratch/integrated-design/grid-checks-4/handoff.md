@@ -3,45 +3,28 @@
 
 # Issues 23, 26 and 25 (first part): state on 22 December 2026
 
-No PR is open. `scripts/coord/prepush.sh`, `mp-code-review` and the mutants have not been run to the end on either branch.
-
 | Issue | Branch | State |
 |---|---|---|
-| 23 | `claude/control-strategy-reason` | built and tested; the answers of GK and UX below came after the build and are not in it |
+| 23 | `claude/control-strategy-reason` | built and tested, see below |
 | 26 | `claude/generating-plant-reactive` | built and tested as planned; GK's changes below are not in it |
 | 25, first part | none | waits for issue 24's PR, session_01G7qCujfujxKpm3zCBww1Jf, asked for its number and sha |
 
 ## Before and after
 
-`base.md`: all nine templates on master 05ac647b. `after-23.md`: the templates that had finished with issue 23. Still to run with it: both microgrids, the staged hydrogen hub, the concentrator. Columns: template, state of the control strategy and missing buses, reason, strength per bus, `pcc_reactive`, failing cases of the outage check, its error.
+`base.md`: all nine templates on master 05ac647b. `after-23.md`: all nine with issue 23. Columns: template, state of the control strategy and missing buses, reason, strength per bus, `pcc_reactive`, failing cases of the outage check, its error.
 
 - Solve: `solve9.py <worktree> <template> <out>`; eight take about 2 minutes together. The concentrator needs `'mip_rel_gap': 0.002` added to the solver options, then about 4 minutes; say so in the PR.
 - Study: copy `nine_sites.py` to `pypsa-gui/backend/tests/test_zz_nine.py`, set `NINE_IN`, `NINE_OUT` and `PYTHONPATH=<worktree>/pypsa-gui/backend:<worktree>`, run `pytest -k "<template>]"`, one process per template, two or three at a time. Remove the copy.
 - With `-q` pytest prints no "passed" line here, because the config already has one `-q`.
 
-## Issue 23, left to do
+## Issue 23: done
 
-Tests that passed on 312923a7: `test_control_strategy_service.py`, `test_control_strategy_rerun.py`, `test_aa06_displayed_s6c.py`, three frontend files (70 tests), type check.
+All of the gatekeeper's points 1 to 6 and the UX reviewer's points 1 to 5 are built; point 7 (issue 24's "not judged") moves into the state `not_evaluated` when issue 24 merges. `after-23.md` has all nine templates.
 
-GK GridSpine (9), plan is right, with these points:
-
-1. Move `grid_readiness._islanding` to a shared place and use it from there (now imported from grid_readiness). The CSV round trip with "[]" is tested.
-2. Add the bad case: one stage finite, another empty with no outage named, gives `incomplete`. The code decides per row already.
-3. Done: an empty, zero, negative or infinite intact value is never used.
-4. The ledger line also says: with that outage the bus is cut off from the grid, so the settings are not checked for island operation.
-5. An unreadable record is its own reason ("cannot be read"), never `not_run`. Today it is a 422 with that message (`control_strategy_input_unreadable`), tested.
-6. List every reader of `state` in the PR (controlStrategyWords.ts, views_grid.py, `_plan`, `card_rows`, chat, Guided, reports; also stageChain.tsx and ControlsBlock.tsx) and test that an unknown state never shows as a pass or as "run the campus study first".
-7. Issue 24's second PR makes strength "not judged" while two opposite links are not stated as one. `_no_strength` should take that case later without a second path.
-
-UX (66), GO on place and order, YES to Guided's Control chapter for the microgrid without an island study:
-
-1. "Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on." Muted. (The branch says "to set this control by".)
-2. "Not available: the grid-strength study failed in the last campus run. Reason: ..." in the warning colour. The reason only in plain words, never raw exception text; without one, leave out "Reason:". No double full stop.
-3. "Not yet available: the last campus run has no grid-strength results. Run the campus study again." In Guided the action is named as its button: "Run the grid checks again."
-4. Which sentence shows comes from a data field, never from searching the text. The payload has none yet: add for example `cause`: `open_connection`, `failed`, `no_results`.
-5. Shots: sentence 1 in Guided (light and dark) and Expert, 2 and 3 in one mode each, the Expert list with the new line.
-
-Open: `strength_error.json` does not say whether its text is a worded refusal or an unexpected exception (`_gc03_screen`). An additional key in the unexpected case would, but `test_campus_planning_strength_stage.py:186` compares the whole record. The hybrid plant's reason today is "loads table has no rows for hour 0; it covers []", a worded refusal that is not plain; issue 24 removes its cause. Ask UX.
+- `cause` (`open_connection`, `no_converter`, `failed`, `no_results`) selects the sentence; the page and the service hold the same sentences (parity test), Guided names its own button.
+- The intact value stands alone only when every single outage was solved (`outage_method` starts with "full N-1"). Every outage that cuts a bus off is named, also beside a finite worst case.
+- UX point 2: "Reason: ..." is left out. The run keeps only exception text; the sentence links to the grid readiness list, whose strength rows carry it (UX, 22 December).
+- Readers of `state`: `controlStrategyWords.ts` (state line, `rowForUnit`), `CampusControlStrategySection.tsx`, `ControlsBlock.tsx`, `ControlChapter.tsx` and `stageChain.tsx` (shown past `not_run`), `results_displayed.py`, `_plan` (apply and card refuse with 422), the chat tool. The Results workbook reads none of it.
 
 ## Issue 26, left to do
 

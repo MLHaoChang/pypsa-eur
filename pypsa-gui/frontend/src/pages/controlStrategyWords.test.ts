@@ -3,8 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
 import { NOTE_WORDS, noteLines,
-  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit,
-} from './controlStrategyWords'
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit, NO_STRENGTH_WORDS, READINESS_LIST } from './controlStrategyWords'
 
 const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
 
@@ -88,12 +87,23 @@ describe('controlStrategyStateWords', () => {
     expect(controlStrategyStateWords({ state: 'incomplete', cause: null, missing: ['MV1'] })).toContain('at bus MV1,')
     expect(controlStrategyStateWords({ state: 'ready', cause: null, missing: [] })).toBeNull()
   })
+  it('the page and the server say the same sentence per cause', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const py = readFileSync(resolve(__dirname, '../../../backend/services/control_strategy.py'), 'utf8')
+    const map = py.slice(py.indexOf('NO_STRENGTH = {')).split('\n}')[0]
+    const server = Object.fromEntries([...map.matchAll(/"(\w+)": ((?:"[^"]*"\s*)+)/g)]
+      .map(m => [m[1], [...m[2].matchAll(/"([^"]*)"/g)].map(x => x[1]).join('')]))
+    expect(server).toEqual(NO_STRENGTH_WORDS)
+    expect(NO_STRENGTH_WORDS.failed.split(READINESS_LIST)).toHaveLength(2)
+  })
   it('a run without a grid-strength result says why, by the cause and never by the text', () => {
-    const at = (cause: 'open_connection' | 'failed' | 'no_results' | null) =>
+    const at = (cause: 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null) =>
       controlStrategyStateWords({ state: 'not_evaluated', cause, missing: [] })
     expect(at('open_connection')).toBe('Does not apply: the connection to the grid is normally open, so there is no grid strength to base this control on.')
-    expect(at('failed')).toBe('Not available: the grid-strength study failed in the last campus run.')
+    expect(at('failed')).toBe('Not available: the grid-strength study failed in the last campus run. The reason is in the grid readiness list.')
     expect(at('no_results')).toBe('Not yet available: the last campus run has no grid-strength results. Run the campus study again.')
+    expect(at('no_converter')).toBe('Nothing to propose: the campus file has no converter.')
     expect(at(null)).toBe('Not available: the state of this proposal could not be read.')
     expect(at('new_cause' as never)).toBe('Not available: the state of this proposal could not be read.')
   })

@@ -50,8 +50,9 @@ try:
     from gridspine.schema import island as island_schema
     from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
+    from gridspine.static.strength_outages import FULL_N1
 except ImportError:  # pragma: no cover - build-shape branch
-    gcd = gcs = island_schema = campus_draft = None
+    gcd = gcs = island_schema = campus_draft = FULL_N1 = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -81,11 +82,15 @@ LINE_POC = (
     "the PoC bus {bus} carries no converter, so the strength study has no row there: its S_k'' is "
     "the campus file's grid S_k''min ({sk:g} MVA), its filters' Q_c not deducted"
 )
-LINE_ISLANDED = (
-    "bus {bus}: the outage of {outages} cuts it off, so its fault level is taken with every "
-    "connection in service ({sk:,.0f} MVA); with that outage the bus is cut off from the grid, so "
-    "these settings are not checked for island operation"
+LINE_CUT_OFF = (
+    "bus {bus}: the outage of {outages} cuts it off from the grid; these settings are not checked "
+    "for island operation"
 )
+LINE_INTACT = (
+    "bus {bus}: no outage leaves it connected with a lower fault level to judge, so its fault level "
+    "is taken with every connection in service ({sk:,.0f} MVA)"
+)
+LINE_INTACT_LOWER = ", and the lower {sk:,.0f} MVA of another investment period is used"
 LINE_K_GFM = "unit {unit}: k_gfm_min assumed {k:g} pu (the campus file gives no guaranteed value)"
 LINE_FW_Q = (
     "unit {unit}: gfl_fw carries no Q(V) points in the island data; its proposed Q(V) droop "
@@ -98,11 +103,13 @@ LINE_START = (
 
 #: Why a finished run has no strength table (state ``not_evaluated``): per ``cause``, one sentence.
 #: The study's own failure text is an exception's, so it is not repeated here: the grid readiness
-#: rows carry it.
+#: rows carry it. The page has the same sentences (``controlStrategyWords.ts``, parity-tested).
 NO_STRENGTH = {
     "open_connection": "Does not apply: the connection to the grid is normally open, so there is "
     "no grid strength to base this control on.",
-    "failed": "Not available: the grid-strength study failed in the last campus run.",
+    "no_converter": "Nothing to propose: the campus file has no converter.",
+    "failed": "Not available: the grid-strength study failed in the last campus run. "
+    "The reason is in the grid readiness list.",
     "no_results": "Not yet available: the last campus run has no grid-strength results. "
     "Run the campus study again.",
 }
@@ -139,23 +146,32 @@ def fingerprint(project) -> dict:
     }
 
 
-def _no_strength(run) -> str:
-    """The ``NO_STRENGTH`` cause of the finished run in ``run``, from the record it kept."""
+def _no_strength(project, run) -> str:
+    """The ``NO_STRENGTH`` cause of the finished run in ``run``, from the record it kept. The
+    strength study refuses a campus without a converter: that is no failure."""
     record = ce._gc03_results(run, ce.STRENGTH_META, ce.STRENGTH_ERROR, {}) or {}
     verdict = record.get("verdict")
     if verdict == "error":
-        return "failed"
-    return (
-        "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
-    )
+        units, _, _ = _units(_spec(project)["campus"])
+        return "failed" if units else "no_converter"
+    return "open_connection" if verdict == ce.STRENGTH_NOT_EVALUATED else "no_results"
+
+
+def _mva(cell) -> float:
+    """A table cell as a number, NaN when it is none."""
+    import pandas as pd
+
+    return float(pd.to_numeric(cell, errors="coerce"))
 
 
 def _strength(run, buses):
     """``({bus: BusStrength}, missing, no_row, lines)``: per bus the smallest S_k'' over intact, every
     outage and the stages, and the largest Q_c; a NaN Q_c is None (ESCR not run). The intact S_k''
     stands alone only in a stage with an empty worst case whose row names the outages that cut the
-    bus off (``lines`` names them). A bus with no row, or with a non-finite or non-positive S_k'' in
-    any stage, is missing; ``no_row`` are those with no row."""
+    bus off, and only when every single outage was solved (above the study's cap one is, and the
+    others could leave a lower value). ``lines`` names each outage that cuts a bus off. A bus with
+    no row, or with a non-finite or non-positive S_k'' in any stage, is missing; ``no_row`` are
+    those with no row."""
     import pandas as pd
 
     table = pd.read_csv(run / ce.cs.STRENGTH_CSV)
@@ -166,30 +182,33 @@ def _strength(run, buses):
             no_row.add(bus)
             missing.append(bus)
             continue
-        values, alone, outages = [], [], set()
+        judged, alone, outages = [], [], set()
         for r in rows.to_dict("records"):
             # an older table has neither the intact value nor the outages: the worst case alone
             worst, intact = r["sk_worst_mva"], r.get("sk_intact_mva")
             names = ce.islanding_outages(r.get("islanding_outages"))
-            if pd.isna(worst) and names:
-                alone.append(intact)
-                outages.update(map(str, names))
+            outages.update(map(str, names))
+            solved_all = str(r.get("outage_method")).split("; ")[0] == FULL_N1
+            if pd.isna(worst) and names and solved_all:
+                alone.append(_mva(intact))
             else:
-                values += [worst] if pd.isna(intact) else [worst, intact]
-        sk = [
-            float(pd.to_numeric(v, errors="coerce")) if v is not None else math.nan
-            for v in values + alone
-        ]
+                judged.append(_mva(worst))
+                if not pd.isna(intact):
+                    judged.append(_mva(intact))
+        sk = judged + alone
         if not all(math.isfinite(v) and v > 0 for v in sk):
             missing.append(bus)
             continue
         q = pd.to_numeric(rows["q_c_mvar"], errors="coerce")
         out[bus] = gcs.BusStrength(min(sk), None if q.isna().all() else float(q.max()))
+        if outages:
+            named = " or ".join(sorted(outages))
+            lines.append(LINE_CUT_OFF.format(bus=bus, outages=named))
         if alone:
-            named = ", ".join(sorted(outages))
-            lines.append(
-                LINE_ISLANDED.format(bus=bus, outages=named, sk=min(sk[len(values) :]))
-            )
+            line = LINE_INTACT.format(bus=bus, sk=min(alone))
+            if min(sk) < min(alone):
+                line += LINE_INTACT_LOWER.format(sk=min(sk))
+            lines.append(line)
     return out, missing, no_row, lines
 
 
@@ -483,7 +502,7 @@ def proposal(project) -> dict:
         return out
     if not table.is_file():
         try:
-            cause = _no_strength(run)
+            cause = _no_strength(project, run)
         except UNREADABLE as exc:
             raise _unreadable(exc) from exc
         out.update(state="not_evaluated", cause=cause, reason=NO_STRENGTH[cause])

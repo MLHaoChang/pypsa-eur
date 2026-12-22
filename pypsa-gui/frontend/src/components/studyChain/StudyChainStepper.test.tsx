@@ -106,12 +106,8 @@ describe('StudyChainStepper', () => {
     expect(Object.keys(STAGE_VIEW.expert)).toEqual(Object.keys(STAGE_VIEW.guided))
   })
 
-  it('a control proposal without a grid-strength result opens the chapter that says why, and is not Done', async () => {
-    const NO_STRENGTH = { state: 'not_evaluated', cause: 'failed' }
-    mount(chain({}), 'guided', true, false, false, [], NO_STRENGTH)
-    expect((await screen.findByTestId('stage-dynamics')).textContent).toContain('Not run yet')
-    cleanup()
-    mount(chain({ dynamics: 'done' }), 'guided', true, false, false, [], NO_STRENGTH)
+  it.each(['not_evaluated', 'new_state'])('a control proposal in the state %s opens the chapter that says why', async state => {
+    mount(chain({ dynamics: 'done' }), 'guided', true, false, false, [], { state })
     expect(await screen.findByTestId('stage-dynamics-link')).toBeTruthy()
   })
 

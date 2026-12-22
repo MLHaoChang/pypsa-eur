@@ -1097,7 +1097,7 @@ export interface ControlStrategyState {
   state: 'not_run' | 'stale' | 'unknown' | 'not_evaluated' | 'incomplete' | 'ready'
   reason: string
   /** Why the last run has no grid-strength result (state `not_evaluated`), else null. */
-  cause: 'open_connection' | 'failed' | 'no_results' | null
+  cause: 'open_connection' | 'no_converter' | 'failed' | 'no_results' | null
   label: string
   rows: ControlStrategyRow[]
   poc: ControlStrategyPoc | null

@@ -11,6 +11,7 @@ import pytest
 import yaml
 from fastapi import HTTPException
 
+from gridspine.static.strength_outages import FULL_N1, PRESCREEN_N1
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 from services import control_strategy as cst
@@ -186,7 +187,7 @@ def test_failed_does_not_apply_and_never_run_are_three_answers(hub):
         (neither, "no_results"),
     ):
         assert prop["cause"] == cause and prop["reason"] == cst.NO_STRENGTH[cause]
-    assert len(set(cst.NO_STRENGTH.values())) == 3
+    assert len(set(cst.NO_STRENGTH.values())) == len(cst.NO_STRENGTH) == 4
     assert all(p["rows"] == [] for p in (failed, not_judged, neither))
 
 
@@ -219,7 +220,7 @@ def test_an_unreadable_strength_record_is_a_422(hub):
     assert exc.value.detail["error_kind"] == "control_strategy_input_unreadable"
 
 
-def _run_rows(project, *rows):
+def _run_rows(project, *rows, method=FULL_N1):
     """A run whose strength table has the engine's columns: ``(sk_intact, sk_worst, outages)`` per
     stage at the converters' bus."""
     import pandas as pd
@@ -234,6 +235,7 @@ def _run_rows(project, *rows):
                 "sk_intact_mva": intact,
                 "sk_worst_mva": worst,
                 "islanding_outages": outages,
+                "outage_method": method,
                 "q_c_mvar": 0.0,
             }
             for i, (intact, worst, outages) in enumerate(rows, 1)
@@ -247,22 +249,23 @@ def _escr(project):
 
 
 def test_one_connection_takes_the_intact_value_and_names_the_outage(hub):
-    """Issue 23 C: the outage of the only transformer leaves no worst case; the intact value counts."""
+    """Issue 23 C: the outage of the only transformer leaves no worst case; the intact value counts,
+    and the ledger says the settings are not checked for island operation."""
     mva = _installed(hub)
     bus = _run_rows(hub, (2.5 * mva, None, ["GRID-MV-1"]))
     prop = cst.proposal(hub)
     assert prop["state"] == "ready" and _escr(hub) == pytest.approx(2.5)
-    assert (
-        cst.LINE_ISLANDED.format(bus=bus, outages="GRID-MV-1", sk=2.5 * mva)
-        in prop["ledger"]
-    )
+    cut = cst.LINE_CUT_OFF.format(bus=bus, outages="GRID-MV-1")
+    assert "not checked for island operation" in cut
+    assert cut in prop["ledger"]
+    assert cst.LINE_INTACT.format(bus=bus, sk=2.5 * mva) in prop["ledger"]
 
 
-def test_the_ledger_says_the_settings_are_not_checked_for_island_operation(hub):
-    _run_rows(hub, (2.5 * _installed(hub), None, ["GRID-MV-1"]))
-    (line,) = [x for x in cst.proposal(hub)["ledger"] if "GRID-MV-1" in x]
-    assert "cut off from the grid" in line
-    assert "not checked for island operation" in line
+def test_an_empty_worst_case_counts_only_when_every_outage_was_solved(hub):
+    """Above the study's cap one branch per bus is solved: another outage could leave a lower value."""
+    bus = _run_rows(hub, (100.0, None, ["GRID-MV-1"]), method=PRESCREEN_N1)
+    prop = cst.proposal(hub)
+    assert prop["state"] == "incomplete" and prop["missing"] == [bus]
 
 
 def test_a_stage_without_a_named_outage_is_not_covered_by_a_finite_one(hub):
@@ -277,6 +280,28 @@ def test_a_stage_without_a_named_outage_is_not_covered_by_a_finite_one(hub):
     assert prop["cause"] is None and prop["ledger"] == []
 
 
+def test_the_ledger_names_the_lower_level_of_another_stage_when_that_one_is_used(hub):
+    mva = _installed(hub)
+    bus = _run_rows(hub, (4 * mva, 2.5 * mva, []), (4 * mva, None, ["B-1"]))
+    line = cst.LINE_INTACT.format(bus=bus, sk=4 * mva)
+    line += cst.LINE_INTACT_LOWER.format(sk=2.5 * mva)
+    assert _escr(hub) == pytest.approx(2.5) and line in cst.proposal(hub)["ledger"]
+
+
+def test_a_campus_without_a_converter_has_nothing_to_propose_and_no_failure(
+    hub, monkeypatch
+):
+    """The strength study refuses such a campus, so its record is an error (``_gc03_strength``)."""
+    _no_table(hub, error={"error": "the campus has no converter-interfaced unit"})
+    spec = cst._spec(hub)
+    kinds = (*cst.gcs.SOURCE_KINDS, "ups")
+    units = {k: u for k, u in spec["campus"]["units"].items() if u["kind"] not in kinds}
+    spec["campus"]["units"] = units
+    monkeypatch.setattr(cst, "_spec", lambda project: spec)
+    prop = cst.proposal(hub)
+    assert (prop["state"], prop["cause"]) == ("not_evaluated", "no_converter")
+
+
 def test_two_connections_take_the_worst_outage_as_before(hub):
     mva = _installed(hub)
     _run_rows(hub, (4 * mva, 2.5 * mva, []))
@@ -285,14 +310,14 @@ def test_two_connections_take_the_worst_outage_as_before(hub):
     assert not any("cuts it off" in line for line in prop["ledger"])
 
 
-def test_an_outage_that_cuts_the_bus_off_beside_a_finite_worst_case_changes_nothing(
-    hub,
-):
+def test_an_outage_that_cuts_the_bus_off_beside_a_finite_worst_case_is_only_named(hub):
+    """One connection and a branch behind the bus: that branch's outage gives the worst case."""
     mva = _installed(hub)
-    _run_rows(hub, (4 * mva, 2.5 * mva, ["DC-IT-1"]))
+    bus = _run_rows(hub, (4 * mva, 2.5 * mva, ["GRID-MV-1"]))
     prop = cst.proposal(hub)
     assert _escr(hub) == pytest.approx(2.5)
-    assert not any("cuts it off" in line for line in prop["ledger"])
+    assert cst.LINE_CUT_OFF.format(bus=bus, outages="GRID-MV-1") in prop["ledger"]
+    assert not any("every connection in service" in line for line in prop["ledger"])
 
 
 def test_an_intact_value_below_the_worst_outage_is_the_smallest(hub):
@@ -301,14 +326,14 @@ def test_an_intact_value_below_the_worst_outage_is_the_smallest(hub):
     assert _escr(hub) == pytest.approx(2.5)
 
 
-def test_the_smallest_stage_counts_and_only_the_islanded_ones_are_named(hub):
+def test_the_smallest_stage_counts_and_every_outage_is_named_once(hub):
     mva = _installed(hub)
-    bus = _run_rows(hub, (4 * mva, 3 * mva, ["X-1"]), (2.5 * mva, None, ["B-1", "A-1"]))
+    bus = _run_rows(hub, (4 * mva, 3 * mva, ["X-1"]), (2.5 * mva, None, ["X-1", "A-1"]))
     prop = cst.proposal(hub)
     assert _escr(hub) == pytest.approx(2.5)
-    lines = [line for line in prop["ledger"] if "cuts it off" in line]
-    assert lines == [
-        cst.LINE_ISLANDED.format(bus=bus, outages="A-1, B-1", sk=2.5 * mva)
+    assert [x for x in prop["ledger"] if x.startswith(f"bus {bus}:")] == [
+        cst.LINE_CUT_OFF.format(bus=bus, outages="A-1 or X-1"),
+        cst.LINE_INTACT.format(bus=bus, sk=2.5 * mva),
     ]
 
 

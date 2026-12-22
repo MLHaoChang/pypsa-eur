@@ -54,7 +54,7 @@ const STATE_TEXT: Record<string, string> = {
   not_run: 'Not yet available: run the campus study first.',
   stale: 'Out of date: the inputs changed after the last run. Run again to see the figures.',
   unknown: 'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.',
-  not_evaluated: 'Not available: the grid-strength study failed in the last campus run.',
+  not_evaluated: 'Not available: the grid-strength study failed in the last campus run. The reason is in the grid readiness list.',
   incomplete: 'Not yet available: the grid-strength study gave no fault level at bus MV2, so their control cannot be proposed.',
 }
 
@@ -94,11 +94,19 @@ describe('CampusControlStrategySection states', () => {
 
 describe('CampusControlStrategySection: the last run has no grid-strength result', () => {
   it.each([
-    ['open_connection', 'text-muted'], ['failed', 'text-warn'], ['no_results', 'text-muted'],
+    ['open_connection', 'text-muted'], ['no_converter', 'text-muted'], ['failed', 'text-warn'], ['no_results', 'text-muted'],
   ] as const)('%s is shown in %s', async (cause, colour) => {
     api.controlStrategy.mockResolvedValue({ ...NOT_READY.not_evaluated, cause })
     renderSection()
     expect((await screen.findByTestId('cs-state')).className).toContain(colour)
+  })
+  it('a failed study links to the grid readiness list, which has its reason, and Back names this place', async () => {
+    api.controlStrategy.mockResolvedValue(NOT_READY.not_evaluated)
+    renderSection()
+    const asked = useUIStore.getState().gridReadinessRequest
+    await userEvent.click(await screen.findByRole('button', { name: 'grid readiness list' }))
+    expect(useUIStore.getState().gridReadinessRequest).not.toBe(asked)
+    expect(useUIStore.getState().flowReturn?.label).toBe('Grid-forming')
   })
   it.each([['guided', 'Run the grid checks again.'], ['expert', 'Run the campus study again.']] as const)(
     'no result in %s names that mode\'s own action', async (uiMode, action) => {
