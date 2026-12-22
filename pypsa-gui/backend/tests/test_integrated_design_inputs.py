@@ -3,9 +3,12 @@
 """What a run of the integrated design pins (P0): every input it reads that the network fingerprint leaves out, taken at
 one moment, so an edit during or after the run never leaves its result current."""
 
+import ast
 import copy
 import dataclasses
 import hashlib
+import importlib
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -38,6 +41,8 @@ OUTAGE_COLUMNS = (
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
+    "physical_connection",
+    "eh_role",
 )
 RULE_MODULES = {
     "services.adequacy.mc",
@@ -49,6 +54,43 @@ RULE_MODULES = {
     "services.adequacy.common_cause",
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
+    "services.adequacy.mc_zonal",
+    "services.adequacy.slack",
+    "services.adequacy.energization",
+    "services.adequacy.activity",
+    "services.adequacy.metrics",
+    "services.adequacy.demand",
+    "services.adequacy.rbd",
+    "services.adequacy.bop",
+    "services.adequacy.archetypes",
+    "services.adequacy.coupling",
+    "services.solver.bess_roles",
+    "services.solver.storage_inventory",
+    "services.period_utils",
+    "models.energy_hub",
+}
+#: What the engine imports and no digest holds, with why it changes no figure.
+CHANGES_NO_FIGURE = {
+    "models.schemas": {"FIRM_POWER_K_MAX": "the limit of a sizing setting"},
+    "services.adequacy.eh_review": {"_fmt": "writes a number in a sentence"},
+    "services.adequacy.ram_exchange": {
+        "RamExchangeError": "a refusal",
+        "floor_row": "the reserve of a sizing run, which no design runs",
+    },
+    "services.adequacy.redundancy": {
+        "_detach_solver_model": "frees the solver's memory before a copy"
+    },
+    "services.adequacy.worksheet": {"zero_reason": "the words beside a zero"},
+    "services.asset_schema.settings": {
+        "eh_custom_columns": "the names of the tag columns, whose values are pinned"
+    },
+    "services.process_products": {"bus_unit": "refuses a grid side not in MW"},
+    "services.solver": {"firm_power": "a sizing setting, which no design runs"},
+    "services.solver.runtime": {"_safe_log": "writes to the log"},
+    "services.solver_service": {
+        "_canonical_load_carrier_key": "passes on the one of services.solver.assumptions"
+    },
+    "services.study_chain": {"record": "names the run of a sizing setting"},
 }
 TEMPLATES = (
     "eh_ammonia_staged",
@@ -277,8 +319,64 @@ def test_the_rules_are_those_of_the_reliability_engine(monkeypatch):
     assert occurrence.FLAG_COL in OUTAGE_COLUMNS
     assert set(inputs.RULE_MODULES) == RULE_MODULES
     whole = inputs.rules()
-    monkeypatch.setattr(inputs, "RULE_MODULES", inputs.RULE_MODULES[1:])
-    assert inputs.rules.__wrapped__() != whole
+    with monkeypatch.context() as m:
+        m.setattr(inputs, "RULE_MODULES", inputs.RULE_MODULES[1:])
+        assert inputs.rules.__wrapped__() != whole
+    for name, used in inputs.RULE_HELPERS.items():
+        for x in used:
+            with monkeypatch.context() as m:
+                m.setattr(importlib.import_module(name), x, "other")
+                assert inputs.rules.__wrapped__() != whole, (name, x)
+
+
+def _imports(name):
+    """What the module ``name`` imports from the app, also inside its functions: ``(module, name in it or None)``."""
+    spec = importlib.util.find_spec(name)
+    with open(spec.origin, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found = [(a.name, None) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            assert not node.level, "a relative import: this reads only whole names"
+            found = [(node.module, a.name) for a in node.names]
+        else:
+            continue
+        for module, what in found:
+            if module.split(".")[0] in ("services", "models", "routers", "harness"):
+                yield module, what
+
+
+def _left_out(name):
+    """What the module ``name`` uses of the app that no digest holds and ``CHANGES_NO_FIGURE`` does not name."""
+    return {
+        (module, what)
+        for module, what in _imports(name)
+        if module not in inputs.RULE_MODULES
+        and f"{module}.{what}" not in inputs.RULE_MODULES
+        and what not in inputs.RULE_HELPERS.get(module, ())
+        and what not in CHANGES_NO_FIGURE.get(module, {})
+    }
+
+
+@pytest.mark.parametrize("name", sorted(RULE_MODULES))
+def test_nothing_the_engine_imports_is_left_out(name):
+    assert _left_out(name) == set()
+
+
+def test_a_module_that_is_dropped_from_the_rules_is_found(monkeypatch):
+    monkeypatch.setattr(
+        inputs,
+        "RULE_MODULES",
+        tuple(m for m in inputs.RULE_MODULES if m != "services.adequacy.mc_zonal"),
+    )
+    assert _left_out("services.adequacy.eh_stages")
+
+
+def test_nothing_is_named_that_the_engine_does_not_import():
+    used = {x for name in RULE_MODULES for x in _imports(name)}
+    named = {(m, x) for m, xs in CHANGES_NO_FIGURE.items() for x in xs}
+    assert named <= used
 
 
 def test_the_rules_are_the_same_in_every_process():
