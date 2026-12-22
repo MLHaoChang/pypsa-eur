@@ -647,6 +647,26 @@ def test_below_the_floor_offers_the_minimum_draws_not_double():
     _validate_action(act)
 
 
+def test_below_the_floor_on_long_steps_names_a_full_step():
+    # E4-03: part of a 3 h step can count, so the floor is no longer the
+    # smallest shortfall; weighted 1 h steps keep the sentence.
+    def finding(hours):
+        clock = {"step_hours": hours, "stores_weight_hours": [3], "notes": []}
+        out = review_report(_report(sections={"certification": {
+            "status": "ok", "payload": _floor_cert(clock=clock)}}), RECORD)
+        return _by_id(out, "certification_inconclusive")
+
+    f = finding([1.0, 3.0])
+    assert f["title"] == (
+        "Certification inconclusive: with 1 draw, one full time step without "
+        "supply already counts as 52.1 h/yr, more than the 3 h/yr goal")
+    assert f["recommendation"].startswith(
+        "Not a failure: with 1 draw, one full time step without supply is more "
+        "than the goal. With at least 18 draws it is not.")
+    assert "the smallest shortfall it can show" in finding([1.0])["title"]
+
+
+
 def test_below_the_floor_keeps_doubling_when_that_is_more():
     out = review_report(_report(sections={"certification": {
         "status": "ok", "payload": _floor_cert(draws=300, n_samples=300,

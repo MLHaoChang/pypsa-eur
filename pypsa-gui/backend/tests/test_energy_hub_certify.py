@@ -360,9 +360,9 @@ def _goal_pack(target, draws=500):
 # to the 2000-draw cap resolves; fewer requested draws still run (the verdict
 # names the floor and the fewest draws afterwards).
 CAP_REFUSAL = ("Simulation runs per check: the 0.01 h/yr goal cannot be decided. "
-               "A check that finds no shortfall cannot show it is met. Even "
-               "2000 runs (the most allowed) have a smallest step of 0.0261 "
-               "h/yr. Allow more shortfall in the goal.")
+               "A check that finds no shortfall cannot show it is met. With "
+               "2000 runs (the most allowed), one full time step without "
+               "supply still counts as 0.0261 h/yr. Allow more shortfall in the goal.")
 
 
 def test_runs_check_refuses_only_past_the_draw_cap():

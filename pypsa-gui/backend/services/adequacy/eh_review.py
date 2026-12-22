@@ -261,6 +261,9 @@ def review_report(report: dict, record: dict | None = None,
         need = cert.get("min_draws")
         years = _num(cert.get("horizon_years")) or 1.0
         floor = (_num(cert.get("resolution_floor_h")) or 0.0) / years
+        # E4-03: on steps other than 1 h a part of a step can count, so the
+        # floor is one whole step without supply, not the least it can show.
+        parts = any(s != 1 for s in (cert.get("clock") or {}).get("step_hours") or [])
         acts = []
         if isinstance(need, int) and not isinstance(need, bool) \
                 and need <= _MC_MAX_DRAWS:
@@ -268,7 +271,10 @@ def review_report(report: dict, record: dict | None = None,
             acts.append(_action("run_eh_study", rerun.with_(mc={"draws": more}),
                                 f"set simulation runs per check to {more} "
                                 f"(was {draws})"))
-            why = (f"Not a failure: {_draws(draws)} cannot show a shortfall "
+            why = (f"Not a failure: with {_draws(draws)}, one full time step "
+                   f"without supply is more than the goal. With at least {need} "
+                   "draws it is not." if parts else
+                   f"Not a failure: {_draws(draws)} cannot show a shortfall "
                    f"as small as the goal: at least {need} draws can.")
         else:
             why = ("Not a failure: no draw count within the "
@@ -276,8 +282,10 @@ def review_report(report: dict, record: dict | None = None,
                    "draws do not settle it; a larger target does.")
         add("certification_inconclusive", "medium",
             f"Certification inconclusive: with "
-            f"{_draws(cert.get('n_samples') or draws)} the smallest shortfall "
-            f"it can show is {_fmt(floor, 'h/yr')}, more than the "
+            f"{_draws(cert.get('n_samples') or draws)}"
+            + (", one full time step without supply already counts as "
+               if parts else " the smallest shortfall it can show is ")
+            + f"{_fmt(floor, 'h/yr')}, more than the "
             f"{_fmt(target, 'h/yr')} goal",
             {**ev, "resolution_floor_h": cert.get("resolution_floor_h"),
              "min_draws": need},

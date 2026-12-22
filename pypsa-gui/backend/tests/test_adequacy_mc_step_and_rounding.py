@@ -206,19 +206,20 @@ def _random_inputs(rng, tag, count, low, high, steps=6):
     )
 
 
-@pytest.mark.parametrize("kind", ["one bus", "pocket", "two areas"])
-@pytest.mark.parametrize("seed", range(6))
-def test_a_step_is_the_limit_of_ever_shorter_parts(kind, seed):
+def _random_case(kind, seed, steps=6):
+    """``run(k)``: ``(hours, MWh)`` of one random case, ``k`` None for the 3 h
+    steps, else in ``k`` parts per step (``_short_parts``)."""
     rng = np.random.default_rng(seed)
-    inp = _random_inputs(rng, "s", 3, -40.0, 95.0)
+    count = 2 if kind == "two stores" else 3
+    inp = _random_inputs(rng, "s", count, -40.0, 95.0, steps)
     if kind == "pocket":  # always cut off, with two of the three batteries
-        load = np.full(6, rng.uniform(5, 30))
+        load = np.full(steps, rng.uniform(5, 30))
         pocket = M.PocketSpec("P", (("f", 1 - 1e-9, 1e12),), load, stores=("s0", "s1"))
         inp = dataclasses.replace(
             inp, residual=inp.residual + load, pockets=(pocket,)
         )
     link = rng.uniform(10, 50)
-    grid = _random_inputs(rng, "g", 2, -60.0, 40.0)
+    grid = _random_inputs(rng, "g", 2, -60.0, 40.0, steps)
 
     def run(k=None):
         parts = (lambda x: x) if k is None else (lambda x: _short_parts(x, k))
@@ -240,11 +241,43 @@ def test_a_step_is_the_limit_of_ever_shorter_parts(kind, seed):
         lole, eue = Z.simulate_zonal_blocks(z, draws=1, seed=0)["ALL"]
         return lole[0], eue[0]
 
-    hours, energy = run()
-    by_parts = run(540)  # 20 seconds each
-    assert energy > 0.0
-    assert hours == pytest.approx(by_parts[0], abs=0.02)
-    assert energy == pytest.approx(by_parts[1], abs=0.1)
+    return run
+
+
+@pytest.mark.parametrize("kind", ["two stores", "three stores", "pocket", "two areas"])
+def test_a_step_is_the_limit_of_ever_shorter_parts(kind):
+    # 30 random cases per kind. The parts' own error shrinks with them.
+    runs = [_random_case(kind, seed, steps=4) for seed in range(30)]
+    exact = np.array([run() for run in runs])
+    apart = {
+        seconds: np.abs(exact - [run(3 * 3600 // seconds) for run in runs]).max(axis=0)
+        for seconds in (60, 10)
+    }
+    assert (exact[:, 1] > 0.0).sum() >= 20
+    assert apart[10][0] < 0.01  # hours
+    assert apart[10][1] < 0.05  # MWh
+    assert (apart[10] < apart[60] / 3 + 1e-6).all()
+
+
+def test_the_order_of_the_stores_is_not_kept_from_the_steps_start():
+    # 10 MW for 3 h. The 20 MWh store serves first; at 15 MWh, 0.5 h in, it is
+    # level with the 4 MW one, which then helps. Kept in order it would be
+    # empty after 2 h, and 1 h short of 6 MW.
+    assert _lost([3.0], 10.0, [(10.0, 20.0), (4.0, 15.0)]) == (0.0, 0.0)
+
+
+def test_an_endless_run_of_changes_stops_with_an_error():
+    calls = []
+
+    def flows():  # full, then empty, then full again: never the end of the step
+        calls.append(1)
+        assert len(calls) <= 10 * M.MAX_CHANGES, "no guard"
+        slope = 1e9 if soc[0, 0] <= 0.0 else -1e9
+        return np.zeros(1), np.zeros(1, dtype=bool), [np.array([[slope]])]
+
+    soc = np.array([[1.0]])
+    with pytest.raises(RuntimeError, match="within one 3 h time step"):
+        M._follow_step(3.0, 1, [(soc, np.array([1.0]))], flows)
 
 
 def test_level_stores_share_so_that_they_stay_level():

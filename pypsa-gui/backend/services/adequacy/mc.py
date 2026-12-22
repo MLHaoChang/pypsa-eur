@@ -1262,6 +1262,11 @@ def _next_change(soc, slope, e_nom) -> np.ndarray:
     return until
 
 
+#: Changes inside one step (``_follow_step``) past which it stops with an error.
+#: 20,000 random cases needed at most 15.
+MAX_CHANGES = 1000
+
+
 def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
     """One step of ``dt`` hours followed from change to change (E4-03, GK A2):
     ``(hours, mwh)`` without supply per draw.
@@ -1274,7 +1279,7 @@ def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
     left = np.full(draws, float(dt))
     hours = np.zeros(draws)
     mwh = np.zeros(draws)
-    while True:
+    for _ in range(MAX_CHANGES):
         unserved, short, slopes = flows()
         span = left
         for (soc, e_nom), slope in zip(fleets, slopes):
@@ -1288,6 +1293,10 @@ def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
         left = np.where(span < left, left - span, 0.0)
         if not left.any():
             return hours, mwh
+    raise RuntimeError(
+        f"The storage dispatch changed more than {MAX_CHANGES} times within one "
+        f"{dt:g} h time step and did not reach its end, so the simulation has no "
+        "result. This is a fault in the program, not in the project.")
 
 
 def block_store_arrays(stores, start: int, end: int, *, any_series: bool):

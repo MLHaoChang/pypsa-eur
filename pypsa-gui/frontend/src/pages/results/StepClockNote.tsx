@@ -7,6 +7,11 @@ export interface StepClock {
   notes: string[]
 }
 
+/** Whether a part of a step can count, so that one whole step without supply is
+ *  not the smallest shortfall a run can show. */
+export const countsPartSteps = (clock: StepClock | null | undefined): boolean =>
+  (clock?.step_hours ?? []).some((h) => h !== 1)
+
 export function StepClockNote({ clock, testId }: {
   clock: StepClock | null | undefined
   testId: string

@@ -497,9 +497,10 @@ def draws_short_for(weight: tuple[float, float] | None, pack,
         return None
     return (f"Simulation runs per check: the {float(target):g} h/yr goal "
             "cannot be decided. A check that finds no shortfall cannot show "
-            f"it is met. Even {MAX_DRAWS} runs (the most allowed) have a "
-            f"smallest step of {w_min / MAX_DRAWS / years:.3g} h/yr. Allow "
-            "more shortfall in the goal.")
+            f"it is met. With {MAX_DRAWS} runs (the most allowed), one full "
+            "time step without supply still counts as "
+            f"{w_min / MAX_DRAWS / years:.3g} h/yr. Allow more shortfall in "
+            "the goal.")
 
 
 def certification_verdict(*, lole_ci, target_h: float | None,
