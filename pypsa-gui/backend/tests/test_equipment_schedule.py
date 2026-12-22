@@ -1011,5 +1011,5 @@ def test_the_schedule_refuses_a_campus_with_switches(tmp_path):
     tie = {"kind": "tie", "from_bus": "MV1", "to_bus": "MV2", "normal_position": "open"}
     spec["campus"]["switches"] = {"TIE": tie}
     (run / cs.CAMPUS_YAML).write_text(yaml.safe_dump(spec))
-    with pytest.raises(cs.ContractError, match="switches are not supported yet"):
+    with pytest.raises(cs.ContractError, match="does not support switches yet"):
         es.build(run)

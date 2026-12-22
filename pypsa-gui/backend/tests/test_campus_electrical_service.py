@@ -191,15 +191,15 @@ def test_drafting_again_never_drops_a_block_beside_the_campus(hub, blocks, named
     assert path.read_text() == text
 
 
-@pytest.mark.parametrize("beside", [False, True])
-def test_a_campus_with_switches_is_not_saved_and_not_run(hub, beside):
+@pytest.mark.parametrize("beside, says", [(False, "unknown bus 'A'"), (True, "switches stand beside “campus”")])
+def test_a_campus_with_wrong_switches_is_not_saved_and_not_run(hub, beside, says):
     path, text = _with_blocks(hub, **({} if beside else {"switches": SWITCHES}))
     if beside:
         path.write_text(text := text + yaml.safe_dump({"switches": SWITCHES}))
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and says in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text
