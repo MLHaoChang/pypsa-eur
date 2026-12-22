@@ -475,9 +475,10 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     if not unstated:
         return compliance
     campus = _run_campus_spec(run_dir)["campus"]
-    own = {"transformer_loading": campus.get("transformers") or {}, "cable_loading": campus.get("cables") or {}}
+    own = {check: set(map(str, campus.get(section) or {}))
+           for check, section in (("transformer_loading", "transformers"), ("cable_loading", "cables"))}
     out, why = compliance.copy(), unstated_reason(unstated)
-    judged = out["check"].isin(c for c in SPLIT_CHECKS if c not in own or set(unstated) & set(own[c]))
+    judged = out["check"].isin(c for c in SPLIT_CHECKS if c not in own or set(unstated) & own[c])
     both = ["status_as_is", "status_with_measures"]
     # The table as is has one detail for both statuses; the invested one has a detail for each.
     details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}

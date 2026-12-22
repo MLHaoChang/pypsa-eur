@@ -755,6 +755,29 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(
     )
 
 
+def test_the_loading_is_unknown_with_transformers_named_by_numbers(tmp_path):
+    """YAML reads the names ``1:`` and ``2:`` as numbers."""
+    n = import_plant(None, 20.0)
+    spec = yaml.safe_load(yaml.safe_dump(draft_campus(n).spec))
+    trafos = spec["campus"]["transformers"]
+    spec["campus"]["transformers"] = dict(enumerate(trafos.values(), 1))
+    assert set(spec["campus"]["transformers"]) == {1, 2}
+    row = loading(run(tmp_path, n, spec))[0]
+    assert row["status_as_is"] == row["status_with_measures"] == "unknown"
+    assert row["detail"].startswith(campus_study.UNJUDGED_NOTE)
+
+
+def test_a_project_changed_since_the_run_names_no_pair(tmp_path):
+    """The run is out of date then, and the stages that need the project refuse by themselves."""
+    out = run(tmp_path, plant(None))
+    m = json.loads((out / CAMPUS_MANIFEST).read_text())
+    m.pop("unstated_connections")
+    (out / CAMPUS_MANIFEST).write_text(json.dumps(m))
+    assert run_unstated(out)
+    (tmp_path / "network.nc").write_bytes(b"edited since")
+    assert run_unstated(out) == {}
+
+
 def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):
     n = plant(texts=None, site_kv=20.0)
     spec = draft_campus(n).spec
