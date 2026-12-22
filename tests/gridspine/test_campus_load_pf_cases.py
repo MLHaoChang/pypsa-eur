@@ -329,6 +329,22 @@ def test_the_rating_names_every_power_factor_and_source_of_the_units_asked_for()
     assert supplier_rating(campus, ["DC_LOAD"]) == ""
 
 
+def test_the_reason_stands_beside_the_verdict_it_changed():
+    table = pd.DataFrame({"check": ["campus_voltage"] * 2, "status_as_is": ["fail", "pass"], "detail": ["low", None],
+                          "status_with_measures": ["pass", "fail"], "detail_with_measures": [None, "high"]})
+    out = clp.withhold_leading(table, demand(q_leading_mvar=2.0))
+    said = "Not judged: a leading reactive demand is left out of the campus file: cooling (2 Mvar)."
+    assert list(out["detail"]) == ["low", said] and list(out["detail_with_measures"]) == [said, "high"]
+
+
+def test_a_generator_named_like_a_load_has_no_demand():
+    s = spec(pf=0.82, source="user")
+    for uid in ("DC_LOAD", "PV1"):
+        s["campus"]["units"][uid]["pypsa_name"] = "cooling"
+    d = demand().set_index("load")[["pf", "p_mw", "q_mvar", "pf_lowest", "q_leading_mvar"]]
+    assert list(clp.demand_table(s, d)["unit"]) == ["DC_LOAD"]
+
+
 # --- the driver ----------------------------------------------------------------
 
 
