@@ -63,6 +63,14 @@ Gatekeeper: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh. UX: UX (63), session_01
 1. Random check, 150 cases of 1 to 3 stores, 12 h, against 1-minute steps (difference in LOLE h, mean / min / max). One store: 3 h and 15 min steps exact. Two stores: 3 h +0.078 / -0.085 / +2.000, 1 h +0.382 / 0 / +0.992, 15 min +0.009 / -0.003 / +0.130. Three stores: 3 h +0.152 / -0.092 / +1.367, 1 h +0.273 / -0.503 / +1.464, 15 min +0.010 / -0.014 / +0.075. EUE differs too, at 3 h by up to +2.8 (two) and +5.9 MWh (three). The cause is the dispatch order, fixed once per step, not the count: the count is exact for the energies given, but NOT an upper bound against finer steps (rule 4). Question: accept, or run steps with two or more stores in shorter parts.
 2. Readers of a count of short steps. `resolution_floor_h` is now the worth of one whole short step in one draw; a part step can leave less, so the gates that refuse below it are on the safe side. `event_hours` keeps its floor of one whole step at the heaviest weight, also on the safe side. `lole_verdict` and ELCC only compare hours. No event count or hours per event exists in the engine yet (PR 3). The text "the smallest shortfall it can show" in `eh_review` is strictly true only for whole steps.
 
+### UX (63)'s changes, 22 December 11:24 UTC (not built; they replace the proposed A1 below)
+
+- A1, equal steps: "The time steps are 3 h long. Within a step, only the time without supply counts as lost load." Steps of different length: "The time steps are up to 3 h long. Within a step, only the time without supply counts as lost load." Only when rule 4's upper bound was really used: "Where several batteries run empty at different moments, that time is an upper limit." (The count as built is not an upper bound, so this line waits for GK's ruling.) Send A1 to GK too. No line when every step is 1 h.
+- A2: not where the weights differ by design, such as the sizing loop's typical periods. Elsewhere it stands; its second sentence is checked for the LP (see Built). The code still shows it at every difference.
+- Stored MC and loop results: that sentence and its tests are dropped; say so in the PR body.
+- "Any doubt marks it" is fine with B1. A study with an import Link must not show the banner without cause; cause of the failing test: see Built. A real study from before the correction with an import Link that has outage data still shows it, since its network cannot prove it unaffected.
+- RELIABILITY-NETWORK-1's line comes above ours.
+
 ### To send to UX (63) (not sent)
 
 - New A1, for the new count: "The time steps are 3 h long. When a battery runs empty during a step, only the time after that counts as lost load."
