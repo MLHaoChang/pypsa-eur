@@ -2057,7 +2057,7 @@ MG_FREQUENCY_LISTS = (
     "bridge_failing_hours",
     "planned_infeasible_hours",
 )
-#: The island hours E1 and the GFM bridge were not judged in, the tie being
+#: The hours E1 and the GFM bridge were not judged in, the tie being
 #: open (SH 40): never failing, never passing, never in a count.
 MG_FREQUENCY_TIE_OPEN = "tie_open_hours"
 MG_FREQUENCY_BASIS = (
@@ -2084,7 +2084,7 @@ def _island_newer(project_dir, path) -> bool:
 def mg_frequency(project, task, revision) -> dict:
     """M11: the hours the run's own campus run fails the frequency
     judge in, `{"hours": [(period, hour), ...]}`, each hour once whichever
-    judges fail it, with `"tie_open_hours"`, the island hours whose solved
+    judges fail it, with `"tie_open_hours"`, the hours whose solved
     tie is open, where E1 and the bridge were not judged, and `"note"`, the
     summary's word when that is every hour (SH 40); else `{"state", "reason"}` for no evidence. Current as
     the campus contingency read is (B6): the step completed, the published
@@ -2129,7 +2129,7 @@ def mg_frequency(project, task, revision) -> dict:
     except FileNotFoundError:
         return {
             "state": "not_judged",
-            "reason": "the campus run has no frequency judgement (no island hours were studied)",
+            "reason": "the campus run has no frequency judgement (no hours were studied)",
         }
     except (OSError, ValueError):
         return {
@@ -2146,7 +2146,7 @@ def mg_frequency(project, task, revision) -> dict:
         hours = sorted(
             {(int(p), int(h)) for key in MG_FREQUENCY_LISTS for p, h in summary[key]}
         )
-        # SH 40: island hours whose solved tie is open, where E1 and the
+        # SH 40: hours whose solved tie is open, where E1 and the
         # bridge were not judged; a summary written before them has none.
         tie_open = sorted(
             {(int(p), int(h)) for p, h in summary.get(MG_FREQUENCY_TIE_OPEN, [])}

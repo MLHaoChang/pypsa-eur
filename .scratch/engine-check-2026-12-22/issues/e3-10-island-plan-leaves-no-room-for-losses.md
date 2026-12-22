@@ -15,3 +15,12 @@ This holds for every project solved with island rows, not only for this template
 
 Wanted: a stated margin in those rows, on the safe side of the campus's losses, shown to the user as an assumption. Candidates of 2 % and 5 % are being measured on the template.
 Lines: `services/solver/island.py`, `_event_rows` and the headroom rows of `_seamless_rows`.
+
+## Stored energy (added 2026-12-22)
+
+The rows also count a battery that is empty or full. With the frequency check corrected for this (E3-02), the plan with a 2 % margin fails 38 results in 24 hours (`eh_microgrid`) and 370 in 191 hours (`eh_microgrid_staged`): in those hours the battery that should hold the island has no energy left, or no room.
+
+Basis, from the units' own data instead of a flat share:
+
+- Losses: the island load flow's losses in the worst hour (0.025 MW here), added in MW to every row that needs headroom up; repeat the solve until the figure settles.
+- Energy: at the end of every hour, each grid-forming battery holds its rated power for the time the gensets need to take over (`start_s` + `sync_s` + 1 / `ramp_pu_per_s`: 20 s here), above its own minimum, and has room for the same below its maximum.

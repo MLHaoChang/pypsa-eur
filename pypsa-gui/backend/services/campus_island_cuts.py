@@ -540,7 +540,7 @@ def start_apply_job(project, user_id) -> dict:
     settings_path = ce.campus_dir(project) / ce.SETTINGS_FILE
     if not settings_path.is_file():
         raise HTTPException(status_code=422, detail="run the campus study first: the cuts come from its "
-                                                    "island hours, and each trial reruns it")
+                                                    "island check, and each trial reruns it")
     settings = json.loads(settings_path.read_text())
     # GRID-04 (GK A): each trial reruns the campus study with these settings, which a changed grid code
     # would refuse mid-job; refuse here instead, before anything starts, naming both codes.

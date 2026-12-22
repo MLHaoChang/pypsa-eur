@@ -37,7 +37,7 @@ every hour of the plan (``campus_freq_events.csv``,
 could not be judged. At an hour whose
 solved PCC tie is open (``campus_pcc.csv`` ``tie_open``) there is no
 islanding step: E1 reads "not applicable: tie open" with an empty ``ok``
-and the GFM bridge is not judged; the summary names those island hours
+and the GFM bridge is not judged; the summary names those hours
 (``tie_open_hours``), and when they are every hour, says E1 and the
 bridge were not evaluated (``e1_bridge_note``). At such an hour, and at the
 moment the grid opens (E1), only the genset units that run count
@@ -547,8 +547,9 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
     docstring). Needs the campus island requirements and the island tables
     (plan I3a). Every hour of the plan is judged (``_hours_to_judge``); the
     reruns at other current limits, which decide nothing, run at the ranking's
-    island hours and where an event comes nearest to a limit. The hours run over ``workers`` processes (default 1, this one; the count
-    used is noted in ``WORKERS_JSON``); ``should_stop()`` is asked between
+    island hours and where an event comes nearest to a limit. The hours run
+    over ``workers`` processes (default 1, this one; the count used is noted
+    in ``WORKERS_JSON``); ``should_stop()`` is asked between
     them (``parallel.Stopped``, nothing written) and ``progress(done, total)``
     told as they finish. Returns the summary it writes."""
     from gridspine.static import frequency as F
@@ -615,7 +616,7 @@ def island_frequency_campus(run_dir, workers=1, should_stop=None, progress=None)
         "failing_hours": [list(h) for h in sorted({*failing(study.events), *incomplete})],
         "bridge_failing_hours": [list(h) for h in bridge_fail],
         "planned_infeasible_hours": [list(h) for h in infeasible],
-        # E1 and the GFM bridge are not judged at these island hours (the tie open)
+        # E1 and the GFM bridge are not judged at these hours (the tie open)
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,

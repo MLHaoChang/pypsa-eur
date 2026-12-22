@@ -11,6 +11,7 @@ import pytest
 from gridspine.drivers import campus_study as D
 from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
 from gridspine.static import frequency as F
+from gridspine.static.every_hour import alike_hours
 from tests.gridspine.test_campus_island_frequency_driver import write_run
 from tests.gridspine.test_open_tie_running import rows_, several
 
@@ -178,17 +179,17 @@ def test_every_column_of_an_hours_rows_counts(tmp_path, table):
         "units": units.assign(new=1.0).reset_index(drop=True),
     }
     keys = [(2030, 0), (2030, 1)]
-    assert len(set(F._hours_alike(keys, tables.values(), set()).values())) == 1
+    assert len(set(alike_hours(keys, tables.values(), set()).values())) == 1
     for column in tables[table].columns.drop(["period", "hour"]):
         other = tables[table].astype(object)
         other.loc[other.index[other["hour"] == 1][0], column] = "other"
         changed = {**tables, table: other}
-        alike = F._hours_alike(keys, changed.values(), set())
+        alike = alike_hours(keys, changed.values(), set())
         assert len(set(alike.values())) == 2, column
     later = [(2030, 0), (2035, 0)]
     both = [t.query("hour == 0") for t in tables.values()]
     both = [pd.concat([t, t.assign(period=2035)]) for t in both]
-    assert len(set(F._hours_alike(later, both, set()).values())) == 2
+    assert len(set(alike_hours(later, both, set()).values())) == 2
 
 
 @pytest.mark.parametrize("what", ["dispatch", "stored energy", "tie", "rerun"])

@@ -2150,9 +2150,9 @@ in additive functions, on a ranked run.
   - **Refuses** a campus without island requirements, and a run without
     the island tables.
   - **Runs:**
-    - `e1_every_hour` on the tables, when `seamless` is a scenario;
-    - `campus_frequency_study` at the island hours, with I3a's per-unit
-      table.
+    - `campus_frequency_study` at every hour of the solved network, with
+      I3a's per-unit table (since 2026-12-22, E3-09; before, at the island
+      hours only, with `e1_every_hour` beside it).
   - **Writes:**
     - `campus_freq_e1_hourly.csv`, `campus_freq_events.csv`,
       `campus_freq_losses.csv`, `campus_freq_bridge.csv`,

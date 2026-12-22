@@ -57,6 +57,7 @@ import math
 import numpy as np
 
 from gridspine.static import parallel
+from gridspine.static.every_hour import alike_hours, judge_hours
 
 #: What the checks judge: every hour of the plan (E3-09), and in E2, E3 and
 #: E5 which gensets count (owner, 2026-12-22: OFFGRID-DIESEL-1,
@@ -1304,7 +1305,7 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     export lost, over-frequency), each run where it is above 0, on the
     units at the hour (``_at_opening``); the gensets, and the units of one,
     that are not running start and join on their clock. A UPS that transfers is left out: I3a's steps already net its
-    transfer (the walk-in runs at the critical hours,
+    transfer (the walk-in runs in the events,
     ``campus_frequency_study``); one that stays on line is kept, so a
     drop-out from its window is seen (``ups_drops``).
     Fast enough for every hour at the default 5 ms step; identical hours are
@@ -1719,19 +1720,6 @@ def worst_events(events):
     return events.loc[sorted(at)]
 
 
-def _hours_alike(hours, tables, *marks):
-    """``{hour: the first of ``hours`` with the same inputs}``: its period,
-    its rows of each of ``tables`` in every column to the last digit, and
-    whether it is in each of ``marks`` (sets of hours; None marks them all)."""
-    rows = []
-    for table in tables:
-        rest = [c for c in table.columns if c not in ("period", "hour")]
-        rows.append({(int(p), int(h)): g[rest].to_csv(index=False) for (p, h), g in table.groupby(["period", "hour"])})
-    first = {}
-    return {h: first.setdefault((h[0], *(r.get(h) for r in rows), *(m is None or h in m for m in marks)), h)
-            for h in hours}
-
-
 def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_step_mw=None,
                            dt=1e-3, t_end=20.0, f0=F0, workers=1, should_stop=None, tie_open=(),
                            rerun_hours=None, progress=None) -> FrequencyStudy:
@@ -1754,7 +1742,7 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     processes (``parallel.ordered_map``; default 1, in this process), the
     tables in the hours' order whatever the count; ``should_stop()`` is
     asked between hours (``parallel.Stopped``). Hours with the same inputs
-    (``_hours_alike``) are run once, and each has its rows.
+    (``every_hour.alike_hours``) are run once, and each has its rows.
 
     ``rerun_hours``: the hours that get the Q8 reruns (default all of them).
     ``progress(done, total)`` counts the different hours as they finish.
@@ -1777,13 +1765,12 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
     tie_open = frozenset((int(p), int(h)) for p, h in tie_open)
     if rerun_hours is not None:
         rerun_hours = frozenset((int(p), int(h)) for p, h in rerun_hours)
-    alike = _hours_alike(hours, [hourly] if iu is None else [hourly, iu], tie_open, rerun_hours)
-    first = list(dict.fromkeys(alike.values()))
-    ran = dict(zip(first, parallel.ordered_map(_study_hour, first, _study_context,
-                                               (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours),
-                                               n_workers=workers, should_stop=should_stop, progress=progress)))
+    alike = alike_hours(hours, [hourly] if iu is None else [hourly, iu], tie_open, rerun_hours)
+    ran = judge_hours(hours, _study_hour, _study_context,
+                      (campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open, rerun_hours), alike=alike,
+                      n_workers=workers, should_stop=should_stop, progress=progress)
     ev, losses, bridge, planned, ups, keep, whole = (
-        [{**row, "period": p, "hour": h} for p, h in hours for row in ran[alike[(p, h)]][i]] for i in range(7))
+        [{**row, "period": p, "hour": h} for p, h in hours for row in ran[(p, h)][i]] for i in range(7))
     return FrequencyStudy(*(pd.DataFrame(t, columns=list(c)) for t, c in (
         (ev, EVENT_COLUMNS), (losses, LOSSES_COLUMNS), (bridge, BRIDGE_COLUMNS), (planned, PLANNED_COLUMNS),
         (ups, UPS_COLUMNS), (keep, KEEP_COLUMNS), (whole, EVENT_COLUMNS))))
@@ -2152,10 +2139,10 @@ def cut_events(events, sweep=None) -> list:
 
 def event_keys(rows, tables, tie_open) -> list:
     """What each event row of ``rows`` is judged on: the row itself and its
-    hour's inputs (``_hours_alike``), the hour left out. Equal keys, equal
+    hour's inputs (``every_hour.alike_hours``), the hour left out. Equal keys, equal
     events."""
     hours = [(int(r["period"]), int(r["hour"])) for r in rows]
-    alike = _hours_alike(hours, tables, tie_open)
+    alike = alike_hours(hours, tables, tie_open)
     return [(alike[h], repr(r.drop("hour").to_dict())) for h, r in zip(hours, rows)]
 
 
