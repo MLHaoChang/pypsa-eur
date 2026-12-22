@@ -2573,6 +2573,7 @@ def _finish_created_project(made: _Materialised, db: DBSession, user: User | Non
         # The template the project was made from: a grid template ships no
         # marker, and its scope preset reads this (`flow_scope.preset_template`).
         "template_id": template_id,
+        **_real_rate_birth_mark(_state["solver_config"]),
     })
     # A template's commercial config and finance inputs (slice D4) are bound
     # and validated as their PUT routes do; one that does not is dropped and
@@ -3033,11 +3034,23 @@ def _saves_its_own_directory(bound_dir, loaded: str | None, name: str,
     return loaded is not None and loaded == name
 
 
+#: The metadata key that says a project was made after REAL-RATE-1. A template project
+#: without it is from before, sized at the nominal rate; only creation writes it.
+REAL_RATE_KEY = "real_rate"
+
+
+def _real_rate_birth_mark(cfg) -> dict:
+    """The mark a new template project starts with: only beside the template's own inflation."""
+    from services.solver.periodized_costs import rates_in_force
+
+    return {REAL_RATE_KEY: {"born": True}} if rates_in_force(cfg).inflation else {}
+
+
 def _carried_settings(existing_meta: dict, bound_dir, loaded: str | None, name: str,
                       dest: pathlib.Path) -> dict:
     """
-    The `settings` and `template_id` entries a save writes into ``dest``'s
-    metadata.json.
+    The `settings`, `template_id` and `real_rate` entries a save writes into
+    ``dest``'s metadata.json.
 
     A save of a directory's own network keeps that directory's table. A save
     of another bound project's network (Save-As, Save-a-Copy, a forced Save-As
@@ -3053,6 +3066,8 @@ def _carried_settings(existing_meta: dict, bound_dir, loaded: str | None, name: 
     out = {"settings": table} if isinstance(table, dict) else {}
     if isinstance(source_meta.get("template_id"), str):
         out["template_id"] = source_meta["template_id"]
+    if REAL_RATE_KEY in source_meta:
+        out[REAL_RATE_KEY] = source_meta[REAL_RATE_KEY]
     return out
 
 
