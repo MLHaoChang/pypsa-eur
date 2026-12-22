@@ -180,7 +180,7 @@ KINDS = (KIND_SOLVE, KIND_GRIDSPINE, KIND_CAMPUS, KIND_PROFILE_GEN, KIND_BLENDER
 # Kinds that are steps of a chained run, not runs of their project: they
 # record no run evidence (business-case 20, GK B (80) C1). The feedback loop
 # writes no run of the project either: its solves are private copies.
-_CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
+CHAINED_KINDS = (KIND_IC_SENSITIVITY, KIND_SCENARIO_BUNDLE, KIND_MIX_COMPARISON, KIND_CHAIN_FEEDBACK)
 
 # Any other kind is refused, never run as a solve (SC-00 N, decision D04): a
 # kind added by a later build, or a corrupt row, must not fall through to
@@ -1228,7 +1228,7 @@ class SolveQueue:
         # (business-case 20, GK B (80) C1).
         try:
             from services import run_evidence as _re
-            if job.kind not in _CHAINED_KINDS:
+            if job.kind not in CHAINED_KINDS:
                 _re.start_queue_run(job)
         except Exception:  # noqa: BLE001 — evidence must never stall the queue
             logger.exception("solve_queue: run evidence start failed for %s", job.id)
@@ -1242,7 +1242,7 @@ class SolveQueue:
         # the status is terminal, and its caller reads the evidence next.
         try:
             from services import run_evidence as _re
-            if job.kind not in _CHAINED_KINDS:
+            if job.kind not in CHAINED_KINDS:
                 _re.publish_queue_run(job, status=status)
         except Exception:  # noqa: BLE001
             logger.exception("solve_queue: run evidence publish failed for %s", job.id)

@@ -49,6 +49,7 @@ from routers.deps import AuthorizedProject, ProjectAccessDep
 from routers.reports import (
     _bound,
     _check_lock,
+    _require_open,
     _current_chapter_sources,
     _current_eh_report,
     _current_study_report,
@@ -368,6 +369,7 @@ def generate_report(body: GenerateReportBody,
     through `GET /{name}/reports/{report_id}` once `done` or `aborted`.
     """
     _check_lock(project, db, user)
+    _require_open(project)
     template_kwargs: dict[str, Any] = {}
     language = body.language
     if body.template_file_id is not None:
@@ -411,6 +413,8 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
     """
     doc = _latest_or_404(project, report_id)
     _check_lock(project, db, user)
+    # The run record goes to the open project.
+    _require_open(project, "The template is mapped in the open project", "map the template")
     _data, outline = _bound(project, doc)
     if outline.mode != "untagged":
         raise _template_not_untagged(outline.mode)
@@ -504,6 +508,7 @@ def regenerate_section(report_id: str, section_id: str, body: RegenerateSectionB
     except store.ReportStoreError as exc:
         raise _http(exc) from exc
     _check_lock(project, db, user)
+    _require_open(project)
     try:
         base = store.load_report(project.directory, report_id)
     except store.ReportStoreError as exc:
