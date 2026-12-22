@@ -1,0 +1,14 @@
+# affected-tests 2026-12-22 21:23:06 126 files, 4 jobs
+tests/test_adequacy_fmeca_http.py  PASS  21p 0f  21s
+tests/test_adequacy_bop.py  PASS  53p 0f  24s
+tests/test_adequacy_ram.py  PASS  31p 0f  17s
+tests/test_adequacy_link_supply.py  PASS  83p 0f  57s
+tests/test_adequacy_mc_sampled_fleet.py  PASS  40p 0f  45s
+tests/test_adequacy_maintenance_store.py  PASS  121p 0f  82s
+tests/test_adequacy_rbd.py  PASS  97p 0f  54s
+tests/test_business_case_dc_preset_cells.py  PASS  5p 0f  40s
+tests/test_adequacy_ram_inputs.py  PASS  133p 0f  112s
+tests/test_business_case_presets.py  PASS  91p 0f  69s
+tests/test_campus_du_draft.py  PASS  38p 0f  100s
+tests/test_bess_requirement_pr2.py  PASS  107p 0f  182s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  103s

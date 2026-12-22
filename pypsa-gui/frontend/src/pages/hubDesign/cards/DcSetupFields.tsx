@@ -21,7 +21,7 @@ import { useDcLoadInputs } from './useDcLoadInputs'
 interface DcSpec {
   phases?: { cod: string; it_mw: number }[]
   pue_at_design?: number
-  critical_share?: number
+  critical_share?: number | null
   architecture?: DcArchitecture
   backup?: { mode?: DcBackupMode }
   /** DC 13: the cooling plant; set, PUE is the plant's result, not an input. */

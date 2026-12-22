@@ -1416,7 +1416,8 @@ export interface DcLoadPatch {
   /** Each phase's IT load, in the stored order (te 20); the COD dates stay. */
   phases?: { it_mw: number }[]
   pue_at_design?: number
-  critical_share?: number
+  /** Null follows the IT load with its losses (E6-04). */
+  critical_share?: number | null
   /** DC COH 05a: the workload kind, its mix (the chosen kind's shares) and the three ambient fields. */
   utilisation?: string
   workload_mix?: Record<string, number> | null
@@ -1461,8 +1462,10 @@ export interface DcLoadInput {
   value: unknown
   unit: string | null
   source: 'template default' | 'user' | 'cooling plant (derived)'
-  /** Critical share only: the value as a percentage. */
+  /** Critical share only: the value as a percentage; with value null, the IT load's own share at the design PUE. */
   display_value?: number
+  /** Critical share only: the stored share leaves part of the IT load off the critical bus (E6-04). */
+  notice?: string
   /** An ambient field not entered: it follows the site location. */
   derived_from?: string
   /** PUE with the plant on: the stated value the plant replaces. */
@@ -1654,7 +1657,9 @@ export const campusApi = {
    *  `dc_load_busy` (retry). A PUE or critical-share change rewrites the IT and cooling series
    *  on the open project as one undo step. */
   setDcLoad: (project: string, body: DcLoadPatch) =>
-    client.put<{ spec: Record<string, unknown>; series_changed: boolean }>(
+    client.put<{ spec: Record<string, unknown>; series_changed: boolean
+      /** The edit moved the template's former fixed critical share to the IT load: the bus's peak, MW (E6-04). */
+      critical_bus?: { before_mw: number; after_mw: number } }>(
       `${base(project)}/dc-load`, body, quiet).then(r => r.data),
 
   /** The DC load inputs with their source and unit (DC COH 05a). Read only; 422 `dc_load_invalid`. */

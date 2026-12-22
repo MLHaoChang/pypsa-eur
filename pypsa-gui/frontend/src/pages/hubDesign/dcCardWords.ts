@@ -20,8 +20,18 @@ export const DC_CARD_WORDS: Record<DcCardKey, { label: string; unit: string | nu
 
 export const DC_CARD_TITLE = 'Data centre'
 export const COOLING_LABEL = 'Cooling'
-export const COOLING_FROM_PUE = 'from PUE: the IT load times (PUE − 1), so it follows the two values above'
+export const COOLING_FROM_PUE = 'from PUE: the facility load less the critical share, so it follows the two values above'
 export const COOLING_FROM_PLANT = 'from the cooling plant'
+/** What the critical share does (E6-04): empty, typed, or with the cooling plant on. */
+export const CRITICAL_SHARE_HELP = {
+  follows: (percent: number) => `Empty: the critical bus carries the IT load with its losses (${+percent.toFixed(1)} % of the facility load at the design PUE).`,
+  cleared: 'Empty: the critical bus will carry the IT load with its losses.',
+  typed: 'Leave it empty to carry the IT load with its losses at any PUE.',
+  plant: 'Not used while the cooling plant is on.',
+}
+export const CRITICAL_SHARE_FIX = 'To correct it, clear Critical share and save.'
+export const criticalBusMoved = (beforeMw: number, afterMw: number) =>
+  `The critical bus now carries the IT load with its losses: peak ${beforeMw.toFixed(1)} MW before, ${afterMw.toFixed(1)} MW now. Undo restores it.`
 export const AMBIENT_LEAD = 'Ambient used for the cooling'
 export const AMBIENT_RANGE = {
   ambient_annual_mean_c: [-60, 60], ambient_seasonal_amplitude_k: [0, 40], ambient_diurnal_amplitude_k: [0, 30],
@@ -43,7 +53,8 @@ const RANGE_WORDS = {
   ambient_diurnal_amplitude_k: 'a number from 0 to 30',
 } as const
 /** One refusal line, opening with the field's label: the one place a range is worded. A cleared field refuses
- *  the same way: there is no "back to the default" (the default is shown as Assumed until you type your own). */
+ *  the same way: there is no "back to the default" (the default is shown as Assumed until you type your own),
+ *  except the critical share, where empty follows the IT load. */
 export function rangeRefusal(key: keyof typeof RANGE_WORDS, label = DC_CARD_WORDS[key].label): string {
   const unit = DC_CARD_WORDS[key].unit
   return `${label}: enter ${RANGE_WORDS[key]}${unit ? ` (${unit})` : ''}.`

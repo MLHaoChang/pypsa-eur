@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DcLoadCard } from './DcLoadCard'
 import type { DcLoadInput, DcLoadInputs } from '../../../api/campusElectrical'
-import { DC_CARD_WORDS, WORKLOAD_HELP, rangeRefusal, type DcCardKey } from '../dcCardWords'
+import { CRITICAL_SHARE_FIX, CRITICAL_SHARE_HELP, DC_CARD_WORDS, WORKLOAD_HELP, rangeRefusal, type DcCardKey } from '../dcCardWords'
 
 const campus = vi.hoisted(() => ({ setDcLoad: vi.fn(), getDcLoad: vi.fn(), getDcCoolingPlant: vi.fn() }))
 vi.mock('../../../api/campusElectrical', async () => {
@@ -84,6 +84,84 @@ describe('Data centre card: sources', () => {
       for (const s of srcs) expect(s.textContent).toBe('template default')
     }
     expect(screen.getByTestId('dc-card-assumed-key').textContent).toMatch(/Assumed.*Confirmed.*Stated/s)
+  })
+})
+
+describe('Data centre card: critical share (E6-04)', () => {
+  const withShare = (value: number | null, extra: Partial<DcLoadInput> = {}, opts = {}) => {
+    const d = dcLoad(opts)
+    const r = d.inputs.find(x => x.key === 'critical_share')!
+    Object.assign(r, { value, display_value: value === null ? 103 / 1.3 : value * 100, source: value === null ? 'template default' : r.source }, extra)
+    return d
+  }
+  const NOTICE = 'The critical bus carries less than the IT load: 35.1 MW against 37.1 MW.'
+
+  it('without a stored share the field is empty, Assumed, and says what the bus carries', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(null))
+    renderIt(<DcLoadCard />)
+    const input = await screen.findByLabelText('Critical share (%)') as HTMLInputElement
+    expect(input.value).toBe('')
+    expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Assumed')
+    expect(screen.getByTestId('dc-card-source-critical_share').textContent).toBe('template default')
+    expect(screen.getByTestId('dc-card-share-help').textContent).toContain('79.2 % of the facility load')
+    expect(save().disabled).toBe(true)
+    await userEvent.type(input, '85')
+    expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Stated')
+    await userEvent.click(save())
+    await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { critical_share: 0.85 }))
+  })
+
+  it('typing the shown percentage is an entry; clearing it again changes nothing', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(null, { display_value: 80 }))
+    renderIt(<DcLoadCard />)
+    const input = await screen.findByLabelText('Critical share (%)')
+    await userEvent.type(input, '80')
+    expect(save().disabled).toBe(false)
+    await userEvent.clear(input)
+    expect(save().disabled).toBe(true)
+    expect(screen.queryByTestId('dc-card-invalid')).toBeNull()
+  })
+
+  it('a stored share below the IT load shows the notice; clearing the field sends null', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE }))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(`${NOTICE} ${CRITICAL_SHARE_FIX}`)
+    await userEvent.clear(screen.getByLabelText('Critical share (%)'))
+    expect(screen.queryByTestId('dc-card-share-notice')).toBeNull()
+    expect(screen.getByTestId('dc-card-share-help').textContent).toBe(CRITICAL_SHARE_HELP.cleared)
+    expect(screen.getByTestId('dc-card-chip-critical_share').textContent).toContain('Assumed')
+    await userEvent.click(save())
+    await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { critical_share: null }))
+  })
+
+  it('read-only shows the notice without the way to correct it; no notice, no line', async () => {
+    ui.readOnly = true
+    campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE }))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(NOTICE)
+    cleanup()
+    campus.getDcLoad.mockResolvedValue(withShare(0.85))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-card-share-help')).textContent).toBe(CRITICAL_SHARE_HELP.typed)
+    expect(screen.queryByTestId('dc-card-share-notice')).toBeNull()
+  })
+
+  it('an edit that moved the bus names its size before and after; another edit does not', async () => {
+    campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true, critical_bus: { before_mw: 32.58, after_mw: 34.42 } })
+    renderIt(<DcLoadCard />)
+    await replace(await screen.findByLabelText('PUE at design'), '1.4')
+    await userEvent.click(save())
+    expect((await screen.findByTestId('dc-card-bus-moved')).textContent).toContain('peak 32.6 MW before, 34.4 MW now')
+    campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true })
+    await replace(screen.getByLabelText('PUE at design'), '1.5')
+    await userEvent.click(save())
+    await waitFor(() => expect(screen.queryByTestId('dc-card-bus-moved')).toBeNull())
+  })
+
+  it('with the cooling plant on the share is not used', async () => {
+    campus.getDcLoad.mockResolvedValue(withShare(null, {}, { plant: true }))
+    renderIt(<DcLoadCard />)
+    expect((await screen.findByTestId('dc-card-share-help')).textContent).toBe(CRITICAL_SHARE_HELP.plant)
   })
 })
 

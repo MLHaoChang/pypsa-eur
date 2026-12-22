@@ -12,7 +12,7 @@ import type { DcLoadPatch } from '../../../api/campusElectrical'
 import { MIX_DEFAULTS, MIX_FIELDS, MIX_SPEC_KEY, type DcUtilisation, type MixKey } from '../dcLoadForm'
 import {
   AMBIENT_LEAD, AMBIENT_RANGE, NOTHING_CHANGED, SOURCE_WORDS, UNSAVED, rangeRefusal, COOLING_FROM_PLANT, COOLING_FROM_PUE, COOLING_LABEL, DC_CARD_TITLE, DC_CARD_WORDS,
-  WORKLOAD_HELP, WORKLOAD_OPTIONS, type DcCardKey,
+  CRITICAL_SHARE_FIX, CRITICAL_SHARE_HELP, criticalBusMoved, WORKLOAD_HELP, WORKLOAD_OPTIONS, type DcCardKey,
 } from '../dcCardWords'
 import { PlantPueField } from './coolingPlantData'
 import { useSaveDcLoad } from './DcSetupFields'
@@ -43,15 +43,19 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
   const plant = row('pue_at_design')?.source === 'cooling plant (derived)'
   const shown = kind ?? storedKind
   const mixText = (k: MixKey) => mix[k] ?? String(storedMix[MIX_SPEC_KEY[k]] ?? MIX_DEFAULTS[k])
-  const shareStored = row('critical_share')?.display_value ?? 0
-  const shareText = share ?? String(shareStored)
+  const shareRow = row('critical_share')
+  const shareFollows = shareRow?.value == null // no stored share: the bus follows the IT load (E6-04)
+  const shareStored = shareRow?.display_value ?? 0
+  const shareText = share ?? (shareFollows ? '' : String(shareStored))
+  const shareBlank = shareText.trim() === ''
+  const shareDirty = share !== null && (shareBlank ? !shareFollows : shareFollows || num(share) !== shareStored)
   const pueStored = Number(row('pue_at_design')?.stated_value_unused ?? row('pue_at_design')?.value ?? 0)
   const pueText = pue ?? String(pueStored)
   const ambText = (k: AmbientKey) => amb[k] ?? String(row(k)?.value ?? '')
 
   const itBad = phases.map((_p, i) => its[i] !== undefined && !(num(its[i]) > 0))
   const mixBad = (k: MixKey) => (mix[k] !== undefined || kind !== null) && !(num(mixText(k)) >= 0)
-  const shareBad = share !== null && !(num(share) > 0 && num(share) <= 100)
+  const shareBad = share !== null && !shareBlank && !(num(share) > 0 && num(share) <= 100)
   const pueBad = !plant && pue !== null && !(num(pue) >= 1)
   const ambBad = (k: AmbientKey) => amb[k] !== undefined
     && !(num(amb[k]!) >= AMBIENT_RANGE[k][0] && num(amb[k]!) <= AMBIENT_RANGE[k][1])
@@ -67,7 +71,7 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
   if (phases.some((p, i) => its[i] !== undefined && num(its[i]) !== p.it_mw)) {
     patch.phases = phases.map((p, i) => ({ it_mw: its[i] !== undefined ? num(its[i]) : p.it_mw }))
   }
-  if (share !== null && num(share) !== shareStored) patch.critical_share = num(share) / 100
+  if (shareDirty) patch.critical_share = shareBlank ? null : num(shareText) / 100
   if (!plant && pue !== null && num(pue) !== pueStored) patch.pue_at_design = num(pue)
   const mixTouched = MIX_FIELDS[shown].some(([k]) => mix[k] !== undefined)
   if (kind !== null && kind !== storedKind || mixTouched) {
@@ -131,11 +135,23 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
       <label className="flex flex-wrap items-center gap-2">
         <span className="w-40 text-muted">{W.critical_share.label}</span>
         <input aria-label={`${W.critical_share.label} (%)`} data-testid="dc-card-share" inputMode="decimal"
+          aria-describedby="dc-card-share-help"
           className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} aria-invalid={shareBad} disabled={readOnly}
           value={shareText} onChange={e => setShare(e.target.value)} />
         <span className="w-8 text-muted">{W.critical_share.unit}</span>
-        {mark('critical_share', share !== null && num(share) !== shareStored)}
+        {shareBlank ? <AssumedChip bare testId="dc-card-chip-critical_share" /> : mark('critical_share', shareDirty)}
+        {shareBlank && !shareDirty && src('critical_share')}
       </label>
+      <p id="dc-card-share-help" className="pl-[10.5rem] text-muted" data-testid="dc-card-share-help">
+        {plant ? CRITICAL_SHARE_HELP.plant
+          : !shareBlank ? CRITICAL_SHARE_HELP.typed
+            : shareFollows ? CRITICAL_SHARE_HELP.follows(shareStored) : CRITICAL_SHARE_HELP.cleared}
+      </p>
+      {shareRow?.notice && !shareDirty && (
+        <p role="status" data-testid="dc-card-share-notice" className="text-amber-700">
+          {shareRow.notice}{readOnly ? '' : ` ${CRITICAL_SHARE_FIX}`}
+        </p>
+      )}
       {plant ? <PlantPueField project={project} label={W.pue_at_design.label} origin={DC_CARD_TITLE} /> : (
         <label className="flex flex-wrap items-center gap-2">
           <span className="w-40 text-muted">{W.pue_at_design.label}</span>
@@ -171,6 +187,11 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
         {!readOnly && <span className="text-muted" data-testid="dc-card-save-note">
           {empty && !bad ? `${NOTHING_CHANGED} ` : ''}Rewrites the IT load and cooling profile. Undo restores it.</span>}
       </div>
+      {save.data?.critical_bus && (
+        <p role="status" data-testid="dc-card-bus-moved" className="text-text">
+          {criticalBusMoved(save.data.critical_bus.before_mw, save.data.critical_bus.after_mw)}
+        </p>
+      )}
       {refusal && <p role="alert" data-testid="dc-load-refusal" className="text-red-600">{refusal}</p>}
       {edited && (
         <p role="alert" data-testid="dc-series-edited" className="text-amber-700">
