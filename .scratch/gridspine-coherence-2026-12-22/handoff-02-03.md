@@ -14,7 +14,7 @@ Built and tested: everything from the third session, GK A2 (6)'s rules 1-5 and M
 To do for 02, in this order:
 
 1. UX's second answer, below: three texts and the order of the lines. Not built.
-2. The Spec half of mp-code-review: its findings were not in when this was written, run it again. Standards half: no hard violation; long functions `merge_campus` and `_lines`, `SECTIONS` and `WORD` in both modules, the refusal link matches on prose instead of the error kind (`isCampusFileRefusal`). None fixed but an unused constant.
+2. The findings of mp-code-review on a68babc0, below. Standards half: no hard violation; long functions `merge_campus` and `_lines`, `SECTIONS` and `WORD` in both modules, the refusal link matches on prose instead of the error kind (`isCampusFileRefusal`).
 3. Mutants on `campus_merge.py` (38 killed of about 400 when stopped) and on `campus_follow.py`, `campus_island_cuts.py` (not started). Survivors so far, line numbers of a68babc0, to be tested or argued:
    - `campus_merge.py:153  if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)): → if False:`
    - `campus_merge.py:272  if base is None: → if False:`
@@ -30,6 +30,20 @@ To do for 02, in this order:
 4. `ruff check` on `campus_merge.py` (import order, docstring style). The related backend files in the background with output in a file, `prepush.sh`.
 5. Shots: `shots-02/` has the block with every kind (light, and dark if present), the older project, texts 3 to 5 together, both refusals, the tile and the cuts text. `shots-02/seed.py` and `shoot.mjs` made them against a local backend; the texts of 1. change some of them. Extra ones UX wants: text 1 with six units, and refusal 4 in both modes.
 6. Merge master once, when the four PRs and the cuts-loop fix have landed; open the PR.
+
+Spec findings of mp-code-review on a68babc0. A helper agent reported them: 1-4, 6, 7, 9 and 10 it ran through the merge or line functions, 5 and 8 it read in the code. None is fixed or reproduced by a test yet; write the failing test first.
+
+1. A hostile record gives a 500 (R7d, M6): `{"campus": {"pcc": {}}}` (KeyError bus); `ride_through_storage` or a unit's `it_load` as `3` or `[{}]` (TypeError). `_well_formed` must refuse them.
+2. Hand-written files that run today are refused (rule 4, c), because `follow_solve` drafts and checks the splits first: a generator with an unmapped carrier, a project without an `eh_poc` bus, a generator split by hand with `pypsa_share` and no layout (that one with a record too).
+3. "Apply" of the GFM settings or the control strategy (`write_island_files`) changes a unit's island block but not the record, so a battery that then goes is refused with "you typed data for it".
+4. A typed kind is refused, not kept (R1): record pv, file wind, draft pv. Ask GK A2 (7) whether it should be kept and named.
+5. Cuts loop (R5c): when access goes during the study after `refresh_ratings` wrote the file, the new campus file stays beside the old results, and after a refusal, a cancel or an error the lines of that update are lost, the R7c list among them.
+6. An unreadable record is told only when something was updated or removed (R7d); when units were only added, a backup is written but not named (R7c).
+7. `cables: null` in the campus file: AttributeError in `_beside` when a cable is new.
+8. R5a: `cit.apply_settings` writes the sidecar with only the campus lock held, so an island save between plan and write is overwritten. It did so before this change.
+9. Wrong sentences: a typed load reads "The latest solve built 5 MW"; the Guided tile counts a removed unit and a line with several fields as "1 value updated".
+10. R7c wants every value with both numbers, but `FOLLOWS` hides s_mva beside p_mw and vk, vkr, pfe, i0 beside sn_mva, also in the first run without a record.
+11. No test covers 1-7; the R5c test covers `ce.run`, not a refusal inside the loop's rerun.
 
 Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh"), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`. Also name there: GK A2's rulings, that writing the file drops its YAML comments, and the size (about 2,300 lines with tests, 03 split off).
 
