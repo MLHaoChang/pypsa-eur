@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E4-18 — The only feed of a load is counted only when it is a link to a load that must stay on
+# E4-23 — The only feed of a load is counted only when it is a link to a load that must stay on
 
 Status: ready-for-agent
 Rank: A
