@@ -310,8 +310,11 @@ def test_other_unmodelled_tables_are_refused_by_name(table):
 def test_injections_are_scaled_as_the_raw_writes_them():
     net, a, b = two_bus()
     pp.create_load(net, b, p_mw=10.0, q_mvar=2.0, scaling=0.5, name="LD")
-    ld = row(NET.network_tables(net).injections, "LD")
+    pp.create_gen(net, b, p_mw=8.0, vm_pu=1.01, scaling=0.25, name="GN")
+    t = NET.network_tables(net).injections
+    ld = row(t, "LD")
     assert (ld["p_mw [MW]"], ld["q_mvar [Mvar]"]) == (5.0, 1.0)
+    assert (row(t, "GN")["p_mw [MW]"], row(t, "GN")["vm_pu [pu]"]) == (2.0, 1.01)
 
 
 def test_a_closed_bus_bus_switch_is_a_closed_tie_and_an_open_one_is_listed():
