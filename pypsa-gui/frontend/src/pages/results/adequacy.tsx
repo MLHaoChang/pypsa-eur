@@ -181,9 +181,9 @@ export interface CoptPayload {
     units_provenance?: RateProvenanceEntry[]
   }
   /** E7-02: which part of the network was screened, and what of its supply counts. */
-  site?: {
+  scope?: {
     mode: 'hub_side' | 'whole_network'
-    statements: SiteStatement[]
+    statements: ScopeStatement[]
   }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
@@ -343,7 +343,7 @@ export function basisSuffix(
 }
 
 /** The modelled years when a figure sums over more than one, else null. */
-function severalYears(m: { time_basis?: string; horizon_years?: number | null }): number | null {
+export function severalYears(m: { time_basis?: string; horizon_years?: number | null }): number | null {
   if (m.time_basis === 'hours_per_year' || m.horizon_years == null || !isFinite(m.horizon_years)) return null
   const years = Math.round(m.horizon_years * 10) / 10
   return years > 1 ? years : null
@@ -353,8 +353,8 @@ const figure = (v: number) => v >= 10
   ? v.toLocaleString('en-GB', { maximumFractionDigits: 1 })
   : String(Number(v.toPrecision(3)))
 
-/** A total over several years as "1,469 h/yr on average (7,346 h over 5 years)"; null for a plan of
- *  one year or less, which keeps its own form. `below` marks a resolution floor. */
+/** A total over several years as "1,469.3 h/yr on average (7,346.3 h over 5 years)"; null for a
+ *  plan of one year or less, or of unknown length, which keeps its own form. `below` marks a resolution floor. */
 export function yearlyAverage(
   total: number, unit: 'h' | 'MWh', m: { time_basis?: string; horizon_years?: number | null }, below = '',
 ): string | null {
@@ -363,9 +363,9 @@ export function yearlyAverage(
   return `${below}${figure(total / m.horizon_years!)} ${unit}/yr on average (${below}${figure(total)} ${unit} over ${years} years)`
 }
 
-export interface SiteStatement {
+export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'no_limits' | 'ranking'
+    | 'link_unmarked' | 'no_limits' | 'import_rounded' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
@@ -376,17 +376,17 @@ export const coptLimits = (mode?: string) =>
   `no storage, and no line or link limits${mode === 'hub_side' ? ' inside the site' : ''}`
 
 /** What the screening counts of the site and its grid link, in the backend's own sentences
- *  (`copt_endpoint.site_statements`), so the tabs, the report and the workbook say the same.
+ *  (`scope_statements.py`), so the tabs, the report and the workbook say the same.
  *  Guided reads each link by its display name. */
-export function SiteStatements({ lines, testId, ranking = false }: {
-  lines?: SiteStatement[] | null; testId: string
+export function ScopeStatements({ lines, testId, ranking = false }: {
+  lines?: ScopeStatement[] | null; testId: string
   /** Also the sentence on how the failure modes are ranked. */
   ranking?: boolean
 }) {
   const guided = useUIStore(s => s.uiMode !== 'expert')
-  const shown = lines?.filter(s => ranking || s.id !== 'ranking')
+  const shown = lines?.filter(s => ranking || !s.id.startsWith('ranking'))
   if (!shown?.length) return null
-  const words = (s: SiteStatement) => guided
+  const words = (s: ScopeStatement) => guided
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
     : s.text
   return (
@@ -407,7 +407,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
 }) {
   if (!copt) return null
   const tip =
-    `COPT screening (analytic convolution): ${coptLimits(copt.site?.mode)}. ` +
+    `COPT screening (analytic convolution): ${coptLimits(copt.scope?.mode)}. ` +
     'NOT comparable to a statutory standard. Its divergence ' +
     'from the LP proxy is the diagnostic.'
   const diverges =
@@ -482,7 +482,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           screening ≫ proxy — storage/network carry the adequacy
         </span>
       )}
-      <SiteStatements lines={copt.site?.statements} testId="copt-site" />
+      <ScopeStatements lines={copt.scope?.statements} testId="copt-scope" />
     </div>
   )
 }

@@ -94,6 +94,8 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
+    # What the screening counts (``scope_statements``), None without one.
+    copt_scope: dict | None = None
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
@@ -1158,7 +1160,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
 
 
-def site_fleet(network, scope: FleetScope, *, cfg=None,
+def scope_fleet(network, scope: FleetScope, *, cfg=None,
                import_model: str = "auto"):
     """
     The site as ``scope`` sees it → ``(inputs, zonal)``: the hub's fleet and
@@ -1226,6 +1228,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
+    from services.adequacy.scope_statements import rounding_statements, scope_statements
+
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
     snap = FixedPlanSnapshot(voll=float(getattr(cfg, "voll", 0.0) or 0.0))
@@ -1237,7 +1241,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                      if overlay is not None
                      else FleetScope(mode="whole_network",
                                      note="no import overlay given"))
-            inputs, snap.zonal_inputs = site_fleet(
+            inputs, snap.zonal_inputs = scope_fleet(
                 network, scope, cfg=cfg, import_model=import_model)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
@@ -1248,6 +1252,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error
             return snap
+        said = scope_statements(network, scope, snap.zonal_inputs)
     snap.scope = scope.as_payload()
     if not inputs.units and snap.zonal_inputs is not None:
         # Nothing sampled on the hub side, but the grid behind a firm Link
@@ -1280,13 +1285,15 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
-                snap.copt_metrics = exact_headline(
-                    snap.copt_metrics, exact_import_metrics(snap.zonal_inputs))
+                exact = exact_import_metrics(snap.zonal_inputs)
+                snap.copt_metrics = exact_headline(snap.copt_metrics, exact)
+                said += rounding_statements(exact)
             except Exception as exc:  # noqa: BLE001 — disclosed, not fatal
                 logger.exception("EH exact import metric failed")
                 snap.copt_metrics["import_exact"] = {
                     "lole_hours": None, "eue_mwh": None,
                     "note": f"exact import metric not computed: {exc}"}
+        snap.copt_scope = {"mode": scope.mode, "statements": said}
     except Exception as exc:  # noqa: BLE001
         logger.exception("EH fixed-plan COPT screening failed")
         snap.copt_error = f"COPT screening failed: {exc}"

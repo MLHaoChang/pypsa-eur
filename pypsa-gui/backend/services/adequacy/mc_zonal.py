@@ -711,6 +711,19 @@ def exact_import_metrics(z: ZonalInputs, *,
     delta = max(1.0, total_max / float(max_levels)) if total_max > 0 else 1.0
     res = hub.residual + firm_total
 
+    def off_step(v) -> bool:
+        steps = np.asarray(v, dtype=np.float64) / delta
+        return bool((np.abs(steps - np.round(steps)) > 1e-6).any())
+
+    # The import is rounded down only where it can take a value between two steps.
+    rounded = any(
+        off_step(firm) or any(off_step(v) for _q, v in links)
+        or (a.grid is not None and (
+            off_step(a.grid.residual)
+            or any(off_step(_availability_mw(u, H)) for u in a.grid.units)
+            or not np.isin(a.delivery_ratio, (0.0, 1.0)).all()))
+        for a, firm, links, _omax in specs)
+
     pmf = np.ones((H, 1), dtype=np.float64)
     for a, firm, links, omax in specs:
         L = int(np.floor(omax / delta + 1e-9))
@@ -775,6 +788,7 @@ def exact_import_metrics(z: ZonalInputs, *,
                          "eue_mwh": float((weights[a:b] * eue[a:b]).sum())}
             for label, a, b in hub.periods},
         "delta_mw": float(delta),
+        "rounded_mw": float(delta) if rounded else None,
         "levels": int(pmf.shape[1]),
         "storage_included": False,
         "note": ("analytic LOLE / EUE with the import's per-hour distribution "

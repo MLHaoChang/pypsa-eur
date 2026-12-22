@@ -617,7 +617,7 @@ describe('EngineComparison', () => {
     expect(screen.getByTestId('cmp-value-copt').textContent).toBe('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
       + ' · LOLE 12.5 h/yr on average (50 h over 4 years), storage not counted')
     expect(screen.getByTestId('cmp-value-mc').textContent).toContain('EUE 300 MWh/yr on average (1,200 MWh over 4 years)'
-      + ' (250–350 MWh/yr) · LOLE 10 h/yr on average (40 h over 4 years) (9–11 h/yr)')
+      + ', 95% CI 250–350 MWh/yr · LOLE 10 h/yr on average (40 h over 4 years), 95% CI 9–11 h/yr')
     cleanup()
     // No hour short in any draw: below what the draws can resolve, never 0.
     vi.mocked(resultsApi.getMc).mockResolvedValue(mc(0, { resolution_floor_h: 2, eue_ci: null, lole_ci: null }))

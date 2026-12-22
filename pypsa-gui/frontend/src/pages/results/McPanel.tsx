@@ -16,7 +16,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { StepClockNote } from './StepClockNote'
 import {
-  activityChipText, basisSuffix, foldChipText, foldChipTitle, yearlyAverage,
+  activityChipText, basisSuffix, foldChipText, foldChipTitle, severalYears, yearlyAverage,
   ramChipText, ramChipTitle,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
@@ -287,12 +287,13 @@ export function EngineComparison({ adequacy, copt, mc }: {
 }) {
   const m = mc?.result?.metrics ?? null
   // A plan over several years reads per year in both rows, its interval too.
-  const several = m != null && yearlyAverage(m.lole_hours, 'h', m) != null
+  const several = m != null && severalYears(m) != null
   const range = (ci: [number, number] | null | undefined, unit: string) => {
     const text = ci && several
       ? ciRange([ci[0] / m!.horizon_years!, ci[1] / m!.horizon_years!], `${unit}/yr`)
       : ciRange(ci)
-    return text ? ` (${text})` : ''
+    if (!text) return ''
+    return several ? `, 95% CI ${text}` : ` (${text})`
   }
   const floor = m?.resolution_floor_h
   const mcLole = m && (m.lole_hours > 0

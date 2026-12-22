@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
-import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, SiteStatements, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type SiteStatement } from './adequacy'
+import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 
@@ -94,24 +94,24 @@ describe('CoptChips — the screening row', () => {
     expect(screen.getByText(/EUE 33\.6 MWh/)).toBeTruthy()
   })
   it('says what the figure counts, beside it', () => {
-    const statements: SiteStatement[] = [
+    const statements: ScopeStatement[] = [
       { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
       { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
       { id: 'link_unmarked', text: '“tie” looks like the grid connection.', names: ['tie'] },
       { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
     ]
     useUIStore.setState({ uiMode: 'expert' })
-    render(<CoptChips copt={coptPayload({ site: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
-    const line = screen.getByTestId('copt-site')
+    render(<CoptChips copt={coptPayload({ scope: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
+    const line = screen.getByTestId('copt-scope')
     expect(line.textContent).toBe(statements.slice(0, 3).map(s => s.text).join(' '))
     expect(line.querySelector('[data-statement="link_unmarked"]')!.className).toBe('text-warn')
     expect(line.querySelector('[data-statement="link_counted"]')!.className).toBe('')
     expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
     // The failure modes' own tab says how they are ranked too.
-    render(<SiteStatements lines={statements} testId="fmea-site" ranking />)
-    expect(screen.getByTestId('fmea-site').textContent).toBe(statements.map(s => s.text).join(' '))
+    render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
+    expect(screen.getByTestId('fmea-scope').textContent).toBe(statements.map(s => s.text).join(' '))
     act(() => useUIStore.setState({ uiMode: 'guided' }))
-    expect(screen.getByTestId('copt-site').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
+    expect(screen.getByTestId('copt-scope').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
     expect(displayName('grid_import')).not.toBe('grid_import')
   })
   it('reads a plan over several years per year, with its total', () => {
@@ -128,7 +128,7 @@ describe('CoptChips — the screening row', () => {
   })
   it('says nothing about the site on a payload from before', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
-    expect(screen.queryByTestId('copt-site')).toBeNull()
+    expect(screen.queryByTestId('copt-scope')).toBeNull()
   })
   it('flags divergence when the screening EUE dwarfs the LP proxy', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={2.0} />)

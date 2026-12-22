@@ -25,7 +25,7 @@ export interface ModesPayload {
    *  COPT screening of the current network plus the last sweep. */
   source?: 'eh_study' | 'live' | null
   /** E7-02: what the live COPT rows count of the site and its grid link. */
-  site?: CoptPayload['site']
+  scope?: CoptPayload['scope']
   /** When the study that wrote those rows finished (epoch seconds). */
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */

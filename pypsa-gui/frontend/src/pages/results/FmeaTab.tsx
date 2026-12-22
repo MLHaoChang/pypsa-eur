@@ -38,12 +38,12 @@ import {
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
-import { coptLimits, SiteStatements } from './adequacy'
+import { coptLimits, ScopeStatements } from './adequacy'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
 import { openVollField } from '../../layout/flowNavigation'
 
-const COPT_TIP = (siteMode?: string) =>
-  `COPT screening (analytic convolution): ${coptLimits(siteMode)}. Not comparable to a statutory standard.`
+const COPT_TIP = (scopeMode?: string) =>
+  `COPT screening (analytic convolution): ${coptLimits(scopeMode)}. Not comparable to a statutory standard.`
 
 const FIDELITY_TIP: Record<string, string> = {
   deterministic_scenario:
@@ -52,13 +52,13 @@ const FIDELITY_TIP: Record<string, string> = {
   expert_judgement: 'Expert-entered — not computed from the model.',
 }
 
-function EngineBadge({ engine, fidelity, siteMode }: { engine: string; fidelity: string; siteMode?: string }) {
+function EngineBadge({ engine, fidelity, scopeMode }: { engine: string; fidelity: string; scopeMode?: string }) {
   const cls = engine === 'expert'
     ? 'bg-warn/10 text-warn'
     : 'bg-accent/10 text-accent'
   return (
     <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${cls}`}
-      title={fidelity === 'analytic_convolution' ? COPT_TIP(siteMode) : FIDELITY_TIP[fidelity] ?? fidelity}>
+      title={fidelity === 'analytic_convolution' ? COPT_TIP(scopeMode) : FIDELITY_TIP[fidelity] ?? fidelity}>
       {engine}
     </span>
   )
@@ -264,7 +264,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
-        <SiteStatements lines={modesPayload?.site?.statements} testId="fmea-site" ranking />
+        <ScopeStatements lines={modesPayload?.scope?.statements} testId="fmea-scope" ranking />
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (
@@ -471,7 +471,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
                       }}
                     />
                   </td>
-                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} siteMode={modesPayload?.site?.mode} /></td>
+                  <td className="py-1 pr-2"><EngineBadge engine={r.engine} fidelity={r.fidelity} scopeMode={modesPayload?.scope?.mode} /></td>
                   <td className="py-1 text-right">
                     {r.editable && (
                       <button onClick={() => deleteManual(r)} title="Delete expert row"

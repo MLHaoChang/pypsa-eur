@@ -120,7 +120,11 @@ def test_a_folded_static_availability_is_outside_the_plain_table(classical, chec
 
 def test_a_capacity_off_the_grid_is_outside_the_plain_table(classical, checked):
     classical.network.generators.at["thermal1", "p_nom"] = 60.5
-    assert refused(checked, classical) == {"copt_conventions_not_reproduced"}
+    frames = ask(checked, classical, {})
+    assert set(reasons(frames).values()) == {"copt_conventions_not_reproduced"}
+    said = detail(frames)  # why, and the app's own figures (E7-02)
+    assert "only units of whole MW" in said["why"]
+    assert said["app_figures"]["screening_lole_h"] == engine()["lole_hours"]
 
 
 def test_no_fleet_is_named(classical, checked):

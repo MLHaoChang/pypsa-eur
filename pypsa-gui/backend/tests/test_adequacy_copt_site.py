@@ -95,8 +95,8 @@ def test_the_site_gets_what_the_link_can_bring(link, supply, grid_load, model):
     assert got == pytest.approx(want, rel=1e-9)
     (period,) = m["by_period"].values()
     assert (period["lole_hours"], period["eue_mwh"]) == pytest.approx(want[:2])
-    assert out["site"]["mode"] == "hub_side"
-    assert out["site"]["import_model"] == model
+    assert out["scope"]["mode"] == "hub_side"
+    assert out["scope"]["import_model"] == model
     assert out["fleet"]["units"] == 3 + (link[2] is not None)
     assert not {r["name"] for r in out["per_mode"]} & {"grid_0", "grid_1"}
 
@@ -108,7 +108,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
     assert (m["lole_hours"], m["eue_mwh"], m["lolp_max"]) == pytest.approx(
         _counted(DIESELS)
     )
-    assert out["site"]["mode"] == "whole_network" and out["site"]["notes"] == []
+    assert out["scope"]["mode"] == "whole_network" and out["scope"]["notes"] == []
     from services.adequacy import copt
 
     units, residual, w = copt.fleet_and_residual(n)
@@ -127,8 +127,8 @@ def _said(*args, change=lambda n: None, **kw):
     modes = copt_endpoint.build_fmea_modes_payload(
         n, None, sweep_record=None, get_lock=PyPSAService.get_lock
     )
-    assert modes["site"] == {k: out["site"][k] for k in ("mode", "statements")}
-    first, *rest = out["site"]["statements"]
+    assert modes["scope"] == {k: out["scope"][k] for k in ("mode", "statements")}
+    first, *rest = out["scope"]["statements"]
     assert first == {
         "id": "storage",
         "names": [],
@@ -184,6 +184,64 @@ def test_a_grid_link_that_does_not_split_the_site_is_named():
          f"way from the grid to the site, {IN_FULL} Check the other lines and links "
          "between the two.", ["tie"]),
         NO_LIMITS]  # fmt: skip
+
+
+def test_a_second_grid_link_nobody_marked_is_named_beside_the_marked_one():
+    def second(kind):
+        def add(n):
+            n.add("Bus", "other")
+            n.add("Link", "tie2", bus0="other", bus1="hub", p_nom=5.0, carrier="AC")
+            if kind != "nothing":
+                n.add("Generator", "plant", bus="other", p_nom=500.0, carrier="supply")
+            if kind == "demand":
+                n.add("Load", "town", bus="other", p_set=1.0)
+
+        return add
+
+    tie = dict(link=(12.0, 1.0, 0.02), supply=BIG)
+    assert [(s, n) for s, _t, n in _said(**tie, change=second("supply"))] == [
+        ("link_counted", ["tie"]),
+        ("link_unmarked", ["tie2"]),
+    ]
+    for kind in ("nothing", "demand"):
+        assert [s for s, _t, _n in _said(**tie, change=second(kind))] == [
+            "link_counted"
+        ]
+
+    # A second way into the grid's own side is not a grid of its own.
+    def beside(n):
+        n.add("Bus", "plant")
+        n.add("Generator", "far", bus="plant", p_nom=500.0, carrier="supply")
+        n.add("Link", "out", bus0="plant", bus1="grid", p_nom=5.0, carrier="AC")
+
+    assert [s for s, _t, _n in _said(**tie, change=beside)] == ["link_counted"]
+
+
+def test_a_site_without_a_unit_of_its_own_gets_the_grids_figure():
+    grid = [(30.0, 0.04), (25.0, 0.1)]
+    link = (40.0, 1.0, None)
+    out = _copt(_site([], link=link, supply=grid, grid_load=5.0))
+    m, want = out["metrics"], _counted([], link, grid, 5.0)
+    assert (m["lole_hours"], m["eue_mwh"], m["lolp_max"]) == pytest.approx(want)
+    assert want[0] > 0 and out["per_mode"] == []
+
+
+@pytest.mark.parametrize(
+    "link, grid, grid_load, step",
+    [
+        (12.0, 30.0, 5.0, None),
+        (12.5, 30.0, 5.0, 1.0),
+        (12.0, 30.5, 5.0, 1.0),
+        (12.0, 30.0, 5.25, 1.0),
+        (256.0, 300.0, 5.0, 2.0),
+    ],
+)
+def test_a_rounded_import_is_said(link, grid, grid_load, step):
+    said = _said(link=(link, 1.0, 0.02), supply=[(grid, 0.04)], grid_load=grid_load)
+    rounded = [t for s, t, _n in said if s == "import_rounded"]
+    assert rounded == ([] if step is None else [
+        f"The power from the grid is rounded down to steps of {step:g} MW, so the "
+        "shortfall can be too high."])  # fmt: skip
 
 
 @pytest.mark.parametrize("more", [0, 1, 2])
@@ -277,7 +335,7 @@ def test_nothing_on_the_site_can_fail():
 
 def test_the_tab_reads_the_fleet_the_monte_carlo_draws():
     n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=BIG)
-    scope, inputs, zonal = copt_endpoint.site_view(n, None)
+    scope, inputs, zonal = copt_endpoint.screened_scope(n, None)
     drawn = link_supply.sampled_fleet(n)
     assert inputs.units == drawn.units and zonal is None
     np.testing.assert_array_equal(inputs.residual, drawn.residual)
@@ -302,3 +360,20 @@ def test_the_tab_agrees_with_the_hub_study(tid):
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in study.copt_rows
     ]
+
+
+def test_the_worksheet_says_what_a_studys_rows_count_too():
+    counted = {
+        "mode": "hub_side",
+        "statements": [{"id": "storage", "text": "x", "names": []}],
+    }
+    mode = {"name": "tie", "mode_id": "link:tie:forced_outage", "failure_class": "A"}
+    study = {"rows": [mode], "class_a": {"rows": [mode], "scope": counted}}
+
+    def modes(payload):
+        return copt_endpoint._study_fmea_modes(payload, 1.0, None)
+
+    assert modes(study)["scope"] == counted
+    # A study from before has no sentences to show.
+    study["class_a"].pop("scope")
+    assert modes(study)["per_mode"] and "scope" not in modes(study)

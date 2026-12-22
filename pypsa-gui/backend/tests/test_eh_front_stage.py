@@ -536,13 +536,17 @@ def test_a_study_without_front_is_masters():
     totals = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
     metrics = fmea["class_a"]["copt_metrics"]
     exact, ranking = metrics["import_exact"], metrics["ranking_totals"]
+    # …and the sentences beside them, as the Reliability tab shows them.
+    counted = fmea["class_a"]["scope"]
+    assert counted["mode"] == "hub_side"
+    assert [s["id"] for s in counted["statements"]][-1:] == ["ranking"]
     assert {k: metrics[k] for k in totals} == {k: exact[k] for k in totals}
     assert exact["lole_hours"] == pytest.approx(576.222945)
     assert exact["eue_mwh"] == pytest.approx(12165.5376)
     screening = {
         **{k: ranking.get(k, v) for k, v in metrics.items() if k != "ranking_totals"},
         "import_exact": {
-            k: v for k, v in exact.items() if k not in ("lolp_max", "by_period")
+            k: v for k, v in exact.items() if k not in ("lolp_max", "by_period", "rounded_mw")
         },
     }
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
@@ -556,7 +560,7 @@ def test_a_study_without_front_is_masters():
             for r in b_rows
         ],
         "class_a": {
-            **fmea["class_a"],
+            **{k: v for k, v in fmea["class_a"].items() if k != "scope"},
             "copt_metrics": screening,
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },

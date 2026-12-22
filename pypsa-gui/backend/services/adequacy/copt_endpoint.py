@@ -33,97 +33,20 @@ def _cc_rows(project_dir) -> list:
     return rows + ([maintenance_row(mw)] if mw else [])
 
 
-def site_view(n, cfg):
+def screened_scope(n, cfg):
     """What the COPT screens on ``n`` → ``(scope, inputs, zonal)``.
 
-    E7-02: the site as the Monte Carlo tab and the loops read it
-    (``link_supply.loop_scope``), through the study's own ``site_fleet``: a
+    E7-02: the same boundary as the Monte Carlo tab and the loops
+    (``link_supply.loop_scope``), through the study's own ``scope_fleet``: a
     network that joins the grid through a Link is read on its own side, with
     the Link as a unit. Without such a Link, the whole network. Call under
     the PyPSAService lock.
     """
-    from services.adequacy.eh_stages import site_fleet
+    from services.adequacy.eh_stages import scope_fleet
     from services.adequacy.link_supply import loop_scope
 
     scope = loop_scope(n)
-    return (scope, *site_fleet(n, scope, cfg=cfg))
-
-
-def _unmarked_grid_links(n) -> list[str]:
-    """Links that look like the site's grid connection by their carrier alone:
-    all that joins demand to a side with supply and no demand. The site is not
-    split at them (AL-2: only a marked Link is a boundary)."""
-    from models.energy_hub import ImportOverlaySpec
-    from services.adequacy.archetypes import select_import_links
-    from services.adequacy.eh_stages import _branch_edges, _components
-
-    links = select_import_links(n, ImportOverlaySpec())
-    if not links:
-        return []
-    side = _components([str(b) for b in n.buses.index], _branch_edges(n, set(links)))
-    demand = {side[str(b)] for b in n.loads.bus}
-    supply = {side[str(b)] for b in n.generators.bus} - demand
-    ends = {lk: (side[str(n.links.at[lk, "bus0"])], side[str(n.links.at[lk, "bus1"])])
-            for lk in links}
-    return [lk for lk, (a, b) in ends.items()
-            if (a in supply and b in demand) or (b in supply and a in demand)]
-
-
-#: Links named one by one beside the figure; the rest are counted.
-_LINKS_NAMED = 5
-
-
-def site_statements(n, scope, zonal) -> list[dict]:
-    """What the figure counts: the sentences every surface shows beside it (the
-    tab, the report, the workbook, the assistant), each ``{id, text, names}``.
-    ``id`` says which one it is; ``names`` are the links it quotes."""
-    out: list[dict] = []
-
-    def say(sid: str, text: str, *names: str) -> None:
-        out.append({"id": sid, "text": text, "names": list(names)})
-
-    def more(links) -> None:
-        if (k := len(links) - _LINKS_NAMED) > 0:
-            say("link_more", f"And {k} more link{'s' * (k > 1)}.")
-
-    say("storage", "Batteries and other storage are not counted; the Monte Carlo run and the "
-                   "energy hub study count them.")
-    for m in scope.link_models[:_LINKS_NAMED]:
-        through = f"The grid counts only through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
-        if m.model == "sampled_unit":
-            say("link_counted", f"{through} and with the link's own outages.", m.name)
-        elif m.model == "firm_block":
-            why, enter = (("it has no outage data", "outage data") if m.source == "missing"
-                          else ("its outage data has no usable repair time", "repair time"))
-            say("link_never_fails", f"{through}. The link is taken as never failing, because "
-                f"{why}. Enter its {enter} to count its failures.", m.name)
-        elif m.model == "islanded":
-            say("link_open", f"“{m.name}” has no capacity in any hour, so the grid behind it is "
-                "not counted.", m.name)
-    more(scope.link_models)
-    if scope.mode != "hub_side":
-        in_full = "so the supply behind it is counted in full."
-        for lk in scope.import_links[:_LINKS_NAMED]:
-            say("link_bypassed", f"“{lk}” is marked as the grid connection, but it is not the "
-                f"only way from the grid to the site, {in_full} Check the other lines and links "
-                "between the two.", lk)
-        more(scope.import_links)
-        unmarked = [] if scope.import_links else _unmarked_grid_links(n)
-        for lk in unmarked[:_LINKS_NAMED]:
-            say("link_unmarked", f"“{lk}” looks like the grid connection but is not marked as "
-                f"one, {in_full} If it is the grid connection, set its role to “Grid import”.", lk)
-        more(unmarked)
-        say("no_limits", "The limits of lines and links are not counted, so the shortfall can "
-                         "be too low.")
-    if zonal is not None:
-        say("ranking", "The failure modes are ranked with the grid's average surplus, so they "
-                       "need not add up to the total.")
-    return out
-
-
-def statement_texts(site: dict | None) -> list[str]:
-    """The sentences of a payload's ``site`` block, for the surfaces that print them."""
-    return [s["text"] for s in (site or {}).get("statements", ())]
+    return (scope, *scope_fleet(n, scope, cfg=cfg))
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -162,6 +85,7 @@ def build_copt_payload(
     )
     from services.adequacy.link_supply import grid_side_assets
     from services.adequacy.mc_zonal import exact_import_metrics
+    from services.adequacy.scope_statements import rounding_statements, scope_statements
 
     # Phase 12c-0: under the mutation lock, like /mc — a solve scales the
     # load frame IN PLACE for its duration, and a bare read mid-solve saw a
@@ -171,19 +95,19 @@ def build_copt_payload(
         # Whole-branch review S1: an outage rate outside [0, 1) is
         # refused by the walk as ValueError — the router maps that to 422,
         # matching /mc and both planning loops.
-        scope, inputs, zonal = site_view(n, cfg)
+        scope, inputs, zonal = screened_scope(n, cfg)
         # …and the membership read for `must_take`, under the same hold
         # (12c-0 shipped-code review, finding 4).
         n_must_take = len(set(must_take_generators(n))
                           - grid_side_assets(n, scope, ("generators",)))
         index = n.snapshots
-        statements = site_statements(n, scope, zonal)
+        statements = scope_statements(n, scope, zonal)
         # Phase 12d: the activity disclosure reads the NETWORK (must-take
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
         activity = _activity_summary(n, _period_blocks(index))
-    if not inputs.units:
+    if not inputs.units and zonal is None:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
     priced = voll_is_set(cfg)
@@ -194,7 +118,9 @@ def build_copt_payload(
     # surplus; the headline is the exact figure.
     metrics = analysis["metrics"]
     if zonal is not None:
-        metrics = exact_headline(metrics, exact_import_metrics(zonal))
+        exact = exact_import_metrics(zonal)
+        metrics = exact_headline(metrics, exact)
+        statements += rounding_statements(exact)
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
@@ -286,17 +212,13 @@ def build_copt_payload(
         },
         # E7-02: which part of the network was screened, and what of its
         # supply was left out or taken as never failing.
-        "site": {
+        "scope": {
             "mode": scope.mode,
             "import_model": scope.import_model(),
-            "import_links": [m.as_payload() for m in scope.link_models],
-            "excluded_units": list(scope.excluded_units),
             "statements": statements,
-            "notes": list(inputs.fleet_notes),
-            "basis": "screening" if zonal is None else "import_exact",
+            "notes": [*inputs.fleet_notes, *([note] if note else [])],
         },
-        "fidelity_note": "; ".join(
-            x for x in (analysis["fidelity_note"], note) if x) or None,
+        "fidelity_note": analysis["fidelity_note"],
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.
@@ -357,10 +279,10 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
     """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
     copt = build_copt_payload(n, cfg, get_lock=get_lock)
-    site: dict | None = None
+    scope: dict | None = None
     if isinstance(copt, dict):
         per_mode.extend(copt["per_mode"])
-        site = {k: copt["site"][k] for k in ("mode", "statements")}
+        scope = {k: copt["scope"][k] for k in ("mode", "statements")}
     sweep = sweep_record
     # Phase 12e: an ABORTED sweep measured real contingencies before it was
     # stopped, and the worksheet is where those rows are read. Dropping them
@@ -411,7 +333,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
         per_mode = [{**r, **{k: None for k in _EUR_FIELDS}} for r in per_mode]
     return {"per_mode": per_mode,
             "source": "live",
-            **({"site": site} if site else {}),
+            **({"scope": scope} if scope else {}),
             "voll_eur_per_mwh": _voll,
             "sweep_status": (sweep or {}).get("status"),
             # Phase 12e (shipped-code review, finding 14): the worksheet is
@@ -488,6 +410,8 @@ def _study_fmea_modes(
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
+            # E7-02: what the class-A rows count (a study from before has none).
+            **({"scope": counted} if (counted := (payload.get("class_a") or {}).get("scope")) else {}),
             "study_finished_at": finished_at,
             "edited_since_study": edited_since}
 

@@ -150,8 +150,9 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
-    from services.adequacy.copt_endpoint import build_copt_payload, site_view, statement_texts
+    from services.adequacy.copt_endpoint import build_copt_payload, screened_scope
     from services.adequacy.link_supply import fleet_side
+    from services.adequacy.scope_statements import statement_texts
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
 
@@ -160,7 +161,7 @@ def source(ctx, entity, profile=PROFILE):
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     try:
         with PyPSAService.get_lock():
-            scope, inputs, zonal = site_view(n, cfg)
+            scope, inputs, zonal = screened_scope(n, cfg)
             side = fleet_side(n, scope)
         units = inputs.units
         payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
@@ -177,27 +178,33 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("unusable_outage_basis", _basis_detail(exc.refused)) from exc
     except OutageRateError as exc:  # an outage rate outside [0, 1)
         raise ValueError("unusable_outage_rate") from exc
-    if not units or payload is None:
+    if payload is None:
         raise ValueError("no_copt_fleet")
-    if zonal is not None:  # the grid's units are mixed in hour by hour, not in one table (E7-02)
+
+    def app_figures(why):  # refused, but never without the reason and the app's own figures (E7-02)
         metrics = payload["metrics"]
-        raise ValueError("copt_grid_sampled", {
-            "why": "The units behind the grid link have outages of their own, which this check does not "
-                   "recalculate. The app's own figures are given here unchecked.",
+        return {
+            "why": f"{why} The app's own figures are given here unchecked.",
             "app_figures": {"screening_lole_h": metrics["lole_hours"], "screening_eue_mwh": metrics["eue_mwh"],
                             "screening_lolp_max": metrics["lolp_max"]},
-            "site_statements": statement_texts(payload["site"]),
-        })
+            "scope_statements": statement_texts(payload["scope"]),
+        }
+
+    if zonal is not None:  # the grid's units are mixed in hour by hour, not in one table (E7-02)
+        raise ValueError("copt_grid_sampled", app_figures(
+            "The units behind the grid link have outages of their own, which this check does not recalculate."))
     if payload["fleet"]["delta_mw"] != DELTA_MW or any(
         u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
         for u in units
     ) or _must_take_varies(side):
-        raise ValueError("copt_conventions_not_reproduced")
+        raise ValueError("copt_conventions_not_reproduced", app_figures(
+            "This check recalculates only units of whole MW with the same size in every hour, and only must-take "
+            "output that does not change."))
     points = sum(int(round(u.capacity_mw)) for u in units) + 1
     if points * len(units) > COPT_WORK_BUDGET:
-        raise ValueError("copt_table_too_large")
+        raise ValueError("copt_table_too_large", app_figures("The outage table is too large for this check."))
     residual, weights_here = _residual(side, cfg), _weights(n)
     if scope.mode == "hub_side":  # links taken as never failing, as the engine declares them
         residual = residual - np.asarray(scope.import_firm_mw, dtype=float)
@@ -220,7 +227,7 @@ def source(ctx, entity, profile=PROFILE):
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),
-        "site_statements": statement_texts(payload["site"]),
+        "scope_statements": statement_texts(payload["scope"]),
     }
 
 
@@ -316,6 +323,6 @@ def notes(raw, stored=()):
         "equals the residual load is not a loss.",
         "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
         "optimisation run, not with a reliability target.",
-        *raw.get("site_statements", ()),
+        *raw.get("scope_statements", ()),
         *stored,
     ]
