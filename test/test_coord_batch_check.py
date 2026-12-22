@@ -536,15 +536,15 @@ def test_a_batch_whose_head_moves_during_the_check_blocks(hub):
 
 
 EXIT_0 = "raise SystemExit(0)\n"
+PLANTED = ("json.py", "re.py", "subprocess.py", "sitecustomize.py", "usercustomize.py")
 
 
+@pytest.mark.parametrize("folder", ["", "pypsa-gui/backend/"])
+@pytest.mark.parametrize("planted", [PLANTED[:1], PLANTED[3:4], PLANTED[4:], PLANTED])
 @pytest.mark.parametrize("number", [1, BATCH])
-def test_the_check_imports_nothing_from_the_trial_merge(hub, number):
-    files = {
-        "pypsa-gui/backend/routers/x.py": "x\n",  # asks for the trial merge
-        "pypsa-gui/backend/json.py": EXIT_0,
-        "re.py": EXIT_0,
-    }
+def test_the_check_imports_nothing_from_the_trial_merge(hub, number, planted, folder):
+    files = {f"{folder}{name}": EXIT_0 for name in planted}
+    files["pypsa-gui/backend/routers/x.py"] = "x\n"  # asks for the trial merge
     hub.batch(hub.member(1, files, ok=()))
     res = hub.premerge(number, PREMERGE_PYTHON="/bin/true")
     assert "trial merge" in res.stdout
@@ -557,7 +557,7 @@ def test_the_check_imports_nothing_from_the_trial_merge(hub, number):
 @pytest.mark.parametrize("number", [1, BATCH])
 def test_the_check_ignores_the_caller_s_pythonpath(hub, tmp_path, number):
     (tmp_path / "path").mkdir()
-    for name in ("json.py", "re.py", "subprocess.py"):
+    for name in PLANTED:
         (tmp_path / "path" / name).write_text(EXIT_0)
     env = {"PYTHONPATH": str(tmp_path / "path")}
     hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}, ok=()))
@@ -650,7 +650,7 @@ def test_the_template_checks_a_batch_and_its_members(template):
 def test_the_template_ignores_the_caller_s_pythonpath(template, tmp_path):
     hub = template(batches_only=True)
     (tmp_path / "path").mkdir()
-    for name in ("json.py", "re.py", "subprocess.py"):
+    for name in PLANTED:
         (tmp_path / "path" / name).write_text(EXIT_0)
     hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}, ok=()))
     for number in (1, BATCH):
