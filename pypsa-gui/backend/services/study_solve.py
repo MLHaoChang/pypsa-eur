@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 KEY = "eh_study_solve"
@@ -109,7 +110,9 @@ def withheld_state(ctx: Any = None) -> str | None:
 
 def fallback(ctx: Any = None) -> dict | None:
     """`{"network", "objective", "cfg", "state"}` of the finished, unedited study's solve when the
-    live network has no dispatch of its own; None otherwise."""
+    live network has no dispatch of its own; None otherwise. ``state`` is the solve's own side results
+    plus the study's records (`RECORD_KEYS`), which the study writes to the project's state after the
+    solve is kept (dc-expert 08): a reader of this state finds the study's failure modes in it."""
     from services import study_state
     from services.dispatch_status import dispatch_status
     from services.pypsa_service import PyPSAService
@@ -133,7 +136,149 @@ def fallback(ctx: Any = None) -> dict | None:
             return None
     except Exception:  # noqa: BLE001 — no readable dispatch: no fallback
         return None
-    return held
+    records = {k: state[k] for k in RECORD_KEYS if k in state}
+    return {**held, "state": {**(held.get("state") or {}), **records, SERVED_KEY: True}}
+
+
+# ── the adequacy readers: one network, one config, one moment (dc-expert 02) ───────────────────
+
+#: The records a study or a sweep writes to the project's state after the solve is kept.
+RECORD_KEYS = ("eh_study", "eh_reference_design_report", "fmea_sweep")
+#: Set in the state `fallback` answers, so a reader handed only that state knows it is the study's.
+SERVED_KEY = "study_solve_served"
+ROWS_MISSING = (
+    "The study's own failure modes are not stored with it, so only the generator outages are "
+    "screened here. Run the study again to list the link outages too."
+)
+
+
+@dataclass(frozen=True)
+class Pair:
+    """What an adequacy reader reads: a network, the config of the same solve, and (live only) the
+    units an out-of-date study sized, which that network leaves out."""
+
+    network: Any
+    cfg: Any
+    source: str  # "live" | "study"
+    left_out: dict | None = None
+
+    def disclosed(self, payload: dict | None) -> dict | None:
+        """``payload`` with ``left_out`` when there is something to name; unchanged otherwise."""
+        if payload is None or self.left_out is None:
+            return payload
+        return {**payload, "left_out": self.left_out}
+
+
+def read_pair(ctx: Any, fn: Any, network: Any = None) -> Any:
+    """``fn(pair)`` over the solve the FMECA and the COPT stand on: the finished study's own when the
+    live network has none (TE2E-30-1, TE2E-30-2), else the live network, always with its own config.
+
+    These readers follow edits, so an out-of-date dispatch solve's kept copy is not read here. A study
+    read is checked after ``fn``: when the held solve, the study's records or the edit counter moved
+    meanwhile, it is discarded and read again once, then refused (409 ``network_busy``), never mixed.
+    ``network``: the live network a caller already resolved."""
+    from services.network_read import ATTEMPTS, NetworkBusy
+
+    for _ in range(ATTEMPTS):
+        before = _token(ctx)
+        held = fallback(ctx)
+        if held is None:
+            pair = Pair(
+                ctx.network if network is None else network,
+                ctx.solver_state.get("solver_config"),
+                "live",
+                left_out(ctx),
+            )
+        else:
+            pair = Pair(held["network"], held["cfg"], "study")
+        try:
+            out = fn(pair)
+        except Exception:
+            if held is None or _same(before, _token(ctx)):
+                raise
+            continue
+        if held is None or _same(before, _token(ctx)):
+            if held is not None:
+                note_study_read()
+            return out
+    raise NetworkBusy()
+
+
+def _token(ctx: Any) -> tuple:
+    """Everything a study read stands on. Holds the objects themselves, so an id is never reused."""
+    from services import dirty_state
+
+    state = ctx.solver_state
+    record = state.get("eh_study") or {}
+    return (
+        dirty_state.revision(ctx),
+        record.get("status"),
+        *(state.get(k) for k in (KEY, *RECORD_KEYS)),
+    )
+
+
+def _same(a: tuple, b: tuple) -> bool:
+    return a[:2] == b[:2] and all(x is y for x, y in zip(a[2:], b[2:]))
+
+
+#: The component tables whose size an adequacy reader counts, each with its capacity column.
+_SIZED = (
+    ("generators", "p_nom"),
+    ("links", "p_nom"),
+    ("lines", "s_nom"),
+    ("transformers", "s_nom"),
+)
+_SHOWN_UNITS = 5
+
+
+def left_out(ctx: Any) -> dict | None:
+    """``{"state", "units", "text"}`` of the units only an out-of-date study sized: the live network
+    holds them at no size, so the FMECA and the COPT leave them out. ``state`` is `withheld_state`'s
+    word. None when the study is current, the live network has a solve of its own, or it left none."""
+    from services.adequacy.copt import solved_capacity
+    from services.dispatch_status import dispatch_status
+
+    state = withheld_state(ctx)
+    if state is None or dispatch_status(ctx.network) != "none":
+        return None
+    held = ctx.solver_state[KEY]["network"]
+    units = []
+    for table, nom in _SIZED:
+        live, study = getattr(ctx.network, table), getattr(held, table)
+        flag = f"{nom}_extendable"
+        for name in live.index[live[flag].fillna(False).astype(bool)]:
+            if name not in study.index:
+                continue
+            now = solved_capacity(_as_p_nom(live.loc[name], nom))
+            was = solved_capacity(_as_p_nom(study.loc[name], nom))
+            if now <= 0.0 < was:
+                units.append({"name": str(name), "component": table, "study_mw": was})
+    if not units:
+        return None
+    return {"state": state, "units": units, "text": left_out_text(state, units)}
+
+
+def _as_p_nom(row: Any, nom: str) -> dict:
+    """``row``'s size columns under the ``p_nom`` names `copt.solved_capacity` reads."""
+    return {f"p_nom{s}": row.get(f"{nom}{s}") for s in ("", "_opt", "_extendable")}
+
+
+def left_out_text(state: str, units: list[dict]) -> str:
+    """The one sentence every screen and file shows for `left_out`."""
+    names = [f"{u['name']} ({round(u['study_mw'], 2):g} MW)" for u in units[:_SHOWN_UNITS]]
+    if len(units) > _SHOWN_UNITS:
+        names.append(f"{len(units) - _SHOWN_UNITS} more")
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    it = "it" if len(units) == 1 else "them"
+    why = (
+        "the network has changed since"
+        if state == "out_of_date"
+        else "it could not be checked whether the network has changed since"
+    )
+    return (
+        f"Left out: {listed}. The last study sized {it}, but {why}. "
+        f"Run the study again to include {it}."
+    )
 
 
 # ── the study's solve on disk, for the readers of a saved network (DC coherence 04) ────────────

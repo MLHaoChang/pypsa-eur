@@ -149,14 +149,20 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
+    if entity != "network":
+        raise ValueError("network_scope_required")
+    from services import study_solve
+
+    # The solve /copt shows: after a study with no dispatch solve, the study's own (TE2E-30-1).
+    return study_solve.read_pair(ctx, lambda pair: _source(pair.network, pair.cfg, entity, profile))
+
+
+def _source(n, cfg, entity, profile):
     from services.adequacy.copt import fleet_and_residual
     from services.adequacy.copt_endpoint import build_copt_payload
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
 
-    if entity != "network":
-        raise ValueError("network_scope_required")
-    n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     try:
         units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
         payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)

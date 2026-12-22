@@ -1308,16 +1308,25 @@ def get_fmea_modes():
     Hub study is the newest FMEA source, its ``fmea_top`` rows are served
     instead, as the report reads them (template-e2e 24; ``source`` says which).
     """
-    from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
-    try:
+    from services import study_solve
+    from services.adequacy.copt_endpoint import (
+        build_fmea_modes_payload, study_fmea_args, study_rows_missing)
+
+    def read(pair):
+        served = {**_state, study_solve.SERVED_KEY: pair.source == "study"}
         out = build_fmea_modes_payload(
-            PyPSAService.get_network(),
-            _state.get("solver_config"),
+            pair.network,
+            pair.cfg,
             sweep_record=_state.get("fmea_sweep"),
             get_lock=PyPSAService.get_lock,
             project_dir=_ram_project_dir(),
+            study_rows_missing=study_rows_missing(served),
             **study_fmea_args(_state),
         )
+        # The study's own rows name what it built, whatever the live network holds.
+        return out if out is None or out["source"] == "eh_study" else pair.disclosed(out)
+    try:
+        out = study_solve.read_pair(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if out is None:
@@ -1348,6 +1357,7 @@ def _fmeca_payload() -> dict:
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
     from services.adequacy.maintenance import MaintenanceError
+    from services import study_solve
     from services.adequacy.ram_inputs import RamInputError, load_groups, load_windows
     from services.network_read import ctx_read
 
@@ -1362,13 +1372,19 @@ def _fmeca_payload() -> dict:
     except RamInputError as exc:
         raise _ram_error(exc) from exc
 
-    def read(n):
+    ctx = PyPSAService.get_active_context()
+
+    def read_solve(pair):
         with PyPSAService.get_lock():
-            return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"),
-                                       groups=groups, windows=windows)
+            return pair.disclosed(build_fmeca_payload(
+                pair.network, pair.cfg, sweep_record=_state.get("fmea_sweep"),
+                groups=groups, windows=windows))
+
+    def read(n):
+        # The study's own solve after a study with no dispatch solve (TE2E-30-1), else `n`.
+        return study_solve.read_pair(ctx, read_solve, network=n)
     try:
-        return ctx_read(PyPSAService.get_active_context(), read)
+        return ctx_read(ctx, read)
     except FmecaRefusal as exc:
         raise HTTPException(422, str(exc)) from exc
     except (CommonCauseError, MaintenanceError) as exc:
@@ -2184,7 +2200,8 @@ def post_margin_loop(body: MarginLoopRequest | None = None):
 def get_copt():
     """
     Screening adequacy + the class-A FMECA ranking from the COPT engine
-    (adequacy plan Phase 2), computed ON DEMAND from the current network —
+    (adequacy plan Phase 2), computed ON DEMAND from the current network
+    (after a study with no dispatch solve, from the study's: TE2E-30-1) —
     no solve required, zero LP solves involved. fidelity =
     "analytic_convolution": thermal-only, storage-excluded, network-free;
     NOT comparable to a statutory standard, and its divergence from the
@@ -2193,14 +2210,15 @@ def get_copt():
     204 = nothing to convolve: no electrical generator carries resolvable
     occurrence data (see services/adequacy/occurrence.py).
     """
+    from services import study_solve
     from services.adequacy.copt_endpoint import build_copt_payload
+
+    def read(pair):
+        return pair.disclosed(build_copt_payload(
+            pair.network, pair.cfg, get_lock=PyPSAService.get_lock,
+            project_dir=_ram_project_dir()))
     try:
-        out = build_copt_payload(
-            PyPSAService.get_network(),
-            _state.get("solver_config"),
-            get_lock=PyPSAService.get_lock,
-            project_dir=_ram_project_dir(),
-        )
+        out = study_solve.read_pair(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if out is None:

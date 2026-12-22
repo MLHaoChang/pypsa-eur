@@ -370,8 +370,11 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws = wb.active
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
+    # What an out-of-date study sized and these rows leave out sits there too.
+    left_out = payload.get("left_out")
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
-                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}."
+                  + (f" {left_out['text']}" if left_out else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):

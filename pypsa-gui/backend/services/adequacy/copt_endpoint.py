@@ -193,6 +193,7 @@ def build_fmea_modes_payload(
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
     study_maintenance_note: str | None = None,
+    study_rows_missing: str | None = None,
     project_dir=None,
 ) -> dict | None:
     """Return the ``/fmea_modes`` JSON body, or ``None`` for HTTP 204.
@@ -216,6 +217,9 @@ def build_fmea_modes_payload(
     project's file, the study's rows the note that study ran with
     (``study_maintenance_note``). No windows, no key.
 
+    ``study_rows_missing`` (dc-expert 08): the sentence of ``study_rows_missing()``,
+    carried by the live rows when they stand in for rows the study did not store.
+
     Raises ``ValueError`` from the nested COPT walk (router maps to 422).
     """
     from services.adequacy.ram_inputs import maintenance_note, mw_note_field
@@ -227,7 +231,24 @@ def build_fmea_modes_payload(
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
         return None
+    if study_rows_missing is not None:
+        out = {**out, "study_rows_missing": study_rows_missing}
     return {**out, **mw_note_field(maintenance_note(project_dir))}
+
+
+def study_rows_missing(state: dict) -> str | None:
+    """The disclosure for a state served from a study's solve
+    (``study_solve.fallback``) that holds no failure modes of that study: its
+    report is gone or has none. None while the state has them, when a
+    contingency sweep finished in this state lists the link outages itself, or
+    when the state is not a study's."""
+    from services import study_solve
+
+    if not state.get(study_solve.SERVED_KEY) or study_fmea_args(state).get("study_fmea_top"):
+        return None
+    if (state.get("fmea_sweep") or {}).get("status") in ("done", "aborted"):
+        return None
+    return study_solve.ROWS_MISSING
 
 
 def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:

@@ -254,7 +254,8 @@ def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
 
 
 def _fmea(run) -> ViewData | None:
-    from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
+    from services.adequacy.copt_endpoint import (
+        build_fmea_modes_payload, study_fmea_args, study_rows_missing)
     if run.context is None:
         from services.pypsa_service import PyPSAService
         get_lock = PyPSAService.get_lock
@@ -264,7 +265,8 @@ def _fmea(run) -> ViewData | None:
     # ValueError is the route's 422: it reaches About as an error.
     # template-e2e 24: the study's own rows while it is the newest source, as the app shows them.
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
-                                 get_lock=get_lock, **study_fmea_args(state))
+                                 get_lock=get_lock, study_rows_missing=study_rows_missing(state),
+                                 **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
     if p is None:  # the route's 204: no failure mode from any source
         # DC chain 16: the FMECA reads the RBD, not the failure modes, so a
@@ -306,6 +308,8 @@ def _fmea(run) -> ViewData | None:
                      + (" — the network was edited since that study, so they are out of date"
                         if p.get("edited_since_study") else "")
                      + "; a contingency sweep run after the study replaces them.")
+    if p.get("study_rows_missing"):
+        notes.append(p["study_rows_missing"])
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):
