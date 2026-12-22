@@ -1,13 +1,3 @@
-Local runs before the last commit (own runner; most of these ran on earlier code of this branch):
-tests/test_ac_pf_link_dispatch.py rc=0 49s
-tests/test_bundle_campus.py rc=0 28s
-tests/test_ac_pf_keeps_lp_dispatch.py rc=0 228s
-tests/test_campus_contingency_list.py rc=0 796s   wrong. Re-run serially on a still tree before believing a fa
-tests/test_campus_control_settings_sheet.py rc=0 39s
-tests/test_campus_dips_restart.py rc=0 127s
-tests/test_campus_du_draft.py rc=0 114s
-tests/test_campus_electrical_file_digest.py rc=0 123s
-tests/test_campus_background_harmonics.py rc=124 1500s ...................................
-tests/test_campus_electrical_router.py rc=0 48s
-tests/gridspine -k 'study or network or resume or driver or year': no failure up to 90%, not finished.
-tests/test_saved_run_state.py, tests/test_saved_solve_gates.py: all pass on the last commit's code.
+Passed on 41bbfeaa's code (or its working copy): tests/test_process_uc_solve_path.py + tests/test_pg14_stale_run_snapshot.py (94 tests); tests/test_saved_run_state.py (31, before four later cases, which pass on their own); tests/test_study_solve_file.py::...carries_the_study_run... after its fix.
+Red run, master's call sites with the new helper modules, on 7906231a: test_saved_run_state.py 13 of 24 fail; test_saved_solve_gates.py 15 of 21 fail.
+Wide run (suite-files.txt, priority order) on 41bbfeaa, finished so far:

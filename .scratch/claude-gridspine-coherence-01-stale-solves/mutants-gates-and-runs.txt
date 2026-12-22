@@ -1,0 +1,32 @@
+KILLED    pypsa-gui/backend/services/saved_solve.py:80  run is not None and any((sha != run.network_sha256 for sha in read)) → run is not None or any((sha != run.network_sha256 for sha in read))  [(failed, id not parsed)] 25s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:331  if dispatch == 'fresh' and partial_dispatch.is_partial(n): → if not (dispatch == 'fresh' and partial_dispatch.is_partial(n)):  [(failed, id not parsed)] 28s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:266  if record is not None and (not {'from_network', 'from_dispatch'} & set(sources)): → if not (record is not None and (not {'from_network', 'from_dispatch'} & set(sources))):  [ests/test_saved_solve_gates.py::test_an_unverified_source_is_accepted_and_the_mark_travels] 185s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:242  if config.from_dispatch is None: → if not config.from_dispatch is None:  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 180s
+SURVIVED  HAND pypsa-gui/backend/services/solver/operational.py: 'partial_dispatch.note_write(\n                n\n            )' → '(\n                n\n            )'  [] 194s
+KILLED    HAND pypsa-gui/backend/services/solver_service.py: '_writes.remember_sizes()' → ''  [psa-gui/backend/tests/test_saved_run_state.py::test_a_failed_solve_keeps_the_vintage_sizes] 167s
+SURVIVED  pypsa-gui/backend/services/saved_solve.py:117  if not check.get('solved'): → if False:  [] 195s
+SURVIVED  pypsa-gui/backend/services/solver/partial_dispatch.py:45  getattr(n, 'meta', None) or {} → getattr(n, 'meta', None)  [] 184s
+KILLED    pypsa-gui/backend/services/saved_solve.py:80  if run is not None and any((sha != run.network_sha256 for sha in read)): → if not (run is not None and any((sha != run.network_sha256 for sha in read))):  [(failed, id not parsed)] 30s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:116  not self._complete and (not nothing_written(self._n)) → not self._complete or not nothing_written(self._n)  [(failed, id not parsed)] 27s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:622  if not nc.is_file(): → if not not nc.is_file():  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 197s
+KILLED    gridspine/drivers/year_study.py:359  raise SourceChanged('the source project was saved while the study was reading it; try again') → pass  [saved_solve_gates.py::test_a_network_saved_between_the_check_and_the_load_is_refused[True]] 225s
+KILLED    gridspine/drivers/year_study.py:358  if network_sha256 is not None and read_sha256 != network_sha256: → if not (network_sha256 is not None and read_sha256 != network_sha256):  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 201s
+KILLED    pypsa-gui/backend/services/solver/partial_dispatch.py:94  if not nothing_written(self._n): → if False:  [psa-gui/backend/tests/test_saved_run_state.py::test_a_failed_solve_keeps_the_vintage_sizes] 169s
+SURVIVED  pypsa-gui/backend/services/gridspine_service.py:261  not compared and (not saved_solve.same_solve(check, network)) → not saved_solve.same_solve(check, network)  [] 209s
+SURVIVED  pypsa-gui/backend/services/campus_island_cuts.py:460  isinstance(detail, dict) and detail.get('message') → isinstance(detail, dict) or detail.get('message')  [] 202s
+SURVIVED  pypsa-gui/backend/services/provenance_graph/runs.py:654  ctx.solver_state.get('condition') or '' → ctx.solver_state.get('condition')  [] 197s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:655  condition and (not condition.startswith(_WITH_RESULT)) → condition or not condition.startswith(_WITH_RESULT)  [d/tests/test_saved_run_state.py::test_no_record_is_not_verified_and_the_campus_run_goes_on] 51s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:583  isinstance(source, dict) and source.get('from_project') → isinstance(source, dict)  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 212s
+SURVIVED  pypsa-gui/backend/services/campus_electrical_service.py:2777  if solve is None: → if not solve is None:  [] 234s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:655  if condition and (not condition.startswith(_WITH_RESULT)): → if False:  [test_saved_run_state.py::test_no_record_with_a_failed_condition_is_out_of_date[infeasible]] 74s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:261  if not compared and (not saved_solve.same_solve(check, network)): → if False:  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 196s
+KILLED    pypsa-gui/backend/services/saved_solve.py:80  sha != run.network_sha256 → sha == run.network_sha256  [(failed, id not parsed)] 29s
+SURVIVED  pypsa-gui/backend/services/saved_solve.py:94  {'state': run.state, 'reason': run.reason, 'network': str(network), 'network_sha256': run.network_sha256, 'solved': run.solved} → {'state': run.state, 'reason': run.reaso … (element 3 dropped)  [] 240s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:649  r.dispatch == 'stale' → r.dispatch != 'stale'  [(failed, id not parsed)] 27s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:249  record is not None → record is None  [ests/test_saved_solve_gates.py::test_an_unverified_source_is_accepted_and_the_mark_travels] 237s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:266  record is not None and (not {'from_network', 'from_dispatch'} & set(sources)) → record is not None  [ests/test_saved_solve_gates.py::test_an_unverified_source_is_accepted_and_the_mark_travels] 253s
+KILLED    pypsa-gui/backend/services/saved_solve.py:124  return False → return True  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 249s
+SURVIVED  pypsa-gui/backend/services/provenance_graph/runs.py:331  dispatch == 'fresh' and partial_dispatch.is_partial(n) → partial_dispatch.is_partial(n)  [] 248s
+KILLED    pypsa-gui/backend/services/provenance_graph/runs.py:663  if r.current is None: → if not r.current is None:  [(failed, id not parsed)] 29s
+KILLED    pypsa-gui/backend/services/gridspine_service.py:253  raise changed → pass  [ed_solve_gates.py::test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker] 233s
+SURVIVED  pypsa-gui/backend/services/saved_solve.py:108  isinstance(data, dict) and isinstance(data.get('state'), str) → isinstance(data, dict) or isinstance(data.get('state'), str)  [] 263s

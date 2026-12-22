@@ -19,7 +19,8 @@ saved project ─► provenance_graph.runs.saved_run_state ─► none | current
 - **Not verified.** A saved dispatch with no recorded solve is accepted and recorded as not verified, never as current. The mark travels with `from_dispatch`.
 - **One network.** The study is refused if the network it loaded is not the one that was checked. `run_study` and `dispatch_from_network` take `network_sha256` and raise `SourceChanged`.
 - **Partial solves.** A rolling, operational rolling or myopic solve that fails or is aborted after its first write loses its input record and is marked partial (`services/solver/partial_dispatch.py`). Before, undoing the edit made a mixed dispatch read current. Every results reader now shows such a run as out of date, not only the studies.
-- **Solves that write nothing.** These leave the last run as it was. Before, the vintage undo rewrote `p_nom_opt` from the old dispatch (80 MW became 50 MW in the test), and `user_objective_scale` rescaled the kept prices again.
+- **Solves that write nothing.** These leave the last run as it was: `meta` records, losses, the objective constant and the sizes are put back in one step (`Watch.keep_results`). Before, a failed solve left its own firm power and SCUC records, cleared losses and vintage sizes on a run that read current once the edit was undone. A whole-network comparison tests it for four kinds of failure.
+- **Copies.** The write hook acts on the watched network only, so a network copied during a solve solves for itself.
 - **Storage initial state.** PyPSA's rolling loop overwrites `state_of_charge_initial` and `e_initial`; the user's values are now restored.
 
 **Not in this PR (C8 and the display part of GK A's C5, PR 2):** runs finished before this change are not marked yet, and the "not verified" mark is recorded but not shown on the results, exports or investment case.
@@ -53,6 +54,8 @@ It runs at a study's start only, never on a polled read.
 
 - Entering finance inputs for the first time reads as out of date, here and in the rest of the app: the fingerprint includes the currency, and that recipe is frozen. Later finance edits are accepted.
 - A standalone power flow that raises before writing anything drops the last record, so the project is refused until it is solved again.
+
+- Undoing an edit reads as out of date when the asset has others in its class: the edit route moves the row to the end, and the frozen fingerprint includes the row order. The app's own "out of date" label already does this.
 
 @@EVIDENCE@@
 
