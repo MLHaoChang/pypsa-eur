@@ -55,6 +55,17 @@ describe('EnergizationTimeline', () => {
     expect(screen.getByTestId('energization-timeline-key').textContent).toContain('assumed profile')
   })
 
+  it('says when nothing compared the run with its inputs, and nothing when they match', () => {
+    const run = (run_state: 'fresh' | 'not_compared') => ({ ...base, basis: 'run' as const, run_state,
+      periods: base.periods.map(p => ({ ...p, run: { served_mwh: 1, shed_mwh: 0, curtailed_mwh: 0 } })) })
+    const { rerender } = render(<EnergizationTimelineView data={run('not_compared')} />)
+    const line = () => screen.getByTestId('energization-timeline-basis').textContent
+    expect(line()).toContain('Last run (not checked against the current inputs): ')
+    expect(line()).not.toContain('out of date')
+    rerender(<EnergizationTimelineView data={run('fresh')} />)
+    expect(line()).toContain('Last run: ')
+  })
+
   it('reads a missing time to power as not available, never 0', () => {
     const none = { ...base, time_to_power: { status: 'not_available' as const, words: 'the project start date is not set' } }
     render(<EnergizationTimelineView data={none} />)

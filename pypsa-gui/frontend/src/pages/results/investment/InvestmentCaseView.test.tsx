@@ -552,7 +552,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     // A summary in the report is not read by the line (GK condition 5).
     await renderCampus({ campus_study: { study_method: 'milp', unresolved: [] } }, ['campus_study_stale'])
     const line = screen.getByTestId('ic-campus-refusal')
-    expect(line.textContent).toMatch(/no longer matches/)
+    expect(line.textContent).toMatch(/no longer matches the campus file, the network, the asset library or the grid code/)
     expect(screen.queryByTestId('ic-campus')).toBeNull()
     fireEvent.click(within(line).getByRole('button', { name: 'Run the grid study again in Grid study ›' }))
     expect(openPanel).toHaveBeenCalledWith('scenarios', 'campusStudy')

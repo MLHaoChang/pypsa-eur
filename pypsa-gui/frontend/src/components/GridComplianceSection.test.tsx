@@ -297,6 +297,19 @@ describe('GridComplianceSection', () => {
     expect(screen.getByText(`Not in yet: ${pending.label}.`)).toBeTruthy()
   })
 
+  it('says which feeds are out of date and what to do', async () => {
+    const user = userEvent.setup()
+    const s = state()
+    const feeds = s.deliverables.find(d => d.code === '15')!.feeds
+    feeds[0].state = 'out_of_date'
+    api.state.mockResolvedValue(s)
+    renderSection()
+    await openRow(user, '15')
+    expect(screen.getByText(`Out of date, and marked so in a report pack: ${feeds[0].label}. Run the campus study again.`)).toBeTruthy()
+    expect(screen.queryByText(/Could not be read/)).toBeNull()
+    expect(screen.getByText(`Not in yet: ${feeds[1].label}.`)).toBeTruthy()
+  })
+
   it('shows no hash id, digest or file path anywhere, with a row open and submissions present (U6)', async () => {
     const user = userEvent.setup()
     api.state.mockResolvedValue(state())

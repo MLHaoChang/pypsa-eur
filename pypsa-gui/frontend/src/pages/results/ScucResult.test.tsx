@@ -129,6 +129,16 @@ describe('Cover the loss of a unit card', () => {
     expect(text(card)).not.toContain('Not run yet')
   })
 
+  it('shows the out-of-date words when the server withholds the figures, whatever the shared flag says', async () => {
+    api.get.mockResolvedValue({ title: 'Cover the loss of a unit', on: true, out_of_date: true })
+    renderIt()
+    const card = await screen.findByTestId('summary-scuc')
+    expect(card.getAttribute('data-state')).toBe('stale')
+    expect(screen.getByTestId('scuc-out-of-date').textContent).toBe(OUT_OF_DATE_TEXT)
+    expect(screen.queryByTestId('scuc-no-losses')).toBeNull()
+    expect(screen.queryByTestId('scuc-runtime')).toBeNull()
+  })
+
   it('says so when there was nothing to cover', async () => {
     api.get.mockResolvedValue(payload({ losses: [] }))
     renderIt()
