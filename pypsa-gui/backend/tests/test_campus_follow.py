@@ -152,6 +152,23 @@ def test_an_oversized_record_is_not_read(ext_hub, monkeypatch):  # noqa: F811
     assert cf.read_record(ext_hub) == (None, True)
 
 
+def test_a_record_is_read_to_a_fixed_depth():
+    v = 1
+    for _ in range(cf.MAX_DEPTH):
+        v = [v]
+    assert cf._shallow(v) and not cf._shallow([v])
+
+
+def test_a_campus_file_that_would_grow_over_the_limit_is_refused(ext_hub, monkeypatch):  # noqa: F811
+    _resolve(ext_hub, pv2=5.0)
+    size = len(plan(ext_hub).text.encode())
+    monkeypatch.setattr(ce, "MAX_CAMPUS_BYTES", size)
+    assert "PV2" in plan(ext_hub).spec["campus"]["units"]
+    monkeypatch.setattr(ce, "MAX_CAMPUS_BYTES", size - 1)
+    with pytest.raises(cf.FollowRefused, match=f"larger than {size - 1} bytes"):
+        cf.plan(ext_hub, ce._network(ext_hub))
+
+
 def test_the_file_before_its_first_update_is_kept_once(ext_hub):  # noqa: F811
     backup = ce.campus_dir(ext_hub) / cf.BACKUP_FILE
     record_of(ext_hub).unlink()
@@ -704,6 +721,17 @@ def test_a_unit_removed_without_a_record_stays_once_the_user_adds_it_again(ext_h
         p = plan(ext_hub)
         assert p.spec["campus"]["units"]["PV2"] == unit and not texts(p, "removed")
         assert cf.write(ext_hub, p)
+
+
+def test_a_value_that_is_not_there_and_a_switch_are_told_in_words():
+    (line,) = told_by(
+        [note("updated", "pcc", "poc", field="tie_normally_open", new=True)]
+    )
+    assert line["text"].endswith("“poc” normally open tie from not set to yes.")
+    (line,) = told_by(
+        [note("kept", "pcc", "poc", field="tie_normally_open", old=False, new=True)]
+    )
+    assert "is no in the campus file. The latest solve gives yes." in line["text"]
 
 
 def test_a_kind_is_told_in_the_apps_words():

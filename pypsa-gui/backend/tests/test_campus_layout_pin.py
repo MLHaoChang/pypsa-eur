@@ -13,6 +13,7 @@ import hashlib
 import json
 
 import pytest
+from fastapi import HTTPException
 
 import project_templates.eh_templates as T
 from services import campus_electrical_service as ce
@@ -66,16 +67,30 @@ def test_no_layout_on_either_side_writes_no_file_and_is_fresh(hub):  # noqa: F81
     assert ce.get_state(hub)["stale"] is False
 
 
-def test_the_run_copies_the_drafted_record_and_a_removed_layout_is_stale(hub):  # noqa: F811
+def test_the_run_copies_the_drafted_record_and_a_removed_layout_is_stale(
+    hub, monkeypatch
+):  # noqa: F811
+    ce.draft(hub)
+    d = ce.campus_dir(hub)
+    drafted = {"sha256": "ab" * 32}
+    (d / ce.LAYOUT_DRAFTED_FILE).write_text(json.dumps(drafted))
+    with monkeypatch.context() as m:  # the layout the campus was drafted from
+        m.setattr(L, "digest", lambda layout: drafted["sha256"])
+        ce.run(hub, SETTINGS)
+        assert ce.get_state(hub)["stale"] is False
+    assert json.loads((d / "run" / ce.LAYOUT_USED_FILE).read_text()) == drafted
+    assert ce.get_state(hub)["stale"] is True
+
+
+def test_a_campus_drafted_from_another_layout_does_not_run(hub):  # noqa: F811
     ce.draft(hub)
     d = ce.campus_dir(hub)
     # A campus drafted from a layout the marker no longer has.
     (d / ce.LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": "ab" * 32}))
-    ce.run(hub, SETTINGS)
-    assert json.loads((d / "run" / ce.LAYOUT_USED_FILE).read_text()) == {
-        "sha256": "ab" * 32
-    }
-    assert ce.get_state(hub)["stale"] is True
+    with pytest.raises(HTTPException) as err:
+        ce.run(hub, SETTINGS)
+    assert err.value.detail["error_kind"] == "campus_file_behind"
+    assert not (d / "run" / ce.LAYOUT_USED_FILE).exists()
 
 
 def test_draft_records_the_layout_and_the_preview_does_not(du_project):  # noqa: F811
