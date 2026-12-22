@@ -1,0 +1,9 @@
+eh_ammonia_staged | motor [('motor_start:haber_bosch', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: restart_unknown
+eh_concentrator_staged | motor [('motor_start:crusher', 'unknown', None), ('motor_start:mill_1', 'warn', 29.6282), ('motor_start:mill_2', 'warn', 29.6282), ('motor_start:mill_3', 'warn', 29.6282), ('motor_start:flotation', 'unknown', None), ('motor_start:flotation_2035', 'unknown', None)] | harmonic unknown | gate motor: fail | gate restart: 3
+eh_datacenter | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_datacenter_staged | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_h2_hub | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_h2_hub_staged | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_ipp_hybrid | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_microgrid | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
+eh_microgrid_staged | motor [('motor_start', 'unknown', None)] | harmonic unknown | gate motor: motor_start_unknown | gate restart: no_process_unit
