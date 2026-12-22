@@ -110,8 +110,44 @@ def test_a_critical_bus_decides_before_everything_else():
 def test_the_only_side_with_load_is_the_site(turned):
     n = _net(turned, town=0.0, towards_grid=1.0)
     scope = loop_scope(n)
-    assert scope.excluded_buses == ["grid"] and scope.site_assumed is None
+    assert scope.excluded_buses == ["grid"]
     assert _hours(n) == _hours(_net(town=0.0, towards_grid=1.0)) > 0
+    # against the way the link is drawn, so the result says what it rests on
+    if turned:
+        assert "because only the “site” side has load" in scope.site_assumed[0]["text"]
+    else:
+        assert scope.site_assumed is None
+
+
+@pytest.mark.parametrize("towards_grid", [0.0, 1.0], ids=["one way", "both ways"])
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_plant_without_load_that_sells_to_a_town_gets_the_note(turned, towards_grid):
+    """The town is the only load, so it is taken as the site; the usual link says otherwise."""
+    n = _net(turned, site=False, towards_grid=towards_grid)
+    scope = loop_scope(n)
+    assert scope.excluded_buses == ["site"]
+    if turned and towards_grid:  # drawn as the load says
+        assert scope.site_assumed is None
+        return
+    (row,) = scope.site_assumed
+    assert (row["site_bus"], row["grid_bus"], row["link"]) == ("grid", "site", "tie")
+    assert row["reason"] == "because only the “grid” side has load"
+    (note,) = (s for s in sampled_fleet(n).fleet_notes if "This figure takes" in s)
+    assert "“grid” as the site" in note and "mark a critical bus" in note
+    # a mark on the plant's side settles it, and the note goes
+    n.buses["eh_critical"] = [b == "site" for b in n.buses.index]
+    assert loop_scope(n).excluded_buses == ["grid"] and loop_scope(n).site_assumed is None
+    assert sites_marked_since([row], n) == ["tie"]
+
+
+def test_two_links_the_load_reads_against_the_drawing_get_one_note():
+    n = _net(True, town=0.0, towards_grid=1.0)
+    n.add("Link", "tie2", bus0="site", bus1="grid", p_nom=5.0, p_min_pu=-1.0)
+    n.links["eh_role"] = "grid_import"
+    n.links.loc["tie2", ["outage_rate_value", "mttr_hours"]] = [0.02, 10.0]
+    scope = loop_scope(n)
+    assert scope.excluded_buses == ["grid"] and scope.import_cap_mw == pytest.approx(17.0)
+    assert [row["link"] for row in scope.site_assumed] == ["tie"]
 
 
 @pytest.mark.parametrize("turned", [False, True])
@@ -123,16 +159,16 @@ def test_a_load_that_is_switched_off_does_not_count(turned):
 
 @pytest.mark.parametrize("turned", [False, True])
 def test_a_link_that_can_only_send_away_from_the_load_brings_nothing(turned):
-    """The side without load can't be the site, or the study would say 0 h short."""
+    """The side without load can't be the site, or the study would say 0 h short. The link's only way says
+    otherwise, so the note stands with the figure."""
     n = _net(turned, town=0.0, towards_site=0.0, towards_grid=1.0)
     scope = loop_scope(n)
     assert scope.excluded_buses == ["grid"]
     assert scope.import_cap_mw == pytest.approx(np.zeros(6))
     for keep in (False, True):
-        notes = sampled_fleet(n, keep_zero_capacity=keep).fleet_notes
-        assert notes == (
-            "import Link tie: it can only send power away from the site; not counted",
-        )
+        said, link = sampled_fleet(n, keep_zero_capacity=keep).fleet_notes
+        assert said.startswith("This figure takes “site” as the site") and "only the “site” side has load" in said
+        assert link == "import Link tie: it can only send power away from the site; not counted"
 
 
 # ── nothing decides ─────────────────────────────────────────────────────────
@@ -167,7 +203,11 @@ def test_a_critical_bus_on_both_sides_decides_nothing(turned):
     assert (one_way.excluded_buses, one_way.site_assumed) == (["grid"], None)
     only_site_load = loop_scope(_net(turned, town=0.0, towards_grid=1.0, critical=both))
     assert only_site_load.excluded_buses == ["grid"]
-    assert only_site_load.site_assumed is None
+    if turned:
+        assert "because both sides have a critical bus and only the “site” side has load" in (
+            only_site_load.site_assumed[0]["text"])
+    else:
+        assert only_site_load.site_assumed is None
     # else the drawing does, and the note says which marks stand in the way
     n = _net(turned, towards_grid=1.0, critical=both)
     scope = loop_scope(n)
@@ -400,3 +440,24 @@ def test_a_study_without_an_assumed_side_names_no_link(monkeypatch):
     )
     for study in ({}, {"result": None}, {"result": {"metrics": {}}}):
         assert results._sites_marked({"edited_since_study": True, **study}) == []
+
+
+@pytest.mark.parametrize("study", ["mc", "coupling_loop", "margin_loop"])
+def test_each_status_answer_names_the_links_a_mark_has_settled(monkeypatch, study):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from routers import results
+
+    rows = loop_scope(_net(towards_grid=1.0)).site_assumed
+    record = {"status": "done", "site_assumed": rows}
+    if study == "mc":
+        record = {"status": "done", "result": {"metrics": {"site_assumed": rows}}}
+    monkeypatch.setattr(results.PyPSAService, "get_network", lambda: _net(critical=("site",)))
+    monkeypatch.setitem(results._state, study, record)
+    monkeypatch.setattr(results._study_state, "edited_since", lambda st: True)
+    app = FastAPI()
+    app.include_router(results.results_router)
+    path = next(r.path for r in results.results_router.routes
+                if r.path.endswith(f"/{study}") and "GET" in r.methods)
+    assert TestClient(app).get(path).json()["sites_marked"] == ["tie"]

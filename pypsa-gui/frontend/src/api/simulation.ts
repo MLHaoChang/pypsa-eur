@@ -308,6 +308,8 @@ export interface SiteAssumed {
   site_critical: string[]
   grid_critical: string[]
   hub_study_differs: boolean
+  /** Why this side was taken: a part of ``text``. */
+  reason?: string
   /** The sentence every surface shows. */
   text: string
 }

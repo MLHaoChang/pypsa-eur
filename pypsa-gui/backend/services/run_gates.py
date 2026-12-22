@@ -273,12 +273,13 @@ FIRM_IMPORT_NOTE = "grid import taken as never failing"
 
 def _assumption_words(loop):
     """What the loop's LOLE verdict rests on: an import taken as never failing
-    (AL-2) and a site side taken from the way a Link is drawn (E4-14); "" when
+    (AL-2) and a site side that the network does not settle (E4-14); "" when
     it rests on neither."""
-    rows = loop.get("site_assumed") if isinstance(loop, dict) else None
-    sites = sorted({str(row["site_bus"]) for row in rows or ()})
-    site = (f"with {' and '.join(f'“{b}”' for b in sites)} taken as the site, because of the way the grid link "
-            "is drawn; if that is wrong, mark a critical bus on the site's side") if sites else ""
+    from services.adequacy.eh_stages import site_step
+
+    rows = (loop.get("site_assumed") if isinstance(loop, dict) else None) or ()
+    site = "; ".join(f"with “{row['site_bus']}” taken as the site, {row['reason']}; if that is wrong, {site_step(row)}"
+                     for row in rows)
     notes = loop.get("fleet_notes") if isinstance(loop, dict) else None
     firm = [n for n in (notes or ()) if isinstance(n, str) and n.startswith(FIRM_IMPORT_NOTE)]
     taken = ("the verdict rests on an import taken as firm: " + "; ".join(firm)) if firm else ""

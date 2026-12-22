@@ -420,8 +420,9 @@ def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
 
 
 @pytest.mark.parametrize("firm", [False, True])
+@pytest.mark.parametrize("both", [False, True], ids=["no critical bus", "one on each side"])
 def test_the_lole_rule_names_the_bus_taken_as_the_site(
-    granted, ok, loops, monkeypatch, firm
+    granted, ok, loops, monkeypatch, firm, both
 ):
     """E4-14: a goal met on an assumed site side says which bus was taken, beside
     any import taken as never failing."""
@@ -433,6 +434,9 @@ def test_the_lole_rule_names_the_bus_taken_as_the_site(
             "site_bus": "hub",
             "grid_bus": "grid",
             "hub_study_differs": False,
+            "site_critical": ["hub"] if both else [],
+            "grid_critical": ["grid"] if both else [],
+            "reason": "because the link “tie” is drawn from “grid” to “hub”",
         }
     ]
     loops.finish_with(
@@ -447,7 +451,9 @@ def test_the_lole_rule_names_the_bus_taken_as_the_site(
     row = _engine_row(record)
     assert row["verdict"] == "pass"
     assert row["facts"][0]["loop"]["site_assumed"] == rows
-    assert "with “hub” taken as the site" in row["note"]
+    assert "with “hub” taken as the site, because the link “tie” is drawn from “grid” to “hub”" in row["note"]
+    assert ("take the critical mark off the side that is not the site" in row["note"]) is both
+    assert ("mark a critical bus on the site's side" in row["note"]) is not both
     assert (never in row["note"]) is firm
 
 

@@ -393,15 +393,18 @@ def _link_sides(n, links, comp, by_comp, crit):
     the site; the only side with load is; a Link that can carry power one way
     only brings it to the site; a Link between two sides another Link settled
     follows that one. Where nothing decides, a Link drawn from the site and one
-    drawn from the grid are mirror images: ``bus0`` is taken as the grid, and
-    ``assumed`` holds a row for it."""
+    drawn from the grid are mirror images: ``bus0`` is taken as the grid.
+    ``assumed`` holds a row for that, and for a side taken by its load against
+    the Link's only direction or, if it carries power both ways, against the
+    way it is drawn: a plant without load may sell to a town on the grid's
+    side."""
     from services.adequacy.archetypes import _component_load
 
     load = _load_by_bus(n)
     loaded = {c: any(b in load for b in buses) for c, buses in by_comp.items()}
     sides: dict[str, tuple[str, str]] = {}
     settled: dict[tuple[int, int], tuple[int, int]] = {}
-    open_links = []
+    open_links, doubtful = [], {}
     for lk in links:
         b0, b1 = str(n.links.at[lk, "bus0"]), str(n.links.at[lk, "bus1"])
         c0, c1 = comp[b0], comp[b1]
@@ -411,6 +414,8 @@ def _link_sides(n, links, comp, by_comp, crit):
             site_first = crit0
         elif loaded[c0] != loaded[c1]:
             site_first = loaded[c0]
+            if site_first != (reverse and not forward):
+                doubtful[lk] = f"only the “{b0 if site_first else b1}” side has load"
         elif forward != reverse:
             site_first = reverse
         else:
@@ -426,14 +431,20 @@ def _link_sides(n, links, comp, by_comp, crit):
         side = [b for b in sorted(by_comp[comp[bus]]) if b in load]
         return bus if bus in load or not side else max(side, key=load.get)
 
-    assumed = []
+    assumed, told = [], set()
     weight = None
-    for lk in open_links:
+    for lk in [*doubtful, *open_links]:
         g, h = sides[lk]
-        known = settled.get((min(comp[g], comp[h]), max(comp[g], comp[h])))
-        if known is not None:
-            sides[lk] = (g, h) if comp[g] == known[0] else (h, g)
+        pair = (min(comp[g], comp[h]), max(comp[g], comp[h]))
+        if lk not in doubtful:
+            known = settled.get(pair)
+            if known is not None:
+                sides[lk] = (g, h) if comp[g] == known[0] else (h, g)
+                continue
+            settled[pair] = (comp[g], comp[h])
+        elif pair in told:
             continue
+        told.add(pair)
         # ``hub_boundary_copy`` takes the side without the PoC, else the side
         # with the largest load, whichever way the Link is drawn.
         if ("eh_role" in n.links.columns
@@ -444,17 +455,16 @@ def _link_sides(n, links, comp, by_comp, crit):
             poc = {b for b in by_comp[comp[g]] | by_comp[comp[h]]
                    if _truthy(n.buses.at[b, "eh_poc"])}
             differs = not (poc & by_comp[comp[g]])
-        settled[min(comp[g], comp[h]), max(comp[g], comp[h])] = (comp[g], comp[h])
         # A critical bus on neither side, or on both: then these say where.
         site_critical, grid_critical = (sorted(by_comp[comp[b]] & crit) for b in (h, g))
         both = "both sides have a critical bus and " if site_critical else ""
+        reason = f"because {both}{doubtful.get(lk, f'the link “{lk}” is drawn from “{g}” to “{h}”')}"
         assumed.append({"link": lk, "site_bus": h, "grid_bus": g,
                         "site_mark": to_mark(h), "grid_mark": to_mark(g),
                         "site_critical": site_critical, "grid_critical": grid_critical,
-                        "hub_study_differs": differs,
-                        "text": (f"This figure takes “{h}” as the site and “{g}” as the "
-                                 f"grid side, because {both}the link “{lk}” is drawn from “{g}” "
-                                 f"to “{h}”. If that is wrong, the figure is wrong too.")})
+                        "hub_study_differs": differs, "reason": reason,
+                        "text": (f"This figure takes “{h}” as the site and “{g}” as the grid side, {reason}. "
+                                 "If that is wrong, the figure is wrong too.")})
     return sides, assumed
 
 
@@ -878,13 +888,17 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
     return note
 
 
+def site_step(row: dict) -> str:
+    """What settles a ``FleetScope.site_assumed`` row, as a step to take."""
+    return ("take the critical mark off the side that is not the site" if row.get("grid_critical")
+            else "mark a critical bus on the site's side")
+
+
 def site_assumed_note(row: dict) -> str:
     """The sentence for one ``FleetScope.site_assumed`` row (E4-14)."""
     other = (f" The hub study takes “{row['grid_bus']}” as the site."
              if row.get("hub_study_differs") else "")
-    step = ("take the critical mark off the side that is not the site" if row.get("grid_critical")
-            else "mark a critical bus on the site's side")
-    return f"{row['text']}{other} To settle it, {step}."
+    return f"{row['text']}{other} To settle it, {site_step(row)}."
 
 
 def sites_marked_since(rows, n) -> list[str]:
