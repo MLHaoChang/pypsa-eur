@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 
 from tests import test_viewer_role_gate as gate
@@ -92,12 +93,12 @@ def test_no_open_network_still_lists_the_goal_rows(client, api_project, monkeypa
 def test_a_write_beginning_between_the_two_reads_is_a_409(
     client, api_project, monkeypatch
 ):
-    """The epoch moves between the read and its re-check, on both tries: the
+    """The epoch moves between the read and its re-check, on every try: the
     rows read are never kept, and the answer is network_busy."""
     name = api_project("gaps_epoch")
     from services import study_chain
 
-    epochs = iter(range(2, 100, 2))
+    epochs = itertools.count(2, 2)
     monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs))
     r = client.get(f"/api/projects/{name}/study-chain/assumptions")
     assert r.status_code == 409

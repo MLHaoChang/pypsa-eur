@@ -1,0 +1,35 @@
+# affected-tests 2026-12-22 05:19:29 33 files, 4 jobs
+tests/test_campus_electrical_router.py  PASS  30p 0f  38s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  121s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  165s
+tests/test_catalogue_settings.py  PASS  75p 0f  32s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  491s
+tests/test_dc40c_poc_ramp_source.py  PASS  70p 0f  191s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f  621s
+tests/test_dc_hires_settings_routes.py  PASS  70p 0f  49s
+tests/test_dc_cooling_plant.py  PASS  166p 0f  280s
+tests/test_dc_load_smoothing_routes.py  PASS  16p 0f  27s
+tests/test_dc_cooling_plant_update.py  PASS  39p 0f  310s
+tests/test_grid_code_setting.py  PASS  32p 0f  81s
+tests/test_lv08_bcampus_tools.py  PASS  95p 0f  89s
+tests/test_report_study_inputs_load.py  FAIL  28p 1f  37s
+tests/test_study_chain_availability.py  PASS  28p 0f  40s
+tests/test_dc_load_update.py  PASS  55p 0f  329s
+tests/test_study_chain_basis.py  PASS  128p 0f  76s
+tests/test_study_chain_data_gaps.py  PASS  28p 0f  29s
+tests/test_study_chain_basis_route.py  PASS  37p 0f  57s
+tests/test_study_chain_data_gaps_route.py  FAIL  7p 1f  26s
+tests/test_study_chain_data_request.py  PASS  26p 0f  25s
+tests/test_study_chain_data_request_route.py  PASS  15p 0f  31s
+tests/test_study_chain_pq_check.py  PASS  62p 0f  40s
+tests/test_study_chain_mix.py  PASS  87p 0f  91s
+tests/test_study_chain_pq_record.py  PASS  62p 0f  82s
+tests/test_study_chain_quiet_read.py  PASS  10p 0f  17s
+tests/test_study_chain_pq_view.py  PASS  56p 0f  69s
+tests/test_study_chain_record.py  PASS  68p 0f  33s
+tests/test_dc_load_candidates.py  PASS  47p 0f  758s
+tests/test_study_chain_routes.py  PASS  51p 0f  67s
+tests/test_study_chain_store.py  PASS  34p 0f  28s
+tests/test_study_chain_stage_limits.py  PASS  22p 0f  63s
+tests/test_campus_electrical_service.py  PASS  135p 0f  1568s
+DONE 31 pass, 2 fail, 1606s
