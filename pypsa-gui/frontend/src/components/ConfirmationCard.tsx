@@ -81,7 +81,7 @@ function guidedConfirmWording(tool: string, tier: string): { header: string; not
 // name in words>". Expert never reads this.
 const _str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
 const _count = (v: unknown): number | null => (Array.isArray(v) ? v.length : null)
-const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string> = {
+const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>, openProject: string | null) => string> = {
   live_fetch_tariff: () => 'Read a published tariff from an official site',
   run_eh_study: (a) => {
     const n = typeof a.budget_solves === 'number' && Number.isFinite(a.budget_solves) ? a.budget_solves : null
@@ -133,10 +133,12 @@ const GUIDED_CARD_SUMMARY: Record<string, (a: Record<string, unknown>) => string
     const n = _str(a.project_id) ?? _str(a.name)
     return n ? `Open the project ${n}` : 'Open another project'
   },
-  save_project: (a) => {
+  save_project: (a, openProject) => {
     const n = _str(a.name)
     const base = n ? `Save the project ${n}` : 'Save the project'
-    return a.force === true ? `${base}, overwriting the saved version` : base
+    if (a.force !== true || !n) return base
+    // `force` also replaces the chat of a project that is not the open one (CHAT-COPY-1).
+    return `${base}, overwriting its saved version${n === openProject ? '' : ' and its chat history'}`
   },
   // P26 gate B2: every destructive and execution tool names its target
   // (BE/services/chat_tools_schema.py safety tiers), because the raw call is
@@ -233,9 +235,9 @@ for (const t of ['export_to_csv', 'export_to_excel', 'export_preview_png', 'expo
   GUIDED_CARD_SUMMARY[t] = (a) => (_str(a.filename) ? `Export the file ${a.filename}` : 'Export a file')
 }
 
-export function guidedCardSummary(tool: string, args: Record<string, unknown>): string {
+export function guidedCardSummary(tool: string, args: Record<string, unknown>, openProject: string | null = null): string {
   const f = Object.prototype.hasOwnProperty.call(GUIDED_CARD_SUMMARY, tool) ? GUIDED_CARD_SUMMARY[tool] : null
-  if (f) return f(args ?? {})
+  if (f) return f(args ?? {}, openProject)
   const target = _identifying(args ?? {})
   return `The assistant wants to use ${tool.replace(/_/g, ' ')}${target ? ` on ${target}` : ''}`
 }
@@ -318,6 +320,8 @@ export function ConfirmationCard() {
   const target = pending?.session_id ?? sessionId
   const appendMessage = useChatStore((s) => s.appendMessage)
   const uiMode = useUIStore((s) => s.uiMode)
+  // The server's, never the tab's: another tab's import can close the project unseen here.
+  const openProject = pending?.open_project ?? null
   // P27b gate note 6: approving runs the write on the BACKEND's project — while
   // this tab and the backend disagree, Approve waits (Deny writes nothing).
   const projectMismatch = useUIStore((s) => s.projectMismatch)
@@ -552,7 +556,7 @@ export function ConfirmationCard() {
               || (edit && ((SAYS_HEADLINE.has(edit.tool) && edit.says) || editCardWords(edit) || edit.says))
               || sweep?.says || step?.says || (pending.external
               ? shortMcpToolName(pending.tool_name)
-              : guidedCardSummary(pending.tool_name, pending.args))}
+              : guidedCardSummary(pending.tool_name, pending.args, openProject))}
           </div>
           {/* P26 gate B2: a destructive card shows its raw call by default.
               LC-47 (UX (16)): a change set's rows are its detail. */}
@@ -571,7 +575,7 @@ export function ConfirmationCard() {
             {/* Study harness 10a (UX (14)): a runner-issued native card says what it runs, not "The assistant wants". */}
             {(changeSet && (pickMax !== null ? `Pick up to ${pickMax} of ${changeSet.items.length} cases to solve` : `${changeSet.items.length} changes proposed for this step`))
               || (edit?.kind === 'native' && edit.says) || step?.says || (pending.external
-              ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args))}
+              ? shortMcpToolName(pending.tool_name) : guidedCardSummary(pending.tool_name, pending.args, openProject))}
           </div>
           {/* UX (#1332, #1575): a runner-issued native card's args are only its digest; a hash is never a user row. */}
           {!isChangeSet && edit?.kind !== 'native' && Object.keys(pending.args ?? {}).length > 0 && (

@@ -1704,7 +1704,11 @@ TOOLS: list[dict[str, Any]] = [
         "Save active network as projects/<name>/. DESTRUCTIVE — overwrites "
         "existing data. The v6-F1 backend guard at projects.py:976-992 "
         "INSIDE ctx.mutation_lock refuses cross-project overwrite unless "
-        "force or rebind. Safety: destructive.",
+        "force or rebind. force=true over a project that is not the open one "
+        "also replaces that project's chat history: tell the user before you "
+        "ask for it. After a network import no project is open; to save back "
+        "under the same name and keep its chat, leave force out. "
+        "Safety: destructive.",
         {
             "name": {"type": "string"},
             "force": {"type": "boolean"},

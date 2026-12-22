@@ -325,9 +325,9 @@ export default function ProjectsHomePage() {
   // the sidebar's newProjectMut, minus the save-the-active-project step: on
   // this page nothing is resident in the workbench yet.
   const createBlank = useMutation({
-    mutationFn: async (name: string) => {
+    mutationFn: async ({ name, overwrite }: { name: string; overwrite: boolean }) => {
       await networkApi.resetNetwork()
-      await projectsApi.save(name, true) // force: the user explicitly named it
+      await projectsApi.save(name, overwrite) // force only after the wizard's overwrite warning
       return name
     },
     onSuccess: (name: string) => {
@@ -810,7 +810,7 @@ export default function ProjectsHomePage() {
           initialCloneSource={wizardTab === 'clone' ? duplicateOf : undefined}
           isPending={createBlank.isPending}
           onClose={closeWizard}
-          onConfirm={name => createBlank.mutate(name)}
+          onConfirm={(name, overwrite) => createBlank.mutate({ name, overwrite })}
           onDecisionStart={() => navigate('/app')}
         />
       )}
