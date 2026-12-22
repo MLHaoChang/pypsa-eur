@@ -128,7 +128,8 @@ A cable or bus that first fails in a re-check becomes a need then.
 5. The loop stops when every check passes, when a need runs out of
    candidates (it is reported unresolved, with the failing check, and the
    state with its last candidate is re-checked once more so the report is
-   an AC result), when a re-solve does not converge, or at ``max_iter``.
+   an AC result), when a re-solve does not converge and the overloads of
+   its other cases are repaired, or at ``max_iter``.
 
 **Timing.** Each asset is chosen once for the whole horizon, sized for the
 worst period, and invested in the first period that needs it:

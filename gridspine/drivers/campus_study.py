@@ -173,6 +173,7 @@ import shutil
 import tempfile
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 
 import pandas as pd
 import yaml
@@ -1858,24 +1859,43 @@ def _vs_net(vn_kv, e_pu, sk_min_mva, rx, c, f_hz):
     return net
 
 
-def _unsolved_imports(lf_pcc, pcc, period):
-    """``{hour: import_mw}`` of the period's sized hours whose intact load flow found no solution: the import of
-    the capacity expansion (``PCC_CSV``), which stands without a load flow and has no campus losses in it."""
-    rows = lf_pcc[(lf_pcc["period"] == period) & (lf_pcc["case"] == "intact") & ~lf_pcc["converged"].astype(bool)]
-    model = pcc[(pcc["period"] == period) & pcc["hour"].isin(rows["hour"])]
-    return {int(h): float(p) for h, p in zip(model["hour"], model["import_mw"])}
+class _Imports(NamedTuple):
+    """The imports of one period's sized hours in the capacity expansion (``PCC_CSV``), MW, without the campus
+    losses: ``{hour: MW}`` of the hours whose intact load flow has a solution and of those without one, and the
+    largest losses a solution adds (0 without one)."""
+    solved: dict
+    unsolved: dict
+    losses: float
 
 
-def _vs_period(lf, bus, period, rated_mw, unsolved=None):
+def _imports(lf_pcc, pcc, period) -> _Imports:
+    rows = lf_pcc[(lf_pcc["period"] == period) & (lf_pcc["case"] == "intact")].set_index("hour")
+    model = pcc[pcc["period"] == period].set_index("hour")["import_mw"].astype(float)
+    model = model[model.index.isin(rows.index)]
+    ok = rows["converged"].astype(bool).reindex(model.index)
+    more = (rows["p_mw"].astype(float) - model)[model.index[ok]]
+    return _Imports({int(h): float(x) for h, x in model[ok].items()}, {int(h): float(x) for h, x in model[~ok].items()},
+                    max(0.0, float(more.max())) if len(more) else 0.0)
+
+
+def _unsolved_note(imports) -> str:
+    """The hours without a load flow solution, by name ("" when there is none)."""
+    names = ", ".join(f"hour {h} ({x:.4g} MW)" for h, x in sorted(imports.unsolved.items()))
+    return f"no load flow solution at {names}, import in the capacity expansion" if names else ""
+
+
+def _vs_period(lf, bus, period, rated_mw, imports=_Imports({}, {}, 0.0)):
     """The operating point of one period from its converged intact hours: ``(planned_mw, planned_from, pf,
-    pf_note, e_pu, e_note, hour)``, or the reason there is none (a string). ``unsolved``
-    (``_unsolved_imports``): an hour without a solution binds with its import when that is the largest."""
+    pf_note, e_pu, e_note, hour)``, or the reason there is none (a string). An hour without a
+    solution (``imports``) binds with its import in the capacity expansion and the largest losses of the others,
+    when that is the largest."""
     from gridspine.static.voltage_stability import VoltageStabilitySettings
 
     pcc = lf["pcc"]
     rows = pcc[(pcc["period"] == period) & (pcc["case"] == "intact") & pcc["converged"].astype(bool)]
     if rows.empty and rated_mw is None:
-        return "no converged hour and no rated import (the connection capacity)"
+        return "; ".join(x for x in ("no converged hour and no rated import (the connection capacity)",
+                                     _unsolved_note(imports)) if x)
     pf_default = VoltageStabilitySettings().pf
     peak = hour = None
     pf, pf_note = pf_default, f"no converged hour: probe power factor {pf_default:g} (lagging, the default)"
@@ -1902,12 +1922,13 @@ def _vs_period(lf, bus, period, rated_mw, unsolved=None):
         planned, frm = rated_mw, f"planned load {rated_mw:.4g} MW: the rated import (the connection capacity) binds"
     else:
         return "no converged hour imports from the grid and no rated import (the connection capacity) is entered"
-    if unsolved:
-        lost = max(unsolved, key=unsolved.get)
-        if unsolved[lost] > planned:
-            planned = unsolved[lost]
-            frm = (f"planned load {planned:.4g} MW: the import of hour {lost} in the capacity expansion binds; the "
-                   "load flow found no solution there, so the campus losses are not in it")
+    if imports.unsolved:
+        lost = max(imports.unsolved, key=imports.unsolved.get)
+        if imports.unsolved[lost] + imports.losses > planned:
+            planned = imports.unsolved[lost] + imports.losses
+            frm = (f"planned load {planned:.4g} MW: the import of hour {lost} in the capacity expansion binds, with "
+                   f"{imports.losses:.3g} MW for the campus losses, the most of the hours with a solution")
+        frm = f"{frm}; {_unsolved_note(imports)}"
     return planned, frm, pf, pf_note, e_pu, e_note, hour
 
 
@@ -1923,7 +1944,7 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     weakest grid state and campus-internal outages do not move the grid-side
     nose. Per period the probe is the largest of the converged PCC imports,
     the rated import (``p_connection_mw``) and the imports of the hours
-    without a load flow solution (``_unsolved_imports``), at the max-import
+    without a load flow solution (``_imports``), at the max-import
     hour's lagging power factor; the source EMF is the lowest converged PCC
     voltage of the period when below 1.0 pu. ``profile`` is accepted with the
     other screens' signature; the limits are the readiness rows'."""
@@ -1965,7 +1986,7 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     periods = sorted(int(x) for x in pcc["period"].unique())
     rows, notes = [], []
     for period in periods:
-        op = _vs_period(lf, name, period, rated_mw, _unsolved_imports(lf["pcc"], pcc, period))
+        op = _vs_period(lf, name, period, rated_mw, _imports(lf["pcc"], pcc, period))
         base = {"period": period, "sk_min_mva": sk, "rx_min": rx, "c": c, "vn_kv": vn}
         if isinstance(op, str):
             rows.append({**base, "verdict": VS_NO_OPERATING_POINT, "note": op})
@@ -2124,10 +2145,10 @@ def _gc03_hours(run_dir, periods):
     the sized run (``LF_PCC_CSV``, ``p_mw`` > 0 imports), or the reason none.
     A period that never exports labels its second hour "min_import".
 
-    An hour without a solution that imports or exports more than those, by
-    the capacity expansion (``_unsolved_imports``), comes first under the same
-    label: it is screened too, and one whose base case does not converge
-    there fails the screen."""
+    An hour without a solution that imports or exports more than every hour
+    with one, both by the capacity expansion (``_imports``), comes first: it
+    is screened too, and one whose base case does not converge there fails
+    the screen."""
     pcc = pd.read_csv(_require(Path(run_dir), LF_PCC_CSV))
     model = pd.read_csv(_require(Path(run_dir), PCC_CSV)) if not pcc["converged"].astype(bool).all() else None
     out = {}
@@ -2141,12 +2162,13 @@ def _gc03_hours(run_dir, periods):
         # A period that never exports has no export hour: its least-import hour is named so.
         low = "max_export" if float(p.min()) < 0 else "min_import"
         out[period] = [("max_import", imp)] + ([] if exp == imp else [(low, exp)])
-        lost = {} if model is None else _unsolved_imports(pcc, model, period)
-        if lost:
+        found = _Imports({}, {}, 0.0) if model is None else _imports(pcc, model, period)
+        if found.unsolved:
+            lost, solved = found.unsolved, found.solved.values()
             most, least = max(lost, key=lost.get), min(lost, key=lost.get)
-            above = [("max_import", most)] if lost[most] > float(p.max()) else []
-            below = [("max_export" if lost[least] < 0 else low, least)] if lost[least] < float(p.min()) else []
-            out[period] = above + [x for x in below if x[1] != most or not above] + out[period]
+            above = [("max_import", most)] if lost[most] > max(solved) else []
+            below = [("max_export" if lost[least] < 0 else low, least)] if lost[least] < min(solved) else []
+            out[period] = above + below + out[period]
     return out
 
 
@@ -2198,7 +2220,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     periods = sorted(int(x) for x in hourly["period"].unique())
     rows, notes, not_converged, unscreened = [], [], [], []
     emergency = False
+    lf_pcc, model = pd.read_csv(_require(run_dir, LF_PCC_CSV)), campus_tables(run_dir)[1]
     for period, hours in _gc03_hours(run_dir, periods).items():
+        if left := _unsolved_note(_imports(lf_pcc, model, period)):
+            notes.append(f"period {period}: {left}")
         if isinstance(hours, str):
             # the intact load flow failed at every hour: a violation, never a skip
             notes.append(f"period {period}: {hours}; not screened")

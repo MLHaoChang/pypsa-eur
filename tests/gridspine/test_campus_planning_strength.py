@@ -327,9 +327,10 @@ def test_a_period_that_exports_names_its_max_export_hour(tmp_path):
     "lost_mw, first",
     [
         ([9.0], [("max_import", 3)]),
-        ([8.0], []),
-        ([2.0], []),
-        ([1.0], [("min_import", 3)]),
+        ([7.6], [("max_import", 3)]),  # less than the 8 MW solved, more than its 7.5
+        ([7.5], []),
+        ([1.5], []),
+        ([1.4], [("min_import", 3)]),
         ([-1.0], [("max_export", 3)]),
         ([9.0, -1.0], [("max_import", 3), ("max_export", 4)]),
     ],
@@ -339,7 +340,9 @@ def test_an_hour_without_a_solution_is_screened_when_it_is_beyond_the_others(
 ):
     solved, n = [5.0, 2.0, 8.0], 3 + len(lost_mw)
     base = {"period": 2030, "hour": range(n)}
-    pd.DataFrame({**base, "import_mw": solved + lost_mw}).to_csv(
+    # the solutions have losses that the capacity expansion does not know: 0.5 MW
+    model = [p - 0.5 for p in solved] + lost_mw
+    pd.DataFrame({**base, "import_mw": model}).to_csv(
         tmp_path / "campus_pcc.csv", index=False
     )
     lost = [float("nan")] * len(lost_mw)
@@ -431,6 +434,10 @@ def test_the_largest_import_is_screened_and_fails_when_it_has_no_solution(sized)
     out = planning_campus(sized)
     assert out["verdict"] == "fail"
     assert out["not_converged"] == ["period 2030 hour 1 (max_import)"]
+    assert any(
+        n.startswith("period 2030: no load flow solution at hour 1 (")
+        for n in out["notes"]
+    )
 
 
 def test_an_empty_set_is_not_evaluated_never_pass(sized):
