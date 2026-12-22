@@ -557,6 +557,26 @@ def test_a_chiller_as_efficient_as_free_cooling_counts_as_a_chiller(storage):
         assert price.max() == pytest.approx(price.min()) and price.min() > 0
 
 
+@pytest.mark.parametrize(
+    ("fan", "told_apart"),
+    [
+        (0.5, True),  # free cooling at 2, below every chiller hour
+        (1 / 3, False),  # at cop_min
+        (0.2, False),  # at cop_design
+        (0.1, True),  # at 10, above
+    ],
+)
+def test_the_modes_are_told_apart_only_outside_the_chillers_range(fan, told_apart):
+    plant = {
+        "type": "evaporative",
+        "cop_design": 5.0,
+        "cop_min": 3.0,
+        "free_cooling_fan_mw_e_per_mw_th": fan,
+    }
+    ratio = P._fan_ratio(_spec(cooling=plant).cooling)
+    assert ratio == (fan if told_apart else None)
+
+
 def test_an_hours_mode_is_read_from_the_demand_written_not_the_one_served():
     n = _build(_spec(cooling={"type": "evaporative"}))
     want = P.flows(n)["heat_rejected"]
