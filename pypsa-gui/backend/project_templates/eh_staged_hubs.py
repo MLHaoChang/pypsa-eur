@@ -55,8 +55,7 @@ MG_LOAD_SCALE = {2027: {"residential": 1.0, "hospital_load": 1.0},
                  2030: {"residential": 1.2, "hospital_load": 1.1},
                  2035: {"residential": 1.4, "hospital_load": 1.2}}
 
-H2_EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "h2_storage",
-               "fuel_cell")
+H2_EXISTING = ("wind_farm", "solar_park", "site_battery", "electrolyser", "h2_storage")
 MG_EXISTING = ("pv_plant", "wind_turbines", "diesel_1", "diesel_2", "diesel_3",
                "island_battery", "hospital_feeder")
 
@@ -140,8 +139,7 @@ def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
     years, offtake = plan.years, plan.values
     n = T.build_eh_h2_hub()
     # The single-year candidates give way to one row per period; the fuel
-    # cell is the existing 10 MW unit (the pack's fuel cell lives 10 years,
-    # so a staged one would retire inside the horizon).
+    # cell is a 10 MW unit bought with the first period, at the pack's price.
     for comp, name in (("Generator", "wind_new"), ("Generator", "solar_new"),
                        ("StorageUnit", "bess_new")):
         n.remove(comp, name)
@@ -149,7 +147,7 @@ def build_eh_h2_hub_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
             df = getattr(n, frame).p_max_pu
             if name in df.columns:
                 df.drop(columns=name, inplace=True)
-    n.links.loc["fuel_cell", ["p_nom_extendable", "p_nom"]] = [False, 10.0]
+    n.links.loc["fuel_cell", ["p_nom_extendable", "p_nom", "build_year"]] = [False, 10.0, years[0]]
     # The offtake as a series, so each period scales it.
     n.loads_t.p_set["h2_offtake"] = np.full(len(n.snapshots), offtake[years[-1]])
     n.loads.at["h2_offtake", "p_set"] = 0.0
@@ -628,7 +626,7 @@ def _h2_single_meta(T, meta: dict, planning=None) -> dict:
                                           + ": overnight cost 0, lifetime unlimited",
          "source": "assumed",
          "note": "in service and sunk: no capex in the case; the candidates the plan builds "
-                 "(the fuel cell above its 10 MW floor included) are the investments. The "
+                 "(the fuel cell, at least 10 MW, included) are the investments. The "
                  "solve is unchanged"},
         {"item": "finance inputs", "value": "the staged hub's: nominal EUR, escalation 2 %/yr, "
                                             f"all equity at 7 %, close {first - 1}-01-01, "
@@ -686,10 +684,11 @@ def _h2_meta(T, planning=None) -> dict:
              "source": "assumed",
              "note": "each period is one representative week standing for several years, so no "
                      "energy is carried from one period into the next"},
-            {"item": "fuel cell", "value": "the existing 10 MW unit, overnight cost 0 (sunk), "
+            {"item": "fuel cell", "value": "a 10 MW unit bought in the first period at the pack's price, "
                                           "no staged candidate",
              "source": "assumed",
-             "note": "the pack's fuel cell lives 10 years: a staged one would retire before 2045"},
+             "note": "it lives 10 years: the investment case buys it again after that, and the plan "
+                     "runs without it in a period that starts later"},
             *_h2_case_rows(y0),
             *T.H2_ISLAND_LEDGER, {**H2_ISLAND_ROWS, "note": _measured(H2_ISLAND_ROWS["note"], plan)},
         ],
