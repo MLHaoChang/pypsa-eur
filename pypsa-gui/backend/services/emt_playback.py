@@ -138,7 +138,13 @@ def read(project, run_dir) -> EmtInputs:
         playback = Playback(reason=why) if why else _playback(project, d, ctx)
         status["emt_playback"] = _playback_status(playback)
     if started:
-        cited = {"reason": why} if why else _chain_record(d, ctx)
+        try:
+            cited = {"reason": why} if why else _chain_record(d, ctx)
+        except (
+            OSError,
+            ValueError,
+        ):  # the chain also reads the grid code and the template's defaults
+            cited = {"reason": RECORD_UNREADABLE}
         stage, fingerprint = cited.get("stage"), cited.get("fingerprint")
         status["chain_record"] = cited
     return EmtInputs(playback, fingerprint, stage, status)

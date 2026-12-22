@@ -951,6 +951,29 @@ def test_a_chain_store_that_cannot_be_read_is_said(site):
     assert status["chain_record"]["reason"]
 
 
+@pytest.mark.parametrize(
+    "error", [PermissionError(13, "Permission denied"), ValueError("not a profile")]
+)
+def test_an_error_while_the_chain_is_read_is_a_reason(site, monkeypatch, error):
+    """W7: the chain also reads the grid code and the template's defaults; an error there costs neither the bundles
+    nor the playback."""
+    hires, digest = _generate(site)
+    _record(site, "planning", _saved_fingerprint(site))
+
+    def broken(*a, **k):
+        raise error
+
+    monkeypatch.setattr(study_chain, "chain_state", broken)
+    status = _bundles(site)
+    assert status["bundles"] and "error" not in status
+    assert status["chain_record"] == {"reason": E.RECORD_UNREADABLE}
+    assert status["emt_playback"] == {
+        "windows": 2,
+        "hires_digest": hires.digest,
+        "smoothing_digest": digest,
+    }
+
+
 def _live(site, change=None):
     """The saved network as a live context, with ``change`` made to it."""
     ctx = PyPSAService.build_context()
