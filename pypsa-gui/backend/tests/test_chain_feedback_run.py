@@ -798,3 +798,96 @@ def test_a_plan_counts_as_written_only_for_this_converged_run(monkeypatch, log, 
     full = {"run_id": "run-1", "status": "converged", "record": "fp-record"}
     monkeypatch.setattr(S, "read", lambda d: None if log is None else {**full, **log})
     assert FR._wrote_planning("sd", "run-1") is wrote
+
+
+# ── a log from anywhere, and what it may say (security review) ─────────────
+
+
+@pytest.mark.parametrize(
+    "until", [1e18, float("inf"), 10**400, float("nan"), "soon", None]
+)
+def test_a_lease_no_worker_sets_counts_as_expired(tmp_path, monkeypatch, until):
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    log = {"settings": {"owner_replica_id": "far"}, "lease_until": until}
+    assert "lease expired" in FR._gone(log, clock=lambda: 1000.0)
+    furthest = 1000.0 + FR.LEASE_S + FR.CLOCK_MARGIN_S
+    assert FR._gone({**log, "lease_until": furthest}, clock=lambda: 1000.0) is None
+    assert FR._gone({**log, "lease_until": furthest + 1}, clock=lambda: 1000.0)
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"rounds": 5},
+        {"rounds": ["x", None, {}, {"round": True}, {"round": 1, "checks": 3}]},
+        {"rounds": [{"round": 1, "cost": float("nan")}]},
+        {"settings": "x"},
+        {"settings": {"max_rounds": float("inf"), "lease_until": float("inf")}},
+        {"run_id": 7},
+        {"run_id": None, "verdict": {}, "started_at": 3, "not_run": 4},
+        {"status": ["running"]},
+        {"extra": float("nan")},
+    ],
+)
+def test_a_malformed_log_is_read_and_settled_without_its_bad_parts(
+    tmp_path, monkeypatch, part
+):
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    monkeypatch.setattr(FR, "_active_job", lambda key: None)
+    _running_log(tmp_path, owner="far", until=1e18)
+    study_chain.project_meta.update_key(
+        tmp_path,
+        study_chain.META_KEY,
+        lambda st: {**st, "feedback": {**st["feedback"], **part}},
+    )
+    v = FR.view(tmp_path, "o:p")
+    json.dumps(v, allow_nan=False)
+    assert v["run"]["rounds"] == [] and v["checked"]
+    assert not v["state"]["converged"]
+    if "status" not in part:
+        assert v["state"]["status"] == "interrupted"
+    S.start(tmp_path, "run-next")  # nothing in it blocks the next run
+    assert S.read(tmp_path)["run_id"] == "run-next"
+
+
+def test_a_log_of_ours_is_read_as_written(env):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    env.run()
+    stored = study_chain.project_meta.read_key(env.dir, study_chain.META_KEY)
+    assert len(stored["feedback"]["rounds"]) == 2
+    assert S.read(env.dir) == stored["feedback"]
+
+
+def test_no_storage_root_is_written_to_the_log_or_the_attempt(env, monkeypatch):
+    from settings import get_settings
+
+    secret = f"{get_settings().projects_root}/org-id/project-id/network.nc"
+
+    def fails(state):
+        if state["round"] == 2:
+            raise FileNotFoundError(2, "No such file", secret)
+
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}, source=secret)]
+    FakeTemplate.during_plan = fails
+    env.run()
+    log, attempt = S.read(env.dir), _attempt(env.dir)
+    assert log["status"] == "failed" and len(log["rounds"]) == 1
+    text = json.dumps([log, attempt])
+    assert str(get_settings().projects_root) not in text
+    assert "network.nc" in log["verdict"]
+
+
+def test_an_attempts_reason_holds_no_storage_root(env, monkeypatch):
+    from settings import get_settings
+
+    root = str(get_settings().projects_root)
+
+    def finish(*a, **kw):
+        raise OSError(f"cannot write {root}/org-id/x")
+
+    monkeypatch.setattr(S, "finish", finish)
+    env.run()
+    reason = _attempt(env.dir)["reason"]
+    assert root not in reason and "cannot write" in reason

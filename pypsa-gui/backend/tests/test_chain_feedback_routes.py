@@ -116,7 +116,7 @@ def test_a_run_another_process_still_leases_refuses_the_start(
         settings={
             "owner_replica_id": "another-process",
             "job_id": "job-far",
-            "lease_until": time.time() + 600,
+            "lease_until": time.time() + 60,
         },
     )
     r = client.post(_url(name), json=BODY)
@@ -232,6 +232,43 @@ def test_abort_stops_a_queued_run_and_then_has_nothing_to_stop(
     assert paused.get_job(__import__("uuid").UUID(job["id"]))["status"] == "aborted"
     r = client.post(_url(name, "/abort"))
     assert r.status_code == 409 and _kind(r) == "chain_feedback_not_running"
+
+
+def test_a_finished_run_is_not_run_again_from_the_queue(client, api_project, paused):
+    """A copy of the job would be a plain solve with the loop's request as its settings, saved over the project."""
+    name = api_project("cf-again")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    assert client.post(_url(name, "/abort")).status_code == 200
+    r = client.post(f"/api/simulation/queue/{job['id']}/requeue")
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_requeue"
+    assert [j["id"] for j in _jobs(paused)] == [job["id"]]
+
+
+def test_an_imported_log_with_a_far_off_lease_does_not_block_a_start(
+    client, api_project, paused, project_row
+):
+    from services import project_registry
+
+    name = api_project("cf-imported")
+    sd = project_registry.project_dir(project_row(name))
+    S.start(
+        sd,
+        "run-far",
+        settings={"owner_replica_id": "another-process", "lease_until": 1e18},
+    )
+    assert client.post(_url(name), json=BODY).status_code == 202
+    assert S.read(sd)["status"] == "interrupted"
+
+
+def test_a_value_too_large_to_use_is_refused_and_not_echoed_whole(
+    client, api_project, paused
+):
+    name = api_project("cf-huge")
+    for body in ({"budget_s": 10**400}, {"max_rounds": "9" * 100_000}):
+        r = client.post(_url(name), json={"inputs": {}, **body})
+        assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
+        assert len(r.text) < 1000
+    assert _jobs(paused) == []
 
 
 @pytest.mark.parametrize("tail", ["", "/abort"])

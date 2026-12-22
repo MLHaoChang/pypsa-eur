@@ -82,15 +82,59 @@ def artefact_id(run_id: str, k: int) -> str:
 
 
 def read(project_dir) -> dict | None:
-    """The current run's log as stored, or None."""
-    stored = project_meta.read_key(project_dir, study_chain.META_KEY)
-    log = stored.get(LOG_KEY) if isinstance(stored, Mapping) else None
-    return dict(log) if isinstance(log, Mapping) else None
+    """The current run's log as stored, or None; a part no run of ours writes is left out (``_clean``)."""
+    return _log_of(project_meta.read_key(project_dir, study_chain.META_KEY))
 
 
 def _log_of(stored) -> dict | None:
     log = stored.get(LOG_KEY) if isinstance(stored, Mapping) else None
-    return dict(log) if isinstance(log, Mapping) else None
+    return _clean(log) if isinstance(log, Mapping) else None
+
+
+def _plain(value) -> bool:
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    return True
+
+
+def _clean(log: Mapping) -> dict:
+    """The log without the parts of the wrong shape: it travels in a project bundle, so an imported one can hold
+    anything. A log of ours comes back unchanged."""
+    out = {k: v for k, v in log.items() if _plain(v) or k in ("rounds", "settings")}
+    for key in ("run_id", "status", "verdict", "started_at", "ended_at", "record"):
+        if not isinstance(out.get(key, ""), str):
+            del out[key]
+    if "settings" in out:
+        st = out["settings"]
+        out["settings"] = (
+            {k: v for k, v in st.items() if _plain(v)}
+            if isinstance(st, Mapping)
+            else {}
+        )
+    for key in ("rounds", "not_run"):
+        if key in out and not isinstance(out[key], list):
+            out[key] = []
+    if "rounds" in out:
+        out["rounds"] = [r for r in out["rounds"] if _is_round(r)]
+    return out
+
+
+def _is_round(row) -> bool:
+    return (
+        isinstance(row, Mapping)
+        and type(row.get("round")) is int
+        and isinstance(row.get("checks") or {}, Mapping)
+        and _plain(row)
+    )
+
+
+def public_text(text: str) -> str:
+    """``text`` without the server's storage roots: the log is read by viewers and leaves with a bundle export."""
+    from harness.results import _redact_storage_roots
+
+    return _redact_storage_roots(text)
 
 
 def _current(stored, run_id: str) -> dict:
@@ -181,8 +225,8 @@ def constraints_out(row: Mapping, run_id: str) -> list[dict]:
 
 
 def _json(row: Mapping) -> dict:
-    """The row as the log keeps it: plain JSON (a value JSON cannot hold is kept as its text)."""
-    return json.loads(json.dumps(row, default=str, allow_nan=False))
+    """The row as the log keeps it: plain JSON (a value JSON cannot hold is kept as its text), no storage root."""
+    return json.loads(public_text(json.dumps(row, default=str, allow_nan=False)))
 
 
 def _leased(stored, run_id: str, lease) -> dict:
@@ -238,6 +282,7 @@ def finish(
     if status not in FINAL:
         raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
     out: dict = {}
+    verdict = public_text(str(verdict))
 
     def ended(log) -> dict:
         out.clear()

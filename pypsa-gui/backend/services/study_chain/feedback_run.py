@@ -22,7 +22,8 @@ same way and writes no planning record. Either way the finished rounds stay, fro
 heartbeat renews every ``RENEW_S``. A round, the end and each renewal are written only while this process owns
 the log, the lease is unexpired, the job is running and the run is current, all read in the one locked change
 (``feedback_store``'s ``lease``). ``settle`` ends a running log ``interrupted`` when its own job is gone from this
-process, or, for another process's log, only once its lease has expired.
+process, or, for another process's log, only once its lease has expired; a lease further ahead than any worker sets
+(an imported log can hold one) counts as expired.
 
 **Admission (F7, K3).** One job per project (``enqueue_unique``) is the exclusion across processes; ``_LOCK`` only
 orders this process's start, settle and abort. A #3008 sensitivity chain between its steps holds no job, so its
@@ -52,6 +53,8 @@ logger = logging.getLogger(__name__)
 #: How long a lease lasts, and how often the worker renews it.
 LEASE_S = 120.0
 RENEW_S = 30.0
+#: How far another process's clock may run ahead: a lease further off than ``LEASE_S`` plus this is none of ours.
+CLOCK_MARGIN_S = 60.0
 STAGE = "planning"
 COULD_NOT_CHECK = (
     "could not check the run's job just now: this shows the log as last written"
@@ -115,7 +118,7 @@ def _settings(log: Mapping) -> dict:
 def _lease_until(log: Mapping) -> float:
     try:
         return float(log.get("lease_until") or _settings(log).get("lease_until") or 0.0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
 
 
@@ -161,7 +164,7 @@ def _gone(log: Mapping, clock: Callable[[], float] = time.time) -> str | None:
         if state in ("queued", "running"):
             return None
         return f"its job is {state or 'gone'} and the run did not record its end"
-    if _lease_until(log) > clock():
+    if 0 < _lease_until(log) - clock() <= LEASE_S + CLOCK_MARGIN_S:
         return None  # another process's live lease: never settled from here
     return "its worker's lease expired (the app restarted or the worker stopped)"
 
@@ -178,7 +181,9 @@ def _fail_attempt(project_dir, reason: str, run_id: str) -> None:
         state = study_chain.chain_state(project_dir)
         row = next((s for s in state["stages"] if s["stage"] == STAGE), {})
         if (row.get("attempt") or {}).get("status") == R.RUNNING:
-            study_chain.mark_attempt(project_dir, STAGE, R.FAILED, reason=reason)
+            study_chain.mark_attempt(
+                project_dir, STAGE, R.FAILED, reason=FS.public_text(reason)
+            )
     except Exception:  # noqa: BLE001 - the log already says why; the attempt is best kept
         logger.exception(
             "chain feedback: planning attempt of %s not marked failed", project_dir
@@ -193,11 +198,11 @@ def _settle(project_dir) -> dict | None:
     if reason is None:
         return log
     got = FS.interrupt(
-        project_dir, log["run_id"], reason, when=lambda now: _gone(now) is not None
+        project_dir, log.get("run_id"), reason, when=lambda now: _gone(now) is not None
     )
     if got is not None:
         _fail_attempt(
-            project_dir, f"chain feedback interrupted: {reason}", log["run_id"]
+            project_dir, f"chain feedback interrupted: {reason}", log.get("run_id")
         )
     return FS.read(project_dir)
 

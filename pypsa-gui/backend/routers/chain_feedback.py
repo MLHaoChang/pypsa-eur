@@ -107,14 +107,15 @@ def start_chain_feedback(
     except FR.FeedbackRunError as exc:
         _refuse(exc.detail, exc.status)
     except F.FeedbackRefusal as exc:
-        _refuse({"error_kind": "chain_feedback_refused", "message": str(exc)}, 422)
+        message = str(exc)[:300]  # it quotes the value sent
+        _refuse({"error_kind": "chain_feedback_refused", "message": message}, 422)
     except IntentInputsRefusal as exc:
         _refuse({"error_kind": "chain_feedback_refused", "message": str(exc)}, 422)
     except study_chain.StudyChainStoreError as exc:
         _refuse({"error_kind": "chain_feedback_store", "message": str(exc)}, 409)
     except TimeoutError as exc:
         raise HTTPException(409, project_meta.busy_detail()) from exc
-    except (SizingLoopRefusal, TypeError, ValueError, KeyError) as exc:
+    except (SizingLoopRefusal, TypeError, ValueError, KeyError, OverflowError) as exc:
         _refuse(
             {
                 "error_kind": "chain_feedback_refused",

@@ -5,5 +5,6 @@
   "chain_feedback_refused": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback answers 422 when a setting (rounds, time budget) or an input is refused, or the study basis holds no availability target. Nothing is queued; the message names what to change."},
   "chain_feedback_store": {"surface": "inline", "why": "The chain feedback routes answer 409 when the study chain's stored entry cannot be read, so a write would lose it. Nothing is written."},
   "chain_feedback_not_running": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback/abort answers 409 when no chain feedback run is queued or running. Nothing to stop."},
+  "chain_feedback_requeue": {"surface": "inline", "why": "Running a finished chain feedback job again from the queue answers 409: a copy of the job would be a plain solve that saves over the project. Nothing is queued; start the loop again instead."},
   "chain_feedback_project_missing": {"surface": "inline", "why": "A queued chain feedback run whose project row is gone ends failed with this kind before any round. Nothing is written."}
 }}
