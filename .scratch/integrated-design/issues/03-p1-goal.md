@@ -16,7 +16,7 @@ Blocked by: 01, 02 (G1)
 
 1. The stored goal is the `Goal` of `contracts.py`; Guided and Expert edit the same one.
 2. A target without meaning for the site is refused, never shown as 0.
-3. Defaults: 3 h/yr with load; 99 % of the contracted yearly amount for products (PRODUCT-GOAL-1); 97 % of the failure-free delivery for the hybrid plant, with the note that its sources count time. A default never overwrites the user's value.
+3. Defaults: 3 h/yr with load; 99 % of the contracted yearly amount for products (PRODUCT-GOAL-1); 97 % of the energy the hybrid plant would deliver with no failures (HYBRID-GOAL-1), marked assumed, with the note that its sources count time and that the reference is fixed on the baseline (`../spec.md`). A default never overwrites the user's value.
 4. A project with today's single goal reads the same as before.
 5. Only reliability, investment and CO₂ targets that an engine can judge are offered; the others stand under "Not yet available".
 

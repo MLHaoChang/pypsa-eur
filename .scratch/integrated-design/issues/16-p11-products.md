@@ -53,6 +53,23 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Ammonia, staged | ammonia, per period |
 | Concentrator, staged | concentrate, per period |
 
-## Second pass: NOT OK
+## Second pass: NOT OK, T1 to T8, worked in
 
-T1 to T8 in `.scratch/handoffs-2026-12-22/site-types-second-pass.md` on `claude/coordinator-v104-1797911074` @72b5dcf3ef99f2e657c6685d6295696eb878d223, not yet worked in here. The prototype's product figures are not valid until T1 is fixed. T4 (reference of the hybrid plant) also concerns `../packages.md`.
+The full text is on `claude/coordinator-v104-1797911074`, `.scratch/handoffs-2026-12-22/site-types-second-pass.md`. The reviewer says of the second version whether it is OK. Where a row adds to a condition above, both hold.
+
+| # | Finding | What holds now |
+|---|---|---|
+| T1 | Product was lost while the store still held some: early and late loss cost the same. Hydrogen 97.71 % as written, 98.38 % with a later loss slightly cheaper, the same at 48 h, 168 h and with every outage known | Condition 8. A later loss costs slightly less. Tests: the result is the same with every window length; no loss in an hour in which a store could have served it. Ammonia and staged hydrogen are run again before a figure is shown |
+| T2 | The goal counts the yearly amount, the prototype counted hours: 97.9 % or 100 % on the same draws | LATE-DELIVERY-1, condition 10. A missed amount carries its own deadline; later production first covers the contract of that hour, then the oldest missed amount, up to the electrolyser's, the synthesis plant's and the connection's real spare capacity. Whatever is open at its deadline is lost for good. A delivery from the store during an outage is in time and never enters this account |
+| T3 | A site passes because data are missing | Condition 13, for every main producer: wind, solar, synthesis, crushers, mills. "Not decided", never "reached". Data: issue 30 |
+| T4 | The hybrid plant's reference moved with the design | HYBRID-GOAL-1: 97 %, assumed, changeable. The reference is the failure-free delivery of the baseline as first dimensioned, on the same weather and per period, stored with the result and the same for every design. Choosing another baseline for the comparison does not move it. The share can exceed 100 %; lost MWh stand beside it |
+| T5 | Outages drawn about an hour too long at both ends: 1.13 % for 1.00 % | Condition 7: exact times, each hour counted by the part that was out |
+| T6 | 20 draws leave ± 0.6 points; columns with different draws were compared | Each figure with its range; columns, designs and "known in advance" on the same draws |
+| T7 | "Fits 24 h" is not shown | Measure one design with minimum load, start-up and load flow of the outage states before anything is simplified (ACCURACY-FIRST-1) |
+| T8 | "Same draws as `mc.py`" needs a rule | The same hours on the same draws where there is no store or one store. With several stores they may differ either way; the difference is reported per draw, and GK A2 says which figure is the certificate's |
+
+**More tests, each with a mutant that fails it**
+
+- A plant twice as large with the same losses in MWh has the same share, not a better one.
+- A missed amount made up on day 29 counts, on day 31 not; make-up never exceeds the spare capacity of any hour.
+- A store that bridges a whole outage: 100 %, and nothing in the make-up account.

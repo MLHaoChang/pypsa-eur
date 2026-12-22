@@ -38,8 +38,8 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - Minimised: investment (default) or lifetime cost.
 - Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods.
-- Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); 97 % of the failure-free delivery for the hybrid plant (its sources count time, not energy).
-- Make-up period per product goal (LATE-DELIVERY-1): 30 days from the missed delivery by default, from real spare production.
+- Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); for the hybrid plant 97 % of the energy the plant would deliver with no failures (HYBRID-GOAL-1; its sources count time, not energy). That reference is the failure-free delivery of the baseline as first dimensioned, on the same weather, and stays fixed for every design. A larger plant can therefore never improve its share by lowering its own reference; a share above 100 % is possible and is shown with its MWh.
+- Make-up period per product goal (LATE-DELIVERY-1): 30 days from the missed delivery by default, from real spare production. What a store delivers during an outage is a delivery in time and is never counted as missed; the 30 days are for what was really missed.
 - Sustainability per campus: CO₂, renewable share, hourly matching. None set means none.
 
 ### Baseline
@@ -61,6 +61,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - Scope: today's certificate, feeders to critical loads included. The energy-cap search's "met" is never the verdict.
 - **Goal reached:** the whole range is within the goal, unchecked and not-judged hours included, and nothing is held back. Stored common causes or maintenance windows that were not counted hold it back.
 - **No verdict while the main producers have no failure data:** wind and solar on the hybrid plant, crushers and mills for concentrate. The result says "not decided" and names them.
+- **Hours with the grid out, electrical model there, no island data** (ISLAND-DATA-2): they raise the upper end of the range, as every state that cannot be judged. The goal can then stay "not decided", and the page offers to enter the data. Without an electrical model at all, REL-NET-NOMODEL-1 holds: today's figure with a note, never "validated".
 - Every figure is per year and per period, never the sum over the years a period stands for.
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
@@ -86,35 +87,39 @@ Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, es
 
 ## Worked examples
 
-Calculated on 22 December with today's engines (`repro/example_sets.py`, `repro/example_h2.py`), without load flow or grid checks. Method figures, no design advice.
+Calculated on 22 December, without load flow or grid checks: electricity with P0's simulation (`repro/example_sets_exact.py`), hydrogen with `repro/example_h2.py`. In brackets the 95 % range. P0 takes the outages of a transformer or feeder that alone supplies a critical load at their exact expected value, so they no longer widen the range; `repro/example_sets.py` is the older script without that. Method figures, no design advice.
 
 ### Data centre, goal 3 h/yr
 
-**May change:** a size-matched source gives 18.1 h/yr for one transformer without a spare, 2.95 with one, against 2.1 here (`state.md`; the owner chooses). At 18.1 no set with one transformer reaches the goal. Run the table again once the value is on master, the microgrid's hospital too.
+100,000 draws of one week for the sets with up to one generator, 20,000 for the others (marked *). Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW and 4 hours at EUR 4.87 million (from its parts, issue 06). Transformer from published data (OUTAGE-DATA-2): one failure in 65 years, 1,178.5 h to repair, no spare. That is 18.1 h/yr. The grid connection keeps its unsourced 0.2 %, so every figure changes once more with OUTAGE-DATA-3.
 
-20,000 draws of one week. Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW. Transformer with the library value: 0.0062 failures a year (sourced), 336 h repair (assumed).
-
-| Units added | Investment | One transformer | Two transformers |
+| Units added | Investment without the transformer | One transformer | Two transformers |
 |---|---|---|---|
-| none (baseline) | 0 | 20.9 ± 2.7 h/yr | 18.5 ± 2.0 |
-| 1 generator | EUR 5.8 million | 5.3 ± 1.8 | 3.0 ± 0.7 |
-| 1 generator, 2 batteries | EUR 5.8 million + batteries | 4.0 ± 1.8 | 1.6 ± 0.5 |
-| 2 generators | EUR 11.6 million | 2.5 ± 1.7 | 0.2 ± 0.1 |
-| 3 generators | EUR 17.4 million | 2.4 ± 1.7 | no shortfall seen |
+| none (baseline) | 0 | 35.4 (34.6 to 36.3) h/yr | 17.4 (16.6 to 18.3) |
+| 1 generator | EUR 5.8 million | 20.6 (20.3 to 20.9) | **2.6 (2.3 to 2.9)** |
+| 1 generator, 1 battery | EUR 10.7 million | 20.4 (20.2 to 20.7) | 2.4 (2.1 to 2.7) |
+| 2 generators * | EUR 11.6 million | 18.2 (18.1 to 18.7) | 0.2 (0.1 to 0.3) |
+| 1 generator, 2 batteries | EUR 15.5 million | 19.4 (19.2 to 19.6) | 1.3 (1.1 to 1.5) |
+| 3 generators * | EUR 17.4 million | 18.1 (18.1 to 18.5) | 0.05 (0.04 to 0.07) |
 
-- **With one transformer nothing is decided:** its own share is 2.1 h/yr, and the draws leave ± 1.7. About 20 times as many draws bring that to ± 0.4.
-- **With a second transformer,** two generators reach the goal, and so does one generator with two batteries. Which is cheaper depends on the transformer's price and the battery's investment cost, both still missing.
-- **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million. The page shows that answer first and the cheaper set beside it.
+- **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. So the missing price of the transformer changes the sum, not the choice.
+- **Cheapest set: a second transformer and one generator.** 20,000 draws leave it open (1.9 to 3.2), 100,000 decide it, also when five looks share the 5 % (2.2 to 2.9, calculated).
+- **The two transformers are drawn independently.** One event that takes both is not counted and is named.
+- **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
 ### Microgrid, goal 3 h/yr
 
-| Units added | All load | Hospital |
-|---|---|---|
-| none (baseline) | 5.0 ± 0.7 h/yr | 87.6 h/yr and more, one feeder |
-| 1 battery of 3 MW | 1.2 ± 0.3 | the same |
-| 1 diesel of 3 MW (EUR 1.4 million) | 0.3 ± 0.1 | the same |
+100,000 draws, 2 diesels 20,000 (*). Hospital feeder from published data, 1 km of cable (length assumed): one failure in 48.6 years, 94.6 h to repair, 1.95 h/yr. All load, hospital included:
 
-The site's load reaches the goal with one unit. The hospital does not with any number of them: only a second feeder helps. Two independent feeders would leave 0.9 h/yr (calculated, 0.01 x 0.01 x 8,760). The feeder's figure has no source and is being replaced.
+| Units added | Investment without the feeder | One feeder | Two feeders |
+|---|---|---|---|
+| none (baseline) | 0 | 7.4 (7.1 to 7.8) h/yr | 5.5 (5.2 to 5.8) |
+| 1 diesel of 3 MW | EUR 1.4 million | **2.3 (2.2 to 2.4)** | 0.3 (0.2 to 0.4) |
+| 1 battery of 3 MW, 4 h | EUR 2.9 million | 3.2 (3.0 to 3.4) | 1.3 (1.1 to 1.4) |
+| 2 diesels * | EUR 2.8 million | 2.0 (1.9 to 2.4) | 0.03 (0.00 to 0.07) |
+
+- **One diesel reaches the goal, for the site and for the hospital:** the hospital's hours are part of the site's 2.3. No second feeder is needed.
+- **That rests on the assumed length.** At 2 km the feeder alone gives 3.9 h/yr, and only a second feeder helps. The page shows the length beside the result.
 
 ### Hydrogen hub, goal 99 % delivered
 
@@ -163,11 +168,11 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Issues
 
-`issues/01` to `22`, one per package; 23 to 26 are faults in today's grid checks, found on the way, to be fixed before P7. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
+`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
 
 ## Open
 
-- Hybrid plant: 97 % is a proposal, not an owner decision.
-- Projects without island data: what do their grid-out hours count as? Two readings, see issue 07. Goes to the owner before P4.
+- Failure data for wind, solar, synthesis, crushers and mills: without them the hybrid plant and concentrate stay "not decided" (issue 30).
+- The grid connection's 0.2 % and 12 h in seven templates have no source yet (OUTAGE-DATA-3, own PR). They decide the data centre's figures.
 - Busbar and switchgear faults, a breaker that fails to open, planned branch outages: a state or a named line each (issue 07).
 - Prices of transformers above 40 MVA.

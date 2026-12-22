@@ -19,6 +19,10 @@ Blocked by: 01; 05, 08, 11 for the later blocks
 3. The unit follows the goal: hours, share of the contract, MWh.
 4. Sets that break a project rule are marked on the curve; the cheapest set without the rule stands beside the answer.
 5. P6's curve replaces today's front on this page; the front stays in Expert until the curve carries CO₂.
+6. "Reliability goal reached" with "Not validated: no load flow of the outage states" beside it is right (coordinator, 22 December).
+7. Hours with the grid out that nobody could judge (ISLAND-DATA-2): one line says how much they add to the upper end, with a link to the island data.
+8. Product goals: the make-up period (30 days, input) stands beside the goal. The sentence that a delivery from the store during an outage counts as delivered stays: it is a delivery in time, and the 30 days are only for what was really missed.
+9. Hybrid plant: the reference is named, "of what the plant as first dimensioned would deliver without failures", with the MWh.
 
 ## Tests, each with a mutant that fails it
 

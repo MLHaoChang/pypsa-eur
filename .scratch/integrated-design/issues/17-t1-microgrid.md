@@ -14,7 +14,7 @@ Blocked by: 01, 09, island load flow
 
 ## Conditions
 
-1. A second hospital feeder is on offer. Read from the sourced failure figure whether it is needed.
+1. A second hospital feeder is on offer. With the sourced data and 1 km of cable it is not needed (feeder 1.95 h/yr, one diesel reaches 2.3, `../spec.md`); at 2 km it is. The length is an input beside the result.
 2. All load and the hospital each have their goal.
 3. The sea cable delivers nothing in the figures; the result says so.
 4. The headline never comes from the energy-cap search, which leaves the feeder out.

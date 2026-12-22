@@ -15,12 +15,12 @@ Blocked by: 10, 16
 ## Conditions
 
 1. "Not decided" until wind and solar have failure data.
-2. Judged against the same plant without failures, on the same weather.
-3. Needs failure data for wind and solar, a cable class for the connection, and one money year; each is an issue of its own if missing at the start.
+2. Goal 97 % (HYBRID-GOAL-1), judged against the failure-free delivery of the baseline as first dimensioned, on the same weather, fixed for every design (issue 16, T4).
+3. Needs failure data for wind and solar (30), a cable class for the connection (27) and one money year (29).
 
 ## Tests, each with a mutant that fails it
 
-- No failures: 100 % by definition, exactly.
+- The baseline without failures: exactly 100 %. A larger plant with the same lost MWh: not a better share.
 
 ## Templates (ALL-TEMPLATES-1)
 

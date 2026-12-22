@@ -1,0 +1,30 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 29 Convert equipment costs to the project's money year
+
+Status: ready-for-agent; start after #3066 is on master
+Size: S to M
+Review: finance gatekeeper, second pass; the owner sees the table before the merge
+Blocked by: #3066 (changes the same place in `routers/results.py`)
+
+**Goal:** A project whose plant is planned in 2030 money gets its finance step, with library costs from 2025 converted and marked.
+
+**Why:** the owner decided on 22 December: convert at the case's own capex escalation, 2 % a year, marked assumed. This replaces the refusal of 16 October 2026 (`_IC_ONE_MONEY` in `routers/results.py`). The decision is called MONEY-YEAR-1; so is one of 23 October in `docs/agents/owner-decisions.md`, about pack labels. Do not mix them up.
+
+## Conditions
+
+1. Rate: the case's own `capex` escalation. No rate, no figure and the reason; never 0 %.
+2. Same method as `_to_base` in `services/finance/business_case.py`; no second one.
+3. Every cost whose source is in 2025 money, the hybrid plant's own wind, solar and battery included: they are 2025 values read as 2030 money today.
+4. A user's cost is converted only if its money year is recorded. Else it stays and says so.
+5. Each converted figure shows its original value, its year, the rate and "assumed".
+6. Converted once: a second run changes nothing. Library, project file and pack keep the original value.
+7. Before and after for all nine templates: capex, NPV, IRR. Expected on the hybrid plant: EUR 128.35 million plus about 13.4 million. The coordinator takes the table to the owner.
+
+## Tests, each with a mutant that fails it
+
+- 1.0 million in 2025 money at 2 % is 1.104 million in 2030 money.
+- No rate: refused, by name. A cost without a money year: unchanged and named.
+- Two runs in a row give the same figures.
+- A template whose costs already share one money year is byte-identical.

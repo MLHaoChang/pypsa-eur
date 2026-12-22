@@ -20,7 +20,7 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 4. Second pass P4: busbar and switchgear faults, a breaker that fails to open and planned branch outages each get a state with a probability, or a named line "not counted".
 5. Each physical branch is counted in one place only (N9), shown on a small network by hand.
 6. Histories are drawn in steps, more where a branch has an effect.
-7. Projects without island data: owner question, before the PR.
+7. Projects with an electrical model but no island data (ISLAND-DATA-2): every hour with the grid out raises the upper end of the range, never the mean. The page offers to enter the data. Entering them replaces the widening by judged states. Hours already short in the simulation are not counted a second time. On the hybrid plant nothing is widened: with its connection out it exports nothing anyway.
 
 ## Tests, each with a mutant that fails it
 
@@ -28,6 +28,7 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 - RBTS with sourced data; limits switched off turns the test red.
 - Ten branches, one rare and critical: found or at the upper end.
 - A project without a campus file gives byte-identical figures.
+- The concentrator without island data: mean unchanged, upper end higher by exactly the grid-out hours that were not short before; with a goal between the two the answer is "not decided".
 - Run time and memory: 19 branches, one full year, one staged project, cuts included.
 
 ## Templates (ALL-TEMPLATES-1)
@@ -40,14 +41,14 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Data centre, staged | works, per period |
 | Microgrid | works, island in every hour |
 | Microgrid, staged | works, per period |
-| Hybrid plant | no island data; no transformer in the draft |
+| Hybrid plant | works for export; no transformer in the draft |
 | Hydrogen | works once the island loop settles |
 | Hydrogen, staged | as single, per period |
-| Ammonia, staged | no island data |
-| Concentrator, staged | no island data |
+| Ammonia, staged | no island data: range widened |
+| Concentrator, staged | no island data: range widened |
 
 ## Additions of GK GridSpine (7), network side agreed
 
 - **N18.** The hybrid plant's states are judged by export not delivered; its import and export links are one branch with one outage. Issue 24 first, or a lost connection counts as carried by the second cable.
 - **N19.** Hydrogen, ammonia, concentrator: the one connection is a Link in the simulation and a transformer in the campus file. The test that it counts once also runs on one of these sites.
-- **Projects without island data:** the owner card shows both readings. GK GridSpine recommends raising the upper end (REL-NET-UNJUDGED-1), since an electrical model exists and only the island data are missing, and offering to enter them. This replaces the lead's earlier proposal of "as today".
+- **Projects without island data:** the owner chose this gatekeeper's reading (ISLAND-DATA-2), condition 7.

@@ -18,9 +18,10 @@ Blocked by: PR 2: #3059. PR 3: PR 2 and UX
 2. Engine: GK A2's D1 to D13. App: GK app's points 1 to 6. Both in `p0-plan.md` on the package's branch.
 3. Order: contracts, records, store, readers; then flow, job, routes; then the page.
 4. Every offered set is simulated. Offered: generators, batteries, a second site transformer (price assumed).
-5. With one sampled transformer 20,000 draws leave ± 1.7 h/yr around a goal of 3 (`../spec.md`). Sets near the goal need about 20 times as many draws, or the rare outage drawn in groups with its exact probability. Say which, and measure the time.
+5. Draws: the transformer's share is taken at its exact value, so "20 times the draws" is withdrawn. Looks of 20,000 draws, at most five by default, fixed beforehand and sharing the 5 %. On the data centre 100,000 draws decide every set (`../spec.md`), 45 s for 12 sets on one core. A set still open then is "not decided". GK A2 has to accept the method (control variate) and the test that shows it unbiased.
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
+8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
 
 ## Tests, each with a mutant that fails it
 
