@@ -352,7 +352,7 @@ def test_a_stated_frequency_drafts_at_that_frequency_and_agrees_with_the_network
     assert draft_campus(n, f_hz=60).spec["campus"]["f_hz"] == 60
 
 
-def test_a_stated_frequency_that_differs_from_the_networks_is_refused_naming_both():
+def test_a_stated_frequency_wins_over_the_networks_and_the_note_names_both():
     n = _feeder(60)
     n.meta["f_hz"] = 50
     draft = draft_campus(n, f_hz=60)
