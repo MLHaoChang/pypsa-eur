@@ -34,6 +34,7 @@ import re
 from scipy.special import bei, beip, ber, berp
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import short
 
 #: Constant-mass temperature coefficient of resistance at 20 °C, per °C, by
 #: conductor: EC-H19 aluminium, NBS Handbook 109 (1972), Table 1.
@@ -71,7 +72,7 @@ def check_basis(where, basis):
     """Refuse a basis ``operating_r`` cannot convert, naming ``where``."""
     if not isinstance(basis, str) or basis not in BASES:
         raise ContractError(
-            f"{where}: unknown basis {basis!r}; allowed {sorted(BASES)}"
+            f"{where}: unknown basis {short(basis)}; allowed {sorted(BASES)}"
         )
     return basis
 

@@ -191,13 +191,13 @@ yaml/pandas only, like the rest of ``templates/``; never the unsafe full
 """
 import copy
 import logging
-import math
 import re
 from pathlib import Path
 
 import yaml
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import is_finite_number, short
 
 _DEFAULT = Path(__file__).parent / "data" / "grid_codes.yaml"
 SOURCES = frozenset({"code", "assumed", "extracted"})
@@ -291,19 +291,15 @@ _SINGLE_LIMITS += DYNAMIC_ENVELOPE_KEYS
 PROFILE_KEYS = PROFILE_KEYS | frozenset(DYNAMIC_ENVELOPE_KEYS)
 
 
-def _is_number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 def _check_limit(name, lim, where):
     if not isinstance(lim, dict):
         raise ContractError(f"{where}: {name} must be a mapping, got {type(lim).__name__}")
     for key in ("clause", "source"):
         if not lim.get(key):
             raise ContractError(f"{where}: {name} has no {key}; every limit states its clause and tag")
-    if lim["source"] not in SOURCES:
+    if not isinstance(lim["source"], str) or lim["source"] not in SOURCES:
         raise ContractError(
-            f"{where}: {name} has unknown source {lim['source']!r}; allowed {sorted(SOURCES)}"
+            f"{where}: {name} has unknown source {short(lim['source'])}; allowed {sorted(SOURCES)}"
         )
     _check_citation(name, lim, where)
 
@@ -327,11 +323,11 @@ def _check_citation(name, lim, where):
     if "page" in lim:
         page = lim["page"]
         if not isinstance(page, int) or isinstance(page, bool) or page < 1:
-            raise ContractError(f"{where}: {name}.page must be a whole page number from 1, got {page!r}")
+            raise ContractError(f"{where}: {name}.page must be a whole page number from 1, got {short(page)}")
     if "quote" in lim:
         quote = lim["quote"]
         if not isinstance(quote, str) or not quote.strip():
-            raise ContractError(f"{where}: {name}.quote must be non-empty text, got {quote!r}")
+            raise ContractError(f"{where}: {name}.quote must be non-empty text, got {short(quote)}")
 
 
 def _limits(p):
@@ -357,11 +353,11 @@ def _check_document(p, where):
     doc = p["document"]
     if not isinstance(doc, dict):
         raise ContractError(f"{where}: document must be a mapping, got {type(doc).__name__}")
-    unknown = sorted(set(doc) - set(_DOCUMENT_KEYS))
+    unknown = sorted(set(doc) - set(_DOCUMENT_KEYS), key=str)
     if unknown:
-        raise ContractError(f"{where}: document has unknown field(s) {unknown}; allowed {list(_DOCUMENT_KEYS)}")
+        raise ContractError(f"{where}: document has unknown field(s) {short(unknown)}; allowed {list(_DOCUMENT_KEYS)}")
     if not isinstance(doc.get("sha256"), str) or not _SHA256.fullmatch(doc["sha256"]):
-        raise ContractError(f"{where}: document.sha256 must be 64 lower-case hex digits, got {doc.get('sha256')!r}")
+        raise ContractError(f"{where}: document.sha256 must be 64 lower-case hex digits, got {short(doc.get('sha256'))}")
     if not isinstance(doc.get("filename"), str) or not doc["filename"].strip():
         raise ContractError(f"{where}: document.filename must be non-empty text")
     if not isinstance(doc.get("title"), str):
@@ -376,7 +372,7 @@ def _check_profile(name, p):
     if missing:
         raise ContractError(f"{where} is missing {missing}")
     if "process" in p and (not isinstance(p["process"], str) or p["process"] not in PROCESSES):
-        raise ContractError(f"{where}: process must be one of {list(PROCESSES)}, got {p['process']!r}")
+        raise ContractError(f"{where}: process must be one of {list(PROCESSES)}, got {short(p['process'])}")
     for key in ("q_range_demand", "rvc_limit_pct", "q_range_ibr", "rvc_limit_infrequent_pct", "thd_limit_pct",
                 "harmonic_resonance_clearance_h", "pst_limit", "plt_limit",
                 "unbalance_limit_pct",
@@ -387,16 +383,16 @@ def _check_profile(name, p):
         if key not in p:
             continue                                   # q_range_demand and rvc_limit_pct are required
         _check_limit(key, p[key], where)
-        if not _is_number(p[key].get("value")) or p[key]["value"] <= 0:
-            raise ContractError(f"{where}: {key} value must be a positive number, got {p[key].get('value')!r}")
+        if not is_finite_number(p[key].get("value")) or p[key]["value"] <= 0:
+            raise ContractError(f"{where}: {key} value must be a positive number, got {short(p[key].get('value'))}")
     if "qv_margin_min_mvar" in p:
         _check_limit("qv_margin_min_mvar", p["qv_margin_min_mvar"], where)
-        if not _is_number(p["qv_margin_min_mvar"].get("value")) or p["qv_margin_min_mvar"]["value"] < 0:
+        if not is_finite_number(p["qv_margin_min_mvar"].get("value")) or p["qv_margin_min_mvar"]["value"] < 0:
             raise ContractError(f"{where}: qv_margin_min_mvar value must be a number >= 0, "
-                                f"got {p['qv_margin_min_mvar'].get('value')!r}")
+                                f"got {short(p['qv_margin_min_mvar'].get('value'))}")
     if "angle_limit_deg" in p and p["angle_limit_deg"]["value"] >= ANGLE_LIMIT_MAX_DEG:
         raise ContractError(f"{where}: angle_limit_deg value must be an angle below {ANGLE_LIMIT_MAX_DEG:g} degrees, "
-                            f"got {p['angle_limit_deg']['value']!r}")
+                            f"got {short(p['angle_limit_deg']['value'])}")
     if "rvc_limit_infrequent_pct" in p and p["rvc_limit_infrequent_pct"]["value"] < p["rvc_limit_pct"]["value"]:
         raise ContractError(
             f"{where}: rvc_limit_infrequent_pct ({p['rvc_limit_infrequent_pct']['value']:g} %) is below "
@@ -406,8 +402,8 @@ def _check_profile(name, p):
         if key in p:
             _check_limit(key, p[key], where)
             v = p[key].get("value")
-            if not _is_number(v) or not 0 < v <= 1:
-                raise ContractError(f"{where}: {key} value must be a power factor in (0, 1], got {v!r}")
+            if not is_finite_number(v) or not 0 < v <= 1:
+                raise ContractError(f"{where}: {key} value must be a power factor in (0, 1], got {short(v)}")
     for key in ("q_capability_pq", "q_capability_unit"):
         if key in p:
             _check_q_capability(p[key], where, key)
@@ -418,14 +414,14 @@ def _check_profile(name, p):
         _check_limit("current_tdd_standard", p["current_tdd_standard"], where)
         if p["current_tdd_standard"].get("value") not in CURRENT_TDD_STANDARDS:
             raise ContractError(f"{where}: current_tdd_standard value must be one of {list(CURRENT_TDD_STANDARDS)}, "
-                                f"got {p['current_tdd_standard'].get('value')!r}")
+                                f"got {short(p['current_tdd_standard'].get('value'))}")
     bands = p["voltage_bands"]
     if not isinstance(bands, list) or not bands:
         raise ContractError(f"{where}: voltage_bands must be a non-empty list")
     for i, b in enumerate(bands):
         _check_limit(f"voltage_bands[{i}]", b, where)
         for key in ("kv_min", "kv_max", "v_min", "v_max"):
-            if not _is_number(b.get(key)):
+            if not is_finite_number(b.get(key)):
                 raise ContractError(f"{where}: voltage_bands[{i}].{key} must be a number")
         if not (0 < b["v_min"] < 1 < b["v_max"]):
             raise ContractError(
@@ -433,9 +429,9 @@ def _check_profile(name, p):
             )
         if not b["kv_min"] < b["kv_max"]:
             raise ContractError(f"{where}: voltage_bands[{i}] kv_min must be below kv_max")
-        if "v_max_30min" in b and not (_is_number(b["v_max_30min"]) and b["v_max_30min"] > b["v_max"]):
+        if "v_max_30min" in b and not (is_finite_number(b["v_max_30min"]) and b["v_max_30min"] > b["v_max"]):
             raise ContractError(
-                f"{where}: voltage_bands[{i}].v_max_30min must be a number above v_max, got {b['v_max_30min']!r}"
+                f"{where}: voltage_bands[{i}].v_max_30min must be a number above v_max, got {short(b['v_max_30min'])}"
             )
     if "campus_voltage" in p:
         _check_campus_voltage(p["campus_voltage"], where)
@@ -445,7 +441,7 @@ def _check_profile(name, p):
     _check_dynamic_envelopes(p, where)
     if "notes" in p and not isinstance(p["notes"], str):
         raise ContractError(f"{where}: notes must be text, got {type(p['notes']).__name__}")
-    unknown = sorted(set(p) - PROFILE_KEYS)
+    unknown = sorted(set(p) - PROFILE_KEYS, key=str)
     unknown += sorted(f"voltage_bands[{i}].{k}" for i, b in enumerate(bands) for k in set(b) - BAND_KEYS)
     if unknown:
         _log.warning("%s carries unknown key(s) %s; they are loaded but no check reads them", where, unknown)
@@ -462,7 +458,7 @@ def _check_profile(name, p):
 def _check_campus_voltage(cv, where):
     _check_limit("campus_voltage", cv, where)
     for key in ("v_min", "v_max"):
-        if not _is_number(cv.get(key)):
+        if not is_finite_number(cv.get(key)):
             raise ContractError(f"{where}: campus_voltage.{key} must be a number")
     if not 0 < cv["v_min"] < cv["v_max"]:
         raise ContractError(
@@ -477,9 +473,9 @@ def _check_q_capability(lim, where, key="q_capability_pq"):
         raise ContractError(f"{where}: {key}.points must be a list of at least two "
                             "[p_pu, q_min_pu, q_max_pu] points")
     for i, pt in enumerate(points):
-        if not isinstance(pt, (list, tuple)) or len(pt) != 3 or not all(_is_number(x) for x in pt):
+        if not isinstance(pt, (list, tuple)) or len(pt) != 3 or not all(is_finite_number(x) for x in pt):
             raise ContractError(f"{where}: {key}.points[{i}] must be three finite numbers "
-                                f"[p_pu, q_min_pu, q_max_pu], got {pt!r}")
+                                f"[p_pu, q_min_pu, q_max_pu], got {short(pt)}")
         if pt[1] > pt[2]:
             raise ContractError(f"{where}: {key}.points[{i}] has q_min_pu {pt[1]:g} above q_max_pu {pt[2]:g}")
         if i and not pt[0] > points[i - 1][0]:
@@ -495,11 +491,11 @@ def _check_harmonic_orders(lim, where):
     for h, v in orders.items():
         # A profile read from JSON has string keys: "5" is order 5.
         order = h if isinstance(h, int) and not isinstance(h, bool) else \
-            int(h) if isinstance(h, str) and h.isdecimal() else None
+            int(h) if isinstance(h, str) and h.isdecimal() and len(h) < 100 else None
         if order is None or not 2 <= order <= 50:
-            raise ContractError(f"{where}: harmonic_limits_pct.orders has order {h!r}; an order is a whole number 2..50")
-        if not _is_number(v) or v <= 0:
-            raise ContractError(f"{where}: harmonic_limits_pct.orders[{h}] must be a positive number, got {v!r}")
+            raise ContractError(f"{where}: harmonic_limits_pct.orders has order {short(h)}; an order is a whole number 2..50")
+        if not is_finite_number(v) or v <= 0:
+            raise ContractError(f"{where}: harmonic_limits_pct.orders[{h}] must be a positive number, got {short(v)}")
 
 
 def _check_voltage_control(p, where):
@@ -507,25 +503,25 @@ def _check_voltage_control(p, where):
     if "q_v_slope_pct" in p:
         _check_limit("q_v_slope_pct", p["q_v_slope_pct"], where)
         v = p["q_v_slope_pct"].get("value")
-        if not (_is_number(v) and v > 0):
-            raise ContractError(f"{where}: q_v_slope_pct value must be a finite number > 0, got {v!r}")
+        if not (is_finite_number(v) and v > 0):
+            raise ContractError(f"{where}: q_v_slope_pct value must be a finite number > 0, got {short(v)}")
     if "voltage_control_modes" in p:
         _check_limit("voltage_control_modes", p["voltage_control_modes"], where)
         modes = p["voltage_control_modes"].get("value")
         if not isinstance(modes, list) or not modes:
-            raise ContractError(f"{where}: voltage_control_modes value must be a non-empty list, got {modes!r}")
+            raise ContractError(f"{where}: voltage_control_modes value must be a non-empty list, got {short(modes)}")
         unknown = [m for m in modes if m not in VOLTAGE_CONTROL_MODES]
         if unknown:
-            raise ContractError(f"{where}: voltage_control_modes names unknown mode(s) {unknown}; "
+            raise ContractError(f"{where}: voltage_control_modes names unknown mode(s) {short(unknown)}; "
                                 f"allowed {list(VOLTAGE_CONTROL_MODES)}")
         if len(set(modes)) != len(modes):
-            raise ContractError(f"{where}: voltage_control_modes repeats a mode: {modes}")
+            raise ContractError(f"{where}: voltage_control_modes repeats a mode: {short(modes)}")
     if "q_band_v_range_pu" in p:
         r = p["q_band_v_range_pu"]
         _check_limit("q_band_v_range_pu", r, where)
         lo, hi = r.get("min"), r.get("max")
-        if not (_is_number(lo) and _is_number(hi) and 0 < lo < hi):
-            raise ContractError(f"{where}: q_band_v_range_pu needs finite 0 < min < max, got min={lo!r} max={hi!r}")
+        if not (is_finite_number(lo) and is_finite_number(hi) and 0 < lo < hi):
+            raise ContractError(f"{where}: q_band_v_range_pu needs finite 0 < min < max, got min={short(lo)} max={short(hi)}")
 
 
 def q_band_at(lim: dict, p_pu: float):
@@ -554,15 +550,15 @@ def _check_dynamic(rows, where):
                 raise ContractError(f"{where}: {at} has no {key}; every dynamic requirement states "
                                     f"{', '.join(_DYNAMIC_KEYS)}")
         if r["source"] not in ("code", "assumed"):
-            raise ContractError(f"{where}: {at} has source {r['source']!r}; a dynamic requirement is code or assumed")
+            raise ContractError(f"{where}: {at} has source {short(r['source'])}; a dynamic requirement is code or assumed")
         if r["applies_to"] not in _APPLIES_TO:
-            raise ContractError(f"{where}: {at} applies_to {r['applies_to']!r}; allowed {list(_APPLIES_TO)}")
+            raise ContractError(f"{where}: {at} applies_to {short(r['applies_to'])}; allowed {list(_APPLIES_TO)}")
         if "kind" in r and r["kind"] not in DYNAMIC_KINDS:
-            raise ContractError(f"{where}: {at} has kind {r['kind']!r}; allowed {list(DYNAMIC_KINDS)}")
+            raise ContractError(f"{where}: {at} has kind {short(r['kind'])}; allowed {list(DYNAMIC_KINDS)}")
         if "unit" in r and (not isinstance(r["unit"], str) or not r["unit"].strip()):
-            raise ContractError(f"{where}: {at}.unit must be non-empty text, got {r['unit']!r}")
+            raise ContractError(f"{where}: {at}.unit must be non-empty text, got {short(r['unit'])}")
         if r["id"] in seen:
-            raise ContractError(f"{where}: {at} has duplicate id {r['id']!r}")
+            raise ContractError(f"{where}: {at} has duplicate id {short(r['id'])}")
         seen.add(r["id"])
 
 
@@ -581,15 +577,15 @@ def _check_curve(key, lim, where):
     if not isinstance(points, list) or not points:
         raise ContractError(f"{where}: {key}.points must be a non-empty list of [t_s, v_pu]")
     for i, pt in enumerate(points):
-        if (not isinstance(pt, (list, tuple)) or len(pt) != 2 or not all(_is_number(x) for x in pt)
+        if (not isinstance(pt, (list, tuple)) or len(pt) != 2 or not all(is_finite_number(x) for x in pt)
                 or pt[0] < 0 or pt[1] < 0):
             raise ContractError(f"{where}: {key}.points[{i}] must be [t_s, v_pu], both finite numbers from 0, "
-                                f"got {pt!r}")
+                                f"got {short(pt)}")
         if i == 0 and pt[0] != 0:
-            raise ContractError(f"{where}: {key}.points must start at t = 0 s (fault inception), got {pt[0]!r}")
+            raise ContractError(f"{where}: {key}.points must start at t = 0 s (fault inception), got {short(pt[0])}")
         if i and pt[0] < points[i - 1][0]:
-            raise ContractError(f"{where}: {key}.points[{i}] is at {pt[0]!r} s, before the point ahead of it "
-                                f"({points[i - 1][0]!r} s); times never decrease")
+            raise ContractError(f"{where}: {key}.points[{i}] is at {short(pt[0])} s, before the point ahead of it "
+                                f"({short(points[i - 1][0])} s); times never decrease")
 
 
 def _check_dynamic_envelopes(p, where):
@@ -607,9 +603,9 @@ def _check_dynamic_envelopes(p, where):
                     continue
                 raise ContractError(f"{where}: {key} has no {field}; it states {sorted(fields)}")
             v = lim[field]
-            if not _is_number(v) or not _in_range(v, rng):
+            if not is_finite_number(v) or not _in_range(v, rng):
                 raise ContractError(f"{where}: {key}.{field} must be a finite number in {_range_text(rng)}, "
-                                    f"got {v!r}")
+                                    f"got {short(v)}")
 
 
 def reported_requirements(profile: dict) -> list:
@@ -654,8 +650,8 @@ _DEFAULT_CLAUSE = "default: generic engineering placeholder, no grid code suppli
 
 def _positive(lim, field, name, where):
     v = lim.get(field)
-    if not _is_number(v) or v <= 0:
-        raise ContractError(f"{where}: {name}.{field} must be a positive number, got {v!r}")
+    if not is_finite_number(v) or v <= 0:
+        raise ContractError(f"{where}: {name}.{field} must be a positive number, got {short(v)}")
 
 
 def _check_load_variation(p, where):
@@ -684,7 +680,7 @@ def _check_load_variation(p, where):
         _check_limit("ride_through_transfer_counts", lim, where)
         if not isinstance(lim.get("value"), bool):
             raise ContractError(f"{where}: ride_through_transfer_counts value must be true or false, "
-                                f"got {lim.get('value')!r}")
+                                f"got {short(lim.get('value'))}")
 
 
 def load_variation_limits(profile: dict) -> dict:

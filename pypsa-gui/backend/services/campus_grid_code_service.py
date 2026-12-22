@@ -286,7 +286,7 @@ def _validate(profile_id: str, profile) -> dict:
     try:
         return ce.cs.validate_profile(profile_id, profile)
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise ce._unprocessable(exc)
 
 
 # --------------------------------------------------------------------------
@@ -826,9 +826,11 @@ def check_draft_text(profile_id: str, text: str) -> dict:
     if len(text.encode()) > MAX_PROFILE_BYTES:
         raise HTTPException(status_code=413, detail=f"the profile is larger than {MAX_PROFILE_BYTES} bytes")
     try:
-        spec = yaml.safe_load(text)
+        spec = ce.load_yaml(text)
     except yaml.YAMLError as exc:
-        raise HTTPException(status_code=422, detail=f"the profile is not valid YAML: {exc}")
+        raise HTTPException(status_code=422, detail=ce.clip(f"the profile is not valid YAML: {exc}"))
+    except ce.ContractError as exc:
+        raise ce._unprocessable(exc)
     return _validate(_profile_id(profile_id), spec)
 
 
@@ -853,7 +855,7 @@ def confirm(project, profile_id: str, limit: str) -> dict:
     try:
         confirmed = ce.cs.confirm_limit(_validate(profile_id, profile), limit)
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise ce._unprocessable(exc)
     return _save(project, profile_id, _validate(profile_id, confirmed))
 
 

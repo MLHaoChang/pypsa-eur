@@ -24,6 +24,7 @@ Plain Python only, like every other contract in ``schema/``.
 import re
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import is_finite_number, short
 
 #: The vector-group notation (module docstring).
 VECTOR_GROUP = re.compile(r"(YN|Y|D)(yn|y|d)(1[01]|[0-9])")
@@ -37,14 +38,14 @@ def check_vector_group(where, group) -> int:
     """The clock number of ``group``; refused unless it is in the notation."""
     m = VECTOR_GROUP.fullmatch(group) if isinstance(group, str) else None
     if m is None:
-        raise ContractError(f"{where} {group!r} is not a vector group such as 'Dyn11' or 'YNd5' "
+        raise ContractError(f"{where} {short(group)} is not a vector group such as 'Dyn11' or 'YNd5' "
                             "(HV D/Y/YN, LV d/y/yn, clock 0-11)")
     return int(m.group(3))
 
 
 def _whole(where, v):
-    if isinstance(v, bool) or not isinstance(v, int):
-        raise ContractError(f"{where} must be a whole number, got {v!r}")
+    if not is_finite_number(v) or not isinstance(v, int):
+        raise ContractError(f"{where} must be a whole number, got {short(v)}")
     return v
 
 
@@ -56,16 +57,16 @@ def check_tap(where, tap, tagged, with_pos: bool) -> dict:
     if not isinstance(tap, dict):
         raise ContractError(f"{where} must be a mapping, got {type(tap).__name__}")
     allowed = (*_TAP_FIELDS, "pos") if with_pos else _TAP_FIELDS
-    unknown = sorted(set(tap) - set(allowed))
+    unknown = sorted(set(tap) - set(allowed), key=str)
     if unknown:
-        raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(allowed)}")
+        raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(allowed)}")
     for f in _TAP_FIELDS:
         if f not in tap:
             raise ContractError(f"{where}: missing {f}")
     if tap["changer"] not in TAP_CHANGERS:
-        raise ContractError(f"{where}.changer is {tap['changer']!r}; allowed {list(TAP_CHANGERS)}")
+        raise ContractError(f"{where}.changer is {short(tap['changer'])}; allowed {list(TAP_CHANGERS)}")
     if tap["side"] not in TAP_SIDES:
-        raise ContractError(f"{where}.side is {tap['side']!r}; allowed {list(TAP_SIDES)}")
+        raise ContractError(f"{where}.side is {short(tap['side'])}; allowed {list(TAP_SIDES)}")
     out = {"changer": tap["changer"], "side": tap["side"]}
     for f in _TAP_INTS:
         out[f] = _whole(f"{where}.{f}", tap[f])

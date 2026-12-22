@@ -65,6 +65,7 @@ from pathlib import Path
 import yaml
 
 from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import is_finite_number, short
 from gridspine.schema.transformer import check_tap, check_vector_group
 from gridspine.static.cable_r import check_basis
 
@@ -106,21 +107,21 @@ def _tagged(where, field, spec):
         raise ContractError(f"{where}: missing {field}")
     t = spec[field]
     if not isinstance(t, dict) or "value" not in t or "source" not in t:
-        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {t!r}")
-    unknown = sorted(set(t) - _TAG_KEYS)
+        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(t)}")
+    unknown = sorted(set(t) - _TAG_KEYS, key=str)
     if unknown:
-        raise ContractError(f"{where}.{field}: unknown key(s) {unknown}; allowed {sorted(_TAG_KEYS)}")
+        raise ContractError(f"{where}.{field}: unknown key(s) {short(unknown)}; allowed {sorted(_TAG_KEYS)}")
     allowed = COST_SOURCES if field in _COST_FIELDS else RATING_SOURCES
-    if t["source"] not in allowed:
-        if t["source"] in COST_SOURCES:
+    if not isinstance(t["source"], str) or t["source"] not in allowed:
+        if isinstance(t["source"], str) and t["source"] in COST_SOURCES:
             raise ContractError(
-                f"{where}.{field} has source {t['source']!r}, which only a cost may carry "
+                f"{where}.{field} has source {short(t['source'])}, which only a cost may carry "
                 f"({', '.join(sorted(_COST_FIELDS))}): a rating is copied into the campus file, "
                 f"whose tags are {sorted(RATING_SOURCES)}")
-        raise ContractError(f"{where}.{field} has unknown source {t['source']!r}; allowed {sorted(allowed)}")
+        raise ContractError(f"{where}.{field} has unknown source {short(t['source'])}; allowed {sorted(allowed)}")
     v = t["value"]
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise ContractError(f"{where}.{field} value must be a finite number, got {v!r}")
+    if not is_finite_number(v):
+        raise ContractError(f"{where}.{field} value must be a finite number, got {short(v)}")
     return v
 
 
@@ -129,12 +130,12 @@ def _tagged_text(where, field, spec):
     value left to the caller."""
     t = spec[field]
     if not isinstance(t, dict) or "value" not in t or "source" not in t:
-        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {t!r}")
-    unknown = sorted(set(t) - _TAG_KEYS)
+        raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {short(t)}")
+    unknown = sorted(set(t) - _TAG_KEYS, key=str)
     if unknown:
-        raise ContractError(f"{where}.{field}: unknown key(s) {unknown}; allowed {sorted(_TAG_KEYS)}")
-    if t["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {t['source']!r}; allowed {sorted(SOURCES)}")
+        raise ContractError(f"{where}.{field}: unknown key(s) {short(unknown)}; allowed {sorted(_TAG_KEYS)}")
+    if not isinstance(t["source"], str) or t["source"] not in SOURCES:
+        raise ContractError(f"{where}.{field} has unknown source {short(t['source'])}; allowed {sorted(SOURCES)}")
     return t["value"]
 
 
@@ -146,12 +147,12 @@ def _check_entry(kind, i, e, seen):
         raise ContractError(f"{kind}[{i}]: needs a non-empty string id")
     where = f"{kind}[{eid}]"
     if eid in seen:
-        raise ContractError(f"{where}: duplicate id {eid!r} (also in {seen[eid]})")
+        raise ContractError(f"{where}: duplicate id {short(eid)} (also in {seen[eid]})")
     seen[eid] = where
     allowed = {*REQUIRED[kind], *OPTIONAL.get(kind, ()), "id", "note"}
-    unknown = sorted(set(e) - allowed)
+    unknown = sorted(set(e) - allowed, key=str)
     if unknown:
-        raise ContractError(f"{where}: unknown field(s) {unknown}; allowed {sorted(allowed)}")
+        raise ContractError(f"{where}: unknown field(s) {short(unknown)}; allowed {sorted(allowed)}")
     v = {f: _tagged(where, f, e) for f in REQUIRED[kind]}
     for f, x in v.items():
         if x < 0 or (x == 0 and f not in _MAY_BE_ZERO):
@@ -174,18 +175,18 @@ def _check_entry(kind, i, e, seen):
 
 
 def _check_library(data):
-    unknown = sorted(set(data) - _TOP)
+    unknown = sorted(set(data) - _TOP, key=str)
     if unknown:
-        raise ContractError(f"asset library: unknown key(s) {unknown}; allowed {sorted(_TOP)}")
+        raise ContractError(f"asset library: unknown key(s) {short(unknown)}; allowed {sorted(_TOP)}")
     rate = _tagged("library", "discount_rate", data)
     if not 0 <= rate < 1:
         raise ContractError(f"library.discount_rate must lie in [0, 1), got {rate}")
     cur = data.get("currency")
     if not isinstance(cur, str) or not cur:
-        raise ContractError(f"library: currency must be a non-empty string, got {cur!r}")
+        raise ContractError(f"library: currency must be a non-empty string, got {short(cur)}")
     year = data.get("price_year")
     if isinstance(year, bool) or not isinstance(year, int) or year < 1:
-        raise ContractError(f"library: price_year must be a positive whole number, got {year!r}")
+        raise ContractError(f"library: price_year must be a positive whole number, got {short(year)}")
     seen = {}
     for kind in KINDS:
         if kind not in data:

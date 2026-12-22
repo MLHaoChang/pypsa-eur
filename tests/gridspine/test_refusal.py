@@ -1,0 +1,159 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""What the parsers of user-written files share: ``gridspine/schema/refusal.py``."""
+
+import datetime
+
+import pytest
+import yaml
+
+from gridspine.schema import refusal
+from gridspine.schema.contracts import ContractError
+from gridspine.schema.refusal import clip, is_finite_number, load_yaml, short, text_name
+from gridspine.templates.campus_assets import DEFAULT_PATH
+from tests.gridspine.test_campus import t
+from tests.gridspine.test_refusal_every_place import nested
+
+
+def test_short_is_repr_up_to_its_bounds():
+    for v in (
+        1,
+        1.5,
+        None,
+        True,
+        "a'b",
+        {"value": 1, "a": [1, 2]},
+        list(range(99)),
+        "x" * 500,
+        2**256 - 1,
+        b"ab",
+    ):
+        assert short(v) == repr(v)
+    assert short(list(range(100))) == "[0, 1, 2, 3, 4, 5, ...]"
+    assert short({k: k for k in range(49)}) == repr({k: k for k in range(49)})
+    assert short({k: k for k in range(50)}) == "{0: 0, 1: 1, 2: 2, 3: 3, ...}"
+    assert short("x" * 501) == "'" + "x" * 27 + "..." + "x" * 28 + "'"
+    assert short(-(2**256)) == "a whole number of about 78 digits"
+    assert len(short(nested())) <= 503
+    assert short({k: nested(1) for k in range(20)}).startswith("{0: [")
+
+
+def test_a_number_a_float_cannot_hold_is_not_finite():
+    assert is_finite_number(1) and is_finite_number(-1.5)
+    for v in (True, "1", None, float("inf"), 10**400):
+        assert not is_finite_number(v)
+
+
+def test_a_name_is_text_or_a_plain_number():
+    assert text_name("a", "bus", 7) == "7" and text_name("a", "bus", None) == "None"
+    with pytest.raises(
+        ContractError,
+        match="a.bus must be a name, got a whole number of about 401 digits",
+    ):
+        text_name("a", "bus", 10**400)
+    for v in ({"a": 1}, ["PCC"], ("PCC",)):
+        with pytest.raises(ContractError) as exc:
+            text_name("a", "bus", v)
+        assert str(exc.value) == f"a.bus must be a name, got {v!r}"
+
+
+# ── the text ─────────────────────────────────────────────────────────────────
+
+
+def test_a_file_the_app_wrote_reads_back():
+    tag = t(1.0)
+    data = {
+        "a": tag,
+        "b": [tag, tag],
+        "c": {"d": tag},
+        "when": datetime.date(2030, 1, 1),
+    }
+    text = yaml.safe_dump(data)
+    assert "*id001" in text
+    assert load_yaml(text) == data
+    assert load_yaml("base: &b {x: 1}\nmine: {<<: *b, y: 2}") == {
+        "base": {"x": 1},
+        "mine": {"x": 1, "y": 2},
+    }
+    assert load_yaml("") is None and load_yaml("a:") == {"a": None}
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("a: " + "[" * 1000 + "]" * 1000, "nested more than 50 deep"),
+        ("a: " + "[" * 50 + "]" * 50, "line 1: values are nested more than 50 deep"),
+        ("a: " + "9" * 5000, "line 1: a whole number has more than 3000 digits"),
+        ("a: 0x" + "f" * 5000, "line 1: a whole number has more than 3000 digits"),
+        ("a: 2030-02-31", "a value cannot be read: "),
+        ("a: !!bool foo", "a value cannot be read: "),
+        ("a: !!timestamp foo", "a value cannot be read: "),
+        ('a: !!int ""', "a value cannot be read: "),
+        ("a: 1" + ":1" * 400 + ".5", "a value cannot be read: "),
+        ("a: !!float " + "x" * 5000, "a value cannot be read: "),
+        ("\na: &a [*a]", "line 2: the value contains itself"),
+    ],
+)
+def test_a_text_that_cannot_be_read_is_refused_by_name(text, match):
+    with pytest.raises(ContractError, match=match) as exc:
+        load_yaml(text)
+    assert len(str(exc.value)) < 200
+
+
+def test_the_bounds_are_the_last_accepted_values(monkeypatch):
+    assert load_yaml("a: " + "[" * 49 + "]" * 49)
+    assert load_yaml("a: " + "9" * 3000) == {"a": int("9" * 3000)}
+    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 22)
+    text = "a: &a [bcd, ef]\nb: [*a]"  # 1 + (a 2, [bcd, ef] 8) + (b 2, [*a] 9) = 22
+    assert load_yaml(text)
+    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", 21)
+    with pytest.raises(
+        ContractError,
+        match="longer than 21 characters",
+    ):
+        load_yaml(text)
+    with pytest.raises(yaml.YAMLError):
+        load_yaml("a: [")
+
+
+def test_a_plain_text_never_counts_more_than_it_has(monkeypatch):
+    raw = DEFAULT_PATH.read_text()
+    monkeypatch.setattr(refusal, "MAX_WRITTEN_CHARS", len(raw))
+    assert load_yaml(raw) == yaml.safe_load(raw)
+
+
+def test_a_long_refusal_keeps_its_start_and_its_end():
+    assert clip("x" * 4000) == "x" * 4000
+    text = clip(ValueError("a" * 3000 + "b" * 101 + "c" * 900))
+    assert text == "a" * 3000 + " ... " + "c" * 900
+
+
+def test_each_part_is_read_once():
+    class Counted(list):
+        reads = 0
+
+        def __iter__(self):
+            Counted.reads += 1
+            return super().__iter__()
+
+    root = yaml.compose(
+        "a: &a [1, 2]\nb: [" + ", ".join(["*a"] * 20) + "]", yaml.SafeLoader
+    )
+    part = root.value[0][1]
+    part.value = Counted(part.value)
+    refusal._check_nodes(root)
+    assert Counted.reads <= 3
+
+
+def test_a_number_inside_a_long_list_is_shortened_by_the_same_bound():
+    assert short([2**256 - 1] * 200) == f"[{', '.join([str(2**256 - 1)] * 6)}, ...]"
+    assert (
+        short([2**256] * 200)
+        == "[" + "a whole number of about 78 digits, " * 6 + "...]"
+    )
+
+
+def test_a_long_list_inside_a_mapping_is_shortened():
+    assert short({"a": list(range(200))}) == "{'a': [0, 1, 2, 3, 4, 5, ...]}"
+    assert short({"a": [2**256]}) == "{'a': [a whole number of about 78 digits]}"

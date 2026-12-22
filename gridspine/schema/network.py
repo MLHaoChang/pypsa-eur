@@ -17,21 +17,26 @@ MAX_NAME_LEN = 12
 NAME_CHARSET = re.compile(r"[A-Za-z0-9_-]+")
 
 
+def _listed(names) -> list:
+    """Every name, sorted, for a refusal; a very long one by its start."""
+    return [n if len(n) <= 100 else n[:100] + "..." for n in sorted(names)]
+
+
 def _check_series(s: pd.Series, what: str) -> None:
     if s.isna().any():
         raise ContractError(f"{what} contains null names")
     if not all(isinstance(v, str) for v in s):
         raise ContractError(f"{what} contains non-string names")
     if s.duplicated().any():
-        raise ContractError(f"{what} contains duplicate names: {sorted(s[s.duplicated()].unique())}")
+        raise ContractError(f"{what} contains duplicate names: {_listed(s[s.duplicated()].unique())}")
     too_long = s[s.str.len() > MAX_NAME_LEN]
     if len(too_long):
         raise ContractError(
-            f"{what} names exceed {MAX_NAME_LEN} chars (PSS/E v33 NAME limit): {sorted(too_long)}"
+            f"{what} names exceed {MAX_NAME_LEN} chars (PSS/E v33 NAME limit): {_listed(too_long)}"
         )
     if (s.str.len() == 0).any():
         raise ContractError(f"{what} contains empty names")
-    offenders = sorted(s[~s.str.fullmatch(NAME_CHARSET)])
+    offenders = _listed(s[~s.str.fullmatch(NAME_CHARSET)])
     if offenders:
         raise ContractError(
             f"{what} names contain characters outside [A-Za-z0-9_-]: {offenders}"
