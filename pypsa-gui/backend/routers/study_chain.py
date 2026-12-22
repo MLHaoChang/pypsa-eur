@@ -70,10 +70,13 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
     )  # {name}'s own: the live one if open, else its file
     links: frozenset[str] = frozenset()
     if ctx is not None and getattr(ctx, "network", None) is not None:
+
         def take():
             template = read_template(proj.directory)
             rows = run_assumptions(ctx.network, cfg, template)
-            return rows, frozenset(flow_service._connection(ctx.network, cfg, template)[1])
+            return rows, frozenset(
+                flow_service._connection(ctx.network, cfg, template)[1]
+            )
 
         try:
             run_rows, links = study_chain.quiet_read(ctx, take)
