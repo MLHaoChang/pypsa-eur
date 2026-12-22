@@ -29,7 +29,13 @@ CASE39_DISPATCH = {
     "G_BUS_37": 540, "G_BUS_38": 830, "G_BUS_39": 1000,
 }  # fmt: skip
 CASE39_LOAD, CASE39_SLACK, CASE39_LOSS = 6254.23, 677.87, 43.64
-CASE39_V = {"BUS_01": 1.0394, "BUS_08": 0.9979, "BUS_16": 1.0325, "BUS_20": 0.9910, "BUS_28": 1.0504}
+CASE39_V = {
+    "BUS_01": 1.0394,
+    "BUS_08": 0.9979,
+    "BUS_16": 1.0325,
+    "BUS_20": 0.9910,
+    "BUS_28": 1.0504,
+}
 
 
 def _at(n, load_mw, dispatch):
@@ -38,7 +44,9 @@ def _at(n, load_mw, dispatch):
     scale = load_mw / n.loads_t.p_set.iloc[0].sum()
     n.loads_t.p_set *= scale
     n.loads_t.q_set *= scale
-    n.generators_t.p_set = pd.DataFrame(0.0, index=n.snapshots, columns=n.generators.index)
+    n.generators_t.p_set = pd.DataFrame(
+        0.0, index=n.snapshots, columns=n.generators.index
+    )
     for name, p in dispatch.items():
         n.generators_t.p_set[name] = float(p)
     assert n.pf().converged.all(axis=None)
@@ -46,7 +54,11 @@ def _at(n, load_mw, dispatch):
 
 
 def _loss(n):
-    return sum(float((t.p0 + t.p1).sum(axis=1).iloc[0]) for t in (n.lines_t, n.transformers_t) if not t.p0.empty)
+    return sum(
+        float((t.p0 + t.p1).sum(axis=1).iloc[0])
+        for t in (n.lines_t, n.transformers_t)
+        if not t.p0.empty
+    )
 
 
 def _solved(n):
@@ -67,18 +79,24 @@ def test_the_14_bus_template_gives_the_published_operating_point():
     assert n.generators_t.p["Coal 1"].iloc[0] == pytest.approx(232.4, abs=0.1)
     for i, (v, angle) in enumerate(CASE14, start=1):
         assert n.buses_t.v_mag_pu[f"Bus {i}"].iloc[0] == pytest.approx(v, abs=0.002)
-        assert n.buses_t.v_ang[f"Bus {i}"].iloc[0] * 57.29578 == pytest.approx(angle, abs=0.05)
+        assert n.buses_t.v_ang[f"Bus {i}"].iloc[0] * 57.29578 == pytest.approx(
+            angle, abs=0.05
+        )
 
 
 def test_the_39_bus_template_gives_the_published_operating_point():
     n = _at(_build.build_ieee39(), CASE39_LOAD, CASE39_DISPATCH)
     assert _loss(n) == pytest.approx(CASE39_LOSS, abs=0.05)
-    assert n.generators_t.p["SLK_BUS_31"].iloc[0] == pytest.approx(CASE39_SLACK, abs=0.1)
+    assert n.generators_t.p["SLK_BUS_31"].iloc[0] == pytest.approx(
+        CASE39_SLACK, abs=0.1
+    )
     for bus, v in CASE39_V.items():
         assert n.buses_t.v_mag_pu[bus].iloc[0] == pytest.approx(v, abs=0.0005)
 
 
-@pytest.mark.parametrize("build", [_build.build_3bus, _build.build_ieee14, _build.build_ieee39])
+@pytest.mark.parametrize(
+    "build", [_build.build_3bus, _build.build_ieee14, _build.build_ieee39]
+)
 def test_every_hour_of_the_shipped_day_has_a_solution(build):
     n = build()
     out = _solved(n)
@@ -89,7 +107,9 @@ def test_every_hour_of_the_shipped_day_has_a_solution(build):
     assert 0.003 < share < 0.06
 
 
-@pytest.mark.parametrize("build", [_build.build_3bus, _build.build_ieee14, _build.build_ieee39])
+@pytest.mark.parametrize(
+    "build", [_build.build_3bus, _build.build_ieee14, _build.build_ieee39]
+)
 def test_every_impedance_is_plausible_for_its_voltage(build):
     """Per unit on 100 MVA. A per-unit number left in the ohm field is 0.001 or less."""
     n = build()
