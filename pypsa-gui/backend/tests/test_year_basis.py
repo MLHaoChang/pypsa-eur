@@ -46,7 +46,7 @@ def site(load=5.0, wind=None, price=None, hours=8760, periods=None, freq="h"):
         marginal_cost=60.0 if price is None else price,
     )
     if wind is not None:
-        n.add("Generator", "wind", bus="b", p_nom=5, p_max_pu=wind)
+        n.add("Generator", "wind", bus="b", p_nom=5, p_max_pu=wind, carrier="wind")
     return n
 
 
@@ -397,16 +397,119 @@ def test_results_are_no_inputs():
 
 
 def test_each_kind_of_series_has_its_own_limit():
-    """A set output by month and day type is held to a load's limit; a heat pump's efficiency follows the weather."""
+    """What a heat pump takes, set by month and day type, is held to a load's limit; a unit's set output and the pump's
+    efficiency are not."""
     month = pd.date_range("2030-01-01", periods=8760, freq="h").month.to_numpy()
     table = WEEK_LOAD * (1 + 0.02 * month)
     n = site(REAL_LOAD)
     n.add("Generator", "chp", bus="b", p_nom=5, p_set=table)
-    n.add("Bus", "heat")
-    n.add("Link", "pump", bus0="b", bus1="heat", p_nom=1, efficiency=table)
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "pump", bus0="b", bus1="heat", p_nom=1, p_set=table, efficiency=table)
+    n.add("Link", "engine", bus0="heat", bus1="b", p_nom=1, p_set=table)
     b = read(n)
-    assert b.repeated == ("Link pump, efficiency",)
-    assert {s.name: s.kind for s in b.series}["Generator chp, p_set"] == Y.LOAD
+    kinds = {s.name: s.kind for s in b.series}
+    assert kinds["Link pump, p_set"] == Y.LOAD
+    assert kinds["Link pump, efficiency"] == Y.WEATHER
+    assert kinds["Generator chp, p_set"] == kinds["Link engine, p_set"] == Y.LIMIT
+    assert set(b.repeated) == {
+        "Generator chp, p_set",
+        "Link pump, efficiency",
+        "Link engine, p_set",
+    }
+
+
+def unit(attr, x, carrier="gas"):
+    """The finding for one hourly series of a unit beside a real load."""
+    n = site(REAL_LOAD)
+    n.add("Generator", "u", bus="b", p_nom=5, carrier=carrier, **{attr: x})
+    return {s.name: s for s in read(n).series}[f"Generator u, {attr}"]
+
+
+@pytest.mark.parametrize(
+    "x",
+    [
+        np.repeat(np.array([0, 0.2, 0.8, 0.9, 0.3, 0]), 4),  # a day of sun
+        np.repeat(np.round(WIND[:56] * 11) / 11, 3),  # weeks of wind in 12 levels
+        np.repeat(np.round(WIND[:42] * 11) / 11, 4),
+    ],
+)
+@pytest.mark.parametrize("carrier", ["onshore wind", "solar", "hydro"])
+def test_coarse_weather_in_copies_is_no_schedule(x, carrier):
+    x = np.resize(x, 8760)
+    assert unit("p_max_pu", x, carrier).finding == Y.REPEATED
+    # Where the carrier does not say, few held levels are a schedule, and named.
+    if len(np.unique(x)) <= 12 and np.count_nonzero(np.diff(x)) <= 8760 / 4:
+        assert unit("p_max_pu", x).finding == Y.SCHEDULE
+
+
+@pytest.mark.parametrize("carrier", ["biomass", "gas", "wind", "hydro"])
+def test_a_planned_outage_of_any_unit_is_no_copy(carrier):
+    out = np.where((H > 3000) & (H < 3400), 0.0, 1.0)
+    assert unit("p_max_pu", out, carrier).finding != Y.REPEATED
+
+
+def test_inflow_is_weather():
+    n = site(REAL_LOAD)
+    n.add("StorageUnit", "dam", bus="b", p_nom=5, inflow=np.where(HOUR < 12, 1.0, 2.0))
+    assert "StorageUnit dam, inflow" in read(n).repeated
+
+
+@pytest.mark.parametrize("carrier", ["wind", "gas"])
+def test_the_set_output_of_a_unit_is_no_load(carrier):
+    assert unit("p_set", copies(WIND, 13 * 168), carrier).finding == Y.REPEATED
+
+
+@pytest.mark.parametrize("days", [4, 12, 24])
+@pytest.mark.parametrize("attr", ["p_max_pu", "marginal_cost"])
+def test_typical_days_in_any_order_are_no_year(days, attr):
+    x = SUN[: days * 24].reshape(days, 24)[RNG.integers(0, days, 365)].ravel()
+    found = unit(attr, x, "solar")
+    assert (found.finding, found.how) == (Y.REPEATED, f"{days} different days")
+
+
+def test_the_days_of_a_load_may_come_back():
+    days = REAL_LOAD[:480].reshape(20, 24)[RNG.integers(0, 20, 365)].ravel()
+    assert read(site(days)).repeated == ()
+
+
+WEEKLY = np.repeat(30 + 5 * RNG.random(53), 168)[:8760]
+DAILY = np.repeat(30 + np.cumsum(RNG.normal(0, 0.2, 365)), 24)
+AIR = 10 + 10 * np.sin(2 * np.pi * H / 8760) + 5 * np.sin(2 * np.pi * H / 24)
+AIR = AIR + np.repeat(RNG.normal(0, 3, 365), 24)
+
+
+@pytest.mark.parametrize(
+    "attr, x",
+    [
+        ("marginal_cost", WEEKLY),
+        ("marginal_cost", DAILY),
+        ("p_max_pu", 1 - 0.005 * (AIR - 15)),
+    ],
+)
+def test_series_that_hardly_move_within_a_week_are_no_copies(attr, x):
+    assert unit(attr, x).finding == Y.VARIES
+
+
+def test_weekly_river_inflow_is_no_copy_but_thirteen_weeks_of_it_are():
+    n = site(REAL_LOAD)
+    n.add("StorageUnit", "dam", bus="b", p_nom=5, inflow=WEEKLY)
+    assert read(n).repeated == ()
+    n.storage_units_t.inflow["dam"] = copies(WEEKLY, 13 * 168)
+    assert read(n).repeated == ("StorageUnit dam, inflow",)
+
+
+@pytest.mark.parametrize("ref", ["import_price_ref", "export_price_ref"])
+def test_a_network_without_its_wholesale_price_is_refused(ref):
+    n = site(hours=168)
+    commercial = {ref: {"id": "da", "version": 1}}
+    with pytest.raises(ValueError, match="not on the network"):
+        read(n, commercial)
+    attr = Y.IMPORT_PRICE_ATTR if ref.startswith("import") else Y.EXPORT_PRICE_ATTR
+    n.links_t[attr] = pd.DataFrame({"poc": np.full(168, np.nan)}, index=n.snapshots)
+    with pytest.raises(ValueError, match="not on the network"):
+        read(n, commercial)
+    n.links_t[attr] = pd.DataFrame({"poc": np.full(168, 40.0)}, index=n.snapshots)
+    assert read(n, commercial).hours == 168
 
 
 def test_a_year_in_longer_steps_is_a_year():

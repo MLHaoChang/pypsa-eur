@@ -11,6 +11,8 @@ The limits on the number of different weeks are GK A2's (22 December 2026):
 weather and market prices differ in nearly every week of a real year; a load
 may follow a table by month and day type. A real load that is the same every
 week is refused too, and the text says what helps.
+
+Not read, since it is not on the network: the reference price of a contract.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import pandas as pd
 
 from services.adequacy.activity import period_blocks
 from services.adequacy.mc import step_clock
+from services.adequacy.metrics import electrical_columns
 from services.attribute_catalog import input_attributes
 from services.commercial.lp_bindings import (
     EXPORT_PRICE_ATTR,
@@ -31,13 +34,17 @@ from services.commercial.lp_bindings import (
     PPA_PRICE_ATTR,
 )
 from services.integrated_design.contracts import HOURS_A_YEAR, TimeBasis
+from services.results.carrier_kpis import _is_renewable_carrier
 
 WEEK_H = 168
 
-WEATHER, PRICE, LOAD = "weather", "price", "load"
+#: LIMIT: an availability or an output of a unit whose carrier does not say that it follows the weather.
+WEATHER, PRICE, LOAD, LIMIT = "weather", "price", "load", "limit"
 
 #: How many of a year's 52 weeks must differ, by kind of series.
-DIFFERENT_WEEKS = {WEATHER: 50, PRICE: 50, LOAD: 12}
+DIFFERENT_WEEKS = {WEATHER: 50, PRICE: 50, LOAD: 12, LIMIT: 50}
+#: From this many days that move, half of them must differ, but for a load: typical days in any order are no year.
+DAYS = 52
 
 CONSTANT, SCHEDULE, REPEATED, ONE_SHAPE, VARIES = (
     "constant",
@@ -50,11 +57,13 @@ _FROM_BEST = (CONSTANT, SCHEDULE, VARIES, ONE_SHAPE, REPEATED)
 
 #: Two hours are equal when they differ by at most this share of the series' peak.
 SAME = 1e-3
-#: Two weekly shapes are equal within this share of the week's mean.
+#: Two weekly shapes are equal within this share of the week's mean, or a tenth of its spread where that is less: a week
+#: that hardly moves has no shape to repeat.
 SAME_SHAPE = 0.02
 #: A run of hours in copies: this share of the hours that carry information comes back. A changed week hides nothing.
 COPIED = 0.9
-#: A rate, a limit or a planned outage moves between a few levels and holds each; weather and a market do not.
+#: A rate, a limit or a planned outage moves between a few levels and holds each. So can weather in coarse steps: what
+#: is known to be weather is never a schedule.
 LEVELS, HELD_H = 12, 4
 
 _CUSTOM_PRICES = (IMPORT_PRICE_ATTR, EXPORT_PRICE_ATTR, PPA_PRICE_ATTR)
@@ -68,6 +77,8 @@ class Series:
     kind: str
     finding: str
     different_weeks: int | None = None
+    #: What was found, for a series in copies.
+    how: str = ""
 
 
 @dataclass(frozen=True)
@@ -114,9 +125,7 @@ class YearBasis:
             )
         if self.repeated:
             named = "; ".join(
-                f"{s.name} ({s.different_weeks} different weeks)"
-                for s in self.series
-                if s.finding == REPEATED
+                f"{s.name} ({s.how})" for s in self.series if s.finding == REPEATED
             )
             return (
                 f"These series do not hold a full year, but shorter runs in copies: {named}. "
@@ -164,7 +173,11 @@ def read(
 ) -> YearBasis:
     """What the hours of ``n`` stand for. ``commercial``: the solver configuration's commercial block, or None for a
     project without one; ``maintenance_windows``: how many the project stores. Both without a default: a caller that did
-    not look must not read as a project that has none."""
+    not look must not read as a project that has none.
+
+    A wholesale price is on the network once the commercial configuration was applied to it, as a solve does; ``read``
+    refuses a network without it."""
+    _refuse_missing_prices(n, commercial or {})
     blocks = period_blocks(n.snapshots)
     stores_w = n.snapshot_weightings["stores"].to_numpy(float)
     step_h, _ = step_clock(n.snapshots, stores_w, blocks)
@@ -217,53 +230,107 @@ def _inputs(n):
                 interval = intervals.get(c.static.at[asset, "bus"]) if ships else None
                 yield (
                     f"{c.name} {asset}, {attr}",
-                    _kind(attr),
+                    _kind(n, c, asset, attr),
                     np.nan_to_num(values),
                     interval,
                 )
 
 
-def _kind(attr: str) -> str:
+def _kind(n, c, asset: str, attr: str) -> str:
     if attr in _CUSTOM_PRICES or "cost" in attr:
         return PRICE
-    return LOAD if attr.endswith("_set") else WEATHER
+    if attr.endswith("_set") and _consumes(n, c, asset):
+        return LOAD
+    carrier = str(c.static["carrier"].get(asset) or "") if "carrier" in c.static else ""
+    if attr == "inflow" or attr.startswith("efficiency"):
+        return WEATHER
+    if c.name != "Load" and _is_renewable_carrier(carrier):
+        # A plant that burns or taps its source runs when it is told to.
+        if not any(w in carrier.lower() for w in ("bio", "geothermal")):
+            return WEATHER
+    return LIMIT
+
+
+def _consumes(n, c, asset: str) -> bool:
+    """A Load, or a Link that takes power out of the electrical network."""
+    if c.name != "Link":
+        return c.name == "Load"
+    ends = [str(c.static.at[asset, end]) for end in ("bus0", "bus1")]
+    return electrical_columns(n, ends) == ends[:1]
+
+
+def _refuse_missing_prices(n, commercial: Mapping[str, Any]) -> None:
+    for ref, attr in (
+        ("import_price_ref", IMPORT_PRICE_ATTR),
+        ("export_price_ref", EXPORT_PRICE_ATTR),
+    ):
+        frame = n.links_t.get(attr)
+        if commercial.get(ref) and (
+            frame is None or frame.empty or frame.isna().any(axis=None)
+        ):
+            raise ValueError(
+                f"{ref} names a price series that is not on the network. Read the network after its solve."
+            )
 
 
 def _finding(
     x: np.ndarray, kind: str, interval: float | None
-) -> tuple[str, int | None]:
+) -> tuple[str, int | None, str]:
     peak = float(np.abs(x).max())
     if np.ptp(x) <= SAME * peak:
-        return CONSTANT, None
+        return CONSTANT, None, ""
     year = len(x) >= HOURS_A_YEAR
     if (
         interval
         and _delivers(x, int(interval), peak)
         and (year or len(x) % interval == 0)
     ):
-        return SCHEDULE, None
+        return SCHEDULE, None, ""
     if not year:
-        return VARIES, None
+        return VARIES, None, ""
     if (
-        kind != LOAD
+        kind in (PRICE, LIMIT)
         and len(np.unique(x)) <= LEVELS
         and np.count_nonzero(np.diff(x)) <= len(x) / HELD_H
     ):
-        return SCHEDULE, None
-    weeks = x[: len(x) // WEEK_H * WEEK_H].reshape(-1, WEEK_H)
-    weeks = weeks[np.abs(weeks).max(axis=1) > SAME * peak]  # a week at zero is no copy
+        return SCHEDULE, None, ""
+    # A week at zero, or at any one value, says nothing about copies.
+    weeks, still = _moving(x, WEEK_H, SAME * peak)
     different = _count(weeks, SAME * peak)
     # A real year may hold a few equal weeks, and a season with weeks at zero has fewer to compare.
-    if different < min(DIFFERENT_WEEKS[kind], max(len(weeks) - 2, 2)) or _copied(
-        x, peak
-    ):
-        return REPEATED, different
+    least = min(DIFFERENT_WEEKS[kind], max(len(weeks) - 2, min(len(weeks), 2)))
+    if different < least:
+        return REPEATED, different, f"{different} different weeks"
+    if kind != LOAD:
+        days, _ = _moving(x, 24, SAME * peak)
+        # By the day's own spread: days of a series that moves little are close to each other without being copies.
+        alike = SAME * float(np.median(np.ptp(days, axis=1))) if len(days) else 0.0
+        if len(days) >= DAYS and (k := _count(days, alike)) < len(days) / 2:
+            return REPEATED, different, f"{k} different days"
+    if _copied(x, peak, whole_weeks=still > len(weeks)):
+        return REPEATED, different, "one run of hours, over and over"
     means = weeks.mean(axis=1, keepdims=True)
-    # The weekday of a fixed shape moves once where 29 February was left out: two shapes.
-    if (means > 0).all() and _count(weeks / means, SAME_SHAPE) <= 2:
-        # A load may keep its shape; weather and a market do not, so one week was scaled over the year.
-        return (ONE_SHAPE if kind == LOAD else REPEATED), different
-    return VARIES, different
+    if len(weeks) > 2 and (means > 0).all():
+        shapes = weeks / means
+        spread = float(np.median(np.ptp(shapes, axis=1)))
+        # The weekday of a fixed shape moves once where 29 February was left out: two shapes.
+        if _count(shapes, min(SAME_SHAPE, spread / 10)) <= 2:
+            # A load may keep its shape; weather and a market do not, so one week was scaled over the year.
+            return (
+                ONE_SHAPE if kind == LOAD else REPEATED,
+                different,
+                "one week, scaled",
+            )
+    return VARIES, different, ""
+
+
+def _moving(x: np.ndarray, hours: int, tolerance: float) -> tuple[np.ndarray, int]:
+    """The runs of ``hours`` in which ``x`` moves, and how many others are not at zero."""
+    runs = x[: len(x) // hours * hours].reshape(-1, hours)
+    moves = np.ptp(runs, axis=1) > tolerance
+    return runs[moves], int(
+        np.count_nonzero(np.abs(runs[~moves]).max(axis=1, initial=0) > tolerance)
+    )
 
 
 def _delivers(x: np.ndarray, interval: int, peak: float) -> bool:
@@ -283,15 +350,16 @@ def _count(weeks: np.ndarray, tolerance: float) -> int:
     return len(kept)
 
 
-def _copied(x: np.ndarray, peak: float) -> bool:
+def _copied(x: np.ndarray, peak: float, *, whole_weeks: bool = False) -> bool:
     """Whether the series is a run of hours in copies that is no whole number of weeks, so that counting weeks does not
     find it. Only hours that carry information count: not those at the series' most common value, such as the nights of
-    solar power. A run shorter than a week shows at a multiple of its length."""
+    solar power. A run shorter than a week shows at a multiple of its length. ``whole_weeks``: look at whole weeks too, for
+    a series that holds its value for weeks."""
     values, counts = np.unique(x, return_counts=True)
     informs = x != values[counts.argmax()]
     probe = np.linspace(0, len(x) // 2 - 1, 200).astype(int)
     for shift in range(WEEK_H + 1, len(x) // 2 + 1):
-        if shift % WEEK_H == 0:
+        if shift % WEEK_H == 0 and not whole_weeks:
             continue
         tell = informs[probe + shift] | informs[probe]
         if np.count_nonzero(
