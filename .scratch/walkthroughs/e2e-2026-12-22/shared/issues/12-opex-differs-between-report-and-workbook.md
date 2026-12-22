@@ -1,6 +1,6 @@
 # Shared walk 12: Operating cost is 2.749 M EUR in the report and 4.231 M EUR in the workbook
 
-Status: needs-triage
+Status: ready-for-agent
 Severity: minor
 Area: shared layer (e2e-2026-12-22)
 
@@ -10,7 +10,7 @@ Same solve. The workbook's Opex adds 1.481 M EUR of storage charging, so capex p
 
 ## Where
 
-Owner decision: one definition, or two different labels.
+Owner decision OPEX-ONE-1: the report and the workbook show one opex, without storage charging. Storage charging is shown on its own line.
 
 ## Evidence
 

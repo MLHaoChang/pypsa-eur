@@ -1,6 +1,6 @@
 # Shared walk 13: An owner cannot change or remove a member who holds the edit lock
 
-Status: needs-triage
+Status: ready-for-agent
 Severity: minor
 Area: shared layer (e2e-2026-12-22)
 
@@ -10,7 +10,7 @@ Area: shared layer (e2e-2026-12-22)
 
 ## Where
 
-Owner decision: let the owner's role change through and release the lock.
+Owner decision MEMBER-LOCK-1: an owner's removal or role change goes through at once. The member's edits are saved first.
 
 ## Evidence
 

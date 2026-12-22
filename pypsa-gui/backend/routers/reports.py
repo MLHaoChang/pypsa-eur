@@ -784,15 +784,20 @@ def _open_project_uuid() -> str:
         return ""
 
 
-def _require_open(project: AuthorizedProject) -> None:
+def _require_open(
+    project: AuthorizedProject,
+    why: str = "A report is written from the open project",
+    then: str = "create the report",
+) -> None:
     """409 `project_not_open` unless the session holds this project. A report's
-    evidence is the session's, so another open project's figures would be
-    stored in this one, where its members read them."""
+    evidence, a chart's solve and a job's run record are the session's, so
+    they would cross between this project and the open one, where the members
+    of each read them. `why` and `then` word the refusal for the route."""
     if _open_project_uuid() != str(project.uuid):
         raise HTTPException(409, {
             "error_kind": "project_not_open",
-            "message": f"A report is written from the open project, and {project.name} is not "
-                       "open here. Open it, then create the report."})
+            "message": f"{why}, and {project.name} is not open here. "
+                       f"Open it, then {then}."})
 
 
 @router.post("/{name}/reports")

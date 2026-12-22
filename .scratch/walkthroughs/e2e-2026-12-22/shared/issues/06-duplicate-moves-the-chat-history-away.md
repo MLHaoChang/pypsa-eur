@@ -1,7 +1,7 @@
 # Shared walk 06: Duplicating a project moves its chat history to the copy, even when a viewer does it
 
-Status: needs-triage
-Severity: major
+Status: ready-for-agent
+Severity: high
 Area: shared layer (e2e-2026-12-22)
 
 ## What happens
@@ -10,7 +10,7 @@ Open a shared project as a viewer, then save it under a new name with `rebind`. 
 
 ## Where
 
-`routers/projects.py` `_carry_sidecars_on_move`. Moving is intended for Save As; Duplicate and viewers should copy or leave it.
+`routers/projects.py` `_carry_sidecars_on_move`. Owner decision CHAT-COPY-1: Duplicate always copies the chat history, so the source keeps it. Being built in a separate pull request.
 
 ## Evidence
 

@@ -4361,11 +4361,21 @@ def load_project(
         displaced is not None
         and (displaced is not PyPSAService.get_active_context()
              or _edits_are_not_the_callers(db, user, project, lock_info))
-        and (displaced.results_unsaved or len(displaced.undo.stack) > 0)
     ):
-        # Reading the disk copy after a failed save would drop those edits (and
-        # a running solve's network with them), so the load is refused instead.
-        if not PyPSAService._save_evicted_ctx(registry_id, displaced):
+        from routers.simulation import _solver_in_flight_ctx
+
+        # Reading the disk copy would leave a running solve on a context nobody
+        # holds, and after a failed save it would drop those edits, so the load
+        # is refused instead.
+        unsaved = displaced.results_unsaved or len(displaced.undo.stack) > 0
+        if not unsaved and _solver_in_flight_ctx(displaced):
+            raise HTTPException(409, {
+                "error_kind": "solver_in_flight",
+                "message": f"{project.name} is being solved right now, and opening it would "
+                           "lose the results. Nothing was changed. "
+                           "Try again when the run has finished.",
+            })
+        if unsaved and not PyPSAService._save_evicted_ctx(registry_id, displaced):
             raise HTTPException(409, {
                 "error_kind": "unsaved_edits_not_saved",
                 "message": f"{project.name} has unsaved edits that cannot be saved right now, "

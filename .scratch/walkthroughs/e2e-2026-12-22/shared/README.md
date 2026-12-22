@@ -44,9 +44,9 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 | 32 | Duplicate tab: nothing picked, dirty source, clean source, another source | browser, Expert | "Save & clone" with its line; the edit is in both copies; no warning before a source is picked | pass |
 | 33 | "Run again" on a study's run | browser, Expert, queue rows stubbed | disabled, with "Start it again from its study" on the row | pass |
 
-Shots of steps 21 to 33 are in `shots/`. Not walked: opening a project while its holder's solve runs (`unsaved_edits_not_saved`), which a test covers.
+Shots of steps 21 to 33 are in `shots/`. Not walked: opening a project while its holder's solve runs (`unsaved_edits_not_saved`, or `solver_in_flight` with nothing unsaved), which tests cover.
 
-`propose_template_plan` takes no figures from the open project, but it writes its run record into it (security ask 4 on #3055, open).
+`propose_template_plan` and saving a chart are now refused too when the project is not the open one (`project_not_open`): the first wrote its run record into the open project, the second stored that project's figures in this one. Tests cover both.
 
 ## Recheck of the 2026-12-09 issues
 

@@ -1,7 +1,7 @@
 # Shared walk 10: An admin can promote a memory item to the organisation in a version they never saw
 
 Status: needs-triage
-Severity: minor
+Severity: medium
 Area: shared layer (e2e-2026-12-22)
 
 ## What happens

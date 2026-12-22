@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from db.models import Project
 from harness import eventlog, history
-from routers import simulation
+from routers import projects, simulation
 from services import chat_service, chat_tools, harness_locks
 from services import solve_queue as sq
 from services.pypsa_service import PyPSAService
@@ -199,6 +199,48 @@ def test_opening_a_project_is_refused_when_the_holders_edit_cannot_be_saved(
     assert refused.status_code == 409
     assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
     assert _xs(owner) == edited
+
+
+def test_opening_a_project_is_refused_when_saving_the_holders_edit_fails(
+    shared, monkeypatch
+):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert viewer.post("/api/projects/Shared/activate").status_code == 200
+    _move(owner, 7.0)
+    edited = _xs(owner)
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(projects, "_save_context", disk_full)
+    refused = viewer.get("/api/projects/Shared")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
+    assert _xs(owner) == edited
+
+
+@pytest.mark.parametrize("who", ["viewer", "editor"])
+def test_opening_a_project_is_refused_while_the_holder_solves_it(
+    shared, who, monkeypatch
+):
+    """Also with nothing unsaved: the solve would finish on a context nobody holds."""
+    owner, other = shared["owner"], shared[who]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert other.post("/api/projects/Shared/activate").status_code == 200
+    [(key, solving)] = [
+        (k, c)
+        for k, c in PyPSAService._contexts.items()
+        if c.loaded_project == "Shared"
+    ]
+    assert not solving.results_unsaved and not solving.undo.stack
+    with monkeypatch.context() as running:
+        running.setattr(simulation, "_solver_in_flight_ctx", lambda ctx: ctx is solving)
+        refused = other.get("/api/projects/Shared")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "solver_in_flight"
+    assert PyPSAService._contexts[key] is solving
+    assert other.get("/api/projects/Shared").status_code == 200
 
 
 def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):

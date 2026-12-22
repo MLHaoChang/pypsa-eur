@@ -413,6 +413,8 @@ def propose_template_plan(report_id: str, body: ProposeMappingBody,
     """
     doc = _latest_or_404(project, report_id)
     _check_lock(project, db, user)
+    # The run record goes to the open project.
+    _require_open(project, "The template is mapped in the open project", "map the template")
     _data, outline = _bound(project, doc)
     if outline.mode != "untagged":
         raise _template_not_untagged(outline.mode)

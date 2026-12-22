@@ -34,7 +34,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user
 from routers.deps import AuthorizedProject, ProjectAccessDep
-from routers.reports import _check_lock
+from routers.reports import _check_lock, _require_open
 from services import site_service
 from services.reports import chart_snapshots as cs
 from services.reports import store
@@ -94,6 +94,7 @@ async def add_report_chart(
     user: User | None = Depends(optional_user),
 ) -> dict:
     _check_lock(project, db, user)
+    _require_open(project, "A chart is saved from the open project", "save the chart")
     try:
         length = int(request.headers.get("content-length", ""))
     except ValueError:
