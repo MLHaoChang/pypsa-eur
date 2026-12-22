@@ -76,7 +76,10 @@ and at 10,000 EUR/MVA a year.
 ## People
 
 - #3059's builder, session_01G7qCumLuZ17r3wJXkyysNH: this fix merges before #3059; message it when the fix is on
-  master. Asked whether it edits the same functions; not answered yet. Run its test once on the fix (do not merge its
+  master. It edits none of this fix's files. In `routers/compare.py` it moves a block into `project_sizing_inputs`:
+  keep the signatures of `project_inputs` and `_check_inputs(network, SizingInputs(**inputs))` and what
+  `project_inputs` returns; C2's flag is set in that same block, so expect a merge there. Also run
+  test_chain_feedback_template, _template_wiring, _run and _bound_inputs on the fix. Run its test once on the fix (do not merge its
   branch): `claude/dc32-feedback-frozen-cost-test` at c1f5bd970135301e02d78a15ab8b0e15349aba63,
   `tests/test_chain_feedback_template.py -k test_a_larger_frozen`. It suggests p_nom = 0; keep p_nom as entered
   instead, so built capacity is not charged again.
