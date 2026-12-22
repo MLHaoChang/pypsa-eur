@@ -734,8 +734,9 @@ def test_an_exact_figure_with_something_open_may_change_inside_its_range():
             on(open_, R(found, **change))
     # An end that differs only by rounding is the same end.
     near = index(0.3, 0.3, 0.1 + 0.2 + 0.7, unjudged=_unjudged(0.7), **exact)
-    past = 1.0 + 1e-12
-    on(near, R(near, value=past, low=past, high=past, **done))
+    for value in (1.0 + 1e-12, 0.3 - 1e-13):
+        ends = {k: value for k in ("value", "low", "high")}
+        on(near, R(near, **ends, **done))
 
 
 def test_what_a_battery_does_may_change_only_with_what_was_open():
