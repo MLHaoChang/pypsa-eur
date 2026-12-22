@@ -23,6 +23,18 @@ from tests.gridspine.test_campus_hourly import _unit, solved_hub
 HOURS = 3
 
 
+@pytest.fixture(autouse=True)
+def _link_defaults_restored():
+    """
+    PyPSA adds a third port's attributes to the Link defaults that every
+    network in the process shares; take them out again after each test.
+    """
+    defaults = pypsa.Network().components["Link"]["defaults"]
+    before = defaults.index
+    yield
+    defaults.drop(index=defaults.index.difference(before), inplace=True)
+
+
 def site(periods=()):
     """
     A 110 kV connection point and a 20 kV bus joined by a lossless Link, a
@@ -356,8 +368,7 @@ def test_with_only_switched_off_branches_the_import_is_the_grid_generators():
     n.links.loc["tr", "active"] = False
     _set(n, "generators_t", "p", grid=[1.0, 2.0, 3.0])
     assert imports(n, draft) == pytest.approx([1.0, 2.0, 3.0])
-    n.generators.loc["grid", "active"] = False
-    n.generators_t.p = n.generators_t.p.drop(columns="grid")
+    n.generators.loc["grid", "active"] = False  # its old dispatch stays
     assert imports(n, draft) == pytest.approx([0.0, 0.0, 0.0])
 
 
@@ -474,6 +485,28 @@ def test_a_links_losses_are_not_a_gap():
     _set(n, "generators_t", "p", grid=grid)
     _set(n, "links_t", "p0", tr=grid)
     assert balance(draft_campus(n)) == []
+
+
+def test_a_deployment_unit_layout_counts_the_losses_of_the_feeder_it_replaces():
+    """The layout removes the critical bus, but its feeder Link still loses power."""
+    n = DU.du_hub()
+    feeder = _feeder(n)
+    n.links.loc[feeder, "efficiency"] = 0.95
+    loads = n.loads_t.p_set
+    fed = loads["it_load"] / 0.95
+    grid = (fed + loads["cooling"] + loads["offices"]) / 0.995
+    assert (fed - loads["it_load"]).min() > 1.0  # far above the tolerance
+    n.loads_t.p = loads.copy()
+    n.generators_t.p = pd.DataFrame(0.0, n.snapshots, n.generators.index)
+    n.generators_t.p["grid_supply"] = grid
+    n.storage_units_t.p = pd.DataFrame(0.0, n.snapshots, n.storage_units.index)
+    n.links_t.p0 = pd.DataFrame({"grid_import": grid, feeder: fed})
+    n.links_t.p1 = pd.DataFrame(
+        {"grid_import": -0.995 * grid, feeder: -loads["it_load"]}
+    )
+    draft = draft_campus(n, layout=DU.layout())
+    assert imports(n, draft) == pytest.approx(grid.to_numpy())
+    assert balance(draft) == []
 
 
 def test_a_campus_without_a_load_is_still_checked():
