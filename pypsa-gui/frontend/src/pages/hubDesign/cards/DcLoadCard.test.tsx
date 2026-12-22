@@ -152,6 +152,7 @@ describe('Data centre card: critical share (E6-04)', () => {
     campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE, notice_fix: false }))
     renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(NOTICE)
+    expect(screen.getByTestId('dc-card-share-help').textContent).toBe('')
   })
 
   it('an edit that moved the bus names its size before and after; another edit does not', async () => {

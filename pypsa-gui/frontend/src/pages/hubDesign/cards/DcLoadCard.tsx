@@ -144,11 +144,11 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
       </label>
       <p id="dc-card-share-help" className="pl-[10.5rem] text-muted" data-testid="dc-card-share-help">
         {plant ? CRITICAL_SHARE_HELP.plant
-          : !shareBlank ? (readOnly ? null : CRITICAL_SHARE_HELP.typed)
+          : !shareBlank ? (readOnly || shareRow?.notice_fix === false ? null : CRITICAL_SHARE_HELP.typed)
             : shareFollows ? CRITICAL_SHARE_HELP.follows(shareStored) : CRITICAL_SHARE_HELP.cleared}
       </p>
       {shareRow?.notice && !shareDirty && (
-        <p role="status" data-testid="dc-card-share-notice" className="text-amber-700">
+        <p role="status" data-testid="dc-card-share-notice" className="text-warn">
           {shareRow.notice}{readOnly || shareRow.notice_fix === false ? '' : ` ${CRITICAL_SHARE_FIX}`}
         </p>
       )}
