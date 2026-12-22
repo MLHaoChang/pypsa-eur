@@ -229,7 +229,7 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 #: Its key for ``unstated_connections``, written only when there are any.
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
-SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor",
+SPLIT_CHECKS = ("transformer_loading", "cable_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor",
                 "q_v_droop", "poc_pq_band")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
@@ -462,15 +462,17 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
     """The compliance table with no pass that rests on how the flow splits
     over two links that may be one connection (``run_unstated``): such a pass
     reads "unknown" with the reason, a fail stays with the reason added.
-    ``transformer_loading`` rests on it when a transformer may be a half;
+    ``transformer_loading`` rests on it when a transformer may be a half,
+    ``cable_loading`` when a cable may be;
     ``pcc_voltage`` does not (the grid source holds that bus), nor does
     ``switchgear`` (two in parallel give the higher fault level)."""
     unstated = run_unstated(run_dir)
     if not unstated:
         return compliance
-    trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
+    campus = _run_campus_spec(run_dir)["campus"]
+    own = {"transformer_loading": campus.get("transformers") or {}, "cable_loading": campus.get("cables") or {}}
     out, why = compliance.copy(), unstated_reason(unstated)
-    judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(trafos))
+    judged = out["check"].isin(c for c in SPLIT_CHECKS if c not in own or set(unstated) & set(own[c]))
     both = ["status_as_is", "status_with_measures"]
     # The table as is has one detail for both statuses; the invested one has a detail for each.
     details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}
@@ -489,6 +491,22 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
                 out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f" As drawn: {said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
+
+
+def _reactive_not_judged(run_dir, out: dict) -> None:
+    """The investment's reactive need under the same rule (``out`` is
+    changed): "not needed" is a pass and becomes an open need with the
+    reason; what is bought stays, with the reason added."""
+    unstated = run_unstated(run_dir)
+    if not unstated:
+        return
+    table, why = out["investment"], unstated_reason(unstated)
+    of = table["need"] == "reactive"
+    idle, bought = of & (table["status"] == "not_needed"), of & (table["status"] == "chosen")
+    if idle.any():
+        table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
+        out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
+    table.loc[bought, "reason"] = [_join_note(f"{SPLIT_FAIL_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
 
 
 def _require(run_dir: Path, name: str) -> Path:
@@ -1150,6 +1168,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
                  **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
+    _reactive_not_judged(run_dir, out)
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))

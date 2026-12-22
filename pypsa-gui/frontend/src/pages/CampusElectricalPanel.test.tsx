@@ -458,7 +458,7 @@ describe('CampusElectricalPanel', () => {
     const why = 'the project does not say whether the links “a” and “b” are one connection.'
     const half = { ...s.results!.transformers[0], recommended_unit_mva: null }
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
-      { ...half, group: 'A', adequate: null, note: `Not judged: ${why}` },
+      { ...half, group: 'A', adequate: null, note: `Not judged: ${why}`, not_judged: why },
       { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
     renderPanel()
     const a = await screen.findByTestId('trafo-verdict-A')

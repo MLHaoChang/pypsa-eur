@@ -1,2 +1,3 @@
 * Fix(GridSpine): while a project does not say whether an import and an export link are one connection, the campus study sizes, buys and prices nothing for the two: the sizing table reads "not judged" in place of "adequate", both investment methods and the equipment schedule leave them out with the reason, and the grid strength, its scorecard rows and the control strategy give no value. Everything else on the site is judged and bought as before.
+
 * Fix(GridSpine): the same holds for the studies after the sizing: voltage control, the voltage-stability margin, the harmonic impedance scan and the sub-synchronous screens give no pass on such a site, no harmonic filter is designed and no torsional limit is set from them. What fails or is flagged stays, with the reason.

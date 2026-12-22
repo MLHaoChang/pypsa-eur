@@ -1466,6 +1466,9 @@ def judge_bounded(periods: list[tuple], limit: float, rule: dict) -> tuple[str, 
 #: What a screening row says before the reason, when it stays below its limit on links that may be one connection.
 SPLIT_SCREEN_NOTE = "Links that may be one connection count as two here, which may be the only cause: "
 
+#: What the run writes on a screen it did not evaluate for that reason (``campus_study.SCREEN_UNJUDGED_NOTE``).
+SPLIT_SCREEN_OPEN = "links that may be one connection count as two"
+
 
 def _links_not_stated(rows: list[dict], ce, run: pathlib.Path, meta: dict) -> list[dict]:
     """The rows of a screen on a run that does not say whether two links are one connection (``meta``'s
@@ -1483,6 +1486,8 @@ def _links_not_stated(rows: list[dict], ce, run: pathlib.Path, meta: dict) -> li
             row.pop("project_value_is_lower_bound", None)
         elif row["verdict"] in ("warn", "fail"):
             row["note"] = f"{SPLIT_SCREEN_NOTE}{why} {row['note']}"
+        elif SPLIT_SCREEN_OPEN in row["note"]:           # the run already kept its "clear" from counting
+            row["note"] = f"Not judged: {why}"
         else:
             continue
         if links:

@@ -26,9 +26,9 @@ describe('AfterRunChecks', () => {
   it('a check that is not judged keeps its row and never reads pass', async () => {
     useUIStore.setState({ currentProject: 'P' })
     vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance: [{ check: 'transformer_loading', status_as_is: 'unknown', status_with_measures: 'unknown',
-      detail: 'Not judged: the project does not say whether two links are one connection. As drawn: 80 % loaded' },
+      detail: 'Not judged: … As drawn: 80 % loaded', not_judged: 'the project does not say whether two links are one connection.' },
     { check: 'campus_voltage', status_as_is: 'unknown', status_with_measures: 'unknown',
-      detail: 'Not judged: the project does not say whether two links are one connection.' }] } } as never)
+      detail: 'Not judged: …', not_judged: 'the project does not say whether two links are one connection.' }] } } as never)
     mount('ready')
     await waitFor(() => expect(screen.getByTestId('gr-after-run-transformer_loading').textContent).toContain('not checked'))
     for (const c of ['transformer_loading', 'campus_voltage']) {
@@ -40,9 +40,9 @@ describe('AfterRunChecks', () => {
   })
   it('with the assets bought, the reason is the re-solved row\'s, and any other detail stays off the card', async () => {
     useUIStore.setState({ currentProject: 'P' })
-    const row = { status_as_is: 'unknown', status_with_measures: 'unknown', detail: 'Not judged: as is.' }
+    const row = { status_as_is: 'unknown', status_with_measures: 'unknown', detail: 'as is' }
     vi.mocked(campusApi.state).mockResolvedValue({ results: { compliance_invested: [
-      { ...row, check: 'pcc_reactive', detail_with_measures: 'Not judged: re-solved.' },
+      { ...row, check: 'pcc_reactive', detail_with_measures: 'x', not_judged: 're-solved.' },
       { ...row, check: 'pcc_voltage', detail_with_measures: 'no limit in the grid code' }] } } as never)
     mount('ready')
     await waitFor(() => expect(screen.getByTestId('gr-after-run-why').textContent).toBe('Re-solved.'))

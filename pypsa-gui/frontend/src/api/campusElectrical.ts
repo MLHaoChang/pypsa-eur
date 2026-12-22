@@ -32,6 +32,8 @@ export interface CampusSettings {
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** Why the check is not judged although it ran: two links may be one connection. */
+  not_judged?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -61,8 +63,9 @@ export interface TransformerSizing {
   max_s_n1_mva: number
   required_unit_mva: number
   recommended_unit_mva: number | null
-  /** Empty while the group's transformers may be parts of one connection; `note` says why. */
+  /** Empty while the group's transformers may be parts of one connection; `not_judged` says why. */
   adequate: boolean | null
+  not_judged?: string
   note?: string
   worst_period: number | null
   worst_hour: number | null
@@ -130,6 +133,8 @@ export interface InvestmentRow {
   existing: boolean
   status: InvestStatus
   reason: string | null
+  /** Why nothing is bought for the need: two links may be one connection. */
+  not_judged?: string
   action?: InvestAction | '' | null
   // Plan C14, one row per purchase; absent in a run from before it.
   /** 0 for a kept existing asset, 1 for the first buy, k for later ones. */
@@ -273,7 +278,8 @@ export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'cont
 }
 
 export interface HistoryRow { iteration: number; need: string; from: string; to: string; check: string; detail: string }
-export interface UnresolvedNeed { need: string; reason: string }
+/** `not_judged`: open because two links may be one connection, not because the library has no answer. */
+export interface UnresolvedNeed { need: string; reason: string; not_judged?: string }
 
 /** A tolerance of the parallel rules, tagged as every engine figure is. */
 export interface TaggedRule { value: number; source: string; note?: string }
@@ -583,6 +589,8 @@ export type HarmonicFilterFreshness = 'fresh' | 'stale' | 'unknown'
 
 /** `results.harmonic_filter`: the design, its freshness against today's inputs, and the record it was read with. */
 export interface HarmonicFilterResults {
+  /** The pairs of links that may be one connection, when no filter is designed because of them. */
+  open_links?: [string, string][]
   state: HarmonicFilterState
   label?: string | null
   /** The stored reason of a design that could not run (`state: error`). */

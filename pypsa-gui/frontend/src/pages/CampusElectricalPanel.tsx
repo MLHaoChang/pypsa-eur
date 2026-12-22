@@ -666,7 +666,7 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
   if (t.note) return (
     <>
       {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
-      <span className="text-muted">{sentence(t.note.replace(/^Not judged: /, ''))}</span>
+      <span className="text-muted">{sentence(t.not_judged ?? t.note)}</span>
     </>
   )
   const verdict = t.adequate ? 'adequate' : 'undersized'

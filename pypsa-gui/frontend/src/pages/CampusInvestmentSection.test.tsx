@@ -243,6 +243,24 @@ describe('investment: unresolved needs and history', () => {
     expect(screen.getByTestId('invest-transformer GRID_IMPORT').className).not.toMatch(/err|danger|red/)
   })
 
+  it('a need that is open because two links may be one connection is not the library\'s fault, and has no price', async () => {
+    const why = 'the project does not say whether the links “a” and “b” are one connection.'
+    const open = { reason: `Not judged: ${why}`, not_judged: why }
+    const none = { library_id: null, kind: 'none', units: 0, capex_eur: 0, annualised_eur_per_a: 0, status: 'unresolved' as const }
+    api.state.mockResolvedValue(stateWith(results({
+      investment: [row({ need: 'cable A', ...none, ...open }), row({ need: 'cable B', ...none, ...open })],
+      unresolved: [{ need: 'cable A', ...open }, { need: 'cable B', ...open }],
+    })))
+    renderPanel()
+    const box = await screen.findByTestId('needs-not-judged')
+    expect(box.textContent).toBe('2 needs are not judged: nothing is bought and no price is given'
+      + 'cable A, cable B: The project does not say whether the links “a” and “b” are one connection.')
+    expect(screen.queryByTestId('unresolved')).toBeNull()
+    const line = screen.getByTestId('invest-cable A')
+    expect(line.textContent).toMatch(/——no\s*not judged$/)
+    expect(line.className).not.toMatch(/danger/)
+  })
+
   it('shows no unresolved box when every need is met', async () => {
     renderPanel()
     await screen.findByTestId('campus-investment')

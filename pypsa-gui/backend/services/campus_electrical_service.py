@@ -1139,6 +1139,28 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _links_reason(run: Path, results: dict) -> dict:
+    """``results`` with the bare reason, for the app, on what is not judged because two links may be one
+    connection (``cs.UNSTATED``): ``not_judged`` on a compliance, sizing, investment or unresolved row,
+    ``open_links`` (the pairs) on the filter design. The tables keep their own sentences; a run without such
+    links is unchanged."""
+    path = run / cs.CAMPUS_MANIFEST
+    unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
+    if not unstated:
+        return results
+    for table, column in (("compliance", "detail"), ("compliance_invested", "detail_with_measures"),
+                          ("transformers", "note"), ("investment", "reason"), ("unresolved", "reason")):
+        for r in results.get(table) or []:
+            said = str(r.get(column) or "")
+            if said.startswith(cs.UNJUDGED_NOTE):          # a compliance detail goes on with the row's own figures
+                r["not_judged"] = (cs.unstated_reason(unstated) if column.startswith("detail")
+                                   else said.removeprefix(cs.UNJUDGED_NOTE))
+    design = results.get("harmonic_filter") or {}
+    if any(str(r.get("note") or "").startswith(cs.UNJUDGED_NOTE) for r in design.get("rows") or []):
+        design["open_links"] = [list(p) for p in dict.fromkeys(map(tuple, unstated.values()))]
+    return results
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1146,7 +1168,7 @@ def _results(run: Path):
     selection["reasons"] = selection["reasons"].str.split(";")
     investment = _read_csv(run / cs.INVESTMENT_CSV)
     taps = _read_csv(run / cs.INVEST_TAPS_CSV) if investment is not None else None
-    return {
+    return _links_reason(run, {
         "selection": _records(selection),
         "transformers": _read_csv(run / cs.SIZING_TRAFO_CSV),
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
@@ -1200,7 +1222,7 @@ def _results(run: Path):
         "planning": _gc03_results(run, PLANNING_META, PLANNING_ERROR, {"rows": cs.PLANNING_CSV}),
         "strength": _gc03_results(run, STRENGTH_META, STRENGTH_ERROR,
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
-    }
+    })
 
 
 def _sha256_file(path: Path) -> str:
@@ -3062,7 +3084,7 @@ def _milp_results(milp_dir: Path):
     if not summary.is_file():
         return None
     meta = json.loads(summary.read_text())
-    return {
+    return _links_reason(milp_dir, {
         "investment": _read_csv(milp_dir / cs.INVESTMENT_CSV),
         "taps": _read_csv(milp_dir / cs.INVEST_TAPS_CSV),
         "cost": _read_csv(milp_dir / cs.COST_CSV),
@@ -3072,7 +3094,7 @@ def _milp_results(milp_dir: Path):
         "summary": meta["summary"],
         "fallback": meta["fallback"],
         "stop": meta["summary"]["stop"],
-    }
+    })
 
 
 def _milp_stale(project, d: Path) -> bool:

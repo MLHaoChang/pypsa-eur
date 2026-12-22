@@ -58,7 +58,7 @@ def test_every_reader_shows_the_open_question_and_none_reads_a_pass(open_run):
     # the scorecard: the outage check and the three strength rows
     d = ce.campus_dir(project).parent
     card = {r["id"]: r for r in G.grid_readiness(d, _site(), "pq_test", profile_dirs=(ce.grid_codes_dir(project),))["rows"]}
-    assert card[G.PLANNING_ID]["verdict"] in ("unknown", "fail") and LINKS in card[G.PLANNING_ID]["note"]
+    assert card[G.PLANNING_ID]["verdict"] == "unknown" and LINKS in card[G.PLANNING_ID]["note"]
     for rid in ("campus_scr", "campus_escr", "campus_wscr"):
         assert card[rid]["verdict"] == "unknown" and card[rid]["project_value"] is None
         assert LINKS in card[rid]["note"] and card[rid]["target"]["field"] == "physical_connection"
@@ -84,6 +84,15 @@ def test_every_reader_shows_the_open_question_and_none_reads_a_pass(open_run):
     bought = _pair(pd.DataFrame(state["investment"]), "need")
     assert set(bought["status"]) == {"unresolved"} and bought["capex_eur"].sum() == 0
 
+    # the bare reason beside each, so that no screen takes a sentence apart
+    assert pair["not_judged"].item() == pair["note"].item().removeprefix("Not judged: ")
+    for r in [*rows, *state["compliance"]]:
+        status = r.get("status_with_measures")
+        assert ("not_judged" in r) == (status == "unknown" and LINKS in str(r.get("detail_with_measures", r["detail"])))
+    assert {r["not_judged"] for r in rows if "not_judged" in r} == {ce.cs.unstated_reason({"": ["grid_export", "grid_import"]})}
+    assert all(LINKS in u["not_judged"] for u in state["unresolved"] if LINKS in u["reason"])
+    assert bought["not_judged"].str.startswith("the project does not say").all()
+
 
 def test_the_planning_contingency_read_has_no_evidence_on_two_halves(open_run):
     """The SH-10b read: a check that is not judged is no evidence, never a pass."""
@@ -108,6 +117,11 @@ def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
     assert rows["rating"].isna().all() and rows["capex_eur"].isna().all() and rows["library_id"].isna().all()
     assert set(rows["flag"]) == {"not_judged"} and rows["governing"].str.contains(LINKS).all()
     assert es.to_xlsx(schedule)
+    # "none needed" is a pass on the same flow
+    comp = [r for r in schedule["rows"] if r["kind"] == "reactive"]
+    assert comp and "none needed" not in str(comp)
+    for r in comp:
+        assert LINKS in r["governing"] and ((r["rating"] or 0) > 0 or (r["flag"], r["quantity"]) == ("not_judged", None))
 
 
 def test_the_equipment_schedule_of_a_stated_connection_is_sized(hub):  # noqa: F811
@@ -123,7 +137,10 @@ def test_the_workbook_keeps_the_rows_and_counts_no_pass(open_run):
     assert len(_pair(table)) == 1 and _pair(table)["adequate"].isna().all() and LINKS in _pair(table)["note"].item()
     rows = state["compliance"]
     held = [r for r in rows if r["status_as_is"] == "unknown"]
-    assert held and V._count(rows, "status_as_is", "pass") + len(held) <= len(rows)
+    assert held and V._count(rows, "status_as_is", "pass") == sum(r["status_as_is"] == "pass" for r in rows)
+    keys = {k.label: k.by for k in V._grid_code(None, project).keys}
+    unknown = sum(r["status_with_measures"] == "unknown" for r in state["compliance_invested"])
+    assert unknown and keys["Checks unknown with the assets (AC re-solved)"] == {V.HORIZON: unknown}
     assert len(V._records("PCC compliance", "", rows).frame) == len(rows)
 
 

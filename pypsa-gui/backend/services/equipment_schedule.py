@@ -782,7 +782,9 @@ def _filters(run: Path) -> tuple[list, list]:
 def _not_judged(run: Path, rows: list) -> list:
     """``rows`` with no rating or price on a transformer group or cable that
     may be part of one connection, as the run recorded it (``cs.UNSTATED``;
-    a run from before it was recorded reads out of date)."""
+    a run from before it was recorded reads out of date). Compensation of
+    0 Mvar is not judged either: "none needed" rests on the flow over the
+    two; a size above 0 stays, with the reason."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
     for r in rows if unstated else ():
@@ -790,6 +792,17 @@ def _not_judged(run: Path, rows: list) -> list:
         pair = {
             x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated
         }
+        if r["kind"] == "reactive" and r["rating"] is not None:
+            why = cs.unstated_reason(unstated)
+            if r["rating"] > 0:
+                r["governing"] += f"; {cs.SPLIT_FAIL_NOTE}{why}"
+            else:
+                r.update(
+                    rating=None,
+                    quantity=None,
+                    flag="not_judged",
+                    governing=f"{cs.UNJUDGED_NOTE}{why}",
+                )
         if r["kind"] in ("transformer", "cable") and pair:
             r.update(
                 rating=None,

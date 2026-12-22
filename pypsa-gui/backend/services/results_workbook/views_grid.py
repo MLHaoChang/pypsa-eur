@@ -278,6 +278,9 @@ def _grid_code(run, project) -> ViewData | None:
         inv = res.get("compliance_invested") or []
         d.keys.append(Key("Checks fail with the assets (AC re-solved)", "count",
                           {HORIZON: _count(inv, "status_with_measures", "fail")}))
+        unknown = _count(inv, "status_with_measures", "unknown")
+        if unknown:
+            d.keys.append(Key("Checks unknown with the assets (AC re-solved)", "count", {HORIZON: unknown}))
     req = res.get("requirement") or {}
     d.keys.append(Key("PCC reactive band (±)", "Mvar", {HORIZON: req.get("q_limit_mvar")}))
     d.keys.append(Key("P_ref", "MW", {HORIZON: req.get("p_ref_mw")}))

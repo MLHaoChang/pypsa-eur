@@ -37,6 +37,7 @@ import {
 } from '../api/campusElectrical'
 import type { ReactNode } from 'react'
 import { PageSection, Tag } from '../components/PageKit'
+import { sentence } from '../components/series/SeriesKit'
 
 const STATUS_TEXT: Record<InvestStatus, string> = {
   chosen: 'chosen', kept: 'kept', not_needed: 'not needed', unresolved: 'unresolved',
@@ -246,7 +247,8 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
   const r = state.results!
   if (r.investment == null) return null
   const cost = r.cost ?? []
-  const unresolved = r.unresolved ?? []
+  const unresolved = (r.unresolved ?? []).filter(u => !u.not_judged)
+  const open = (r.unresolved ?? []).filter(u => u.not_judged)
   const history = r.history ?? []
   const hub = state.hub_cost
   const compared = hub != null && cost.some(c => hubFor(hub, c.period, cost.length) != null)
@@ -278,6 +280,18 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
             <ul className="text-[12px] mt-1 space-y-1">
               {unresolved.map(u => (
                 <li key={u.need}><span className="font-medium">{u.need}</span>: {u.reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {open.length > 0 && (
+          <div data-testid="needs-not-judged" className="mt-3 rounded border border-border px-3 py-2 text-[12px]">
+            <div className="font-semibold">
+              {open.length === 1 ? '1 need is' : `${open.length} needs are`} not judged: nothing is bought and no price is given
+            </div>
+            <ul className="mt-1 space-y-1">
+              {[...new Set(open.map(u => u.not_judged!))].map(why => (
+                <li key={why}><span className="font-medium">{open.filter(u => u.not_judged === why).map(u => u.need).join(', ')}</span>: {sentence(why)}</li>
               ))}
             </ul>
           </div>
@@ -441,7 +455,7 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
             <tr
               key={`${x.need}-${x.library_id ?? ''}-${x.action ?? ''}-${x.purchase ?? ''}-${i}`}
               data-testid={`${testid}-${x.need}`}
-              className={`border-t border-border ${x.status === 'unresolved' ? 'bg-danger/10 text-danger' : ''}`}
+              className={`border-t border-border ${x.status === 'unresolved' && !x.not_judged ? 'bg-danger/10 text-danger' : ''}`}
             >
               <td className="py-1 pr-3">
                 <div className="whitespace-nowrap">{x.need}</div>
@@ -457,10 +471,10 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
               <td className="pr-3 tabular-nums">{x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
-              <td className="pr-3 tabular-nums text-right">{formatEur(x.capex_eur)}</td>
-              <td className="pr-3 tabular-nums text-right">{formatEur(x.annualised_eur_per_a)}</td>
+              <td className="pr-3 tabular-nums text-right">{x.not_judged ? '—' : formatEur(x.capex_eur)}</td>
+              <td className="pr-3 tabular-nums text-right">{x.not_judged ? '—' : formatEur(x.annualised_eur_per_a)}</td>
               <td className="pr-3">{x.existing ? 'yes' : 'no'}</td>
-              <td><Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag></td>
+              <td>{x.not_judged ? <Tag tone="neutral">not judged</Tag> : <Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag>}</td>
             </tr>
           ))}
         </tbody>

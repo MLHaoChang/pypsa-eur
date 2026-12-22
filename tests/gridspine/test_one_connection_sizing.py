@@ -14,12 +14,14 @@ import pytest
 import yaml
 
 from gridspine.drivers.campus_study import (
+    COMPLIANCE_INVESTED_CSV,
     INVESTED_YAML,
     INVESTMENT_CSV,
     SIZING_TRAFO_CSV,
     SPLIT_FAIL_NOTE,
     UNJUDGED_NOTE,
     UNSTATED,
+    _reactive_not_judged,
     invest_campus,
 )
 from gridspine.producers.campus import draft_campus
@@ -116,6 +118,48 @@ def test_nothing_is_bought_for_two_cables_that_may_be_one(tmp_path, method):
     assert (table.loc[table["need"].str.startswith("transformer "), "status"] == "chosen").any()
     bought = yaml.safe_load((out / INVESTED_YAML).read_text())
     assert halves(bought, "cables") == halves(spec, "cables")
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_two_cables_that_carry_the_flow_as_halves_are_an_open_need(tmp_path, method):
+    """Each half is loaded to about 76 %; as one cable they would be at about 150 %. Both are built already, so
+    without the pair they would be kept, and renewed at the end of their life."""
+    n, spec = site(None, grid_kv=33.0)
+    for cable in halves(spec, "cables").values():
+        cable["max_i_ka"]["value"] = 0.6
+        cable.update(existing=True, library_id="CB_33_AL400")
+    out = run(tmp_path, n, spec=spec)
+    result = invest_campus(out, method=method)
+    loading = pd.read_csv(out / COMPLIANCE_INVESTED_CSV).set_index("check").loc["cable_loading"]
+    assert loading["status_with_measures"] == "unknown" and loading["value"] < 100.0
+    assert loading["detail_with_measures"].startswith(f"{UNJUDGED_NOTE}{REASON}")
+    said = {u["need"] for u in result["unresolved"] if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")}
+    pair = {f"cable {c}" for c in halves(spec, "cables")}
+    assert pair <= said
+    table = pd.read_csv(out / INVESTMENT_CSV)
+    rows = table[table["need"].isin(pair)]
+    assert set(rows["status"]) == {"unresolved"} and len(rows) == 2 and rows["capex_eur"].sum() == 0
+
+
+@pytest.mark.parametrize(("texts", "status"), [(None, "unresolved"), (("a", "b"), "not_needed")])
+def test_compensation_is_not_called_unneeded_on_two_halves(tmp_path, texts, status):
+    n, spec = site(texts)
+    out = run(tmp_path, n, spec=spec)
+    result = invest_campus(out)
+    table = pd.read_csv(out / INVESTMENT_CSV).set_index("need")
+    assert table.loc["reactive", "status"] == status
+    said = [u["reason"] for u in result["unresolved"] if u["need"] == "reactive"]
+    assert len(said) == (texts is None) and all(x.startswith(f"{UNJUDGED_NOTE}{REASON}") for x in said)
+
+
+def test_compensation_that_is_bought_on_two_halves_says_what_may_cause_it(tmp_path):
+    n, spec = site(None)
+    out = run(tmp_path, n, spec=spec)
+    table = pd.DataFrame({"need": ["reactive", "switchgear POI"], "status": "chosen", "reason": ["", ""], "capex_eur": 1.0})
+    result = {"investment": table, "unresolved": []}
+    _reactive_not_judged(out, result)
+    assert table["reason"][0].startswith(f"{SPLIT_FAIL_NOTE}{REASON}") and table["reason"][1] == ""
+    assert set(table["status"]) == {"chosen"} and result["unresolved"] == []
 
 
 @pytest.mark.parametrize("method", METHODS)

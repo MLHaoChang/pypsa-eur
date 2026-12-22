@@ -166,7 +166,7 @@ function stateLine(f: HarmonicFilterResults, chosen: HarmonicFilterRow | undefin
         + `IEEE 519 TDD ${fig(chosen?.tdd_before_pct)}\u00A0% → ${fig(chosen?.tdd_pct)}\u00A0% (limit ${fig(chosen?.tdd_limit_pct)}\u00A0%).`
     }
     case 'no filter needed': return 'No filter needed: the scan and IEEE 519 pass.'
-    case 'not evaluated': return openConnectionLine(status?.note) ?? `Not evaluated: ${notEvaluatedWords(status?.note)}.`
+    case 'not evaluated': return openConnectionLine(f.open_links) ?? `Not evaluated: ${notEvaluatedWords(status?.note)}.`
     case 'no passing set': return 'No passing set: no candidate clears IEEE 519, the resonance clearance and the capacitor duty.'
     case 'indicative': return 'Indicative only: not a passing design. Nothing reaches the equipment schedule or the exports.'
     default: return FILTER_FAILED

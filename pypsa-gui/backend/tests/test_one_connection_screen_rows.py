@@ -86,14 +86,14 @@ def test_a_series_resonance_flag_is_kept_and_none_clears(tmp_path, flagged):
     rows = S._resonance(margins=(0.4, 3.0) if flagged else (3.0,))
     for r in rows[:-1]:
         if r["margin_hz"] > 1.0:
-            r.update(verdict="not evaluated", margin_hz=float("nan"), note="not judged: demo")
+            r.update(verdict="not evaluated", margin_hz=float("nan"), note=ce.cs.SCREEN_UNJUDGED_NOTE)
     S._write(tmp_path, subsync=S._sub_meta("flag" if flagged else "not evaluated"), resonance=rows)
     _say(tmp_path, ce.SSTI_SCREENS_META)
     row = S._card(tmp_path)[0][G.SUBSYNC_SR]
     if flagged:
         _kept(row, 0.4)
     else:
-        assert row["verdict"] == "unknown" and "Not judged: demo" in row["note"]
+        _open(row)
 
 
 def test_a_run_from_before_the_question_was_asked_passes_no_screen(tmp_path, monkeypatch):

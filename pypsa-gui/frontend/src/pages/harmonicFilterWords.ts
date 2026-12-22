@@ -17,10 +17,11 @@ const NOT_EVALUATED_WORDS: ReadonlyArray<[RegExp, string]> = [
   [/did not complete/i, 'the harmonic scan of this run did not complete, so no filter is designed'],
 ]
 
-/** The line for a run whose links may be one connection, naming the links as the run's note does, else null. */
-export function openConnectionLine(note: string | null | undefined): string | null {
-  const says = /^Not judged: (the project does not say whether the links .+? are one connection)/.exec(note ?? '')
-  return says && `Not judged: ${says[1]}, so no filter is designed. State it on the links, then run the study again.`
+/** The line for a run without a filter because these pairs of links may be one connection, else null. */
+export function openConnectionLine(pairs: readonly [string, string][] | undefined): string | null {
+  if (!pairs?.length) return null
+  const names = pairs.map(([a, b]) => `“${a}” and “${b}”`).join(', or ')
+  return `Not judged: the project does not say whether the links ${names} are one connection, so no filter is designed. State it on the links, then run the study again.`
 }
 
 export function notEvaluatedWords(note: string | null | undefined): string {

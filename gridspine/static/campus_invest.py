@@ -791,7 +791,8 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
                       _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id), first))
     over = study.line[study.line["loading_pct"].astype(float) > 100.0 + 1e-9]
-    for name in dict.fromkeys(over["cable"]):
+    # a cable that may be half a connection is an open need at any loading, and none of its kept rows is renewed
+    for name in dict.fromkeys([*over["cable"], *(x for x in c.get("cables") or {} if str(x) in not_judged)]):
         if str(name) in not_judged:
             needs.append(Need(f"cable {name}", NOT_JUDGED, {"members": [str(name)]}, [], first,
                               unresolved=not_judged[str(name)]))
