@@ -105,6 +105,18 @@ def test_a_stopped_lp_in_the_queue_fails_and_is_not_saved(
 # ── the studies ─────────────────────────────────────────────────────────────
 
 
+def _many_units() -> pypsa.Network:
+    """`_network` with five small units to commit: HiGHS stops at its first plan
+    under an energy cap and a reserve margin too, before it can prove it."""
+    n = _network(uc=True)
+    n.generators.loc["firm", "p_nom"] = 12.0
+    for i in range(4):
+        n.add("Generator", f"unit{i}", bus="b", carrier="gas", p_nom=12.0, marginal_cost=11.0 + 3 * i,
+              committable=True, p_min_pu=0.7, start_up_cost=400.0 + 150 * i, up_time_before=0,
+              min_up_time=3 + i, outage_rate_value=0.001, outage_rate_basis="EFORd", mttr_hours=4.0)
+    return n
+
+
 def _study(client, url: str, body: dict) -> dict:
     r = client.post(url, json=body)
     assert r.status_code == 200, r.text
@@ -117,7 +129,7 @@ def _study(client, url: str, body: dict) -> dict:
     (True, FIRST_PLAN, "terminated_by_limit"),
 ])
 def test_a_stopped_frontier_point_has_no_numbers(client, install_network, uc, options, word):
-    install_network(_network(uc))
+    install_network(_many_units() if uc else _network())
     _config(client, solver_options=options)
     out = _study(client, "/api/results/frontier", {"targets_permyriad": [100.0, 50.0]})
     assert [p["point"] for p in out["points"]] == [None] * 2, out["points"]
@@ -137,7 +149,7 @@ LOOPS = ["/api/results/coupling_loop", "/api/results/margin_loop"]
 def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     client, install_network, url, uc, options, word
 ):
-    install_network(_network(uc))
+    install_network(_many_units() if uc else _network())
     _config(client, solver_options=options)
     out = _study(client, url, {"target_lole_h": 5.0, "draws": 500, "seed": 5, "max_solves": 3})
     assert out["status"] not in ("met", "unreachable"), out
