@@ -1124,8 +1124,6 @@ class Evaluated:
                 <= ({beside} if i.battery_matters else set()),
                 "beside a figure stands the other treatment of its batteries, and only where it matters",
             )
-            if i.state != JUDGED or not i.battery_matters:
-                continue
             _need(
                 BATTERY_UNKNOWN in uses
                 or i.draws is not None
@@ -1134,7 +1132,8 @@ class Evaluated:
                 or i.low == i.high,
                 "only an unknown connection gives an exact figure with nothing open a range",
             )
-            if BATTERY_UNKNOWN in uses and BATTERY_HELD not in uses:
+            # The help is beside, so with no battery held the connection of one is unknown.
+            if BATTERY_HELD not in uses:
                 _need(
                     all(
                         i.low <= x.value <= i.high
