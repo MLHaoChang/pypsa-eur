@@ -73,7 +73,7 @@ Every fix has a test in `test_e2e_shared_layer.py`, `test_run_evidence_compare.p
 
 ## Filed
 
-`issues/01` to `issues/20`. Largest: 02, 04, 06, 14, 15 and 17.
+`issues/01` to `issues/22`. Largest: 02, 04, 06, 14, 15 and 17.
 
 ## Not reached
 

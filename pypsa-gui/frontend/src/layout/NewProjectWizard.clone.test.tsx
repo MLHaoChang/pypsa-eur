@@ -8,8 +8,8 @@
 // `_queue_solve_conflict`), so there is nothing to recover from.
 //
 // This pins both halves: a `solver_in_flight` 409 shows the server's actual
-// message and omits the recovery instruction; every OTHER clone failure mode
-// keeps showing both the message and the recovery instruction, unchanged.
+// message and omits the recovery instruction, as does every refusal before the
+// source was loaded; a failure after it keeps the recovery instruction.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -120,13 +120,15 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
   afterEach(() => useUIStore.setState({ currentProject: null, readOnly: false }))
 
   it.each([
-    [1, false, 'Save & clone', ['save source', 'load source', 'save source_copy']],
-    [0, false, 'Duplicate project', ['load source', 'save source_copy']],
+    [1, true, false, 'Save & clone', ['save source', 'load source', 'save source_copy']],
+    // Just solved: nothing to undo, but the results are unsaved.
+    [0, true, false, 'Save & clone', ['save source', 'load source', 'save source_copy']],
+    [0, false, false, 'Duplicate project', ['load source', 'save source_copy']],
     // Someone else's edits: the server saves them on load, this caller may not.
-    [1, true, 'Save & clone', ['load source', 'save source_copy']],
-  ])('undo depth %i, read-only %s: "%s" calls %j', async (depth, readOnly, button, expected) => {
+    [1, true, true, 'Save & clone', ['load source', 'save source_copy']],
+  ])('undo depth %i, unsaved %s, read-only %s: "%s" calls %j', async (depth, unsaved, readOnly, button, expected) => {
     useUIStore.setState({ currentProject: 'source', readOnly })
-    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth, unsaved: depth > 0 })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth, unsaved })
     const calls: string[] = []
     vi.mocked(projectsApi.load).mockImplementation(async name => { calls.push(`load ${name}`); return {} as never })
     vi.mocked(projectsApi.save).mockImplementation(async name => {
@@ -134,6 +136,55 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
     })
     await driveClone(button)
     await waitFor(() => expect(calls).toEqual(expected))
+  })
+
+  it('saves an edit made after the last poll', async () => {
+    useUIStore.setState({ currentProject: 'source' })
+    vi.mocked(projectsApi.load).mockResolvedValue({} as never)
+    vi.mocked(projectsApi.save).mockImplementation(async name => ({ saved: name }) as never)
+    renderWizard()
+    await userEvent.click(await screen.findByRole('button', { name: /^source/ }))
+    const button = await screen.findByRole('button', { name: 'Duplicate project' })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1, unsaved: true })
+    await userEvent.click(button)
+    await waitFor(() => expect(vi.mocked(projectsApi.save).mock.calls.map(c => c[0])).toEqual(['source', 'source_copy']))
+  })
+
+  it.each([
+    ['an edit the user was not warned about', 'has unsaved edits'],
+    ['a failed check', 'Could not check'],
+  ])('changes nothing on %s in another open project', async (what, says) => {
+    useUIStore.setState({ currentProject: 'open-one' })
+    renderWizard()
+    await userEvent.click(await screen.findByRole('button', { name: /^source/ }))
+    const button = await screen.findByRole('button', { name: 'Duplicate project' })
+    if (what === 'a failed check') vi.mocked(networkApi.undoInfo).mockRejectedValue(new Error('timeout'))
+    else vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0, unsaved: true })
+    await userEvent.click(button)
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
+    const shown = String(vi.mocked(toast.error).mock.calls[0][0])
+    expect(shown).toContain(says)
+    expect(shown).not.toContain('reopen your original project')
+    expect(projectsApi.load).not.toHaveBeenCalled()
+    expect(projectsApi.save).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['load', { error_kind: 'unsaved_edits_not_saved', message: 'source has unsaved edits. Nothing was changed.' }],
+    ['load', 'an FMEA sweep is running on this network.'],
+    ['first save', { error_kind: 'project_locked', message: 'Someone else is editing source.' }],
+  ])('a refused %s shows only the server message (%j)', async (step, detail) => {
+    useUIStore.setState({ currentProject: 'source' })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1, unsaved: true })
+    const refusal = { message: 'Request failed with status code 409', response: { status: 409, data: { detail } } }
+    if (step === 'load') {
+      vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'source' } as never)
+      vi.mocked(projectsApi.load).mockRejectedValue(refusal)
+    } else vi.mocked(projectsApi.save).mockRejectedValue(refusal)
+    await driveClone('Save & clone')
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
+    const message = typeof detail === 'string' ? detail : detail.message
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe(`Clone failed: ${message}`)
   })
 
   it('says the source is saved first, only once it is the picked source', async () => {

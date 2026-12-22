@@ -410,7 +410,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
             aria-label="Run again"
             disabled={viewOnly || studyStep}
             className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : studyStep ? RUN_FROM_STUDY : 'Queue this project to solve again, with the same solver settings this run used'}
+            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : studyStep ? RUN_FROM_STUDY : 'Queue this run again, with the same settings it used'}
           >
             <RotateCcw size={14} />
           </button>
@@ -608,7 +608,7 @@ export default function SolveQueuePanel() {
           toast.success('That project is already in the queue — kept its existing job')
           return
         }
-        toast.success(`Queued “${res.project_id ?? 'the project'}” to solve again`)
+        toast.success(`Queued “${res.project_id ?? 'the project'}” to run again`)
       },
       onError: (e) => {
         const status = statusOf(e)

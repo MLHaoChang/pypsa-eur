@@ -5,20 +5,24 @@
 (.scratch/walkthroughs/e2e-2026-12-22/shared/)."""
 
 import contextvars
+import json
 import threading
 import time
 import uuid
 
 import pypsa
 import pytest
+import xarray as xr
 from sqlalchemy import select
 
 from db.models import Project
-from harness import eventlog, history
+from harness import approvals, eventlog, history
 from routers import projects, simulation
+from routers import solve_queue as solve_queue_routes
 from services import chat_service, chat_tools, harness_locks
 from services import solve_queue as sq
 from services.pypsa_service import PyPSAService
+from services.study_chain import mix
 from tests.conftest import build_network
 from tests.test_harness_eventlog_truth import (  # noqa: F401 - fixtures
     _owned,
@@ -94,6 +98,23 @@ def test_a_pasted_line_separator_keeps_the_chat_readable(
     ]
 
 
+@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
+def test_every_log_reader_keeps_a_line_with_a_separator_whole(
+    project, seeded_identity, char
+):
+    session = _owned(seeded_identity)
+    rows = [{"seq": 1, "text": f"a{char}b"}, {"seq": 2, "text": "c"}]
+    for path in (eventlog.path_for(session), approvals.path_for(session)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+    assert eventlog.read_events(eventlog.path_for(session)) == rows
+    assert eventlog._tail(eventlog.path_for(session)) == rows
+    assert approvals.read(session) == rows
+
+
 # ── one netCDF lock ──────────────────────────────────────────────────────
 
 
@@ -110,6 +131,12 @@ def netcdf_calls(monkeypatch):
             return _real(self, *args, **kwargs)
 
         monkeypatch.setattr(pypsa.Network, name, watched)
+
+    def opened(*args, _real=xr.open_dataset, **kwargs):
+        calls.append(("open_dataset", PyPSAService.get_netcdf_io_lock().locked()))
+        return _real(*args, **kwargs)
+
+    monkeypatch.setattr(xr, "open_dataset", opened)
     return calls
 
 
@@ -134,6 +161,45 @@ def test_the_undo_card_holds_the_netcdf_lock(
     push_undo_snapshot()
     edit_card._undo_preview({})
     assert ("import_from_netcdf", True) in netcdf_calls
+    assert not [c for c in netcdf_calls if not c[1]]
+
+
+def test_the_undo_horizon_check_holds_the_netcdf_lock(
+    client, install_network, tmp_projects_dir, netcdf_calls
+):
+    from harness import requirements
+    from services.network_undo import push_undo_snapshot
+
+    install_network(build_network(), name="Undo")
+    push_undo_snapshot()
+    netcdf_calls.clear()
+    assert requirements._undo_moves_horizon({"digest": "x"}) is True
+    assert ("import_from_netcdf", True) in netcdf_calls
+    assert not [c for c in netcdf_calls if not c[1]]
+
+
+@pytest.mark.parametrize("read", [mix.offered_on_disk, mix.classes_row])
+def test_a_technology_mix_read_holds_the_netcdf_lock(tmp_path, netcdf_calls, read):
+    build_network().export_to_netcdf(tmp_path / "network.nc")
+    netcdf_calls.clear()
+    read(tmp_path)
+    assert ("import_from_netcdf", True) in netcdf_calls
+    assert not [c for c in netcdf_calls if not c[1]]
+
+
+def test_a_bundle_import_holds_the_netcdf_lock(client, api_project, netcdf_calls):
+    api_project("Bundled")
+    bundle = client.get("/api/projects/Bundled/bundle")
+    assert bundle.status_code == 200, bundle.text
+    netcdf_calls.clear()
+    imported = client.post(
+        "/api/projects/import_bundle",
+        params={"name": "Unpacked"},
+        files={"file": ("b.zip", bundle.content, "application/zip")},
+    )
+    assert imported.status_code == 200, imported.text
+    # The reserved-bus check, the name check, then the import itself.
+    assert netcdf_calls.count(("open_dataset", True)) >= 2
     assert not [c for c in netcdf_calls if not c[1]]
 
 
@@ -200,6 +266,38 @@ def test_opening_a_project_is_refused_when_the_holders_edit_cannot_be_saved(
     assert refused.status_code == 409
     assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
     assert _xs(owner) == edited
+
+
+def test_a_viewers_open_keeps_an_edit_whose_lock_has_ended(shared):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert viewer.post("/api/projects/Shared/activate").status_code == 200
+    _move(owner, 7.0)
+    edited = _xs(owner)
+    assert owner.delete("/api/projects/Shared/lock").status_code == 200
+    assert viewer.get("/api/projects/Shared").status_code == 200
+    assert _xs(owner) == edited
+
+
+def test_opening_a_project_is_refused_when_the_holders_results_cannot_be_saved(
+    shared, monkeypatch
+):
+    """A solve leaves results unsaved with nothing on the undo stack."""
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    [solved] = [
+        c for c in PyPSAService._contexts.values() if c.loaded_project == "Shared"
+    ]
+    assert not solved.undo.stack
+    solved.results_unsaved = True
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(projects, "_save_context", disk_full)
+    refused = viewer.get("/api/projects/Shared")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
 
 
 def test_opening_a_project_is_refused_when_saving_the_holders_edit_fails(
@@ -336,7 +434,11 @@ def test_a_report_is_refused_for_a_project_that_is_not_open(
 ):
     site(build_network(), name="Bproj")  # never solved
     _solved_site(client, site, "Aproj")  # the open project
-    for route in ("reports", "reports/generate"):
+    for route in (
+        "reports",
+        "reports/generate",
+        f"reports/{'f' * 16}/sections/fmea_top/regenerate",
+    ):
         refused = client.post(f"/api/projects/Bproj/{route}", json={})
         assert refused.status_code == 409, refused.text
         assert refused.json()["detail"]["error_kind"] == "project_not_open"
@@ -377,7 +479,11 @@ def test_run_again_keeps_the_jobs_kind(
         asked.append(kwargs["kind"])
         return job, True
 
+    def located(*_args):
+        pytest.fail("only a solve needs the project's location")
+
     monkeypatch.setattr(sq.solve_queue, "enqueue_unique", enqueue)
+    monkeypatch.setattr(solve_queue_routes, "_refuse_unlocated", located)
     response = client.post(f"/api/simulation/queue/{job.id}/requeue")
     if kind in sq.CHAINED_KINDS:
         assert response.status_code == 409
