@@ -49,6 +49,7 @@ def test_a_number_a_float_cannot_hold_is_not_finite():
 
 def test_a_name_is_text_or_a_plain_number():
     assert text_name("a", "bus", 7) == "7" and text_name("a", "bus", None) == "None"
+    assert text_name("a", "bus", 2**256 - 1) == str(2**256 - 1)
     with pytest.raises(
         ContractError,
         match="a.bus must be a name, got a whole number of about 401 digits",
@@ -189,3 +190,11 @@ def test_every_file_loader_refuses_a_file_that_cannot_be_read(tmp_path, text):
 def test_whoever_handles_invalid_yaml_handles_a_document_past_the_bounds():
     with pytest.raises(yaml.YAMLError, match="the value contains itself"):
         load_yaml("a: &a [*a]")
+
+
+def test_a_shortened_text_is_cut_only_past_its_bound(monkeypatch):
+    text = "[0, 1, 2, 3, 4, 5, ...]"
+    monkeypatch.setattr(refusal, "_SMALL_CHARS", len(text))
+    assert short(list(range(100))) == text
+    monkeypatch.setattr(refusal, "_SMALL_CHARS", len(text) - 1)
+    assert short(list(range(100))) == text[:-1] + "..."
