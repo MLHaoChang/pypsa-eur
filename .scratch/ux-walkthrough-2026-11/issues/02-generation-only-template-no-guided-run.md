@@ -3,7 +3,7 @@
 
 # Generation-only template (Renewables IPP) cannot run from Guided
 
-Status: done (#1620 pending; duplicate, GENONLY-RUN-1)
+Status: done (#1620, GENONLY-RUN-1)
 Type: finding (keyed walkthrough audit, UX-NEXT-1)
 Journey steps: J3 Readiness, J4 Run, J6 Results
 Severity: high

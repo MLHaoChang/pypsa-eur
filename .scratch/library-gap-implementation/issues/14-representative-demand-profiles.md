@@ -3,7 +3,7 @@
 
 # LG-14: Add one bounded calibrated-model C&I demand profile set
 
-Status: in-review (PR pending)
+Status: done (#2918)
 Type: research-and-implementation
 Priority: P2
 Group: R5

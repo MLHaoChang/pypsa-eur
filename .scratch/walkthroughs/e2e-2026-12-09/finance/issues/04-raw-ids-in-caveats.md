@@ -1,6 +1,6 @@
 # Caveats show raw ids and an unrounded number
 
-Status: ready-for-agent
+Status: done (#2450)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

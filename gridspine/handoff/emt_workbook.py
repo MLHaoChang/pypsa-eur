@@ -118,6 +118,21 @@ PARAM_UNITS = {
     "arrester_ur_kv": "kV",
     "arrester_uc_kv": "kV",
     "arrester_energy_kj_per_kv": "kJ/kV",
+    # DC 50: the network tables (emt_network)
+    "r_ohm": "ohm",
+    "x_ohm": "ohm",
+    "r0_ohm": "ohm",
+    "b_us": "uS",
+    "g_us": "uS",
+    "b0_us": "uS",
+    "parallel": "-",
+    "windv1_pu": "pu",
+    "windv2_pu": "pu",
+    "shift_degree": "deg",
+    "vm_pu": "pu",
+    "va_degree": "deg",
+    "step": "-",
+    "max_step": "-",
 }
 
 #: The provenance of a value the campus holds without a tag.

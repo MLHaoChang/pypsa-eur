@@ -590,7 +590,7 @@ def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
 #: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
 NO_LOAD_MASTER_SHA256 = {
     "README.md": "31778c5ddbe57f2765eac92f8f2b019fc76802859ac51dcdc0b8b49ec512ba25",
-    "manifest.json": "e855f19fd642a9ca65416f319f0710e559a2fd5b9d3200aa88068851a1eb5092",
+    "manifest.json": "4e1afcb0c2175d3b65832f761aba0a0437a8aed2d7937e20b73b2e146c6e5fd4",  # DC 50 PR-1: the EMT data_hash (network files; commits 8a25f1f2, 5b04f9a6, be364467, eb8a03b4)
     "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
 }

@@ -193,12 +193,41 @@ MASTER_SMOOTH = {
     "lowpass": "cb126859f19021110ec9a1dc648805e815bfc04d95e7a6fe00a74d92fdc62405",
     "band": "78d2fce7c9902b5642c08e6a486fe9c22f765129f910df242256120cd276603b",
 }
+#: `lfilter_zi` of the default band filter at 10 ms, as master computed it on the kernel the pins were made on. It
+#: solves a 4x4 system of condition 1e10 through LAPACK, and OpenBLAS picks its kernel by CPU: SkylakeX, Cooperlake
+#: and Sapphirerapids give these bits, the kernels without AVX-512 (Haswell, Zen, ...) others, up to 1.55e-7 of the
+#: value (5.6e-10) away. That moved the "band" digest from one CI runner to the next, with no change to the code.
+MASTER_ZI = tuple(
+    map(
+        float.fromhex,
+        (
+            "-0x1.d629956ac9a82p-9",
+            "-0x1.d629976a104a8p-9",
+            "0x1.d6299754647a1p-9",
+            "0x1.d629958075e90p-9",
+        ),
+    )
+)
+#: Ten times that measured spread; still below condition x machine epsilon (2.3e-6), what any kernel may give.
+ZI_RTOL = 10 * 1.55e-7
 MASTER_RUN_FILES = "ffbdcb94b6924f090b41a0e1a45813ad0f6cf6eb54fa1dad736b42fcef813756"
 MASTER_DIGEST = "4fd0c95d8c434731ad0cfcba26faf139733513bf2c58d5a5bc824ee8a75bbd21"
 
 
 @pytest.mark.parametrize("bands,shaping", [((), True), ((BAND,), False)])
-def test_without_bands_or_with_shaping_off_the_controller_is_masters(bands, shaping):
+def test_without_bands_or_with_shaping_off_the_controller_is_masters(
+    monkeypatch, bands, shaping
+):
+    """Byte for byte, with the one input the CPU decides (`MASTER_ZI`) checked, then held to master's bits."""
+    real, calls = L.lfilter_zi, []
+
+    def zi(b, a):
+        got = real(b, a)
+        calls.append(got)
+        np.testing.assert_allclose(got, MASTER_ZI, rtol=ZI_RTOL, atol=0)
+        return np.array(MASTER_ZI)
+
+    monkeypatch.setattr(L, "lfilter_zi", zi)
     t = np.arange(0, 60, 0.01)
     load = (
         50 + 5 * np.sign(np.sin(2 * np.pi * 7.0 * t)) + 3 * np.sin(2 * np.pi * 0.3 * t)
@@ -221,6 +250,7 @@ def test_without_bands_or_with_shaping_off_the_controller_is_masters(bands, shap
             hashlib.sha256(np.concatenate(out).tobytes()).hexdigest()
             == MASTER_SMOOTH[s.filter]
         )
+        assert len(calls) == (s.filter == "band")  # the low-pass solves nothing
 
 
 @pytest.fixture(scope="module")
@@ -386,44 +416,36 @@ def test_the_state_view_carries_the_bands_and_rows_only_for_a_run_made_on_bands(
     n = _network()
     band = dict(BAND, f_lo_hz=1.2, mode_hz=1.5, f_hi_hz=1.8, clearance_hz=0.3)
     monkeypatch.setattr(V, "project_spec", lambda _d: _spec())
-    monkeypatch.setattr(
-        V,
-        "_hires",
-        lambda _d: {
-            "windows": [{"snapshot": "s", "event": "e", "resolution_s": 0.1}] * 1
-        },
-    )
     _meta(tmp_path, [band])
     _store_with_bands(tmp_path, hires, n, [band])
     manifest = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    six = {
+        "windows": [
+            {"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}
+        ]
+        * len(manifest["windows"])
+    }
     monkeypatch.setattr(
-        V, "current_manifest", lambda *a, **k: ("current", manifest, None)
-    )
-    monkeypatch.setattr(V, "_unchanged", lambda *a, **k: None)
-    monkeypatch.setattr(
-        V,
-        "_hires",
-        lambda _d: {
-            "windows": [
-                {"snapshot": "s", "event": "e", "resolution_s": 0.1, "focus_s": None}
-            ]
-            * len(manifest["windows"])
-        },
+        V, "_snapshot", lambda *a, **k: ("current", manifest, six, None)
     )
     out = V.state_view(tmp_path, n, RAMP, timezone=None)
     assert out["bands"] == [band] and out["torsional"] == manifest["torsional"]
     bare = {k: v for k, v in manifest.items() if k not in ("bands", "torsional")}
-    monkeypatch.setattr(V, "current_manifest", lambda *a, **k: ("current", bare, None))
+    monkeypatch.setattr(V, "_snapshot", lambda *a, **k: ("current", bare, six, None))
     out = V.state_view(tmp_path, n, RAMP, timezone=None)
     assert "bands" not in out and "torsional" not in out
+
+
+def _torsional(*args, **kw):
+    return S.project_smoothing(*args, **kw)[1]
 
 
 def test_project_torsional_states(tmp_path, monkeypatch):
     from services.solver import load_smoothing_view as V
 
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) is None
+    assert _torsional(tmp_path, None, RAMP, timezone=None) is None
     _meta(tmp_path, raw="oops")
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+    assert _torsional(tmp_path, None, RAMP, timezone=None) == {
         "state": "not_evaluated",
         "reason": TB.UNREADABLE,
     }
@@ -431,7 +453,7 @@ def test_project_torsional_states(tmp_path, monkeypatch):
     monkeypatch.setattr(
         V, "current_manifest", lambda *a, **k: ("stale", None, "inputs changed")
     )
-    got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+    got = _torsional(tmp_path, None, RAMP, timezone=None)
     assert (
         got["state"] == "not_evaluated"
         and "generate the load profile (inputs changed)" in got["reason"]
@@ -453,7 +475,7 @@ def test_project_torsional_states(tmp_path, monkeypatch):
         "smoothing_floors",
         lambda m: {"power_floor_mw": 7.5, "energy_floor_mwh": 1.0},
     )
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+    assert _torsional(tmp_path, None, RAMP, timezone=None) == {
         "state": "current",
         "digest": "d",
         "rows": [row],
@@ -473,26 +495,24 @@ def test_project_torsional_states(tmp_path, monkeypatch):
         [dict(row, assumed=["bogus"])],
     ):
         manifest["torsional"] = bad
-        got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+        got = _torsional(tmp_path, None, RAMP, timezone=None)
         assert got["state"] == "not_evaluated" and "cannot be read" in got["reason"]
     manifest["torsional"] = [dict(row, limit_mw=None, assumed=["eps", "clearance"])]
-    assert (
-        S.project_torsional(tmp_path, None, RAMP, timezone=None)["state"] == "current"
-    )
+    assert _torsional(tmp_path, None, RAMP, timezone=None)["state"] == "current"
     # GK A (64) G3: a torsional record that is not a list, and floors that cannot be read
     manifest["torsional"] = {"0": row}
-    got = S.project_torsional(tmp_path, None, RAMP, timezone=None)
+    got = _torsional(tmp_path, None, RAMP, timezone=None)
     assert (
         got["state"] == "not_evaluated" and "generate the load profile" in got["reason"]
     )
     manifest["torsional"] = [row]
     monkeypatch.setattr(S, "smoothing_floors", lambda m: None)
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+    assert _torsional(tmp_path, None, RAMP, timezone=None) == {
         "state": "not_evaluated",
         "reason": "the smoothing run's power requirement cannot be read",
     }
     _meta(tmp_path, raw="[1, 2]")  # a meta that is not an object
-    assert S.project_torsional(tmp_path, None, RAMP, timezone=None) == {
+    assert _torsional(tmp_path, None, RAMP, timezone=None) == {
         "state": "not_evaluated",
         "reason": TB.UNREADABLE,
     }
@@ -880,3 +900,67 @@ def test_a_sourced_cut_looser_than_the_merged_one_is_not_named():
 
     first = _loop(checks)["rounds"][0]
     assert first["cuts_after"] == {"p_floor_mw": 9.0} and "cut_sources" not in first
+
+
+def test_the_floors_and_the_torsional_rows_come_from_one_read_of_the_run(
+    tmp_path, monkeypatch
+):
+    """Two reads could straddle a new run: the floors of one beside the rows of another (issue 77)."""
+    from services.solver import load_smoothing_view as V
+
+    _meta(tmp_path, [BAND])
+    reads = []
+
+    def manifest(*a, **k):
+        reads.append(k)
+        mw = float(len(reads))  # each read finds a newer run
+        return (
+            "current",
+            {
+                "digest": f"run {len(reads)}",
+                "torsional": [_row("pass", reason="")],
+                "requirements": [
+                    {"id": "power_mw", "value": mw},
+                    {"id": "energy_mwh", "value": mw},
+                ],
+            },
+            None,
+        )
+
+    monkeypatch.setattr(V, "current_manifest", manifest)
+    floors, torsional = S.project_smoothing(
+        tmp_path, None, RAMP, timezone="Europe/Berlin"
+    )
+    assert reads == [{"timezone": "Europe/Berlin"}]
+    assert floors == {"power_floor_mw": 1.0, "energy_floor_mwh": 1.0}
+    assert (torsional["digest"], torsional["power_floor_mw"]) == ("run 1", 1.0)
+
+
+def test_the_bands_are_read_before_the_run_is_judged(tmp_path, monkeypatch):
+    """Bands replaced between the two reads: the run is judged against the later ones, so it reads stale. The
+    other order would show the old run's rows as current beside bands they were not made on."""
+    from services.solver import load_smoothing_view as V
+
+    order = []
+    monkeypatch.setattr(
+        S, "read_bands", lambda d: order.append("bands") or ([BAND], None)
+    )
+    monkeypatch.setattr(
+        V,
+        "current_manifest",
+        lambda *a, **k: order.append("run") or ("stale", None, "x"),
+    )
+    assert _torsional(tmp_path, None, RAMP, timezone=None)["state"] == "not_evaluated"
+    assert order == ["bands", "run"]
+
+
+@pytest.mark.parametrize("value", ["yes", "true", "off", 1, 0, 1.0, None])
+def test_torsional_shaping_takes_only_true_or_false(value):
+    with pytest.raises(ValueError, match="torsional_shaping"):
+        SmoothingSettings(torsional_shaping=value)
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_torsional_shaping_reads_back_from_json(value):
+    raw = SmoothingSettings(torsional_shaping=value).model_dump_json()
+    assert SmoothingSettings.model_validate_json(raw).torsional_shaping is value
