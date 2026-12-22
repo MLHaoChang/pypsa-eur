@@ -107,7 +107,7 @@ def islanding_cases(n, link_ids) -> list[IslandingCase]:
     every = tuple(x for links in connections.values() for x in links)
     single = [IslandingCase("connection", next(x for x in links if x in set(map(str, link_ids))), links)
               for links in connections.values()]
-    if not set(import_links(n)) <= set(every):
+    if not every or not set(import_links(n)) <= set(every):
         return single
     ends = {frozenset((str(n.links.at[x, "bus0"]), str(n.links.at[x, "bus1"]))) for x in every}
     role = n.links["eh_role"].astype(str) if "eh_role" in n.links.columns else {}

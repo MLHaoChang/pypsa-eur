@@ -270,3 +270,19 @@ def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
     assert not R.outdated(_record(_table(*LINKS), **{R.ENGINE_KEY: R.ENGINE_REVISION}), two)
     skipped = {"study": "eh_study", "report": {"sections": {"dtc": {"status": "skipped", "payload": None}}}}
     assert not R.outdated(skipped, two)
+
+
+def test_readiness_counts_the_solves_the_study_makes():
+    from models.energy_hub import default_weak_flexible_pack
+    from services.adequacy.eh_readiness import eh_readiness
+
+    stages = ["apply_pack", "ens_solve", "dtc_stress", "dtc_planning"]
+    n = _split()
+    n.buses["eh_critical"] = n.buses.index == "crit"
+    ready = eh_readiness(n, default_weak_flexible_pack(), budget_solves=30, stages=stages, voll=500.0)
+    assert ready["dtc"]["stress_cases"] == [D.GRID_LOSS, *LINKS] and ready["dtc"]["planning_cases"] == [D.GRID_LOSS]
+    said = {r["stage"]: r["solves"] for r in ready["stages"]}
+    assert (said["dtc_stress"], said["dtc_planning"]) == (3, 1)
+    n.remove("Link", LINKS)
+    ready = eh_readiness(n, default_weak_flexible_pack(), budget_solves=30, stages=stages, voll=500.0)
+    assert ready["dtc"]["stress_cases"] == [] and ready["dtc"]["reason"]
