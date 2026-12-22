@@ -18,7 +18,12 @@ from services import project_registry
 from services.adequacy.island_config import SIDECAR_NAME, validate
 from services.solver.island import _cut_coefficients
 from tests.test_campus_electrical_service import hub_network, user_and_db  # noqa: F401
-from tests.test_campus_island_cuts import _campus, _ext_network, _resolve, ext_hub, refresh  # noqa: F401
+from tests.test_campus_island_cuts import (
+    _campus,
+    _resolve,
+    ext_hub,  # noqa: F401
+    refresh,
+)
 from tests.test_campus_island_service import _BESS, _GENSET, _a, _config
 
 
@@ -103,5 +108,8 @@ def test_a_typed_mva_is_kept_with_its_size_and_tag(drafted_at_08):
     _resolve(drafted_at_08, bess=20.0)
     refreshed = refresh(drafted_at_08)
     bess = _campus(drafted_at_08)["units"]["BESS"]
-    assert bess["s_mva"] == {"value": 13.0, "source": "datasheet"} and bess["p_mw"]["value"] == 10.0
+    assert (
+        bess["s_mva"] == {"value": 13.0, "source": "datasheet"}
+        and bess["p_mw"]["value"] == 10.0
+    )
     assert {"unit": "BESS", "field": "p_mw", "kept": 10.0, "solve": 20.0} in refreshed
