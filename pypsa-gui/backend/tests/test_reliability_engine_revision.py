@@ -401,3 +401,14 @@ def test_a_staged_pass_names_the_rule_as_the_cause():
     staged = {"report": {"sections": sections}}
     assert R.corrected_text(staged) == f"{R.CORRECTED_TEXT} {R.STAGES_TEXT}"
     assert R.corrected_text({"report": {"mc_lole_h": 1.0}}) == R.CORRECTED_TEXT
+
+
+@pytest.mark.parametrize(
+    "by_period, named",
+    [({"ALL": {}}, False), ({}, True), ([1], True), (None, True)],
+)
+def test_only_a_pass_of_several_or_unknown_periods_names_the_rule(by_period, named):
+    payload = {"verdict": "pass", "by_period": by_period}
+    record = {"report": {"sections": {"certification": {"payload": payload}}}}
+    assert (R.STAGES_TEXT in R.corrected_text(record)) is named
+    assert R.corrected_text(None) == R.CORRECTED_TEXT
