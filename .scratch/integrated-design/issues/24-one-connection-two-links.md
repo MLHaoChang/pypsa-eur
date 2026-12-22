@@ -3,7 +3,7 @@
 
 # 24 Hybrid plant: one connection drawn as two, and no checks without a load
 
-Status: ready-for-agent
+Status: in work on `claude/one-connection-checks`
 Size: S
 Review: GK GridSpine, second pass
 Blocked by: - (tell package G about the field)
@@ -54,10 +54,10 @@ Allowed instead of 6 to 8: calculate both readings (as drawn, and the pair as on
 
 May be split: PR 1 = the field, one cable, conditions 1 to 6 and part B; PR 2 = 7 to 9. PR 1's body then names what can still pass wrongly.
 
-B and D otherwise in one PR. This issue goes first, then 23, 26 and the first part of 25.
+B and D otherwise in one PR. 23 does not need this issue and starts from master. 26 and the first part of 25 change the same rows of the outage check and `pcc_reactive` as conditions 6 and 7: whoever lands second merges and runs the nine templates again.
 
 ## State
 
-Part D started on `claude/one-connection-checks` @694b62021e093a603c112f4463475d97ce36e2a7, not reviewed. The campus file carries a list `pypsa_names` for a connection of several links; a single link keeps `pypsa_name` (condition 3). A fresh session goes on and rereads all five issues first.
+Built on `claude/one-connection-checks`, not reviewed, no PR; `nine-sites/run.md` there says what is left, conditions 6 to 10 above all, with UX's changes. The campus file carries a list `pypsa_names` for a connection of several links; a single link keeps `pypsa_name` (condition 3). A fresh session goes on and rereads all five issues first.
 
 If this work makes a bus without supply reachable before the switches builder's slice 2b, the fix goes in here: such a bus never passes the voltage check.

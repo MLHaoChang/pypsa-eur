@@ -3,7 +3,7 @@
 
 # 26 Hybrid plant passes reactive power by the wrong rule
 
-Status: ready-for-agent
+Status: in work, session_01G7qCukiEg33y76CAWoBQri, after 23
 Size: S
 Review: GK GridSpine, second pass
 Blocked by: -

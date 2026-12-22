@@ -3,7 +3,7 @@
 
 # 23 Control strategy: wrong message, and no fault level with a single connection
 
-Status: ready-for-agent
+Status: in work, session_01G7qCukiEg33y76CAWoBQri, from master; plan of the builder before: `nine-sites/run.md` on `claude/one-connection-checks`, last section
 Size: S
 Review: GK GridSpine, second pass
 Blocked by: -
