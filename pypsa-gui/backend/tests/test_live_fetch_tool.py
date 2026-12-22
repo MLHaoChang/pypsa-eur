@@ -1825,6 +1825,18 @@ def test_the_chat_frame_keeps_a_live_lookup_result_whole_up_to_its_cap():
     assert frame_result("list_components", big).get("_truncated") is True
 
 
+def test_every_other_tool_keeps_4000_characters_in_its_frame():
+    from harness.results import frame_result
+
+    def sized(n: int) -> dict:
+        pad = n - len(json.dumps({"x": ""}))
+        return {"x": "a" * pad}
+
+    assert len(json.dumps(sized(4000))) == 4000
+    assert frame_result("list_components", sized(4000)) == sized(4000)
+    assert frame_result("list_components", sized(4001)).get("_truncated") is True
+
+
 def test_the_loop_sends_the_frame_result_on_both_tool_result_paths():
     import inspect
 

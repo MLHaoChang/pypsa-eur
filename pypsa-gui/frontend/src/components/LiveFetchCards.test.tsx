@@ -179,6 +179,9 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
   it('values the server did not hold (every page null) say they cannot be applied', () => {
     slot({ ...RESULT, values: RESULT.values.map((v) => ({ ...v, page: null })) })
     expect(screen.getByTestId('live-fetch-result-not-applicable').textContent).toMatch(/cannot be applied/)
+    // Nothing held at all: no "first N held" line and no per-value marks.
+    expect(screen.queryByTestId('live-fetch-result-some-not-applicable')).toBeNull()
+    expect(screen.queryAllByTestId('live-fetch-result-value-not-held')).toHaveLength(0)
     cleanup()
     slot({ ...RESULT, values: [RESULT.values[0], { ...RESULT.values[1], page: null }] })
     expect(screen.queryByTestId('live-fetch-result-not-applicable')).toBeNull()
