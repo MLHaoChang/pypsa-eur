@@ -33,3 +33,20 @@ Engine work for GK A2 and GK finance; its own PR.
 3. Wear grows faster than depth (exponent 1.5): state the error of a straight-line charge.
 4. After the solve, compare the life the sizing implied with the finance step's life and name a difference.
 5. The curve stays marked assumed.
+
+## Plan, 22 December (sent to GK finance (3) and GK A2 (14); nothing built)
+
+With E the cells in MWh, T the MWh discharged a year, c the cell price and r the real rate:
+
+- Life by the finance step's curve: 1/life = x = (calendar fade + cycling fade) / end-of-life fade, where the cycling fade is proportional to T / E.
+- Yearly cost of the cells: E · c · annuity(r, 1/x). The annuity is convex in x, so this cost is convex in E and T together, and each tangent is a linear row in E and T.
+- One new variable per battery, W ≥ 0: the yearly cost above what the stated life already charges. Rows: W ≥ tangent(E, T) − E · c · annuity(r, stated life), at lives of 15, 10, 7, 5 and 3 years. `capital_cost` stays as it is, so the total is the larger of the two costs, never the sum. One linear solve.
+- Error of the tangents: 0.3 % at most for lives of 3 years and more (`table/wear_lines.py`).
+- Error of the depth: the rows charge every MWh as a cycle of full depth. The cycling part is 2 % too high at the hub's depth of 0.956, 12 % at 0.8, 41 % at 0.5. It is never too low, so it holds back shallow use. Cells split into depth layers would remove this; not in the first version.
+- Hybrid plant: its 2 EUR/MWh goes to 0, because the rows now charge the wear.
+- Curve: `GENERIC_LFP` from `services/finance/degradation.py`, one source for both steps, still marked assumed.
+- Scope: extendable batteries with priced cells. An existing battery at zero cost has no W. A battery of fixed size with priced cells gets W in a full solve, so its use is charged.
+- After the solve: the life the sizing implied beside the finance step's life, with a named difference.
+- W is shown as its own cost line wherever the objective is broken down; the cost rows add up to the objective.
+
+Tests first: hub and hybrid plant fail today (implied life 25 against 10 and 7); a hand case of one battery with a known T and E; W is 0 when the stated life binds; no double charge; W per investment period; objective equals the sum of the rows; the sizing loop charges the same as the plain solve; a network without priced cells has an unchanged objective and model.
