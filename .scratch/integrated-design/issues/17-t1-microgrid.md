@@ -18,10 +18,13 @@ Blocked by: 01, 09, island load flow
 2. All load and the hospital each have their goal.
 3. The sea cable delivers nothing in the figures; the result says so.
 4. The headline never comes from the energy-cap search, which leaves the feeder out.
+5. **The diesels' shared fuel store is drawn in this slice** (issue 05, conditions 10 and 11; GK A2 (14)). Expected from the spec's example: one diesel 2.7 h/yr instead of 2.3. A diesel fleet with a store on the bad end only would read "not decided".
 
 ## Tests, each with a mutant that fails it
 
 - The search equals brute force with the feeder among the units.
+- A site with diesels only: the store adds rate x repair time, 1.2 h/yr. With solar, wind and battery it adds less. The mutant that draws one event per diesel fails.
+- Generators on a gas line are untouched.
 
 ## Templates (ALL-TEMPLATES-1)
 

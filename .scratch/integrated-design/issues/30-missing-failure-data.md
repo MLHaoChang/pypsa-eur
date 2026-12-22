@@ -3,7 +3,7 @@
 
 # 30 Published failure data where the templates have none
 
-Status: ready-for-agent: the table waits for nothing, values go into the templates after OUTAGE-DATA-3, builder session_01G7qCujT1qokZS2WosdwGPg; data first, no product code
+Status: ready-for-agent: the table waits for nothing, values go into the templates after OUTAGE-DATA-3, builder session_01G7qCujivZVhezLxTxntsGc; data first, no product code
 Size: M
 Review: GK A2; the owner chooses where published values differ
 Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
@@ -18,4 +18,5 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 2. **Data without a source:** gensets (3 %, 24 h), diesels (5 %, 48 h), electrolysers (4 %, 48 h), fuel cells (5 %, 36 h), batteries (2 %, 24 h).
 3. Per value: document, table or page, what was measured, unit it holds for, failures a year and hours to repair apart from planned stops, and whether it is per machine or per site.
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
+6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
 5. No good source: say so. The result then stays "not decided"; no value is made up.

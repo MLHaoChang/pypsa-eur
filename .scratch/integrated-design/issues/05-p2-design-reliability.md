@@ -23,6 +23,8 @@ Blocked by: 01, 02 (G4), 04
 7. Standby generators can fail to start on demand, with a probability and its source (V4). Without data: named, figures too good.
 8. Stores do not start every week full: weeks in sequence, or a run-in (V5). Measure the difference.
 9. Looks, range and exact shares as in issue 01, condition 5.
+10. **A shared on-site fuel store (GK A2 (14))** is a common cause of the generators that run from it, by `bop.fuel_kind`; a gas line is a case of its own. The result says whether the generators' own failure data already hold fuel failures, and whether an entered common-cause group holds the same generators: never counted twice. `mc.py` allows a unit in one common-cause event only, so a generator in an entered group and on a fuel store needs a rule. Built first in the microgrid slice (17), used here.
+11. Where an assumed value alone decides between reached and not decided, the result names it.
 
 ## Tests, each with a mutant that fails it
 

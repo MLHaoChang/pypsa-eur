@@ -88,7 +88,7 @@ Two separate words:
 | Kind | What happens | Examples |
 |---|---|---|
 | **Known size** | added to the bad end of the range as a line of its own, with its source; the goal is judged on that end. Separately for hours, energy and number of outages: a size for hours is no size for the others. Library values count and are marked "assumed" | breaker that fails to open, 0.015 h/yr with 19 branches; a protection that trips without a fault |
-| **No size known, a limit of the method** | stands in a short list right beside the word, on every page, report and export. The list is fixed in the code, the same for every project; a run cannot add to it | words agreed by UX (67) with P0, heading "Not covered by this result:": voltage dips; wrong protection settings; operating errors; events the failure data do not include; common causes, and where the project states some, "Common causes other than the ones you entered". Entries still to be confirmed by GK A2 (14) |
+| **No size known, a limit of the method** | stands in a short list right beside the word, on every page, report and export. The list is fixed in the code, the same for every project; a run cannot add to it | words agreed by UX (67) with P0, heading "Not covered by this result:": voltage dips; wrong protection settings; operating errors; events the failure data do not include; common causes, and where the project states some, "Common causes other than the ones you entered". GK A2 (14) agrees with the entries and proposes "... other than the ones counted here", because the app will count one from its library that the user did not enter; UX decides |
 | **Left out by this run** | refuses the word | a missing input or failure rate, a week or a window repeated for the year, a capped search, states not judged, a step not run, a stated common cause not counted, an overload with load behind it on a site without data on schemes and relays |
 
 - Example, data centre with a second transformer and two generators: 0.8 (0.7 to 0.9) h/yr; a known effect of 0.1 (made-up) gives 1.0 at the bad end, within 3.
@@ -145,6 +145,17 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 | 2 diesels * | EUR 2.8 million | 2.0 (1.9 to 2.4) | 0.03 (0.00 to 0.07) |
 
 - **One diesel reaches the goal, for the site and for the hospital:** the hospital's hours are part of the site's 2.3. No second feeder is needed.
+- **The diesels share one fuel store, which is not in the table.** Drawn as a common cause with the library's value (0.05 failures a year, 24 h, judgement), it adds 0.46 h/yr (`repro/example_fuel_store.py`, 100,000 draws or more); solar, wind and battery carry the rest of its 1.2 hours:
+
+  | Units added | Feeders | Without the fuel store's failure | With it |
+  |---|---|---|---|
+  | none (baseline) | one | 7.4 | 7.9 (7.6 to 8.2) |
+  | 1 diesel | one | 2.3 | **2.7 (2.7 to 2.8)** |
+  | 1 battery | one | 3.2 | 3.5 (3.3 to 3.7) |
+  | 2 diesels | one | 2.0 | 2.4 (2.4 to 2.5) |
+  | 1 diesel | two | 0.3 | 0.8 (0.7 to 0.9) |
+
+  One diesel still reaches the goal when the store is drawn. With the upper bound of 1.2 h/yr instead it reads "not decided" (2.3 + 1.2 = 3.5), so the microgrid slice draws it. The room left is small: one switchgear that everything shares adds about 0.3 h/yr and brings the figure to about 3.0 (calculated); then the second feeder is needed. Batteries start every week full here, which makes the 0.46 too low by an amount not measured.
 - **Two goals.** The default is 3 h/yr for both, so the hospital's goal asks for nothing more. With 1 h/yr for the hospital, an example and no default, the single feeder's 1.95 h/yr are already too much: the site then needs the second feeder beside the diesel. With both, the whole site has 0.3 h/yr, so the hospital has no more than that.
 - **That rests on the assumed length.** At 2 km the feeder alone gives 3.9 h/yr, and only a second feeder helps. The page shows the length beside the result.
 
@@ -182,7 +193,8 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Library failure rates and repair times | the site's own | missing data | decides the result on some sites, see above | marked assumed or library, editable |
 | Transformers, cables, switchgear and UPS keep today's price | falling or rising price | missing data | not measured | marked assumed |
 | A protection that trips without a fault is not counted | a state per protection | not built yet | library: 0.05 a year, 2 h, so 0.1 h/yr per source bus, both judgement | named, added to the bad end |
-| Shared fuel supply, cooling and plant controls are not counted | units of their own, shared by what hangs on them | not built yet; the library has values, judgement | fuel store 0.05 a year x 24 h = 1.2 h/yr for all generators on it: **on the microgrid 2.3 could become up to 3.5 and miss the goal of 3**; cooling two of three out 0.2 h/yr (calculated); a pair of controllers about 0 | open with GK A2 (14): count, or add to the bad end |
+| A shared on-site fuel store is not counted | a common cause of the generators that run from it, drawn in the simulation (issue 05) | not built yet; library: 0.05 a year, 24 h, judgement | microgrid: drawn it adds 0.46 h/yr (example above); as an upper bound 1.2 h/yr, those hours x the largest load for energy, 0.05 outages a year | added to the bad end until it is drawn; "assumed" beside it |
+| Cooling and plant controls are not counted | units of their own | not built yet; library values, judgement | cooling, two of three out: 0.2 h/yr (calculated); a pair of controllers about 0 | added to the bad end where the site has them; "assumed" beside it |
 | Voltage dips during the fault are not counted | time simulation per fault | missing data on ride-through | not measured | named |
 
 Not simplifications but owner decisions: re-dispatch shown separately, library rates count, a state that cannot be judged raises the upper end.
