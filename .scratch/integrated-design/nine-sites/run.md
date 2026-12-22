@@ -55,7 +55,7 @@ Of the named files, `test_voltage_control`, `test_campus_voltage_stability`, `te
 
 **Others.** GK GridSpine is now (11), session_01G7qCumvtCyjPtUgEFCyGuu. GridSpine 02 (session_01G7qCuj9ozngtj74JpwBhQU) merges campus files in `gridspine/producers/campus_merge.py` (`_key`, `_by_key`, `_name`, `known`, `open_ties`, `legacy_record`); whoever lands second teaches it `pypsa_names`, matching on any shared name.
 
-## State, 22 December, 13:55 UTC 
+## State, 22 December, 13:55 UTC (older)
 
 **PR 1** (`claude/one-connection-checks`): code unchanged since 8e569a43. It contains #3074 at 5a23b053 and #3075 at 2bc57b06, both still open. Left: the tests below, `mutants.py`, UX's pictures, the code review skill, `prepush.sh`, the PR.
 
