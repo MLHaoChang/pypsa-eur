@@ -142,6 +142,22 @@ def test_hour_labels():
     assert _hour_label(hour_keys(sns, None)[0], None) == "2030-06-01T10:00:00"
 
 
+@pytest.mark.parametrize("unit", ["us", "s"])
+@pytest.mark.parametrize("tz", [None, "Europe/Berlin"])
+def test_the_rows_do_not_depend_on_the_snapshots_time_unit(unit, tz):
+    def rows(n):
+        return _hourly_of(n, _cfg(timezone=tz) if tz else _cfg())["hourly"]["rows"]
+
+    n = _cfe_site()[0]
+    want = rows(n)
+    n.snapshots = n.snapshots.as_unit(unit)
+    assert n.snapshots.unit == unit
+    assert rows(n) == want
+    assert want[0]["snapshot"][:16] == (
+        "2030-06-01T02:00" if tz else "2030-06-01T00:00"
+    )
+
+
 def test_an_unestablished_load_nulls_its_hour_and_the_score_is_unchanged():
     n = _cfe_site()[0]
     n.loads_t.p.iloc[5, 0] = np.nan  # hour 01
@@ -195,11 +211,99 @@ def test_a_non_clean_units_gap_counts_only_through_the_export():
     assert (rows[11]["clean_mwh"], rows[11]["matched_mwh"]) == (None, None)
 
 
-def test_a_missing_non_clean_unit_still_serves_rows():
-    n = _cfe_site()[0]
+def test_a_missing_non_clean_unit_reads_as_unknown_in_every_hour():
+    n, _, _, _, exp = _cfe_site()
     n.generators_t.p = n.generators_t.p.drop(columns="gas")
     h = _hourly_of(n)["hourly"]
     assert (h["shown"], h["reason"]) == (24, None)
+    exports = (exp > 0).reshape(24, 4).any(axis=1)
+    assert 0 < exports.sum() < 24
+    for row, out in zip(h["rows"], exports):
+        assert row["load_mwh"] == pytest.approx(100.0)
+        assert (row["clean_mwh"] is None) == (row["matched_mwh"] is None) == out
+
+
+OFFSITE = {
+    "type": "ppa",
+    "id": "vppa",
+    "price": 40.0,
+    "tenor_years": 10,
+    "seller": "Wind BV",
+    "buyer": "site",
+    "asset_ids": ["wind_farm"],
+}
+
+
+def _offsite_site():
+    n = _cfe_site()[0]
+    n.add("Bus", "farm", carrier="AC")
+    n.add("Generator", "wind_farm", bus="farm", carrier="solar", p_nom=10.0)
+    n.generators_t.p["wind_farm"] = 5.0
+    return n
+
+
+def test_an_unknown_offsite_unit_nulls_clean_and_matched_in_its_hour():
+    n = _offsite_site()
+    n.generators_t.p.loc[n.snapshots[45], "wind_farm"] = np.nan
+    cfg = _cfg(contracts=[{**OFFSITE, "kind": "pay_as_produced"}])
+    rows = _hourly_of(n, cfg)["hourly"]["rows"]
+    assert (rows[11]["clean_mwh"], rows[11]["matched_mwh"]) == (None, None)
+    assert [r["clean_mwh"] is None for r in rows].count(True) == 1
+    assert rows[0]["clean_mwh"] == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("mw", [None, 7.0])
+def test_a_baseload_ppa_without_a_volume_nulls_clean_and_matched(mw):
+    cfg = _cfg(contracts=[{**OFFSITE, "kind": "baseload", "baseload_mw": mw}])
+    out = compute_cfe_score(_offsite_site(), cfg, hourly=True)
+    rows = out["per_period"]["_"]["hourly"]["rows"]
+    assert ("ppa_volume_not_established:vppa" in out["flags"]) == (mw is None)
+    assert all(r["load_mwh"] == pytest.approx(100.0) for r in rows)
+    for r in rows:
+        assert (r["clean_mwh"] is None) == (r["matched_mwh"] is None) == (mw is None)
+
+
+@pytest.mark.parametrize("state", ["bound", "unreadable", "none set"])
+def test_a_grid_share_that_is_set_but_not_readable_nulls_the_importing_hours(state):
+    from services.commercial import settlement_inputs as SI
+
+    n, _, _, imp, _ = _cfe_site()
+    ref = {"id": "cfe", "version": 1, "hash": "a" * 64, "source": "t"}
+    share = np.full(96, 0.5)
+    SI.write_reference_series(n, {SI.CFE_COLUMN: (share, ref)}, frame=SI.CFE_ATTR)
+    if state == "unreadable":
+        n.buses_t[SI.CFE_ATTR].iloc[3] = np.nan  # one gap: the share is not read at all
+    cfg = _cfg() if state == "none set" else _cfg(grid_cfe_share_ref=ref)
+    rows = _hourly_of(n, cfg)["hourly"]["rows"]
+    imports = (imp > 0).reshape(24, 4).any(axis=1)
+    assert 0 < imports.sum() < 24
+    for row, imported in zip(rows, imports):
+        null = state == "unreadable" and imported
+        assert (row["clean_mwh"] is None) == (row["matched_mwh"] is None) == null
+    if state == "bound":
+        assert rows[0]["clean_mwh"] == pytest.approx(40.0)  # 80 MW imported at 0.5
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_an_unestablished_curtailment_nulls_every_row(failed):
+    from services.solver import dc_curtailment as C
+
+    n = _cfe_site()[0]
+    n.add("Load", C.COOLING_LOAD, bus="site", p_set=30.0)
+    n.loads_t.p[C.COOLING_LOAD] = 30.0
+    series = pd.Series(10.0, index=n.snapshots)
+    captured = {"p_t": series, "total_mwh": 240.0, "capture_failed": failed}
+    captured |= {"price_eur_per_mwh": 1.0, "share": 0.1, "max_duration_h": None}
+    C.commit(n, {C.META_KEY: captured})
+    out = compute_cfe_score(n, _cfg(), hourly=True)
+    assert (C.NOT_ESTABLISHED in out["flags"]) == failed
+    rows = out["per_period"]["_"]["hourly"]["rows"]
+    assert len(rows) == 24
+    for r in rows:
+        got = [r["load_mwh"], r["clean_mwh"], r["matched_mwh"]]
+        assert got == [None] * 3 if failed else None not in got
+    if not failed:
+        assert rows[0]["load_mwh"] == pytest.approx(120.0)
 
 
 @pytest.mark.parametrize("drop", ["load", "clean unit", "export link", "import link"])
@@ -220,12 +324,38 @@ def test_a_source_missing_from_its_dispatch_frame_serves_no_rows(drop):
     assert h["reason"] == cfe_score.HOURLY_MISSING.format(what=name)
 
 
-def test_no_link_dispatch_at_all_serves_no_rows():
+def test_a_save_and_reopen_with_every_link_idle_serves_the_same_rows(tmp_path):
+    """A save leaves out a table whose values are all 0: the reopened project reads it as 0, not as missing."""
+    from services.pypsa_service import PyPSAService
+
+    n = _cfe_site()[0]
+    n.generators["marginal_cost"] = [0.0, 1.0, 1.0]  # pv, gas, grid_supply
+    n.generators.loc["gas", "p_nom"] = 60.0
+    n.generators_t.p_max_pu["pv"] = np.where(n.snapshots.hour < 12, 0.2, 0.75)
+    n.links["marginal_cost"] = 1.0
+    status, _ = n.optimize(solver_name="highs")
+    assert status == "ok"
+    before = compute_cfe_score(n, _cfg(), hourly=True)
+    PyPSAService.export_network_to_netcdf(n, str(tmp_path / "n.nc"))
+    m = pypsa.Network()
+    PyPSAService.import_network_from_netcdf(m, str(tmp_path / "n.nc"))
+    assert len(n.links_t.p0.columns) == 2 and m.links_t.p0.empty
+    after = compute_cfe_score(m, _cfg(), hourly=True)
+    h = after["per_period"]["_"]["hourly"]
+    assert (h["shown"], h["reason"]) == (24, None)
+    assert {r["clean_mwh"] for r in h["rows"]} == {40.0, 100.0}
+    assert after == before
+
+
+def test_an_idle_table_does_not_hide_a_link_the_network_has_not():
     n = _cfe_site()[0]
     n.links_t.p0 = n.links_t.p0.iloc[:, :0]
+    n.remove("Link", "export")
     h = _hourly_of(n)["hourly"]
-    assert (h["rows"], h["shown"], h["truncated"]) == ([], 0, True)
-    assert h["reason"] == cfe_score.HOURLY_MISSING.format(what="export link 'export'")
+    assert (h["rows"], h["reason"]) == (
+        [],
+        cfe_score.HOURLY_MISSING.format(what="export link 'export'"),
+    )
 
 
 # ── caps (R4) ─────────────────────────────────────────────────────────────────
@@ -289,6 +419,9 @@ def _frame(unmatched, null):
         ([0, 9, 9, 1], [0, 0, 0, 0], 1),
         ([5, 5, 5, 5], [0, 0, 0, 0], 0),  # ties: earliest
         ([9, 9, 9, 9], [1, 0, 0, 1], 1),
+        ([0, 0, 0, 1e-9], [0, 0, 0, 0], 0),  # solver noise is no shortfall
+        ([0, 0, 0, 1e-3], [0, 0, 0, 0], 2),
+        ([9, 0, 0, 0, 1e-9], [1, 0, 0, 0, 0], 1),
     ],
 )
 def test_a_null_hour_is_never_counted_as_zero_in_the_pick(unmatched, null, start):

@@ -368,3 +368,109 @@ def test_the_window_is_picked_on_weighted_energy(what):
 @pytest.mark.parametrize("k, start", [(0, 2), (9, 0)])
 def test_a_window_length_outside_the_series_is_held_to_it(k, start):
     assert cd.worst_window(np.asarray([0.0, 1.0, 3.0]), np.zeros(3), k) == start
+
+
+# ── rounding and solver noise (GK A2 F4, second pass 5) ───────────────────────
+
+
+def test_equal_windows_tie_despite_rounding():
+    # 365 equal days: windows that hold the same shed differ in the last digits of their sums.
+    shed = np.tile([1 / 3] * 6 + [0.0] * 18, 365)
+    assert cd.worst_window(shed, np.ones(8760), 1666) == 0
+    assert cd.worst_window(np.zeros(8760), shed, 1666) == 0
+
+
+def test_a_windows_cost_is_compared_among_the_worst_shed_only():
+    # The cost peak outside the worst-shed windows does not count, and a negative cost still ranks.
+    shed = np.array([5.0, 0.0, 0.0, 5.0, 0.0])
+    assert cd.worst_window(shed, np.array([-9.0, 50.0, 0.0, -2.0, 0.0]), 1) == 3
+
+
+@pytest.mark.parametrize("bad", ["shed", "cost"])
+def test_an_unknown_value_adds_nothing_to_a_window(bad):
+    x = {"shed": np.array([0.0, 0, 0, 2]), "cost": np.array([0.0, 0, 0, 2])}
+    x[bad][0] = np.nan
+    assert cd.worst_window(x["shed"], x["cost"], 1) == 3
+
+
+def _peak_site():
+    """1 MW critical load over 6 h, diesel at 10/MWh except 1/MWh from hour 3."""
+    n = pypsa.Network()
+    n.set_snapshots(range(6))
+    n.add("Bus", "site")
+    n.add("Load", "dc", bus="site", p_set=1.0)
+    n.add("Bus", "grid")
+    n.add("Generator", "grid_supply", bus="grid", p_nom=9.0, marginal_cost=5.0)
+    n.add("Link", "import", bus0="grid", bus1="site", p_nom=9.0)
+    n.links["eh_role"] = "grid_import"
+    n.add("Generator", "diesel", bus="site", carrier="diesel", p_nom=9.0)
+    n.generators_t.marginal_cost["diesel"] = [10.0, 10.0, 1.0, 1.0, 1.0, 1.0]
+    return n
+
+
+@pytest.mark.parametrize("noise, start", [(0.9, "0"), (1.1, "3")])
+def test_a_covered_events_window_goes_by_supply_cost(monkeypatch, noise, start):
+    """Shed at 0.9 of the `covered` limit does not pick the window, not even through its VOLL cost; just above it
+    does. The stored shed keeps the solved value either way."""
+    n = _peak_site()
+    short = noise * cd.COVERED_RTOL * 6.0
+    scenario = Scenario("grid loss", "grid_loss", (("Link", "import"),), 1.0, 8.0)
+    fn = cd.wrap(n, None, [scenario], critical_loads=["dc"], voll=1e9)
+    assert n.optimize(solver_name="highs", extra_functionality=fn)[0] == "ok"
+    solved_of = cd._solution
+
+    def solution(net, name):
+        out = solved_of(net, name)
+        if name.endswith("-shed"):
+            out = out * 0.0
+            out.iloc[4] = short
+        return out
+
+    monkeypatch.setattr(cd, "_solution", solution)
+    monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 4)  # two series: two snapshots
+    s = cd.result(n, [scenario], critical_loads=["dc"], voll=1e9)["scenarios"][
+        "grid loss"
+    ]
+    assert s["covered"] is (noise < 1)
+    assert s["dispatch"]["snapshots"][0] == start
+    shed = _series(s["dispatch"])[("shed", "shed")]
+    assert shed == ([0.0, 0.0] if noise < 1 else [0.0, short])
+
+
+def test_the_shed_of_a_covered_event_is_stored_as_solved():
+    sns = pd.RangeIndex(3)
+    w = pd.Series(1.0, index=sns)
+    shed = pd.Series([0.0, 0.0, 1e-9], index=sns)
+    cost = pd.Series([5.0, 9.0, 9.0], index=sns)
+    disp = cd._dispatch(None, sns, w, cost, None, None, None, shed, 2, noise=True)
+    assert disp["snapshots"] == ["1", "2"]
+    assert _series(disp)[("shed", "shed")] == [0.0, 1e-9]
+
+
+# ── unknown values (GK A2 F3) ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kind", ["generator", "storage", "import", "shed"])
+def test_an_unknown_value_is_stored_as_null(kind):
+    """One of two units unknown at one snapshot: the summed series is null there, never a partial sum or 0."""
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    for u in ("a", "b"):
+        n.add("Generator", u, bus="b", carrier="diesel")
+        n.add("StorageUnit", u, bus="b", carrier="diesel")
+    sns = pd.RangeIndex(3)
+    w = pd.Series(1.0, index=sns)
+    f = {
+        k: pd.DataFrame({"a": 1.0, "b": 2.0}, index=sns)
+        for k in ("generator", "storage", "import")
+    }
+    shed = pd.Series(3.0, index=sns)
+    if kind == "shed":
+        shed.iloc[1] = np.nan
+    else:
+        f[kind].loc[1, "a"] = np.nan
+    disp = cd._dispatch(n, sns, w, shed, *f.values(), shed, 99)
+    assert {s["kind"]: s["mw"] for s in disp["series"]} == {
+        k: [3.0, None if k == kind else 3.0, 3.0]
+        for k in ("generator", "storage", "import", "shed")
+    }
