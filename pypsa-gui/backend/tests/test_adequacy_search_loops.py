@@ -121,6 +121,7 @@ def test_a_network_with_no_feasible_plan_at_all_says_so(loop, monkeypatch):
     out = loop(_network(), COUPLING, target_lole_h=2.0)
     assert (out["status"], out["proof"], asked) == ("unreachable", "none_feasible", [100.0, 10_000.0])
     assert "even without an energy cap" in out["verdict"] and "10" not in out["verdict"]
+    assert "mechanisms" not in out["verdict"], "advice for a plan that missed, and there was no plan"
 
 
 @pytest.mark.parametrize("own, multiple, loosest", [
@@ -326,6 +327,7 @@ def _target(binding="voll", periods=((100.0, 20.0),), zones=()):
 @pytest.mark.parametrize("target, edge", [
     (_target(), 20.0),
     (_target(binding="system_cap", periods=((100.0, 100.0),)), 100.0),
+    (_target(binding="system_cap"), 100.0),                      # a cap that bound says nothing below itself
     (_target(binding="zone_cap", zones=((50.0, 50.0),)), 100.0),
     (_target(periods=((100.0, 80.0), (100.0, 0.0))), 80.0),     # the fuller period, not the sum
     (_target(zones=((50.0, 45.0), (50.0, 0.0))), 90.0),         # the fuller zone
@@ -373,6 +375,15 @@ def test_a_cap_that_no_plan_can_hold_is_not_called_a_cap_without_effect(loop):
     assert (out["status"], out["proof"]) == ("unreachable", "bracket_closed"), out["verdict"]
     assert {r["binding"] for r in out["iterations"] if r["mc"]} == {"voll"}
     assert "never bound" not in out["verdict"]
+
+
+def test_a_strictest_cap_the_draws_do_not_settle_is_not_decided(loop):
+    network = _network(firm=(125.0,), candidates=0)
+    miss = loop(network, COUPLING, target_lole_h=0.02)["iterations"][0]["mc"]
+    out = loop(network, COUPLING, target_lole_h=(miss["lole_ci"][0] + miss["lole_hours"]) / 2)
+    assert (out["status"], out["proof"], out["unsolved"]) == (
+        "budget_exhausted", "undecided", "not_decided"), out["verdict"]
+    assert "More draws would decide it; more solves would not." in out["verdict"]
 
 
 @pytest.mark.parametrize("solves, more", [(3, True), (8, False)])
