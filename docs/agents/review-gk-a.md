@@ -226,3 +226,6 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 5. A generated run script sets the grid's source impedance from the case's own short-circuit data and names the corner it used; a RAW placeholder is never the basis of a run (GK A (69), #3062).
 6. An exported time series that is averaged also carries the original samples around its event, and states the largest step the averaging hides (GK A (69), DC 50 W1).
 7. A fingerprint cited in a pack that leaves the project travels with the name of the stage it pins (GK A (69), DC 50 W4).
+8. A figure withheld from stored results is withheld in every saved copy; the test saves, reopens and reads the route, never a hand-made record (GK A (70), #3060).
+9. Digests are compared only with their own kind, saved file with saved file or open project with open project: PyPSA drops all-default input series on save (GK A (70), DC 50 W5).
+10. When one input of a pair the standard says must be equal is set from data, the paired value that stays a placeholder keeps its own "assumed" entry (GK A (70), issue 83).
