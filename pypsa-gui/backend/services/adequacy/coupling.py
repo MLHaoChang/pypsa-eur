@@ -177,7 +177,6 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
     end = unsolved_end(rows, max_solves)
     if end is None:
         return None
-    rows = list(rows)
     failed = unfinished(rows)
     if end == "no_result":
         lead = (f"No solve in this search gave a plan to check ({len(failed)} of "
@@ -618,12 +617,11 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     if final is None and verdict is None:
         strictest = min((r for r in rows if r["mc"] is not None), default=None,
                         key=lambda r: r["eps_permyriad"])
-        # The tightest allowed value answers for every looser one, solved or
-        # not (A12). The other two proofs need every value they rest on.
+        # A value that did not finish takes nothing from a proof (A12): a miss
+        # or an infeasible value answers for it, and one between the two is
+        # itself an end of the bracket, which is then no proof.
         if strictest is not None and strictest["eps_permyriad"] <= tightest:
             proof = "tightest_missed"
-        elif failures:
-            pass
         elif loose_is == "miss" and tight_is == "infeasible" \
                 and loose <= tight * (1.0 + tolerance):
             proof = "bracket_closed"

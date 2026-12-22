@@ -19,15 +19,18 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+from services.adequacy.coupling import nothing_solved_copy, unfinished, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.coupling_loop_runner import (
     AT_LOOSE,
     SEARCH_VERSION,
     own_plan_copy,
+    undecided_copy,
+    unfinished_copy,
 )
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
+from services.solver.assumptions import without_presolve
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -98,7 +101,8 @@ def margin_proof_copy(proof, bracket, rows, own_margin) -> str:
         row = max((r for r in rows if r["mc"]), key=lambda r: r["lever_value"])
         return (f"The largest reserve margin this search allows, "
                 f"{percent(row['lever_value'])}, was solved and its plan has a LOLE "
-                f"of {row['mc']['lole_hours']:.3g} h. ")
+                f"of {row['mc']['lole_hours']:.3g} h. "
+                + unfinished_copy([percent(r["lever_value"]) for r in unfinished(rows)]))
     return ""
 
 
@@ -483,7 +487,7 @@ def start_margin_loop(
                     f"whole fleet tops out at {reach:,.1f} MW")
         return None
 
-    def solve_at(x: float) -> dict:
+    def solve_at(x: float, presolve: bool = True) -> dict:
         """One capacity-expansion solve at the margin ``x`` stands for, read
         out exactly as ``run_frontier_sweep`` reads its points. Solve failures
         come back as a status — the controller is specified never to see an
@@ -494,7 +498,9 @@ def start_margin_loop(
                "report": None}
 
         sink: dict = {}
-        _solve_once(dataclasses.replace(base_cfg, reserve_margin=m),
+        _solve_once(dataclasses.replace(
+                        base_cfg if presolve else without_presolve(base_cfg),
+                        reserve_margin=m),
                     n, lock, None, sink)
         status = sink.get("_status")
         condition = sink.get("_condition")
@@ -604,14 +610,23 @@ def start_margin_loop(
                 held.append(firm / peak - 1.0)
         return min(held, default=None)
 
-    # The start's report, for the informed step that follows it.
+    # The start's report, for the informed step that follows it, and the error
+    # of a solve that raised (a margin that cannot read the network).
     _start_report: list = [None]
+    _raised: list = [None]
 
-    def solve_start_or_step(x: float) -> dict:
-        res = solve_at(x)
-        if _start_report[0] is None:
-            _start_report[0] = res.get("report") or {}
+    def solve(x: float, presolve: bool = True) -> dict:
+        try:
+            res = solve_at(x, presolve)
+        except Exception as exc:
+            _raised[0] = str(exc)
+            raise
+        if x == x_start:
+            _start_report[0] = res.get("report")
         return res
+
+    if without_presolve(base_cfg) is not None:
+        solve.without_presolve = lambda x: solve(x, presolve=False)
 
     def after_start() -> float:
         """§2.3, the informed step: the first margin after a start that did
@@ -644,6 +659,7 @@ def start_margin_loop(
             "binding": row["binding"],
             "plateau": row["plateau"],
             "mc": row["mc"],
+            **({"presolve_off": True} if row.get("presolve_off") else {}),
         }
 
     # ── the record (closed over, never reached through `solver_state`) ──────────
@@ -904,6 +920,10 @@ def start_margin_loop(
             return ("The study was aborted between iterates. Any iterates "
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
+        if status == "budget_exhausted" and proof == "undecided":
+            row = max((r for r in rows if r["mc"]), key=lambda r: r["lever_value"])
+            return undecided_copy(
+                row, target, f"a reserve margin of {percent(row['lever_value'])}")
         if status == "budget_exhausted":
             # The start is one solve outside the budget.
             unsolved = nothing_solved_copy(rows, max_solves + 1)
@@ -923,11 +943,12 @@ def start_margin_loop(
         try:
             try:
                 res = run_coupling_loop(
-                    solve_start_or_step, evaluate, target_lole_h=target,
+                    solve, evaluate, target_lole_h=target,
                     eps0=x_start, max_solves=max_solves, stop_event=stop_event,
                     on_iteration=on_iteration, tightest=x_tightest,
                     loosest=x_start, start=x_start, on_start=on_start,
                     after_start=after_start)
+                err = _raised[0]
             except BaseException as exc:                      # noqa: BLE001
                 # The controller is total by construction; this is the belt
                 # for a broken binding above, and it must never leave the
@@ -1001,8 +1022,9 @@ def start_margin_loop(
                 nearest=nearest_out,
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(unsolved_end(all_rows, max_solves + 1)
-                          if status == "budget_exhausted" else None),
+                unsolved=(None if status != "budget_exhausted"
+                          else "not_decided" if res["proof"] == "undecided"
+                          else unsolved_end(all_rows, max_solves + 1)),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

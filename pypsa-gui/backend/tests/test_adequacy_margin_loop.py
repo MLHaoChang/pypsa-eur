@@ -407,6 +407,11 @@ class _Stubs:
         return "ok", "optimal"
 
 
+def _MEETS_AFTER_ONE_STEP(m: float) -> float:
+    """The starting plan holds 30 % and misses; the informed step, 31.5 %, meets."""
+    return 9.0 if m <= 0.30 else 0.2
+
+
 def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
     import services.adequacy.mc as mc_mod
     import services.adequacy.sweep as sweep_mod
@@ -700,12 +705,8 @@ def test_the_cap_is_never_passed_through_to_the_controller(
 
     On a margin-only report that number is ``0.0`` — the ENS cap's per-period
     loop never runs, so ``SystemTarget.cap_mwh`` is emitted as its initialised
-    zero. `coupling.py` ends the search with ``unreachable`` when
-    ``row["cap_mwh"] is not None and row["cap_mwh"] < ENERGY_FLOOR_MWH``, so
-    the bite fires that test on the FIRST miss and EVERY margin run ends
-    ``unreachable`` after one solve — indistinguishable in the payload from
-    the real thing. ``None`` makes the test a genuine no-op, which is the only
-    correct reading for a lever with no energy cap.
+    zero, and a row that shows it claims an energy cap of nothing. ``None`` is
+    the only correct reading for a lever with no energy cap.
     """
     stubs = _Stubs(lole_fn=lambda m: 9.0)          # never meets
     _install_stubs(monkeypatch, stubs)
@@ -714,12 +715,10 @@ def test_the_cap_is_never_passed_through_to_the_controller(
     _start(client, max_solves=3)
     body = _poll(client)
 
-    # Under the bite the FIRST miss ends the run: `0.0 < ENERGY_FLOOR_MWH`.
-    assert body["solves_used"] == 3, body
-    assert len(body["iterations"]) == 3, body
-    assert all(row["cap_mwh"] is None for row in body["iterations"]), body
-    assert not (body["status"] == "unreachable"
-                and body["solves_used"] == 1), body
+    # The start, the informed step and the ceiling; nothing stricter exists.
+    rows = [body["start"], *body["iterations"]]
+    assert (body["solves_used"], len(rows)) == (2, 3), body
+    assert all(row["cap_mwh"] is None for row in rows), body
 
 
 # ── ★ §2.1 — binding comes from the margin's own block ────────────────────
@@ -976,14 +975,11 @@ def test_the_search_stops_at_the_schemas_own_margin_bound(
     assert all(float(m) <= MAX_MARGIN + 1e-9 for m in stubs.margins), (
         "a solve was attempted above the schema's own bound: "
         f"{stubs.margins}")
-    # The refused iterate is still REPORTED — the controller tried it, and a
-    # row the user cannot see is a search step they cannot account for — but
-    # it is reported as infeasible, naming the bound, having cost no solve.
-    last = body["iterations"][-1]
-    assert last["lever_value"] > MAX_MARGIN, body["iterations"]
-    assert "infeasible" in str(last["condition"]).lower(), last
-    assert f"{MAX_MARGIN:.0%}" in str(last["condition"]), last
-    assert last["mc"] is None and last["cost_eur"] is None
+    # The bound itself is solved, once, and the verdict rests on it.
+    assert stubs.margins.count(MAX_MARGIN) == 1
+    assert body["iterations"][-1]["lever_value"] == MAX_MARGIN
+    assert body["proof"] == "tightest_missed"
+    assert f"{MAX_MARGIN:.1%}, the largest the solver settings allow" in body["verdict"]
 
 
 # ── ★ §2.6 — the payload ──────────────────────────────────────────────────
@@ -999,7 +995,7 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     all. Every row is translated to ``lever_value`` (a margin) before it is
     stored, and ``lever_star`` is the certified MARGIN.
     """
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)   # meets at once
+    stubs = _Stubs(firm_base=130.0, lole_fn=_MEETS_AFTER_ONE_STEP)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -1050,8 +1046,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
     # about the call changed — but the explicitness is the point, and
     # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
     # statically over the source.
-    assert stubs.mc_kwargs == [{"draws": DRAWS, "seed": SEED,
-                                "max_draws": DRAWS, "stop_event": None}]
+    assert stubs.mc_kwargs == 2 * [{"draws": DRAWS, "seed": SEED,
+                                    "max_draws": DRAWS, "stop_event": None}]
 
 
 # ── ★ restore ─────────────────────────────────────────────────────────────
@@ -1068,7 +1064,7 @@ def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
     number from the other, and the plan the user is left holding would be
     built against neither.
     """
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    stubs = _Stubs(firm_base=130.0, lole_fn=_MEETS_AFTER_ONE_STEP)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10,
            ens_cap_permyriad=25.0)
@@ -1108,7 +1104,7 @@ def test_a_met_verdict_names_both_standards_when_a_cap_was_also_set(
     certified plan met BOTH standards — and a verdict that mentions only the
     margin invites the reader to think the cap was dropped for the study.
     """
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    stubs = _Stubs(firm_base=130.0, lole_fn=_MEETS_AFTER_ONE_STEP)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10,
            ens_cap_permyriad=25.0)
@@ -1124,7 +1120,7 @@ def test_a_met_verdict_names_both_standards_when_a_cap_was_also_set(
 
 def test_a_met_verdict_without_a_cap_does_not_claim_two_standards(
         client, install_network, monkeypatch):
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    stubs = _Stubs(firm_base=130.0, lole_fn=_MEETS_AFTER_ONE_STEP)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
@@ -1169,7 +1165,7 @@ def test_abort_stops_the_loop_and_needs_no_restore(
 
 def test_the_record_never_puts_its_thread_or_stop_event_on_the_wire(
         client, install_network, monkeypatch):
-    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2)
+    stubs = _Stubs(firm_base=130.0, lole_fn=_MEETS_AFTER_ONE_STEP)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
     _start(client, max_solves=1)
@@ -1212,7 +1208,7 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     assert st.get("condition") in ("ok", "optimal"), st
 
     # ── the target, derived from the incumbent plan's own MC ──
-    r = client.post("/api/results/mc", json={"draws": 32, "seed": SEED})
+    r = client.post("/api/results/mc", json={"draws": 400, "seed": SEED})
     assert r.status_code == 200, r.text
     deadline = time.time() + 300
     while time.time() < deadline:
@@ -1224,11 +1220,11 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
     base_lole = float(mc["result"]["metrics"]["lole_hours"])
     assert base_lole > 0, "the incumbent plan already loses no load — no study"
     target = base_lole / 4.0
-    assert target > 1.0 / 32, "the derived target is under the resolution floor"
+    assert target > 1.0 / 400, "the derived target is under the resolution floor"
 
     # ── the cap loop: unreachable ──
     r = client.post("/api/results/coupling_loop",
-                    json={"target_lole_h": target, "draws": 32, "seed": SEED,
+                    json={"target_lole_h": target, "draws": 400, "seed": SEED,
                           "max_solves": 3, "eps0": 100.0})
     assert r.status_code == 200, r.text
     deadline = time.time() + 900
@@ -1242,7 +1238,7 @@ def test_the_margin_loop_meets_a_target_the_cap_loop_calls_unreachable(
         "the cap DID bind on this fixture — it is not S17-shaped")
 
     # ── the margin loop: met ──
-    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 32,
+    r = client.post(LOOP_URL, json={"target_lole_h": target, "draws": 400,
                                     "seed": SEED, "max_solves": 3})
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=900.0)
@@ -1298,108 +1294,37 @@ def test_the_verdict_names_the_margin_the_panel_tells_you_to_type(
         f"the user to type: verdict={body['verdict']!r} panel={panel!r}")
 
 
-def test_a_clamped_iterate_reports_the_margin_it_SOLVED(
+def test_the_ceiling_as_the_answer_is_the_margin_that_was_solved(
         client, install_network, monkeypatch):
-    """★ IEEE 39-bus review, F1 (SERIOUS). When the controller's blind step
-    overshoots the fleet ceiling, `solve_at` clamps to `m_ceiling` and solves
-    THERE — but the controller records the coordinate it asked for, and every
-    user-facing number is built from that: the iterate rows, `lever_star`,
-    the verdict sentence, and on `restore="final"` the `reserve_margin`
-    written into the user's solver settings.
+    """★ IEEE 39-bus review, F1 and F5. The blind step used to overshoot the
+    fleet ceiling: the ceiling was solved, but the coordinate that was asked
+    for was recorded, so a run on a network with a 19.9 % ceiling said
+    "verified at a reserve margin of 131.5%", wrote that to the settings, and
+    the next preflight refused it. The search now steps to the ceiling itself.
 
-    Found live on the stressed IEEE 39-bus network (fleet ceiling 19.9 %):
-    rows 15.75 % → 363 % → 131.5 %, status `met`, verdict "verified at a
-    reserve margin of 131.5%, and that margin has been APPLIED to your solver
-    settings (reserve_margin = 1.315)", closing re-solve `validation_failed`,
-    and the next preflight refusing the config with
-    `reserve_margin_unreachable`. The study left the user holding a plan its
-    own preflight rejects, having told them it was certified.
-
-    Nothing special is needed to reach the clamp: the default `lole_fn` misses
-    at the informed start, and the blind `x/4` step then asks for a margin
-    above this fixture's 1.34 ceiling but below `MAX_MARGIN`, so it is clamped
-    rather than refused by the schema.
-
-    Bites (verified): drop `_solved_margin` from `_translate` — row 1 reads
-    4.26 against a 1.34 ceiling; drop it from the `m_star` line — `lever_star`
-    is 1.63 and the config is left there.
+    Only the ceiling (134 %) meets here, so it is the answer: every margin on
+    the wire was solved, none twice, and the one written is the ceiling, exact
+    to the last digit, since the preflight compares it with the fleet's reach.
     """
-    stubs = _Stubs(firm_base=130.0)
+    stubs = _Stubs(firm_base=130.0, lole_fn=lambda m: 0.2 if m > 1.33 else 9.0)
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network, reserve_margin=0.10)
 
-    _start(client, max_solves=6, restore="final")
+    _start(client, max_solves=8, restore="final")
     body = _poll(client)
 
     assert body["status"] == "met", body
     ceiling = float(body["margin_ceiling"])
-    # The clamp really fired: the controller asked for more than the ceiling,
-    # and the strictest margin actually solved IS the ceiling.
-    assert stubs.margins and max(stubs.margins) == pytest.approx(ceiling), (
-        f"no clamped solve in {stubs.margins!r} against ceiling {ceiling!r} — "
-        "this test cannot see the defect it exists for")
-    solved = {round(m, 12) for m in stubs.margins}
-
-    # Every margin on the wire is one that was solved, and none exceeds the
-    # ceiling the same record publishes.
-    for r in body["iterations"]:
-        assert r["lever_value"] <= ceiling + 1e-9, r
-        assert round(float(r["lever_value"]), 12) in solved, (r, sorted(solved))
-    assert float(body["lever_star"]) == pytest.approx(ceiling)
-    assert float(body["final"]["lever_value"]) == pytest.approx(ceiling)
+    values = [r["lever_value"] for r in (body["start"], *body["iterations"])]
+    assert values == stubs.margins and len(set(values)) == len(values)
+    assert max(values) == ceiling == body["lever_star"] == body["final"]["lever_value"]
     assert f"{ceiling:.1%}" in body["verdict"], body["verdict"]
-
-    # …and the value the "final" restore persisted is that same margin, so the
-    # config the user is left holding is one the preflight accepts.
-    assert float(stubs.restore_cfgs[-1].reserve_margin) == pytest.approx(ceiling)
-    cfg = client.get("/api/simulation/solver_config").json()
-    assert float(cfg["reserve_margin"]) == pytest.approx(ceiling)
-
-
-# ── ★ B1 — the clamped iterate the search must not pay for twice ──────────
-
-def test_the_clamped_midpoint_is_never_solved_twice(
-        client, install_network, monkeypatch):
-    """★ B1 (IEEE 39-bus review, F5), the same repro as the F1 acceptance test
-    above and the other half of its finding: when the search clamps at the
-    fleet ceiling and that iterate MEETS, the refinement bisection asks for a
-    fresh coordinate that maps to the SAME ceiling margin. Before the fix the
-    loop solved it — a full capacity expansion plus its MC — and stopped one
-    iterate later on the plan hash, leaving two rows in the record with
-    identical margin, identical cost and identical LOLE.
-
-    `solve_at.solved_value` (routers/results.py) tells the controller what a
-    coordinate would actually solve, so the stop happens before the solve.
-
-    Bite: drop the `_would_re_solve` test in `coupling.py`'s refinement loop —
-    `stubs.margins` grows a second entry at the ceiling and `solves_used`
-    becomes 3.
-    """
-    stubs = _Stubs(firm_base=130.0)
-    _install_stubs(monkeypatch, stubs)
-    _setup(client, install_network, reserve_margin=0.10)
-
-    _start(client, max_solves=6)
-    body = _poll(client)
-
-    assert body["status"] == "met", body
-    ceiling = float(body["margin_ceiling"])
-    at_ceiling = [m for m in stubs.margins if m == pytest.approx(ceiling)]
-    # The clamp fired — without that this test cannot see its defect…
-    assert len(at_ceiling) >= 1, (stubs.margins, ceiling)
-    # …and the ceiling was SOLVED once, not once per coordinate that maps to
-    # it. This is the assertion that counts solves.
-    assert len(at_ceiling) == 1, (
-        f"the ceiling margin {ceiling!r} was solved {len(at_ceiling)} times: "
-        f"{stubs.margins!r}")
-    assert body["solves_used"] == 2, body["iterations"]
-
-    # The record says the same thing: no two iterates report one margin.
-    values = [round(float(r["lever_value"]), 12) for r in body["iterations"]]
-    assert len(values) == len(set(values)), values
-    # …and the answer is unchanged — the skipped coordinate stood for the
-    # ceiling, which is what the verdict names.
-    assert float(body["lever_star"]) == pytest.approx(ceiling)
+    assert stubs.restore_cfgs[-1].reserve_margin == ceiling
+    assert client.get("/api/simulation/solver_config").json()["reserve_margin"] == ceiling
+    # …and the search closed in on it from below instead of stopping there.
+    below = max(v for v in values if v < ceiling)
+    assert body["bracket"]["loose"] == pytest.approx(below)
+    assert (1 + ceiling) / (1 + below) <= 1.025
 
 
 # ── ★ AA 21 — a cost that was not established reaches the row as None ─────

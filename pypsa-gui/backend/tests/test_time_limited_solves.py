@@ -396,6 +396,17 @@ def test_an_infeasible_period_is_not_called_stopped(reset_backend, stop_solve, p
     assert not any("was stopped" in line for line in lines), lines
 
 
+@pytest.mark.parametrize("a_later_one_stops", [False, True])
+def test_an_infeasible_first_window_is_what_the_run_reports(
+    reset_backend, stop_solve, a_later_one_stops
+):
+    stop_solve(1, word="infeasible", status="warning")
+    if a_later_one_stops:
+        stop_solve(3)
+    _, status, condition, _, lines = _solve_path(reset_backend, "rolling")
+    assert (status, condition) == ("warning", "infeasible"), lines
+
+
 def test_a_failed_window_is_not_counted_as_a_stopped_plan(reset_backend, stop_solve):
     from services.solver.operational_gap import GAP_KEY
 
@@ -866,13 +877,11 @@ def test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round():
 # ── the search controller and its words ─────────────────────────────────────
 
 
-def _loop(outcomes, **kw):
+def _loop(outcome, **kw):
     from services.adequacy.coupling import run_coupling_loop
 
-    seen = iter(outcomes)
-
-    def solve_at(_eps):
-        status, condition = next(seen)
+    def solve_at(eps):
+        status, condition = outcome(eps)
         return {"status": status, "condition": condition}
 
     def evaluate():
@@ -884,27 +893,27 @@ def _loop(outcomes, **kw):
 
 
 def test_an_infeasible_value_after_an_unsolved_one_proves_nothing():
-    """The margin loop's case: two stopped solves, then a value past the lever's
-    range. The looser two were never solved, so "unreachable" is not known."""
+    """The two looser values were never solved, so "unreachable" is not known."""
     out = _loop(
-        [
-            ("warning", "time_limit"),
-            ("warning", "time_limit"),
-            ("error", "infeasible: out of lever"),
-        ]
+        lambda eps: ("warning", "infeasible" if eps < 1.0 else "time_limit")
     )
-    assert out["status"] == "budget_exhausted" and len(out["iterations"]) == 3
+    assert [r["condition"] for r in out["iterations"]][:3] == [
+        "time_limit",
+        "time_limit",
+        "infeasible",
+    ]
+    assert out["status"] == "budget_exhausted"
 
 
 def test_a_miss_after_an_unsolved_value_restores_the_proof():
     from services.adequacy.coupling import run_coupling_loop
 
-    seen = iter(
-        [("warning", "time_limit"), ("ok", "optimal"), ("warning", "infeasible")]
-    )
-
-    def solve_at(_eps):
-        status, condition = next(seen)
+    def solve_at(eps):
+        status, condition = (
+            ("warning", "time_limit") if eps > 5.0
+            else ("ok", "optimal") if eps > 2.0
+            else ("warning", "infeasible")
+        )
         return {
             "status": status,
             "condition": condition,
@@ -922,9 +931,9 @@ def test_a_miss_after_an_unsolved_value_restores_the_proof():
         "event_h": 0.1,
     }
     out = run_coupling_loop(
-        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=4
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8, tolerance=0.1
     )
-    assert out["status"] == "unreachable"
+    assert out["status"] == "unreachable" and out["proof"] == "bracket_closed"
 
 
 def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
@@ -947,19 +956,19 @@ def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
 
 
 def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
-    """A miss, a tighter value that did not solve, then an infeasible one."""
+    """The range closes between a miss and values that did not solve."""
     from services.adequacy.coupling import (
         nothing_solved_copy,
         run_coupling_loop,
         unsolved_end,
     )
 
-    seen = iter(
-        [("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")]
-    )
-
-    def solve_at(_eps):
-        status, condition = next(seen)
+    def solve_at(eps):
+        status, condition = (
+            ("ok", "optimal") if eps > 9.8
+            else ("warning", "time_limit") if eps > 7.0
+            else ("warning", "infeasible")
+        )
         return {
             "status": status,
             "condition": condition,
@@ -977,16 +986,16 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
         "event_h": 0.1,
     }
     out = run_coupling_loop(
-        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8, tolerance=0.2
     )
-    assert out["status"] == "budget_exhausted" and out["solves_used"] == 3
+    assert out["status"] == "budget_exhausted" and out["solves_used"] == 5
     text = nothing_solved_copy(out["iterations"], 8)
-    assert "stopped after 3 of 8 solves" in text and "1 of them did not finish" in text
+    assert "stopped after 5 of 8 solves" in text and "2 of them did not finish" in text
     assert "hit the time limit" in text and "budget does not help" in text
     assert unsolved_end(out["iterations"], 8) == "not_decided"
     # With every solve spent, the caller's own words about the budget are right.
-    assert nothing_solved_copy(out["iterations"], 3) is None
-    assert unsolved_end(out["iterations"], 3) is None
+    assert nothing_solved_copy(out["iterations"], 5) is None
+    assert unsolved_end(out["iterations"], 5) is None
 
 
 def test_a_search_without_rows_has_no_unsolved_end():
@@ -996,7 +1005,7 @@ def test_a_search_without_rows_has_no_unsolved_end():
 
 
 def test_an_infeasible_first_value_is_still_unreachable():
-    assert _loop([("warning", "infeasible")])["status"] == "unreachable"
+    assert _loop(lambda _: ("warning", "infeasible"))["status"] == "unreachable"
 
 
 @pytest.mark.parametrize(

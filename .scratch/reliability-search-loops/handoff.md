@@ -3,6 +3,8 @@
 
 # Reliability search loops (E8-06 to E8-10): plan, conditions, state
 
+**Newest state: `state.md` beside this file.**
+
 Findings, numbers and harness: branch `claude/engine-check-e8-loops`, `.scratch/engine-check-2026-12-22/`. All five reproduce on master `05ac647b`.
 
 ## Third session (2026-12-22): stacked on E8-10

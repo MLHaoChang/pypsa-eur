@@ -19,13 +19,14 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+from services.adequacy.coupling import nothing_solved_copy, unfinished, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lever_text import format_lever_value
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.adequacy.private_study import FINAL_WITHHELD
 from services.pypsa_service import PyPSAService
+from services.solver.assumptions import without_presolve
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -184,13 +185,34 @@ def proof_copy(proof, bracket, rows, *, own_cap: bool) -> str:
             "feasible plan exists. No cap between them is left to try. "
         )
     if proof == "tightest_missed":
-        row = min(rows, key=lambda r: r["eps_permyriad"])
+        row = min((r for r in rows if r["mc"]), key=lambda r: r["eps_permyriad"])
         return (
             "The tightest cap this search allows, ε = "
             f"{format_lever_value(row['eps_permyriad'])}‱, was solved and its "
             f"plan has a LOLE of {row['mc']['lole_hours']:.3g} h. "
+        ) + unfinished_copy(
+            [f"{format_lever_value(r['eps_permyriad'])}‱" for r in unfinished(rows)]
         )
     return ""
+
+
+def unfinished_copy(values: list) -> str:
+    """Names the values a proof did not need, whose solves did not finish."""
+    if not values:
+        return ""
+    solves = "The solve" if len(values) == 1 else "The solves"
+    return f"{solves} at {', '.join(values)} did not finish. "
+
+
+def undecided_copy(row, target: float, value: str) -> str:
+    """The end of a search whose last miss the draws do not settle."""
+    low, high = row["mc"]["lole_ci"]
+    return (
+        f"The search ended at {value}: the plan there misses {target:g} h with a "
+        f"LOLE of {row['mc']['lole_hours']:.3g} h, but its range, {low:.3g} to "
+        f"{high:.3g} h, reaches the target. More draws would decide it; more "
+        "solves would not."
+    )
 
 
 def untried_copy(bracket) -> str:
@@ -473,14 +495,17 @@ def start_coupling_loop(
 
     _margin_bound_flag = [False]
 
-    def solve_at(eps: float) -> dict:
+    def solve_at(eps: float, presolve: bool = True) -> dict:
         """One capped capacity-expansion solve into a PRIVATE sink, read out
         exactly as ``run_frontier_sweep`` reads its points. Solve failures
         come back as a status — the controller is specified never to see an
         exception from here, and a raise would cost the whole study."""
         sink: dict = {}
         _solve_once(
-            dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps)),
+            dataclasses.replace(
+                base_cfg if presolve else without_presolve(base_cfg),
+                ens_cap_permyriad=float(eps),
+            ),
             n,
             lock,
             None,
@@ -530,6 +555,9 @@ def start_coupling_loop(
             binding=rep["target"]["binding"],
         )
         return out
+
+    if without_presolve(base_cfg) is not None:
+        solve_at.without_presolve = lambda eps: solve_at(eps, presolve=False)
 
     # The floor the payload reports, refreshed by every evaluation so the
     # value that ships is the FINAL evaluation's own (spec v1.2 §3) rather
@@ -827,6 +855,11 @@ def start_coupling_loop(
                 "already evaluated are shown; the study ran on a copy, so "
                 "your network is unchanged."
             )
+        if status == "budget_exhausted" and proof == "undecided":
+            row = min((r for r in rows if r["mc"]), key=lambda r: r["eps_permyriad"])
+            return undecided_copy(
+                row, target, f"ε = {format_lever_value(row['eps_permyriad'])}‱"
+            )
         if status == "budget_exhausted":
             unsolved = nothing_solved_copy(rows, max_solves)
             if unsolved is not None:
@@ -904,8 +937,9 @@ def start_coupling_loop(
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(unsolved_end(iterations, max_solves)
-                          if status == "budget_exhausted" else None),
+                unsolved=(None if status != "budget_exhausted"
+                          else "not_decided" if res["proof"] == "undecided"
+                          else unsolved_end(iterations, max_solves)),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

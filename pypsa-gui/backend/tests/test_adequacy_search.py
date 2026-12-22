@@ -154,11 +154,31 @@ def test_an_infeasible_first_value_is_followed_by_a_looser_one():
     assert 200.0 <= res["eps_star"] <= 300.0
 
 
-@pytest.mark.parametrize("broken", [(1,), (2,), (1, 2, 3)])
-def test_a_run_with_a_failed_solve_is_never_unreachable(broken):
+class Failing(World):
+    """The caps between `low` and `high` never finish."""
+
+    def __init__(self, *args, low, high, **kw):
+        super().__init__(*args, **kw)
+        self.low, self.high = low, high
+
+    def solve_at(self, eps):
+        if self.low < eps < self.high:
+            self.asked.append(eps)
+            return {"status": "warning", "condition": "time_limit"}
+        return super().solve_at(eps)
+
+
+@pytest.mark.parametrize("low, high", [(30.0, 60.0), (0.0, 1e9)])
+def test_a_value_that_did_not_finish_between_the_ends_is_no_proof(low, high):
     """A solve that ran out of time says nothing about its cap (A12)."""
-    res = search(World(NEVER, wall=40.0, broken=broken))
+    res = search(Failing(NEVER, wall=40.0, low=low, high=high))
     assert res["status"] == "budget_exhausted" and res["proof"] is None
+
+
+def test_a_failed_value_outside_the_ends_takes_nothing_from_the_proof():
+    """100 did not finish, but 50 misses and 40 has no plan."""
+    res = search(World(NEVER, wall=40.0, broken=(1,)))
+    assert (res["status"], res["proof"]) == ("unreachable", "bracket_closed")
 
 
 # ── the ends of the range ───────────────────────────────────────────────────
