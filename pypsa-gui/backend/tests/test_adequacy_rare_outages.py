@@ -590,3 +590,25 @@ def test_a_loop_stops_simulating_once_the_goal_holds(monkeypatch):
     monkeypatch.setattr(mc, "mc_adequacy", None)
     out = R.against_goal(res, inputs, 30.0, seed=22)
     assert out["lole_ci"][1] == pytest.approx(24.4385, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "own_hi, needed, settle",
+    [
+        (2.0, 1500, 1500),  # the draws' own range is within the goal
+        (2.0, 2000, 2000),  # the limit itself is allowed
+        (2.0, 2001, None),
+        (4.0, 600, "own"),  # both hold it back: the larger number
+        (4.0, 1900, 1900),
+        (20.0, 600, None),  # the draws' own range needs more than the limit
+    ],
+)
+def test_the_draws_that_would_settle_it(own_hi, needed, settle):
+    line = {"name": "grid", "upper_h": 5.0, "draws_needed": needed}
+    own = lole_verdict(1.0, (0.0, own_hi), 3.0, None, 500, 2000)["settle_draws"]
+    got = lole_verdict(1.0, (0.0, own_hi + 5.0), 3.0, None, 500, 2000, [line])
+    assert got["verdict"] == "not_confident"
+    assert got["settle_draws"] == (own if settle == "own" else settle)
+    assert (got["settle_reason"] is None) == (settle is not None)
+    if settle == "own":
+        assert 600 < own < 1900
