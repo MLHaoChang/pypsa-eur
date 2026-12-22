@@ -2003,4 +2003,6 @@ def test_the_envelopes_cap_is_still_what_ended_a_loop_it_cut_short(tmp_path, ver
 
 @pytest.mark.parametrize("status", ["budget_exhausted", "aborted", "failed"])
 def test_an_old_loop_that_ended_any_other_way_reads_as_before(tmp_path, status):
-    assert _read_loop(tmp_path, status, granted=3)["verdict"] == "fail"
+    result = _read_loop(tmp_path, status, granted=3)
+    assert result["verdict"] == "fail"
+    assert "note" not in result
