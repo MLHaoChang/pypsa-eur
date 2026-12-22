@@ -17,6 +17,7 @@ import yaml
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import validate_canonical
+from gridspine.templates import campus_assets
 from gridspine.templates.campus_assets import DEFAULT_PATH, KINDS, load_asset_library
 from gridspine.templates.grid_codes import load_grid_code, validate_profile
 from tests.gridspine.test_campus import t
@@ -201,7 +202,7 @@ def test_a_wrong_value_anywhere_in_an_asset_library_is_refused_by_name_in_a_shor
 
     def check(data):
         monkeypatch.setattr(
-            yaml, "safe_load", lambda _text: data
+            campus_assets, "load_yaml", lambda _text: data
         )  # the value itself, not its text
         load_asset_library(path)
 
