@@ -58,7 +58,7 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 
 **Tests.** Mutation check of the changed loop code: 604 changes to single conditions and statements, 533 caught by a test. I read the 71 that were not. They compare values that are never solved twice, repeat a condition that another one implies, guard a missing value no caller sends, or only save a solve. The first solve of the user's own plan was added later and checked by hand: 6 changes, all caught.
 
-SUITES
+Run here and passing: the search, cap loop, margin loop, front and time-limit test files, the shared-lock and stale-record tests, the run profiles of the hydrogen hub, the staged data centre and the microgrid, the loop and front pages' tests, and `scripts/coord/prepush.sh` (its two long steps stop at 10 minutes by design; CI runs them in full).
 
 ## Checklist
 
