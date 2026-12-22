@@ -630,10 +630,17 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
             *(a.grid.units if a.grid is not None else ()),
             *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
                               mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
-    if (z.hub.import_idx or z.hub.import_firm) and "batteries" in res and any(
+    if (z.hub.import_idx or z.hub.import_firm) and _a_battery_counts(res) and any(
             a.grid is not None for a in z.areas):
         res["batteries"]["notes"].append(GRID_AREA_NOTE)
     return res
+
+
+def _a_battery_counts(res: dict) -> bool:
+    """Whether the result has a battery that can carry the load for hours at all (not a UPS)."""
+    from services.adequacy.grid_connection import NOT_COUNTED
+
+    return any(u["use"] != NOT_COUNTED for u in (res.get("batteries") or {}).get("uses") or [])
 
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────

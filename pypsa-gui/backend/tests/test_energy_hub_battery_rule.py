@@ -123,3 +123,11 @@ def test_results_that_keep_the_batteries_help_say_so():
     islanded = _hub(True)
     islanded.links["p_nom"] = 0.0
     assert battery_note_field(islanded, MARGIN_NOTE) == {}
+
+
+def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
+    from services.adequacy.mc_zonal import _a_battery_counts
+
+    ups, held = {"battery": "ups", "use": "not_counted"}, {"battery": "bess", "use": "held"}
+    assert not _a_battery_counts({"batteries": {"uses": [ups]}}) and not _a_battery_counts({})
+    assert _a_battery_counts({"batteries": {"uses": [ups, held]}})
