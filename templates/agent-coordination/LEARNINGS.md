@@ -452,3 +452,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Hand-offs named directories.** A directory in `brief.py --files` overlapped every open PR under it, and a package was held.
   - Fix: the hand-off note gains a `Likely files:` line of paths, and `brief.py` warns on a directory.
   - Lives in: steward "Finishing a package", `scripts/coord/brief.py`.
+- **Finished sessions stayed in the owner's session list.** About 135 of 170 unarchived sessions were done, so the owner could not see what was building.
+  - Fix: the coordinator archives a session in the turn it learns the session is finished, and every final report ends "DONE, safe to archive".
+  - Lives in: coordinator "Sweep" step 2.

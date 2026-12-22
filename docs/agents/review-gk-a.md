@@ -201,3 +201,10 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 
 1. An amplitude screen on a mode that bursts excite measures time-locally: the max over segments no longer than the resolution gate's shortest window, stepped finely enough that a burst of that length at any offset reads in full. A whole-window spectral average dilutes a short burst into a pass. Tests include a burst oracle at the window's edges and straddling a segment boundary (#2995 B1/G6).
 2. A band (or row) a screen does not judge (EMT, not_evaluated, unresolved) is not acted on either: one shared predicate decides both what is judged and what is shaped or cut, so an unjudged band never becomes a battery cut through another check's floor (#2995 B2, extends GK A2 (7) subsync_judged).
+
+## Standing rulings (GK A (64)–(66), recorded 2026-12-22)
+
+1. A label column a study reads to decide what it builds or removes is part of that study's run identity. It may stay out of the network fingerprint, but each run binds what it read and reads stale when it moves (GK A (64), #3020 A4).
+2. A check skipped as not applicable (no campus model) is told apart from one that did not judge by a fact about the project (the model's file is absent), never by the absence of the checker code. A model that exists but has no checker blocks a converged verdict (GK A (65), #3030).
+3. A tightening a loop refused to apply leaves its check unjudged for that round, and only the plan of an outer run that converged becomes a stage record. A run that ends any other way leaves the record as it was (GK A (65)).
+4. A transformer impedance exported to another tool is written on the rated basis (ohm at rated `vn_hv_kv`, from `raw_writer.trafo_impedance`), with the tap only in its own columns. A value referred to a tapped voltage changes basis with `tap_side`, and advice to enter it with the untapped ratio drops the tap's effect on the voltage ratio. How the target tool applies a tap is stated only from its public documentation (GK A (66), #3038 E2, applying GK A (61) 3).

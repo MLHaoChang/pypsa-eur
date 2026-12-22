@@ -157,3 +157,11 @@ The rulings recorded 2026-11-26 to 2026-12-09 (GK B (71) to GK B (85)) are in [`
 - An exact compare against a constant (8760 h) is tested on both sides and at a value equal only after rounding (#3013).
 - Outbound fetch channels share the live-fetch audit table, keyed by channel, and the admin switch path. A new channel adds no audit table of its own (LG-21, LG-22).
 - A card shows the value and the basis it binds, and a test ties the card's value to the value the run records (#3008).
+
+## Standing rulings (GK B (111) and (112), recorded 2026-12-22)
+
+- An edit card or confirmation binds the project it was shown for. Applied elsewhere it refuses, even with identical rows (#3019, #3026).
+- A known defect is pinned by passing tests plus a `_pending` line, never `xfail(strict)` (#3019).
+- `monkeypatch.undo()` also undoes fixtures' patches. Restore single patches by hand or with `monkeypatch.context()` (#3025).
+- Scope parts built with `str()` are checked as named: not None, not empty, not "None" (#3025, Security).
+- A displayed-data digest covers, by content hash, every file the view's served parts read, through helpers included. A file or folder read in the digest never gives a 500: missing reads as absent (the digest moves, so 409), any other `OSError` reads as unreadable. Each case gets a route-status test (#3021).

@@ -67,7 +67,8 @@ Done when every package is running, queued with a named reason, or merged.
    - A session waiting on an `AskUserQuestion` in its own window: fetch the question and bring it to the owner as options.
    - Check [Rotation](#rotation)'s trigger.
    - A session flagged `ROTATE` (over 300k context): ask it for its hand-off note (steward's Rotation), `archive_session` it and open the rest fresh from the note.
-   - Done when every live session is on the sessions board with its current state.
+   - **Clean up.** Archive every session that is no longer needed, in the same turn you learn it is finished: its hand-off is read, nothing is unpushed, its last PR is merged or closed (or handed to you), and no successor or reviewer waits on it. Retired reviewers and coordinators count once their successor confirms. Never archive a running session, a held one with queued work, or one with an unanswered question. Every session ends its final report with "DONE, safe to archive". The session list then shows only what is building, landing, reviewing or held, and an archived session's row leaves the board.
+   - Done when every live session is on the sessions board with its current state, and every unarchived session is a live one.
 3. **Merge pass.** Run [Merging](#merging) on every PR the state log lists as pending.
    Done when each one is merged or has a named blocker in the log.
 4. **Capacity.** Count the builders actually building, not landing, held or waiting on a merge chain: `python3 scripts/coord/board.py --count` prints the split (a builder whose `doing` names an open PR is landing), so keep each builder row's `doing` naming its PR. The **builder target** is 10 unless the owner sets another. While the count is below it, run `python3 scripts/coord/frontier.py --open-prs <prs> --sessions <sessions>` (inputs below) and open each package that shares no likely files with running work, per [Taking on tasks](#taking-on-tasks). A listed package you hold back gets its blocker in the log.
@@ -134,8 +135,8 @@ Title and tag every session the way the owner's naming decision says (for exampl
 | Package | Model |
 |---|---|
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
-| Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-5` |
-| {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-5` |
+| Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-6` |
+| {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-6` |
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 
