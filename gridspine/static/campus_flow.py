@@ -431,10 +431,12 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
         required = max(best["need"], 0.0) * (1.0 + m)
         reason = _supply_reason(members, flows) if switched else ""
         recommended = _standard_up(required)
+        if reason and not math.isnan(recommended):          # NaN: no standard size is large enough, which stays said
+            recommended = max(unit_rating, recommended)
         rows.append({
             "group": group, "units": n, "unit_rating_mva": unit_rating,
             "max_s_intact_mva": max_intact, "max_s_n1_mva": max_n1,
-            "required_unit_mva": required, "recommended_unit_mva": max(unit_rating, recommended) if reason else recommended,
+            "required_unit_mva": required, "recommended_unit_mva": recommended,
             "adequate": bool(worst["excess"] <= 1e-9) and not reason,
             "utilisation": worst["util"], "worst_unit": worst["unit"],
             "worst_period": best["period"], "worst_hour": best["hour"],

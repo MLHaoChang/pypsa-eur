@@ -69,7 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import P_TOL_MW, SizingCriteria, apply_hour
+from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
 from gridspine.static.switches import dead_buses, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
@@ -517,5 +517,5 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     cut = [r.no_supply for r in results.values() if r.no_supply]
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
-            row["not_judged"] = f"{len(cut)} of {len(results)} hours without a result: {cut[0]}"
+            row[SIZING_REASON] = f"{len(cut)} of {len(results)} hours without a result: {cut[0]}"
     return pd.DataFrame(rows)

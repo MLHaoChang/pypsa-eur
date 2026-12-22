@@ -84,8 +84,11 @@ From (11), where it is sharper than the list: "no supply" is its own state and i
 
 - A bus or a transformer without supply in every hour keeps its row at "unknown". One that is without supply in some hours only is not named in the row.
 - Switchgear also stops passing beside a cut hour, though its fault level does not come from the load flow.
+- A bus that a closed switch joins to the connection point is judged by `pcc_voltage` only (`Supply.at_pcc`), in the taps and in the compliance alike. Point 4 of the plan does not name the compliance.
 - In the loading PR: an open switch is named and does not keep `switch_loading` from passing.
 - A line on dead buses has a current of NaN, not 0, so that no cable is chosen for 0 A.
+
+For slice 3, readers that no campus with switches reaches today and that must read `no_supply` first (condition 1): `campus_invest.py` (`_failures`, "did not converge"), `campus_milp.py` (the message of an hour without a solution), `campus_study.py` (the tables per hour, the operating point of a period, the largest import and export hour). `size_campus` hands over `Supply(cases, at_connection_point(campus))`.
 
 Seen while reading, for point 3:
 
