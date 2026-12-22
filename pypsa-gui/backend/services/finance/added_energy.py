@@ -23,6 +23,9 @@ LIMIT = 0.05
 GENERATION_UNKNOWN = "generation_unknown"  # followed by ":<unit>, <unit>"
 ALMOST_NO_ENERGY = "investment_adds_almost_no_energy"
 COST_NOT_ADDED = "investment_lowers_the_cost"
+MAKES_PRODUCT = "investment_makes_another_product"  # followed by ":<unit>, <unit>"
+#: BC-LCOE-2, open with the owner: no LCOE for an investment in product equipment. The one switch.
+PRODUCT_RULE = True
 NOT_ESTABLISHED = "lcoe_not_established:"
 
 #: Each reason in words, the one sentence the screen, the workbook, the report and the chat show.
@@ -31,6 +34,8 @@ WORDS = {
     "and partly made on the site, or the app does not know what kind of energy comes out",
     ALMOST_NO_ENERGY: "the investment adds almost no electricity, so a cost per MWh of it says nothing. "
     "Read NPV and IRR; “Cost per MWh served (study)” prices the site's supply",
+    MAKES_PRODUCT: "the investment makes another product ({units}), and its cost is no cost of electricity. "
+    "Read that product\u2019s own cost, NPV and IRR",
     COST_NOT_ADDED: "the investment saves the owner's units more running cost than it adds. Read NPV and IRR",
 }
 
@@ -110,6 +115,8 @@ def added_energy(
     added = own - site
     if not case.counterfactual:
         return added, None
+    if PRODUCT_RULE and case.product_equipment:
+        return added, f"{MAKES_PRODUCT}:{', '.join(case.product_equipment)}"
     share = case.new_capacity_share
     new = np.sum(
         [np.zeros(n), *(e * share.get(u, 1.0) for u, e in op.electricity().items())],

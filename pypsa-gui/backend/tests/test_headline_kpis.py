@@ -434,15 +434,42 @@ def test_an_lcoe_card_repeats_the_cases_own_reason(project, client, monkeypatch)
     from services.finance.added_energy import ALMOST_NO_ENERGY, WORDS
 
     why = WORDS[ALMOST_NO_ENERGY]
-    store(project, lambda p: (lcoe_hand(p), p.update(
-        lcoe_nominal_per_mwh=None, lcoe_real_per_mwh=None, lcoe_not_established=why)))
+    store(
+        project,
+        lambda p: (
+            lcoe_hand(p),
+            p.update(
+                lcoe_nominal_per_mwh=None,
+                lcoe_real_per_mwh=None,
+                lcoe_not_established=why,
+            ),
+        ),
+    )
     monkeypatch.setattr(hk, "_shown", lambda profile: True)
     card = hk._checked(project, "lcoe")
-    assert (card["value"], card["state"], card["reason"]) == (None, "unavailable", f"{why[0].upper()}{why[1:]}.")
-    raw = {"profile": investment_calculations.LCOE_PROFILE, "lcoe_not_established": why, "lcoe_inputs": None,
-           "lcoe_headlines": {}, "rates": {"cost_of_equity": 0.1}, "cash": {}, "index": ["2026"]}
-    _facts, slots = investment_calculations._lcoe(raw, {"profile": raw["profile"], "metrics": ["lcoe_nominal"],
-                                                        "entity_id": "network"}, "EUR")
+    assert (card["value"], card["state"], card["reason"]) == (
+        None,
+        "unavailable",
+        f"{why[0].upper()}{why[1:]}.",
+    )
+    raw = {
+        "profile": investment_calculations.LCOE_PROFILE,
+        "lcoe_not_established": why,
+        "lcoe_inputs": None,
+        "lcoe_headlines": {},
+        "rates": {"cost_of_equity": 0.1},
+        "cash": {},
+        "index": ["2026"],
+    }
+    _facts, slots = investment_calculations._lcoe(
+        raw,
+        {
+            "profile": raw["profile"],
+            "metrics": ["lcoe_nominal"],
+            "entity_id": "network",
+        },
+        "EUR",
+    )
     assert {s["reason"] for s in slots} == {"lcoe_not_established"}
 
 

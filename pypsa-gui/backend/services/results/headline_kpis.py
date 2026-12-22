@@ -348,7 +348,9 @@ def _checked(ctx, card_id):
                 return None
             if card_id == "lcoe" and raw.get("lcoe_not_established"):
                 why = raw["lcoe_not_established"]
-                return _card(card_id, state="unavailable", reason=f"{why[0].upper()}{why[1:]}.")
+                return _card(
+                    card_id, state="unavailable", reason=f"{why[0].upper()}{why[1:]}."
+                )
             if card_id == "time_to_power":
                 state, why = _ttp_words(code)
                 return _card(card_id, state=state, reason=why)

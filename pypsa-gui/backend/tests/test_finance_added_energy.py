@@ -4,6 +4,7 @@ import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pypsa
 import pytest
 
@@ -17,6 +18,7 @@ from services.results.finance_case import (
     _makes_electricity,
     _new_capacity_share,
     _other_output,
+    _product_equipment,
 )
 from services.study_chain.lifecycle_cost import from_finance_result
 from tests.test_finance_engine import LAYER, _case
@@ -166,6 +168,18 @@ def test_a_battery_alone_adds_no_electricity_and_says_so():
     )
 
 
+def test_an_investment_in_product_equipment_has_no_lcoe(monkeypatch):
+    """BC-LCOE-2, behind one switch: an electrolyser's cost is no cost of electricity."""
+    import services.finance.added_energy as A
+
+    r = _run((BILL,), (SITE_BILL,), mwh={"pv": 5.0}, site_mwh={})
+    case = dataclasses.replace(r.case, product_equipment=("electrolyser",))
+    said = run_case(case, layers=LAYER)
+    assert _lcoe(said) is None and "electrolyser" in not_established_words(said.flags)
+    monkeypatch.setattr(A, "PRODUCT_RULE", False)
+    assert _lcoe(run_case(case, layers=LAYER)) == _lcoe(r)
+
+
 def test_an_investment_that_lowers_the_cost_of_its_electricity_has_no_lcoe():
     fuel = _line("asset:opex:Generator:old", "fuel", -10.0)
     r = _run(
@@ -246,6 +260,7 @@ def test_the_checked_inputs_hold_the_added_electricity_and_the_lifecycle_cost_ha
     # The lifecycle total leaves savings out, so with a comparison site no energy covers the same units.
     lc = from_finance_result(r)
     assert lc.total > 0 and lc.levelised_per_mwh is None
+    assert lc.scope.endswith(": added costs, savings not deducted")
     assert "levelised_per_mwh_not_established:savings_left_out" in lc.flags
 
 
@@ -333,8 +348,6 @@ def plant():
 
 
 def test_only_electricity_of_the_owners_units_counts(plant, monkeypatch):
-    import pandas as pd
-
     import services.results.finance_case as F
 
     links = pd.DataFrame(
@@ -387,6 +400,32 @@ def test_which_units_make_something_else_than_electricity(plant, monkeypatch):
     assert _other_output(plant, PARSED, owned - {("Link", "chp")}) == other | {
         ("Generator", "supply")
     }
+
+
+def test_product_equipment_is_what_the_case_buys_or_runs_more():
+    def net(old, new):
+        n = pypsa.Network(snapshots=range(2))
+        n.links_t.p0 = pd.DataFrame(
+            {"old": [old, old], "new": [new, new], "chp": [9.0, 9.0]}, index=n.snapshots
+        )
+        return n
+
+    def asset(name, cost, component="Link"):
+        return SimpleNamespace(name=name, component=component, overnight_cost=cost)
+
+    other = {("Link", "old"), ("Link", "new"), ("Store", "tank")}
+    site = SimpleNamespace(network=net(10.0, 0.0))
+    free = [asset("old", 0.0), asset("chp", 5.0)]
+    assert _product_equipment(net(10.0, 0.0), site, other, free) == ()
+    assert _product_equipment(net(10.05, 0.0), site, other, free) == ()  # solver noise
+    assert (
+        _product_equipment(net(4.0, 6.0), site, other, free) == ()
+    )  # the same work, moved
+    assert _product_equipment(net(12.0, 0.0), site, other, free) == ("old",)
+    assert _product_equipment(net(10.0, 0.0), None, other, free) == ("old",)
+    assert _product_equipment(
+        net(10.0, 0.0), site, other, [*free, asset("tank", 3.0, "Store")]
+    ) == ("tank",)
 
 
 def test_the_share_of_a_units_capacity_that_is_new(plant):

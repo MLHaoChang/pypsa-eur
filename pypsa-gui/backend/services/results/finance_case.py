@@ -762,6 +762,27 @@ def _other_output(n, parsed, owned) -> set[tuple[str, str]]:
     return out
 
 
+#: Product equipment uses more energy than on the comparison site above this factor (solver noise).
+_MORE_ENERGY = 1.01
+
+
+def _product_equipment(n, baseline, other_output, assets) -> tuple[str, ...]:
+    """The owned units of `_other_output` this case pays for, or that use more energy than on the
+    comparison site (`FinanceCase.product_equipment`); the analytic site (`baseline` None) has none."""
+    def used(net) -> dict[str, float]:
+        w = net.snapshot_weightings.objective.to_numpy(dtype=float)
+        p0 = net.links_t.p0
+        return {k: float((w * np.clip(p0[k].to_numpy(dtype=float), 0.0, None)).sum())
+                for comp, k in other_output if comp == "Link" and k in p0}
+
+    bought = {a.name for a in assets if (a.component, a.name) in other_output and a.overnight_cost != 0.0}
+    here, site = used(n), used(baseline.network) if baseline is not None else {}
+    # In total: a new unit that takes over an old one's work uses no more.
+    more = sum(here.values()) > _MORE_ENERGY * sum(site.values()) + _EPS_MW
+    return tuple(sorted(bought | ({k for k, e in here.items() if e > _MORE_ENERGY * site.get(k, 0.0) + _EPS_MW}
+                                  if more else set())))
+
+
 def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) -> dict[str, float | None]:
     """The owner's electricity per unit over the period (MWh; None = not known), which the LCOE
     divides by (E5-02): its Generators on an electric bus and its Links that turn fuel into
@@ -2950,6 +2971,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        extra_assets=extras, asset_cod=asset_cod,
                        product_shortfall=shortfall,
                        new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
+                       product_equipment=_product_equipment(n, baseline, other_output, assets)
+                       if cf_lines else (),
                        party_scope=_party_scope(ledger, vf, owner))
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
@@ -3034,6 +3057,8 @@ def _canon(o):
             del out["electricity_mwh"]
         if isinstance(o, FinanceCase) and not o.new_capacity_share:
             del out["new_capacity_share"]
+        if isinstance(o, FinanceCase) and not o.product_equipment:
+            del out["product_equipment"]
         return out
     if hasattr(o, "model_dump"):
         return _canon(o.model_dump(mode="json"))

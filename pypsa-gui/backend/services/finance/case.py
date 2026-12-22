@@ -660,6 +660,9 @@ class FinanceCase:
     # part (already in `assets`). Empty without cycling, and then left out of
     # the case hash.
     degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
+    # The owner's equipment that makes another product (an electrolyser, a tank), bought in this
+    # case or using more energy than on the comparison site: no LCOE then (E5-02, BC-LCOE-2).
+    product_equipment: tuple[str, ...] = field(default=(), kw_only=True)
     # The share of each generating unit's capacity the comparison site lacks (E5-02: 1 a new
     # unit, 0 one it has). A unit not named is new: the analytic comparison site has none.
     new_capacity_share: dict[str, float] = field(default_factory=dict, kw_only=True)

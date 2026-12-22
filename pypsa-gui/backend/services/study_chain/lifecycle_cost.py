@@ -758,7 +758,8 @@ def from_finance_result(result) -> LifecycleCost:
         rate_basis=basis,
         horizon_years=tl.n,
         energy_mwh=e_by_year,
-        scope="owner investment (finance case)",
+        scope="owner investment (finance case)"
+        + (": added costs, savings not deducted" if no_unit_cost else ""),
         excludes=FINANCE_EXCLUDES,
         unserved_energy_basis="lost production value (the finance case's lost_production lines)",
         flags=(
