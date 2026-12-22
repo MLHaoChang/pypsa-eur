@@ -221,6 +221,37 @@ def test_how_the_network_was_left_when_the_users_own_setting_is_the_answer(
     )
 
 
+def test_the_undecided_plan_that_is_named_is_the_one_whose_range_reaches_the_goal():
+    clear = row(W.CAP, 0.01, 4.0, low=3.6)
+    said = W.undecided_copy(W.CAP, [row(W.CAP, 100.0, 3.2, low=2.7), clear], 3.0, YEAR)
+    assert said.startswith(
+        "No plan was found that meets the goal, but the plan at a cap of 100‱ is not decided: "
+        "its expected shortfall is 3.2 h/yr, over the goal of 3 h/yr, but its range (2.7 to "
+    )
+    said = W.undecided_copy(W.CAP, [row(W.CAP, 1e4, 3.2, low=2.7), clear], 3.0, YEAR)
+    assert "but the plan without a cap is not decided" in said
+    rows = [row(W.MARGIN, 0.1, 3.2, low=2.7), row(W.MARGIN, 2.0, 4.0, low=3.6)]
+    said = W.undecided_copy(W.MARGIN, rows, 3.0, YEAR)
+    assert "but the plan at a margin of 10.0% is not decided" in said
+    rows[0]["lever_value"] = 0.0
+    said = W.undecided_copy(W.MARGIN, rows, 3.0, YEAR)
+    assert "but the plan without a margin is not decided" in said
+
+
+def test_the_plan_without_a_cap_is_not_called_a_cap():
+    bracket = {"tight": 50.0, "loose": 1e4, "loose_outcome": "miss"}
+    rows = [row(W.CAP, 1e4, 9.0)]
+    assert W.next_looser_copy(W.CAP, bracket, rows, 2.0, YEAR) == (
+        " The plan without a cap misses the goal (9 h/yr). Caps looser than 50‱ were not all tried."
+    )
+    assert (
+        W.untried_copy(W.CAP, {"tight": None, "loose": 1e4})
+        == " Not all caps were tried."
+    )
+    said = W.proof_copy(W.CAP, "bracket_closed", bracket, rows, YEAR, own=None)
+    assert said.startswith("Without a cap the plan misses the goal, and at 50‱ no ")
+
+
 def _solve(status, condition, **extra):
     return {"solve_status": status, "condition": condition, **extra}
 

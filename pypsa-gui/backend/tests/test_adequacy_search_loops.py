@@ -400,7 +400,9 @@ def test_a_largest_margin_the_draws_do_not_settle_is_not_decided(loop):
         "undecided",
         "not_decided",
     ), out["verdict"]
-    assert out["verdict"].startswith("The search ended at a margin of ")
+    assert out["verdict"].startswith(
+        "No plan was found that meets the goal, but the plan without a margin is not decided: "
+    )
     assert "More draws would decide it; more solves would not." in out["verdict"]
 
 
@@ -720,6 +722,7 @@ def test_the_run_cost_is_the_kept_plans(loop, client, url, body, lever, network)
 @pytest.mark.parametrize("ends", ["infeasible", "raises"])
 def test_a_closing_solve_that_gives_no_plan_leaves_no_cost(ends):
     from services.adequacy import private_study
+    from services.project_context import cleared_result_state
     import services.solver_service as solver
 
     def run(*args, **kw):
@@ -727,7 +730,8 @@ def test_a_closing_solve_that_gives_no_plan_leaves_no_cost(ends):
             raise RuntimeError("no solver")
         return "warning", "infeasible"
 
-    state = {"objective": 26_280.0, "last_eh_dispatch": "old"}
+    cleared = cleared_result_state()
+    state = {"objective": 26_280.0, **dict.fromkeys(cleared, "old")}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(solver, "run_simulation", run)
         if ends == "raises":
@@ -743,3 +747,17 @@ def test_a_closing_solve_that_gives_no_plan_leaves_no_cost(ends):
                 == "infeasible"
             )
     assert (state["status"], state["objective"]) == ("failed", None)
+    assert {key: state[key] for key in cleared} == cleared, "the old run's results"
+
+
+def test_a_closing_solve_leaves_unsaved_results(client, install_network, monkeypatch):
+    import services.solver_service as solver
+    from services import dirty_state
+    from services.adequacy import private_study
+
+    install_network(_network())
+    monkeypatch.setattr(solver, "run_simulation", lambda *a, **kw: ("ok", "optimal"))
+    monkeypatch.setattr("routers.simulation._compute_run_objective", lambda *a: 5.0)
+    dirty_state.clear()
+    private_study.closing_solve(None, None, None, None)
+    assert dirty_state.is_dirty()

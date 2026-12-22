@@ -21,7 +21,7 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 - Both loops solve the user's own plan first. If it meets the goal, the loop says so, stops and changes nothing. With a cap or margin set by the user, the text adds: "The plan was not checked for a cheaper one." There is no button for that search yet.
 - The user's own cap or margin is never loosened.
 - When the plan without a cap or margin meets the goal, the loop says that none is needed and writes nothing.
-- "Unreachable" needs a proof from solved plans: the strictest value misses (`tightest_missed`), nothing is left between a miss and an infeasible value (`bracket_closed`), or no plan is feasible at all (`none_feasible`). If the sampled range of the last miss still reaches the goal, the loop reads "Not decided".
+- "Unreachable" needs a proof from solved plans: the strictest value misses (`tightest_missed`), nothing is left between a miss and an infeasible value (`bracket_closed`), or no plan is feasible at all (`none_feasible`). If the sampled range of any solved plan that misses still reaches the goal, the loop reads "Not decided" and names that plan. Hours can rise while a cap tightens, so a stricter clear miss does not answer for it.
 - A slack plan holds down to its tightest cap, per period and zone; no value in that range is solved again.
 - `infeasible_or_unbounded` proves nothing. The value is solved once more without presolve, as its own row, inside the solve budget and with the same time limit.
 - New record fields: `search_version` (2), `start`, `own_margin`, `standard_needed`, `proof`, `bracket`, and `presolve_off` on a row.

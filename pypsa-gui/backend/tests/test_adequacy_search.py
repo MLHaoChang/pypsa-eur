@@ -431,6 +431,38 @@ def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
     assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
 
 
+class LooserWide(World):
+    """GK A2's case: hours rise while the cap tightens. A cap of 100 or more
+    gives 3.2 h (2.7 to 3.7), a tighter one 4.0 h (3.6 to 4.4)."""
+
+    def __init__(self, **kw):
+        super().__init__([(99.9, 4.0), (math.inf, 3.2)], **kw)
+
+    def evaluate(self):
+        plan, metrics = super().evaluate()
+        low, high = (2.7, 3.7) if metrics["lole_hours"] == 3.2 else (3.6, 4.4)
+        return plan, {**metrics, "lole_ci": (low, high)}
+
+
+@pytest.mark.parametrize(
+    "world, kw",
+    [
+        (LooserWide(), {}),
+        (
+            LooserWide(wall=0.0125),
+            {"loosest": 10_000.0, "eps0": 10_000.0, "then": 0.05},
+        ),
+    ],
+    ids=["tightest_missed", "bracket_closed"],
+)
+def test_a_looser_plan_that_may_meet_the_goal_is_not_called_unreachable(world, kw):
+    res = search(world, target=3.0, **kw)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
+    # The same search with that plan clear of the goal is a proof.
+    res = search(world, target=2.6, **kw)
+    assert res["status"] == "unreachable"
+
+
 # ── what a review of the search found ───────────────────────────────────────
 
 

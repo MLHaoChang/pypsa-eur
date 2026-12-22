@@ -668,8 +668,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         elif loose is None and tight_is == "infeasible" and tight >= loosest:
             proof = "none_feasible"
         if proof in ("tightest_missed", "bracket_closed") \
-                and strictest["mc"]["lole_ci"][0] <= target:
-            proof = "undecided"        # more draws may turn this miss
+                and any(r["mc"]["lole_ci"][0] <= target for r in _rows("miss")):
+            # More draws may turn that miss, wherever it lies: LOLE can rise as
+            # the cap tightens, so a stricter clear miss does not answer for it.
+            proof = "undecided"
     if verdict is None:
         # See the module docstring, adjudication 2.
         verdict = ("met" if final is not None else "budget_exhausted"

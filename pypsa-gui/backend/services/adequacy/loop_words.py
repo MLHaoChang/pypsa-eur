@@ -73,6 +73,18 @@ def _undecided(row, target: float) -> bool:
     return row["mc"]["lole_ci"][0] <= target
 
 
+def _unset(lever: Lever, value: float) -> bool:
+    """No standard at all: a cap that allows all of the demand to be shed, or
+    a margin of 0."""
+    return value >= 10_000.0 if lever is CAP else value <= 0.0
+
+
+def _at(lever: Lever, value: float) -> str:
+    if _unset(lever, value):
+        return f"without a {lever.noun}"
+    return f"at a {lever.noun} of {lever.value(value)}"
+
+
 def _range(row, basis) -> str:
     low, high = row["mc"]["lole_ci"]
     return f"{hours(low, basis).split()[0]} to {hours(high, basis)}"
@@ -106,7 +118,12 @@ def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
             ),
             key=lever.strictness,
         )
-        lead = f" The next {lever.looser} {lever.noun} tried, {lever.value(row[lever.key])}, "
+        value = row[lever.key]
+        lead = (
+            f" The plan without a {lever.noun} "
+            if _unset(lever, value)
+            else f" The next {lever.looser} {lever.noun} tried, {lever.value(value)}, "
+        )
         text = lead + (
             f"is not decided ({_range(row, basis)})."
             if _undecided(row, target)
@@ -124,6 +141,8 @@ def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
 
 def between_copy(lever: Lever, tight: float, loose: float) -> str:
     low, high = sorted((tight, loose))
+    if _unset(lever, high):
+        return f" {lever.noun.capitalize()}s {lever.looser} than {lever.value(low)} were not all tried."
     return f" {lever.noun.capitalize()}s between {lever.value(low)} and {lever.value(high)} were not all tried."
 
 
@@ -137,6 +156,8 @@ def untried_copy(lever: Lever, bracket) -> str:
         return ""
     stricter = {"lower": "higher", "looser": "tighter"}[lever.looser]
     word, value = (stricter, loose) if tight is None else (lever.looser, tight)
+    if _unset(lever, value):
+        return f" Not all {lever.noun}s were tried."
     return f" {lever.noun.capitalize()}s {word} than {lever.value(value)} were not all tried."
 
 
@@ -159,7 +180,7 @@ def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
         )
     if proof == "bracket_closed":
         return (
-            f"At a {lever.noun} of {lever.value(bracket['loose'])} the plan misses the goal, "
+            f"{_at(lever, bracket['loose']).capitalize()} the plan misses the goal, "
             f"and at {lever.value(bracket['tight'])} no feasible plan exists. No "
             f"{lever.noun} between them is left to try. "
         )
@@ -190,10 +211,14 @@ def budget_copy(lever: Lever, max_solves: int, bracket) -> str:
 
 
 def undecided_copy(lever: Lever, rows, target: float, basis) -> str:
-    """The end of a search whose last miss the draws do not settle."""
-    row = max(_sampled(rows), key=lever.strictness)
+    """The end of a search with a miss that the draws do not settle: the one
+    closest to the goal."""
+    row = min(
+        (r for r in _sampled(rows) if _undecided(r, target)),
+        key=lambda r: (r["mc"]["lole_hours"], lever.strictness(r)),
+    )
     return (
-        f"The search ended at a {lever.noun} of {lever.value(row[lever.key])}, which is not "
+        f"No plan was found that meets the goal, but the plan {_at(lever, row[lever.key])} is not "
         f"decided: its expected shortfall is {hours(row['mc']['lole_hours'], basis)}, over the "
         f"goal of {hours(target, basis)}, but its range ({_range(row, basis)}) reaches the "
         "goal. More draws would decide it; more solves would not."
