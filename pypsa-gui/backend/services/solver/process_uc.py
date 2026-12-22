@@ -502,7 +502,11 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
-    status, cond = m.optimize(multi_investment_periods=multi, **common)
+    # A window at a period's start begins as the plan does (`period_start`); a later one from its own hours.
+    from services.solver import period_start
+
+    status, cond = m.optimize(multi_investment_periods=multi, extra_functionality=period_start.wrap_lp(m, None),
+                              **common)
     return status, cond, float(m.objective)
 
 

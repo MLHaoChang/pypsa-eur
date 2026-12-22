@@ -258,3 +258,60 @@ def test_a_solve_without_a_result_leaves_the_network_as_typed(how):
     assert status[0] not in ("ok", "optimal")
     pd.testing.assert_frame_equal(n.storage_units[units.columns], units)
     pd.testing.assert_frame_equal(n.generators[gens.columns], gens)
+
+
+# ── E1-09, E1-20 ─────────────────────────────────────────────────────────────
+
+
+def test_a_ramp_limit_does_not_reach_over_the_years():
+    n = _net((1, 1), hours=4, weight=2190.0)
+    n.add(
+        "Load",
+        "l",
+        bus="b",
+        p_set=pd.Series([10.0] * 4 + [40.0] * 4, index=n.snapshots),
+    )
+    n.add("Generator", "dear", bus="b", p_nom=100.0, marginal_cost=1000.0)
+    n.add(
+        "Generator",
+        "u",
+        bus="b",
+        p_nom=50.0,
+        marginal_cost=10.0,
+        ramp_limit_up=0.1,
+        ramp_limit_down=0.1,
+    )
+    _solve(n)
+    assert n.generators_t.p["u"].iloc[4:].tolist() == pytest.approx([40.0] * 4)
+    assert n.objective == pytest.approx(4_380_000)
+
+
+@pytest.mark.parametrize(
+    "typed,starts", [({}, 0), ({"up_time_before": 0, "down_time_before": 5}, 2)]
+)
+def test_a_minimum_down_time_and_a_start_do_not_reach_over_the_years(typed, starts):
+    """Off at the end of 2030, needed from the first hour of 2035. A typed "off" start is booked in each
+    period, as a period solved alone books it; an untyped one is free."""
+    n = _net((1, 1), hours=6, weight=1.0)
+    n.add(
+        "Load",
+        "l",
+        bus="b",
+        p_set=pd.Series([30.0] * 4 + [0.0] * 2 + [30.0] * 6, index=n.snapshots),
+    )
+    n.add("Generator", "x", bus="b", p_nom=100.0, marginal_cost=100.0)
+    n.add(
+        "Generator",
+        "u",
+        bus="b",
+        p_nom=50.0,
+        p_min_pu=0.4,
+        marginal_cost=10.0,
+        committable=True,
+        min_down_time=5,
+        start_up_cost=7.0,
+        **typed,
+    )
+    _solve(n)
+    assert n.objective == pytest.approx(3000 + 7.0 * starts)
+    assert n.generators_t.start_up["u"].sum() == pytest.approx(starts)

@@ -722,6 +722,10 @@ def build_lp_chain(network, config, log_queue):
     from services.solver import committable_ramp
 
     extra_fn = committable_ramp.wrap_lp(network, extra_fn, log_queue)
+    # Each investment period starts on its own, not from the last hour of the one before (E1-09, E1-20).
+    from services.solver import period_start
+
+    extra_fn = period_start.wrap_lp(network, extra_fn, log_queue)
     # Wrap whatever the user wrote (or nothing) with our auto-curtailment-cost
     # callback if any generator carries a non-zero `curtailment_cost`. This
     # mirrors the user's expectation that "set curtailment_cost on a renewable

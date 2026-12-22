@@ -16,13 +16,14 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from services.solver import staged_assets
+from services.solver import period_start, staged_assets
 
 logger = logging.getLogger(__name__)
 
 META_KEY = "assistant_solve_rules"
 
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
+    period_start.RULE: (period_start.VERSION, period_start.touches),
     staged_assets.RULE_ACTIVITY: (
         staged_assets.VERSION,
         staged_assets.activity_touches,
