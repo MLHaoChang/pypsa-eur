@@ -1,0 +1,20 @@
+# affected-tests 2026-12-22 13:18:06 805 files, 3 jobs
+tests/test_ac_pf_convergence_unknown.py  PASS  23p 0f  19s
+tests/test_ac_pf_link_dispatch.py  PASS  8p 0f  18s
+tests/test_activate.py  PASS  11p 0f  17s
+tests/test_active_pointer_paths.py  PASS  6p 0f  13s
+tests/test_aa06_displayed_s6c.py  PASS  157p 0f  74s
+tests/test_adequacy_abort.py  PASS  28p 0f  14s
+tests/test_activity_completion_observer.py  PASS  26p 0f  21s
+tests/test_ac_pf_keeps_lp_dispatch.py  PASS  24p 0f  93s
+tests/test_adequacy_bop.py  PASS  53p 0f  16s
+tests/test_adequacy_activity.py  PASS  26p 0f  24s
+tests/test_adequacy_campaign.py  PASS  34p 0f  25s
+tests/test_adequacy_coupling.py  PASS  32p 0f  16s
+tests/test_adequacy_demand_basis.py  PASS  11p 0f  16s
+tests/test_adequacy_dsr.py  PASS  7p 0f  14s
+tests/test_adequacy_coupling_endpoint.py  PASS  44p 0f  28s
+tests/test_adequacy_fmeca_http.py  PASS  21p 0f  14s
+tests/test_adequacy_ens_cap.py  PASS  34p 0f  24s
+tests/test_adequacy_lg13_reliability_evidence.py  PASS  18p 0f  10s
+tests/test_adequacy_frontier.py  PASS  21p 0f  28s

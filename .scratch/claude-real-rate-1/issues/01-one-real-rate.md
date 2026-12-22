@@ -1,6 +1,6 @@
 # 01: The sizing solve and the finance step use the same rate
 
-Status: claimed; both plan verdicts are GO WITH CONDITIONS, first code is WIP on `claude/real-rate-1`
+Status: claimed; both plan verdicts are GO WITH CONDITIONS, code is WIP on `claude/real-rate-1`; REAL-RATE-2 plan is with GK finance (3), GK app (8) and the owner
 
 Owner decision REAL-RATE-1 (22 December 2026). Read on master `05ac647b`; nothing solved yet.
 
@@ -76,13 +76,43 @@ Owner's table also: sizes per purchase year, undiscounted investment, project NP
 
 GK finance's figures to compare with (EUR m undiscounted, shipped -> real): hydrogen staged 74.45 -> 131.45, extra cost 8.2; concentrator 60.0 -> 74.9; ammonia 56.0 -> 63.8; microgrid staged 29.49 -> 29.49; data centre staged 12.62 -> 12.71; hydrogen hub wind 28.3 -> 34.5 MW, solar 55.9 -> 44.8 MW; single-year microgrid and data centre unchanged; hybrid plant not run.
 
-## State of the code at hand-off (WIP, not reviewable)
+## State of the code at the second hand-off (WIP `10f17e10`, not reviewable)
 
 Design: `Rates(nominal, inflation).real(own)` in `periodized_costs.py`; `rates_in_force(cfg)` gives inflation 0 on the "nominal" basis; `rates_on(n, cfg)` is for code that may run inside a fill. `effective_discount_rate(own, Rates | float)`: `Rates` converts, a float is used as it is. A real rate below 0 is refused.
 
-Written: the fill (converts every stored rate once, under the existing scaling marker), PV factor, period weights, budget coefficient, diagnostics, `upfront_parts`, the config field, its loading rule and its fingerprint rule. `inflation` is passed as far as `materialise_poc_prices`, which does not use it yet.
+Written, all of `tests/test_real_rate.py` passes:
 
-Not written: PPA deflation (`constant_money` in the test; keep the committed price frame nominal, because billing reads it, and store the deflator in `n.meta["ic_ppa"]` for `cost_rows.py`), `rate_legs` / `wacc_gate` / `LpBasis.annuity_rate_basis`, `redundancy.py`, the templates' `inflation_rate` and stored battery costs, and the callers that still pass a plain nominal float: `network_crud`, `ic_sensitivity`, `excel_workbook`, bundle import, `finance_case._assets`, asset-costs route, `campus_electrical_service._project_rate`, `statcom_cost`, `harness/edit_card.py`, `harness/system_cost_calculations.py`. Typed refusal of an unusable real rate on PUT and project load. Screen texts, release note, table.
+- The two failures from the first hand-off were the test network (no finite `p_nom_max`, so pre-flight refused it), not the code.
+- Templates: `with_inflation` in `eh_templates.py` writes `inflation_rate` and `annuity_rate_basis: real` from the finance block, `eh_site` (the tenth) too. The basis must be written: an inflation without one loads as "nominal". Stored battery costs are at the real rate. The nine `solver_config.json` are regenerated, two new lines each.
+- `rate_legs` / `wacc_gate`: the inflation leg counts with period discounting off too; new leg `annuity_basis`; `LpBasis.annuity_rate_basis`, in the case's hash only when it is "real" with an inflation. Four rows of `test_the_wacc_gate_states` now state inflation 0.02.
+- `constant_money` deflates a dispatch contract in the objective and in `cost_rows.py`. The committed price frame, settlement and `gap.py` stay nominal (asked GK finance whether the gap table should name the difference).
+- `redundancy.py`: asset rate blank, priced at the project's real rate (`price_from_pack(project_rate=)`).
+- Callers: `network_crud`, asset costs route, bundle import, `ic_sensitivity`, campus library, STATCOM cost, edit card texts, hand calculation. `finance_case._assets` needs no change: it only detects a back-calculation.
+- Refusals: PUT of rate or inflation, project load, and pre-flight per asset (`real_rate_unusable`). No tests of their own yet.
+
+Not written: REAL-RATE-2 (below), screen texts, release note, the tests listed under the conditions that `test_real_rate.py` lacks (A2 1, 2, 4 every config route, 7; finance 1, 2, 3, 6, 7; the P0 pin on a stated `overnight_cost`; terminal value unchanged for a fixed design), the wording "the annuity the LP charged" in `replacements.py`, measured notes and ledger figures in the templates, mutants, the table, `mp-code-review`, prepush, PR.
+
+Known gap: the Excel input workbook carries only the discount rate (`excel_workbook.SOLVER_KEYS`, layout in `gridspine/ingest/excel_layout.py`), so a project exported and imported again loses its inflation and is sized at 7 % real. Not decided.
+
+Tests: 16 of 805 affected files had finished when the session ended, all passing (`affected-tests.txt`). The rest has not run on this code. Run them from a second worktree on a fixed commit, so work can go on beside it (about 15 s a file, 3 at a time).
+
+Screen texts, places found: `frontend/src/pages/economics/RatesForm.tsx` 52 and 58 (say the inflation is only for the cross-period present value), `economics/rateWords.ts`, `SolverSettings.tsx` 1471, `api/types.ts` 234, `economics/AssetCostsTable.tsx` 57, `results/investment/InvestmentCaseView.tsx` 147. A project on the "nominal" basis has no control yet to switch to "real".
+
+## Table for the owner: how to measure
+
+`table/measure_template.py` is a pytest file: one template through the app's routes (create, solve, investment case). Run from `pypsa-gui/backend` of the checkout to measure, with that checkout on PYTHONPATH:
+
+`TID=<template> OUT=<out.json> python -m pytest -q -p no:cacheprovider --rootdir=. <path>/measure_template.py`
+
+"Before" is a checkout of master, "after" one of this branch. `KEEP=<before.json>` holds the old sizes, for the extra cost of keeping them at the real rate; not tried yet. `table/before/` holds single-year microgrid, data centre and H2 hub on master `05ac647b`; the first two have no unserved energy in them (measured before that was added), so run them again. About 15 s each; the staged ones not timed. The solver tolerance is not recorded yet: `solver_options` is empty except the concentrator's (`solver: ipm`), so it is HiGHS's default. Hours of shortfall and unserved energy per period are in the newer script version, not checked.
+
+## REAL-RATE-2: what the code shows, plan, open answers
+
+- Nothing stored says who set the rate: the change log lives in memory only, and `solver_config.json` holds plain numbers. A project never saved since creation has no `inflation_rate` key (the template's file is copied as it is); the first save, autosave included, writes 0. So 7 % and 0 in a saved project cannot be told apart from typed ones. No project store in the container, so nothing was counted.
+- Owner question sent to the coordinator: correct it and let the person set it back for good (recommended), correct only never-saved projects, or ask with a button. No answer yet.
+- Plan sent to GK finance (3) and GK app (8), no answer yet: one function corrects the files on disk before they are read, called from `load_project`, `activate_project` and `active_project.resolve_for_session`, not from `_hydrate_context_from_disk` (solve queue, studies). No write with view access, for a resident project, during a queued solve or study, or when the correction record is there. The record in `metadata.json` holds date, old and new values, is shown once and stops a second correction.
+- Out of date: the run check compares a fingerprint that includes the solver settings, so a changed inflation should read out of date by itself, and the results come from `solve_snapshot` with that solve's own settings. Read in the code, not tested.
+- UX (66) wants the one sentence shown on opening, and where old results read out of date, before any shots.
 
 ## Planning lead (5)'s answer, 22 December
 

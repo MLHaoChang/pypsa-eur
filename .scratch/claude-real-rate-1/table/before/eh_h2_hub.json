@@ -1,0 +1,48 @@
+{
+ "tid": "eh_h2_hub",
+ "issues": [],
+ "solve_s": 2.653294563293457,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 9022030.05492166
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.0,
+  "annuity_rate_basis": null,
+  "solver_options": {}
+ },
+ "objective": 9022030.05492166,
+ "sizes": {
+  "generators:wind_new": 28.261238200949222,
+  "generators:solar_new": 55.933580517533464,
+  "links:fuel_cell": 10.0,
+  "storage_units:bess_new": -0.0
+ },
+ "build_year": {
+  "generators:wind_new": 0.0,
+  "generators:solar_new": 0.0,
+  "links:fuel_cell": 0.0,
+  "storage_units:bess_new": 0.0
+ },
+ "overnight": {
+  "generators:wind_new": 1383305.9000000001,
+  "generators:solar_new": 482478.5,
+  "links:fuel_cell": 734691.7,
+  "storage_units:bess_new": 1353093.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 1413381.545205222,
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": 0.08235475963543248,
+  "project_irr_post_tax": 0.06691924766224076,
+  "npv_at_wacc": -1837032.5066997819,
+  "lcoe_finance_consistent_eur_per_mwh": 11.315403063035749
+ }
+}

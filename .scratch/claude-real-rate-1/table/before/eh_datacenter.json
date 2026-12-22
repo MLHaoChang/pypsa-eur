@@ -1,0 +1,45 @@
+{
+ "tid": "eh_datacenter",
+ "issues": [],
+ "solve_s": 2.748154640197754,
+ "status": {
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 49382975.22405572
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.0,
+  "annuity_rate_basis": null,
+  "solver_options": {}
+ },
+ "objective": 49382975.22405572,
+ "sizes": {
+  "generators:genset_new": 36.666666666666664,
+  "storage_units:bess_new": -0.0,
+  "storage_units:bess_smoothing_new": -0.0
+ },
+ "build_year": {
+  "generators:genset_new": 0.0,
+  "storage_units:bess_new": 0.0,
+  "storage_units:bess_smoothing_new": 0.0
+ },
+ "overnight": {
+  "generators:genset_new": 581394.9,
+  "storage_units:bess_new": 973371.9,
+  "storage_units:bess_smoothing_new": 403788.9
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "ic_status": {
+  "status": "done",
+  "error": null
+ },
+ "kpis": {
+  "excludes_shed_cost": true,
+  "project_irr_pre_tax": -0.06053704076507178,
+  "project_irr_post_tax": -0.048187190027123294,
+  "npv_at_wacc": -17784674.58255363,
+  "lcoe_finance_consistent_eur_per_mwh": 110.01366315257613
+ }
+}
