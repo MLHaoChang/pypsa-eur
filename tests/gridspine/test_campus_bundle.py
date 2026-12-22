@@ -249,7 +249,7 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: dropped dc_load_models.csv: this campus states no load kind; every .dyr, .raw and pack file is unchanged.
 MASTER_SHA256 = {
     "model_assignment.csv": "20be58bd618fea0e66da8f419bf7d33cfa8a5fc197796f078433e248ba7fb829",
-    "README.md": "fa81e29e1abacd594914c7ed6e7092f5b90d5d863c45cd5ecfd4b6ebd87200a6",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
+    "README.md": "ae0f74ae6eca81c119bfc8d4aab857632ba39ed094769cb509ee0ed90e2263c4",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "bcb922af747ce3d9831b314c6fb48ee390c71919ba3d5b3f206c28a89b5decd2",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "cd14300d258b1d1ac00ae11fe248127da0dab598046e1811d0841b2c37f584bd",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1; DC 50 PR-1: the network files
