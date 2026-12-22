@@ -120,7 +120,8 @@ SIGNATURES: dict[str, str] = {
         "provenance: 'dict[str, Any] | None' = None, "
         "network_fingerprint: 'str | None' = None) -> 'InvestmentCaseReport'",
     "services.finance.export_xlsx.build_workbook":
-        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None) -> 'bytes'",
+        "(report: 'InvestmentCaseReport', *, project: 'str | None' = None, "
+        "state: 'dict | None' = None) -> 'bytes'",
     "services.finance.packs.base.load_pack":
         "(jurisdiction: 'str', *, as_of: 'date') -> 'JurisdictionPack'",
     "services.library.items.resolve":

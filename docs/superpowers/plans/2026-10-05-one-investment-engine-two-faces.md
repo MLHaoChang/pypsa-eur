@@ -298,6 +298,9 @@ storage asset's fade by year and the life it set. Cases without cycling storage 
 `InvestmentCaseReport` the field `network_fingerprint: str | None = None`: the input fingerprint
 (`provenance_graph.runs.input_fingerprint`) of the network the case was built on. A caller that does not pass it
 builds the same report as before; the key is left out of the dump while None, so stored reports keep their bytes.
+**Changes (2026-12-22, microgrid walkthrough issues 04 and 14):** `finance.export_xlsx.build_workbook` gains the
+optional keyword `state=None` (whether the case is out of date, and what changed): the workbook then says so. Omitting
+it keeps the sheets as they were.
 
 ## 7. Coordination protocol
 
