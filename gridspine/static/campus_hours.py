@@ -16,10 +16,11 @@ fewer hours, and both start from here:
   reactive exchange and correction in both directions), and per case one hour
   without a load-flow solution, so that a step which skips the other hours
   never passes what the sizing could not judge.
-* **The transformer and bus tables** keep the ranked hours, those worst hours and every hour in which a check fails, ``KEPT_FAILING``
-  per check at most (``kept_hours``). The connection point's own bus keeps
-  every hour, because the voltage-stability screen reads its lowest voltage.
-  The connection point's own table and those of the cables, the series
+* **The transformer and bus tables** keep the ranked hours, those worst hours
+  and every hour in which a check fails, ``KEPT_FAILING`` per check at most
+  (``kept_hours``). The connection point's own bus keeps every hour, because
+  the voltage-stability screen reads its lowest voltage. The connection
+  point's own table and those of the cables, the series
   capacitors and the reactive correction are small and keep every hour.
 """
 
@@ -130,8 +131,7 @@ def kept_hours(study: pd.DataFrame, failing: dict[str, list[Hour]]) -> tuple:
     failing hours of each check.
     """
     keep = {
-        (int(p), int(h))
-        for p, h in study[["period", "hour"]].itertuples(index=False)
+        (int(p), int(h)) for p, h in study[["period", "hour"]].itertuples(index=False)
     }
     for hours in failing.values():
         keep.update(hours[:KEPT_FAILING])
@@ -144,10 +144,7 @@ def trimmed(frame: pd.DataFrame, keep: set, always=None) -> pd.DataFrame:
     if frame.empty:
         return frame
     held = pd.Series(
-        [
-            (int(p), int(h)) in keep
-            for p, h in zip(frame["period"], frame["hour"])
-        ],
+        [(int(p), int(h)) in keep for p, h in zip(frame["period"], frame["hour"])],
         index=frame.index,
     )
     return frame[held if always is None else held | always]
