@@ -165,6 +165,106 @@ def test_two_stores_count_from_when_their_power_falls_short(
     )
 
 
+def _short_parts(inp, k):
+    """``inp`` (3 h steps) as ``k`` parts per step on the whole-hour path: the
+    order of the stores set anew in each part, energies counted in parts."""
+    n = len(inp.residual) * k
+    return dataclasses.replace(
+        inp,
+        residual=np.repeat(inp.residual, k),
+        weights=np.full(n, 3 / k),
+        periods=(("ALL", 0, n),),
+        step_h=None,
+        storage=tuple(
+            dataclasses.replace(s, e_nom_mwh=s.e_nom_mwh * k / 3) for s in inp.storage
+        ),
+        pockets=tuple(
+            dataclasses.replace(p, load=np.repeat(p.load, k)) for p in inp.pockets
+        ),
+    )
+
+
+def _random_stores(rng, tag, count):
+    one = [
+        M.StorageSpec(f"{tag}{i}", p, p * rng.uniform(0.5, 6), *rng.uniform(0.8, 1, 2))
+        for i, p in enumerate(rng.uniform(5, 40, count))
+    ]
+    if rng.random() < 0.3:  # equal batteries stay level with each other
+        one = [dataclasses.replace(one[0], name=s.name) for s in one]
+    return tuple(one)
+
+
+def _random_inputs(rng, tag, count, low, high, steps=6):
+    return M.MCInputs(
+        units=(CoptUnit("u", 100.0, 0.0, mttr_hours=5.0),),
+        residual=rng.uniform(low, high, steps) + 100.0,
+        weights=np.full(steps, 3.0),
+        periods=(("ALL", 0, steps),),
+        storage=_random_stores(rng, tag, count),
+        nyears=1.0,
+        step_h=np.full(steps, 3.0),
+    )
+
+
+@pytest.mark.parametrize("kind", ["one bus", "pocket", "two areas"])
+@pytest.mark.parametrize("seed", range(6))
+def test_a_step_is_the_limit_of_ever_shorter_parts(kind, seed):
+    rng = np.random.default_rng(seed)
+    inp = _random_inputs(rng, "s", 3, -40.0, 95.0)
+    if kind == "pocket":  # always cut off, with two of the three batteries
+        load = np.full(6, rng.uniform(5, 30))
+        pocket = M.PocketSpec("P", (("f", 1 - 1e-9, 1e12),), load, stores=("s0", "s1"))
+        inp = dataclasses.replace(
+            inp, residual=inp.residual + load, pockets=(pocket,)
+        )
+    link = rng.uniform(10, 50)
+    grid = _random_inputs(rng, "g", 2, -60.0, 40.0)
+
+    def run(k=None):
+        parts = (lambda x: x) if k is None else (lambda x: _short_parts(x, k))
+        if kind != "two areas":
+            lole, eue = M.simulate(parts(inp), draws=1, seed=0)
+            return lole[0], eue[0]
+        hub = parts(inp)
+        hub = dataclasses.replace(
+            hub,
+            units=(*hub.units, CoptUnit("link:i", link, 0.0, mttr_hours=5.0)),
+            residual=hub.residual + link,
+        )
+        n = len(hub.residual)
+        area = Z.GridArea(
+            import_idx=(1,), firm_import_mw=np.zeros(n),
+            delivery_ratio=np.full(n, 0.9), grid=parts(grid),
+        )  # fmt: skip
+        z = Z.ZonalInputs(hub=hub, areas=(area,))
+        lole, eue = Z.simulate_zonal_blocks(z, draws=1, seed=0)["ALL"]
+        return lole[0], eue[0]
+
+    hours, energy = run()
+    by_parts = run(540)  # 20 seconds each
+    assert energy > 0.0
+    assert hours == pytest.approx(by_parts[0], abs=0.02)
+    assert energy == pytest.approx(by_parts[1], abs=0.1)
+
+
+def test_level_stores_share_so_that_they_stay_level():
+    level = np.array([[20.0], [20.0], [5.0]])
+    args = (np.array([[10.0], [10.0], [10.0]]), np.array([20.0, 30.0, 30.0]))
+    one = np.ones(3)
+    # Two at 20 MWh share 6 MW; at 34 MW all three are at full power.
+    rest, slope = M._fullest_first(np.array([6.0]), level, *args, one, one)
+    assert (rest.tolist(), slope[:, 0].tolist()) == ([0.0], [-3.0, -3.0, 0.0])
+    rest, slope = M._fullest_first(np.array([34.0]), level, *args, one, one)
+    assert (rest.tolist(), slope[:, 0].tolist()) == ([4.0], [-10.0] * 3)
+    # At 80 % the second loses more energy per MW, so it gives less.
+    eff = np.array([1.0, 0.8, 1.0])
+    rest, slope = M._fullest_first(np.array([9.0]), level, *args, one, eff)
+    assert slope[:, 0] == pytest.approx([-5.0, -5.0, 0.0])
+    # A surplus goes to the emptiest first; the first one is full.
+    rest, slope = M._fullest_first(np.array([-14.0]), level, *args, one, one)
+    assert (rest.tolist(), slope[:, 0].tolist()) == ([0.0], [0.0, 4.0, 10.0])
+
+
 def test_the_time_without_supply_uses_the_stores_efficiency():
     # 20 MWh stored give 10 MWh at the load: 1 h of 3.
     assert _lost([3.0], 10.0, [(10.0, 20.0)], eff=0.5) == (2.0, 20.0)
@@ -274,7 +374,10 @@ def test_a_three_hour_axis():
     step, clock = _clock(t, np.full(5, 3.0))
     assert step.tolist() == [3.0] * 5
     assert clock["step_hours"] == [3.0] and len(clock["notes"]) == 1
-    assert "3 h" in clock["notes"][0]
+    assert clock["notes"] == [
+        "The time steps are 3 h long. Within a step, only the time without supply "
+        "counts as lost load."
+    ]
 
 
 def test_a_weighted_week_keeps_one_hour_and_names_the_difference():
@@ -302,7 +405,7 @@ def test_a_segmented_axis_follows_its_stores_weights():
     )  # fmt: skip
     step, clock = _clock(t, np.array([1.0, 1.0, 5.0, 4.0]))
     assert step.tolist() == [1.0, 1.0, 5.0, 4.0]
-    assert len(clock["notes"]) == 1 and "1 to 5 h" in clock["notes"][0]
+    assert len(clock["notes"]) == 1 and "are up to 5 h long" in clock["notes"][0]
 
 
 def test_each_period_has_its_own_steps():
@@ -331,7 +434,7 @@ def test_the_result_names_the_step_only_when_it_is_not_one_hour():
     )  # fmt: skip
     clock = M.mc_adequacy(sampled_fleet(n), draws=2, max_draws=2)["clock"]
     assert clock["step_hours"] == [3.0]
-    assert "only the time after that" in clock["notes"][0]
+    assert "only the time without supply" in clock["notes"][0]
     assert "quick" in clock["notes"][1] and "tiny" not in clock["notes"][1]
 
 

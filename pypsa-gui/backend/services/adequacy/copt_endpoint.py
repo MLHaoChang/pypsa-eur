@@ -192,7 +192,6 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
-    study_corrected_since: bool = False,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -210,8 +209,7 @@ def build_fmea_modes_payload(
     its refusals (422) cannot block the study's rows. ``study_edited_since``
     (``study_state.edited_since``: True, False or None for cannot tell) and
     the study's finish time travel with the rows so the worksheet can date
-    them and mark them out of date, as does ``study_corrected_since``
-    (``study_state.corrected_since``), its own cause.
+    them and mark them out of date.
 
     DC chain 72 PR 2d: stored maintenance windows are disclosed with
     ``maintenance_note`` (a note only, never an input): the live rows read the
@@ -225,8 +223,6 @@ def build_fmea_modes_payload(
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
-        if study_corrected_since:
-            study["corrected_since_study"] = True
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
@@ -372,7 +368,7 @@ def study_fmea_args(state: dict) -> dict:
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import corrected_since, edited_since
+    from services.study_state import edited_since
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -392,6 +388,5 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
-            "study_corrected_since": corrected_since(record),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

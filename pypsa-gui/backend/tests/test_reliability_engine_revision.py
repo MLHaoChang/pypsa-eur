@@ -197,20 +197,6 @@ def test_the_scorecard_row_names_the_cause():
     assert "edited" in note(study_edited=True, study_corrected=False)["note"]
 
 
-@pytest.mark.parametrize("corrected", [False, True])
-def test_the_worksheet_rows_carry_the_cause(corrected, monkeypatch):
-    from services.adequacy import copt_endpoint as C
-    from services.reports import evidence
-
-    monkeypatch.setattr(evidence, "fmea_top_modes", lambda _p: [{"name": "g"}])
-    out = C.build_fmea_modes_payload(
-        None, None, sweep_record=None, get_lock=None, study_fmea_top={}, study_edited_since=False,
-        study_corrected_since=corrected,
-    )  # fmt: skip
-    assert out["edited_since_study"] is False
-    assert out.get("corrected_since_study", False) is corrected
-
-
 def test_the_provenance_graph_names_the_cause(open_project):
     from services.provenance_graph import runs
 

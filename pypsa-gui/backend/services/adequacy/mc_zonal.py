@@ -55,10 +55,9 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _dispatch,
-    _hours_without_supply,
+    _follow_step,
+    _fullest_first,
     _PocketRun,
-    _short_share,
-    _step_at,
     block_store_arrays,
     clock_field,
     mc_adequacy,
@@ -151,7 +150,7 @@ def _placeholder(u):
     return dataclasses.replace(u, q=0.0, profile=None, capacity_series=None)
 
 
-def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
+def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d):
     """
     Discharge ``need`` (≥ 0, grid-side MW) from the grid stores this hour.
 
@@ -170,14 +169,14 @@ def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
         si = order[r]
         cur = soc[si, cols]
         ed = eff_d[si]
-        give = np.minimum(np.minimum(p_rem[si, cols], cur * ed / dt), left)
-        soc[si, cols] = cur - give * dt / ed
+        give = np.minimum(np.minimum(p_rem[si, cols], cur * ed), left)
+        soc[si, cols] = cur - give / ed
         p_rem[si, cols] -= give
         left -= give
     return left, need - left
 
 
-def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
+def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d):
     """
     Charge from ``surplus`` (≥ 0, grid-side MW), ascending remaining
     energy — ``mc._dispatch``'s charge pass with the ``p_rem`` bound.
@@ -190,9 +189,9 @@ def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
         si = order[r]
         cur = soc[si, cols]
         es = eff_s[si]
-        headroom = np.maximum(e_nom[si] - cur, 0.0) / es / dt
+        headroom = np.maximum(e_nom[si] - cur, 0.0) / es
         take = np.minimum(np.minimum(p_rem[si, cols], headroom), left)
-        soc[si, cols] = cur + take * dt * es
+        soc[si, cols] = cur + take * es
         p_rem[si, cols] -= take
         left -= take
 
@@ -268,7 +267,6 @@ class _AreaState:
         self.soc_frac = float(initial_soc_frac)
         self.draws = draws
         self.step_h = hub.step_h
-        self.reach = None  # what ``support`` had to give this step
 
     def start_block(self, start, end):
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
@@ -292,16 +290,14 @@ class _AreaState:
             self.surplus_g = None
             return offered, offered
         g_def = self.area.grid.residual[h] - self.grid_t[h]
-        if self.n_s:
-            dt = _step_at(self.step_h, h)
+        self.own = np.maximum(g_def, 0.0)
+        if self.n_s and self.step_h is None:
             self.p_rem = np.repeat(self.p_nom[:, None], self.draws, axis=1)
-            short = np.maximum(g_def, 0.0)
-            if short.any():
-                unmet, given = _discharge_only(short, self.soc, self.p_rem,
-                                               self.e_nom, self.eff_s, self.eff_d,
-                                               dt)
+            if self.own.any():
+                unmet, given = _discharge_only(self.own, self.soc, self.p_rem,
+                                               self.e_nom, self.eff_s, self.eff_d)
                 if self.track:
-                    self.own_mwh += float(given.sum()) * dt
+                    self.own_mwh += float(given.sum())
                 g_def = np.where(g_def > 0.0, unmet, g_def)
         self.surplus_g = np.maximum(-g_def, 0.0)
         if self.cm_up is not None:
@@ -313,25 +309,19 @@ class _AreaState:
         Remote support: grid storage covers what the hub still lacks,
         bounded by the Link headroom ``offered − imp``.
         """
-        self.reach = None
         if not self.n_s or self.grid_t is None:
             return deficit
         r = self.ratio[h]
         if r <= 0.0:
             return deficit
-        if self.step_h is not None:
-            # E4-03: at the hub, for ``mc._hours_without_supply``.
-            self.reach = (self.p_rem * r, self.soc * self.eff_d[:, None] * r,
-                          np.maximum(offered - imp, 0.0))
         need_h = np.minimum(np.maximum(deficit, 0.0),
                             np.maximum(offered - imp, 0.0))
         if not need_h.any():
             return deficit
-        dt = _step_at(self.step_h, h)
         _, given = _discharge_only(need_h / r, self.soc, self.p_rem,
-                                   self.e_nom, self.eff_s, self.eff_d, dt)
+                                   self.e_nom, self.eff_s, self.eff_d)
         if self.track:
-            self.support_mwh += float(given.sum()) * dt
+            self.support_mwh += float(given.sum())
         return deficit - given * r
 
     def charge(self, h, imp):
@@ -344,9 +334,38 @@ class _AreaState:
         if left.any():
             before = self.soc.sum() if self.track else 0.0
             _charge_only(left, self.soc, self.p_rem, self.e_nom, self.eff_s,
-                         self.eff_d, _step_at(self.step_h, h))
+                         self.eff_d)
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
+
+    def flow(self, h, deficit, offered, imp):
+        """``support`` and ``charge`` for ``mc._follow_step``, after an
+        ``offer`` that left the grid's own deficit to the stores here:
+        ``(deficit, slope)`` at their present energy. The own deficit comes
+        first; a draw with a deficit on either side has no surplus left to
+        charge from, since the hub is offered all of it first."""
+        if not self.n_s or self.grid_t is None:
+            return deficit, np.zeros_like(self.soc)
+        r = self.ratio[h]
+        ask = (np.minimum(np.maximum(deficit, 0.0), np.maximum(offered - imp, 0.0))
+               / r if r > 0.0 else np.zeros_like(deficit))
+        need = self.own + ask
+        left = np.maximum(self.surplus_g - (imp / r if r > 0.0 else 0.0), 0.0)
+        rest, slope = _fullest_first(
+            np.where(need > 0.0, need, -left), self.soc, self.p_nom[:, None],
+            self.e_nom, self.eff_s, self.eff_d)
+        given = np.where(need > 0.0, need - rest, 0.0)
+        support = np.maximum(given - self.own, 0.0)
+        self.now = (given - support, support, np.maximum(slope, 0.0).sum(axis=0))
+        return deficit - support * r, slope
+
+    def tally(self, span):
+        """``trace``'s sums over one span of ``mc._follow_step``."""
+        if self.track and self.n_s and self.grid_t is not None:
+            own, support, charge = (float((x * span).sum()) for x in self.now)
+            self.own_mwh += own
+            self.support_mwh += support
+            self.charge_mwh += charge
 
 
 def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
@@ -453,35 +472,50 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             deficit = residual_raw[h] - cap
             if run is not None:
                 deficit = run.split(h, deficit)
-            dt = _step_at(hub.step_h, h)
-            hours = None
+            w_h = weights[h]
             if by_time:
-                before = deficit  # and what the hub's stores hold for it
-                reach = (np.zeros((0, draws)),) * 2 if not n_store else (
-                    p_nom[:, None] if run is None else run.hub_power(h, p_nom),
-                    soc * eff_d[:, None])
+                def flows():
+                    if run is None:
+                        rest, slope = _fullest_first(
+                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d)
+                        own, short = 0.0, False
+                    else:
+                        rest, slope, own, short = run.flow(
+                            h, deficit, soc, p_nom, e_nom, eff_s, eff_d)
+                    slopes = [slope]
+                    for a, (o, i) in zip(areas, offers):
+                        rest, slope = a.flow(h, rest, o, i)
+                        slopes.append(slope)
+                    return (own + np.maximum(rest, 0.0),
+                            short | (rest > SHORTFALL_TOL), slopes)
+
+                def tally(span):
+                    for a in areas:
+                        a.tally(span)
+
+                dt = float(hub.step_h[h])
+                hours, mwh = _follow_step(
+                    dt, draws, [(soc, e_nom), *((a.soc, a.e_nom) for a in areas)],
+                    flows, tally)
+                lole += w_h / dt * hours
+                eue += w_h / dt * mwh
+                continue
             if n_store:
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
                     deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order, dt)
+                                        eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order, dt, by_time)
+                                           eff_s, eff_d, order)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
-            w_h = weights[h]
             short = deficit > SHORTFALL_TOL
-            if by_time:
-                if short.any():
-                    hours = _hours_without_supply(
-                        before, reach, dt, [a.reach for a in areas if a.reach])
-                short = _short_share(short, hours, dt)
             if run is not None:
-                short = run.account(short, eue, w_h, dt if by_time else None)
+                short = run.account(short, eue, w_h)
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)

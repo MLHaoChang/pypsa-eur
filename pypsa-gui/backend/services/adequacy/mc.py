@@ -46,7 +46,9 @@ energy are weighted in the sums exactly as the COPT weights them, while MTTR,
 sojourns and SoC evolve in MODELLED hours. A 52×-weighted representative week
 is one week of chronology standing for 52, not a stretched year. How many
 hours one step lasts is read from the time index (``step_clock``, E4-03) and
-carried as ``MCInputs.step_h``. A step that is short counts whole.
+carried as ``MCInputs.step_h``. On an axis of whole hours a short hour counts
+whole; on any other the dispatch is followed inside the step, and only the
+time without supply counts (``_follow_step``).
 """
 from __future__ import annotations
 
@@ -223,10 +225,6 @@ def _check_step_h(step_h, H: int) -> None:  # noqa: N803
     step = np.asarray(step_h, dtype=float)
     if step.shape != (H,) or not np.all(np.isfinite(step)) or np.any(step <= 0):
         raise ValueError(f"step_h must be {H} finite step lengths above 0 h")
-
-
-def _step_at(step_h, h: int) -> float:
-    return 1.0 if step_h is None else float(step_h[h])
 
 
 def _check_pockets(inputs) -> None:
@@ -473,9 +471,9 @@ def step_clock(snapshots, stores_weights, blocks) -> tuple:
     steps = sorted({float(x) for x in step})
     if not hourly:
         notes.append(
-            f"The time steps are {_hours_text(steps)} long. When a battery "
-            "runs empty during a step, only the time after that counts as "
-            "lost load.")
+            f"The time steps are {'' if len(steps) == 1 else 'up to '}"
+            f"{steps[-1]:g} h long. Within a step, only the time without "
+            "supply counts as lost load.")
     if differs:
         notes.append(
             f"Batteries and repairs run in steps of {_hours_text(steps)} here. "
@@ -1142,10 +1140,9 @@ def _active_storage(inputs: MCInputs, storage_enabled: bool, exclude_storage):
                  if i not in excl and s.name not in excl)
 
 
-def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
-              dt: float = 1.0):
+def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
     """
-    One step of ``dt`` hours of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
+    One hour of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
 
     No lookahead of any kind: the store answers this hour's deficit with this
     hour's SoC. That is the whole point of the engine — the LP proxy's
@@ -1175,63 +1172,114 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
         cur = soc[si, cols]
         ed = eff_dispatch[si]
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        give = np.minimum(np.minimum(pn, cur * ed / dt), need)
-        soc[si, cols] = cur - give * dt / ed
+        give = np.minimum(np.minimum(pn, cur * ed), need)
+        soc[si, cols] = cur - give / ed
         need -= give
 
     for r in range(n_store):                              # ascending SoC
         si = order[r]
         cur = soc[si, cols]
         es = eff_store[si]
-        headroom = np.maximum(e_nom[si] - cur, 0.0) / es / dt
+        headroom = np.maximum(e_nom[si] - cur, 0.0) / es
         pn = p_nom[si, cols] if per_draw else p_nom[si]
         take = np.minimum(np.minimum(pn, headroom), surplus)
-        soc[si, cols] = cur + take * dt * es
+        soc[si, cols] = cur + take * es
         surplus -= take
 
     # Exactly one of the two terms is non-zero per draw.
     return need - surplus
 
 
-def _store_piece(p, e, t) -> tuple:
-    """``Σ min(p·t, e)`` as ``energy + power·t``: the stores empty by ``t``
-    give their energy, the others their power."""
-    empty = e < p * t
-    return (np.where(empty, e, 0.0).sum(axis=0),
-            np.where(empty, 0.0, p).sum(axis=0))
+def _fullest_first(need, soc, p_nom, e_nom, eff_store, eff_dispatch) -> tuple:
+    """The stores' power at this moment under ``_dispatch``'s policy (E4-03):
+    ``(rest, slope)``, the deficit after them ``(draws,)`` and each store's
+    change of energy ``(S, draws)`` in MW.
 
-
-def _hours_without_supply(deficit, stores, dt: float, areas=()) -> np.ndarray:
-    """``(draws,)``: how long of a step of ``dt`` hours the stores cannot carry
-    ``deficit`` (MW before any store, constant in the step), E4-03.
-
-    ``stores``: ``(p, e)``, each ``(S, draws)``: a store's power and the
-    energy it can still deliver, both at the load, as the step begins. Until
-    ``T`` they deliver at most ``Σ min(p·T, e)``, the least of its straight
-    pieces, and carry the deficit while that is at least ``deficit·T``. The
-    last such ``T`` is where the piece that holds there meets the line, found
-    from ``dt`` downwards in as many passes as there are pieces.
-    ``areas``: ``(p, e, headroom)`` per grid area of the two-area engine; its
-    stores reach the hub through ``headroom`` ``(draws,)`` MW of Link.
-
-    It is the moment that belongs to the energies ``_dispatch`` gives over the
-    step, so LOLE and EUE describe one dispatch."""
-    need = np.maximum(deficit, 0.0)
-    covered = np.full(need.shape, float(dt))
+    ``need`` MW is a deficit where positive, a surplus where negative. The
+    fullest store serves a deficit first, the emptiest takes a surplus first.
+    Stores at one level share what is left for them so that they stay level,
+    each up to its own power: the limit of ``_dispatch`` for ever shorter
+    steps."""
+    eff_s, eff_d = eff_store[:, None], eff_dispatch[:, None]
+    tol = _level_tol(e_nom)
+    out = need > 0.0
+    # One rule for both: ``rank`` falls while a store works; the highest first.
+    rank = np.where(out, soc, -soc)
+    open_ = (p_nom > 0.0) & np.where(out, soc > tol, soc < e_nom[:, None] - tol)
+    share = np.where(out, eff_d, 1.0 / eff_s)  # MW per MW of change of energy
+    left = np.abs(need)
+    give = np.zeros(soc.shape)
     while True:
-        energy, power = _store_piece(*stores, covered)
-        for p, e, headroom in areas:
-            e_a, p_a = _store_piece(p, e, covered)
-            bound = e_a + p_a * covered > headroom * covered
-            energy = energy + np.where(bound, 0.0, e_a)
-            power = power + np.where(bound, headroom, p_a)
-        gap = need - power
-        # Without a gap the piece carries the deficit for good.
-        until = np.divide(energy, gap, out=np.full(need.shape, float(dt)),
-                          where=gap > 0.0)
-        if not (until < covered).any():
-            return dt - covered
-        covered = np.minimum(covered, until)
+        open_ = open_ & (left > 0.0)
+        if not open_.any():
+            break
+        ranks = np.where(open_, rank, -np.inf)
+        level = open_ & (ranks >= ranks.max(axis=0) - tol)
+        open_ = open_ & ~level
+        while level.any():  # level by level: who is at full power, who shares
+            weight = np.where(level, share, 0.0)
+            total = weight.sum(axis=0)
+            part = weight * np.divide(left, total, out=np.zeros_like(left),
+                                      where=total > 0.0)
+            full = level & (part >= p_nom)
+            some = full.any(axis=0)
+            now = np.where(some, np.where(full, p_nom, 0.0), part)
+            give += now
+            left = np.where(some, left - now.sum(axis=0),
+                            np.where(total > 0.0, 0.0, left))
+            level = level & ~full & some
+    return (np.where(out, left, -left),
+            np.where(out, -give / eff_d, give * eff_s))
+
+
+def _level_tol(e_nom) -> float:
+    """MWh within which two stores are level, or one is empty or full."""
+    return 1e-9 * max(1.0, float(np.max(e_nom, initial=0.0)))
+
+
+def _next_change(soc, slope, e_nom) -> np.ndarray:
+    """``(draws,)``: hours until a store runs empty or full or two of them
+    reach one level, at which ``_fullest_first``'s answer changes."""
+    tol = _level_tol(e_nom)
+    room = np.where(slope < 0.0, soc, e_nom[:, None] - soc)
+    until = np.divide(room, np.abs(slope), out=np.full(soc.shape, np.inf),
+                      where=slope != 0.0).min(axis=0, initial=np.inf)
+    for i in range(len(soc)):
+        for j in range(i):
+            gap = soc[i] - soc[j]
+            closing = slope[j] - slope[i]
+            meet = (np.abs(gap) > tol) & (gap * closing > 0.0)
+            until = np.minimum(until, np.divide(
+                gap, closing, out=np.full(gap.shape, np.inf), where=meet))
+    return until
+
+
+def _follow_step(dt: float, draws: int, fleets, flows, tally=None) -> tuple:
+    """One step of ``dt`` hours followed from change to change (E4-03, GK A2):
+    ``(hours, mwh)`` without supply per draw.
+
+    Load and outages are constant in the step, so between two changes every
+    power is. ``fleets``: ``(soc, e_nom)`` per group of stores, ``soc`` moved
+    in place. ``flows()`` answers for the present energies: the unserved MW,
+    whether that is a shortfall, and each fleet's slope. ``tally(span)`` sees
+    every span ``(draws,)`` after its ``flows()``."""
+    left = np.full(draws, float(dt))
+    hours = np.zeros(draws)
+    mwh = np.zeros(draws)
+    while True:
+        unserved, short, slopes = flows()
+        span = left
+        for (soc, e_nom), slope in zip(fleets, slopes):
+            span = np.minimum(span, _next_change(soc, slope, e_nom))
+        hours += span * short
+        mwh += span * unserved
+        for (soc, e_nom), slope in zip(fleets, slopes):
+            np.clip(soc + slope * span, 0.0, e_nom[:, None], out=soc)
+        if tally is not None:
+            tally(span)
+        left = np.where(span < left, left - span, 0.0)
+        if not left.any():
+            return hours, mwh
 
 
 def block_store_arrays(stores, start: int, end: int, *, any_series: bool):
@@ -1329,7 +1377,6 @@ class _PocketRun:
 
     def split(self, h: int, deficit):
         self.own_def = []
-        self.own_short = [None] * len(self.pockets)
         for k, p in enumerate(self.pockets):
             cut = self.cuts[k][h]
             gap = float(p.load[h]) - self.own_t[k][h]
@@ -1342,27 +1389,36 @@ class _PocketRun:
         return [self.in_pocket[k][:, None] & self.cuts[k][h][None, :]
                 for k in range(len(self.pockets))]
 
-    def hub_power(self, h: int, p_nom):
-        """``(S, draws)`` MW the hub may draw: none from a cut-off pocket."""
-        return np.where(np.logical_or.reduce(self._mine(h)), 0.0,
-                        p_nom[:, None])
-
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
-                 order, dt: float = 1.0, short_h: bool = False):
-        """The hub's deficit after its stores. ``short_h``: also keep each
-        pocket's hours without supply for ``account``."""
+                 order):
         mine = self._mine(h)
-        deficit = _dispatch(deficit, soc, self.hub_power(h, p_nom),
-                            e_nom, eff_s, eff_d, order, dt)
+        held = np.logical_or.reduce(mine) if mine else np.zeros_like(soc,
+                                                                     dtype=bool)
+        deficit = _dispatch(deficit, soc, np.where(held, 0.0, p_nom[:, None]),
+                            e_nom, eff_s, eff_d, order)
         for k, m in enumerate(mine):
-            if short_h and (self.own_def[k] > SHORTFALL_TOL).any():
-                self.own_short[k] = _hours_without_supply(
-                    self.own_def[k], (np.where(m, p_nom[:, None], 0.0),
-                                      soc * eff_d[:, None]), dt)
             self.own_def[k] = _dispatch(self.own_def[k], soc,
                                         np.where(m, p_nom[:, None], 0.0),
-                                        e_nom, eff_s, eff_d, order, dt)
+                                        e_nom, eff_s, eff_d, order)
         return deficit
+
+    def flow(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d) -> tuple:
+        """``dispatch`` for ``_follow_step``: ``(rest, slope, unserved,
+        short)``, the hub's deficit after its stores, the stores' slope, and
+        the pockets' own unserved MW and whether one of them is short."""
+        mine = self._mine(h)
+        rest, slope = _fullest_first(
+            deficit, soc, np.where(np.logical_or.reduce(mine), 0.0,
+                                   p_nom[:, None]), e_nom, eff_s, eff_d)
+        unserved = np.zeros(deficit.shape)
+        short = np.zeros(deficit.shape, dtype=bool)
+        for own, m in zip(self.own_def, mine):
+            own, used = _fullest_first(own, soc, np.where(m, p_nom[:, None], 0.0),
+                                       e_nom, eff_s, eff_d)
+            slope = slope + used
+            unserved += np.maximum(own, 0.0)
+            short |= own > SHORTFALL_TOL
+        return rest, slope, unserved, short
 
     def count_drawn(self, sink) -> None:
         """DC COH 29b: add into ``sink`` (pocket name -> int) the (hour,
@@ -1376,23 +1432,13 @@ class _PocketRun:
             sink[p.name] = sink.get(p.name, 0) + int(
                 np.count_nonzero(self.cuts[k][on]))
 
-    def account(self, short, eue, w_h, dt: float | None = None):
+    def account(self, short, eue, w_h):
         """``short`` with every pocket's short draws added (the union); adds
-        their unserved MWh to ``eue`` in place. With ``dt``, ``short`` is the
-        share of the step without supply: every such time ends with the step,
-        so the longest one is the union."""
-        for d, hours in zip(self.own_def, self.own_short):
-            own = d > SHORTFALL_TOL
-            short = short | own if dt is None else np.maximum(
-                short, _short_share(own, hours, dt))
+        their unserved MWh to ``eue`` in place."""
+        for d in self.own_def:
+            short = short | (d > SHORTFALL_TOL)
             eue += w_h * np.maximum(d, 0.0)
         return short
-
-
-def _short_share(short, hours, dt: float):
-    """The share of a step of ``dt`` hours without supply where it is
-    ``short``: ``hours`` of it, or all of it without a store (None)."""
-    return short * (1.0 if hours is None else hours / dt)
 
 
 def _block_store_names(stores, start: int, end: int, *, any_series: bool) -> list:
@@ -1449,7 +1495,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      for s in all_stores)
 
     # E4-03: on a whole-hour axis a short step counts whole; on any other only
-    # its time without supply does (GK A2 (7)).
+    # its time without supply does (GK A2).
     by_time = inputs.step_h is not None
 
     def _store_arrays(start: int, end: int):
@@ -1477,8 +1523,24 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
             deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)
-            dt = _step_at(inputs.step_h, h)
-            hours = None  # the whole step, unless a store carries part of it
+            w_h = weights[h]
+            if by_time:
+                def flows():
+                    if run is None:
+                        rest, slope = _fullest_first(
+                            deficit, soc, p_nom[:, None], e_nom, eff_s, eff_d)
+                        return (np.maximum(rest, 0.0), rest > SHORTFALL_TOL,
+                                (slope,))
+                    rest, slope, own, short = run.flow(
+                        h, deficit, soc, p_nom, e_nom, eff_s, eff_d)
+                    return (own + np.maximum(rest, 0.0),
+                            short | (rest > SHORTFALL_TOL), (slope,))
+
+                dt = float(inputs.step_h[h])
+                hours, mwh = _follow_step(dt, draws, ((soc, e_nom),), flows)
+                lole += w_h / dt * hours
+                eue += w_h / dt * mwh
+                continue
             if n_store:
                 if n_store == 1:
                     order = single_order
@@ -1486,24 +1548,17 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                     # Ascending remaining energy; the discharge pass walks it
                     # backwards. Stable so ties resolve by fleet order.
                     order = np.argsort(soc, axis=0, kind="stable")
-                if by_time and (deficit > SHORTFALL_TOL).any():
-                    hours = _hours_without_supply(deficit, (
-                        p_nom[:, None] if run is None else run.hub_power(h, p_nom),
-                        soc * eff_d[:, None]), dt)
                 if run is None:
                     deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order, dt)
+                                        eff_d, order)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order, dt, by_time)
-            w_h = weights[h]
+                                           eff_s, eff_d, order)
             # Weights scale ACCOUNTING only (module docstring): the chronology
             # above ran in modelled hours.
             short = deficit > SHORTFALL_TOL
-            if by_time:
-                short = _short_share(short, hours, dt)
             if run is not None:
-                short = run.account(short, eue, w_h, dt if by_time else None)
+                short = run.account(short, eue, w_h)
             lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)

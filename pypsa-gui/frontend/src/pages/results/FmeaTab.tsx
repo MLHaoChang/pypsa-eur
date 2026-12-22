@@ -39,7 +39,6 @@ import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, 
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
-import { CORRECTED_REASON, studyCorrected } from '../../utils/correctedStudy'
 import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
@@ -268,7 +267,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
-          <ResultState state="stale" reason={studyCorrected(modesPayload) ? CORRECTED_REASON : OUT_OF_DATE_REASON} />
+          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (
