@@ -16,6 +16,7 @@ records a skip with a reason), ``skipped_budget`` / ``may_skip_budget``,
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from models.energy_hub import EH_PIPELINE_STAGES, ArchetypePack, stage_has_row
@@ -486,7 +487,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             net.links.loc[list(links), "p_nom"].sum()) if links else None,
         # A connection energized in steps (E2E slice 8): the MW available in
         # every period, so the Site card never reads the full rating as firm.
-        "import_firm_mw": _import_firm_mw(net, links),
+        **_import_firm(net, links),
     }
     # DC chain 04: the Site card's battery-role row; left out when the network
     # uses no roles, so a network without them keeps master's payload.
@@ -496,15 +497,26 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
     return out
 
 
-def _import_firm_mw(net, links) -> float | None:
-    """Σ over the import Links of min(p_nom, the energization's horizon
-    minimum), or None when no Link carries an energization schedule."""
-    from services.adequacy.energization import firm_energized_mw
+def _import_firm(net, links) -> dict:
+    """``import_firm_mw``: the import available in every period, Σ over the import Links of min(size, the
+    schedule's minimum) in the period where that is smallest, which ``import_firm_period`` names on a
+    multi-period axis. None when no Link carries an energization schedule, or before the run has sized one
+    (``import_unsized`` names it)."""
+    from services.adequacy.energization import energized_mw_by_period
+    from services.adequacy.site_peak import _periods, connection_mw, not_sized_yet
 
-    if not links:
-        return None
-    firm = {l: firm_energized_mw(net, l) for l in links}
-    if all(v is None for v in firm.values()):
-        return None
-    return _finite_or_none(sum(min(float(net.links.at[l, "p_nom"]), v) if v is not None
-                               else float(net.links.at[l, "p_nom"]) for l, v in firm.items()))
+    schedules = {l: energized_mw_by_period(net, l) for l in links}
+    waiting = not_sized_yet(net, links)
+    out: dict = {"import_firm_mw": None, **({"import_unsized": waiting} if waiting else {})}
+    if waiting or all(v is None for v in schedules.values()):
+        return out
+    size = {l: connection_mw(net, l) for l in links}
+    periods = _periods(net)
+    firm = {label: sum(min(float(size[l][mask].min()),
+                           (schedules[l] or {}).get(label if len(periods) > 1 else "all", math.inf)) for l in links)
+            for label, mask in periods}
+    worst = min(firm, key=firm.get)
+    out["import_firm_mw"] = _finite_or_none(firm[worst])
+    if len(periods) > 1:
+        out["import_firm_period"] = worst
+    return out

@@ -870,6 +870,7 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
             "note": f"the peak check could not be read ({exc})",
             "rows": [],
         }
+    waiting = sorted({l for r in rows if r["headroom_mw"] is None for l in r["unsized"]})
     heads = [r["headroom_mw"] for r in rows if r.get("headroom_mw") is not None]
     note = None
     if not heads:
@@ -883,6 +884,9 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
         verdict = "fail"
     else:
         verdict = "pass"
+    if verdict != "fail" and waiting:
+        verdict = "unknown"
+        note = f"the size of {', '.join(waiting)} is not known yet: the run decides it"
     return {
         "verdict": verdict,
         "note": note,

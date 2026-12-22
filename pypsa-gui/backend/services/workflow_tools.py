@@ -1297,6 +1297,9 @@ def _record_solve_inputs(network, config):
     # drops both fingerprints) never leaves the previous solve's time on this new dispatch.
     # Before the fingerprints for the same reason: this solve sized every asset again (dispatch_status).
     network.meta.pop("sizes_cleared", None)
+    from services.dispatch_status import note_zero_sizes
+
+    note_zero_sizes(network)
     network.meta["assistant_solve_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     # A queued solve of another project runs in `solving_context(ctx)`: its
     # own uploaded series (user_ts) belong in the fingerprint, as every later

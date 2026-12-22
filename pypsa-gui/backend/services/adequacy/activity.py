@@ -151,13 +151,13 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
-    the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
+    the row's ``p_nom_opt``. ``comp`` is the frame's name or the class ("Link"). ``lifetime`` falls back to the parent's finite
     positive lifetime, else ``inf`` (module docstring)."""
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
     if not isinstance(root, dict):
         return None
-    by_asset = root.get(_CLASS_OF_COMP.get(comp, ""))
+    by_asset = root.get(_CLASS_OF_COMP.get(comp, comp))
     entry = by_asset.get(str(name)) if isinstance(by_asset, dict) else None
     if not isinstance(entry, dict):
         return None

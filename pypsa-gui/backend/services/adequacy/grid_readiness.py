@@ -238,7 +238,7 @@ class _Inputs:
     """What the scorecard reads, gathered once."""
 
     def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited):
-        from services.adequacy.site_peak import import_links
+        from services.adequacy.site_peak import import_links, not_sized_yet, total_connection_mw
 
         self.dir = pathlib.Path(project_dir)
         self.n = n
@@ -271,8 +271,9 @@ class _Inputs:
         self.eh_study = eh_study if isinstance(eh_study, dict) else None
         self.study_edited = study_edited
         self.links = import_links(n) if n is not None else []
-        self.connection_mw = (sum(float(n.links.at[l, "p_nom"]) for l in self.links)
-                              if self.links else None)
+        #: The connection's size, as solved where the run sizes it; None without one or before that run (E8-15).
+        self.connection_mw = total_connection_mw(n, self.links)
+        self.unsized = not_sized_yet(n, self.links)
         from services.project_settings import poc_xr
         # AS-17: the PoC X/R the project enters (metadata.json settings); None = assume fi.DEFAULT_XR.
         self.poc_xr = poc_xr(self.dir)
@@ -296,6 +297,16 @@ class _Inputs:
         """The template's ledger row for ``item`` when it carries a value, else None."""
         row = self.ledger.get(item)
         return row if row is not None and _num(row.get("value")) is not None else None
+
+    def no_connection(self, words: str = "No grid connection is tagged on this project") -> str:
+        """Why ``connection_mw`` is missing or 0: not known before the run, not built by it, else ``words``."""
+        if self.unsized:
+            return NOT_SIZED.format(", ".join(self.unsized))
+        return NOT_BUILT if self.links and self.connection_mw == 0 and self.sized_by_run else words
+
+    @property
+    def sized_by_run(self) -> bool:
+        return any(bool(self.n.links.at[l, "p_nom_extendable"]) for l in self.links)
 
     @property
     def link(self):
@@ -497,6 +508,11 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
                 f"{plant_words}, so headroom below that is a warning")
 
 
+#: A connection the run sizes: before that run, and where the run chose 0 (E8-15).
+NOT_SIZED = "The size of {} is not known yet: the run decides it"
+NOT_BUILT = "The plan builds no grid connection"
+
+
 def _peak_rows(inp: _Inputs) -> list[dict]:
     from services.adequacy.site_peak import describe, peak_check, unset_periods
 
@@ -511,10 +527,12 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      else "The project has no saved network",
                      section="connection", target=target)]
     checked = peak_check(inp.n, inp.island_raw, unset=unset_periods(inp.meta))
-    if all(r["energized_max_mw"] <= 0 for r in checked):
+    if not inp.unsized and all(r["energized_max_mw"] <= 0 for r in checked):
         return [_row("energization_peak", req, limit=None, unit="MW", source="the network",
                      project_value=None, verdict="unknown", assumed=True,
-                     note=("The grid connection is normally open, so there is no import to check: the "
+                     note=(f"{NOT_BUILT}, so there is no import to check: the island's adequacy is the "
+                           "reliability study's (the LOLE row)" if inp.connection_mw == 0 and inp.sized_by_run
+                           else "The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
     from services.dc_cooling_plant import CoolingPlantUnreadable
@@ -531,6 +549,15 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                                    "period takes the example's same-stage value, a placeholder "
                                    "that is not a value to check against, so the period stays unknown "
                                    "until it is set; editing the period's series sets it"),
+                             section="connection", target=target))
+            continue
+        if r["headroom_mw"] is None:
+            rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",
+                             limit=None, unit="MW", source="the connection's size, which the run decides",
+                             project_value=round(r["load_mw"], 4), verdict="unknown", assumed=True,
+                             note=(f"{r['period']}: {NOT_SIZED.format(', '.join(r['unsized']))}. Without it the "
+                                   f"site covers {r['cap_mw']:.4g} MW of the {r['load_mw']:.4g} MW load at hour "
+                                   f"{r['binding_hour']}"),
                              section="connection", target=target))
             continue
         try:
@@ -681,7 +708,8 @@ def _oscillation_row(inp: _Inputs) -> dict:
     if inp.envelope is None or not inp.connection_mw:
         return _row("oscillation", req, limit=limit, unit="% of connection, peak-to-peak",
                     source=source, project_value=None, verdict="unknown", assumed=assumed,
-                    note=_no_envelope(inp) if inp.envelope is None else "No grid connection to compare against",
+                    note=_no_envelope(inp) if inp.envelope is None
+                    else inp.no_connection("No grid connection to compare against"),
                     section="connection", target=target)
     amp = float(inp.envelope["max"]["oscillation_amplitude_mw"])
     period = float(inp.envelope["max"]["oscillation_period_s"])
@@ -720,7 +748,8 @@ def _rvc_infrequent_row(inp: _Inputs) -> dict:
         return _row("rapid_voltage_change_infrequent", req, rule=RULE_RVC, limit=limit, unit=unit, source=source,
                     project_value=None, verdict="unknown", assumed=lim_assumed or fault_assumed,
                     note="No short-circuit level at the point of connection" if sk is None
-                    else "No connection capacity", section="connection", target=target)
+                    else inp.no_connection("No connection capacity"),
+                    section="connection", target=target)
     d = inp.connection_mw / sk * 100.0
     return _row("rapid_voltage_change_infrequent", req, rule=RULE_RVC, limit=limit, unit=unit, source=source,
                 project_value=round(d, 4), verdict=_judge(d, limit, RULE_RVC), assumed=lim_assumed or fault_assumed,
@@ -2262,7 +2291,7 @@ def _reactive_row(inp: _Inputs) -> dict:
     if services is None or not inp.connection_mw:
         return _row("reactive_range", req, rule=RULE_REACTIVE, limit=None, unit="Mvar", source=source,
                     project_value=None, verdict="unknown", assumed=assumed,
-                    note=_no_island_note(inp) if services is None else "No grid connection is tagged on this project",
+                    note=_no_island_note(inp) if services is None else inp.no_connection(),
                     section="assets", target=target)
     need = float(lim["value"]) * inp.connection_mw
     have, unsized, parts, unrated = 0.0, [], [], []

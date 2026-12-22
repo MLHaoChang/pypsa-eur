@@ -1133,6 +1133,10 @@ export interface EhReadiness {
   import_p_nom_mw?: number | null
   /** The import available in every period when the connection is energized in steps. */
   import_firm_mw?: number | null
+  /** The period with that smallest import, on a multi-period project. */
+  import_firm_period?: string
+  /** Connections the run sizes and has not sized yet; absent when there are none. */
+  import_unsized?: string[]
   /** Each battery's role (DC chain 04); null when the network uses no roles. `missing` has no role.
    *  `derived` (DC chain 73b): the split stores in `missing` the engine takes as load side from their
    *  smoothing_tier flag; absent when there are none. `contradicted` (DC chain 73d): the split stores in

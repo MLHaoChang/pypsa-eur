@@ -111,6 +111,19 @@ describe('SiteCard rows', () => {
     expect(text('hub-site-grid')).toContain('40 MW')
   })
 
+  it('names the period of the smallest import, and a size the run has not decided yet', async () => {
+    const grid = { import: { rule: 'eh_role', links: ['grid_import'], applied: true }, import_p_nom_mw: 40 }
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      ...grid, import_firm_mw: 20, import_firm_period: '2027' }))
+    mount()
+    await waitFor(() => expect(text('hub-site-grid')).toContain('20 MW in 2027, until fully energized'))
+    cleanup()
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      ...grid, import_firm_mw: null, import_unsized: ['grid_import'] }))
+    mount()
+    await waitFor(() => expect(text('hub-site-grid')).toContain('Its size is not known yet: the run decides it'))
+  })
+
   it('each gap has a fix button with its §5.7 request', async () => {
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
       import: { rule: 'eh_role', links: [], applied: false },

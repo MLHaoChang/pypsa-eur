@@ -322,6 +322,46 @@ def size_cleared(n, component_class: str, name: str) -> bool:
             and not df.at[name, f"{nom}_opt"] > 0)
 
 
+ZERO_SIZED_KEY = "assistant_solved_to_zero"
+# MW below this is a solver remainder, not a size.
+NO_SIZE = 1e-6
+
+
+def note_zero_sizes(n) -> None:
+    """Record the assets this solve sized to 0, by uid: a save drops a dispatch column of zeros, and without it a
+    chosen 0 reads like PyPSA's 0 on an asset that no solve has sized. Called at the end of a solve."""
+    from services import component_identity
+
+    n.meta.pop(ZERO_SIZED_KEY, None)
+    uids = []
+    for attr, _t, _col in _DISPATCH_AXES:
+        cls = _AXIS_CLASS[attr]
+        if (nom := NOM_OF_CLASS.get(cls)) is None:
+            continue
+        df = getattr(n, attr)
+        zero = df.index[df[f"{nom}_extendable"].astype(bool) & (df[f"{nom}_opt"].abs() < NO_SIZE)]
+        uids += [component_identity.uid_for(n, cls, str(name)) for name in zero]
+    if uids:
+        n.meta[ZERO_SIZED_KEY] = uids
+
+
+def sized_by_solve(n, component_class: str, name: str) -> bool:
+    """Whether the last solve chose this extendable asset's stored size, a size of 0 included: not one added
+    since, nor one whose solved size an edit took away."""
+    if size_cleared(n, component_class, name):
+        return False
+    attr = next(a for a, cls in _AXIS_CLASS.items() if cls == component_class)
+    if getattr(n, attr).at[name, f"{NOM_OF_CLASS[component_class]}_opt"] >= NO_SIZE:
+        return True
+    t_attr, col = next((t, c) for a, t, c in _DISPATCH_AXES if a == attr)
+    if name in getattr(getattr(n, t_attr), col).columns:
+        return True
+    from services import component_identity
+
+    uid = component_identity.get(n, component_class, name)
+    return uid is not None and uid in ((getattr(n, "meta", None) or {}).get(ZERO_SIZED_KEY) or ())
+
+
 def clear_dispatch(n: pypsa.Network) -> bool:
     """
     Empty every solver-output `_t` DataFrame on ``n``. Returns True iff

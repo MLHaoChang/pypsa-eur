@@ -456,6 +456,22 @@ def solved_capacity(row) -> float:
     return 0.0
 
 
+def solved_size(n, component_class: str, name: str) -> float | None:
+    """The size of one asset in MW (a Store: MWh), or None where a solve is to size it and none has: for a reader
+    that must not take "not known yet" for 0 (E8-15). A fixed asset is its own size; a solver remainder is 0.
+    ``solved_capacity`` counts an unsized asset as 0 on purpose."""
+    from services.dispatch_status import NO_SIZE, NOM_OF_CLASS, sized_by_solve
+
+    nom = NOM_OF_CLASS[component_class]
+    row = n.static(component_class).loc[name]
+    if not bool(row[f"{nom}_extendable"]):
+        return float(row[nom])
+    if not sized_by_solve(n, component_class, name):
+        return None
+    size = _finite_at(row, f"{nom}_opt")
+    return None if size is None else size if size >= NO_SIZE else 0.0
+
+
 def _firm_capacity(gens: pd.DataFrame, g) -> float:
     """Firm capacity of generator ``g`` — ``solved_capacity``'s rule, applied
     to a row of ``n.generators``."""

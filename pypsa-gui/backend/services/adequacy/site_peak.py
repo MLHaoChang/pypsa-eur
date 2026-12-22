@@ -252,6 +252,7 @@ def outage_reserve_mwh(n, island: dict | None, mask=None, delivered=None,
     r = float(short.max()) * d if short.size else 0.0
     words = f"{r:.4g} MWh outage reserve (critical load less firm gensets for {d:g} h)"
     scen = (island.get("requirements") or {}).get("scenarios") or []
+    waiting = not_sized_yet(n, import_links(n)) if delivered is not None else []
     gfm = [u for u in rt["names"] if str(_value((units.get(u) or {}).get("control"))) in ("gfm_droop", "gfm_vsm")]
     if "seamless" in scen and gfm and delivered is not None:
         joins = max((float(_value(v.get("start_s")) or 0.0) + float(_value(v.get("sync_s")) or 0.0)
@@ -260,6 +261,8 @@ def outage_reserve_mwh(n, island: dict | None, mask=None, delivered=None,
         if b > 0:
             r += b
             words += f" plus {b:.3g} MWh seamless bridge ({joins:g} s until the gensets join)"
+        if waiting and joins > 0:
+            words += f"; the seamless bridge for {', '.join(waiting)} is not counted: the run has not sized it yet"
     return r, words
 
 
@@ -369,8 +372,47 @@ def _snapshot_hours(n) -> float:
     return float(step.min()) / 3600.0 if len(step) else 1.0
 
 
+def connection_mw(n, link: str) -> np.ndarray | None:
+    """The import Link's size per snapshot in MW (E8-15): as entered where it is fixed, as solved where the run
+    sizes it, in each period that part of it which is in service then. None: the run sizes it and has not yet."""
+    from services.adequacy.activity import active_mask, period_blocks, vintage_breakdown
+    from services.adequacy.copt import solved_size
+
+    size = solved_size(n, "Link", link)
+    if size is None:
+        return None
+    row = n.links.loc[link]
+    built = vintage_breakdown(n, "Link", link, row) if row["p_nom_extendable"] and size > 0 else None
+    out = np.zeros(len(n.snapshots))
+    for period, start, end in period_blocks(n.snapshots):
+        mw = size if active_mask(n, "links", period)[link] else 0.0
+        if built and isinstance(period, int):
+            mw = built["initial"] if mw else 0.0
+            if row["active"]:
+                mw += sum(opt for year, opt, life in built["vintages"] if year <= period < year + life)
+        out[start:end] = mw
+    return out
+
+
+def not_sized_yet(n, links) -> list[str]:
+    """The Links of ``links`` that the run sizes and has not sized yet."""
+    from services.adequacy.copt import solved_size
+
+    return [l for l in links if solved_size(n, "Link", l) is None]
+
+
+def total_connection_mw(n, links) -> float | None:
+    """The import Links' full size together, as entered or solved; None without a Link or before the run has
+    sized one of them."""
+    from services.adequacy.copt import solved_size
+
+    if not links or not_sized_yet(n, links):
+        return None
+    return float(sum(solved_size(n, "Link", l) for l in links))
+
+
 def _energized(n, link: str) -> np.ndarray:
-    """E_l(t) in MW per snapshot: min(p_nom × the Link's own p_max_pu(t), the
+    """E_l(t) in MW per snapshot: min(its size (``connection_mw``) × the Link's own p_max_pu(t), the
     energization schedule's E(t)). The Link's p_max_pu bounds it too: a
     normally open tie (p_max_pu 0) supplies nothing, whatever its rating; an
     hour without a schedule value is not capped by it (``capped_mw``)."""
@@ -380,11 +422,15 @@ def _energized(n, link: str) -> np.ndarray:
 
 
 def _own_mw(n, link: str) -> np.ndarray:
-    """p_nom × the Link's own p_max_pu(t) in MW per snapshot, before the schedule."""
+    """The Link's size (``connection_mw``) × its own p_max_pu(t) in MW per snapshot, before the schedule; 0 where
+    the run has not sized it yet (the callers name it, ``not_sized_yet``)."""
+    size = connection_mw(n, link)
+    if size is None:
+        return np.zeros(len(n.snapshots))
     ts = n.links_t.p_max_pu
     pu = (ts[link].reindex(n.snapshots).to_numpy(dtype=float) if link in ts.columns
           else np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"])))
-    return float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
+    return size * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
 
 
 def limit_cause(n, sched: dict, t: int) -> tuple[str | None, float, int]:
@@ -400,7 +446,7 @@ def limit_cause(n, sched: dict, t: int) -> tuple[str | None, float, int]:
         own = float(_own_mw(n, l)[t])
         if own >= sched_l - 1e-9:
             continue
-        p_nom = float(n.links.at[l, "p_nom"])
+        p_nom = float(connection_mw(n, l)[t])
         if p_nom >= sched_l - 1e-9:
             kinds.add("envelope")
         elif own < p_nom - 1e-9:
@@ -452,7 +498,8 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     ``{period, binding_snapshot, load_mw, energized_mw, efficiency, delivered_mw,
     cap_mw, headroom_mw, peak_mw, energized_max_mw, firm: [{source, mw, rule}],
     firm_mw, import_links, scheduled, unset}``. A period in ``unset``
-    (``unset_periods``) has ``headroom_mw`` None: unknown. ``load_mw``/``cap_mw``/``energized_mw``
+    (``unset_periods``) has ``headroom_mw`` None: unknown. So has a period with a Link the run
+    has not sized yet (``unsized``), unless the rest covers the load without it. ``load_mw``/``cap_mw``/``energized_mw``
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
     network has no import Link (an island-only site has no connection to check)."""
@@ -467,7 +514,8 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     eff = {l: float(n.links.at[l, "efficiency"]) for l in links}
     energized = {l: _energized(n, l) for l in links}
     total_e = sum(energized.values())
-    sched = {l: energization_mw(n, l) for l in links if l in scheduled}
+    unsized = not_sized_yet(n, links)
+    sched = {l: energization_mw(n, l) for l in links if l in scheduled and l not in unsized}
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
@@ -495,6 +543,8 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         t = idx[j]
         e_t = float(total_e[t])
         missing = list((unset or {}).get(label, []))
+        waiting = [l for l in unsized if in_service(n.links, l, period_year(label) if multi else None)]
+        headroom = float(cap[j] - load[t])
         firm = [{"source": "gensets", "mw": firm_mw, "rule": rule},
                 {"source": "ride-through batteries", "mw": float(shave[j]), "rule": bess_rule}]
         sched_t = None
@@ -516,7 +566,8 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
                     "delivered_mw": float(delivered[t]), "cap_mw": float(cap[j]),
-                    "headroom_mw": None if missing else float(cap[j] - load[t]),
+                    "headroom_mw": None if missing or (waiting and headroom < -1e-9) else headroom,
+                    "unsized": waiting,
                     "peak_mw": float(load[idx].max()),
                     "energized_max_mw": float(total_e[idx].max()), "firm": firm,
                     "firm_mw": firm_mw + float(shave[j]), "import_links": list(links),
@@ -553,6 +604,8 @@ def describe(row: dict) -> str:
         f" plus {'an unknown amount' if f['mw'] != f['mw'] else format(f['mw'], 'g') + ' MW'} "
         f"of firm {f['source']} ({f['rule']})" for f in sources)
     notes = []
+    if row.get("unsized"):
+        notes.append(f"{', '.join(row['unsized'])} not counted: the run sizes it and has not yet")
     if row.get("below_schedule") and row.get("schedule_mw") is not None:
         what = {"envelope": f"the {row['period']} non-firm envelope",
                 "rating": (f"the Link's {row.get('rating_mw', 0):g} MW rating"

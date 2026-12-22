@@ -176,16 +176,16 @@ def poc_inputs(project_dir, n) -> dict:
     """The point of connection as ``pq_check.check`` takes it; a value the
     project does not hold is left out, so the check lists it as a gap."""
     from services.adequacy import grid_readiness as G
-    from services.adequacy.site_peak import import_links
+    from services.adequacy.site_peak import import_links, total_connection_mw
     from services.project_settings import poc_xr
 
     poc: dict = {}
     if n is not None:
         poc["sk_mva"] = G.poc_sk_mva(n)
         poc["vn_kv"] = G.poc_vn_kv(n)
-        links = import_links(n)
-        if links:  # the scorecard's TDD rule (grid_readiness _Inputs.connection_mw)
-            poc["i_l_mva"] = sum(float(n.links.at[l, "p_nom"]) for l in links)
+        size = total_connection_mw(n, import_links(n))
+        if size is not None:  # the scorecard's TDD rule (grid_readiness _Inputs.connection_mw)
+            poc["i_l_mva"] = size
             poc["i_l_source"] = IL_IMPORT_PROXY
     poc["xr"] = poc_xr(project_dir)
     return {k: v for k, v in poc.items() if v is not None}

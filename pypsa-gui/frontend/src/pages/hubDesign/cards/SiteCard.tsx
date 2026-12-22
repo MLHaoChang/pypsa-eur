@@ -125,7 +125,8 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
     : links.length
       ? { value: `${names(links)}${limitMw != null ? ` (${mw(limitMw)}${
           r.import_firm_mw != null && r.import_firm_mw < limitMw
-            ? `; ${mw(r.import_firm_mw)} until fully energized` : ''})` : ''}`, gap: false }
+            ? `; ${mw(r.import_firm_mw)}${r.import_firm_period ? ` in ${r.import_firm_period},` : ''} until fully energized`
+            : ''})` : ''}${r.import_unsized?.length ? '. Its size is not known yet: the run decides it' : ''}`, gap: false }
       : { value: 'none tagged', gap: true, fix: siteFixText('grid') }
 
   const crit = r.critical_buses ?? []
