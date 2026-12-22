@@ -16,7 +16,7 @@ import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { StepClockNote } from './StepClockNote'
 import {
-  activityChipText, basisSuffix, foldChipText, foldChipTitle, severalYears, worstStage, yearlyAverage,
+  activityChipText, basisSuffix, foldChipText, foldChipTitle, severalYears, worstPeriod, yearlyAverage,
   ramChipText, ramChipTitle,
   type AdequacyReportPayload, type CoptPayload,
 } from './adequacy'
@@ -290,7 +290,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
   const m = mc?.result?.metrics ?? null
   // A plan over several years reads per year in both rows, its interval too.
   const several = m != null && severalYears(m) != null
-  const coptWorst = copt ? worstStage(copt.metrics) : null
+  const coptWorst = copt ? worstPeriod(copt.metrics) : null
   const range = (ci: [number, number] | null | undefined, unit: string) => {
     const text = ci && several
       ? ciRange([ci[0] / m!.horizon_years!, ci[1] / m!.horizon_years!], `${unit}/yr`)
@@ -328,7 +328,7 @@ export function EngineComparison({ adequacy, copt, mc }: {
         ? `EUE ${yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics) ?? `${trim(copt.metrics.eue_mwh)} MWh`}`
           + ` · LOLE ${yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
             ?? `${trim(copt.metrics.lole_hours)} ${basisSuffix(copt.metrics)}`}${
-            coptWorst ? `, worst stage ${coptWorst}` : ''}, storage not counted`
+            coptWorst ? `, worst period ${coptWorst}` : ''}, storage not counted`
         : null,
       fidelity: copt?.fidelity ?? 'analytic_convolution',
       storage: { text: '—', title: COPT_STORAGE_TIP, structural: true },
