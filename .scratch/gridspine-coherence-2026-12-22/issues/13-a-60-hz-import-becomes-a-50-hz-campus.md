@@ -40,3 +40,18 @@ Plan GO, GridSpine gatekeeper, 2026-12-22. Conditions, verbatim:
 7. The PR body lists, for one 60 Hz import, the values that move before and after: line capacitance, short circuit, a harmonic result, the frequency study.
 
 Rule chosen for 1: the campus file's frequency always wins, and the draft's note names both. It needed no change in `campus_electrical_service.py`.
+
+Figures for the PR body (condition 7): one 60 Hz PSS/E case, connection point A and bus B joined by a line with 0.2 p.u. charging, drafted at 50 Hz (before) and at the file's 60 Hz (after).
+
+| Value | Before | After |
+|---|---|---|
+| Line capacitance | 5261 nF | 4384 nF |
+| Fault current at B, largest / peak | 4.209 / 10.393 kA | unchanged |
+| Peak factor switchgear is checked at | 2.5 | 2.6 |
+| Harmonic scan resonances (orders 8.2 and 20.2) | 410 and 1010 Hz | 492 and 1212 Hz |
+| Initial rate of change of frequency, 2 MW step on one 10 MVA genset with H 1.5 s | -3.33 Hz/s | -4.00 Hz/s |
+| Frequency dip, same step, 0.5 s governor | -1.04 Hz | -1.25 Hz |
+
+The release note's dip (0.92 to 1.10 Hz) is from another governor setting; state one of the two in both places.
+
+One assertion of master changed on purpose: `test_the_draft_says_when_it_assumed_50_hz` said a draft given a frequency has no note. A redraft passes on the 50 the first draft assumed, so the caveat was lost. It now pins the exact note "f_hz 50 kept from the campus file (no frequency on the network)". Tell the gatekeeper.
