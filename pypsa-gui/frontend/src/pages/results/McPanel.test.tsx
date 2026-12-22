@@ -958,13 +958,14 @@ describe('McPanel — edited since the study (LC-41)', () => {
     expect(screen.queryByText('The backend sentence.')).toBeNull()
   })
 
-  it.each([[null, true], [COPT, false]])('names what the run leaves out only when no COPT chips do (%#)',
-    async (copt, shown) => {
+  // Nor beside the "earlier state" sentence: the study may have run again since that run.
+  it.each([[null, undefined, true], [COPT, undefined, false], [null, 'Run it again.', false]])('names what the run leaves out only when nothing above does (%#)',
+    async (copt, stale_note, shown) => {
       vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
       vi.mocked(resultsApi.getMc).mockResolvedValue({
-        ...DONE, left_out: { state: 'not_loaded', units: [], text: 'Units may be missing.' } } as never)
+        ...DONE, stale_note, left_out: { state: 'not_loaded', units: [], text: 'Units may be missing.' } } as never)
       await openPanel()
-      await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(shown))
+      await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(copt === null))
       await waitFor(() => expect(screen.getByTestId('cmp-value-mc').textContent).toMatch(/EUE/))
       expect(screen.queryByTestId('mc-left-out')?.textContent).toBe(shown ? 'Units may be missing.' : undefined)
     })

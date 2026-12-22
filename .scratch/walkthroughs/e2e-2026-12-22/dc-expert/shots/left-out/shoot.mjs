@@ -37,15 +37,16 @@ const tab = async (page, name) => {
   await page.evaluate(async t => (await import('/src/layout/flowNavigation.ts')).showResultsTab(t), name)
   await page.waitForTimeout(2500)
 }
-const shot = async (page, testId, name, width = 900) => {
+const shot = async (page, testId, name, width = 800) => {
   await page.evaluate(() => { for (const n of document.querySelectorAll('div[style*="z-index: 9999"]')) n.style.visibility = 'hidden' })
   const el = page.getByTestId(testId).first()
-  await el.evaluate(n => n.scrollIntoView({ block: 'start' }))
+  // Held to the picture's width, so that a long "Left out" line wraps and shows to its end.
+  await el.evaluate((n, w) => { n.style.maxWidth = `${w - 20}px`; n.scrollIntoView({ block: 'start' }) }, width)
   await page.waitForTimeout(300)
   const b = await el.boundingBox()
-  // The section with the page around it, never the app's bars below the scroll area.
-  const top = Math.max(0, b.y - 60)
-  await page.screenshot({ path: path.join(OUT, `${name}.png`), clip: { x: b.x - 10, y: top, width: Math.min(width, b.width + 20), height: Math.min(520, 1440 - top) } })
+  // The section itself, never the app's bars below the scroll area.
+  const top = Math.max(0, b.y - 10)
+  await page.screenshot({ path: path.join(OUT, `${name}.png`), clip: { x: b.x - 10, y: top, width: Math.min(width, b.width + 20), height: Math.min(520, b.height + 20, 1440 - top) } })
 }
 // The Monte Carlo panel, from its notice slot to the cross-engine table, in one view.
 const mcShots = async (auth, stage, payload = null) => {

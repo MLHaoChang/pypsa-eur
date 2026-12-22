@@ -499,7 +499,7 @@ export function McPanel() {
       <EditedSinceStudyBanner edited={payload?.edited_since_study}
         note={m && copt ? payload?.solve_note : payload?.stale_note} testId="mc-edited" />
       {/* Once per page: the COPT chips above say it when there is a COPT result. */}
-      {m && !copt && payload?.left_out && (
+      {m && !copt && payload?.left_out && !payload.stale_note && (
         <div className="mx-3 my-1"><LeftOutLine leftOut={payload.left_out} testId="mc-left-out" /></div>
       )}
       {open && (
