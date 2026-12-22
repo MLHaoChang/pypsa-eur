@@ -110,9 +110,19 @@ def small():
         (b'{"a": "\xed\xa0\x80"}', ["a"]),
         ('{"a": "\ud800"}'.encode("utf-16", "surrogatepass"), ["a"]),
         ('{"a": "\ud800"}'.encode("utf-32", "surrogatepass"), ["a"]),
+        ('{"a": "\ud800\u4e80"}'.encode("utf-16-le", "surrogatepass"), ["a"]),
         (f'{{"a": "\\ud83d\\ude00", "b": "{BAD}", "c": "{BAD}"}}', ["b"]),
     ],
-    ids=["whole body", "nested", "key", "raw bytes", "utf-16", "utf-32", "first"],
+    ids=[
+        "whole body",
+        "nested",
+        "key",
+        "raw bytes",
+        "utf-16",
+        "utf-32",
+        "utf-16 with no mark",
+        "first",
+    ],
 )
 def test_the_refusal_names_the_field_and_never_repeats_the_text(small, body, loc):
     r = small.post("/parsed", content=body, headers=JSON)

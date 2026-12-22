@@ -4,7 +4,8 @@ Refuse a JSON request body that holds an invalid character.
 JSON can spell half of a surrogate pair (``\ud800``). Python's parser accepts
 it, but no such text can be encoded as UTF-8, so it can be neither stored nor
 sent. This app-level dependency runs after FastAPI has parsed the body and
-before the endpoint.
+before the endpoint. A route that reads its own body asks
+``invalid_text_message`` after it has parsed it.
 """
 
 import re
@@ -65,6 +66,14 @@ def _keys(place: tuple | None) -> tuple:
         keys.append(key)
     keys.reverse()
     return tuple(keys if len(keys) <= _MAX_KEYS else [*keys[:_MAX_KEYS], "…"])
+
+
+def invalid_text_message(data) -> str | None:
+    """The refusal for parsed JSON, or None: for a route that reads its own body."""
+    place = _invalid_text(data)
+    if place is None:
+        return None
+    return ": ".join([*([".".join(map(str, place))] if place else []), MESSAGE])
 
 
 async def refuse_invalid_characters(request: Request) -> None:
