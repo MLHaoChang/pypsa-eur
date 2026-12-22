@@ -386,6 +386,7 @@ def test_the_grid_equipment_its_upkeep_and_its_renewals_are_converted(ipp):
     rec = _records(case)
     assert rec[e.name, "investment"].amount == pytest.approx(2e6)
     assert (e.name, "investment, bought 2045") in rec
+    assert rec[e.name, "fixed_om"].amount == pytest.approx(0.015 * 2e6)
 
 
 def test_grid_equipment_in_the_cases_money_keeps_the_case_hash(ipp):
@@ -453,6 +454,75 @@ def test_a_stamp_whose_year_is_not_a_whole_number_records_none(year):
         _stamp_money({"source": "x", "currency": "eur", "currency_year": year}).year
         is None
     )
+
+
+_PACK = {"source": "pack", "currency": "EUR", "currency_year": 2025}
+_FROM_INVESTMENT = (2025, "EUR", "year_from_investment")
+
+
+@pytest.mark.parametrize(
+    "fom,inv,want",
+    [
+        ({"source": "pack"}, _PACK, _FROM_INVESTMENT),
+        ({"source": "pack", "currency": "EUR"}, _PACK, _FROM_INVESTMENT),
+        (
+            {"source": "pack", "currency": "EUR"},
+            {"source": "pack", "currency_year": 2025},
+            _FROM_INVESTMENT,
+        ),
+        ({**_PACK, "currency_year": 2020}, _PACK, (2020, "EUR", None)),
+        ({"source": "pack", "currency": "GBP"}, _PACK, (None, "GBP", None)),
+        ({"currency": "EUR"}, {**_PACK, "source": None}, (None, "EUR", None)),
+        ({"source": "pack", "currency": "EUR"}, None, (None, "EUR", None)),
+        (None, _PACK, (None, None, None)),
+    ],
+)
+def test_where_the_upkeep_of_a_single_part_asset_takes_its_money_from(fom, inv, want):
+    from services.results.case_money import _upkeep_money
+
+    got = _upkeep_money({"fom_cost": fom, "overnight_cost": inv})
+    assert (got.year, got.currency, got.note) == want
+
+
+_FIN = SimpleNamespace(
+    currency="EUR", currency_year=2030, escalation={}, price_basis="nominal"
+)
+
+
+@pytest.mark.parametrize("shares", [None, (), (0.0,), (None,)])
+def test_upkeep_of_an_asset_priced_by_parts_without_shares_has_no_known_year(
+    ipp, monkeypatch, shares
+):
+    """No part to follow: the pack years of the parts say nothing about the upkeep."""
+    from services.results import case_money as C
+
+    n, _cfg = ipp
+    parts = shares and [
+        SimpleNamespace(name="investment", fom_share=v, upfront_per_unit=1e5)
+        for v in shares
+    ]
+    monkeypatch.setattr(C, "has_parts", lambda *_: True)
+    monkeypatch.setattr(C, "upfront_parts", lambda *_: parts)
+    up = C._upkeep(n, "Generator", "wind_farm", _FIN)
+    assert (up.money.year, up.why, up.factor) == (None, "no_money_year", 1.0)
+
+
+def test_an_asset_that_pays_no_upkeep_needs_no_conversion(ipp):
+    """Its pack stamp is from 2025 and there is no rate, but there is no amount to convert."""
+    from services.results.case_money import to_case_money
+
+    n, _cfg = ipp
+    got = to_case_money(n, [("Generator", "wind_farm")], [], [], [], _FIN, 2030)
+    assert got.conversions == ()
+
+
+def test_an_asset_without_an_upkeep_figure_shows_no_unit_price(ipp, monkeypatch):
+    from services.results import case_money as C
+
+    wind = (ipp[0], "Generator", "wind_farm", "fom_cost")
+    assert C._price(*wind) is not None
+    monkeypatch.setattr(C, "number", lambda _v: None)
+    assert C._price(*wind) is None
 
 
 # ── stored results ───────────────────────────────────────────────────────────

@@ -115,6 +115,7 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
     be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
+    warning = MT.other_currency(p["money_conversion"], every=True) if p.get("money_conversion") else None
     return {
         "currency": p.get("currency"),
         "owner": p.get("owner"),
@@ -128,8 +129,9 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
-        # Costs in another currency than the case's, all named (MONEY-YEAR-2).
-        "currency_warning": MT.other_currency(p["money_conversion"], every=True) if p.get("money_conversion") else None,
+        # Costs in another currency than the case's, all named (MONEY-YEAR-2). The key is there only with a
+        # warning: the evidence hash covers this payload, and stored reports have none.
+        **({"currency_warning": warning} if warning else {}),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
         "no_counterfactual": cf.get("basis") if cf and not cf.get("present", True) else None,
         "counterfactual_notes": [str(n) for n in cf.get("notes") or []],
