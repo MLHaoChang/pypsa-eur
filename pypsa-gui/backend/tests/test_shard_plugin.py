@@ -275,7 +275,7 @@ def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> 
         (folder / "shard-record.json").write_text(json.dumps(record))
         (folder / "junit.xml").write_text(
             '<?xml version="1.0"?><testsuites name="pytest tests">'
-            f'<testsuite name="pytest" tests="1" time="{minutes[k] * 60}">'
+            f'<testsuite name="pytest" tests="{len(files)}" time="{minutes[k] * 60}">'
         )
 
 
@@ -314,6 +314,69 @@ def test_the_check_fails_when_a_file_on_disk_ran_nowhere(tmp_path):
 def test_the_check_exits_non_zero_without_records(tmp_path, capsys):
     assert check_shards.main(tmp_path) == 1
     assert "::error::no shard records found" in capsys.readouterr().out
+
+
+def _set_reported(junit: pathlib.Path, change: int) -> None:
+    junit.write_text(
+        re.sub(
+            r'tests="(\d+)"',
+            lambda m: f'tests="{int(m[1]) + change}"',
+            junit.read_text(),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "damage, expected",
+    [
+        (lambda junit: _set_reported(junit, 0), None),
+        (lambda junit: _set_reported(junit, -1), "tests but reported"),
+        (pathlib.Path.unlink, "has no readable junit.xml"),
+        (lambda junit: junit.write_text(""), "has no readable junit.xml"),
+        (lambda junit: junit.write_text("<testsuite >"), "has no readable junit.xml"),
+    ],
+    ids=["equal", "one-short", "missing", "empty", "no-count"],
+)
+def test_the_check_compares_selected_with_reported(tmp_path, damage, expected):
+    files = sorted(check_shards.test_files())
+    _write_artifacts(tmp_path, [files[::2], files[1::2]], (1, 1))
+    damage(tmp_path / "gui-backend-shard-2-of-2" / "junit.xml")
+    proc = _run_check(tmp_path)
+    assert proc.returncode == (1 if expected else 0), proc.stdout + proc.stderr
+    if expected:
+        assert "::error::gui-backend-shard-2-of-2 " in proc.stdout
+        assert expected in proc.stdout
+
+
+def test_a_marker_filter_that_drops_tests_is_noticed(tmp_path):
+    # pytest applies `-m` after the shard record is written.
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "pytest.ini").write_text(
+        "[pytest]\naddopts = -m 'not slow'\nmarkers = slow: x\n"
+    )
+    (suite / "test_a.py").write_text(
+        "import pytest\n\n\ndef test_x():\n    pass\n\n\n"
+        "@pytest.mark.slow\ndef test_y():\n    pass\n"
+    )
+    shard = tmp_path / "artifacts" / "shard-1"
+    proc = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-p", "tests._shard"),
+            *("-p", "no:cacheprovider", "--num-shards=1"),
+            f"--shard-record={shard}/shard-record.json",
+            f"--junitxml={shard}/junit.xml",
+        ],
+        cwd=suite,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(_BACKEND)},
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert check_shards.not_reported(tmp_path / "artifacts") == [
+        "shard-1 selected 2 tests but reported 1"
+    ]
 
 
 def test_times_are_read_from_junit_and_merged_by_median():

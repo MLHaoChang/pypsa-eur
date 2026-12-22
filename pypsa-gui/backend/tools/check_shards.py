@@ -8,6 +8,11 @@ passed. Each shard records what it collected and what it selected
 (`--shard-record`, tests/_shard.py), so this checks the split CI really used:
 a test file in no shard would read as green while never running.
 
+The record is written before pytest's own filters (`-m`, `-k`) drop tests, so
+the check also compares it with the shard's JUnit report: a shard that reports
+fewer tests than it selected fails. A test pytest reports as skipped counts as
+reported.
+
 It also prints each shard's test time, and a warning when the split has become
 uneven, which is the sign to run tools/refresh_shard_times.py. That warning
 never fails the job.
@@ -76,14 +81,36 @@ def test_files() -> set[str]:
     }
 
 
+def _suite_attributes(junit: Path) -> dict[str, str]:
+    """The attributes of a pytest JUnit report's <testsuite>, from its head."""
+    if not junit.is_file():
+        return {}
+    with junit.open(errors="replace") as fh:
+        found = re.search(r"<testsuite\s([^>]*)>", fh.read(4096))
+    return dict(re.findall(r'(\w+)="([^"]*)"', found[1])) if found else {}
+
+
+def not_reported(artifacts: Path) -> list[str]:
+    """The shards whose JUnit report does not account for every selected test."""
+    out = []
+    for record in sorted(artifacts.glob("*/shard-record.json")):
+        selected = sum(json.loads(record.read_text())["selected"].values())
+        tests = _suite_attributes(record.with_name("junit.xml")).get("tests", "")
+        if not tests.isdecimal():
+            out.append(f"{record.parent.name} has no readable junit.xml")
+        elif int(tests) < selected:
+            out.append(
+                f"{record.parent.name} selected {selected} tests but reported {tests}"
+            )
+    return out
+
+
 def shard_minutes(artifacts: Path) -> dict[str, float]:
     """Each shard's wall time in its tests, from the head of its JUnit report."""
     out = {}
     for path in sorted(artifacts.glob("*/junit.xml")):
-        with path.open(errors="replace") as fh:
-            found = re.search(r'<testsuite [^>]*?\btime="([\d.]+)"', fh.read(4096))
-        if found:
-            out[path.parent.name] = float(found[1]) / 60
+        if seconds := _suite_attributes(path).get("time"):
+            out[path.parent.name] = float(seconds) / 60
     return out
 
 
@@ -91,7 +118,7 @@ def main(artifacts: Path) -> int:
     records = [
         json.loads(p.read_text()) for p in sorted(artifacts.glob("*/shard-record.json"))
     ]
-    found = problems(records, test_files())
+    found = problems(records, test_files()) + not_reported(artifacts)
     for line in found:
         print(f"::error::{line}")
 

@@ -11,7 +11,7 @@ seconds — longest first, each into the shard with the least so far, ties broke
 by path and shard index — so the result depends only on the set of collected
 nodeids and the times file, not on collection order. Every shard computes the
 same table, and each file lands in exactly one shard (checked by
-tests/test_shard_plugin.py, and on what each run really selected by
+tests/test_shard_plugin.py, and on what each run selected and reported by
 tools/check_shards.py in the "GUI backend" job).
 
 The seconds come from `shard_times.json`, which tools/refresh_shard_times.py
