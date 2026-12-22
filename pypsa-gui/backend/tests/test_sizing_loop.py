@@ -381,6 +381,15 @@ def test_a_run_whose_last_solve_failed_has_no_cost_to_note():
     assert out["status"] == "failed" and "cost_note" not in out["final"]
 
 
+def test_a_stop_before_round_one_has_no_round_to_note():
+    import threading
+
+    stop = threading.Event()
+    stop.set()
+    out = run_sizing_loop(lambda s: pytest.fail("no solve"), lambda r, s: [], stop_event=stop)
+    assert out["status"] == "aborted" and out["verdict"] == "aborted before round 1" and out["final"] is None
+
+
 def test_the_cost_note_names_every_size_that_is_not_in_the_cost():
     checks = [_check("transformer", True, library={"a": 125.0, "b": 40.0}), _check("pst", True)]
     script = Script([_ok(100.0)], [checks])
