@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 33 Motor start: judge a rare start on the infrequent limit
+# 35 Motor start: judge a rare start on the infrequent limit
 
 Status: needs-triage
 Size: S

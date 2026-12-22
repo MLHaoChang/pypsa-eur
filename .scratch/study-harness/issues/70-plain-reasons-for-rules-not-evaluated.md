@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 66 Plain words for why a rule was not evaluated
+# 70 Plain words for why a rule was not evaluated
 
 Status: needs-triage
 Review: UX
@@ -16,3 +16,5 @@ The run monitor prints "not evaluated" for a rule that could not be judged, but 
 ## Wanted
 
 Each reason that `run_gates.py` and its profile modules can return is one or more plain sentences, and the run monitor shows it for every rule.
+
+The summary line below the stages ("2 rules did not pass") says "were not evaluated" when that is the case.

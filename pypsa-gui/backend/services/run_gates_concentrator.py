@@ -316,7 +316,7 @@ def motor_start_of(inp):
 
             values = [f"{name} {percent_text(du, lim)}" for name, du, lim in computed]
             said.append(
-                f"Voltage change within the limit of {computed[0][2]:g} %: {_listed(values)}."
+                f"Estimated on assumed data: voltage change within the limit of {computed[0][2]:g} %: {_listed(values)}."
             )
         said += ["; ".join(others)] if others else []
         return G.NoEvidence("motor_start_unknown", " ".join(said))

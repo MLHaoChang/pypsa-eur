@@ -148,6 +148,13 @@ def test_the_grid_forming_battery_supplies_q_gfm(tmp_path):
     assert row["motor_start"]["q_gfm_mvar"] == pytest.approx(q, rel=1e-9)
     assert row["project_value"] == pytest.approx((Q_DOL - q) / (sk / 1.1) * 100, abs=1e-4)
     assert f"Q_gfm {q:.4g} Mvar (bess_new" in row["note"] and "conservative" not in row["note"]
+    # Integrated design, issue 28: the remedy's figures count the battery's support too. A 20 times bigger motor
+    # fails; on a drive 40 000 kW draws 20 · 2.352941 · 0.312250 = 14.694118 Mvar.
+    n.links.loc["mill", "motor_kw"] = 40000.0
+    row = _row(d, n)
+    by = {o["method"]: o["du_pct"] for o in row["motor_start"]["options"]}
+    assert row["verdict"] == "warn" and by["dol"] == pytest.approx(row["project_value"], abs=1e-4)
+    assert by["vfd"] == pytest.approx((14.694118 - q) / (sk / 1.1) * 100, abs=1e-4)
 
 
 def test_without_a_limit_the_row_is_unknown(tmp_path):
@@ -182,8 +189,8 @@ def test_a_failed_row_names_the_start_method_as_the_remedy_right_after_the_resul
     # The fixture's 2000 kW: DOL 9.876 %, soft starter 4.849 %, drive 0.539 % (hand values in tests/gridspine).
     row = _row(tmp_path, _site(method="dol"))
     assert ("dU 9.876 % (above 3 %). Another start method would meet the limit of 3 %. Estimated voltage change: "
-            "variable-speed drive 0.5 % (within the limit), soft starter 4.8 % (above, only for a motor that is "
-            "clutched and started unloaded), direct on line 9.9 % (in use, above). Assumed data behind this result: "
+            "variable-speed drive 0.5 % (within the limit), soft starter 4.8 % (above, only for a motor that starts "
+            "unloaded through a clutch), direct on line 9.9 % (in use, above). Assumed data behind this result: "
             "start current and power factor, the limit, the fault level. The PoC has no minimum") in row["note"]
     ms = row["motor_start"]
     assert [(o["method"], o["verdict"], o["in_use"]) for o in ms["options"]] == [

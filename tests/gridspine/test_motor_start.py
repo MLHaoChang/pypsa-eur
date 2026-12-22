@@ -168,7 +168,7 @@ def test_the_options_count_the_grid_forming_support():
 def test_the_remedy_names_each_method_the_fitting_one_first():
     assert ms.remedy_text(_options(), LIMIT) == (
         "Another start method would meet the limit of 3 %. Estimated voltage change: variable-speed drive 1.6 % "
-        "(within the limit), soft starter 14.5 % (above, only for a motor that is clutched and started unloaded), "
+        "(within the limit), soft starter 14.5 % (above, only for a motor that starts unloaded through a clutch), "
         "direct on line 29.6 % (in use, above).")
 
 

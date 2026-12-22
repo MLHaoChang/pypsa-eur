@@ -201,7 +201,7 @@ def motor_start_table(units: pd.DataFrame, sources: dict, q_gfm_mvar_by_poc: dic
 
 
 #: What a start method needs beyond the screen, said beside its figure (SME 2007, Preprint 07-024, p. 4).
-METHOD_NEEDS = {"soft": "only for a motor that is clutched and started unloaded"}
+METHOD_NEEDS = {"soft": "only for a motor that starts unloaded through a clutch"}
 
 
 def start_method_options(unit: dict, source: Source | None, q_gfm_mvar: float | None,

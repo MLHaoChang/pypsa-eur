@@ -427,7 +427,7 @@ def test_the_shipped_mills_start_is_not_evaluated_for_lack_of_other_motor_data(
     assert r["verdict"] == "not_evaluated"
     assert r["reason"] == (
         "No motor data for crusher, flotation, flotation_2035. "
-        "Voltage change within the limit of 3 %: mill_1 1.6 %, mill_2 1.6 %, mill_3 1.6 %."
+        "Estimated on assumed data: voltage change within the limit of 3 %: mill_1 1.6 %, mill_2 1.6 %, mill_3 1.6 %."
     )
     r = screens("conc.restart", n0.copy())
     assert r["verdict"] == "not_evaluated" and "restart time not set" in r["reason"]
@@ -453,7 +453,7 @@ def test_the_not_evaluated_reason_lists_at_most_five_units_and_keeps_the_side_of
     monkeypatch.setattr(gr, "_motor_start_rows", lambda inp: rows)
     out = RC.motor_start_of(None)
     assert out.reason == (
-        "No motor data for u0, u1, u2, u3, u4 and 2 more. Voltage change within the limit of 3 %: "
+        "No motor data for u0, u1, u2, u3, u4 and 2 more. Estimated on assumed data: voltage change within the limit of 3 %: "
         "m0 3.0 %, m1 3.0 %, m2 3.0 %, m3 3.0 %, m4 3.0 % and 1 more."
     )
 

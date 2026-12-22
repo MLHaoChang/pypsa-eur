@@ -98,4 +98,4 @@ The solved networks are not kept. `solve9.py`, `nine_sites.py` and `table.py` ar
 
 Pictures of a failed row (a mill set to direct on line): `../shots/28-mill-start-*.small.png`.
 
-Concentrator mills 1 to 3: 29.6282 % warn, now 1.6164 % pass (assumed data). Motor-start gate: fail, now not evaluated (`motor_start_unknown`). Restart gate: 3 units fail, now not evaluated (`restart_unknown`). Campus studies of all nine templates and the motor rows of the other eight: no change. The limit issue is filed as issue 33.
+Concentrator mills 1 to 3: 29.6282 % warn, now 1.6164 % pass (assumed data). Motor-start gate: fail, now not evaluated (`motor_start_unknown`). Restart gate: 3 units fail, now not evaluated (`restart_unknown`). Campus studies of all nine templates and the motor rows of the other eight: no change. The limit issue is filed as issue 35.
