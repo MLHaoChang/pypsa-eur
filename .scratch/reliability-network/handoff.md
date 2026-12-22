@@ -14,3 +14,39 @@ Each message asks to reuse: `frontier.py`, the margin loop, `sizing_loop.py`, `c
 What changes in `spec.md`: slice S7 (reinforcement chosen by hand) is replaced by the optimisation. Outage frequency as an index conflicts with section 1, which weights branch states by probability and gives no frequency; it needs a frequency-and-duration term per branch state.
 
 **Interfaces with the reliability engine fixes** (branch `claude/reliability-engine-fixes-1`): `MCInputs.step_h` is the hours per step, shape (H,), None at 1 h; `transition_probs(step_h=)`; `_simulate_blocks` still returns per-draw LOLE and EUE per period; `sample_capacity` returns float64. The function for the upper end of the range (E4-04) has no name yet.
+
+## GK A2 (6) verdict on the spec @1997e0e2b6, 22 December
+
+**S1: GO. Direction of the design: yes. S4: not yet; send its plan again with N1 to N12 answered in the spec.** S2 and the cut in S3 are GK GridSpine's; the benchmark is GK A2's too. GK A2 read the spec and code, and ran nothing.
+
+Exact branch probabilities (agreed for mean LOLE and EENS):
+
+- N1. Convergence, event count and the E4-04 rule run on the state with no branch out, separately; the branch part is added after. In one number, "no shortfall seen" is never true and the run converges at once.
+- N2. The E4-04 bound proves the copper plate only. For the network, bound the unit states never seen, or enumerate the unit states of small fleets. Say which. One function owns the upper end.
+- N3. Per-draw values no longer show how a real year varies. List the readers of the draws themselves (heaviest draw, `event_hours`, percentiles); they must not use them.
+- N4. The branch chain is independent of the units. Name and handle a branch whose failure is already in a unit's rate, or in a common-cause group with a unit.
+
+Stop rule (agreed in principle):
+
+- N5. Unchecked hours are added per draw, before the range is formed; for EENS at the hour's full load.
+- N6. "1 % of the year's result" needs an absolute floor. Limit the number of load flows, not the time; a time limit may only end as "not decided".
+- N7. Not-judged hours are their own line, outside the 5 %, and never cause a fail alone. GK A2 supports owner question 2 (a).
+- N8. The state key misses battery power, so 1,260 pairs is not S4's count. Put it in the key, or solve once at a value shown to be unfavourable. Measure again on the data centre and a staged project.
+
+Double counting (not yet agreed):
+
+- N9. Section 4 contradicts itself: the import transformer is "never enumerated", yet uses its own data instead of the Link's rate, which may hold the grid's own failures. State per case what is simulated and what is enumerated, with a small network worked out by hand both ways.
+- The unit paths must be the study's own: `sample_unit_states` takes no planned outages, the study draws in batches with their own seeds, and sampled feeders have their own paths. Test: rebuilt states give the study's LOLE and EENS bit for bit, with maintenance, a common-cause group and a sampled feeder.
+- Skipping `compose` must not empty today's critical-load figures and rows, per period included (#3080). List them.
+
+Others:
+
+- N10. The test for "depends on charging" looks back over the whole outage; a branch that cuts off a generator also leaves less to charge with. Not excluded means not judged. Test with a battery the branch outage would have kept empty.
+- N11. RBTS cannot show that line limits work: the prototype without limits already gives the published result. Find out what the papers assumed (ratings, flow, shedding rule), then add a case where limits decide, and a mutant "limits off" that goes red. Also: the benchmark redispatches freely, section 3 does not. Say which definition LOLE counts, and say so in the text if redispatch could have carried the load.
+- N12. S4 returns the states with probability, cut and cause, not one LOLE. Frequency follows from the same enumeration with the branch rates, so it reads "not reported yet". The state list must be able to take a common-cause group of branches later.
+
+Spec questions: 4 and 5 yes. 6 to 8 are GK GridSpine's; GK A2's view: 6 held as before the outage; 8 count it, and list every template whose figure moves.
+
+S1 conditions: the sentence is true for each reader (class B sweep: Link limits only); one function in one module, worded from a fact about the run, so S4 can switch it; covers panel, study report, xlsx, chat, front, loops and capacity credit, with anything left out named; no fingerprint, stamp or evidence hash moves; older results get the sentence when read, tested with a file master wrote. Overlaps: #3057, #3060, #3079, #3085, #3092. Reviews: GK, UX, second pass.
+
+UX has approved words for fewer places than this (`issues/01`): ask UX for the workbook, front, loops and capacity credit.

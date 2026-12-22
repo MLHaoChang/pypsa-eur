@@ -7,6 +7,7 @@ Status: ready-for-agent
 Size: S
 Review: GK A2, UX
 Decision: RELIABILITY-NETWORK-1, step 1. UX (63) GO on 22 December with the words below. Not started.
+GK A2 (6): GO on 22 December, with conditions at the end of `../handoff.md`; they cover more places than the list below.
 
 ## Full text, one shared builder in the backend
 
