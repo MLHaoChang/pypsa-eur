@@ -426,7 +426,8 @@ echo "== reviewer verdicts"
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
-# under gridspine/, pypsa-gui/backend/ or scripts/; UX for non-test files under
+# under gridspine/, pypsa-gui/backend/ or scripts/, and for the browser journeys
+# (pypsa-gui/frontend/scripts/smoke-*); UX for non-test files under
 # pypsa-gui/frontend/src/. Anything else (docs, .scratch, tests only) needs
 # neither. PREMERGE_WAIVE="GK: <reason>" (or UX, or "GK: ...; UX: ...") waives
 # one, and the waiver is printed.
@@ -438,7 +439,7 @@ echo "== reviewer verdicts"
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
 gk_gated() { # file names on stdin -> those that need the GK
-  grep -E '^"?(gridspine/|pypsa-gui/backend/|scripts/)' \
+  grep -E '^"?(gridspine/|pypsa-gui/backend/|scripts/|pypsa-gui/frontend/scripts/smoke-)' \
     | grep -vE '(^|/)tests?/|(^|/)test_[^/]*$|_test\.py"?$|conftest\.py"?$' || true
 }
 ux_gated() { # file names on stdin -> those that need the UX reviewer

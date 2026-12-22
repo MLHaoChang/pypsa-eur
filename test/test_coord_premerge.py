@@ -584,6 +584,7 @@ def test_completed_workflows_pass(repos):
     [
         ("pypsa-gui/backend/services/x.py", "GK"),
         ("gridspine/x.py", "GK"),
+        ("pypsa-gui/frontend/scripts/smoke-x.mjs", "GK"),
         ("pypsa-gui/frontend/src/X.tsx", "UX"),
     ],
 )
@@ -705,7 +706,9 @@ GATE_FILES = [
     "pypsa-gui/backend/pytest.ini",
     "pypsa-gui/backend/tests/conftest.py",
     "pypsa-gui/backend/tests/_shard.py",
+    "pypsa-gui/backend/tests/run_qa_drivers.py",
     "pypsa-gui/backend/tools/check_shards.py",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs",
     "scripts/coord/umlaut-\u00e4.py",
 ]
 

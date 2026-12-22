@@ -170,13 +170,13 @@ def affected_by_file(root, files):
 
 def names(text, path):
     """Whether a test's text imports or names the changed file ``path``."""
-    if path.suffix == ".py" and path.stem not in ("__init__", "conftest"):
+    if path.suffix == ".py":
         # `import a.b.c`, `from a.b.c import x`, or `from a.b import c`
         module = path.relative_to(BACKEND) if path.is_relative_to(BACKEND) else path
         full = dotted(module)
         # A helper beside the tests is also imported by its bare name.
         bare = "tests" in module.parts
-        for name in {full, module.stem} if bare else {full}:
+        for name in filter(None, {full, module.stem} if bare else {full}):
             pkg, _, stem = name.rpartition(".")
             pattern = rf"^\s*(import\s+{re.escape(name)}\b|from\s+{re.escape(name)}\s+import\b"
             if pkg:

@@ -23,7 +23,9 @@ FOLDERS = (".github/", "scripts/coord/")
 NAMES = (".gitattributes", "pytest.ini", "conftest.py")  # in any folder
 FILES = (
     "pypsa-gui/backend/tests/_shard.py",
+    "pypsa-gui/backend/tests/run_qa_drivers.py",
     "pypsa-gui/backend/tools/check_shards.py",
+    "pypsa-gui/frontend/scripts/template-journeys.mjs",
 )
 
 

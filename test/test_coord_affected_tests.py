@@ -131,6 +131,83 @@ def test_a_gridspine_change_is_followed_through_the_services(repo, tmp_path):
     assert files == CONTRACT | {"tests/test_far.py"}
 
 
+def test_a_package_s_init_file_passes_a_change_on(repo, tmp_path):
+    write(
+        repo,
+        {
+            "gridspine/pkg/__init__.py": "from .core import g\n",
+            "gridspine/pkg/core.py": "g = 1\n",
+            f"{BACKEND}/services/wrap.py": "from gridspine.pkg import g\n",
+        },
+    )
+    commit(repo)
+    write(repo, {"gridspine/pkg/core.py": "g = 2\n"})
+    commit(repo)
+    _, files, _, _ = select(repo, tmp_path)
+    assert files == CONTRACT | {"tests/test_far.py"}
+
+
+@pytest.mark.parametrize(
+    "line, found",
+    [
+        ("from services.costs import f", True),
+        ("from services import costs", True),
+        ("    import services.costs", True),
+        ("import services.costs_old", False),
+        ("from services.other import costs", False),
+    ],
+)
+def test_a_test_with_another_name_is_found_by_its_import(repo, tmp_path, line, found):
+    text = f"def f():\n    pass\n{line}\n" if line[0] != " " else f"def f():\n{line}\n"
+    write(repo, {f"{BACKEND}/tests/test_bills.py": text})
+    commit(repo)
+    write(repo, {f"{BACKEND}/services/costs.py": "f = 2\n"})
+    commit(repo)
+    _, files, _, _ = select(repo, tmp_path)
+    assert ("tests/test_bills.py" in files) is found
+
+
+@pytest.mark.parametrize("path", ["services/__init__.py", "tests/conftest.py"])
+def test_a_package_or_conftest_change_finds_the_tests_that_import_it(
+    repo, tmp_path, path
+):
+    write(
+        repo,
+        {
+            f"{BACKEND}/{path}": "x = 1\n",
+            f"{BACKEND}/__init__.py": "",
+            f"{BACKEND}/tests/test_bills.py": "from services import costs\n",
+            f"{BACKEND}/tests/test_fixtures.py": "from conftest import x\n",
+        },
+    )
+    commit(repo)
+    write(repo, {f"{BACKEND}/{path}": "x = 2\n"})
+    commit(repo)
+    want = "test_bills" if "services" in path else "test_fixtures"
+    assert select(repo, tmp_path)[1] == CONTRACT | {f"tests/{want}.py"}
+    write(repo, {f"{BACKEND}/__init__.py": "x = 1\n"})
+    commit(repo)
+    assert select(repo, tmp_path)[1] == CONTRACT
+
+
+def test_a_common_file_name_counts_only_with_its_folder(repo, tmp_path):
+    write(
+        repo,
+        {
+            f"{BACKEND}/tests/test_bills.py": 'p = "alpha/README.md"\n',
+            "alpha/README.md": "x\n",
+            "beta/README.md": "x\n",
+        },
+    )
+    commit(repo)
+    write(repo, {"beta/README.md": "y\n"})
+    commit(repo)
+    assert select(repo, tmp_path)[1] == CONTRACT
+    write(repo, {"alpha/README.md": "y\n"})
+    commit(repo)
+    assert select(repo, tmp_path)[1] == CONTRACT | {"tests/test_bills.py"}
+
+
 def test_a_deleted_file_counts_as_changed(repo, tmp_path):
     (repo / BACKEND / "services/costs.py").unlink()
     commit(repo)
