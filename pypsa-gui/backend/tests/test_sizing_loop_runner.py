@@ -263,11 +263,17 @@ def _budget_activity(budget):
 
 
 def test_the_project_capex_budget_binds_inside_the_loop():
-    # A slack budget: the row is in every round's LP and the loop converges.
+    # A slack budget: the row is in every round's LP and the loop converges. The budget row read below is the last
+    # solve's, which holds the transformer at its library size, so it is what the whole plan costs up front.
     out, slack = _budget_activity(1e12)
     assert out["status"] == "converged" and slack
-    # Below what the converged sizes cost: the first round fits, a later one cannot, so the loop fails rather
-    # than reporting sizes that break the project's budget.
+    assert out["final"]["frozen"] == {"trafo": 125.0} and out["final"]["sizes"]["trafo"] == pytest.approx(125.0)
+    # That amount is enough for the plan.
+    out, enough = _budget_activity(slack[-1] * (1 + 1e-6))
+    assert out["status"] == "converged", out["verdict"]
+    assert enough[-1] == pytest.approx(slack[-1], rel=1e-5)
+    # Below it: the first round fits, a later one cannot, so the loop fails rather than reporting sizes that break
+    # the project's budget.
     out, tight = _budget_activity(0.9 * slack[-1])
     assert tight and tight[0] <= 0.9 * slack[-1] + 1e-3
     assert out["status"] == "failed", out["verdict"]
