@@ -237,3 +237,11 @@ def test_the_filter_design_names_its_pairs_only_where_it_is_not_judged(
     results = {"harmonic_filter": {"rows": [{"note": note}]}}
     design = ce._links_reason(tmp_path, results)["harmonic_filter"]
     assert design.get("open_links") == (None if judged else [pair])
+
+
+def test_a_run_without_an_investment_or_a_filter_design_only_gets_the_reason(tmp_path):
+    manifest = {ce.cs.UNSTATED: {"a": ["grid_export", "grid_import"]}}
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
+    bare = {"investment": None, "harmonic_filter": None}
+    out = ce._links_reason(tmp_path, dict(bare))
+    assert out.pop("links_reason") and out == bare
