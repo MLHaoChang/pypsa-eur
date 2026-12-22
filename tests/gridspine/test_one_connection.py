@@ -262,6 +262,10 @@ def test_the_open_tie_rating_counts_one_connection_once():
 def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
     d = draft_campus(plant(texts))
     assert len(d.spec["campus"]["cables"]) == 2
+    # one text alone says nothing: both cables stay open
+    assert set(unstated_connections(plant(texts), d.spec)) == set(
+        d.spec["campus"]["cables"]
+    )
     assert [s for s in d.skipped if "opposite directions" in s] == [
         "The project does not say whether the links “grid_export” and “grid_import” are one connection. They join the "
         "same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If "
