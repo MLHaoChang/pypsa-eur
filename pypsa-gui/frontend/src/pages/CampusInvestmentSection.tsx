@@ -312,6 +312,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         <p className="text-[11px] text-muted mt-2">
           Reported alongside the hub's cost; the hub's optimisation is unchanged. Unresolved needs are priced but
           not summed.{open.length > 0 && ` Without ${open.length === 1 ? 'the need that is' : `the ${open.length} needs that are`} not judged.`}
+          {(r.investment ?? []).some(x => x.bays_as_drawn) && ' Switchgear bays are counted for the links as drawn.'}
         </p>
         {hub == null && (
           <p className="text-[11.5px] text-warn mt-1">
@@ -460,7 +461,7 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
               <td className="py-1 pr-3">
                 <div className="whitespace-nowrap">{x.need}</div>
                 {x.reason && x.status !== 'unresolved' && (
-                  <div data-testid="invest-reason" className="text-[11px] text-muted">{x.reason}</div>
+                  <div data-testid="invest-reason" className="text-[11px] text-muted">{x.bays_as_drawn ?? x.reason}</div>
                 )}
               </td>
               <td data-testid="invest-action" className="pr-3 whitespace-nowrap">{x.action || '—'}</td>

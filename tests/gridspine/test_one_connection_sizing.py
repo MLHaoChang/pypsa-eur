@@ -16,6 +16,7 @@ from gridspine.drivers.campus_study import (
     INVESTED_YAML,
     INVESTMENT_CSV,
     SIZING_TRAFO_CSV,
+    SPLIT_BAYS_NOTE,
     SPLIT_FAIL_NOTE,
     SPLIT_SIZE_NOTE,
     UNJUDGED_NOTE,
@@ -160,6 +161,22 @@ def test_compensation_that_is_bought_on_two_halves_says_what_may_cause_it(tmp_pa
     _reactive_not_judged(out, result)
     assert table["reason"][0].startswith(f"{SPLIT_SIZE_NOTE}{REASON}") and table["reason"][1] == ""
     assert set(table["status"]) == {"chosen"} and result["unresolved"] == []
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize(("texts", "bays"), [(None, 3), (("a", "b"), 3), ((ONE, ONE), 2)])
+def test_the_switchgear_at_two_halves_says_that_its_bays_are_as_drawn(tmp_path, texts, bays, method):
+    """A bay for each link and one for the grid: one too many when the two links are one connection."""
+    n, spec = site(texts)
+    out = run(tmp_path, n, spec=spec)
+    invest_campus(out, method=method)
+    table = pd.read_csv(out / INVESTMENT_CSV, keep_default_na=False).set_index("need")
+    grid = table.loc["switchgear GRID"]
+    assert grid["status"] == "chosen" and int(grid["units"]) == bays and float(grid["capex_eur"]) > 0
+    noted = table.index[table["reason"].str.contains(SPLIT_BAYS_NOTE, regex=False)]
+    assert set(noted) == ({"switchgear GRID", "switchgear POI"} if texts is None else set())
+    if texts is None:                                         # the park's own bus is not at the connection
+        assert grid["reason"].startswith(f"{SPLIT_BAYS_NOTE}{REASON}") and "switchgear PARK" in table.index
 
 
 @pytest.mark.parametrize("method", METHODS)

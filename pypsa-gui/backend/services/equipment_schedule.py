@@ -779,19 +779,22 @@ def _filters(run: Path) -> tuple[list, list]:
     return out, [assumption]
 
 
-def _not_judged(run: Path, rows: list) -> list:
+def _not_judged(run: Path, spec: dict, rows: list) -> list:
     """``rows`` with no rating or price on a transformer group or cable that
     may be part of one connection, as the run recorded it (``cs.UNSTATED``;
     a run from before it was recorded reads out of date). Compensation of
     0 Mvar is not judged either: "none needed" rests on the flow over the
-    two; a size above 0 stays, with the reason."""
+    two; a size above 0 stays, with the reason. So does the switchgear at the
+    ends of the pair, whose bays count both links (``bays_as_drawn``)."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
+    ends = {f"{b} switchgear" for b in cs.split_buses(spec, unstated or {})}
     for r in rows if unstated else ():
+        if r["asset"] in ends and r["kind"] == "switchgear" and r["rating"] is not None:
+            r["governing"] += f" {cs.SPLIT_BAYS_NOTE}{cs.unstated_reason(unstated)}"
+            r["bays_as_drawn"] = True  # JSON only
         # a group is its transformers' names joined by "+"
-        pair = {
-            x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated
-        }
+        pair = {x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated}
         if r["kind"] == "reactive" and r["rating"] is not None:
             why = cs.unstated_reason(unstated)
             if r["rating"] > 0:
@@ -837,7 +840,7 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
         rows += _switchgear(run, spec) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
-    rows = _not_judged(run, rows) + _units(spec)
+    rows = _not_judged(run, spec, rows) + _units(spec)
     if not expand and (run / LAYOUT_USED_FILE).is_file():
         rows = _fold(rows)
     for r in rows:

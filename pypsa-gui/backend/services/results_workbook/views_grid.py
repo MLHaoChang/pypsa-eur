@@ -334,6 +334,9 @@ def _electrical_design(run, project) -> ViewData | None:
         if open_:
             d.notes.append(f"{run.name}: the electrical costs leave out {', '.join(open_)}: not judged, because two "
                            "links may be one connection.")
+        if any(r.get("bays_as_drawn") for r in res.get("investment") or []):
+            d.notes.append(f"{run.name}: the electrical costs count the switchgear bays for the links as drawn; there can "
+                           "be fewer, because two links may be one connection.")
     elif res.get("investment") is None:
         d.notes.append(f"{run.name}: the last run did not invest; no costs.")
     d.keys.append(Key("Unresolved needs", "count",

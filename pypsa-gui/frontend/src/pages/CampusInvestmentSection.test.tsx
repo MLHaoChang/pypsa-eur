@@ -248,7 +248,8 @@ describe('investment: unresolved needs and history', () => {
     const open = { reason: `Not judged: ${why}`, not_judged: why }
     const none = { library_id: null, kind: 'none', units: 0, capex_eur: 0, annualised_eur_per_a: 0, status: 'unresolved' as const }
     api.state.mockResolvedValue(stateWith(results({
-      investment: [row({ need: 'cable A', ...none, ...open }), row({ need: 'cable B', ...none, ...open })],
+      investment: [row({ need: 'cable A', ...none, ...open }), row({ need: 'cable B', ...none, ...open }),
+        row({ need: 'switchgear GRID', reason: `Bays: ${why}`, bays_as_drawn: 'Bays are counted for the links as drawn.' })],
       unresolved: [{ need: 'cable A', ...open }, { need: 'cable B', ...open }],
     })))
     renderPanel()
@@ -256,7 +257,11 @@ describe('investment: unresolved needs and history', () => {
     expect(box.textContent).toBe('2 needs are not judged: nothing is bought and no price is given'
       + 'cable A, cable B: The project does not say whether the links “a” and “b” are one connection.')
     expect(screen.queryByTestId('unresolved')).toBeNull()
-    expect(document.body.textContent).toContain('Without the 2 needs that are not judged.')
+    expect(document.body.textContent).toContain(
+      'Without the 2 needs that are not judged. Switchgear bays are counted for the links as drawn.')
+    // the reason stands once, in the box
+    expect(screen.getByTestId('invest-switchgear GRID').textContent).toContain('Bays are counted for the links as drawn.')
+    expect(screen.getByTestId('invest-switchgear GRID').textContent).not.toContain(why)
     const line = screen.getByTestId('invest-cable A')
     expect(line.textContent).toMatch(/——no\s*not judged$/)
     expect(line.className).not.toMatch(/danger/)

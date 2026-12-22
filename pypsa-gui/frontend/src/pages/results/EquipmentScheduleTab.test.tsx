@@ -91,6 +91,11 @@ describe('Hand-off › Equipment schedule', () => {
       row({ kind: 'compensation', rating: 0, quantity: 0, capex_eur: null, library_id: null })] })
     renderTab()
     expect((await screen.findByTestId('schedule-total')).textContent).toMatch(/ 2 priced rows: €.* · Without 2 items that have no price$/)
+    cleanup()
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [{ ...priced, bays_as_drawn: true }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-total')).textContent)
+      .toMatch(/ 1 priced row: €.* · Switchgear bays are counted for the links as drawn$/)
   })
 
   it('says in words when the schedule is out of date', async () => {

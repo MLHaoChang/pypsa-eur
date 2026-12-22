@@ -128,8 +128,35 @@ def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
             "not_judged", None, None, "not sized"))
 
 
+def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
+    """Every reader with a total: one bay too many is priced when the two links are one connection."""
+    project, run = open_run
+    ends = {f"switchgear {b}" for b in cs_ends(run)}
+    rows = [r for r in ce.get_state(project)["results"]["investment"] if r["need"].startswith("switchgear ")]
+    bought = {r["need"] for r in rows if r["status"] == "chosen"}
+    assert ends & bought and {r["need"] for r in rows if r.get("bays_as_drawn")} == ends & bought
+    assert {r["bays_as_drawn"] for r in rows if r.get("bays_as_drawn")} == {
+        "Bays are counted for the links as drawn; there can be fewer once this is stated."}
+    said = [r for r in es.for_project(project)["rows"] if r["kind"] == "switchgear"]
+    marked = [r for r in said if r.get("bays_as_drawn")]
+    assert marked and {f"switchgear {r['asset'].removesuffix(' switchgear')}" for r in marked} <= ends
+    assert all(ce.cs.SPLIT_BAYS_NOTE in r["governing"] and LINKS in r["governing"] for r in marked)
+    assert not any(ce.cs.SPLIT_BAYS_NOTE in r["governing"] for r in said if r not in marked)
+    assert "count the switchgear bays for the links as drawn" in str(V._electrical_design(RUN, project).notes)
+
+
+def cs_ends(run):
+    """The two buses of the connection that is not stated."""
+    spec = ce.yaml.safe_load((run / ce.cs.CAMPUS_YAML).read_text())["campus"]
+    ends = ce.cs.split_buses(spec, ce.cs.run_unstated(run))
+    assert len(ends) == 2
+    return ends
+
+
 def test_the_equipment_schedule_of_a_stated_connection_is_sized(hub):  # noqa: F811
-    _study(hub, texts=("a", "b"))
+    run = _study(hub, texts=("a", "b"))
+    assert not ce.cs.run_unstated(run) and "as drawn" not in json.dumps(es.for_project(hub)["rows"])
+    assert not any("bays_as_drawn" in r for r in ce.get_state(hub)["results"]["investment"])
     rows = _pair(pd.DataFrame(es.for_project(hub)["rows"]), "asset")
     assert rows["rating"].notna().all() and "not_judged" not in set(rows["flag"])
 

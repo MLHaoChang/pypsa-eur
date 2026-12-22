@@ -139,6 +139,8 @@ export interface InvestmentRow {
   reason: string | null
   /** Why nothing is bought for the need: two links may be one connection. */
   not_judged?: string
+  /** Switchgear with a bay for each link as drawn: the short note, shown in place of `reason`. */
+  bays_as_drawn?: string
   action?: InvestAction | '' | null
   // Plan C14, one row per purchase; absent in a run from before it.
   /** 0 for a kept existing asset, 1 for the first buy, k for later ones. */
@@ -1414,6 +1416,8 @@ export interface EquipmentScheduleRow {
   capex_eur: number | null
   /** Switchgear only: the rated peak (ip) of the chosen rating, kA. */
   rated_peak_ka?: number | null
+  /** Switchgear only: the quantity counts two links that may be one connection. */
+  bays_as_drawn?: boolean
 }
 export interface EquipmentScheduleAssumption {
   applies_to: string; name: string; label: string; value: unknown; unit: string; source: string

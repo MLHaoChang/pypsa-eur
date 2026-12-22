@@ -237,6 +237,7 @@ SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
 #: The same on compensation that is bought: as one connection the site can need more or less of it.
 SPLIT_SIZE_NOTE = "Sized for the flow over the links as drawn; the size can go up or down once this is stated: "
 #: The same on a row of a screen that reads impedances and fault levels: a clear that does not count, and the rest.
+SPLIT_BAYS_NOTE = "Bays are counted for the links as drawn; there can be fewer once this is stated: "
 SCREEN_UNJUDGED_NOTE = "Not judged: links that may be one connection count as two"
 SCREEN_SPLIT_NOTE = "Links that may be one connection count as two here, which may be the only cause"
 SPLIT_FAULT_NOTE = "Links that may be one connection count as two here, which gives the higher fault level."
@@ -511,6 +512,25 @@ def _reactive_not_judged(run_dir, out: dict) -> None:
         table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
         out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
     table.loc[bought, "reason"] = [_join_note(f"{SPLIT_SIZE_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
+
+
+def split_buses(spec: dict, unstated: dict) -> set:
+    """The buses at the ends of the elements of ``unstated`` (``run_unstated``) in a campus file's ``campus``:
+    each has a switchgear bay for every link as drawn."""
+    ends = ("hv_bus", "lv_bus", "from_bus", "to_bus")
+    return {str(e[k]) for section in ("transformers", "cables") for eid, e in (spec.get(section) or {}).items()
+            if str(eid) in unstated for k in ends if k in e}
+
+
+def _bays_as_drawn(run_dir, table: pd.DataFrame) -> None:
+    """The switchgear bought at the ends of a connection that is not stated says that its bays count both links
+    (``table`` is changed). The rating stays: it is chosen for the fault level, which is the higher side as drawn."""
+    unstated = run_unstated(run_dir)
+    if unstated:
+        at = {f"switchgear {b}" for b in split_buses(_run_campus_spec(run_dir)["campus"], unstated)}
+        bought = table["need"].isin(at) & (table["status"] == "chosen")
+        table.loc[bought, "reason"] = [_join_note(f"{SPLIT_BAYS_NOTE}{unstated_reason(unstated)}", r)
+                                       for r in table.loc[bought, "reason"]]
 
 
 def _require(run_dir: Path, name: str) -> Path:
@@ -1173,6 +1193,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     build_campus(out["spec"])                                # the invested file must build before it is written
     out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _reactive_not_judged(run_dir, out)
+    _bays_as_drawn(run_dir, out["investment"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))

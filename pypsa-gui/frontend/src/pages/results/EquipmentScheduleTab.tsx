@@ -75,6 +75,7 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
       <p className="text-[11px] mt-2 tabular-nums" data-testid="schedule-total">
         Capex total of the {priced.length} priced {priced.length === 1 ? 'row' : 'rows'}: {money(total, 'EUR')}
         {unpriced > 0 && <span className="text-muted"> · Without {unpriced} {unpriced === 1 ? 'item that has' : 'items that have'} no price</span>}
+        {rows.some(r => r.bays_as_drawn) && <span className="text-muted"> · Switchgear bays are counted for the links as drawn</span>}
       </p>
     </>
   )

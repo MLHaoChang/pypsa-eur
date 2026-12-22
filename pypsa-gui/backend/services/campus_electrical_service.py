@@ -1159,7 +1159,8 @@ def _links_reason(run: Path, results: dict) -> dict:
     """``results`` with what the app shows where two links may be one connection (``cs.UNSTATED``):
     ``links_reason``, the reason once, and on each compliance row that rests on them ``links_note``, the row's
     own short sentence, and ``as_drawn``, its figures. ``not_judged`` is the bare reason on a compliance, sizing,
-    investment or unresolved row, ``open_links`` the pairs, on the filter design. The tables keep their full sentences; a run without such
+    investment or unresolved row, ``open_links`` the pairs, on the filter design; ``bays_as_drawn``, the short
+    note of switchgear with a bay per link. The tables keep their full sentences; a run without such
     links is unchanged."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
@@ -1180,6 +1181,10 @@ def _links_reason(run: Path, results: dict) -> dict:
             if said.startswith(cs.UNJUDGED_NOTE):          # a compliance detail goes on with the row's own figures
                 r["not_judged"] = (cs.unstated_reason(unstated) if column.startswith("detail")
                                    else said.removeprefix(cs.UNJUDGED_NOTE))
+    for r in results.get("investment") or []:
+        note = f"{cs.SPLIT_BAYS_NOTE}{results['links_reason']}"
+        if str(r.get("reason") or "").startswith(note):    # the reason itself stands once, below the table
+            r["bays_as_drawn"] = f"{cs.SPLIT_BAYS_NOTE.rstrip(': ')}{r['reason'].removeprefix(note)}."
     design = results.get("harmonic_filter") or {}
     if any(str(r.get("note") or "").startswith(cs.UNJUDGED_NOTE) for r in design.get("rows") or []):
         design["open_links"] = [list(p) for p in dict.fromkeys(map(tuple, unstated.values()))]
