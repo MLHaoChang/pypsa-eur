@@ -116,6 +116,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.static.campus_compliance import UNSOLVED
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
@@ -123,6 +124,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
+    from gridspine.static.switches import position_text, short_reason
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -132,6 +134,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = SWITCH_BLOCKS = NOT_CALCULATED = None
+    UNSOLVED = position_text = short_reason = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1160,8 +1163,6 @@ def _unsolved(run: Path) -> dict | None:
     the grid-code table it shows (after the measures, if there are any) names
     one with equipment out; ``older``, the study had such a case and is from
     before its table said so. None when there is nothing to say."""
-    from gridspine.static.campus_compliance import UNSOLVED
-
     def said(name, column="detail"):
         return [d for d in pd.read_csv(run / name)[column].fillna("") if UNSOLVED in d]
 
@@ -1254,8 +1255,6 @@ def _results(run: Path):
 def _fault_levels(run: Path):
     """The fault levels; with switches ``position`` says in which switch position the highest current of a bus
     occurs ("" for the normal one)."""
-    from gridspine.static.switches import position_text
-
     rows = _read_csv(run / cs.SHORT_CIRCUIT_CSV)
     for r in rows or []:
         if isinstance(r.get("ikss_max_moved"), str):
@@ -1265,8 +1264,6 @@ def _fault_levels(run: Path):
 
 def _with_short(rows, column):
     """``rows`` with ``column`` (why hours have no result) also as its first sentence, ``<column>_short``."""
-    from gridspine.static.switches import short_reason
-
     for r in rows or []:
         if r.get(column):
             r[f"{column}_short"] = short_reason(r[column])

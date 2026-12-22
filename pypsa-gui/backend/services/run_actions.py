@@ -1977,9 +1977,9 @@ def contingency(project, task, revision: int) -> dict:
 def _before_measures(detail: str) -> str:
     """The as-is ``detail`` as what the measures changed: its cases without a
     load flow solution are those before them."""
-    from gridspine.static.campus_compliance import UNSOLVED
+    from services import campus_electrical_service as ce
 
-    return detail.replace(f"{UNSOLVED} in ", f"{UNSOLVED} before the measures in ")
+    return detail.replace(f"{ce.UNSOLVED} in ", f"{ce.UNSOLVED} before the measures in ")
 
 
 def _text(v):
