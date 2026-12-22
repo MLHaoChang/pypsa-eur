@@ -51,6 +51,7 @@ def net(hours=24) -> pypsa.Network:
     apply_parts(n, "StorageUnit", "bat",
                 {"inv_power_overnight": 100.0, "inv_power_lifetime": 10.0, "inv_power_fom_share": 0.02,
                  "inv_energy_overnight": 50.0, "inv_energy_lifetime": 25.0}, discount_rate=0.07)
+    n.generators["p_nom_max"] = n.storage_units["p_nom_max"] = 100.0      # the pre-flight check wants a finite one
     return n
 
 
@@ -273,7 +274,8 @@ def _legs(lp, **fin):
     from models.finance import FinanceInputs
     from services.finance.engine import rate_legs
 
-    return rate_legs(FinanceInputs.model_validate({"wacc_nominal": 0.07, "inflation": 0.02, **fin}), lp)
+    return rate_legs(FinanceInputs.model_validate({"financial_close": "2026-01-01", "wacc_nominal": 0.07,
+                                                    "inflation": 0.02, **fin}), lp)
 
 
 def test_the_rate_check_names_an_inflation_the_sizing_left_out():

@@ -2058,6 +2058,14 @@ def ppa_dispatch_hash(cfg: CommercialConfig, version: int = _H.HASH_VERSION) -> 
                       "site_party": cfg.site_party}, version=version)
 
 
+def ppa_lp_prices(n, frame: pd.DataFrame) -> pd.DataFrame:
+    """The committed PPA prices as the objective charged them: `constant_money` at the solve's inflation."""
+    inflation = (n.meta.get(META_PPA) or {}).get("inflation")
+    if not inflation or not isinstance(n.snapshots, pd.MultiIndex):
+        return frame
+    return frame.apply(lambda p: constant_money(p, n.snapshots.get_level_values(0), inflation))
+
+
 def add_ppa_terms(n) -> None:
     """objective += Σ_t w_t · price_t · p_gen,t for the dispatch PPAs, weighted
     as PyPSA weights a marginal cost: the snapshot's objective weight, times
@@ -2087,6 +2095,16 @@ def add_ppa_terms(n) -> None:
     da = xr.DataArray(coef, coords={"snapshot": p.coords["snapshot"], "name": gens},
                       dims=("snapshot", "name"))
     m.objective += (p * da).sum()
+
+
+def constant_money(price, years, inflation: float):
+    """A contract's nominal price per snapshot in the money of the first modelled year, the money of every other
+    cost in the LP (REAL-RATE-1). Unchanged without an inflation, and with `years` None: one modelled year is its
+    own base year."""
+    if not inflation or years is None:
+        return price
+    years = np.asarray(years, dtype=float)
+    return price / (1.0 + inflation) ** (years - years.min())
 
 
 def _ppa_dispatch_spec(n, cfg: CommercialConfig) -> dict[str, np.ndarray] | None:
@@ -2202,6 +2220,7 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
     group_net = _group_net_spec(n, cfg)
     refuse_windowed_terms(demand, tier_spec, solve_strategy, multi_period, capacity)
     ppa_adders = _ppa_dispatch_spec(n, cfg) or {}
+    ppa_years = n.snapshots.get_level_values(0) if isinstance(n.snapshots, pd.MultiIndex) else None
     has_price = cfg.export_price_ref is not None
     price = _export_price(n, cfg) if has_price else None
     if cfg.import_price_ref is not None:
@@ -2240,7 +2259,7 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
         # An objective term, not a marginal-cost adder: a CO2 price (or any
         # other writer of `marginal_cost`) cannot clobber it, nor it them
         # (WP2.2d review #1).
-        setattr(n, PPA_SPEC_ATTR, ppa_adders)
+        setattr(n, PPA_SPEC_ATTR, {g: constant_money(p, ppa_years, inflation) for g, p in ppa_adders.items()})
 
         def undo_ppa() -> None:
             if hasattr(n, PPA_SPEC_ATTR):
@@ -2357,6 +2376,10 @@ def materialise_poc_prices(n, commercial: dict | CommercialConfig | None,
             n.meta[META_PPA] = {"contracts": [c.id for c in dispatch_ppas(cfg)],
                                 "generators": sorted(ppa_adders),
                                 "hash": ppa_dispatch_hash(cfg), "hash_version": _H.HASH_VERSION}
+            if inflation and ppa_years is not None:
+                # The frame stays the contract's own price (settlement and billing read it); this says what the
+                # objective charged (`ppa_lp_prices`).
+                n.meta[META_PPA]["inflation"] = float(inflation)
         else:
             if n.generators_t.get(PPA_PRICE_ATTR) is not None:
                 n.generators_t[PPA_PRICE_ATTR] = pd.DataFrame(index=n.snapshots)

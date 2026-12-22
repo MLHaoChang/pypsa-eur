@@ -224,6 +224,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.solver.periodized_costs import stored_basis
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2819,7 +2820,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     lp = LpBasis(discount_rate=lp_rate,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
-                 asset_discount_rates=rates)
+                 asset_discount_rates=rates,
+                 annuity_rate_basis=getattr(cfg, "annuity_rate_basis", None) or stored_basis(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
                        templates=tuple(templates), assets=assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),
@@ -2896,6 +2898,9 @@ def _canon(o):
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]
+        # REAL-RATE-1: the annuity's basis is an input only where it moves the rate (`goal_free_config`).
+        if isinstance(o, LpBasis) and (o.annuity_rate_basis != "real" or not o.inflation_rate):
+            del out["annuity_rate_basis"]
         # A line that is not a difference line (IPP ticket 01) keeps its hash.
         if isinstance(o, TemplateLine) and o.price_qty_mwh is None:
             del out["price_qty_mwh"]

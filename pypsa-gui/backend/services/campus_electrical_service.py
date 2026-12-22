@@ -1304,13 +1304,19 @@ def _states_discount_rate(project) -> bool:
 
 
 def _project_rate(cfg) -> float:
+    """The project's rate, made real: the campus library's costs are constant money, like the sizing's."""
+    from services.solver.periodized_costs import rates_in_force
+
     rate = getattr(cfg, "discount_rate", None)
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate < 1:
         raise HTTPException(
             status_code=422,
             detail=f"the project's discount rate {rate!r} (solver config) must lie in [0, 1) for the campus "
                    "asset library; change it in the solver settings")
-    return float(rate)
+    try:
+        return rates_in_force(cfg).real()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
 
 
 def _engine_library(project, d: Path) -> tuple:

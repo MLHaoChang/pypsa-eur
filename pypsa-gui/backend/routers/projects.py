@@ -1533,7 +1533,7 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
     import pypsa
 
     from services.network_crud import rederive_imported_parts
-    from services.solver.periodized_costs import rate_in_force
+    from services.solver.periodized_costs import rate_in_force, rates_in_force
     from services.solver_service import SolverConfig
 
     if "solver_config.json" in zf.namelist():
@@ -1543,8 +1543,9 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
                 raise ValueError("not an object")
             # The raw value, before the dataclass coerces it: a bool or a string is not a rate (GK B 63).
             # A null is refused here as on project load (TCU 12): one reader, `rate_in_force`.
-            rate = rate_in_force(loaded["discount_rate"]) if "discount_rate" in loaded \
-                else float(_solver_config_from_dict(loaded).discount_rate)
+            if "discount_rate" in loaded:
+                rate_in_force(loaded["discount_rate"])
+            rate = rates_in_force(_solver_config_from_dict(loaded))
         except Exception as exc:  # noqa: BLE001 - any unreadable settings file refuses, by name
             raise HTTPException(422, {
                 "error_kind": "import_unreadable",
@@ -2164,7 +2165,7 @@ def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, project_name: str) -> N
     cannot take (a null included), as the bundle import refuses it (TCU 12). Called before anything is reset,
     so the open project stays as it was. A missing key is the default, not a null; an unreadable file is
     left to the loader."""
-    from services.solver.periodized_costs import rate_in_force
+    from services.solver.periodized_costs import rate_in_force, rates_in_force
 
     if not cfg_path.exists():
         return
@@ -2176,6 +2177,7 @@ def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, project_name: str) -> N
         return
     try:
         rate_in_force(data["discount_rate"])
+        rates_in_force(data).real()
     except ValueError as exc:
         raise HTTPException(422, {
             "code": "invalid_solver_config_rate",

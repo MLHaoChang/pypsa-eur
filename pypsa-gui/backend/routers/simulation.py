@@ -173,6 +173,7 @@ from services.solver_service import (
 )
 from services import study_state as _study_state
 from services.ac_pf_service import run_ac_pf_stage
+from services.solver.periodized_costs import rates_in_force
 from services.validation_service import has_errors, rolling_window_problems, validate_for_run
 from starlette.responses import StreamingResponse
 
@@ -636,6 +637,7 @@ def _gate_user_code(submitted: dict, db, actor) -> None:
         )
 
 
+_RATE_KEYS = frozenset({"discount_rate", "inflation_rate", "annuity_rate_basis"})
 _ROLLING_KEYS = frozenset({"solve_strategy", "rolling_horizon", "rolling_overlap"})
 # `error_kind` literals (the tool-error manifest derives kinds from them): the
 # chat forwards the kind, and the EditCard preview re-raises it before a card.
@@ -818,6 +820,13 @@ def update_solver_config(
             if problems:
                 kind, message = problems[0]
                 raise HTTPException(422, {**_ROLLING_REFUSALS[kind], "message": message})
+        if any(submitted[k] != stored.get(k) for k in _RATE_KEYS & submitted.keys()):
+            # The rate and the inflation refuse alike, whichever of them this PUT sets.
+            try:
+                rates_in_force(merged).real()
+            except ValueError as exc:
+                raise HTTPException(422, {"code": "invalid_discount_rate", "error_kind": "invalid_discount_rate",
+                                          "message": f"Refused: {exc}. Nothing was changed."}) from exc
         _state["solver_config"] = SolverConfig(**merged)
         # LC-40 (LC40-COUNTER-1): a solver-config change moves the same edit
         # counter as a network edit, so every stale reader sees it. At the

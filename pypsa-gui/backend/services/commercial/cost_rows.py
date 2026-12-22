@@ -259,7 +259,7 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
             block["ppa_settlement"] = None
             flags.append("ppa_settlement_not_established")
         else:
-            amount = (n.snapshot_weightings.objective * (p[gens] * frame[gens]).sum(axis=1))
+            amount = (n.snapshot_weightings.objective * (p[gens] * _lp.ppa_lp_prices(n, frame[gens])).sum(axis=1))
             per = (amount.groupby(level=0).sum().items()
                    if isinstance(n.snapshots, pd.MultiIndex) else [(None, amount.sum())])
             for period, v in per:

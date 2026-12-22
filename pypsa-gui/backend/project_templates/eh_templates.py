@@ -189,13 +189,15 @@ def _tag_columns(n) -> None:
 # schema (overnight parts; PyPSA or `derive.apply_parts` annuitises them at
 # the pack's discount rate), never from an annualised literal.
 TEMPLATE_PACK_VERSION = "2026-12-07"
+#: What every template's finance block and solve take off its nominal 7 % (`with_inflation`).
+INFLATION = 0.02
 
 
 def _price(n, component: str, name: str, technology: str) -> None:
     """Price one candidate from the pack (`defaults_pack.pricing.price_from_pack`)."""
     from services.library.defaults_pack.pricing import price_from_pack
 
-    price_from_pack(n, component, name, technology, version=TEMPLATE_PACK_VERSION)
+    price_from_pack(n, component, name, technology, version=TEMPLATE_PACK_VERSION, inflation=INFLATION)
     # DC 21 M1: the pack technology it was priced as, for the mix classifier
     # (`services.study_chain.mix.TECHNOLOGY`). Label only: no solve reads it.
     # The column starts blank, never NaN, so a row reads the same whichever
@@ -1030,7 +1032,7 @@ def _dc_finance(plan: _DcPlan) -> dict:
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
         "replacement_rule": "part_lifetimes",
         "terminal_value": {"method": "remaining_life_annuity"},
-        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": 0.02,
+        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": INFLATION,
     }
 
 
@@ -1696,7 +1698,7 @@ def _mg_finance(planning: Planning | None = None) -> dict:
         "tax_losses": "offset_other_income", "financing_fee_tax": "not_deducted",
         "replacement_rule": "part_lifetimes",
         "terminal_value": {"method": "remaining_life_annuity"},
-        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": 0.02,
+        "wacc_nominal": 0.07, "cost_of_equity": 0.07, "inflation": INFLATION,
     }
 
 
@@ -2552,7 +2554,14 @@ def solver_config(template_id: str, planning: Planning | None = None) -> dict:
                 template_id, _SOLVER_CONFIG_BUILT[template_id]() if key == template_id
                 else _SOLVER_CONFIG_BUILT[template_id](planning), _planned(template_id, planning))
         built = copy.deepcopy(_BUILT_CACHE[key])
-    return {**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built}
+    return with_inflation({**SOLVER_CONFIG, **SOLVER_CONFIG_EXTRA.get(template_id, {}), **built})
+
+
+def with_inflation(cfg: dict) -> dict:
+    """``cfg`` with its finance block's inflation in the solve too, so the sizing and the finance step use one
+    real rate (REAL-RATE-1)."""
+    inflation = (cfg.get("finance") or {}).get("inflation")
+    return cfg if inflation is None else {**cfg, "inflation_rate": inflation, "annuity_rate_basis": "real"}
 
 
 def _with_ccgt_degradation(cfg: dict, template_id: str, planning: Planning | None, load_spec) -> dict:

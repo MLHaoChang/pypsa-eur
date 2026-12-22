@@ -201,14 +201,14 @@ def test_solve_ppa_refusals():
 
 
 @pytest.mark.parametrize("lp,fin,state,legs", [
-    (LpBasis(0.07), {}, True, {"discount_rate": "ok", "asset_rates": "ok", "inflation": "n/a"}),
-    (LpBasis(0.06), {}, False, {"discount_rate": "differs"}),
-    (LpBasis(0.07, asset_discount_rates={"pv": 0.05, "bess": None}), {}, False, {"asset_rates": "differs"}),
+    (LpBasis(0.07, 0.02), {}, True, {"discount_rate": "ok", "asset_rates": "ok", "inflation": "ok"}),
+    (LpBasis(0.06, 0.02), {}, False, {"discount_rate": "differs"}),
+    (LpBasis(0.07, 0.02, asset_discount_rates={"pv": 0.05, "bess": None}), {}, False, {"asset_rates": "differs"}),
     (LpBasis(0.07, 0.03, True), {}, False, {"inflation": "differs"}),
     (LpBasis(0.07, 0.02, True), {}, True, {"inflation": "ok"}),
     (LpBasis(0.07, 0.02, True), {"inflation": None}, None, {"inflation": None}),
     (None, {}, None, {"discount_rate": None}),
-    (LpBasis(0.07), {"wacc_nominal": None}, None, {"discount_rate": None}),
+    (LpBasis(0.07, 0.02), {"wacc_nominal": None}, None, {"discount_rate": None}),
 ])
 def test_the_wacc_gate_states(lp, fin, state, legs):
     g = wacc_gate(_case(lp=lp, fin_over=fin))

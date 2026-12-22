@@ -163,7 +163,7 @@ def price_stats(case: str = "base") -> dict:
 def _price(n, component: str, name: str, technology: str) -> None:
     from services.library.defaults_pack.pricing import price_from_pack
 
-    price_from_pack(n, component, name, technology, version=PACK_VERSION)
+    price_from_pack(n, component, name, technology, version=PACK_VERSION, inflation=FINANCE["inflation"])
 
 
 def build_eh_ipp_hybrid(load_spec=None, planning=None) -> "pypsa.Network":  # noqa: F821

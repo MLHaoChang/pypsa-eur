@@ -764,7 +764,7 @@ def solver_config(p: dict, n: pypsa.Network | None = None) -> dict:
            "discount_rate": DISCOUNT_RATE, **commercial_and_finance(p, n)}
     if island_scenarios(p):
         cfg["island_constraints"] = True
-    return cfg
+    return _T.with_inflation(cfg)
 
 
 # ── The island sidecar ──────────────────────────────────────────────────────

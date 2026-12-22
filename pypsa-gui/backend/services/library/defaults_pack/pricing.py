@@ -273,17 +273,26 @@ def _value(pack, key: str) -> float:
 
 
 def price_from_pack(n, component: str, name: str, technology: str, *,
-                    version: str, region: str | None = None) -> dict[str, Any]:
+                    version: str, region: str | None = None, project_rate: float | None = None,
+                    inflation: float = 0.0) -> dict[str, Any]:
     """Write `technology`'s pack costs onto `n.<component>.loc[name]`; return what was written with
     the pack's id, version and hash, and the annual charge: `capital_cost` (the annuity alone),
     `fom_cost` and `annualised_cost_eur_per_mw_yr` (their sum, what the LP charges per MW-year). Raises `KeyError` for a technology the pack does not price.
     `region` (explicit; None is the EU pack) prices from that region's pack, `version` being its
     date; a money row the region lacks raises `MissingRegionalRow` before anything is written, the
-    EU row is never substituted."""
+    EU row is never substituted.
+    `project_rate` (the project's real rate) prices the annual charge instead of the pack's rate, and leaves the
+    asset's own `discount_rate` blank, so the solve annuitises it at the project's too. `inflation`: the
+    project's, when the pack's rate is written as the asset's nominal one; the annual charge is then the real one."""
+    from services.asset_schema.derive import Rates
+
     pack = load_defaults_pack(version, region=region)
     if not pack.typed:
         raise LegacyPackVersion(pack.version, typed_successor(pack.version, region))
-    rate = float(pack.finance.discount_rate.value)
+    rate = float(pack.finance.discount_rate.value) if project_rate is None else float(project_rate)
+    charged = Rates(rate, inflation).real() if project_rate is None else rate
+    own_rate = rate if project_rate is None else float("nan")
+    rate_source = {"discount_rate": (None, 1.0)} if project_rate is None else {}
     df = getattr(n, component)
     currency = pack.region_info.currency if pack.region_info is not None else pack.finance.currency
     stamp = {"technology": technology, "pack_id": pack.pack_id, "pack_version": pack.version,
@@ -301,12 +310,12 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
         parts = {f"inv_{part}_{field}": _value(pack, f"{technology}.{part}.{field}")
                  for part in names for field in ("overnight", "lifetime", "fom_share")}
         rows = {part: _row(pack, f"{technology}.{part}.overnight") for part in names}
-        df.at[name, "discount_rate"] = rate
-        apply_parts(n, cls, name, parts, discount_rate=rate)
+        df.at[name, "discount_rate"] = own_rate
+        apply_parts(n, cls, name, parts, discount_rate=charged)
         _stamp(n, cls, name, pack,
                {**{f"inv_{part}_{field}": (_row(pack, f"{technology}.{part}.{field}"), 1.0)
                    for part in names for field in ("overnight", "lifetime", "fom_share")},
-                "discount_rate": (None, 1.0)},
+                **rate_source},
                money=tuple(f"inv_{part}_overnight" for part in rows))
         for part, row in rows.items():
             _annotate(n, cls, name, f"inv_{part}_overnight", row)
@@ -333,7 +342,7 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
     written = {"overnight_cost": overnight,
                "lifetime": _value(pack, f"{technology}.investment.lifetime"),
                "fom_cost": overnight * _value(pack, f"{technology}.investment.fom_share"),
-               "discount_rate": rate, "capital_cost": 0.0}
+               "discount_rate": own_rate, "capital_cost": 0.0}
     for col, v in written.items():
         df.at[name, col] = v
     _stamp(n, _CLASS.get(component, component), name, pack,
@@ -341,7 +350,7 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
             "lifetime": (_row(pack, f"{technology}.investment.lifetime"), 1.0),
             # FOM per MW: the overnight cost × the share's range
             "fom_cost": (_row(pack, f"{technology}.investment.fom_share"), overnight),
-            "discount_rate": (None, 1.0)},   # capital_cost: derived on every class
+            **rate_source},   # capital_cost: derived on every class
            money=("overnight_cost", "fom_cost"))
     _annotate(n, _CLASS.get(component, component), name, "overnight_cost", over_row)
     if scale_col is not None:
@@ -363,8 +372,8 @@ def price_from_pack(n, component: str, name: str, technology: str, *,
     # (its meaning everywhere in the GUI; the column itself stays 0, PyPSA annuitises
     # `overnight_cost`), `fom_cost` beside it, and their sum. A regional sum is in the region's
     # money, not EUR.
-    annuity = overnight * _annuity(rate, written["lifetime"])
-    return {**stamp, **written, "capital_cost": annuity, "scale": scale,
+    annuity = overnight * _annuity(charged, written["lifetime"])
+    return {**stamp, **written, "discount_rate": rate, "capital_cost": annuity, "scale": scale,
             "money_year": over_row.money_year, "capacity_basis": over_row.capacity_basis,
             "includes_grid_connection": over_row.includes_grid_connection,
             "connection_fee_review": _review(over_row.includes_grid_connection),

@@ -148,9 +148,17 @@ def _carriers(n):
 def source(ctx, entity):
     """Called under the network lock; every asset is captured, the entity filter comes later."""
     from harness.calculations import _number
-    from services.asset_schema.derive import has_parts
+    from services.asset_schema.derive import effective_discount_rate, has_parts
+    from services.solver.periodized_costs import rates_on
+    from services.solver_service import SolverConfig
 
     n = ctx.network
+    rates = rates_on(n, (ctx.solver_state or {}).get("solver_config") or SolverConfig())
+
+    def _real(own):
+        """The rate the solve annuitised an asset at: its own, made real (None stays an unstated rate)."""
+        return None if own is None else effective_discount_rate(own, rates)
+
     index = profile_common.single_period_index(n)
     if getattr(n, "has_scenarios", False):
         # Stochastic objectives weight each scenario by its probability; not modelled here.
@@ -204,7 +212,7 @@ def source(ctx, entity):
                 "overnight_cost": None
                 if overnight is None or overnight != overnight
                 else _number(overnight),
-                "discount_rate": _number(row.get("discount_rate")),
+                "discount_rate": _real(_number(row.get("discount_rate"))),
                 "lifetime": _number(row.get("lifetime")),
                 "marginal": None,
                 "dispatch": None,

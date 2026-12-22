@@ -309,12 +309,14 @@ def scale_capex(case: FinanceCase, f: float, *, asset: str | None = None,
 class LpBasis:
     """What the dispatch LP's annuities used (plan C10): the config's discount
     rate, its inflation and whether `auto_discount_periods` was on, and each
-    owner asset's own `discount_rate` (None = none set)."""
+    owner asset's own `discount_rate` (None = none set). `annuity_rate_basis` is
+    `SolverConfig`'s: "nominal" is an annuity that left the inflation out."""
 
     discount_rate: float | None
     inflation_rate: float | None = None
     auto_discount_periods: bool = False
     asset_discount_rates: dict[str, float | None] = field(default_factory=dict)
+    annuity_rate_basis: str = "real"
 
 
 # Campus equipment an owner buys outside the network (IC G2 plan G-4): its kinds and

@@ -182,7 +182,7 @@ def build_eh_ammonia_staged(T, planning=None) -> "pypsa.Network":  # noqa: F821
                                      ("nh3_tank", "nh3", "NH3", "nh3-tank")):
         n.add("Store", name, bus=bus, carrier=carrier, e_nom=0.0, e_nom_extendable=True,
               e_nom_max=TANK_E_NOM_MAX[name], build_year=years[0], e_cyclic=True)
-        price_from_pack(n, "stores", name, tech, version=pv)
+        price_from_pack(n, "stores", name, tech, version=pv, inflation=T.INFLATION)
     n.stores["e_cyclic_per_period"] = True
 
     # Delivery and its two slacks, scaled per period like the other staged loads.

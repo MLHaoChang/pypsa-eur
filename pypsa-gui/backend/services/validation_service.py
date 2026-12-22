@@ -627,6 +627,24 @@ def _check_modelling_assumptions(n, solver_config) -> list[Issue]:
                 "investment_periods configured but no asset is extendable. "
                 "Multi-period LP has no investment decision to make."))
 
+    # An asset's own rate that the inflation leaves without a usable real rate: refused here, by asset, not from
+    # inside the solve's cost fill.
+    from services.asset_schema.derive import number
+    from services.solver.periodized_costs import rates_in_force
+    rates = rates_in_force(cfg)
+    if rates.inflation:
+        for cls, df in (("Generator", n.generators), ("Link", n.links), ("StorageUnit", n.storage_units),
+                        ("Store", n.stores), ("Line", n.lines), ("Transformer", n.transformers)):
+            for name in df.index if "discount_rate" in df.columns else ():
+                try:
+                    rates.real(number(df.at[name, "discount_rate"]))
+                except ValueError as exc:
+                    out.append(_err("real_rate_unusable", cls, str(name), f"{exc}."))
+        try:
+            rates.real()
+        except ValueError as exc:
+            out.append(_err("real_rate_unusable", "", "", f"{exc}."))
+
     # Discount-rate recompute relies on overnight_cost being set on assets.
     # If no asset has it, the annuity calc touches nothing (the user-typed
     # capital_cost values stay).
