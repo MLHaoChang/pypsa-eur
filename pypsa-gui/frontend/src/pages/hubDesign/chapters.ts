@@ -94,8 +94,9 @@ export const NO_TAX_PACK_BASIS = 'No tax pack, so the after-tax figure is not es
 /** A pack is set but the tax section could not finish (a depreciation class or another input is missing). */
 export const TAX_INPUT_MISSING_BASIS =
   'The tax pack misses an input, so the after-tax figure is not established. The investment case names it.'
-export const preTaxBasis = (study: Pick<InvestmentCaseStudy, 'tax_pack_id'> | null | undefined) =>
-  study?.tax_pack_id ? TAX_INPUT_MISSING_BASIS : NO_TAX_PACK_BASIS
+/** Read from the report itself: a reopened project keeps it, not the run record. */
+export const preTaxBasis = (report: InvestmentCaseReportPayload | null | undefined) =>
+  report?.sections?.tax?.payload?.tax_pack_id ? TAX_INPUT_MISSING_BASIS : NO_TAX_PACK_BASIS
 
 /** The hover text of a figure marked "From the study" (G5). */
 export const FROM_STUDY_HINT =
@@ -161,7 +162,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
   const stale = studyStale(study).stale
   const equity = id === 'project_npv' ? equityNpvBeside(report) : null
-  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(study)
+  const npvBasis = id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(report)
   return {
     // Which figure, by which one is established: the after-tax NPV, else (no tax pack) the
     // pre-tax one under its own name (GK B (73)); never the after-tax name over a pre-tax number.

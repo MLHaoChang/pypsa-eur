@@ -57,6 +57,7 @@ import { RUN_NAME } from '../../utils/runStatus'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
 import { figureName } from '../../utils/figureWords'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
 
@@ -241,10 +242,12 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h ?? null : null
-  const studyCertified = review?.status === 'ok' ? review.summary?.certified ?? null : null
+  const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
+  // A verdict short of a pass leads the figure, in Guided's words.
+  const unmet = studyVerdict === 'fail' || studyVerdict === 'inconclusive' ? studyVerdict : null
   const studyReliability = studyLole == null ? null
-    : `${studyCertified === false ? 'Not certified: ' : ''}${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
-      + (studyCertified === false && studyGoal != null ? ` (goal ${studyGoal} h/yr), ` : ', ')
+    : `${unmet ? `${verdictWord(unmet)}: ` : ''}${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
+      + (unmet && studyGoal != null ? ` (goal ${studyGoal} h/yr), ` : ', ')
       + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
         + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
 

@@ -415,6 +415,18 @@ describe('the Summary card rows (W10 R1)', () => {
       .toContain('Not certified: Expected shortfall 87.6 h/yr (goal 3 h/yr), from the study · 0 MWh unserved of 27.67 MWh allowed in the solve'))
   })
 
+  it('a study that could not decide reads "Not decided", never "Not certified"', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false,
+      summary: { verdict: 'inconclusive', certified: false, mc_lole_h_per_year: 3.1, target_lole_h: 3 } })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toContain('Not decided: Expected shortfall 3.1 h/yr (goal 3 h/yr), from the study'))
+    expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('Not certified')
+  })
+
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
     api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })

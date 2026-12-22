@@ -149,8 +149,10 @@ describe('chapterTiles', () => {
 
   // E2E microgrid 2026-12-22: both read as facts the app did not know.
   it('investment: a pack that misses an input is not called "No tax pack"', () => {
-    const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } } } } as unknown as InvestmentCaseReportPayload
-    const t = byId({ ...NONE, investment: { study: { status: 'done', tax_pack_id: 'eu_de' } as never, report } })
+    const report = { npv_at_wacc: null, sections: { project: { status: 'ok', payload: { project_pre_tax_npv: 3e6 } },
+      tax: { status: 'not_established', payload: { tax_pack_id: 'eu_de' } } } } as unknown as InvestmentCaseReportPayload
+    // A reopened project has the stored report and no run record.
+    const t = byId({ ...NONE, investment: { study: { status: 'idle' }, report } })
     expect(t.investment.basis).toBe(TAX_INPUT_MISSING_BASIS)
   })
 

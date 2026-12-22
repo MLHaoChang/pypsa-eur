@@ -38,7 +38,7 @@ Code review: three subagents (island and control; sizing and reliability; export
 4. Grid-checks tile: reading or unreadable is no longer 'have not run'.
 5. 'No tax pack' when a pack is set but misses an input.
 6. Shortfall range per year, not per horizon (process 03), in both modes.
-7. Staged capital cost is no longer labelled 'per year' (no test yet).
+7. Staged capital cost is no longer labelled 'per year'.
 
 ## Findings
 

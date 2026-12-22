@@ -109,7 +109,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value, 'EUR') : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
-        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icStudy)}
+        basis={npv.id === 'project_npv' ? figureBasis('project_npv') : preTaxBasis(icReport)}
         reason={npv.value != null ? undefined
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />
