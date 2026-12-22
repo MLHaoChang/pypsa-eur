@@ -26,6 +26,8 @@ be determined.
 A screening, as each module says; pandapower through I4, I5 and I5b.
 """
 import dataclasses
+import hashlib
+import pickle
 
 import pandas as pd
 
@@ -181,10 +183,33 @@ def _tagged(df, key, cols):
     return [{**key, **{c: r.get(c) for c in cols if c not in key}} for r in df.to_dict("records")]
 
 
-def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
+def _fault_tables(campus, online, kept) -> dict:
+    """The five I5/I5b tables of the island of ``online`` units, by function
+    name. They read nothing but the campus and ``online``, so they are
+    computed once per campus content (every field, by digest) and set of
+    online units; ``kept`` holds them and lives as long as its caller's run.
+    A campus that cannot be pickled is computed each time. The frames are
+    shared: a caller copies before it changes one."""
+    try:
+        key = (hashlib.sha256(pickle.dumps(campus, pickle.HIGHEST_PROTOCOL)).digest(), frozenset(online))
+    except Exception:  # whatever a field's own pickling raises: the tables do not need it
+        key = None
+    if key in kept:
+        return kept[key]
+    tables = {fn.__name__: fn(campus, online=online)
+              for fn in (SC.island_fault_levels, SC.relay_check, SEQ.unbalanced_fault_levels, SEQ.earth_reference,
+                         SEQ.earth_fault_relay_check)}
+    if key is not None:
+        kept[key] = tables
+    return tables
+
+
+def island_static_hour(campus, rows, unit_rows=None, key=None, kept=None) -> dict:
     """``{table: [rows]}`` for one hour (see the module docstring); ``key``
-    (``period``, ``hour``) goes in front of every row."""
+    (``period``, ``hour``) goes in front of every row. ``kept``: the run's
+    ``_fault_tables`` so far."""
     key = dict(key or {})
+    kept = {} if kept is None else kept
     cases = island_cases(campus, rows, unit_rows)
     out = {name: [] for name, _ in TABLES}
     res = IF.island_flow(campus, rows, online=cases["steady"])
@@ -203,9 +228,10 @@ def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
     for case in CASES:
         online = cases[case]
         ck = {**key, "case": case}
-        out["sc"] += _tagged(SC.island_fault_levels(campus, online=online).assign(
+        tables = _fault_tables(campus, online, kept)
+        out["sc"] += _tagged(tables["island_fault_levels"].assign(
             assumed="; ".join(assumed_inputs(campus, online, "sc"))), ck, SC_COLUMNS)
-        relays = SC.relay_check(campus, online=online)
+        relays = tables["relay_check"]
         out["relays"] += _tagged(_with_pickup(campus, relays, assumed_inputs(campus, online, "relays"),
                                               "i_pickup_ka"), ck, RELAY_COLUMNS)
         for r in relays.to_dict("records"):
@@ -213,10 +239,10 @@ def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
                 if col.startswith("relay_ka_at_"):
                     out["relays_imax"].append({**ck, "relay": r["relay"], "i_max_pu": float(col[len("relay_ka_at_"):]),
                                                "relay_ka": v})
-        out["unbalanced"] += _tagged(SEQ.unbalanced_fault_levels(campus, online=online).assign(
+        out["unbalanced"] += _tagged(tables["unbalanced_fault_levels"].assign(
             assumed="; ".join(assumed_inputs(campus, online, "unbalanced"))), ck, UNBALANCED_COLUMNS)
-        out["earth"] += _tagged(SEQ.earth_reference(campus, online=online), ck, EARTH_COLUMNS)
-        out["earth_relays"] += _tagged(_with_pickup(campus, SEQ.earth_fault_relay_check(campus, online=online),
+        out["earth"] += _tagged(tables["earth_reference"], ck, EARTH_COLUMNS)
+        out["earth_relays"] += _tagged(_with_pickup(campus, tables["earth_fault_relay_check"],
                                                     assumed_inputs(campus, online, "earth_relays"), "i_pickup_e_ka"),
                                        ck, EARTH_RELAY_COLUMNS)
     return out
@@ -238,11 +264,13 @@ def island_static_study(campus, hourly, hours, island_unit_hourly=None) -> Islan
 
     iu = validate_island_unit_hourly(island_unit_hourly) if island_unit_hourly is not None else None
     acc = {name: [] for name, _ in TABLES}
+    kept: dict = {}
     for period, hour in hours:
         sel = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)]
         rows = sel[["unit_id", "p_mw", "status"]].reset_index(drop=True)
         urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
-        for name, part in island_static_hour(campus, rows, urows, {"period": int(period), "hour": int(hour)}).items():
+        key = {"period": int(period), "hour": int(hour)}
+        for name, part in island_static_hour(campus, rows, urows, key, kept).items():
             acc[name] += part
     return IslandStatic(**{name: pd.DataFrame(acc[name], columns=list(cols)) for name, cols in TABLES})
 
