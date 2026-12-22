@@ -490,13 +490,19 @@ def test_route_exports_a_current_run_with_the_stored_case(client, install_networ
 
 def test_a_case_stale_by_the_lcoe_rule_says_so_in_words(solved):
     """E5-01: the rule is the app's own, so no text prints its key."""
+    from services.chat_tools import _ic_summary
     from services.ic_counterfactual import reason_words
+    from services.reports.chapters import investment_disclosures
 
     state = {"present": True, "stale": True, "changed": ["lcoe_rule"], "reason": "inputs_changed"}
     wb = _wb(_build(solved, report=_report(), case_state=state, views=["investment"]))
     texts = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
     assert sum("changed since: how the app works out the LCOE" in t for t in texts) == 2
     assert not any("lcoe_rule" in t for t in texts)
+    chat = _ic_summary({"report": {"present": True, "stale": True, "changed": ["finance", "lcoe_rule"]}},
+                       {"sections": {}})
+    assert chat["report"]["changed"] == ["finance", "how the app works out the LCOE"]
+    assert "its inputs or the app's calculation changed" in investment_disclosures({"stale": True})[0]
     assert reason_words({"reasons": ["changed:lcoe_rule"]}) == \
         "How the app works out the LCOE changed since the case"
 
