@@ -186,6 +186,14 @@ def _dead_bus_campus():
     return camp
 
 
+def _scaled_campus():
+    """The peak hour at 80 % load, with 5 Mvar from every converter at 60 %."""
+    camp = campus_at()
+    camp.net.load["scaling"] = 0.8
+    camp.net.sgen[["q_mvar", "scaling"]] = [5.0, 0.6]
+    return camp
+
+
 def _cap_campus(closed):
     camp = build_campus(cap_spec())
     if closed:
@@ -198,6 +206,7 @@ def _cap_campus(closed):
 CAMPUSES = {
     "peak": campus_at,
     "night": lambda: campus_at(night_rows()),
+    "scaled": _scaled_campus,
     "dead bus": _dead_bus_campus,
     "capacitor": lambda: _cap_campus(False),
     "capacitor bypassed": lambda: _cap_campus(True),
@@ -1125,6 +1134,10 @@ PLAY = ("system_cases", "sys_load_playback")
         (
             _set(*PLAY, "playback", "file", to="gone.csv"),
             "names 'gone.csv', which is not",
+        ),
+        (
+            _set("system_cases", "sys_load_step", "playback", to={"file": "x.csv"}),
+            "sys_load_step: playback names 'x.csv', which is not",
         ),
         (_set(*PLAY, "playback", to=None), "sys_load_playback: playback names None"),
         (_set(*PLAY, "raw", to="dp_peak.raw"), "runs on 'dp_peak.raw', not on the RAW"),
