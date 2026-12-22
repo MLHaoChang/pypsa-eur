@@ -197,3 +197,9 @@ To settle with both reviewers: GK finance compares battery costs with a small st
 - Pictures: the notice in Guided and Expert (one dark), after the button, one out-of-date result with its reason.
 
 Sent back to UX as open: (a) GK app wants the message only in the response of the open that corrected, so a page reload before closing would lose it; (b) stored battery annual costs change too, the text does not say so; (c) the button has to put the battery costs back as well, and whether old results then read current again is not tested.
+
+UX (67)'s answers to these three, 22 December:
+
+- (a) The notice stays until the user closes it, so the project stores that it was closed: a reload that loses the notice also loses the button. If GK app does not allow that, the way back stands permanently beside the inflation field in the finance or solver settings, and the notice says where. GK app has not been asked yet.
+- (b) After the first sentence, only when at least one battery changed: "The yearly cost of the batteries that still have the template's value was recalculated with it."
+- (c) The button puts both back. Text after it: "Inflation is 0 % again, and the battery costs are as before. The app will not change them again." Without the battery part when none changed; nothing about results. Whether old results then read as current is for GK app: right only if every input is exactly as it was at that solve. Test it.
