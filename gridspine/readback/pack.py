@@ -650,7 +650,9 @@ def _judge_one(
         for row in result["rows"]:
             if row["check"] == "active_power_recovery":
                 row["detail"] = f"{row['detail']}; {ratings.mw_missing}"
-                result["detail"] = f"{cut}; {ratings.mw_missing}" if cut else ratings.mw_missing
+                result["detail"] = (
+                    f"{cut}; {ratings.mw_missing}" if cut else ratings.mw_missing
+                )
     return result
 
 
