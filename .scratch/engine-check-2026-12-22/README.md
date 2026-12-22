@@ -17,6 +17,7 @@ The GridSpine coherence review of the same day (`.scratch/gridspine-coherence-20
 | E4 Reliability | `services/adequacy/`: COPT, Monte Carlo, ELCC, zonal, RBD, RAM, FMECA, common cause, island survival, `dc_backup.py`, margin and coupling loops |
 | E5 Economic assessment | `services/finance/`, `business_case/`, `compare/economics.py`, `commercial/` tariffs, contracts and gap, `ic_sensitivity.py`, `market_prices.py`, study cost per MWh |
 | E6 Site, power quality and grid codes | `grid_readiness.py`, `dc_architecture.py`, `dc_cooling_plant.py`, `dc_load_profile.py`, harmonics and filters, `campus_grid_code_service.py`, `grid_codes.py`, equipment schedule |
+| E8 The loops | `adequacy/` sizing, margin, Monte Carlo, coupling and frontier loops with `solver/sizing_cuts.py`; `study_chain/feedback.py`; frequency cuts, island tuning, reinforcement and unit scheduling in `gridspine/static/campus_*.py` and `campus_electrical_service.py`; reactive and voltage iterations; debt sculpting |
 | E7 The chain | every hand-off between the areas above, on whole projects |
 
 ## How an engine is checked (E1 to E6)
@@ -31,6 +32,19 @@ The GridSpine coherence review of the same day (`.scratch/gridspine-coherence-20
 ## How the chain is checked (E7)
 
 One whole project per use case (independent power producer, data centre, microgrid) from inputs to report, in the order the app gives. For each hand-off: the quantity, who writes it, who reads it, unit and base on both sides, and the two numbers side by side. Then change one input at the start and check that every later step says it is out of date, and that running the steps again brings every figure into line. Then the order itself: can a step run before the one it needs, does the user have to type a result from one step into the next, does something found late (a reinforcement, a frequency limit, a reliability shortfall) reach the steps before it.
+
+## How a loop is checked (E8, and E1 to E6 for a loop inside one engine)
+
+Owner, 22 December: "if we run multiple loops through the different engines, we need to ensure that loops are also run correctly." A loop can be wrong while every engine in it is right.
+
+1. **The table.** Per loop: what starts it, what each round reads and writes, what it cuts or changes, the stop rule and tolerance, the round limit, where the state is kept, and what the user sees at each end (converged, limit reached, stopped, failed).
+2. **Every round uses the last round.** Trace one changed value through round 2 and 3: no engine reads the first design, a cached result or a file from before. Nothing carries over twice: load, cost and cuts are not added again each round.
+3. **The end is the truth.** After the loop, run every engine once more from scratch on the final design. Each figure and verdict the loop reports is that run's figure, not one from the round before.
+4. **It finds the right answer.** Compare with brute force on a case small enough to enumerate: does it meet the target, at the lowest cost, and does it miss a cheaper design? A cut never removes a design that meets the target.
+5. **It stops for the right reason.** Reaches the round limit, moves back and forth between two designs, no design is possible, the target is already met in round 0, an engine fails in round 2: each case says so, and none reads as converged. An estimate too uncertain to decide is not a pass.
+6. **It repeats.** The same start gives the same end; another start or a tighter tolerance gives the same design within the stated tolerance; Monte Carlo seeds are handled on purpose.
+7. **Stop, cancel, server restart, second user.** The project holds the design from before or a complete round, never a mixture, and an old round never appears as the final result.
+8. **Loops in loops, and loops after each other.** When the margin loop, the frequency cuts and the reinforcement all change the design, the first target is measured again on the last design. If one undoes what the other needed, the user is told.
 
 ## Nothing lost on the way (every area)
 
@@ -59,4 +73,4 @@ An engineering choice that is defensible but unstated is a D with the choice nam
 
 ## What stays
 
-Each checked figure leaves a test in `tests/` or `pypsa-gui/backend/tests/` with the independent value and its source written next to it, so the check keeps running. E7 leaves one chain test per use case.
+Each checked figure leaves a test in `tests/` or `pypsa-gui/backend/tests/` with the independent value and its source written next to it, so the check keeps running. E7 leaves one chain test per use case, E8 one small brute-force case per loop.
