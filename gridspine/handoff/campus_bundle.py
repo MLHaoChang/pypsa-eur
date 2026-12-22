@@ -126,7 +126,7 @@ LEDGER = (
     "at rated output and constant power, for small changes only: stable at once and "
     f"{governor.DELAY_FACTOR:g} times the delay, with a phase margin of at least {governor.MIN_MARGIN_DEG:g} degrees (our "
     "choice), with K read on either power. Its fuel limit is P_n / MBASE, so below nominal speed it gives a little less "
-    "than rated power",
+    f"than rated power. T5 is {governor.MEASURED['t5'] * 1000:g} ms: run with a time step well below it",
     "campus bundle: the droop and power limits of a genset's DEGOV1 and TGOV1 are converted from P_n to the "
     "machine's MBASE: DROOP = R MBASE / P_n, Pmax = P_n / MBASE. Both models read them on MBASE "
     "(NERC, Application Guide for Modeling Turbine-Governor and Active Power-Frequency Controls in Stability Studies, "
