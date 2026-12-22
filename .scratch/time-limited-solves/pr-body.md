@@ -42,7 +42,12 @@ A solve that a time or iteration limit stopped was shown as a completed result. 
 
 **Overlap.** #3060 (both loop runners, `coupling.py`, `dtc.py`, `eh_study.py`, `levers.py`, `redundancy.py`, cost curve and loop panels), #3073 (`sweep.py`, `operational.py`, `operational_gap.py`, `process_uc.py`), #3092 (`eh_study.py`, `sweep.py`). Merges after #3081.
 
-**Tests.** MUTANTS_AND_SUITES
+**Tests.** 158 mutants of the changed lines, every removed check included (`.scratch/time-limited-solves/mutants.txt`): 151 killed, 7 left:
+- `myopic.py:979`, status dropped: equivalent, a failed period returns before the list is read.
+- `sizing_loop_runner.py:253` (2): equivalent, the last round of a failed run is the round that failed.
+- `dtc.py:712` (2), `solver_service.py:1837` and `:1838`: conditions that were there before; this PR only adds the status to them.
+
+SUITES
 
 ## Checklist
 
@@ -52,8 +57,8 @@ A solve that a time or iteration limit stopped was shown as a completed result. 
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [x] The description is human-written and any AI-generated content is marked: this description is AI-generated.
 
-Session: session_01G7qCuikscJViTkDhvwnP2M
+Session: session_01G7qCumALoLRn49Kis2Nu95
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCuikscJViTkDhvwnP2M
+https://claude.ai/code/session_01G7qCumALoLRn49Kis2Nu95
