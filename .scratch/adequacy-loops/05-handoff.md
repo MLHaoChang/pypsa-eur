@@ -37,8 +37,10 @@ Templates: all 9 built by their builders; 0 of 32 Links change capacity in any p
 Open:
 1. Done: Compare and the figure trace have their tests. The spec review then found, and this branch fixes with tests: the harness copied loop and Energy Hub records without the stamp, so no engine loop would have been applied; and an old study whose own copy built steps the project's network does not hold read current (now "cannot tell": `activity.link_steps_unread`).
 2. C1 after #3080 and C2/C6 with `claude/link-sweep-solved-size` (issue 15, #3092). It expects to merge first and has the public `class_b_rule_moved(record, *, network, ctx, other_project)`; its row joins `_ENGINE_RULES` and its stamp `RULE_STAMPS`. `engine_rules_moved` takes the solver settings too. #3092 names a cause for "out of date": this rule needs its own, or the screens say the network was edited.
-3. The affected-test run was stopped part-way, before the last commit: run it again. Then `scripts/coord/mutants.py`, `prepush.sh`, the mp-code-review skill, the PR.
+3. Done on a47f8ed4: affected tests (all files pass; most ran on 6ec3b9d1, before the last small fixes), mutants (below), mp-code-review. `prepush.sh` failed only on formatting, fixed since. Repeat the affected tests and `prepush.sh` after merging master, then open the PR.
 4. UX (61) session_01G7qCuk1zj5b6rT8ho1bXQR: one new text on the business-case card, "Out of date: how capacity built in steps is counted changed since this report was computed.", and its workbook line.
 
-Equivalent mutants: in `link_steps_move`, dropping `str(name) not in entries` only costs time (a Link without an entry reads the plain rule).
+Mutants (`mutants.py` against `test_vintaged_links.py`; `eh_report.py` against `test_eh_report_input_stamp.py`, the workbook against `test_business_case_routes.py`): two survive on the changed lines. `compare.py`, `meta.get("network_revision") or 0`, is master's own code. In `link_steps_move`, dropping `str(name) not in entries` only costs time (a Link without an entry reads the plain rule).
 `tests/fixtures/vintaged_links_master.json` was written by master 3ec1ec89 through the real routes, on `tests/vintaged_link_fixtures.py`; only the EH study's engine was replaced by a stub (`fake_done`), and its project folder and sidecar digests were cleared.
+
+Existing tests edited, both because the fake project has no network, so its hand-made record needs the stamp: `test_adequacy_ram_inputs.py` and the ledger-row test in `test_harness_engine_loops.py`. Name both in the PR.
