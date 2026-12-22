@@ -13,6 +13,7 @@ import openpyxl
 import pytest
 
 from gridspine.ingest import excel_layout as L
+from gridspine.ingest.frequency import set_frequency
 from gridspine.producers.campus import draft_campus
 from gridspine.schema.contracts import ContractError
 from tests.gridspine import test_dgs_import as D
@@ -121,6 +122,13 @@ def test_the_campus_file_s_frequency_wins_and_the_note_names_both(meta, note):
 def test_a_campus_file_frequency_other_than_50_or_60_is_refused():
     with pytest.raises(ContractError, match="55"):
         draft_campus(hub(), f_hz=55)
+
+
+@pytest.mark.parametrize("blank", [None, float("nan")])
+def test_a_blank_frequency_records_nothing(blank):
+    n = hub()
+    assert set_frequency(n, blank) is None
+    assert not n.meta
 
 
 def _keep_only_the_grid(n):
