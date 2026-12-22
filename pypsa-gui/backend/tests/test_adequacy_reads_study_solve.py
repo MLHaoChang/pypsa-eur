@@ -23,7 +23,9 @@ PAYLOAD = {
     "top_n": 10,
     "class_a": {
         "status": "ok",
-        "rows": [_mode(f"generator:{BUILT}:forced_outage", BUILT, "A", "Generator", 12.5e3)],
+        "rows": [
+            _mode(f"generator:{BUILT}:forced_outage", BUILT, "A", "Generator", 12.5e3)
+        ],
     },
     "voll_eur_per_mwh": 5000.0,
 }
@@ -32,10 +34,16 @@ PAYLOAD = {
 def _solved(n, built=BUILT_MW):
     """``n`` as a solve leaves it: every size written, a dispatch for every generator."""
     n = n.copy()
-    for table, nom in ((n.generators, "p_nom"), (n.links, "p_nom"), (n.storage_units, "p_nom")):
+    for table, nom in (
+        (n.generators, "p_nom"),
+        (n.links, "p_nom"),
+        (n.storage_units, "p_nom"),
+    ):
         table[f"{nom}_opt"] = table[nom]
     n.generators.loc[BUILT, "p_nom_opt"] = built
-    n.generators_t.p = n.generators_t.p.reindex(columns=n.generators.index, fill_value=0.0)
+    n.generators_t.p = n.generators_t.p.reindex(
+        columns=n.generators.index, fill_value=0.0
+    )
     n.generators_t.p[:] = 1.0
     return n
 
@@ -55,7 +63,8 @@ def _report(payload=PAYLOAD):
     if payload is not None:
         sections["fmea_top"] = SectionState(status="ok", payload=payload)
     return ReferenceDesignReport(
-        archetype="strong_grid", pack_hash="p", assumptions_hash="a", sections=sections)
+        archetype="strong_grid", pack_hash="p", assumptions_hash="a", sections=sections
+    )
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +87,10 @@ def after_study(template, install_network, tmp_projects_dir, monkeypatch):
     study_solve.keep(ctx.solver_state, _solved(template), _cfg())
     store_eh_report(ctx.solver_state, _report())
     ctx.solver_state["eh_study"] = {
-        "status": "done", "report": {}, "finished_at": 100.0, "started_at": 90.0,
+        "status": "done",
+        "report": {},
+        "finished_at": 100.0,
+        "started_at": 90.0,
         "network_revision": dirty_state.revision(),
     }
     return ctx
@@ -95,12 +107,16 @@ def _names(body, key="per_mode"):
 
 
 def _workbook_fmea(client, title="Failure modes"):
-    ws = load_workbook(io.BytesIO(_get(client, "/api/results/workbook.xlsx?all=true").content))["FMEA"]
+    ws = load_workbook(
+        io.BytesIO(_get(client, "/api/results/workbook.xlsx?all=true").content)
+    )["FMEA"]
     grid = [list(r) for r in ws.iter_rows(values_only=True)]
-    at = next(i for i, r in enumerate(grid) if r[0] == title and grid[i + 1][0] == "Scenario")
+    at = next(
+        i for i, r in enumerate(grid) if r[0] == title and grid[i + 1][0] == "Scenario"
+    )
     head = grid[at + 1]
     rows = []
-    for r in grid[at + 2:]:
+    for r in grid[at + 2 :]:
         if r[0] is None:
             break
         rows.append(dict(zip(head, r)))
@@ -114,7 +130,9 @@ def test_the_fmeca_and_its_workbook_list_the_unit_the_study_built(client, after_
     r = _get(client, "/api/results/fmeca")
     assert BUILT in _names(r.json(), "rows")
     assert r.headers[study_solve.SOURCE_HEADER] == "study"
-    ws = load_workbook(io.BytesIO(_get(client, "/api/results/fmeca.xlsx").content))["FMECA"]
+    ws = load_workbook(io.BytesIO(_get(client, "/api/results/fmeca.xlsx").content))[
+        "FMECA"
+    ]
     assert BUILT in {row[0] for row in ws.iter_rows(values_only=True)}
 
 
@@ -127,13 +145,19 @@ def test_the_copt_counts_the_unit_the_study_built(client, after_study):
 
 def test_the_live_rows_of_fmea_modes_read_the_study_solve_too(client, after_study):
     """A sweep finished after the study takes the rows over: their class A is the study solve's."""
-    after_study.solver_state["fmea_sweep"] = {"status": "done", "rows": [], "finished_at": 200.0}
+    after_study.solver_state["fmea_sweep"] = {
+        "status": "done",
+        "rows": [],
+        "finished_at": 200.0,
+    }
     body = _get(client, "/api/results/fmea_modes").json()
     assert body["source"] == "live"
     assert BUILT in _names(body)
 
 
-def test_the_assurance_check_reads_the_run_the_copt_shows(client, after_study, monkeypatch):
+def test_the_assurance_check_reads_the_run_the_copt_shows(
+    client, after_study, monkeypatch
+):
     from harness import copt_calculations as C
     from services.adequacy import copt_endpoint as E
 
@@ -146,15 +170,25 @@ def test_the_assurance_check_reads_the_run_the_copt_shows(client, after_study, m
 
     monkeypatch.setattr(E, "build_copt_payload", spy)
     with pytest.raises(ValueError, match="copt_conventions_not_reproduced"):
-        C.source(after_study, "network")  # 36.5 MW is off its whole-MW grid: refused, not dropped
+        C.source(
+            after_study, "network"
+        )  # 36.5 MW is off its whole-MW grid: refused, not dropped
     assert seen["mw"] == BUILT_MW
 
 
-@pytest.mark.parametrize("url, builder", [
-    ("/api/results/copt", "services.adequacy.copt_endpoint.build_copt_payload"),
-    ("/api/results/fmeca", "services.adequacy.fmea_sweep_runner.build_fmeca_payload"),
-])
-def test_the_network_and_the_config_are_the_studys_own_pair(client, after_study, monkeypatch, url, builder):
+@pytest.mark.parametrize(
+    "url, builder",
+    [
+        ("/api/results/copt", "services.adequacy.copt_endpoint.build_copt_payload"),
+        (
+            "/api/results/fmeca",
+            "services.adequacy.fmea_sweep_runner.build_fmeca_payload",
+        ),
+    ],
+)
+def test_the_network_and_the_config_are_the_studys_own_pair(
+    client, after_study, monkeypatch, url, builder
+):
     """V2: the study's network is read with the study's config, never the live one."""
     import importlib
 
@@ -170,32 +204,45 @@ def test_the_network_and_the_config_are_the_studys_own_pair(client, after_study,
 
     monkeypatch.setattr(module, name, spy)
     assert _get(client, url).json()["voll_eur_per_mwh"] == 1234.0
-    (n, cfg), = seen
+    ((n, cfg),) = seen
     assert n is held["network"] and cfg.ens_cap_permyriad == 10.0
 
 
-def test_a_live_solve_wins_over_the_study(client, after_study, template, install_network):
-    """V7: the user's own LOPF is never hidden by the study."""
-    install_network(_solved(template, built=12.0), name="P")
+def _install_solved_beside_the_study(ctx, install_network, n):
+    """The study's records and solve, kept over an install (which clears them), beside the solved ``n``."""
     from services.pypsa_service import PyPSAService
 
+    kept = {
+        k: ctx.solver_state[k]
+        for k in (study_solve.KEY, "eh_study", EH_REPORT_STORE_KEY)
+    }
+    install_network(n, name="P")
     ctx = PyPSAService.get_active_context()
-    ctx.solver_state.update({k: v for k, v in after_study.solver_state.items()
-                             if k in (study_solve.KEY, "eh_study", EH_REPORT_STORE_KEY)})
+    ctx.solver_state.update(kept)
+    ctx.solver_state["eh_study"]["network_revision"] = dirty_state.revision(ctx)
+    return ctx
+
+
+def test_a_live_solve_wins_over_the_study(
+    client, after_study, template, install_network
+):
+    """V7: the user's own LOPF is never hidden by the study."""
+    _install_solved_beside_the_study(
+        after_study, install_network, _solved(template, built=12.0)
+    )
     for url in ("/api/results/copt", "/api/results/fmeca"):
         r = _get(client, url)
         assert study_solve.SOURCE_HEADER not in r.headers
         assert "left_out" not in r.json()
 
 
-def test_a_live_solve_that_built_nothing_leaves_nothing_out(client, after_study, template, install_network):
+def test_a_live_solve_that_built_nothing_leaves_nothing_out(
+    client, after_study, template, install_network
+):
     """The user's own LOPF chose no genset after the edit: that is its answer, not a gap."""
-    from services.pypsa_service import PyPSAService
-
-    install_network(_solved(template, built=0.0), name="P")
-    ctx = PyPSAService.get_active_context()
-    ctx.solver_state.update({k: v for k, v in after_study.solver_state.items()
-                             if k in (study_solve.KEY, "eh_study")})
+    ctx = _install_solved_beside_the_study(
+        after_study, install_network, _solved(template, built=0.0)
+    )
     dirty_state.bump_revision(ctx)
     assert study_solve.withheld_state(ctx) == "out_of_date"
     assert study_solve.left_out(ctx) is None
@@ -213,51 +260,90 @@ def test_no_study_reads_the_live_network_with_nothing_added(client, after_study)
 # ── an out-of-date study (V1) ───────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("url", ["/api/results/copt", "/api/results/fmeca", "/api/results/fmea_modes"])
-def test_after_an_edit_the_units_left_out_are_named_with_their_size(client, after_study, url):
-    after_study.solver_state["fmea_sweep"] = {"status": "done", "rows": [], "finished_at": 200.0}
+@pytest.mark.parametrize(
+    "url", ["/api/results/copt", "/api/results/fmeca", "/api/results/fmea_modes"]
+)
+def test_after_an_edit_the_units_left_out_are_named_with_their_size(
+    client, after_study, url
+):
+    after_study.solver_state["fmea_sweep"] = {
+        "status": "done",
+        "rows": [],
+        "finished_at": 200.0,
+    }
     dirty_state.bump_revision()
     r = _get(client, url)
     assert study_solve.SOURCE_HEADER not in r.headers
     assert r.json()["left_out"] == {
         "state": "out_of_date",
-        "units": [{"name": BUILT, "component": "generators", "study_size": BUILT_MW, "unit": "MW"}],
+        "units": [
+            {
+                "name": BUILT,
+                "component": "generators",
+                "study_size": BUILT_MW,
+                "unit": "MW",
+            }
+        ],
         "text": "Left out: genset_new (36.5 MW). The last study sized it, but the network has changed "
-                "since. Run the study again to include it.",
+        "since. Run the study again to include it.",
     }
 
 
 def test_the_fmeca_workbook_says_what_is_left_out_above_its_rows(client, after_study):
     dirty_state.bump_revision()
-    ws = load_workbook(io.BytesIO(_get(client, "/api/results/fmeca.xlsx").content))["FMECA"]
+    ws = load_workbook(io.BytesIO(_get(client, "/api/results/fmeca.xlsx").content))[
+        "FMECA"
+    ]
     assert "Left out: genset_new (36.5 MW)." in ws.cell(1, 1).value
 
 
 def test_several_units_and_an_unknown_state_read_in_words():
-    two = [{"name": "a", "study_size": 36.6667, "unit": "MW"}, {"name": "b", "study_size": 10.0, "unit": "MVA"}]
+    two = [
+        {"name": "a", "study_size": 36.6667, "unit": "MW"},
+        {"name": "b", "study_size": 10.0, "unit": "MVA"},
+    ]
     assert study_solve.left_out_text("out_of_date", two) == (
         "Left out: a (36.67 MW) and b (10 MVA). The last study sized them, but the network has changed "
-        "since. Run the study again to include them.")
+        "since. Run the study again to include them."
+    )
     many = [{"name": f"u{i}", "study_size": 1.0, "unit": "MW"} for i in range(7)]
-    assert "u4 (1 MW), u5 (1 MW) and u6 (1 MW). " in study_solve.left_out_text("out_of_date", many)
-    assert "u4 (1 MW) and 2 more. " in study_solve.left_out_text("out_of_date", many, shown=5)
-    assert "it could not be checked whether the network has changed since" in study_solve.left_out_text(
-        "unknown", two[:1])
+    assert "u4 (1 MW), u5 (1 MW) and u6 (1 MW). " in study_solve.left_out_text(
+        "out_of_date", many
+    )
+    assert "u4 (1 MW) and 2 more. " in study_solve.left_out_text(
+        "out_of_date", many, shown=5
+    )
+    assert (
+        "it could not be checked whether the network has changed since"
+        in study_solve.left_out_text("unknown", two[:1])
+    )
 
 
 @pytest.mark.parametrize("count, short", [(5, False), (7, True)])
-def test_with_more_than_five_units_a_short_sentence_joins_the_full_one(after_study, count, short):
+def test_with_more_than_five_units_a_short_sentence_joins_the_full_one(
+    after_study, count, short
+):
     held = after_study.solver_state[study_solve.KEY]["network"]
     for i in range(count - 1):  # genset_new is the first
         for n, mw in ((after_study.network, 0.0), (held, 2.0)):
-            n.add("Generator", f"extra_{i}", bus=n.generators.at[BUILT, "bus"], p_nom_extendable=True)
+            n.add(
+                "Generator",
+                f"extra_{i}",
+                bus=n.generators.at[BUILT, "bus"],
+                p_nom_extendable=True,
+            )
             n.generators.loc[f"extra_{i}", "p_nom_opt"] = mw
     dirty_state.bump_revision()
     out = study_solve.left_out(after_study)
-    assert len(out["units"]) == count and all(u["name"] in out["text"] for u in out["units"])
+    assert len(out["units"]) == count and all(
+        u["name"] in out["text"] for u in out["units"]
+    )
     assert ("short_text" in out) is short
     if short:
-        assert "extra_3 (2 MW) and 2 more. " in out["short_text"] and "extra_4" not in out["short_text"]
+        assert (
+            "extra_3 (2 MW) and 2 more. " in out["short_text"]
+            and "extra_4" not in out["short_text"]
+        )
 
 
 def test_a_unit_no_longer_in_the_network_is_not_called_left_out(client, after_study):
@@ -269,13 +355,26 @@ def test_a_unit_no_longer_in_the_network_is_not_called_left_out(client, after_st
 # ── one consistent read (V3) ────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("key", [study_solve.KEY, "eh_study", EH_REPORT_STORE_KEY, "fmea_sweep"])
-@pytest.mark.parametrize("url, builder", [
-    ("/api/results/copt", "services.adequacy.copt_endpoint.build_copt_payload"),
-    ("/api/results/fmeca", "services.adequacy.fmea_sweep_runner.build_fmeca_payload"),
-    ("/api/results/fmea_modes", "services.adequacy.copt_endpoint.build_fmea_modes_payload"),
-])
-def test_a_study_replaced_during_the_read_is_never_mixed(client, after_study, monkeypatch, url, builder, key):
+@pytest.mark.parametrize(
+    "key", [study_solve.KEY, "eh_study", EH_REPORT_STORE_KEY, "fmea_sweep"]
+)
+@pytest.mark.parametrize(
+    "url, builder",
+    [
+        ("/api/results/copt", "services.adequacy.copt_endpoint.build_copt_payload"),
+        (
+            "/api/results/fmeca",
+            "services.adequacy.fmea_sweep_runner.build_fmeca_payload",
+        ),
+        (
+            "/api/results/fmea_modes",
+            "services.adequacy.copt_endpoint.build_fmea_modes_payload",
+        ),
+    ],
+)
+def test_a_study_replaced_during_the_read_is_never_mixed(
+    client, after_study, monkeypatch, url, builder, key
+):
     """The state is swapped between the read and its check, each time: refused by name."""
     import importlib
 
@@ -288,8 +387,12 @@ def test_a_study_replaced_during_the_read_is_never_mixed(client, after_study, mo
         calls.append(1)
         old = after_study.solver_state.get(key)
         after_study.solver_state[key] = (
-            {"status": "done", "rows": [], "finished_at": 1.0} if key == "fmea_sweep"
-            else old.model_copy() if hasattr(old, "model_copy") else dict(old))
+            {"status": "done", "rows": [], "finished_at": 1.0}
+            if key == "fmea_sweep"
+            else old.model_copy()
+            if hasattr(old, "model_copy")
+            else dict(old)
+        )
         return out
 
     monkeypatch.setattr(module, name, swapping)
@@ -298,7 +401,9 @@ def test_a_study_replaced_during_the_read_is_never_mixed(client, after_study, mo
     assert len(calls) == 2
 
 
-def test_an_edit_during_the_read_answers_the_live_path_whole(client, after_study, monkeypatch):
+def test_an_edit_during_the_read_answers_the_live_path_whole(
+    client, after_study, monkeypatch
+):
     from services.adequacy import copt_endpoint as E
 
     real, seen = E.build_copt_payload, []
@@ -314,10 +419,15 @@ def test_an_edit_during_the_read_answers_the_live_path_whole(client, after_study
     r = _get(client, "/api/results/copt")
     assert seen[-1] is after_study.network and len(seen) == 2
     assert study_solve.SOURCE_HEADER not in r.headers
-    assert BUILT not in _names(r.json()) and r.json()["left_out"]["units"][0]["name"] == BUILT
+    assert (
+        BUILT not in _names(r.json())
+        and r.json()["left_out"]["units"][0]["name"] == BUILT
+    )
 
 
-def test_a_study_restarted_during_the_read_is_not_served(client, after_study, monkeypatch):
+def test_a_study_restarted_during_the_read_is_not_served(
+    client, after_study, monkeypatch
+):
     """The record's own status counts too, when it changes in place."""
     from services.adequacy import copt_endpoint as E
 
@@ -333,7 +443,9 @@ def test_a_study_restarted_during_the_read_is_not_served(client, after_study, mo
     assert study_solve.SOURCE_HEADER not in r.headers and BUILT not in _names(r.json())
 
 
-def test_a_sweep_that_finishes_in_place_during_the_read_is_read_whole(client, after_study, monkeypatch):
+def test_a_sweep_that_finishes_in_place_during_the_read_is_read_whole(
+    client, after_study, monkeypatch
+):
     """The sweep's worker writes its rows into the record it started with."""
     from services.adequacy import copt_endpoint as E
 
@@ -345,17 +457,31 @@ def test_a_sweep_that_finishes_in_place_during_the_read_is_read_whole(client, af
     def finishing(*a, **kw):
         out = real(*a, **kw)
         calls.append(1)
-        sweep.update(status="done", finished_at=200.0, rows=[
-            {"failure_mode": _mode("link:swept:forced_outage", "swept", "B", "Link", 9.0e6), "delta_eue_mwh": 0.1}])
+        sweep.update(
+            status="done",
+            finished_at=200.0,
+            rows=[
+                {
+                    "failure_mode": _mode(
+                        "link:swept:forced_outage", "swept", "B", "Link", 9.0e6
+                    ),
+                    "delta_eue_mwh": 0.1,
+                }
+            ],
+        )
         return out
 
     monkeypatch.setattr(E, "build_fmea_modes_payload", finishing)
     body = _get(client, "/api/results/fmea_modes").json()
-    assert len(calls) == 2 and "swept" in _names(body) and "study_rows_missing" not in body
+    assert (
+        len(calls) == 2 and "swept" in _names(body) and "study_rows_missing" not in body
+    )
 
 
 def test_solver_noise_is_not_a_size_and_large_sizes_print_in_full(after_study):
-    after_study.solver_state[study_solve.KEY]["network"].generators.loc[BUILT, "p_nom_opt"] = 1e-6
+    after_study.solver_state[study_solve.KEY]["network"].generators.loc[
+        BUILT, "p_nom_opt"
+    ] = 1e-6
     dirty_state.bump_revision()
     assert study_solve.left_out(after_study) is None
     big = [{"name": "a", "study_size": 12345.678, "unit": "MW"}]
@@ -367,13 +493,19 @@ def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_s
     from services.reports import chapters as C
 
     def said(kind):
-        src = {"state": "current", "figures": _get(client, "/api/results/fmeca").json(),
-               "network_revision": 1, "digests": {}}
+        src = {
+            "state": "current",
+            "figures": _get(client, "/api/results/fmeca").json(),
+            "network_revision": 1,
+            "digests": {},
+        }
         return "\n".join(C.study_ram_disclosures(C.study_ram_payload(kind, src)))
 
     kinds = (C.STUDY_RAM_RBD, C.STUDY_RAM_FMECA, C.STUDY_RAM_SPOFS)
     for kind in kinds:
-        assert "Read from the solve of the project's last reliability study" in said(kind)
+        assert "Read from the solve of the project's last reliability study" in said(
+            kind
+        )
         assert "Left out" not in said(kind)
     dirty_state.bump_revision(after_study)
     for kind in kinds:
@@ -388,7 +520,8 @@ def test_the_workbook_lists_the_failure_modes_the_tab_lists(client, after_study)
     tab = _get(client, "/api/results/fmea_modes").json()["per_mode"]
     rows, _text = _workbook_fmea(client)
     assert [(r["mode_id"], r["failure_class"]) for r in rows] == [
-        (m["mode_id"], m["failure_class"]) for m in tab]
+        (m["mode_id"], m["failure_class"]) for m in tab
+    ]
     assert rows[0]["mode_id"] == TOP
     fmeca_rows, _text = _workbook_fmea(client, "FMECA")
     assert BUILT in {r["Element"] for r in fmeca_rows}
@@ -408,14 +541,35 @@ def test_a_study_without_its_failure_modes_says_so(client, after_study, missing)
     assert study_solve.ROWS_MISSING in text
 
 
-@pytest.mark.parametrize("status, rows, said", [
-    ("done", 0, False), ("aborted", 1, False), ("aborted", 0, True), ("running", 0, True)])
-def test_a_finished_sweep_lists_the_link_outages_itself(client, after_study, status, rows, said):
+@pytest.mark.parametrize(
+    "status, rows, said",
+    [
+        ("done", 0, False),
+        ("aborted", 1, False),
+        ("aborted", 0, True),
+        ("running", 0, True),
+    ],
+)
+def test_a_finished_sweep_lists_the_link_outages_itself(
+    client, after_study, status, rows, said
+):
     after_study.solver_state.pop(EH_REPORT_STORE_KEY)
     after_study.solver_state["fmea_sweep"] = {
-        "status": status, "finished_at": 200.0, "rows": rows * [
-            {"failure_mode": _mode("link:swept:forced_outage", "swept", "B", "Link", 9.0e6), "delta_eue_mwh": 0.1}]}
-    assert ("study_rows_missing" in _get(client, "/api/results/fmea_modes").json()) is said
+        "status": status,
+        "finished_at": 200.0,
+        "rows": rows
+        * [
+            {
+                "failure_mode": _mode(
+                    "link:swept:forced_outage", "swept", "B", "Link", 9.0e6
+                ),
+                "delta_eue_mwh": 0.1,
+            }
+        ],
+    }
+    assert (
+        "study_rows_missing" in _get(client, "/api/results/fmea_modes").json()
+    ) is said
 
 
 def test_a_study_with_its_failure_modes_has_nothing_to_disclose(after_study):
@@ -432,9 +586,18 @@ def test_without_the_study_record_no_study_figure_is_served(client, after_study)
 
 def test_a_later_sweep_is_read_by_the_workbook_as_by_the_tab(client, after_study):
     after_study.solver_state["fmea_sweep"] = {
-        "status": "done", "finished_at": 200.0, "network_revision": dirty_state.revision(),
-        "rows": [{"failure_mode": _mode("link:swept:forced_outage", "swept", "B", "Link", 9.0e6),
-                  "delta_eue_mwh": 0.1}]}
+        "status": "done",
+        "finished_at": 200.0,
+        "network_revision": dirty_state.revision(),
+        "rows": [
+            {
+                "failure_mode": _mode(
+                    "link:swept:forced_outage", "swept", "B", "Link", 9.0e6
+                ),
+                "delta_eue_mwh": 0.1,
+            }
+        ],
+    }
     tab = _get(client, "/api/results/fmea_modes").json()
     assert tab["source"] == "live" and "study_rows_missing" not in tab
     rows, _text = _workbook_fmea(client)
@@ -450,51 +613,82 @@ def test_groups_the_live_diagram_admits_the_studys_admits_too(template):
     component the live one does, so a saved group is never refused by the study's FMECA."""
     from services.adequacy import rbd
 
-    names = [{c.name for c in rbd.components(rbd.template_rbd(n).root)} for n in (template, _solved(template))]
+    names = [
+        {c.name for c in rbd.components(rbd.template_rbd(n).root)}
+        for n in (template, _solved(template))
+    ]
     assert names[0] < names[1] and BUILT in names[1] - names[0]
 
 
 def test_a_group_naming_a_unit_only_the_study_built_is_refused_by_name(
-        client, after_study, tmp_projects_dir, monkeypatch):
+    client, after_study, tmp_projects_dir, monkeypatch
+):
     """V6: saving a group makes the study out of date, so one naming a unit only the study built would
     leave the FMECA unable to place it. It is refused, naming the group and the unit."""
     monkeypatch.setattr(after_study, "storage_dir", tmp_projects_dir / "P")
     version = _get(client, "/api/results/fmeca/common_cause").json()["version"]
-    r = client.put("/api/results/fmeca/common_cause", json={
-        "expected_version": version,
-        "groups": [{"name": "Shared gas", "kind": "gas_supply", "members": ["genset_1", BUILT], "beta": 0.1}]})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={
+            "expected_version": version,
+            "groups": [
+                {
+                    "name": "Shared gas",
+                    "kind": "gas_supply",
+                    "members": ["genset_1", BUILT],
+                    "beta": 0.1,
+                }
+            ],
+        },
+    )
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["error_kind"] == "cc_member_refused"
-    assert detail["message"].startswith("Members: “genset_new” in group “Shared gas” "), detail
+    assert detail["message"].startswith(
+        "Members: “genset_new” in group “Shared gas” "
+    ), detail
 
 
 def test_a_window_for_a_unit_only_the_study_built_is_refused_by_name(
-        client, after_study, tmp_projects_dir, monkeypatch):
+    client, after_study, tmp_projects_dir, monkeypatch
+):
     """V6: a maintenance window is checked as a group is, and the refusal names the unit."""
     monkeypatch.setattr(after_study, "storage_dir", tmp_projects_dir / "P")
     version = _get(client, "/api/results/fmeca/maintenance").json()["version"]
-    r = client.put("/api/results/fmeca/maintenance", json={
-        "expected_version": version,
-        "windows": [{"component": BUILT, "start_h": 0, "end_h": 24}]})
+    r = client.put(
+        "/api/results/fmeca/maintenance",
+        json={
+            "expected_version": version,
+            "windows": [{"component": BUILT, "start_h": 0, "end_h": 24}],
+        },
+    )
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["error_kind"] == "mw_component_refused"
-    assert detail["message"].startswith("Component: “genset_new” is not credited in the model (no capacity ")
-    assert detail["message"].endswith("), so it cannot have a maintenance window."), detail
+    assert detail["message"].startswith(
+        "Component: “genset_new” is not credited in the model (no capacity "
+    )
+    assert detail["message"].endswith("), so it cannot have a maintenance window."), (
+        detail
+    )
 
 
 # ── the stock template, solved ──────────────────────────────────────────────
 
 
 @pytest.mark.live_solve
-def test_a_real_study_reads_one_solve_everywhere(client, tmp_path, monkeypatch, tmp_projects_dir):
+def test_a_real_study_reads_one_solve_everywhere(
+    client, tmp_path, monkeypatch, tmp_projects_dir
+):
     from tests.test_energy_hub_templates_e2e import _poll, _project_from_template
 
     name = _project_from_template(client, tmp_path, monkeypatch, "eh_datacenter")
     meta = _get(client, f"/api/projects/{name}/eh_template").json()
-    body = {"archetype": meta["recommended_archetype"], "budget_solves": 60,
-            "stages": ["apply_pack", "ens_solve", "frontier", "fmea_top", "assemble"]}
+    body = {
+        "archetype": meta["recommended_archetype"],
+        "budget_solves": 60,
+        "stages": ["apply_pack", "ens_solve", "frontier", "fmea_top", "assemble"],
+    }
     if meta["pack_overrides"]:
         body["pack_overrides"] = meta["pack_overrides"]
     r = client.post("/api/results/eh_study", json=body)
@@ -507,5 +701,6 @@ def test_a_real_study_reads_one_solve_everywhere(client, tmp_path, monkeypatch, 
     tab = _get(client, "/api/results/fmea_modes").json()["per_mode"]
     rows, _text = _workbook_fmea(client)
     assert [(m["mode_id"], m["failure_class"]) for m in tab] == [
-        (r["mode_id"], r["failure_class"]) for r in rows]
+        (r["mode_id"], r["failure_class"]) for r in rows
+    ]
     assert rows[0]["mode_id"] == TOP

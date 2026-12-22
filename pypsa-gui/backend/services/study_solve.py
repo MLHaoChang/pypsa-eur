@@ -230,7 +230,9 @@ _SIZED = (
     ("transformers", "s_nom", "MVA"),
 )
 _SHOWN_UNITS = 5
-_SHOWN_SIZE = 0.005  # the smallest size that prints as other than 0; solver noise is below it
+_SHOWN_SIZE = (
+    0.005  # the smallest size that prints as other than 0; solver noise is below it
+)
 
 
 def left_out(ctx: Any) -> dict | None:
@@ -255,7 +257,14 @@ def left_out(ctx: Any) -> dict | None:
             now = solved_capacity(_as_p_nom(live.loc[name], nom))
             was = solved_capacity(_as_p_nom(study.loc[name], nom))
             if now < _SHOWN_SIZE <= was:
-                units.append({"name": str(name), "component": table, "study_size": was, "unit": unit})
+                units.append(
+                    {
+                        "name": str(name),
+                        "component": table,
+                        "study_size": was,
+                        "unit": unit,
+                    }
+                )
     if not units:
         return None
     out = {"state": state, "units": units, "text": left_out_text(state, units)}
@@ -276,7 +285,9 @@ def _size(v: float) -> str:
 
 def left_out_text(state: str, units: list[dict], shown: int | None = None) -> str:
     """The one sentence every screen and file shows for `left_out`; ``shown`` counts the units past it."""
-    names = [f"{u['name']} ({_size(u['study_size'])} {u['unit']})" for u in units[:shown]]
+    names = [
+        f"{u['name']} ({_size(u['study_size'])} {u['unit']})" for u in units[:shown]
+    ]
     if len(names) < len(units):
         names.append(f"{len(units) - len(names)} more")
     listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
