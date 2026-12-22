@@ -906,6 +906,9 @@ def install_network_into_backend(n: pypsa.Network, name: str | None = None) -> p
     if name is not None:
         n.name = name
         PyPSAService.set_loaded_project(name)
+    # A server hands its process foreground to nobody. This network is meant for
+    # the session under test, so mark it.
+    PyPSAService.get_active_context().adoptable = True
     # Step 0b: drop every resident SCRATCH context so the next request
     # re-adopts what was just installed.
     #

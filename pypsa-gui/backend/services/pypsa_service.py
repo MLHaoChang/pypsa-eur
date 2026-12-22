@@ -333,31 +333,35 @@ class PyPSAService:
     @classmethod
     def adopt_process_foreground(cls) -> ProjectContext | None:
         """
-        Hand the process foreground context to the first session that asks, ONCE.
+        Hand the process foreground context to the session that asks, ONCE, or
+        return None: the session then starts with an empty draft.
 
         `_active` is a BOOTSTRAP slot, not a shared workspace. Before Step 0b it
         was the one place an unbound network could live; now each session owns
         its own scratch context, and `_active` exists only for callers with no
         session at all (the solve dispatcher, eviction, direct in-process use).
 
-        Adopt-once resolves the handover without reintroducing sharing: the
-        first session to need a scratch context takes `_active` over and CLEARS
-        it under the registry lock, so a second session cannot adopt the same
-        object. Returns None when there is nothing to adopt.
-
-        In production this is nearly always a no-op on an empty network — the
-        lifespan creates one at startup and no request-path code writes `_active`
-        any more. It matters for two real cases: a process that was serving
-        before this change and still holds a bound foreground, and any
-        in-process caller (tests, scripts) that installs a network directly and
-        then drives the app over HTTP.
+        In local mode the process belongs to its one user, and so does the
+        network it holds. Outside local mode nothing says whose network it is,
+        so nothing is handed over: the slot keeps it for callers without a
+        session. The exception is a context marked `adoptable`, which only the
+        test helpers set. Such a hand-over clears the slot under the registry
+        lock, so a second session cannot adopt the same object.
         """
+        import local_mode
+
         with cls._registry_lock:
             ctx = cls._active
             if ctx is None:
                 return None
-            cls._active = None
-            return ctx
+            if ctx.adoptable or local_mode.is_local_mode():
+                ctx.adoptable = False
+                cls._active = None
+                return ctx
+        if len(ctx.network.buses):
+            # No request path writes this slot, so something else did.
+            logger.warning("the process foreground holds a network with components")
+        return None
 
     @classmethod
     def rekey_context(cls, ctx: ProjectContext) -> None:
@@ -869,13 +873,10 @@ class PyPSAService:
         # become readable — and persistable — from another session's project.
         #
         # The isolation is the dataclass default (`field(default_factory=dict)`),
-        # NOT the absence of a line here: `prev` above is `cls._active`, which
-        # after Step 0b is None for the whole life of a serving process (the first
-        # session adopts the foreground and clears it), so every `carry_*` in this
-        # method is already dead on a real server. A `carry_user_ts` flag would
-        # therefore look harmless AND be untestable through the request path —
-        # which is why there isn't one. Measured: a mutant that added the carry
-        # changed nothing, because `prev` is None.
+        # NOT the absence of a line here: `prev` above is the process
+        # foreground, so a carry would copy the store of whoever's network that
+        # holds. That is why there is no `carry_user_ts` flag, and no caller
+        # in the app passes the two that exist.
         return ProjectContext(network=n, **kwargs)
 
     @classmethod

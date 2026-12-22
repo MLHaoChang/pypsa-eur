@@ -14,6 +14,7 @@ import main
 from db.models import ProjectLock
 from db.models import Session as SessionRow
 from services import project_registry
+from services.project_context import ProjectContext
 from services.pypsa_service import PyPSAService
 
 BUSES = "/api/network/buses"
@@ -282,3 +283,65 @@ def test_two_users_at_once(client, other_org_client, monkeypatch, session_ctx, f
         assert bus in _names(_read(user))
     assert "B" not in _names(_read(pair[0]))
     assert "A" not in _names(_read(pair[1]))
+
+
+# ── A new session's draft ────────────────────────────────────────────────────
+
+@pytest.fixture
+def held(monkeypatch):
+    """A network left in the process foreground, not installed for a session."""
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "HELD")
+    ctx = ProjectContext(network=n)
+    monkeypatch.setattr(PyPSAService, "_active", ctx)
+    return ctx
+
+
+@pytest.mark.parametrize("write_first", [False, True])
+def test_a_new_session_starts_with_an_empty_draft(
+    client, other_org_client, held, write_first, caplog
+):
+    for user in (client, other_org_client):  # one after the other
+        if write_first:
+            assert _write(user).status_code == 201
+        assert _names(_read(user)) == ({"NEW"} if write_first else set())
+    assert PyPSAService._active is held
+    assert list(held.network.buses.index) == ["HELD"]
+    lines = [r.getMessage() for r in caplog.records if "process foreground" in r.getMessage()]
+    assert lines and not any("HELD" in line for line in lines)
+
+
+def test_the_desktop_app_still_takes_the_foreground_over(monkeypatch, held):
+    monkeypatch.setenv("PYPSAGUI_LOCAL_MODE", "1")
+    assert PyPSAService.adopt_process_foreground() is held
+    assert PyPSAService.adopt_process_foreground() is None
+
+
+def test_no_context_carries_the_mark_on(install_network):
+    import pypsa
+
+    install_network(pypsa.Network())
+    assert PyPSAService._active.adoptable
+    PyPSAService.set_network(pypsa.Network())
+    assert not PyPSAService._active.adoptable
+    for carry in ("fresh", "copy", "same"):
+        PyPSAService._active.adoptable = True
+        PyPSAService.reset_network(carry=carry)
+        assert not PyPSAService._active.adoptable
+    assert not PyPSAService.build_context().adoptable
+
+
+def test_the_app_never_sets_the_mark():
+    import pathlib
+    import re
+
+    root = pathlib.Path(main.__file__).parent
+    sets = re.compile(r"\badoptable\b[^=\n]*=(?!=)(?!\s*False\b)|[\"']adoptable[\"']")
+    found = [
+        str(path.relative_to(root)) for path in root.rglob("*.py")
+        if path.relative_to(root).parts[0] not in ("tests", ".venv")
+        and sets.search(path.read_text(encoding="utf-8"))
+    ]
+    assert found == []
