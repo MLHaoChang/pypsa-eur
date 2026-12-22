@@ -25,6 +25,7 @@ from gridspine.drivers.campus_study import (
     SPLIT_FAIL_NOTE,
     SPLIT_FAULT_NOTE,
     STRENGTH_CSV,
+    STRENGTH_GROUPS_CSV,
     UNSTATED,
     draft_from_project,
     invest_campus,
@@ -306,6 +307,21 @@ def import_plant(texts, kv):
 
 
 @pytest.mark.parametrize("kv", [110.0, 20.0])
+def test_no_strength_is_given_on_two_halves(tmp_path, kv):
+    drawn, stated = run(tmp_path / "a", plant(None, site_kv=kv)), run(tmp_path / "b", plant(("a", "b"), site_kv=kv))
+    s, two = strength_campus(drawn), strength_campus(stated)
+    for name in (STRENGTH_CSV, STRENGTH_GROUPS_CSV):
+        a, b = pd.read_csv(drawn / name), pd.read_csv(stated / name)
+        assert len(a) == len(b) > 0 and list(a.columns) == list(b.columns)      # no row is dropped
+        judged = [c for c in a.columns if c.startswith(("sk_", "scr_", "escr_", "wscr_", "band_"))]
+        assert judged and a[judged].isna().all().all() and b[judged].notna().any().any()
+        assert a["note"].str.startswith(f"Not judged: {REASON}").all()
+    assert REASON in s[UNSTATED]["reason"] and s[UNSTATED]["links"] == ["grid_export", "grid_import"]
+    assert UNSTATED not in two
+    json.dumps(s)
+
+
+@pytest.mark.parametrize("kv", [110.0, 20.0])
 @pytest.mark.parametrize(("texts", "verdict"), [(None, "not_judged"), ((ONE, ONE), "fail"), (("a", "b"), "pass")])
 def test_the_loss_of_the_wind_farm_never_passes_on_two_halves(tmp_path, kv, texts, verdict):
     """140 MW on one connection of 100 MW fails; on two halves it "passes" with the backup of one half by the other."""
@@ -368,7 +384,7 @@ def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):
         tr["sn_mva"]["value"] = 16.0
     row, _ = loading(run(tmp_path, n, spec=spec))
     assert row["status_as_is"] == "fail" and row["detail"].startswith(f"{SPLIT_FAIL_NOTE}{REASON}")
-    assert row["status_with_measures"] != "pass"
+    assert row["status_with_measures"] != "pass" and "recommended" not in row["detail"]
 
 
 @pytest.mark.parametrize("texts", [(ONE, ONE), ("a", "b")])

@@ -579,6 +579,28 @@ def test_an_open_tie_reads_not_evaluated(tmp_path):
         )
 
 
+def test_no_ratio_passes_while_two_links_may_be_one_connection(tmp_path, monkeypatch):
+    """Whether the run says so, or is from before that was checked (the ratios would pass)."""
+    profile, dirs = _profile_with(tmp_path, scr_min=3.0, escr_min=3.0, wscr_min=3.0)
+    why = "the project does not say whether the links “a” and “b” are one connection."
+    _strength(
+        tmp_path,
+        meta={"unstated_connections": {"reason": why, "links": ["a", "b"]}},
+    )
+    card = _card(tmp_path, profile, dirs)
+    for rid in STRENGTH_IDS:
+        row = card[rid]
+        assert (row["verdict"], row["project_value"]) == ("unknown", None)
+        assert row["note"] == f"Not judged: {why} {BASIS}"
+        assert (row["target"]["entity"], row["target"]["field"]) == ("a", "physical_connection")
+    _strength(tmp_path)
+    assert _card(tmp_path, profile, dirs)["campus_scr"]["verdict"] == "pass"
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
+    row = _card(tmp_path, profile, dirs)["campus_scr"]
+    assert row["verdict"] == "unknown"
+    assert row["note"].startswith(ce.UNSTATED_NOT_RECORDED)
+
+
 def test_a_strength_error_an_older_run_and_a_missing_column_read_unknown(tmp_path):
     run = _run_dir(tmp_path)
     assert (

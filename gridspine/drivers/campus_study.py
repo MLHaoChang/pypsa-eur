@@ -229,10 +229,14 @@ CAMPUS_MANIFEST = "campus_manifest.json"
 #: Its key for ``unstated_connections``, written only when there are any.
 UNSTATED = "unstated_connections"
 #: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
-SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor")
+SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor",
+                "q_v_droop", "poc_pq_band")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may cause this fail: "
+#: The same on a row of a screen that reads impedances and fault levels: a clear that does not count, and the rest.
+SCREEN_UNJUDGED_NOTE = "not judged: links that may be one connection count as two"
+SCREEN_SPLIT_NOTE = "links that may be one connection count as two here, which may be the only cause"
 SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
@@ -429,6 +433,28 @@ def _sizing_not_judged(campus, sizing: pd.DataFrame, unstated: dict) -> pd.DataF
             out.at[i, "recommended_unit_mva"] = math.nan
             if fits:
                 out.at[i, "adequate"] = None
+    return out
+
+
+def _unstated_summary(unstated: dict) -> dict:
+    """What a stage's summary says of ``run_unstated``: the reason and the first pair's links; {} without a pair."""
+    return {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
+
+
+def _unjudged_note(unstated: dict) -> str:
+    """The reason among a screen's notes, which are joined into sentences: without its full stop."""
+    return f"{UNJUDGED_NOTE}{unstated_reason(unstated)}".rstrip(".")
+
+
+def _screen_not_judged(rows: pd.DataFrame) -> pd.DataFrame:
+    """A screen's rows on a run with ``run_unstated``: a "clear" reads "not evaluated", any other verdict
+    stays, each with its note. The figures stay, calculated with the links as drawn."""
+    out, clear = rows.copy(), rows["verdict"] == "clear"
+    said = clear | rows["verdict"].isin(("flag", "check"))
+    out["note"] = out["note"].astype(object)
+    out.loc[said, "note"] = [_join_note(SCREEN_UNJUDGED_NOTE if v != "flag" else SCREEN_SPLIT_NOTE, n)
+                             for v, n in zip(out.loc[said, "verdict"], out.loc[said, "note"])]
+    out.loc[clear, "verdict"] = "not evaluated"
     return out
 
 
@@ -1510,7 +1536,9 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     The orders that count are 6k +- 1 and every order a harmonic source's
     spectrum injects (vendor or demo default, as the harmonic screen takes
     them), read from the project network, which must be unchanged since the
-    run was prepared. Returns the ``ScanStudy``."""
+    run was prepared. While two links may be one connection (``run_unstated``)
+    no resonance reads "clear" (``_screen_not_judged``) and the notes say why.
+    Returns the ``ScanStudy``."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
 
@@ -1529,6 +1557,10 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
         notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
     study = hs.impedance_scan(campus.net, bus, cases, spectrum_orders=sorted(spectrum_orders), spectrum_demo=demo,
                               limit_h=limit, limit_assumed=not_code, notes=notes)
+    unstated = run_unstated(run_dir)
+    if unstated:
+        study = dataclasses.replace(study, resonance=_screen_not_judged(study.resonance),
+                                    notes=[_unjudged_note(unstated), *study.notes])
     for name, df in ((HARMONIC_SCAN_CSV, study.scan), (HARMONIC_ENVELOPE_CSV, study.envelope),
                      (HARMONIC_RESONANCE_CSV, study.resonance)):
         _write_text_atomic(run_dir / name, df.to_csv(index=False))
@@ -1625,11 +1657,12 @@ def _filter_site(run_dir, profile, profile_dirs):
             notes.append(f"no transformer from {poc} to {mv} is in service, so no filter is tried at {mv}")
         else:
             buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
-    background = load_background(run_dir)
+    background, unstated = load_background(run_dir), run_unstated(run_dir)
     site = hf.Site(units=harmonic_units(n, poc), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
-                   background_pct=dict(background["orders_pct"]) if background else {})
+                   background_pct=dict(background["orders_pct"]) if background else {},
+                   not_judged=_unjudged_note(unstated) if unstated else "")
     return site, code, campus, spec
 
 
@@ -1809,6 +1842,8 @@ class SstiScreens:
     #: DC study-chain 08: one band per torsional mode with its power-oscillation limit (``ssti_uif.band_limits``);
     #: empty when the campus gives no torsional modes.
     bands: list = dataclasses.field(default_factory=list)
+    #: ``_unstated_summary``: why no row reads clear; {} when every connection is stated.
+    unstated: dict = dataclasses.field(default_factory=dict)
 
 
 def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> SstiScreens:
@@ -1838,6 +1873,11 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     band (``subsync_scan.out_of_band_note``) is never judged by the scan: every
     series row and the screen's notes name it, and no series row reads
     ``clear`` while one is given (GC-08d).
+
+    While two links may be one connection (``run_unstated``) both screens rest
+    on a grid that may be drawn too strong: no row and no verdict reads
+    ``clear`` (``_screen_not_judged``), a series row left so shows no margin,
+    no torsional band gets a limit, and ``unstated`` says why.
     Screening only: the binding answer is the EMT study."""
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import series_caps as SC
@@ -1882,6 +1922,18 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
                 for b, _ in studies[1:] if name[b] not in crossed for v, n in [no_resonance(b)] for case in cases]
     if far_rows:
         resonance = pd.concat([resonance, pd.DataFrame(far_rows)], ignore_index=True)
+    unstated, band_rows = run_unstated(run_dir), uif.rows
+    if unstated:
+        was_clear = resonance["verdict"] == "clear"
+        resonance = _screen_not_judged(resonance)
+        resonance.loc[was_clear, "margin_hz"] = math.nan        # not judged, so no margin shown for it, as in _mode_coverage
+        worst = {k: "not evaluated" if getattr(uif, k) == "clear" else getattr(uif, k)
+                 for k in ("verdict", "island_verdict")}
+        uif = dataclasses.replace(uif, rows=_screen_not_judged(uif.rows), notes=[_unjudged_note(unstated), *uif.notes], **worst)
+        band_rows = uif.rows.assign(verdict="not evaluated")
+    bands = _bands(su, band_rows, modes, clearance, c_cited, code, resonance)
+    if unstated:
+        bands = [{**b, "not_judged": _unjudged_note(unstated)} for b in bands]
     sub = ss.SubsyncStudy(scan=scan, resonance=resonance, notes=studies[0][1].notes)
     series = sub.resonance[sub.resonance["kind"] == ss.SERIES]["verdict"]
     verdict = next(v for v in SUBSYNC_VERDICT_ORDER if v in set(series)) if len(series) else "not evaluated"
@@ -1890,8 +1942,7 @@ def ssti_screens_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()
     return SstiScreens(uif=uif, subsync=sub, subsync_verdict=verdict,
                        threshold=su.DEFAULT_THRESHOLD if threshold is None else threshold, uif_threshold=t_cited,
                        clearance_hz=ss.DEFAULT_CLEARANCE_HZ if clearance is None else clearance,
-                       subsync_clearance=c_cited, bands=_bands(su, uif.rows, modes, clearance, c_cited, code,
-                                                               sub.resonance))
+                       subsync_clearance=c_cited, bands=bands, unstated=_unstated_summary(unstated))
 
 
 def _bands(su, rows, modes, clearance, c_cited, code, resonance) -> list:
@@ -1988,7 +2039,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
     import and the rated import (``p_connection_mw``), at the max-import
     hour's lagging power factor; the source EMF is the lowest converged PCC
     voltage of the period when below 1.0 pu. ``profile`` is accepted with the
-    other screens' signature; the limits are the readiness rows'."""
+    other screens' signature; the limits are the readiness rows'.
+
+    The power factor and the voltage come from the load flow, so while two
+    links may be one connection the summary has ``unstated_connections``
+    (``_unstated_summary``) and a margin above its limit is not a pass."""
     from gridspine.static.island_sc_seq import c_factor
     from gridspine.static.voltage_stability import (
         SCREENING_BASIS,
@@ -2053,8 +2108,11 @@ def voltage_stability_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_di
               "planned load per period: the larger of the largest converged PCC import and the rated import; "
               "power factor from the max-import hour (lagging), else the default",
               "source EMF: 1.0 pu, or the period's lowest converged PCC voltage when lower"]
+    unstated = run_unstated(run_dir)
+    if unstated:
+        notes.insert(0, _unjudged_note(unstated))
     return {"ledger": ledger, "notes": notes, "basis": SCREENING_BASIS, "sk_min_mva": sk, "rx_min": rx,
-            "c": c, "vn_kv": vn}
+            "c": c, "vn_kv": vn, **_unstated_summary(unstated)}
 
 
 def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
@@ -2065,7 +2123,9 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     equivalents (``campus_voltage_control_lf.csv``), and the scorecard rows
     (``campus_voltage_control.csv``). A setting the profile does not state
     makes its row "unknown"; a normally open tie or a PCC without S_k''
-    leaves the droop unrun, with the reason in its row."""
+    leaves the droop unrun, with the reason in its row. While two links may
+    be one connection (``run_unstated``) no row and no point of the chart
+    reads "pass" (``_compliance_not_judged``)."""
     import copy
 
     from gridspine.static.voltage_control import (
@@ -2111,7 +2171,12 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                  f"{C_BRACKET_NOTE}")
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
-    card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
+    card = _compliance_not_judged(run_dir, scorecard_rows(code, chart, outcomes, why, grid_note=grid_note))
+    unstated = run_unstated(run_dir)
+    if unstated:
+        passed = chart["status"] == "pass"
+        chart.loc[passed, "detail"] = [f"{_unjudged_note(unstated)}. {d}" for d in chart.loc[passed, "detail"].fillna("")]
+        chart.loc[passed, "status"] = "unknown"
     _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
@@ -2323,7 +2388,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     if imported:
         out["unmatched"] = unmatched
     if why:
-        out.update({"not_judged": not_judged, UNSTATED: {"reason": why, "links": list(next(iter(unstated.values())))}})
+        out.update({"not_judged": not_judged, **_unstated_summary(unstated)})
     return out
 
 
@@ -2583,8 +2648,7 @@ def strength_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) ->
             table["note"] = why
     _write_text_atomic(run_dir / STRENGTH_CSV, per_poc.to_csv(index=False))
     _write_text_atomic(run_dir / STRENGTH_GROUPS_CSV, groups.to_csv(index=False))
-    said = {UNSTATED: {"reason": unstated_reason(unstated), "links": list(next(iter(unstated.values())))}} if unstated else {}
-    return {**said, "pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
+    return {**_unstated_summary(unstated), "pocs": sorted(per_poc["poc"].unique().tolist()), "stages": sorted(per_poc["stage"].unique().tolist()),
             "outage_method": method, "notes": notes, "basis": "static screen; binding answer is the RMS/EMT study"}
 
 

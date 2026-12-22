@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """
 While a project does not say whether two opposite links are one connection,
-the campus study calls neither half large enough, buys nothing for them and
-gives no grid strength (integrated design, issue 24, conditions 7 and 8).
+the campus study calls neither half large enough and buys nothing for them
+(integrated design, issue 24, condition 7).
 ``test_one_connection.py`` holds the plant and the checks before these.
 """
 
@@ -18,12 +18,9 @@ from gridspine.drivers.campus_study import (
     INVESTMENT_CSV,
     SIZING_TRAFO_CSV,
     SPLIT_FAIL_NOTE,
-    STRENGTH_CSV,
-    STRENGTH_GROUPS_CSV,
     UNJUDGED_NOTE,
     UNSTATED,
     invest_campus,
-    strength_campus,
 )
 from gridspine.producers.campus import draft_campus
 from tests.gridspine.test_one_connection import ONE, REASON, plant, run
@@ -129,21 +126,3 @@ def test_a_connection_stated_as_one_is_bought_when_it_is_too_small(tmp_path, met
     assert not [u for u in result["unresolved"] if "one connection" in u["reason"]]
     table = pd.read_csv(out / INVESTMENT_CSV)
     assert (table.loc[table["need"].str.startswith("transformer "), "status"] == "chosen").sum() >= 2
-
-
-# ── the grid strength ──────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("kv", [110.0, 20.0])
-def test_no_strength_is_given_on_two_halves(tmp_path, kv):
-    drawn, stated = run(tmp_path / "a", plant(None, site_kv=kv)), run(tmp_path / "b", plant(("a", "b"), site_kv=kv))
-    s, two = strength_campus(drawn), strength_campus(stated)
-    for name in (STRENGTH_CSV, STRENGTH_GROUPS_CSV):
-        a, b = pd.read_csv(drawn / name), pd.read_csv(stated / name)
-        assert len(a) == len(b) > 0 and list(a.columns) == list(b.columns)      # no row is dropped
-        judged = [c for c in a.columns if c.startswith(("sk_", "scr_", "escr_", "wscr_", "band_"))]
-        assert judged and a[judged].isna().all().all() and b[judged].notna().any().any()
-        assert a["note"].str.startswith(f"{UNJUDGED_NOTE}{REASON}").all()
-    assert REASON in s[UNSTATED]["reason"] and s[UNSTATED]["links"] == ["grid_export", "grid_import"]
-    assert UNSTATED not in two
-    json.dumps(s)

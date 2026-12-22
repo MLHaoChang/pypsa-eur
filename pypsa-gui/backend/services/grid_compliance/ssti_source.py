@@ -213,6 +213,9 @@ def _uif_table(row: dict, frame, case: str, path: str) -> Table:
                 # an island bus no machine feeds: the scorecard checked it reads "not evaluated"
                 verdict, uif = NOT_EVALUATED, NON_FINITE
                 note = [UNFED_NOTE, *note]
+            elif r.get("verdict") == NOT_EVALUATED:
+                # a UIF the run kept from clearing: its links may be one connection
+                verdict = NOT_JUDGED
             else:
                 verdict = _judged(r["uif"], row)
             if own := _own_threshold(r.get("threshold"), limit):
