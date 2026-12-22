@@ -696,6 +696,19 @@ def test_a_missing_invested_table_is_no_evidence_and_the_as_is_table_is_never_re
     )  # a settle with no invested table records no run
 
 
+def test_a_study_from_before_the_look_for_split_connections_is_no_evidence(
+    hub, monkeypatch
+):
+    """Two links that may be one connection, and a run that does not say so: its passes do not count (issue 24)."""
+    _, step = _campus(hub)
+    assert _contingency(hub, step)["verdict"] == "pass"
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
+    result = _contingency(hub, step)
+    assert result["verdict"] == "not_evaluated"
+    assert "rerun the campus study" in result["reason"]
+
+
+
 @pytest.mark.parametrize("check", run_actions.CONTINGENCY_CHECKS)
 def test_a_missing_row_is_no_evidence(hub, check):
     """CT-4."""

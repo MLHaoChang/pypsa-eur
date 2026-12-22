@@ -700,6 +700,15 @@ def units_by_pypsa_name(units) -> dict:
                                 f"sum to {total!r}, not 1; draft the campus again")
     return out
 
+
+def _pu_limit(n, lname, attr, default) -> pd.Series:
+    """The Link's per-unit limit ``attr`` in each snapshot: its series, else its fixed value, else ``default``."""
+    frame = getattr(getattr(n, "links_t", None), attr, pd.DataFrame())
+    if lname in frame.columns:
+        return frame[lname].astype(float).reindex(n.snapshots)
+    return pd.Series(float(n.links.at[lname, attr]) if attr in n.links.columns else default, index=n.snapshots)
+
+
 def _never_conducts(n, lname, per_snapshot=False):
     """True when the Link's per-unit limits hold it at 0 MW in every hour: a
     normally open tie (the draft's rule).
@@ -711,14 +720,7 @@ def _never_conducts(n, lname, per_snapshot=False):
     0. What cannot be read (an extendable Link with no p_nom_opt, a
     committable one with no status, a NaN limit) conducts (fail closed)."""
     links, links_t = n.links, getattr(n, "links_t", None)
-
-    def limit(attr, default):
-        frame = getattr(links_t, attr, pd.DataFrame())
-        if lname in frame.columns:
-            return frame[lname].astype(float).reindex(n.snapshots)
-        return pd.Series(float(links.at[lname, attr]) if attr in links.columns else default, index=n.snapshots)
-
-    p_max, p_min = limit("p_max_pu", 1.0), limit("p_min_pu", 0.0)
+    p_max, p_min = _pu_limit(n, lname, "p_max_pu", 1.0), _pu_limit(n, lname, "p_min_pu", 0.0)
     if not per_snapshot:
         return p_max.max() <= 0.0 and p_min.min() >= 0.0
     rating = float(links.at[lname, "p_nom"]) if "p_nom" in links.columns else math.inf
@@ -807,15 +809,29 @@ def _connection_groups(n, ac) -> dict:
     return out
 
 
-def _connection_rating(links, members) -> float:
+def _only_backwards(n, lname) -> bool:
+    """The Link's limits let it carry power only from ``bus1`` to ``bus0``."""
+    return _pu_limit(n, lname, "p_max_pu", 1.0).max() <= 0.0 and _pu_limit(n, lname, "p_min_pu", 0.0).min() < 0.0
+
+
+def _direction(n, lname) -> tuple:
+    """The two buses of the Link, in the direction it carries power."""
+    ends = n.links.at[lname, "bus0"], n.links.at[lname, "bus1"]
+    return ends[::-1] if _only_backwards(n, lname) else ends
+
+
+def _connection_rating(n, members) -> float:
     """The rating of one connection drawn as the Links ``members``: per
     direction the sum of what its links can carry, then the larger one. A
-    link that may run backwards counts there with its ``p_min_pu``."""
+    link that may run backwards counts there with its ``p_min_pu``, and one
+    that runs only backwards counts nowhere else."""
+    links = n.links
     start, along, back = links.at[members[0], "bus0"], 0.0, 0.0
     for x in members:
         p = _rating(links, x)
-        reverse = p * max(0.0, -float(links.at[x, "p_min_pu"])) if "p_min_pu" in links.columns else 0.0
-        fwd, rev = (p, reverse) if links.at[x, "bus0"] == start else (reverse, p)
+        reverse = p * max(0.0, -float(_pu_limit(n, x, "p_min_pu", 0.0).min()))
+        forward = 0.0 if _only_backwards(n, x) else p
+        fwd, rev = (forward, reverse) if links.at[x, "bus0"] == start else (reverse, forward)
         along, back = along + fwd, back + rev
     return max(along, back)
 
@@ -826,10 +842,23 @@ def links_of(element) -> tuple:
     return tuple(x for x in names if x)
 
 
-def _branches(campus) -> dict:
-    """``{id: links_of}`` of the campus file's cables and transformers."""
-    c = campus["campus"]
-    return {str(eid): links_of(e) for section in ("transformers", "cables") for eid, e in (c.get(section) or {}).items()}
+def _branches(n, campus) -> dict:
+    """``{id: the project Links it is}`` of the campus file's cables and
+    transformers. One without a project name (a file written by hand) may be
+    any Link between the same two buses that no other element names."""
+    c, links = campus["campus"], n.links
+    elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
+                (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
+                for eid, e in (c.get(section) or {}).items()}
+    out = {eid: tuple(x for x in links_of(e) if x in links.index) for eid, (e, _, _) in elements.items()}
+    named = {x for names in out.values() for x in names}
+    bus = {str(b): (e or {}).get("pypsa_name") for b, e in (c.get("buses") or {}).items()}
+    bus[str(c["pcc"].get("bus"))] = c["pcc"].get("pypsa_name")
+    for eid, (e, a, b) in elements.items():
+        if not links_of(e):
+            ends = {bus.get(str(a)), bus.get(str(b))}
+            out[eid] = tuple(x for x in links.index if x not in named and {links.at[x, "bus0"], links.at[x, "bus1"]} == ends)
+    return out
 
 
 def check_connections(n, campus) -> None:
@@ -839,9 +868,10 @@ def check_connections(n, campus) -> None:
     links = n.links
     text = {x: _connection_of(links, x) for x in links.index}
     drawn = {}
-    for eid, names in _branches(campus).items():
-        names = [x for x in names if x in text]
-        if len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
+    stated = {str(eid) for section in ("transformers", "cables") for eid, e in (campus["campus"].get(section) or {}).items()
+              if links_of(e)}
+    for eid, names in _branches(n, campus).items():
+        if eid in stated and len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
             raise ContractError(f"The campus file draws the links {_quoted(names)} as one connection, “{eid}”, but the "
                                 f"project no longer gives them the same “Physical connection”. {DRAFT_AGAIN}")
         for x in names:
@@ -861,10 +891,11 @@ def unstated_connections(n, campus) -> dict:
     the two may be one, so no pass of a result that uses both counts
     (``unstated_reason`` says it in words)."""
     links, out = n.links, {}
-    drawn = {x: eid for eid, names in _branches(campus).items() for x in names if x in links.index}
-    for x, eid in drawn.items():
-        for y, other in drawn.items():
-            if other == eid or (links.at[x, "bus0"], links.at[x, "bus1"]) != (links.at[y, "bus1"], links.at[y, "bus0"]):
+    drawn = [(x, eid) for eid, names in _branches(n, campus).items() for x in names]
+    ends = {x: _direction(n, x) for x, _ in drawn}
+    for x, eid in drawn:
+        for y, other in drawn:
+            if other == eid or ends[x] != ends[y][::-1]:
                 continue
             if _connection_of(links, x) and _connection_of(links, y):
                 continue
@@ -910,7 +941,7 @@ def _open_tie_rating(n, pcc):
     for x in at_pcc:
         text = _connection_of(links, x)
         groups.setdefault((text, frozenset((links.at[x, "bus0"], links.at[x, "bus1"]))) if text else x, []).append(x)
-    return sum(_connection_rating(links, g) if len(g) > 1 else _rating(links, g[0]) for g in groups.values()) or None
+    return sum(_connection_rating(n, g) if len(g) > 1 else _rating(links, g[0]) for g in groups.values()) or None
 
 
 def _source_unit(links, lname, bus, p, carrier_in):
@@ -1036,7 +1067,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             members = [x for x in groups.get(lname, ()) if not _switched_off(links, x) and _rating(links, x) > 0]
             if len(members) > 1:
                 drafted.update(members)
-                p, stands_for = _connection_rating(links, members), {"pypsa_names": members}
+                p, stands_for = _connection_rating(n, members), {"pypsa_names": members}
             (eid,) = ids([_connection_of(links, lname) if len(members) > 1 else lname])
             if kv0 == kv1:
                 i_ka = p / SIZING_PF / (math.sqrt(3) * kv0)
