@@ -640,9 +640,14 @@ def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
 # tariff to them", "stop using the ENTSOE prices") is the Library entry's, not a switch ask.
 _ENTSOE = r'entso-?e'
 _DET = r'(?:the\s+|my\s+|our\s+|all\s+)?'
+# "disable ENTSO-E prices", "stop the ENTSO-E tariff": the prices are the object, not the fetch,
+# unless a fetch noun follows ("turn off the ENTSO-E price fetch").
+_NOT_PRICES = (r'(?!\s+(?:day[- ]?ahead\s+)?(?:prices?|tariffs?|series|data|curves?)\b'
+               r'(?!\s+(?:fetch(?:es|ing)?|downloads?)\b))')
 _ENTSOE_SWITCH_PHRASE = re.compile(
-    rf'\b(?:turn|switch)\s+(?:on|off)\s+{_DET}{_ENTSOE}\b'
-    rf'|\b(?:enable|disable|suspend|stop|block|pause|kill)\s+{_DET}{_ENTSOE}\b'
+    rf'\b(?:turn|switch)\s+(?:on|off)\s+{_DET}{_ENTSOE}\b{_NOT_PRICES}'
+    rf'|\b(?:enable|disable|suspend|stop|block|pause|kill)\s+{_DET}{_ENTSOE}\b{_NOT_PRICES}'
+    rf'|\b(?:turn|switch)\s+{_DET}{_ENTSOE}\s+(?:(?:day[- ]?ahead\s+)?(?:fetch(?:es|ing)?|downloads?)\s+)?(?:on|off)\b'
     rf'|\b{_ENTSOE}\s+(?:day-?ahead\s+)?(?:fetch\w*\s+)?(?:kill\s*switch|switch(?:es)?)\b')
 
 
