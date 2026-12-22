@@ -38,12 +38,24 @@ class Lever:
 
 
 MARGIN = Lever(
-    "margin", "reserve margin", "lever_value", percent, "lower", "lowest", "largest",
+    "margin",
+    "reserve margin",
+    "lever_value",
+    percent,
+    "lower",
+    "lowest",
+    "largest",
     lambda a, b: (1.0 + a) / (1.0 + b),
 )
 CAP = Lever(
-    "cap", "energy cap", "eps_permyriad", lambda e: f"{format_lever_value(e)}‱",
-    "looser", "loosest", "tightest", lambda a, b: b / a,
+    "cap",
+    "energy cap",
+    "eps_permyriad",
+    lambda e: f"{format_lever_value(e)}‱",
+    "looser",
+    "loosest",
+    "tightest",
+    lambda a, b: b / a,
 )
 
 
@@ -67,8 +79,8 @@ def _range(row, basis) -> str:
 
 
 def answer_copy(lever: Lever, final, rows) -> str:
-    """", the lowest margin tried that meets the goal", or nothing when a
-    looser value met it too (a dearer plan)."""
+    """That the answer is the loosest value tried, or nothing when a looser one
+    met the goal too (a dearer plan)."""
     passed = [r for r in _sampled(rows) if r["mc"]["goal"]["verdict"] == "pass"]
     if any(lever.strictness(r) < lever.strictness(final) for r in passed):
         return ""
@@ -85,15 +97,26 @@ def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
     if loose is None:
         return f" {lever.noun.capitalize()}s {lever.looser} than {lever.value(tight)} were not tried."
     if b["loose_outcome"] == "miss":
-        row = max((r for r in _sampled(rows) if r["mc"]["goal"]["verdict"] != "pass"
-                   and lever.ratio(tight, r[lever.key]) > 1.0), key=lever.strictness)
+        row = max(
+            (
+                r
+                for r in _sampled(rows)
+                if r["mc"]["goal"]["verdict"] != "pass"
+                and lever.ratio(tight, r[lever.key]) > 1.0
+            ),
+            key=lever.strictness,
+        )
         lead = f" The next {lever.looser} {lever.noun} tried, {lever.value(row[lever.key])}, "
         text = lead + (
-            f"is not decided ({_range(row, basis)})." if _undecided(row, target)
-            else f"misses the goal ({hours(row['mc']['lole_hours'], basis)}).")
+            f"is not decided ({_range(row, basis)})."
+            if _undecided(row, target)
+            else f"misses the goal ({hours(row['mc']['lole_hours'], basis)})."
+        )
     else:
-        text = (f" The next {lever.looser} {lever.noun}, {lever.value(loose)}, gave no result, "
-                f"so a {lever.looser} {lever.noun} may also meet the goal.")
+        text = (
+            f" The next {lever.looser} {lever.noun}, {lever.value(loose)}, gave no result, "
+            f"so a {lever.looser} {lever.noun} may also meet the goal."
+        )
     if lever.ratio(tight, loose) > 1.0 + SEARCH_TOLERANCE:
         text += between_copy(lever, tight, loose)
     return text
@@ -125,24 +148,29 @@ def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
             where = f"at your own {lever.named}, {lever.value(own)}"
         elif lever is CAP:
             where = "without an energy cap"
-        else:                          # a margin of 0 is no constraint to solve
-            where = (f"at a {lever.named} of {lever.value(rows[0][lever.key])}, the "
-                     "smallest this search tries")
+        else:  # a margin of 0 is no constraint to solve
+            where = (
+                f"at a {lever.named} of {lever.value(rows[0][lever.key])}, the "
+                "smallest this search tries"
+            )
         return (
             f"No feasible plan exists even {where}. The reliability goal is not what "
-            "stops it. Run a plain solve to see which constraint cannot hold.")
+            "stops it. Run a plain solve to see which constraint cannot hold."
+        )
     if proof == "bracket_closed":
         return (
             f"At a {lever.noun} of {lever.value(bracket['loose'])} the plan misses the goal, "
             f"and at {lever.value(bracket['tight'])} no feasible plan exists. No "
-            f"{lever.noun} between them is left to try. ")
+            f"{lever.noun} between them is left to try. "
+        )
     if proof != "tightest_missed":
         return ""
     row = max(_sampled(rows), key=lever.strictness)
     text = (
         f"The {lever.tightest} {lever.noun} this search allows, {lever.value(row[lever.key])}, "
         f"was solved and misses the goal: its plan has an expected shortfall of "
-        f"{hours(row['mc']['lole_hours'], basis)}. ")
+        f"{hours(row['mc']['lole_hours'], basis)}. "
+    )
     lost = [lever.value(r[lever.key]) for r in unfinished(rows)]
     if lost:
         text += f"The solve{'s' if len(lost) > 1 else ''} at {', '.join(lost)} did not finish. "
@@ -154,7 +182,8 @@ def budget_copy(lever: Lever, max_solves: int, bracket) -> str:
     text = (
         f"The solve budget ({max_solves}) was spent without verifying a plan that "
         "meets the target. Nothing here says the target is unreachable, only that "
-        "this search did not reach it." + untried_copy(lever, bracket))
+        "this search did not reach it." + untried_copy(lever, bracket)
+    )
     if max_solves < MAX_LOOP_SOLVES:
         text += f" A run may take up to {MAX_LOOP_SOLVES} solves."
     return text
@@ -167,34 +196,54 @@ def undecided_copy(lever: Lever, rows, target: float, basis) -> str:
         f"The search ended at a {lever.noun} of {lever.value(row[lever.key])}, which is not "
         f"decided: its expected shortfall is {hours(row['mc']['lole_hours'], basis)}, over the "
         f"goal of {hours(target, basis)}, but its range ({_range(row, basis)}) reaches the "
-        "goal. More draws would decide it; more solves would not.")
+        "goal. More draws would decide it; more solves would not."
+    )
 
 
 NOT_CHECKED = " The plan was not checked for a cheaper one."
 
 
-def own_setting_copy(lever: Lever, final, target: float, basis, *, own,
-                     restore: str, word, base_restored: bool,
-                     other_standard: bool = False) -> str:
+def own_setting_copy(
+    lever: Lever,
+    final,
+    target: float,
+    basis,
+    *,
+    own,
+    restore: str,
+    word,
+    base_restored: bool,
+    other_standard: bool = False,
+) -> str:
     """The user's own setting is the answer: a value they set, or none.
     ``other_standard``: the other loop's standard is set, so the plan carries
     one that may be stricter than the goal needs."""
-    shortfall = (f"meets the goal of {hours(target, basis)} (expected shortfall "
-                 f"{hours(final['mc']['lole_hours'], basis)}).")
+    shortfall = (
+        f"meets the goal of {hours(target, basis)} (expected shortfall "
+        f"{hours(final['mc']['lole_hours'], basis)})."
+    )
     if own is None:
-        text = (f"No {lever.named} is needed: the plan without one already {shortfall} "
-                "Your settings are unchanged.")
+        text = (
+            f"No {lever.named} is needed: the plan without one already {shortfall} "
+            "Your settings are unchanged."
+        )
         if other_standard:
             text += NOT_CHECKED
     else:
-        text = (f"Your own {lever.named}, {lever.value(own)}, already {shortfall} "
-                f"Your {lever.noun} of {lever.value(own)} stays in the settings.{NOT_CHECKED}")
+        text = (
+            f"Your own {lever.named}, {lever.value(own)}, already {shortfall} "
+            f"Your {lever.noun} of {lever.value(own)} stays in the settings.{NOT_CHECKED}"
+        )
     if restore != "final":
         return text + " The study ran on a copy, so your network is unchanged."
     text += " Nothing was applied."
     if word == FINAL_WITHHELD:
-        return text + " Your network was edited during the run, so it was not re-solved."
+        return (
+            text + " Your network was edited during the run, so it was not re-solved."
+        )
     if not base_restored:
-        return text + (" The final re-solve failed, so your network does not hold that "
-                       "plan yet. Re-solve to hold it.")
+        return text + (
+            " The final re-solve failed, so your network does not hold that "
+            "plan yet. Re-solve to hold it."
+        )
     return text + " Your network was re-solved and holds that plan."

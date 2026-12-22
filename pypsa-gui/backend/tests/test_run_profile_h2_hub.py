@@ -375,7 +375,10 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     assert engine["tool"] == "run_coupling_loop" and engine["status"] == "completed"
     lole = verdicts["eh.adequacy.lole"]
     loop = lole["facts"][0]["loop"]
-    assert loop["status"] == ("met" if met else "budget_exhausted") and loop["error"] is None
+    assert (
+        loop["status"] == ("met" if met else "budget_exhausted")
+        and loop["error"] is None
+    )
     assert loop["proof"] == (None if met else "undecided")
     assert loop["standard_needed"] is (False if met else None)
     assert loop["solves_used"] == (1 if met else 3)

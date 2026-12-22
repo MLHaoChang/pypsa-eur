@@ -49,7 +49,10 @@ def _loop_summary(body, lever_key):
                 _r((it.get("mc") or {}).get("lole_hours")),
             )
             # The margin loop's start is a solve of its own (E8-08).
-            for it in [*([body["start"]] if body.get("start") else []), *body["iterations"]]
+            for it in [
+                *([body["start"]] if body.get("start") else []),
+                *body["iterations"],
+            ]
         ],
     }
 

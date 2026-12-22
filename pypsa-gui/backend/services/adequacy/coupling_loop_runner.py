@@ -183,7 +183,9 @@ def ram_floor_copy(status: str, ram, *, unneeded: bool = False) -> str:
         margin=f"{float(applied['reserve_margin']):.3g}",
     )
     # With no cap to hold, a plain Solve applies neither.
-    return text.replace("applies only the cap", "does not apply it") if unneeded else text
+    return (
+        text.replace("applies only the cap", "does not apply it") if unneeded else text
+    )
 
 
 def start_coupling_loop(
@@ -704,8 +706,11 @@ def start_coupling_loop(
             ]
             # Only for a search that reached its strictest cap: a cap that is
             # infeasible, or that bound in one zone, did have leverage.
-            if proof == "tightest_missed" and solved \
-                    and all(r.get("binding") == "voll" for r in solved):
+            if (
+                proof == "tightest_missed"
+                and solved
+                and all(r.get("binding") == "voll" for r in solved)
+            ):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
                 # is what actually shaped the plan. Prescribing a margin to a
@@ -717,10 +722,18 @@ def start_coupling_loop(
                     return solved_to + NEVER_BOUND_WITH_MARGIN_COPY_V1
                 return solved_to + NEVER_BOUND_COPY_V1
             return solved_to + UNREACHABLE_COPY_V1
-        if unneeded or (status == "met" and eps_star is not None and eps_star == own_cap):
+        if unneeded or (
+            status == "met" and eps_star is not None and eps_star == own_cap
+        ):
             return own_setting_copy(
-                CAP, final, target, basis, own=own_cap, restore=restore,
-                word=_restore_word[0], base_restored=base_restored,
+                CAP,
+                final,
+                target,
+                basis,
+                own=own_cap,
+                restore=restore,
+                word=_restore_word[0],
+                base_restored=base_restored,
                 other_standard=_prm_margin(base_cfg) is not None,
             )
         if status == "met" and eps_star is not None:
@@ -765,8 +778,7 @@ def start_coupling_loop(
                 f"A plan meeting the goal of {goal} was verified at "
                 f"{at}. The study ran on a copy, so your network is "
                 "unchanged and does not hold that plan. To keep it, set "
-                f"ens_cap_permyriad = {cap_text} and re-solve."
-                + looser
+                f"ens_cap_permyriad = {cap_text} and re-solve." + looser
             )
         if status == "aborted":
             return (
@@ -851,8 +863,11 @@ def start_coupling_loop(
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(unsolved_end(iterations, max_solves, res["proof"])
-                          if status == "budget_exhausted" else None),
+                unsolved=(
+                    unsolved_end(iterations, max_solves, res["proof"])
+                    if status == "budget_exhausted"
+                    else None
+                ),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

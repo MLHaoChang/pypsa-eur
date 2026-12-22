@@ -894,9 +894,7 @@ def _loop(outcome, **kw):
 
 def test_an_infeasible_value_after_an_unsolved_one_proves_nothing():
     """The two looser values were never solved, so "unreachable" is not known."""
-    out = _loop(
-        lambda eps: ("warning", "infeasible" if eps < 1.0 else "time_limit")
-    )
+    out = _loop(lambda eps: ("warning", "infeasible" if eps < 1.0 else "time_limit"))
     assert [r["condition"] for r in out["iterations"]][:3] == [
         "time_limit",
         "time_limit",
@@ -910,8 +908,10 @@ def test_a_miss_after_an_unsolved_value_restores_the_proof(monkeypatch):
 
     def solve_at(eps):
         status, condition = (
-            ("warning", "time_limit") if eps > 5.0
-            else ("ok", "optimal") if eps > 2.0
+            ("warning", "time_limit")
+            if eps > 5.0
+            else ("ok", "optimal")
+            if eps > 2.0
             else ("warning", "infeasible")
         )
         return {
@@ -966,8 +966,10 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent(monkeypatch
 
     def solve_at(eps):
         status, condition = (
-            ("ok", "optimal") if eps > 9.8
-            else ("warning", "time_limit") if eps > 7.0
+            ("ok", "optimal")
+            if eps > 9.8
+            else ("warning", "time_limit")
+            if eps > 7.0
             else ("warning", "infeasible")
         )
         return {

@@ -162,22 +162,35 @@ def closing_solve(cfg, live_n, lock, state_update) -> str:
     from services.solver_service import run_simulation
 
     publish = state_update or (lambda **kw: None)
-    publish(condition=None, objective=None, solve_time=None, last_failure=None,
-            **cleared_result_state())
+    publish(
+        condition=None,
+        objective=None,
+        solve_time=None,
+        last_failure=None,
+        **cleared_result_state(),
+    )
     started = time.time()
     status, word, cost = "failed", None, None
     try:
         status, condition = run_simulation(
-            cfg, live_n, lock, threading.Event(), queue.SimpleQueue(),
-            state_update=state_update)
+            cfg,
+            live_n,
+            lock,
+            threading.Event(),
+            queue.SimpleQueue(),
+            state_update=state_update,
+        )
         word = str(condition or status)
         if status in ("ok", "optimal"):
             cost = _compute_run_objective(live_n, cfg)
             dirty_state.mark_dirty()
     finally:
-        publish(status="completed" if status in ("ok", "optimal") else "failed",
-                condition=word, objective=cost,
-                solve_time=round(time.time() - started, 2))
+        publish(
+            status="completed" if status in ("ok", "optimal") else "failed",
+            condition=word,
+            objective=cost,
+            solve_time=round(time.time() - started, 2),
+        )
     return word
 
 

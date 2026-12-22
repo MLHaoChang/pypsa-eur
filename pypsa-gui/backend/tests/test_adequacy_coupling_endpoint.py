@@ -601,7 +601,13 @@ def test_restore_final_leaves_the_certified_cap_applied(
 
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2, "restore": restore},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": restore,
+        },
     )
     assert r.status_code == 200, r.text
 
@@ -681,7 +687,8 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     goal = nearest["mc"]["goal"]
     assert goal["event_h"] == pytest.approx(0.2)
     assert {k: body[k] for k in ("event_h", "settle_draws", "settle_reason")} == {
-        k: goal[k] for k in ("event_h", "settle_draws", "settle_reason")}
+        k: goal[k] for k in ("event_h", "settle_draws", "settle_reason")
+    }
     for k in ("event_h", "settle_draws", "settle_reason"):
         assert body[k] == goal[k], (k, body)
     assert body["verdict"] == not_confident_copy(
@@ -772,7 +779,13 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
     earlier = {"status": "done", "network_revision": before}
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2, "restore": "final"},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": "final",
+        },
     )
     assert r.status_code == 200, r.text
     body = _poll(client)
@@ -793,7 +806,10 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
 
@@ -841,9 +857,10 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     # about the call changed — but the explicitness is the point, and
     # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
     # statically over the source.
-    assert stubs.mc_kwargs == [
-        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
-    ] * 2
+    assert (
+        stubs.mc_kwargs
+        == [{"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}] * 2
+    )
 
 
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
@@ -1152,7 +1169,7 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_netw
         LOOP_URL,
         json={
             "target_lole_h": 0.1,
-            "draws": 400,                 # enough for a clear miss
+            "draws": 400,  # enough for a clear miss
             "seed": SEED,
             "max_solves": 3,
             "eps0": 50.0,
@@ -1313,7 +1330,13 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
     _setup(client, install_network)
     r = client.post(
         LOOP_URL,
-        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2, "restore": "final"},
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "restore": "final",
+        },
     )
     assert r.status_code == 200, r.text
     body = _poll(client)
