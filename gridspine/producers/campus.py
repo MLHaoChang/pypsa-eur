@@ -53,13 +53,15 @@ Translation, in the order the draft is built:
   energy or fuel-autonomy checks.
 * **Lines** become cables with their own r, x and b, the capacitance taken
   from b at the network's frequency.
-* **Frequency**: ``f_hz`` as stated, else the network's ``meta["f_hz"]``,
-  else 50 (``campus_f_hz``'s rule: 50 or 60). It sets both the campus's
+* **Frequency**: ``f_hz`` as stated, else the network's
+  (``ingest.frequency``), else 50 (``campus_f_hz``'s rule: 50 or 60). It sets both the campus's
   ``f_hz`` and the b-to-capacitance conversion, so the two agree.
 * **Generators** are typed by carrier (``CARRIER_KIND``). An unknown carrier
   is refused with its name, so the user can add it rather than have it
   silently become something else.
 * **StorageUnits** become ``bess``, with ``e_mwh = p_nom_opt * max_hours``.
+* **A unit's MVA** is its MW over ``INVERTER_PF`` or ``GENSET_PF``; with
+  island data, over the rated power factor its block states (``rated_mva``).
 * **Loads** are rated at their peak hour.
 * An asset the expansion built at 0 MW, or one that is switched off
   (``active`` False), is skipped and listed in ``CampusDraft.skipped``. A bus
@@ -84,6 +86,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -92,7 +95,7 @@ from gridspine.schema.campus import (
     validate_pcc,
 )
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.island import ffr_sizing, preset_block
+from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_island
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.static.campus_sc import default_lv_rating
 
@@ -310,6 +313,17 @@ def _preset_default(u, preset, skipped, uid):
     return block
 
 
+def rated_mva(unit) -> float:
+    """The MVA of a campus file unit: its MW over the rated power factor its
+    island block states (``cos_phi_r`` of a genset, ``pf_rated`` of a
+    converter), as the island plan rates it. A unit that states none, and a
+    UPS, whose block has none, keeps ``GENSET_PF`` or ``INVERTER_PF``."""
+    kind, block = unit["kind"], unit.get("island")
+    values = validate_unit_island("island", kind, block)["values"] if block else {}
+    pf = values.get("cos_phi_r", GENSET_PF) if kind == "genset" else values.get("pf_rated", INVERTER_PF)
+    return float(unit["p_mw"]["value"]) / pf
+
+
 def _retag(block, drop=()):
     """A validated island block (``schema/island.py``) back in the tagged
     file form, without the fields in ``drop``."""
@@ -353,6 +367,8 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if "island" not in u and u["kind"] in DEFAULT_ISLAND:
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
+        if "s_mva" in u:
+            u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
     req = island["requirements"]
     out = _retag(req)
     out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],
@@ -793,8 +809,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     docstring for what becomes what). ``island`` is the hub sidecar as
     ``schema.island.validate_island_config`` returns it; with it, the draft
     carries the island data (``_attach_island``). ``f_hz`` is the nominal
-    frequency; unstated, the network's ``meta["f_hz"]``, else 50, which
-    ``skipped`` then notes as assumed. The two stated differently are refused.
+    frequency the campus file being replaced states. It wins over the
+    network's (``ingest.frequency``), and ``skipped`` names both when they
+    differ. Unstated, the network's is used, else 50, which ``skipped`` then
+    notes as assumed.
 
     ``layout`` (DC 14, ``check_layout``) expands the campus into deployment
     units: the critical bus and its feeder Link, found from topology
@@ -802,10 +820,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     units keep their lumped element's ``pypsa_name`` with a ``pypsa_share``.
     Without it, the draft is unchanged."""
     meta = getattr(n, "meta", None) or {}
-    if f_hz is not None and "f_hz" in meta and meta["f_hz"] != f_hz:
-        raise ContractError(f"f_hz={f_hz!r} was given but the network's meta['f_hz'] is {meta['f_hz']!r}; "
-                            "state one frequency")
-    f0 = int(campus_f_hz({"f_hz": f_hz} if f_hz is not None else meta))
+    f0, f_note = network_frequency(meta) if f_hz is None else (f_hz, None)
+    f0 = int(campus_f_hz({"f_hz": f0}))
+    if f_hz is not None:
+        f_note = kept_note(f0, meta)
     buses = n.buses
     carrier = buses["carrier"].fillna("AC") if "carrier" in buses.columns else pd.Series("AC", index=buses.index)
     ac = [b for b in buses.index if carrier[b] in _AC]
@@ -833,7 +851,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
             raise ContractError(f"only switched-off branches join the critical bus {tree.crit!r} to the connection "
                                 "point; a deployment-unit layout cannot replace it")
         ac = [b for b in ac if b != tree.crit]
-    skipped = [] if f_hz is not None or "f_hz" in meta else [f"f_hz {f0} assumed (no frequency on the network)"]
+    skipped = [f_note] if f_note else []
 
     skipped += [f"bus {b}: left out, only switched-off branches join it to the connection point" for b in all_ac if b in cut]
 
