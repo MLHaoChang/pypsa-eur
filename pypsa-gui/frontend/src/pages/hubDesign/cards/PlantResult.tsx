@@ -19,7 +19,7 @@ import { nk } from '../../../utils/queryKeys'
 import { RUN_NAME } from '../../../utils/runStatus'
 import { figureBasis, figureName } from '../../../utils/figureWords'
 import { guidedCostWords, netRevenueBasis } from '../../results/costBasis'
-import { fmtHeadline, HEADLINES, headlines, reportCurrency, studyStale } from '../../results/investment/financeModel'
+import { fmtHeadline, HEADLINES, headlines, moneyConversion, reportCurrency, studyStale } from '../../results/investment/financeModel'
 import InvestmentCaseRunPanel from '../../results/investment/InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from '../../results/investment/useInvestmentCaseRun'
 import { useChapterTiles } from '../ChaptersSection'
@@ -87,6 +87,7 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
   // Why the NPV is not established, in the case's own words (UX 35 #4).
   const npvNote = icReport ? headlines(icReport).find(h => h.id === 'npv_at_wacc')?.note ?? null : null
   const irr = icReport ? irrOf(icReport) : null
+  const moneyWarning = moneyConversion(icReport)?.warning
   // The report's own time, not the last run's: a failed or stopped run stored no case.
   const finished = icReport?.created_at
   // The same stamp as the optimisation's source line (UX 35): ISO date and time.
@@ -149,6 +150,10 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
             }) }} />
       )}
       <div className="grid grid-cols-2 gap-2">{figureKpis()}</div>
+      {/* Where the figures are shown: a cost counted in the wrong currency changes each of them (MONEY-YEAR-2). */}
+      {moneyWarning && !solving && !icOutOfDate && tile?.state !== 'running' && !icRun.running && (
+        <p className="text-[11.5px] text-warn" data-testid="hub-plant-npv-warning">{moneyWarning}</p>
+      )}
       {icAt && icReport && !icOutOfDate && (
         <p className="text-[11px] text-muted" data-testid="hub-plant-ic-source">From the investment case, {icAt}</p>
       )}

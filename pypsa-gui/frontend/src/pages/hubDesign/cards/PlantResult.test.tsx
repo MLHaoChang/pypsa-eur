@@ -217,6 +217,29 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-npv').textContent).toMatch(/€\s*29\s*m/)
   })
 
+  it('a cost in another currency is warned about under the figures it changes (MONEY-YEAR-2)', async () => {
+    const said = '“Wind farm” has its cost in GBP, but this case is in EUR.'
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      currency: 'EUR', money_conversion: { warning: said, converted: [], kept: [{ asset: 'w', item: 'investment', text: 'W' }] } } } } } as never)
+    mount()
+    const warning = await screen.findByTestId('hub-plant-npv-warning')
+    expect(warning.textContent).toBe(said)
+    expect(warning.className).toContain('text-warn')
+    expect(screen.getByTestId('hub-plant-npv').compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(warning.compareDocumentPosition(screen.getByTestId('hub-plant-ic-source')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('no such warning on a case that is out of date: its figures are not shown', async () => {
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
+      { ...IC_DONE, report: { present: true, stale: true, changed: ['finance'], verdict: { state: 'stale', broken: [] } } } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, sections: { project: { status: 'ok', payload: {
+      currency: 'EUR', money_conversion: { warning: 'w', converted: [], kept: [{ asset: 'w', item: 'investment', text: 'W' }] } } } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('hub-plant-npv').getAttribute('data-state')).toBe('stale'))
+    expect(screen.queryByTestId('hub-plant-npv-warning')).toBeNull()
+  })
+
   it('no equity NPV beside a pre-tax project NPV (no tax pack): never two tax bases side by side', async () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(IC_DONE as never)
     vi.mocked(financeApi.getReport).mockResolvedValue({ ...IC_REPORT, npv_at_wacc: null,
