@@ -174,8 +174,9 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
         return out
 
     cf      = _kpi_series("capacity_factor")
-    # Generators only from our own frame: a carrier it leaves out must not fall back to PyPSA's figure.
-    curt    = _generator_curtailment(n)
+    # A generator only from our own frame: a carrier it leaves out must not fall back to PyPSA's figure.
+    curt    = {**{k: v for k, v in _kpi_series("curtailment").items() if k[0] != "Generator"},
+               **_generator_curtailment(n)}
     mv      = _kpi_series("market_value")
     rev     = _kpi_series("revenue")
     energy  = _kpi_series("supply")  # MWh dispatched (positive)

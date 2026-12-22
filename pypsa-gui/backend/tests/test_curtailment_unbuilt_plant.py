@@ -200,8 +200,14 @@ def test_the_carrier_table_answers_for_a_plant_of_unlimited_size(monkeypatch):
     from harness import solve_validity
     from routers import results as R
 
-    n = _solved()
-    n.generators.loc["new", ["p_nom", "p_nom_opt"]] = float("inf")
+    n = pypsa.Network()
+    n.set_snapshots(range(HOURS))
+    n.add("Carrier", "solar")
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=10.0)
+    n.add("Generator", "pv", bus="b", carrier="solar", p_nom=float("inf"))
+    n.generators["p_nom_opt"] = n.generators["p_nom"]
+    n.generators_t.p = pd.DataFrame({"pv": 10.0}, index=n.snapshots)
     run = SimpleNamespace(
         network=n,
         state={},
