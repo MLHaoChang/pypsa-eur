@@ -119,3 +119,11 @@ It also asked that every static result column a solve clears or rewrites is put 
 > - PR 1 / PR 2 split: showing the "not verified" mark (the rest of C5, and GK B's C8) may wait for PR 2. The issue stays open until then.
 
 **2026-12-22 · Verdict on #3081, app half, session_01G7qCujS8GrGXiemk4e3GT3 (summary; the full text is issuecomment-7945383524).** Three asks: results withhold a partly written run without an edit marker; `saved_solve.require` and `same_solve` fail closed on every unreadable project file; issue 29 must merge before this issue closes. Accepted: an undone edit may read out of date in PR 1 (C9, issue 29), `get_cuts` stays ungated (its earlier conditions are withdrawn), C8 goes to PR 2.
+
+**2026-12-22 · Ruling, GK A2 (5), session_01G7qCuiR1H4qDdahx3Gnec1, checked on 4c6381b2 (passed on by the coordinator).** The dispatch of the last run stays after a solve that wrote nothing, so the records that describe it stay too; the curtailment record gets no exception. Three tests still asserted the older rule, and their expectations change to exact values from before and after the failed solve:
+
+- `test_dc_curtailment.py`: the curtailment record, `curtailment_series` and `generators_t.p` stay, for both failures.
+- `test_pcs_statcom.py`: the PCS and STATCOM sizes and `cost_terms` stay.
+- `test_solve_validity_applied.py`: `assistant_solve_applied` stays.
+
+The other half has a new test: a rolling solve that fails after it wrote its first window drops the curtailment record and sets the partial mark. A failing test of another kind is not covered by this ruling.
