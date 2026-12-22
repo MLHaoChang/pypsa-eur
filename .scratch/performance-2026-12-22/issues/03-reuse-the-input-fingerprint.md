@@ -21,7 +21,7 @@ The template runs had identical results and the API response bodies were identic
 
 `one_input_walk()` already does this for one pair of reads. Its guard compares shapes only, so it cannot see a value edited in place. Used more widely as it is, it could show stale results as current.
 
-## Options (owner decision)
+## Options (decided, see below)
 
 1. **Reuse only within one request or capture, while holding the network's lock or checking its revision (recommended).** An edit can never fall inside the reuse.
 2. Keep the hash across requests until the revision changes. Faster still, but every write path has to raise the revision, and one that forgets shows stale results as current.
@@ -35,3 +35,7 @@ The template runs had identical results and the API response bodies were identic
 Size: M. Reviewer: GK B.
 
 Source: `.scratch/performance-2026-12-22/README.md`.
+
+## Comments
+
+2026-12-22, owner decision FINGERPRINT-1: option 1. Reuse only within one request or one evidence capture.

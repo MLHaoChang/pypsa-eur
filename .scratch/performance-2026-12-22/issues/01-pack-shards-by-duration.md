@@ -1,6 +1,6 @@
 # Pack the GUI backend CI shards by measured time
 
-Status: needs-triage
+Status: ready-for-agent
 Type: task
 
 `tests/_shard.py` gives each of the 8 shards about the same number of tests. Test times differ widely, so the slowest shard takes far longer than the average: a median of 78 min against 50 over 62 runs. That shard decides when the "GUI backend" check finishes.

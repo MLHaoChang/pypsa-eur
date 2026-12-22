@@ -1,6 +1,6 @@
 # Performance review, 22 December 2026
 
-Status: measured on master `f11b1555`. Proposals are in `issues/`, all `needs-triage`.
+Status: measured on master `f11b1555`. Proposals are in `issues/`: 01 and 07 are `ready-for-agent`, the rest `needs-triage`.
 
 ## Summary for the owner
 
@@ -14,7 +14,11 @@ Status: measured on master `f11b1555`. Proposals are in `issues/`, all `needs-tr
 
 **Suggested order:** 01, 02 and 07 first: small, and no effect on results. Then 03-06 for the app, then 08 for remote users. 09 is the large one, and is only worth it if several people will share a server.
 
-**Decisions for the owner** (sent to the coordinator with options): what to do about a second API process (02), how fresh the reused hash must be (03), and how often open pages may poll (11).
+**Decided by the owner on 22 December:**
+
+- ONE-PROCESS-1 (02): a second API process on the same store refuses to start. A design for several processes sharing projects follows, and goes to the owner before any building.
+- FINGERPRINT-1 (03): the hash is reused only within one request or one evidence capture.
+- POLL-1 (11): one "what changed" request every 3 s replaces the separate polls.
 
 ## Proposals, ranked
 

@@ -1,6 +1,6 @@
 # Make the macOS build's test gate fit its time limit
 
-Status: needs-triage
+Status: ready-for-agent
 Type: task
 
 `pypsa-gui/build-macos.sh:147` runs `pixi run gui-tests` without workers. The job in `.github/workflows/desktop-macos.yaml` stops after 240 minutes.

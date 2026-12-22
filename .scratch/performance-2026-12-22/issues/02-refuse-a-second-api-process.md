@@ -15,7 +15,7 @@ I found no start command in the repo that uses more than one process. Postgres w
 
 `services/app_workers.py` already has what is needed: `detected()` reads the worker count, and `hold_store_lock` takes a lock on a store that the OS releases when the process dies. Today they protect only durable conversations and live voice.
 
-## Options (owner decision)
+## Options (decided, see below)
 
 1. **Refuse to start (recommended).** Take the lock on the project store before the queue recovers its jobs. A second process stops with a message that says why.
 2. Start read-only: the second process serves pages but refuses edits and solves. More work, and its pages can be out of date.
@@ -30,3 +30,7 @@ I found no start command in the repo that uses more than one process. Postgres w
 Size: S. Risk: a rolling restart that overlaps two processes would now fail.
 
 Source: `.scratch/performance-2026-12-22/README.md`.
+
+## Comments
+
+2026-12-22, owner decision ONE-PROCESS-1: a second process on the same store refuses to start, with a clear message (option 1, a small PR now). After that comes a design, with costs and steps, for several processes sharing the same projects. It goes to the owner before anything is built.
