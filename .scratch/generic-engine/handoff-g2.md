@@ -3,7 +3,7 @@
 
 # Package G: hand-off with G2 built, 22 December 2026
 
-Branch `claude/g2-load-kinds`, master 0f35efbb merged in (one conflict in `campus_bundle.py`, resolved by hand). No PR is open. L1 to L8 and the state of G0 are in `.scratch/generic-engine/handoff.md` on `claude/g0-template-numbers` @c43664733e770d83fe4b7a514650613b2a1ae193.
+Branch `claude/g2-load-kinds`, master 0f35efbb merged in (one conflict in `campus_bundle.py`, resolved by hand). L1 to L8 and the state of G0 are in `.scratch/generic-engine/handoff.md` on `claude/g0-template-numbers` @c43664733e770d83fe4b7a514650613b2a1ae193.
 
 ## What is built
 
@@ -11,13 +11,12 @@ Branch `claude/g2-load-kinds`, master 0f35efbb merged in (one conflict in `campu
 - **Hand-off** (`campus_bundle.kinds_of_loads`): the user's kind wins; the site fills a load without a key; a template's kind that the site now contradicts is not used, and neither is the site's. Only `it` gets parameters.
 - **Manifest** `load_models`: `{load_kind, kind_source: user | template | site_facts | null, model}`, and `contradicts: {campus_file, site_facts}` in that one case.
 - **App** (`campus_electrical_service.py`): `state_load_kinds` writes the site's kinds into drafts, also in `refresh_ratings`; `site_load_kinds` in the state (by element name, cached per network version); the listing gives each load row `load_kind`, `kind_source`, `contradicts`, and `not_recorded` for an older case.
-- **Screen**: "Load kind" list on every load, "from the project", "the project now says Cooling", "Keep IT"; the result notes and the two lines under the list.
+- **Screen**: "Load kind" list on every load, "from the project", "the project now says Cooling", "Keep IT", "Keep “Not stated”"; the result notes and the two lines under the list.
 
 ## Reviewers' answers
 
 - **GK GridSpine (12)** `session_01G7qCujzn3gxLA6b6KvCYQb`: GO for the file form and the manifest, with four conditions: (1) contradicted template kind not used, a test each; (2) no reader of `source` in the campus file takes "template" for a user's entry or a cited source, list the readers, the file survives a save from the form; (3) an older case says "not recorded", never "not stated"; (4) the three ways to have no kind stay apart up to the screen. All four are built and tested. The list of readers for the PR body: `ingest/campus._tagged` (the value list `params`, which has no load kind), `campus_island_cuts.refresh_ratings` (named rating fields), `campus_island_tuning` (named control fields), the form's `Tagged` (load kind now has its own field), the chat's save card (shows the changed text). I found these by grep; check the list.
-- **UX (68)** `session_01G7qCujqkKtcD8jjoJiBoJm`: GO on all words, all built. "Same amber as the line of case A": the line of case A was grey, so both lines are now `text-warn`. Tell UX.
-- Neither has seen the code.
+- **UX (68)** `session_01G7qCujqkKtcD8jjoJiBoJm`: GO on all words, all built. "Same amber as the line of case A": the line of case A was grey, so both lines are now `text-warn`.
 
 ## Before and after, per template (each template solved, drafted and exported for one hour on this branch)
 
@@ -34,22 +33,9 @@ Before (master 05ac647b): every load below was in `dc_load_models.csv`.
 
 eh_ipp_hybrid has no load. Its export was refused: the reloaded network counts as not solved (objective about 0). Not looked into. eh_site was not exported; `test_site_facts` shows both its loads as not stated.
 
-## Tests
+## State
 
-Passed on the state of the last-but-one commit or later: `test_dyr_dc48` (209, the last one after a fix of its own), `test_site_facts`, `test_campus_load_kinds` (all, in parts), the frontend files CampusFileForm, CampusPsseSection and CampusElectricalPanel, `tsc`.
-
-**Not confirmed:**
-- The manifest pins in `test_campus_bundle`, `test_campus_psse_driver` and `test_campus_psse_declared_plant` were re-recorded from the test output (only `manifest.json` moved) and not run again since.
-- `test_campus_psse_bundles` was cut at 110 s after 9 passes and changed since. The three backend test files were reformatted by ruff after their last run. CampusElectricalPanel's tests did not run after the last word changes.
-- `prepush.sh` was stopped early.
-
-## Next
-
-1. Run the tests above, then the whole `prepush.sh`.
-2. Shots (small copies only), Guided and Expert: the mixed case (IT, electrolysis, not stated; also dark), the older run, the three cases A, B and C together, the form with one kind "from the project" and one "Not stated", the form with the warning and "Keep IT"; one of the last two groups dark. Model: `frontend/scripts/dc10a-sheet-shots.mjs`, which mocks the state and the `/psse` listing. In a worktree, link `frontend/node_modules` to an installed copy.
-3. `mp-code-review`; mutants on `site_facts.py`, `campus_bundle.py`, `ingest/campus.py` and the service, in a separate worktree, since they change the source while they run.
-4. The PR: one, as the diff is about 550 lines without tests, scratch and template data. Its body has the table above, the readers of `source`, and that "Draft again" still replaces the whole file, the user's kind included. GridSpine 02 `session_01G7qCuj9ozngtj74JpwBhQU` adds `load_kind` to its merge: keep it when its source is `user`, else take the draft's. It has not been told yet.
-5. Second pass (16) `session_01G7qCumiRrvodJQyEsPM9MB`. #3081 also changes `campus_electrical_service.py`.
+Tests, mutants, shots and review findings are in the pull request's body. "Draft again" replaces the whole file, the user's kind included. Whichever of this and GridSpine 02 (branch `claude/gridspine-coherence-02-03-campus-follows-solve`) lands second applies the kinds to `follow_solve`'s draft before `merge_campus`, with `campus_electrical_service.site_kinds` and `site_facts.state_kinds`, and treats a `template` kind as the app's, never as typed.
 
 ## G1: field names, settled with P0
 

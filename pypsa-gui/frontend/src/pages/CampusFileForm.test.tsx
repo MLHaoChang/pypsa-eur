@@ -139,7 +139,7 @@ it('says when the project now gives another kind than the draft wrote, and keeps
 
 it('records "Not stated" as the user’s answer in one click, and then stops offering it', () => {
   const onSet = showUnits()
-  fireEvent.click(screen.getByRole('button', { name: 'Keep Not stated for HALL' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Keep “Not stated” for HALL' }))
   expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value: 'not_stated', source: 'user' })
   cleanup()
   showUnits({ value: 'not_stated', source: 'user' })
