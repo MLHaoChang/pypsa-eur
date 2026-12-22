@@ -40,13 +40,13 @@ For 2b:
 ## State on 22 December, 15:12 (CET), for the next session
 
 - **#3094** (slice 1) @c512bdcc: in batch 6, nothing to do.
-- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK OK and UX OK on that head. Asked and open: Security (15), session_01G7qCujAQDSLirD9kF13t6G (its OK is on 154366eb; gated files changed since); second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns. CI had just started. Then `ready for batch <full sha>` to Merge lead (6), session_01G7qCukWLJoRyh4nHLDzqTs.
+- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK OK, UX OK and SECURITY OK on that head. Open: second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns; #3100 is third on its list. CI had just started. Then `ready for batch <full sha>` to Merge lead (6), session_01G7qCukWLJoRyh4nHLDzqTs.
 - **#3105** @28cde6680b37d1d6b386ade76d844c486a49b2c9: `run_ratings` reads the campus file in the right place, with a test. GK GridSpine (11), session_01G7qCumvtCyjPtUgEFCyGuu, is asked; no second pass asked yet. It files issue 26 (a campus without units: KeyError), which no open PR fixes.
-- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, is asked whether it takes issue 26 and the uncaught errors of "Draft again" (`campus: !!bool x`, `!!int ''`, `!!timestamp x`, 20,000 nested brackets: catch KeyError, IndexError, AttributeError, TypeError, RecursionError beside ValueError). If it does not, the second one belongs in 2b.
+- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, fixes the uncaught errors of "Draft again" and touches `_refuse_dropping_switches` too: agree who lands first. It is also asked whether it takes issue 26; no answer yet.
 
 ## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d, no PR yet
 
-GK (11) has the plan with seven points and has not answered. **Points 1, 3 and 5 are decisions.** In short:
+**GO of GK GridSpine (10), 22 December, with eight conditions (below); (11) confirms it stands.** Points 1, 3 and 5 are accepted as proposed. The plan in short:
 
 1. The save and every study stay refused in 2b; slice 3 opens the save and `size_campus` together, with the fault levels and the ranking.
 2. `refuse_built(campus)`: every function that takes a built campus and does not know switches refuses one; a guard test lists them all.
@@ -55,6 +55,19 @@ GK (11) has the plan with seven points and has not answered. **Points 1, 3 and 5
 5. Loading of a switch from the current balance; in a loop or without a rating "not evaluated"; compliance row `switch_loading` only with switches. Its own PR if the slice passes 1,500 lines.
 6. `solve_cases(control=...)` refuses switches until slice 3.
 7. Security's condition: `unfed_buses` joins buses first.
+
+Conditions of the GO:
+
+1. **"No supply" is not "did not converge".** With `converged` False, every reader that names a load flow without a solution reads `no_supply` first and gives that reason. The hour counts in every total and never drops out as a skipped hour, also in the choice of the hours with the largest import and export.
+2. **"With power"** means above `P_TOL_MW`. Decided per hour: a load entered at 0 in one hour has no power in that hour only.
+3. **A transformer without supply in every hour is "not evaluated", not adequate.** 0 % loading may not read as a pass, and sizing keeps its rating.
+4. **`refuse_built` refuses interlocks without switches too**, as the file gate does.
+5. **The guard also covers functions that take a `net`** (planning screen, contingencies, short circuit). They cannot refuse for themselves, because a grid net may hold switches. List each one a campus path reaches, with the calling function that refuses.
+6. **Switch loading** is a sum of complex currents (P and Q; all branches, loads, units and shunts of that side). Hand test with different power factors on the two sides. A switch that is not evaluated keeps the whole result from reading "pass".
+7. **Closed coupler and N-1:** the 120 % test also with two transformers of different impedance, each against its own rating. One test of a closed coupler next to the connection point: `held_groups` takes in the joined bus.
+8. **Transfer switch:** open, on the first and on the second source, not only the coupler. At least one test campus without a data centre (GENERIC-1).
+
+"Any other voltage NaN is a fail" can change a campus without switches. The S10 table must show that no shipped template changes; if one does, report it before going on. If switch loading becomes its own PR, 2b says "not evaluated" for every closed switch until then.
 
 Written (the code came before the tests, so none was seen failing first), with tests in `tests/gridspine/test_switches_flow.py`: point 4, point 7, the NaN rule and the buses without supply in the tap search (`joined`, `dead_buses` in `static/switches.py`). Not started: 2, 3 in `campus_flow`, `campus_reactive` and `campus_compliance`, 5, 6, the S10 table, mutation checks, the release note.
 
