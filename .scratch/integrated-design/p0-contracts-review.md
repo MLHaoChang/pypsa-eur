@@ -122,7 +122,7 @@ Open, none blocks this PR:
   - d. The list stands in the same place as the word on every page, report and export.
 - Asked back: is one week repeated for a year (data centre) a case of c? An overload without data on schemes and relays? Assumed values: marked, no refusal?
 
-### Question for the owner, not ready: waits for that answer and for the derivation of 0.015 h/yr
+### Question for the owner, not ready: waits for that answer
 
 When may the page say "Validated"? As the records are built, everything left out must be able to make the figure only better. The full run still leaves out things that can make it worse, or move it either way (one week repeated for a year).
 
@@ -132,7 +132,7 @@ When may the page say "Validated"? As the records are built, everything left out
 
 | Left out | Size | Checked by hand |
 |---|---|---|
-| Breaker that fails to open | about 0.015 h/yr for 19 branches; this site has fewer | 19 x 0.02 = 0.38 faults a year, so about 0.04 h per fault. The chance to stick and the hours behind that are not written down: to be sourced |
+| Breaker that fails to open | about 0.015 h/yr for 19 branches; this site has fewer | 19 x 0.02 = 0.38 faults a year, so about 0.04 h per fault. That is the library's 1 % chance and 4 h, both assumed; the chance has a published check (issue 07, condition 4) |
 | One event that takes both transformers | unknown | if 5 % of the failures did (made-up share): 0.05 x 18.1 = 0.9 h/yr |
 | Voltage dips | unknown | - |
 

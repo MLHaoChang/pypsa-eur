@@ -157,7 +157,7 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Load flow of outage states only from the cheapest set upwards until one passes | for every set | time: about 3 h (connected) to 15 h (island) on one core per design and period, calculated | adds shortfall to the other sets; not known | curve points say "without load flow" |
 | Three or more branches with an outage in the same year are drawn as one group, not each combination | each combination by itself | time | counted as whole lost years they would add 2.2 h/yr at the upper end with 19 branches (GK A2), so they are drawn | share covered |
 | An overload costs only the smallest load cut | without an automatic scheme that sheds load before the relay trips, the remaining branch trips too and everything behind it is lost | missing data on schemes and relays | not measured; figures too good on a site without one. At 167 % load a relay can trip within 2 to 7 s (GK GridSpine, calculated with assumed settings) | named |
-| A breaker that fails to open is not counted | a state per breaker | time | about 0.015 h/yr with 19 branches (calculated) | named |
+| A breaker that fails to open is not counted | a state per breaker | time | about 0.015 h/yr with 19 branches (calculated from assumed library values, issue 07) | named |
 | Standby generators always start | failure to start on demand | not built yet, issue 05 adds it | not measured; figures too good | named |
 | Stores start every modelled week full | weeks in sequence, or a run-in | not built yet, issue 05 adds it | not measured; figures too good | named |
 | One week, repeated | a year of weather | missing data in the week-based templates | not measured | hours covered, scaled to a year |
