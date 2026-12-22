@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from gridspine.drivers import campus_study as cs
 from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
@@ -541,3 +542,55 @@ def test_an_overload_by_the_design_margin_only_is_repaired_too():
         needs = transformer_needs(spec, got, margin)
         fails = I._failures(got, rows.reset_index(), needs, REQ, criteria)
         assert [f[1] for f in fails] == want
+
+
+def pcc_hours(*hours):
+    """``(import in the capacity expansion, PCC import of the load flow or None)`` per hour."""
+    lf = pd.DataFrame(
+        [
+            {"period": 2030, "hour": h, "case": "intact", "converged": p is not None,
+             "p_mw": math.nan if p is None else p, "q_mvar": 0.0}
+            for h, (_, p) in enumerate(hours)
+        ]
+    )  # fmt: skip
+    model = pd.DataFrame(
+        [{"period": 2030, "hour": h, "import_mw": x} for h, (x, _) in enumerate(hours)]
+    )
+    bus = pd.DataFrame(columns=["period", "case", "bus", "hour", "vm_pu"])
+    return {"pcc": lf, "bus": bus}, model
+
+
+def test_the_losses_of_an_hour_without_a_solution_are_the_largest_of_the_others():
+    lf, model = pcc_hours((10.0, 10.5), (20.0, 22.0), (30.0, None))
+    found = cs._imports(lf["pcc"], model, 2030)
+    assert (found.solved, found.unsolved) == ({0: 10.0, 1: 20.0}, {2: 30.0})
+    assert found.losses == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("rated", [None, 60.0])
+def test_an_importing_hour_without_a_solution_binds_when_the_others_export(rated):
+    lf, model = pcc_hours((-10.0, -9.0), (50.0, None))
+    got = cs._vs_period(lf, "GRID", 2030, rated, cs._imports(lf["pcc"], model, 2030))
+    assert got[0] == pytest.approx(rated or 51.0)
+    assert "no load flow solution at hour 1 (50 MW)" in got[1]
+
+
+def test_an_exporting_hour_without_a_solution_is_named_and_binds_nothing():
+    lf, model = pcc_hours((-10.0, -9.0), (-20.0, None))
+    got = cs._vs_period(lf, "GRID", 2030, None, cs._imports(lf["pcc"], model, 2030))
+    assert got.startswith("no converged hour imports from the grid")
+    assert "no load flow solution at hour 1 (-20 MW)" in got
+
+
+def test_an_hour_cut_off_by_a_switch_does_not_count_as_one_without_a_solution():
+    need = I.reactive_need(
+        build_campus(lopsided(63.0)),
+        pd.DataFrame({"unit_id": ["DC_LOAD"], "p_mw": [-25.0], "status": [1]}),
+        REQ,
+    )
+    lost = dataclasses.replace(need, converged=False, q0_mvar=math.nan)
+    cut = dataclasses.replace(lost, no_supply=("DC_LOAD",))
+    size = size_compensation({(2030, 0): need, (2030, 1): lost, (2030, 2): cut})
+    assert (
+        size["no_solution"] == "the load flow found no solution in 1 of 3 hours"
+    ).all()
