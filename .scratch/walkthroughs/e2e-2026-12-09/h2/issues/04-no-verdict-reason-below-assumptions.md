@@ -1,6 +1,7 @@
 # H2 hub walk 04: no verdict reason below assumptions
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): unchanged: assumptions still come first.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 

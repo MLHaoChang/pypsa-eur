@@ -1,6 +1,7 @@
 # H2 hub walk 05: headline figures disagree and no h2 cost in expert
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): partly fixed: Expert Summary shows the hydrogen cost and the 7.61 M figure; 9.02 M is still the headline total.
 Severity: major
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file for GR 11 / te 51)
 

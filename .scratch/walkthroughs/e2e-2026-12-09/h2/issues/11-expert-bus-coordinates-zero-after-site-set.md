@@ -1,6 +1,7 @@
 # H2 hub walk 11: expert bus coordinates zero after site set
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): not rechecked.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 

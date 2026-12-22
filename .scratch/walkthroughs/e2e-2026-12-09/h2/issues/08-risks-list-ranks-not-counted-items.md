@@ -1,6 +1,7 @@
 # H2 hub walk 08: risks list ranks not counted items
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): partly fixed: rank numbers no longer seen in the text; two of three rows still carry no figure.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 

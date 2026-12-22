@@ -1,6 +1,7 @@
 # H2 hub walk 12: raw ids in guided sections
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): partly fixed: the sized-design table uses names; Loads and Assets still show process_load, wind_farm.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file (known: template-e2e 05))
 

@@ -1,6 +1,7 @@
 # H2 hub walk 13: expert results state after guided run
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): partly fixed: Expert header and Results show the run; Load flow still says the network has not been solved. Canvas not rechecked.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file (known: template-e2e 16))
 

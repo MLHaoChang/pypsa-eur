@@ -1,6 +1,7 @@
 # H2 hub walk 09: lcoe unavailable no way to enable
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): unchanged.
 Severity: polish
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 

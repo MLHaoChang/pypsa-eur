@@ -1,6 +1,7 @@
 # H2 hub walk 01: site location lands on snapshot panel
 
-Status: needs-triage
+Status: done
+Recheck 2026-12-22 (f11b1555): fixed: the link opens a "Site coordinates" drawer with only the form.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 

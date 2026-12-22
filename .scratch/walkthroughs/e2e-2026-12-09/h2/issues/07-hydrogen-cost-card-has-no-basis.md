@@ -1,6 +1,7 @@
 # H2 hub walk 07: hydrogen cost card has no basis
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): partly fixed: the card says "per kg of hydrogen made"; the old card without a basis still shows beside it.
 Severity: minor
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file for GR 11)
 

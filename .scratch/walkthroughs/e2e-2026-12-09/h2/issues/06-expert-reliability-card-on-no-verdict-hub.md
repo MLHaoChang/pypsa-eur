@@ -1,6 +1,7 @@
 # H2 hub walk 06: expert reliability card on no verdict hub
 
 Status: needs-triage
+Recheck 2026-12-22 (f11b1555): unchanged: "0 MWh unserved of 348.93 MWh allowed".
 Severity: major
 Area: h2 (WALK-E2E-1, WALK-FIX-1: file)
 
