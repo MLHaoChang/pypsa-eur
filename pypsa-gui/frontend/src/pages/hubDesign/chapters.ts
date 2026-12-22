@@ -39,6 +39,8 @@ export interface ChapterTile {
   value: string
   unit?: string
   basis?: string
+  /** What the figure leaves out, on a line of its own that wraps (the unit never does). */
+  caveat?: string
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
@@ -191,7 +193,8 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
     label, value: `${after.pass} of ${after.judged}`, open,
-    unit: ['checks pass', ...left].join(' · '),
+    unit: 'checks pass',
+    caveat: left.join(' · ') || undefined,
     state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,

@@ -156,7 +156,7 @@ describe('chapterTiles', () => {
       basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
     // an unknown check is neither passed nor counted; the tile says how many were left out and why
     t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
-    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })
+    expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass', caveat: '1 without a limit · 1 not checked' })
     t = byId({ ...NONE, grid: { campus: campus(true), notHub: false, count: count({ state: 'stale' }) } })
     expect(t.grid_plan.state).toBe('stale')
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })
