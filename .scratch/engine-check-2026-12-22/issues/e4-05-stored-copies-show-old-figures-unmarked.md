@@ -9,9 +9,10 @@ Area: E4, stored results
 
 **What is wrong.** #3111 (E4-02, E4-03) marks an energy hub study that an app update has made out of date. The mark is read from the study record of the open project. Copies made from a study before the update do not read it. They can still show the old expected shortfall and verdict without a word.
 
-**Where.** None of these was checked in #3111:
+**Where.** None of these was fixed in #3111:
 
 - saved report documents (Word files and stored report revisions)
+- **reports made now from an old study**: `routers/reports.py` takes the stored `eh_study` record and adds no mark, so a new report shows the old figures as current (found by the second pass on #3111)
 - exported workbook files
 - decision studies
 - run evidence
