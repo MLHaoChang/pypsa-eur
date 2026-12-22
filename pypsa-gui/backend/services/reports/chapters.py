@@ -125,7 +125,8 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "project_irr_post_tax_pct": _pct(irr_post),
         "payback_years": _num(p.get("payback_years")),
         "lcoe_eur_per_mwh": _num(report.get("lcoe_finance_consistent_eur_per_mwh")),
-        "lcoe_not_established": p.get("lcoe_not_established"),
+        # Only when there is a reason, so a report stored without one keeps its evidence hash.
+        **({"lcoe_not_established": why} if (why := p.get("lcoe_not_established")) else {}),
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,

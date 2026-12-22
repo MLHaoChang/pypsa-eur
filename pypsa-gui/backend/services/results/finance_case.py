@@ -198,7 +198,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 
 import numpy as np
@@ -568,15 +568,15 @@ def _is_commodity(acc: _Acc) -> bool:
 def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int, inputs, vf,
                     owner: str, owned: set[tuple[str, str]], owner_gens: set[str],
                     contracts: dict, fin, gen: dict[str, float | None],
-                    site_gens: list[str], gen_links: list[str], other_output: set[tuple[str, str]],
-                    flags: list[str]) -> list[TemplateLine]:
+                    site_gens: list[str], gen_links: list[str], flags: list[str],
+                    other_output: Collection[tuple[str, str]] = (),
+                    products: Collection[str] = ()) -> list[TemplateLine]:
     """The owner's template lines of one period. Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
     prices to it); every other line is in the BASE year (P2 does not escalate
     tariffs, connection fees, export prices or costs between periods)."""
     split = (inputs.export_split or {}).get(k) or {}
     owners = {(o.component, o.asset_id): o.owner for o in vf.asset_owners}
-    products = {x.name for x in inputs.assets if P._product_role(x) is not None}
     lines: list[TemplateLine] = []
     for key, a in accs.items():
         base = dict(stream=a.stream, esc_class=a.esc_class, tariff_item=a.tariff_item,
@@ -2882,6 +2882,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         site_total[_key(p)] = _site_generation(n, parsed, result_df, m)
         electricity[_key(p)] = _electricity(n, parsed, owned, gens[_key(p)], m)
     other_output = _other_output(n, parsed, owned)
+    products = {x.name for x in inputs.assets if P._product_role(x) is not None}
     accs: dict[str, dict[str, _Acc]] = {}
     actual: dict[str, list[TemplateLine]] = {}
     for p in periods:
@@ -2892,7 +2893,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
-                                    other_output=other_output, flags=flags)
+                                    other_output=other_output, products=products, flags=flags)
     if side_only:
         return _Side(inputs=inputs, accs=accs, actual=actual, electricity=electricity)
 
