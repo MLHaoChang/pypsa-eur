@@ -955,6 +955,11 @@ def _walk_digests(ctx, forms, recipes=None):
     for label, tags in _bess_role_tags(n):
         both(label)
         frame(tags, iso=label.startswith("bess-schedule"))
+    # BATTERY-RELIEF-2: a battery's stated control at the grid connection, appended only when one is entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        both(label)
+        frame(tags)
     # DC 07 S2: the curtailable load's price, share and duration come from the saved DC
     # spec, outside the network and the config; appended only when curtailment is on.
     from services.solver import dc_curtailment as _dcc

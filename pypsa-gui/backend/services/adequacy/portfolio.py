@@ -276,6 +276,10 @@ def network_fingerprint(n) -> str:
             h.update(label)
             h.update("\x1f".join(f"{i}={v}" for i, v in col.iloc[:, 0].items()).encode())
     _derived_store_roles(n, h)
+    # BATTERY-RELIEF-2: a battery's stated control, likewise only when entered.
+    from services.adequacy.grid_connection import control_tags
+    for label, tags in control_tags(n):
+        h.update(b"\x1d" + label.encode() + tags.to_json().encode())
     # Phase 12d: the persisted vintage breakdown decides the engines'
     # per-period capacity; a breakdown that changes under an unchanged frame
     # (another solve) is a report the block must not compare against (E10).

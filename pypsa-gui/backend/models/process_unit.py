@@ -45,11 +45,12 @@ DC_AC_RATIO_MAX = 3.0
 # on a StorageUnit or on a split storage's Store.
 RELIEF_COLUMNS: dict[str, str] = {
     "relief_control": "relief_control", "relief_protects": "relief_protects", "relief_response_s": "relief_response",
-    "relief_failure_on_demand": "relief_failure", "relief_source": "text",
+    "relief_failure_on_demand": "relief_failure", "relief_source": "relief_source",
 }
 RELIEF_CONTROLS: tuple[str, ...] = ("none", "automatic")
 # The app's limit for "within seconds", not a standard.
 RELIEF_RESPONSE_MAX_S = 60.0
+RELIEF_SOURCE_MAX_CHARS = 500
 
 PROCESS_CUSTOM_COLUMNS: dict[str, dict[str, str]] = {
     "Bus": {"mwh_per_t": "float_nonneg", "product_value": "float_nonneg",

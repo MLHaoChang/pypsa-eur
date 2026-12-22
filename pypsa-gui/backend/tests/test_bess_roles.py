@@ -12,6 +12,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy.eh_columns import (
     coerce_eh_value,
     eh_columns_for,
@@ -111,7 +112,7 @@ def test_a_missing_role_value_reads_as_unset_and_bess_is_a_battery():
 
 
 def test_the_column_is_a_storage_unit_tag_and_refuses_an_unknown_role():
-    assert eh_columns_for("StorageUnit") == {"eh_bess_role": "bess_role"}
+    assert eh_columns_for("StorageUnit") == {"eh_bess_role": "bess_role", **RELIEF_COLUMNS}
     assert coerce_eh_value("StorageUnit", "eh_bess_role", " load_side ") == "load_side"
     assert coerce_eh_value("StorageUnit", "eh_bess_role", None) == ""
     with pytest.raises(ValueError, match="not a battery role"):

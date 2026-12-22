@@ -42,7 +42,7 @@ def _site(links=(("a", 60.0), ("b", 60.0)), load=80.0, control=None, tag="eh_rol
 
 
 STATED = {
-    "relief_control": "automatic", "relief_protects": "a\nb", "relief_response_s": 2.0,
+    "relief_control": "automatic", "relief_protects": '["a", "b"]', "relief_response_s": 2.0,
     "relief_failure_on_demand": 0.01, "relief_source": "site test",
 }  # fmt: skip
 
@@ -199,8 +199,11 @@ def test_a_connection_text_on_one_link_moves_nothing():
     ({"relief_response_s": 61.0}, "held", "control_incomplete", "the start time"),
     ({"relief_response_s": 0.0}, "held", "control_incomplete", "the start time"),
     ({"relief_protects": ""}, "held", "control_incomplete", "the connections its control watches"),
-    ({"relief_protects": "a\nold"}, "held", "control_incomplete", "watches “old”"),
-    ({"relief_protects": "a"}, "held", "connection_not_watched", "does not watch “b”"),
+    ({"relief_protects": '["a", "old"]'}, "held", "control_incomplete", "watches “old”"),
+    ({"relief_protects": "a, b"}, "held", "control_incomplete", "the connections its control watches"),
+    ({"relief_protects": '{"a": 1}'}, "held", "control_incomplete", "the connections its control watches"),
+    ({"relief_protects": '["a", 3]'}, "held", "control_incomplete", "the connections its control watches"),
+    ({"relief_protects": '["a"]'}, "held", "connection_not_watched", "does not watch “b”"),
 ])  # fmt: skip
 def test_a_statement_counts_only_when_it_is_complete(change, use, code, words):
     (got,) = _fleet(_site(control={**STATED, **change})).battery_uses
@@ -209,7 +212,7 @@ def test_a_statement_counts_only_when_it_is_complete(change, use, code, words):
 
 
 def test_the_name_of_one_link_covers_its_whole_connection():
-    n = _site(control={**STATED, "relief_protects": "b"})
+    n = _site(control={**STATED, "relief_protects": '["b"]'})
     n.links["physical_connection"] = "cable 1"
     (got,) = _fleet(n).battery_uses
     assert got.use == "controlled"

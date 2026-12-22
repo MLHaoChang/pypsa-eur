@@ -10,13 +10,15 @@ the Links that are one cable or transformer (the ``physical_connection`` column)
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from dataclasses import asdict, dataclass
+from typing import Any
 
 import numpy as np
 
-from models.process_unit import RELIEF_RESPONSE_MAX_S
+from models.process_unit import RELIEF_COLUMNS, RELIEF_RESPONSE_MAX_S
 from services.adequacy.battery_relief import ReliefControl
 
 # Why the app cannot tell which connection limits the site.
@@ -157,14 +159,38 @@ _MISSING = {
 
 
 def protected_names(value) -> tuple[str, ...]:
-    """The connections a control watches: a list, or its text in a saved network (one name per line)."""
-    parts = value if isinstance(value, (list, tuple)) else str(value or "").splitlines()
-    return tuple(dict.fromkeys(str(x).strip() for x in parts if str(x).strip()))
+    """The connections a control watches: a list, or its JSON text in a saved network. ``()`` for a value that is
+    neither, so an unreadable one reads as not entered."""
+    if not isinstance(value, (list, tuple)):
+        try:
+            value = json.loads(value or "[]")
+        except (TypeError, ValueError):
+            return ()
+    if not isinstance(value, (list, tuple)) or not all(isinstance(x, str) for x in value):
+        return ()
+    return tuple(sorted({x.strip() for x in value if x.strip()}))
+
+
+def protected_text(names) -> str:
+    """``names`` as the column stores them: a JSON list, sorted, each name once; "" for none."""
+    names = protected_names(list(names))
+    return json.dumps(names, ensure_ascii=False) if names else ""
 
 
 #: Beside a result that keeps the batteries' help without a stated control.
 MARGIN_NOTE = "The reserve margin still counts the batteries in full, also without a stated control."
 SWEEP_NOTE = "Here the batteries help in every outage, also without a stated control."
+
+
+def control_tags(n) -> list[tuple[str, Any]]:
+    """The stated controls as the fingerprints hash them, per class: only the columns that hold a value, and nothing
+    for a network without one."""
+    out = []
+    for label, frame in (("storage_units", n.storage_units), ("stores", n.stores)):
+        held = [c for c in RELIEF_COLUMNS if c in frame.columns and (frame[c].notna() & (frame[c] != "")).any()]
+        if held:
+            out.append((f"battery-control-{label}/1", frame[held]))
+    return out
 
 
 def check_protected(n, value) -> None:
@@ -189,7 +215,7 @@ def rename_protected(n, old: str, new: str) -> None:
         for name in frame.index:
             names = protected_names(_text(frame, name, "relief_protects"))
             if old in names:
-                frame.at[name, "relief_protects"] = "\n".join(new if x == old else x for x in names)
+                frame.at[name, "relief_protects"] = protected_text(new if x == old else x for x in names)
 
 
 def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, ReliefControl | None]:
@@ -329,8 +355,8 @@ def _notes(uses, causes) -> list[str]:
 
 #: B4: said where the grid behind the connection is sampled as well.
 GRID_AREA_NOTE = (
-    "When the grid area itself is short of power, the app treats the grid connection as fully used: a battery then "
-    "counts only through its automatic control."
+    "When the grid area is short of power but still delivers some, the grid connection counts as in use: a battery "
+    "then counts only for planned use or through its automatic control."
 )
 
 

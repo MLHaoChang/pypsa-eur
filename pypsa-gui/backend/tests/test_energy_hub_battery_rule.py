@@ -91,7 +91,7 @@ def test_both_results_over_the_goal_still_fail_it():
 
 def test_a_stated_control_counts_and_the_figure_beside_is_without_it():
     # The connection carries 30 of the 60 MW, so the site needs the genset or the battery beside it.
-    control = {"relief_control": "automatic", "relief_protects": "grid_import", "relief_response_s": 1.0,
+    control = {"relief_control": "automatic", "relief_protects": '["grid_import"]', "relief_response_s": 1.0,
                "relief_failure_on_demand": 0.0}  # fmt: skip
     _r, held = _certificate(_hub(True, 30.0), 3.0)
     _r, cert = _certificate(_hub(True, 30.0, **control), 3.0)
