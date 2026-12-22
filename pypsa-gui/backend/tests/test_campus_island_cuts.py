@@ -302,6 +302,12 @@ def test_an_early_stop_is_said_once(saved):
                        "at hour 5 of 2030")
 
 
+def test_an_early_stop_does_not_rename_another_failure_of_its_hour(saved):
+    verdict, _ = _after(saved, events=[*_blocks([True]), _event("E1", hour=5)], blocks=(5.0, 5.0))
+    assert verdict == ("fails at 1 hour. No cut can fix: start from a dead bus (E4) stopped after block 1 of 2 at hour "
+                       "5 of 2030, grid opens (E1) at hour 5 of 2030")
+
+
 def test_early_stops_at_different_blocks_are_named_apart(saved):
     verdict, _ = _after(saved, events=[*_blocks([True], hour=5), *_blocks([True, True], hour=6)], blocks=(5.0,) * 3)
     assert verdict == ("fails at 2 hours. No cut can fix: start from a dead bus (E4) stopped after block 1 of 3 at hour "
@@ -586,6 +592,15 @@ def test_a_failing_converter_current_rerun_is_named(saved):
     assert out["trials"][0]["verdict"] == ("pass. With a converter current limit of 1.1 p.u.: "
                                            "grid opens (E1) fails at hour 5 of 2030")
     assert out["stopped"] == "all pass"
+
+
+def test_a_converter_current_rerun_is_named_only_when_it_does_not_pass(saved):
+    ran = [_event("E1", hour=5, ok=True), _event("E1", hour=5, ok=True, i_max_pu=1.1)]
+    assert _after(saved, events=ran) == ("pass", "all pass")
+    cic.clear_cuts(saved)
+    ran[1]["ok"] = None
+    assert _after(saved, events=ran)[0] == (
+        "pass. Grid opens (E1) with a converter current limit of 1.1 p.u. not judged at hour 5 of 2030")
 
 
 def test_a_long_list_of_hours_is_cut_and_counted(saved):
