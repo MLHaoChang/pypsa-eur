@@ -13,7 +13,9 @@ its own **dispatch point** (a RAW written at that operating point):
   series (the smoothed load of the chain's issues 06/07), read from a pack CSV;
 - ``islanding``: the connection branch is opened (``dist_branch_trip``);
 - ``bus_fault``: a bolted three-phase fault at an internal bus, cleared after
-  ``duration_s``, optionally with a branch tripped at clearing.
+  ``duration_s``, optionally with a branch tripped at clearing. The bypass of
+  each series capacitor our fault levels short is closed for the fault, as in
+  the battery's fault scripts.
 
 **Targets are RAW numbers.** A target is a bus number, a ``(bus, machine id)``,
 a ``(bus, load id)`` or a branch ``(I, J, CKT)`` in the numbering of the RAW
@@ -69,12 +71,13 @@ from gridspine.handoff.psspy_scripts import (
     MAKEDIRS,
     PENDING,
     RESULTS_DIR,
+    _bypass_lines,
     _is_positive_int,
     _pack_local,
     _run_call,
     check_script,
 )
-from gridspine.handoff.raw_writer import raw_elements
+from gridspine.handoff.raw_writer import fault_bypasses, raw_elements
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
 
@@ -425,6 +428,8 @@ class RawIds:
     off: frozenset  # (kind, element) out of service, by its STAT or its bus
     bus_kv: Mapping  # bus -> BASKV
     load_mw: Mapping  # (bus, id) -> PL, the dispatch point's load
+    #: the (I, J, CKT) bypass branches a fault closes (``raw_writer.fault_bypasses``)
+    fault_bypasses: tuple = ()
 
     def is_off(self, kind, element) -> bool:
         if kind == "branch":
@@ -464,7 +469,11 @@ def check_targets(case: SystemCase, ids: RawIds) -> None:
         )
     for label, kind, el in checks:
         if not ids.has(kind, el):
-            _fail(cid, f"{label}: {kind} {el!r} is not in RAW {case.raw}")
+            what = {"machine": " as a genset", "bess": " as a battery converter"}
+            _fail(
+                cid,
+                f"{label}: {kind} {el!r} is not in RAW {case.raw}{what.get(kind, '')}",
+            )
         if ids.is_off(kind, el):
             _fail(
                 cid,
@@ -520,18 +529,36 @@ def _refuse_switches(net, label):
             )
 
 
+def _refuse_not_finite(net, label):
+    """Refuse a dispatch point whose power or setpoint the RAW would write as nan."""
+    for table, cols in (
+        ("load", ("p_mw", "q_mvar", "scaling")),
+        ("sgen", ("p_mw", "q_mvar", "scaling")),
+        ("gen", ("p_mw", "vm_pu", "scaling")),
+        ("ext_grid", ("vm_pu",)),
+    ):
+        for _, row in net[table].iterrows():
+            for col in cols:
+                if not math.isfinite(row[col]):
+                    raise ContractError(
+                        f"dispatch point {label}: {table} {row['name']!r}: {col} "
+                        f"{row[col]!r} is not a finite number"
+                    )
+
+
 def dispatch_ids(campus, label) -> RawIds:
     """
     The :class:`RawIds` of the RAW ``write_raw`` writes for ``campus`` (the
     dispatch point's hour campus). Synchronous machines are its gensets and BESS
     its batteries; the grid equivalent and every other machine is neither.
-    Refused: a switch state the RAW does not hold, and an in-service bus with
-    no in-service grid source.
+    Refused: a switch state the RAW does not hold, a power or setpoint that is
+    not finite, and an in-service bus with no in-service grid source.
     """
     from pandapower.topology import unsupplied_buses
 
     net = campus.net
     _refuse_switches(net, label)
+    _refuse_not_finite(net, label)
     dead = sorted(
         str(net.bus.at[b, "name"])
         for b in unsupplied_buses(net)
@@ -546,7 +573,7 @@ def dispatch_ids(campus, label) -> RawIds:
     kinds = campus.units["kind"].to_dict()
     of_kind = {
         element: frozenset(
-            k for k, m in raw.machines.items() if kinds.get(m[0]) == kind
+            k for k, m in raw.machines.items() if kinds.get(m.name) == kind
         )
         for element, kind in (("machine", "genset"), ("bess", "bess"))
     }
@@ -559,7 +586,7 @@ def dispatch_ids(campus, label) -> RawIds:
         (element, k)
         for element, keys in of_kind.items()
         for k in keys
-        if not raw.machines[k][1] or k[0] not in live
+        if not raw.machines[k].on or k[0] not in live
     }
     off |= {
         ("branch", k)
@@ -575,6 +602,7 @@ def dispatch_ids(campus, label) -> RawIds:
         off=frozenset(off),
         bus_kv={num: kv for num, (_on, kv) in raw.buses.items()},
         load_mw={k: pl for k, (_on, pl) in raw.loads.items()},
+        fault_bypasses=tuple((i, j, ckt) for _, i, j, ckt in fault_bypasses(net)),
     )
 
 
@@ -661,7 +689,15 @@ def _load_pl(bus, lid, value):
     return f"psspy.load_chng_5({bus!r}, {lid!r}, [_i] * 6, [{value}] + [_f] * 7)"
 
 
-def _event_lines(case):
+def _event_lines(case, bypasses=()):
+    if bypasses:  # as the battery's fault scripts: the IEC 60909-0 short
+        return [
+            "# close each bypassed series capacitor's bypass for the fault",
+            *_bypass_lines("dist_branch_close"),
+            *_event_lines(case),
+            "# and reopen it once the fault is cleared",
+            *_bypass_lines("dist_branch_trip"),
+        ]
     p, kind, tg = case.params, case.kind, case.target
     if kind in ("unit_trip", "bess_trip"):
         return [f"psspy.dist_machine_trip({tg[0]!r}, {tg[1]!r})"]
@@ -717,7 +753,7 @@ def _playback_helpers(case):
     ]
 
 
-def _script(case, files, csv):
+def _script(case, files, csv, bypasses=()):
     cid = case.case_id
     params = ", ".join(f"{k}={v!r}" for k, v in case.params.items()) or "none"
     names = [c.name for c in case.channels]
@@ -755,6 +791,7 @@ def _script(case, files, csv):
         MAKEDIRS,
         f"T_EVENT, T_END = {case.t_event_s!r}, {case.t_end_s!r}",
         f"CHANNELS = {names!r}",
+        *([f"FAULT_BYPASSES = {list(bypasses)!r}"] if bypasses else []),
         f"HEADER = {header!r}",
         "",
         "",
@@ -805,7 +842,7 @@ def _script(case, files, csv):
         ),
         "_i, _f = psspy.getdefaultint(), psspy.getdefaultreal()",
         _run_call(False, "T_EVENT"),
-        *_event_lines(case),
+        *_event_lines(case, bypasses),
         _run_call(False, "T_END"),
         "_title, idents, values = dyntools.CHNF(OUT).get_data()",
         "data = {'time': values['time']}",
@@ -881,7 +918,8 @@ def write_system_scripts(cases, pack_dir, *, dyr, ids) -> dict:
     for c in cases:
         out, csv = case_outputs(c)
         files = {"RAW": c.raw, "DYR": dyr, "OUT": out}
-        text = _script(c, files, csv)
+        bypasses = ids[c.raw].fault_bypasses if c.kind == "bus_fault" else ()
+        text = _script(c, files, csv, bypasses)
         inputs = {c.playback_file} if c.playback_file else set()
         check_script(
             text, {*files.values(), csv}, [ch.name for ch in c.channels], inputs

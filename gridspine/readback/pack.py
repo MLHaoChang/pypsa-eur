@@ -58,6 +58,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +97,10 @@ KNOWN_PACKS = {"pscad_emt": ("1", "2"), "psse": ("1",)}
 #: checked for them, as before; every other known pack has each file checked
 LEGACY_PACKS = {("pscad_emt", "1")}
 #: Channel-contract versions this reader knows.
+_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+#: the system cases' file (DC 47, ``psse_pack.SYSTEM_JSON``)
+SYSTEM_JSON = "system_cases.json"
+_NO_RAW = object()  # equal to no RAW name
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
 NOT_JUDGED = ("flat", "f_ramp", "phase_jump")
 NO_CONNECTED = "no connected channel (contract v1)"
@@ -190,15 +195,20 @@ def read_manifest(pack_dir) -> dict:
         for name, sha in sorted(files.items()):
             _check_listed(pack_dir, name, sha)
     if "system_cases" in manifest:  # DC 47: only a pack written with them has the key
-        _check_system_cases(manifest)
+        _check_system_cases(pack_dir, manifest)
+    fingerprint = manifest.get("chain_fingerprint", "0" * 64)
+    if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
+        raise ContractError(
+            f"{MANIFEST}: chain_fingerprint {fingerprint!r} is not 64 lower-case hex digits"
+        )
     return manifest
 
 
-def _check_system_cases(manifest) -> None:
+def _check_system_cases(pack_dir, manifest) -> None:
     """
     Each system case's RAW and playback CSV are the pack's listed files, by the
-    SHA-256 its ``dispatch_points`` and ``playback`` entries give (DC 47); a
-    malformed entry or another hash is refused by name.
+    SHA-256 its ``dispatch_points`` and ``playback`` entries give, and both
+    objects are ``system_cases.json``'s (DC 47); anything else is refused by name.
     """
     files, points = manifest["files"], manifest.get("dispatch_points")
     cases = manifest["system_cases"]
@@ -223,13 +233,19 @@ def _check_system_cases(manifest) -> None:
         if not isinstance(case, dict) or not isinstance(case.get("outputs"), list):
             raise ContractError(f"{MANIFEST}: {where} is not a case entry")
         point = case.get("dispatch_point")
-        if not isinstance(point, str) or case.get("raw") != raws.get(point, ""):
+        if not isinstance(point, str) or case.get("raw") != raws.get(point, _NO_RAW):
             raise ContractError(
                 f"{MANIFEST}: {where} runs on {case.get('raw')!r}, not on the RAW of its "
                 f"dispatch point {point!r}"
             )
         if case.get("playback") is not None or case.get("kind") == "load_playback":
             bound(f"{where}: playback", case.get("playback"), "file")
+    if SYSTEM_JSON not in files:
+        raise ContractError(f"{MANIFEST} lists no {SYSTEM_JSON}")
+    written = json.loads((pack_dir / SYSTEM_JSON).read_text(encoding="utf-8"))
+    for key in ("dispatch_points", "system_cases"):
+        if manifest[key] != written.get(key):
+            raise ContractError(f"{MANIFEST}: {key} differs from {SYSTEM_JSON}")
 
 
 def _check_listed(pack_dir: Path, name, sha) -> None:

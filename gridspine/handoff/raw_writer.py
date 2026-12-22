@@ -75,6 +75,7 @@ off two-winding records) are omitted, so the importer's defaults apply.
 """
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 
@@ -267,6 +268,16 @@ def branch_ids(net):
     return tuple(out)
 
 
+class RawMachine(NamedTuple):
+    """One GENERATOR record. ``kind``: the ``swing``'s P and Q and a ``controlled``
+    machine's Q (QT > QB) are solved; a ``fixed`` machine's Q (QT = QB) is an input."""
+
+    name: str
+    on: bool  # STAT
+    kind: str
+    qg: float  # Mvar
+
+
 @dataclass(frozen=True)
 class RawElements:
     """What ``write_raw`` writes for a network, by the RAW's own ids
@@ -274,13 +285,8 @@ class RawElements:
 
     buses: dict  # number -> (in service, BASKV)
     loads: dict  # (I, ID) -> (STAT, PL MW)
-    machines: dict  # (I, ID) -> (name, STAT, kind, QG Mvar); kind: MACHINE_KINDS
+    machines: dict  # (I, ID) -> RawMachine
     branches: dict  # (I, J, CKT) -> STAT; lines, series capacitors, bypasses, transformers
-
-
-#: How the RAW holds a machine's Q: the swing's P and Q and a "controlled"
-#: machine's Q (QT > QB) are solved; a "fixed" machine's Q (QT = QB) is an input.
-MACHINE_KINDS = ("swing", "controlled", "fixed")
 
 
 def raw_elements(net) -> RawElements:
@@ -301,7 +307,7 @@ def raw_elements(net) -> RawElements:
 
     def add(row, kind, qg):
         num = num_at[row["bus"]]
-        machines[(num, ids.next(num))] = (row["name"], bool(row["in_service"]), kind, qg)
+        machines[(num, ids.next(num))] = RawMachine(row["name"], bool(row["in_service"]), kind, qg)
 
     for _, g in net.gen.iterrows():
         add(g, "controlled", 0.0)
