@@ -581,7 +581,7 @@ class _Problem:
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
         compliance = _compliance(study, self.req, self.profile) if converged else None
-        fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria)
+        fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria, self.not_judged)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},

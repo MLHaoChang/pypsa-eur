@@ -145,6 +145,36 @@ def test_a_run_from_before_the_question_was_asked_passes_no_screen(
         )
 
 
+def test_a_run_from_before_the_question_was_asked_keeps_its_low_margins(
+    tmp_path, monkeypatch
+):
+    V._write(tmp_path, [V._period(margin_pct=1.0, q=1.0)])
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: False)
+    before = V._vs(tmp_path)[:2]
+    monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
+    assert "pass" not in {row["verdict"] for row in before}
+    assert V._vs(tmp_path)[:2] == before
+
+
+@pytest.mark.parametrize("lost", ["record", "table", "column"])
+def test_a_defect_in_the_interaction_factor_blanks_its_own_row_only(tmp_path, lost):
+    record, rows = _uif(0.05, 0.02)
+    if lost == "column":
+        rows = [{k: v for k, v in r.items() if k != "uif"} for r in rows]
+    S._write(
+        tmp_path,
+        uif="lost" if lost == "record" else record,
+        uif_rows=None if lost == "table" else rows,
+        subsync=S._sub_meta("clear"),
+        resonance=S._resonance((3.0,), "clear"),
+    )
+    _say(tmp_path, ce.SSTI_SCREENS_META)
+    card = S._card(tmp_path)[0]
+    assert card[G.SSTI_UIF]["verdict"] == "unknown"
+    assert card[G.SSTI_UIF]["project_value"] is None
+    _open(card[G.SUBSYNC_SR])
+
+
 def test_a_torsional_band_that_is_not_judged_is_not_evaluated_and_says_why():
     band = {
         "emt": False,

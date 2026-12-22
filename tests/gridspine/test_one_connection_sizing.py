@@ -152,6 +152,9 @@ def test_nothing_is_bought_for_two_cables_that_may_be_one(tmp_path, method):
         if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")
     }
     assert said == {f"cable {c}" for c in halves(spec, "cables")} | {"reactive"}
+    if method == "milp":
+        # an overload that is not judged keeps no point from being feasible
+        assert result["summary"]["c8_feasible"] and result["summary"]["stop"] == "converged"
     table = pd.read_csv(out / INVESTMENT_CSV)
     assert table.loc[table["need"].isin(said), "capex_eur"].sum() == 0
     assert (

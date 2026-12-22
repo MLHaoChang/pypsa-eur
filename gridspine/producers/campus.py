@@ -841,9 +841,11 @@ def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
     transformers. One without a project name (a file written by hand), or
     whose name the project does not have, may be any Link between the same two
-    buses that no other element names. When its buses carry no project name
-    either, two such elements between the same two campus buses may be any two
-    opposite Links that no element of the file stands for."""
+    buses that no other element names. Its project buses are those its campus
+    buses name, or else those of an element with a project name between the
+    same two campus buses. Without either, two such elements between the same
+    two campus buses may be any two opposite Links that no element of the file
+    stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -854,14 +856,19 @@ def _branches(n, campus) -> dict:
     pcc = str(c["pcc"].get("bus"))
     bus[pcc] = c["pcc"].get("pypsa_name") or bus.get(pcc)
     project = {*links.index, *n.lines.index, *n.transformers.index}
+    joins = {x: {links.at[x, "bus0"], links.at[x, "bus1"]} for x in links.index}
+    beside = {}                       # {the two campus buses: the project buses of the named elements between them}
+    for eid, (_, a, b) in elements.items():
+        beside.setdefault(frozenset((str(a), str(b))), []).extend(joins[x] for x in out[eid])
     unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
         if project.isdisjoint(links_of(e)):
-            ends = {bus.get(str(a)), bus.get(str(b))}
-            if ends <= set(n.buses.index):
-                out[eid] = tuple(x for x in links.index if x not in named and {links.at[x, "bus0"], links.at[x, "bus1"]} == ends)
+            between, ends = frozenset((str(a), str(b))), {bus.get(str(a)), bus.get(str(b))}
+            known = [ends] if ends <= set(n.buses.index) else beside[between]
+            if known:
+                out[eid] = tuple(x for x in links.index if x not in named and joins[x] in known)
             else:
-                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+                unplaced.setdefault(between, []).append(eid)
     placed = {x for names in out.values() for x in names}
     free = {x: _direction(n, x) for x in links.index
             if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
