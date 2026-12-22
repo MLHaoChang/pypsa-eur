@@ -48,7 +48,7 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 
 ### Tests
 
-- Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
+- Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now, and so does the generator efficiency of each period, which the script does not mutate. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
 - Run locally on the final code: the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
 
 ## Checklist

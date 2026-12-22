@@ -1313,10 +1313,13 @@ def test_the_fuel_of_a_staged_plan_is_counted_per_period(built, lifetime):
     }
 
 
-def _solve_two_periods(*tanks):
+def _solve_two_periods(*tanks, late=None):
     """A staged project's own solve with the island rows: 5/3 MW critical in 2030 (100 MWh of fuel), 5 MW in
-    2035 (300 MWh). Returns the fuel facts and the tanks' sizes."""
-    n, config = _fuelled(*tanks)
+    2035 (300 MWh). ``late``: the efficiency of a second generator, built in 2035. Returns the fuel facts and
+    the tanks' sizes."""
+    n, config = _fuelled(*tanks, gensets=("g",) if late is None else ("g", "late"))
+    if late is not None:
+        n.links.loc["late", ["efficiency", "build_year"]] = [late, 2035]
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
     n.investment_periods = [2030, 2035]
     crit = [5.0 / 3.0 if period == 2030 else 5.0 for period, _ in n.snapshots]
@@ -1357,6 +1360,33 @@ def test_a_tank_to_size_in_one_period_outranks_a_fixed_one_in_another():
     )
     assert fuel["buses"]["fuel"]["status"] == "row"
     assert fuel["buses"]["fuel"]["need_mwh"] == pytest.approx(300.0)
+
+
+def test_a_tank_to_size_outranks_a_fixed_one_that_needs_more():
+    """2030 sizes its tank for 100 MWh; 2035 has a fixed one for its 300."""
+    fuel, _ = _solve_two_periods(
+        {
+            "e_nom_extendable": True,
+            "build_year": 2030,
+            "lifetime": 5,
+            "capital_cost": 0.5,
+        },
+        {"e_nom": 300.0, "build_year": 2035},
+    )
+    assert fuel["buses"]["fuel"]["status"] == "row"
+    assert fuel["buses"]["fuel"]["need_mwh"] == pytest.approx(100.0)
+
+
+def test_the_fuel_need_counts_the_generators_of_its_period_only():
+    """The poor generator (0.2) comes in 2035 and needs 600 MWh there; 2030 still needs 100."""
+    fuel, _ = _solve_two_periods(
+        {"e_nom": 100.0, "build_year": 2030},
+        {"e_nom": 500.0, "build_year": 2035},
+        late=0.2,
+    )
+    assert I.fuel_shortfall({"fuel": fuel}) is None
+    assert fuel["buses"]["fuel"]["status"] == "pass"
+    assert fuel["buses"]["fuel"]["need_mwh"] == pytest.approx(600.0)
 
 
 def test_a_critical_load_of_zero_checked_nothing():
