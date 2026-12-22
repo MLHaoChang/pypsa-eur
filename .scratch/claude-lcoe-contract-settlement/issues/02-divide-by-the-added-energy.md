@@ -3,7 +3,7 @@
 
 # 02 · E5-02: with a comparison site, divide by the energy the investment adds
 
-Status: ready-for-human; built, one rule waits for the owner's answer (product equipment, below)
+Status: ready-for-human; built; the owner decides BC-LCOE-2 (product equipment, one switch, below)
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1 (2026-12-22; `docs/agents/owner-decisions.md` on the coordinator's branch, not on master yet):
 
@@ -98,18 +98,39 @@ The code is `services/finance/added_energy.py`; the finance conditions above and
 - Differs from plan 5: with a comparison site the lifecycle cost has no figure per MWh. Its total leaves savings out line by line, so no energy covers the same units (a hand case gave 575 where the LCOE gave 254). No screen or report reads that figure; the total is unchanged.
 - A reason stands in one sentence on the screen, on the headline card and in the workbook, the report and the chat. An unknown generation names its unit.
 
+- BC-LCOE-2, open with the owner: product equipment (an electrolyser, a tank) that has a cost in the case, or uses more energy than on the comparison site, gives "not established: the investment makes another product". The switch is `added_energy.PRODUCT_RULE`, on as recommended.
+
 Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templates. NPV and IRR are equal in all of them:
 
-| Template | Before | After | If the owner picks "not established" with product equipment |
+| Template | Before | After | With the product rule off |
 |---|---|---|---|
-| `eh_ipp_hybrid` | 87.67 | 87.77 | 87.77 |
-| `eh_h2_hub` | 11.32 | 84.46 | not established: its electrolyser runs in place of bought hydrogen |
-| `eh_h2_hub_staged` | 8.82 | not established: the fuel cell runs on bought and own hydrogen on the comparison site | same |
-| `eh_ammonia_staged` | 7.74 | 57.65 | not established |
-| `eh_concentrator_staged` | 0.69 | 77.33 | 77.33: it buys PV and batteries |
+| `eh_ipp_hybrid` | 87.67 | 87.77 | same |
+| `eh_h2_hub` | 11.32 | not established: makes hydrogen (its electrolyser replaces bought hydrogen) | 84.46 |
+| `eh_h2_hub_staged` | 8.82 | not established | not established: the fuel cell runs on bought and own hydrogen on the comparison site |
+| `eh_ammonia_staged` | 7.74 | not established: makes ammonia | 57.65 |
+| `eh_concentrator_staged` | 0.69 | 77.33 (it buys only PV and a battery) | same |
 | `eh_datacenter` | 110.01 | not established: adds no electricity | same |
 | `eh_datacenter_staged` | 74.08 | not established: adds no electricity | same |
 | `eh_microgrid` | 18.71 | not established: adds almost none | same |
 | `eh_microgrid_staged` | 56.16 | not established: adds almost none | same |
 
-`eh_ammonia_staged` differs from the first plan (added cost -28.82, so "not established"): with bought products netted as one group, their saving is value and no longer a negative cost.
+The hydrogen hub's 84.46 may move again: E1-14 looks at its fuel cell (a 10 MW start size with a price).
+
+### Ammonia: from -28.82 in the first prototype to 57.65
+
+The first prototype counted the saved ammonia purchase with its sign, as a lower running cost of the owner's own units. As built it is value: bought products are a group of their own. Netting is not the cause. Present values at 7 %, 19 years, MEUR:
+
+| Line | With the investment | Comparison site | First prototype | As built |
+|---|---|---|---|---|
+| First capex | 1.449 | 0 | 1.449 | 1.449 |
+| Capex of the later stages | 42.758 | 0 | 42.758 | 42.758 |
+| Tax | 20.610 | 0 | 20.610 | 20.610 |
+| End value | -11.967 | 0 | -11.967 | -11.967 |
+| Fixed O&M, new electrolysers | 16.447 | 0 | 16.447 | 16.447 |
+| Fixed O&M, hydrogen and ammonia tanks | 0.196 | 0 | 0.196 | 0.196 |
+| Bought electricity | 5.495 | 10.546 | 0 (saving) | 0 (saving) |
+| Network charge | 1.339 | 2.590 | 0 (saving) | 0 (saving) |
+| Bought ammonia | 43.208 | 147.435 | -104.226 | 0 (saving) |
+| **Added cost** | | | **-34.733** | **69.494** |
+
+Added electricity, discounted MWh, the same in both: solar park 2,883,346 - 1,603,876 = 1,279,470; wind farm 3,940,551 - 4,014,671 = -74,120; total 1,205,350. The case buys no generator, so the added electricity is solar power that was curtailed before.
