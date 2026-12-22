@@ -56,6 +56,7 @@ def build_copt_payload(
         is_flag_deterministic as _is_flag_deterministic,
         must_take_generators,
         rate_is_zero as _rate_is_zero,
+        rounding_note,
         screening_analysis,
     )
 
@@ -82,8 +83,7 @@ def build_copt_payload(
     priced = voll_is_set(cfg)
     # Phase 12c-pre: split, net the remainder, table, mixture, attribution —
     # one call so this route and the engine tests see the same arithmetic.
-    analysis = screening_analysis(units, residual, weights=w, voll=voll,
-                                  delta_mw=1.0)
+    analysis = screening_analysis(units, residual, weights=w, voll=voll)
     metrics = analysis["metrics"]
     rows = analysis["rows"]
     split = analysis["split"]
@@ -103,6 +103,9 @@ def build_copt_payload(
             "eue_mwh": metrics["eue_mwh"],
             "lolp_max": metrics["lolp_max"],
             "by_period": metrics["by_period"],
+            # E4-01: both ends, when the fleet was too varied for an exact
+            # table; the figures above are the higher ones.
+            **({"range": metrics["range"]} if "range" in metrics else {}),
             # Derived, not asserted. The COPT sums over whatever horizon the
             # model spans, weighted; calling that "hours_per_year" on a
             # 168 h week reported 80.86 for a system whose annual LOLE is
@@ -117,7 +120,7 @@ def build_copt_payload(
              # GK B Q1 (template-e2e 08): with no VOLL a € figure is not
              # priced — None, never €0; ΔEUE still ranks.
              **({} if priced else {k: None for k in _EUR_FIELDS}),
-             **({"note": r["note"]} if "note" in r else {})}
+             **{k: r[k] for k in ("note", "delta_eue_range_mwh") if k in r}}
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
@@ -125,7 +128,9 @@ def build_copt_payload(
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,
-            "delta_mw": 1.0,
+            # The table's grid: 1.0 for a whole-MW fleet, None for the exact
+            # sums of any other, or the step its units were rounded to.
+            "delta_mw": analysis["delta_mw"],
             # Phase 12c-pre disclosure: which units carry a profile INTO the
             # sampled fleet, which of those were netted beyond the exact
             # cap, and the sentence that says so. `fidelity` above stays the
@@ -174,6 +179,7 @@ def build_copt_payload(
             ],
         },
         "fidelity_note": analysis["fidelity_note"],
+        "rounding_note": rounding_note(analysis["step_mw"], metrics, rows),
         # Phase 12d: which units the engines masked in which period, by
         # build year / lifetime (and which are below nameplate, a later
         # vintage not yet built), with the sentence that says so.
@@ -192,6 +198,7 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
+    study_outage_rows_corrected: str | None = None,
     study_maintenance_note: str | None = None,
     project_dir=None,
 ) -> dict | None:
@@ -209,7 +216,8 @@ def build_fmea_modes_payload(
     its refusals (422) cannot block the study's rows. ``study_edited_since``
     (``study_state.edited_since``: True, False or None for cannot tell) and
     the study's finish time travel with the rows so the worksheet can date
-    them and mark them out of date.
+    them and mark them out of date. ``study_outage_rows_corrected``: why its
+    generator outage rows are out of date after an app update (E4-01).
 
     DC chain 72 PR 2d: stored maintenance windows are disclosed with
     ``maintenance_note`` (a note only, never an input): the live rows read the
@@ -223,6 +231,8 @@ def build_fmea_modes_payload(
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
+        if study_outage_rows_corrected:
+            study["outage_rows_corrected_text"] = study_outage_rows_corrected
         return {**study, **mw_note_field(study_maintenance_note)}
     out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
     if out is None:
@@ -278,6 +288,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
     return {"per_mode": per_mode,
             "source": "live",
             "voll_eur_per_mwh": _voll,
+            **_rounding_field(copt),
             "sweep_status": (sweep or {}).get("status"),
             # Phase 12e (shipped-code review, finding 14): the worksheet is
             # where the sweep's rows are read, so it is where a failed closing
@@ -290,6 +301,13 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
             "sweep_error": (sweep or {}).get("error"),
             "edited_since_sweep": _edited_since_sweep(sweep),
             **_sweep_refused(sweep)}
+
+
+def _rounding_field(copt: dict | None) -> dict:
+    """E4-01: ``rounding_note`` for the generator outage rows, when their sizes
+    were rounded; no key on exact tables."""
+    note = (copt or {}).get("rounding_note") or (copt or {}).get("copt_rounding_note")
+    return {"rounding_note": note} if note else {}
 
 
 def _edited_since_sweep(sweep: dict | None) -> bool | None:
@@ -350,6 +368,7 @@ def _study_fmea_modes(
             # rows must keep the worksheet polling and its abort control,
             # which read ``sweep_status``.
             **_sweep_fields(sweep),
+            **_rounding_field(payload.get("class_a")),
             # LG-13c: the Links the study's own class-B sweep did not evaluate.
             **({"study_basis_refused": payload["basis_refused"]}
                if payload.get("basis_refused") else {}),
@@ -368,7 +387,7 @@ def study_fmea_args(state: dict) -> dict:
     runs, when the record did not write the stored report, or when that
     report has no such section (template-e2e 24)."""
     from services.adequacy.eh_report import load_eh_report
-    from services.study_state import edited_since
+    from services.study_state import corrected_since_field, edited_since
 
     # GK M1 (#2092): the stored report is the record's only when that study
     # wrote it. ``run_eh_study`` clears the store when it starts and stores
@@ -388,5 +407,7 @@ def study_fmea_args(state: dict) -> dict:
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
             "study_edited_since": edited_since(record),
+            "study_outage_rows_corrected": corrected_since_field(record).get(
+                "outage_rows_corrected_text"),
             "study_maintenance_note": recorded_maintenance_note(
                 getattr(report, "notes", None))}

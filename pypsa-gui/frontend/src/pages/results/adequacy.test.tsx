@@ -80,6 +80,16 @@ function coptPayload(extra: Partial<CoptPayload> = {}): CoptPayload {
   }
 }
 
+describe('CoptChips — rounded unit sizes (E4-01)', () => {
+  it('says so in words beside the figures, and nothing on an exact table', () => {
+    const note = 'The LOLE lies between 1.6 and 1.7 h.'
+    const { rerender } = render(<CoptChips copt={coptPayload({ rounding_note: note })} proxyEnsMwh={null} />)
+    expect(screen.getByTestId('copt-rounding-note').textContent).toBe(note)
+    rerender(<CoptChips copt={coptPayload({ rounding_note: null })} proxyEnsMwh={null} />)
+    expect(screen.queryByTestId('copt-rounding-note')).toBeNull()
+  })
+})
+
 describe('CoptChips — the screening row', () => {
   it('renders nothing without a payload (endpoint 204)', () => {
     const { container } = render(<CoptChips copt={null} proxyEnsMwh={null} />)

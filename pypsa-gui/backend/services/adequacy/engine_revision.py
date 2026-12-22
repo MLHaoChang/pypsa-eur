@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""Which correction of the Monte Carlo a stored study was made with.
+"""Which correction of the reliability calculation a stored study was made with.
 
 A study saved before a correction may hold wrong figures although nobody
 edited the network. The energy-hub study is the one study record a project
@@ -13,13 +13,19 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 3 (E4-01): the outage table no longer splits a unit whose size is not
+a whole number of MW. It changes the generator outage rows (class A) and
+nothing else, so those have a mark of their own (``outage_rows_outdated``).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 3
+#: The last revision that changed the Monte Carlo's figures.
+MC_REVISION = 2
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -32,6 +38,11 @@ CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
 )
 
+#: The same for the generator outage rows alone.
+OUTAGE_ROWS_TEXT = (
+    "An app update corrected the generator outage figures after the study ran."
+)
+
 _MC_STAGES = ("mc_certify", "front")
 
 
@@ -40,20 +51,38 @@ def outdated(record, n=None) -> bool:
     later correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
     not at hand, which proves nothing."""
+    return (
+        _made_before(record, MC_REVISION)
+        and _has_mc_figures(record.get("report"))
+        and not _holds(n, _hourly, _whole_mw)
+    )
+
+
+def outage_rows_outdated(record, n=None) -> bool:
+    """Whether ``record`` holds generator outage rows from the table that split
+    sizes which are not whole MW (revision 3); ``n`` as in ``outdated``."""
+    return (
+        _made_before(record, ENGINE_REVISION)
+        and _has_outage_rows(record.get("report"))
+        and not _holds(n, _whole_mw)
+    )
+
+
+def _made_before(record, revision: int) -> bool:
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
     made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
-        return False
-    if not _has_mc_figures(record.get("report")):
-        return False
-    return not _unaffected(n)
+    return not (isinstance(made_with, int) and made_with >= revision)
 
 
 def corrected_fields(payload) -> dict:
     """The keys ``study_state.corrected_since_field`` put on ``payload`` (a
     study's wire record), for a payload built from it; ``{}`` without them."""
-    keys = ("corrected_since_study", "corrected_since_text")
+    keys = (
+        "corrected_since_study",
+        "corrected_since_text",
+        "outage_rows_corrected_text",
+    )
     return {k: payload[k] for k in keys if k in (payload or {})}
 
 
@@ -70,11 +99,21 @@ def _has_mc_figures(report) -> bool:
     )
 
 
-def _unaffected(n) -> bool:
+def _has_outage_rows(report) -> bool:
+    from services.reports.evidence import fmea_top_modes
+
+    try:
+        payload = report["sections"]["fmea_top"]["payload"]
+    except (KeyError, TypeError):
+        return False
+    return any(r.get("failure_class") == "A" for r in fmea_top_modes(payload))
+
+
+def _holds(n, *proofs) -> bool:
     if n is None:
         return False
     try:
-        return _hourly(n) and _whole_mw(n)
+        return all(proof(n) for proof in proofs)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return False
 

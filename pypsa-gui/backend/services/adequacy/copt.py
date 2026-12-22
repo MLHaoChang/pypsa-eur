@@ -58,6 +58,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 import pandas as pd
@@ -255,6 +256,138 @@ def build_copt(units: list[CoptUnit], delta_mw: float = 1.0) -> CapacityDistribu
     """Convolve two-state units into the table. A unit carrying a profile is
     REFUSED rather than convolved at its nameplate: that silent flattening
     was the Phase 12a defect, and ``split_fleet`` is the one way in."""
+    _refuse_table_units(units)
+    total_k = 1 + sum(int(math.ceil(u.capacity_mw / delta_mw)) + 1 for u in units)
+    probs = np.zeros(max(total_k, 1))
+    probs[0] = 1.0
+    size = 1
+    for u in units:
+        nxt = np.zeros_like(probs)
+        for k, p in _unit_states(u.capacity_mw, u.q, delta_mw):
+            if p <= 0:
+                continue
+            nxt[k:k + size] += p * probs[:size]
+        probs = nxt
+        size = min(len(probs), size + int(math.ceil(u.capacity_mw / delta_mw)) + 1)
+    return CapacityDistribution(probs[:size], delta_mw)
+
+
+# ── E4-01: a fleet whose sizes are not whole MW ────────────────────────────
+
+#: A load this close above a sum of capacities (MW) is covered, as in the Monte
+#: Carlo (``mc.SHORTFALL_TOL``).
+COVERED_TOL_MW = 1e-6
+#: Sums of capacities within this of each other (MW) are one: rounding, or sizes
+#: that a solve wrote a hair apart. Tighter than the above, as merges add up.
+MERGE_TOL_MW = 1e-9
+#: The most sums one screening's tables hold together (``FleetTables``): 18 units
+#: of different sizes stay exact. At the cap 40 such units over 8,760 h took 2.5 s
+#: and 180 MB, 100 units 8 s and 190 MB (``.scratch/engine-check-2026-12-22/repro/e4/table_cap.py``).
+MAX_SUMS = 500_000
+#: The step of the rounded tables past ``MAX_SUMS``, at least (MW).
+ROUNDED_STEP_MW = 1e-3
+
+
+class SumTable(CapacityDistribution):
+    """``P[available = value]`` over the sums of capacity the fleet can reach,
+    ascending: no grid, so no unit is split over two points (E4-01).
+    ``delta_mw`` is None, or the step the units were rounded to."""
+
+    def __init__(self, values: np.ndarray, probs: np.ndarray, delta_mw=None):
+        self.values = values
+        self.probs = probs
+        self.delta_mw = delta_mw
+        self._surv = np.concatenate([np.cumsum(probs[::-1])[::-1], [0.0]])
+        self._F = np.concatenate([[0.0], np.cumsum(probs)])
+        self._G = np.concatenate([[0.0], np.cumsum(probs * values)])
+
+    def _below(self, x) -> np.ndarray:
+        """How many sums leave a load of ``x`` MW short."""
+        return np.searchsorted(self.values, np.asarray(x) - COVERED_TOL_MW, "left")
+
+    def probability_of(self, capacity_mw: float) -> float:
+        near = np.abs(self.values - capacity_mw) <= COVERED_TOL_MW
+        return float(self.probs[near].sum())
+
+    def mean(self) -> float:
+        return float((self.probs * self.values).sum())
+
+    def survival(self, x_mw: float) -> float:
+        return float(self.survival_vec(np.array([x_mw]))[0])
+
+    def expected_shortfall(self, load_mw: float) -> float:
+        return float(self.expected_shortfall_vec(np.array([load_mw]))[0])
+
+    def survival_vec(self, x_mw) -> np.ndarray:
+        x = np.asarray(x_mw, dtype=np.float64)
+        return np.where(x <= 0.0, 1.0, self._surv[self._below(x)])
+
+    def expected_shortfall_vec(self, load_mw) -> np.ndarray:
+        x = np.asarray(load_mw, dtype=np.float64)
+        j = self._below(x)
+        return np.where(x <= 0.0, 0.0, x * self._F[j] - self._G[j])
+
+
+class _TooManySums(Exception):
+    pass
+
+
+def _merged(values: np.ndarray, probs: np.ndarray) -> tuple:
+    """Ascending ``values`` with those within ``MERGE_TOL_MW`` made one, at
+    their mean: no group is wider than that, however close its neighbours."""
+    first = np.concatenate([[True], np.diff(values) > MERGE_TOL_MW])
+    start = np.flatnonzero(first)
+    end = np.concatenate([start[1:], [len(values)]])
+    for a, b in zip(*(x[values[end - 1] - values[start] > MERGE_TOL_MW]
+                      for x in (start, end))):
+        while values[b - 1] - values[a] > MERGE_TOL_MW:
+            a += int(np.searchsorted(values[a:b], values[a] + MERGE_TOL_MW, "right"))
+            first[a] = True
+    start = np.flatnonzero(first)
+    if len(start) == len(values):
+        return values, probs
+    mass = np.add.reduceat(probs, start)
+    mean = np.add.reduceat(probs * values, start)
+    alone = np.diff(np.concatenate([start, [len(values)]])) == 1
+    return np.where(alone | (mass <= 0.0), values[start],
+                    np.divide(mean, mass, out=np.zeros_like(mean), where=mass > 0.0)), mass
+
+
+def _add_unit(table: tuple, u: CoptUnit, max_sums: float) -> tuple:
+    """``(values, probs)`` with the two-state unit ``u`` convolved in."""
+    values, probs = table
+    if u.q <= 0.0:
+        return values + u.capacity_mw, probs
+    v = np.concatenate([values, values + u.capacity_mw])
+    p = np.concatenate([probs * u.q, probs * (1.0 - u.q)])
+    order = np.argsort(v, kind="stable")
+    out = _merged(v[order], p[order])
+    if len(out[0]) > max_sums:
+        raise _TooManySums
+    return out
+
+
+def _leave_one_out(units, table, add):
+    """``(i, table of every unit but i)``, by halves: n·log n additions."""
+    def halves(idx, table):
+        if len(idx) == 1:
+            yield idx[0], table
+            return
+        half = len(idx) // 2
+        for part, rest in ((idx[:half], idx[half:]), (idx[half:], idx[:half])):
+            t = table
+            for i in rest:
+                t = add(t, units[i])
+            yield from halves(part, t)
+    if units:
+        yield from halves(list(range(len(units))), table)
+
+
+def _whole_mw(units) -> bool:
+    return all(abs(u.capacity_mw - round(u.capacity_mw)) < 1e-12 for u in units)
+
+
+def _refuse_table_units(units) -> None:
     profiled = [u.name for u in units if u.profile is not None]
     if profiled:
         raise ValueError(
@@ -269,19 +402,131 @@ def build_copt(units: list[CoptUnit], delta_mw: float = 1.0) -> CapacityDistribu
         raise OutageRateError(
             "build_copt: outage rate outside [0, 1) on "
             f"{bad_q[:5]}{' …' if len(bad_q) > 5 else ''}")
-    total_k = 1 + sum(int(math.ceil(u.capacity_mw / delta_mw)) + 1 for u in units)
-    probs = np.zeros(max(total_k, 1))
-    probs[0] = 1.0
-    size = 1
-    for u in units:
-        nxt = np.zeros_like(probs)
-        for k, p in _unit_states(u.capacity_mw, u.q, delta_mw):
-            if p <= 0:
-                continue
-            nxt[k:k + size] += p * probs[:size]
-        probs = nxt
-        size = min(len(probs), size + int(math.ceil(u.capacity_mw / delta_mw)) + 1)
-    return CapacityDistribution(probs[:size], delta_mw)
+
+
+class FleetTables:
+    """The capacity table of a fleet of two-state units, and the same fleet's
+    with one unit never failing (E4-01).
+
+    ``low`` and ``high`` are one table, exact, as long as the fleet reaches at
+    most ``max_sums`` sums: a whole-MW fleet keeps the 1 MW table. Past that,
+    every unit is rounded down in ``low`` and up in ``high``, to ``step_mw``.
+    A shortfall only falls with more capacity, so the true LOLE and EENS lie
+    between the two, and ``low`` is the unfavourable one. No probability is
+    left out of either."""
+
+    def __init__(self, units, max_sums: int = MAX_SUMS):
+        self.units = list(units)
+        self.max_sums = int(max_sums)
+        self.step_mw = None
+        _refuse_table_units(self.units)
+        if _whole_mw(self.units):
+            self.low = build_copt(self.units, delta_mw=1.0)
+            return
+        table = _NO_UNITS
+        try:
+            for u in self.units:
+                table = _add_unit(table, u, self.max_sums)
+            self.low = SumTable(*table)
+        except _TooManySums:
+            total = math.fsum(u.capacity_mw for u in self.units)
+            points = max(self.max_sums - len(self.units) - 1, 1)
+            self.step_mw = max(ROUNDED_STEP_MW, total / points)
+            self.low = self._rounded(0)
+
+    @property
+    def exact(self) -> bool:
+        return self.step_mw is None
+
+    @cached_property
+    def high(self):
+        return self.low if self.exact else self._rounded(1)
+
+    def _steps(self, u: CoptUnit, up: int) -> int:
+        k = u.capacity_mw / self.step_mw
+        return math.ceil(k - 1e-9) if up else math.floor(k + 1e-9)
+
+    def _add_steps(self, up: int):
+        def add(probs, u):
+            k = self._steps(u, up)
+            out = np.zeros(len(probs) + k)
+            out[k:] = (1.0 - u.q) * probs
+            out[:len(probs)] += u.q * probs
+            return out
+        return add
+
+    def _on_steps(self, probs, up: int, shift: int = 0) -> SumTable:
+        # The rounding's own slack (1e-9 of a step) stays on its table's side.
+        slack = len(self.units) * 1e-9 * self.step_mw * (1 if up else -1)
+        values = (np.arange(len(probs)) + shift) * self.step_mw + slack
+        return SumTable(values, probs, self.step_mw)
+
+    def _rounded(self, up: int) -> SumTable:
+        add = self._add_steps(up)
+        probs = np.ones(1)
+        for u in self.units:
+            probs = add(probs, u)
+        return self._on_steps(probs, up)
+
+    def never_failing(self):
+        """``(i, low, high)`` per unit: the fleet with unit ``i`` always up."""
+        if self.exact:
+            def add(t, u):
+                # A smaller fleet reaches no more sums (but for merges).
+                return _add_unit(t, u, math.inf)
+            for i, (v, p) in _leave_one_out(self.units, _NO_UNITS, add):
+                t = SumTable(v + self.units[i].capacity_mw, p)
+                yield i, t, t
+            return
+        pairs = (_leave_one_out(self.units, np.ones(1), self._add_steps(up))
+                 for up in (0, 1))
+        for (i, low), (_i, high) in zip(*pairs):
+            u = self.units[i]
+            yield (i, self._on_steps(low, 0, self._steps(u, 0)),
+                   self._on_steps(high, 1, self._steps(u, 1)))
+
+
+_NO_UNITS = (np.zeros(1), np.ones(1))
+
+
+class _Cells:
+    """The mixture's cells sorted by load, so that the expected shortfall of
+    any ``SumTable`` against them is one sum over its values (E4-01):
+    ``Σ_k p_k · Σ_{x > v_k} w·(x − v_k)``."""
+
+    def __init__(self, residual, mixed, weights, *, fixed_up=frozenset()):
+        r = np.asarray(residual, dtype=np.float64)
+        w = np.asarray(weights, dtype=np.float64)
+        xs, ws = [], []
+        for prob, x in _mixture_states(r, tuple(mixed), fixed_up):
+            keep = (x > 0.0) & (w != 0.0)
+            xs.append(x[keep])
+            ws.append(w[keep] * prob)
+        x = np.concatenate(xs) if xs else np.zeros(0)
+        order = np.argsort(x)
+        self.x = x[order]
+        w = np.concatenate(ws)[order] if ws else np.zeros(0)
+        self.w = np.concatenate([np.cumsum(w[::-1])[::-1], [0.0]])
+        self.wx = np.concatenate([np.cumsum((w * self.x)[::-1])[::-1], [0.0]])
+
+    def eue(self, table: SumTable) -> float:
+        j = np.searchsorted(self.x, table.values + COVERED_TOL_MW, "right")
+        return float((table.probs * (self.wx[j] - table.values * self.w[j])).sum())
+
+
+def _mixture_states(r, mixed, fixed_up):
+    """``(probability, load left for the table)`` per state of ``mixed``."""
+    if not mixed:
+        yield 1.0, r
+        return
+    avail = [_availability_mw(u, r.shape[0]) for u in mixed]
+    free = [i for i in range(len(mixed)) if i not in fixed_up]
+    for bits in itertools.product((0, 1), repeat=len(free)):
+        up = dict(zip(free, bits))
+        prob = math.prod((1.0 - mixed[i].q) if b else mixed[i].q for i, b in up.items())
+        if prob > 0.0:
+            yield prob, r - sum((avail[i] for i in range(len(mixed)) if up.get(i, 1)),
+                                start=np.zeros_like(r))
 
 
 def mixture_hourly(dist: CapacityDistribution, residual, mixed=(),
@@ -982,6 +1227,34 @@ NETTED_ROW_NOTE = (
 #: H ≤ 168: direct wins 1.3–1.6×, ≤35 ms) and gives up at most 0.14 s anywhere
 #: in a 60-point sweep — against a floor of seconds. A machine-measured
 #: constant would drift; this cannot.
+#: On a row whose place among its neighbours the table does not settle.
+ORDER_ROW_NOTE = (
+    "Its place in this list is not certain: the ranges of two rows overlap.")
+
+
+def _drop_order_note(rows) -> None:
+    """A block's word on the order says nothing on the order of the sums."""
+    for row in rows:
+        if ORDER_ROW_NOTE in row.get("note", ""):
+            row["note"] = row["note"].replace(ORDER_ROW_NOTE, "").strip()
+            if not row["note"]:
+                del row["note"]
+
+
+def _note_uncertain_order(rows) -> None:
+    """``ORDER_ROW_NOTE`` on every ranked row whose ``delta_eue_range_mwh``
+    overlaps another row's (rows are sorted by the upper end)."""
+    for i, lower in enumerate(rows):
+        for upper in rows[:i]:
+            if "delta_eue_range_mwh" not in lower or "delta_eue_range_mwh" not in upper:
+                continue
+            if lower["delta_eue_range_mwh"][1] > upper["delta_eue_range_mwh"][0]:
+                for row in (upper, lower):
+                    if ORDER_ROW_NOTE not in row.get("note", ""):
+                        row["note"] = " ".join(
+                            x for x in (row.get("note"), ORDER_ROW_NOTE) if x)
+
+
 BIN_MIN_MIXED = 2
 
 
@@ -1076,7 +1349,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
                           residual_load: pd.Series, *, weights: pd.Series,
                           voll: float, mixed=(), netted=(),
                           deterministic=(),
-                          horizon_hours: float | None = None) -> list[dict]:
+                          horizon_hours: float | None = None,
+                          tables: FleetTables | None = None) -> list[dict]:
     """
     Leave-one-out outage attribution (spec §3.3): for each unit i,
 
@@ -1113,6 +1387,13 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     base case, so ΔEUE is zero BY CONSTRUCTION — the row exists only so the
     unit is not silently absent from the FMECA worksheet, and it says so in
     its ``note``.
+
+    E4-01: ``tables`` is the fleet's ``FleetTables`` when it is not on the
+    1 MW grid (``dist`` is then its unfavourable table). Past its cap a ΔEUE is
+    a difference of two bounded figures, so its row takes the worst pairing —
+    the highest EUE as is, the lowest with the unit always up — and carries
+    ``delta_eue_range_mwh``; a row whose range overlaps the next one's says
+    that their order is not certain.
     """
     mixed = tuple(mixed)
     netted = tuple(netted)
@@ -1135,13 +1416,38 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     # byte-for-byte. The switch is evaluated HERE — once per call, and
     # `screening_analysis` calls this once per period block, so a block with
     # few mixed units is not charged for a histogram it does not need.
-    binned = len(mixed) >= BIN_MIN_MIXED
+    sums = tables is not None and isinstance(dist, SumTable)
+    binned = not sums and len(mixed) >= BIN_MIN_MIXED
     cells = _eue_cells(r, mixed, w, dist.delta_mw) if binned else None
 
     base_eue = _eue_binned(dist, cells) if binned else _eue(dist, r)
     rows: list[dict] = []
     todo: list[tuple[CoptUnit, float, str | None]] = []
-    for u in units:
+    least: dict[str, float] = {}  # past the cap: the smallest ΔEUE per unit
+    if sums:
+        exact = tables.exact
+        high = tables.high
+        base = _Cells(r, mixed, w)
+        base_eue = base.eue(dist)
+        base_low = base.eue(high)
+
+        def _bounded(u, cell, low_t, high_t, note):
+            worst = cell.eue(high_t)
+            todo.append((u, worst, note))
+            if not exact:
+                least[u.name] = max(base_low - cell.eue(low_t), 0.0)
+
+        for i, low_t, high_t in tables.never_failing():
+            u = units[i]
+            _bounded(u, base, low_t, high_t,
+                     deterministic_row_note(u) if rate_is_zero(u) else None)
+        for i, u in enumerate(mixed):
+            _bounded(u, _Cells(r, mixed, w, fixed_up=frozenset({i})),
+                     dist, high, None)
+        for u in netted:
+            _bounded(u, _Cells(r - float(u.q) * _availability_mw(u, r.shape[0]),
+                               mixed, w), dist, high, NETTED_ROW_NOTE)
+    for u in () if sums else units:
         # Phase 12e: the rebuild, always. `deconvolve` is a Python loop over
         # the table while `build_copt` is n−1 vectorised convolutions, so on
         # the fleets measured (n = 2…300, q = 0.02…0.499, Δ = 1 MW and
@@ -1163,7 +1469,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         note = deterministic_row_note(u) if rate_is_zero(u) else None
         todo.append((u, _eue_binned(perfect, cells) if binned
                      else _eue(perfect, r), note))
-    for i, u in enumerate(mixed):
+    for i, u in () if sums else enumerate(mixed):
         # A mixed unit's counterfactual FIXES its state up, which changes the
         # cells — so it needs its own binning pass (k of them, not n).
         if binned:
@@ -1171,7 +1477,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
                 r, mixed, w, dist.delta_mw, fixed_up=frozenset({i}))), None))
         else:
             todo.append((u, _eue(dist, r, fixed_up=frozenset({i})), None))
-    for u in netted:
+    for u in () if sums else netted:
         # Base residual already nets (1−q)·a; perfect availability nets a.
         #
         # These keep the DIRECT path even on a binned call: the counterfactual
@@ -1230,6 +1536,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         }
         if note is not None:
             row["note"] = note
+        if u.name in least:
+            row["delta_eue_range_mwh"] = [least[u.name], delta_eue]
         rows.append(row)
     # Phase 12e: the name breaks EXACT ties, so a payload built twice orders
     # identically. It does not make near-ties deterministic — two distinct
@@ -1238,6 +1546,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
     # ~1e-12 (each rebuild convolves a different subset in a different order)
     # and are then not tied at all.
     rows.sort(key=lambda r: (-r["delta_eue_mwh"], r["name"]))
+    _note_uncertain_order(rows)
     return rows
 
 
@@ -1260,8 +1569,9 @@ def fidelity_note(split: FleetSplit, *, k_exact: int = K_EXACT) -> str | None:
 
 
 def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
-                       voll: float, delta_mw: float = 1.0,
-                       k_exact: int = K_EXACT) -> dict:
+                       voll: float, delta_mw: float | None = None,
+                       k_exact: int = K_EXACT,
+                       max_sums: int = MAX_SUMS) -> dict:
     """
     The whole COPT surface for one fleet, in one call: split, net the
     remainder, build the table over the two-state units, mix the profiled
@@ -1283,11 +1593,19 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
     ``mixed`` — and ``dist`` / ``residual`` as dicts keyed by block label.
     When no unit carries a series this is the single-block path, byte for
     byte (plan v1 review, finding 8).
+
+    E4-01: without a ``delta_mw`` the table follows from the fleet
+    (``FleetTables``), the blocks' tables sharing ``max_sums``. Where that is
+    too few, ``metrics`` are the unfavourable ends, ``metrics["range"]`` holds
+    both, and ``step_mw`` is the step; it is None on exact tables.
+    ``delta_mw`` is the table's grid: 1.0 for a whole-MW fleet, the step, or
+    None without one.
     """
     units = list(units)
     if not any(getattr(u, "capacity_series", None) is not None for u in units):
         return _screen_block(units, residual_load, weights=weights, voll=voll,
-                             delta_mw=delta_mw, k_exact=k_exact)
+                             delta_mw=delta_mw, k_exact=k_exact,
+                             max_sums=max_sums)
 
     from services.adequacy.activity import block_capacity, period_blocks
 
@@ -1310,7 +1628,8 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
         per[label] = _screen_block(
             block_units, residual_load.iloc[start:end],
             weights=w_full.iloc[start:end], voll=voll, delta_mw=delta_mw,
-            k_exact=k_exact, horizon_hours=horizon_hours)
+            k_exact=k_exact, horizon_hours=horizon_hours,
+            max_sums=max_sums // max(len(blocks), 1))
 
     lole = sum(a["metrics"]["lole_hours"] for a in per.values())
     eue = sum(a["metrics"]["eue_mwh"] for a in per.values())
@@ -1320,10 +1639,19 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
         by_period.update(a["metrics"]["by_period"])
     metrics = {"lole_hours": float(lole), "eue_mwh": float(eue),
                "lolp_max": float(lolp_max), "by_period": by_period}
+    step_mw = max((a["step_mw"] for a in per.values() if a["step_mw"]), default=None)
+    if step_mw:
+        ends = [a["metrics"].get("range") or _point_range(a["metrics"])
+                for a in per.values()]
+        metrics["range"] = {
+            key: [float(join(e[key][i] for e in ends)) for i in (0, 1)]
+            for key, join in (("lole_hours", sum), ("eue_mwh", sum), ("lolp_max", max))}
 
     merged: dict[str, dict] = {}
     for a in per.values():
         for r in a["rows"]:
+            if step_mw:
+                r.setdefault("delta_eue_range_mwh", [r["delta_eue_mwh"]] * 2)
             m = merged.get(r["name"])
             if m is None:
                 merged[r["name"]] = {**r, "failure_mode": dict(r["failure_mode"])}
@@ -1332,6 +1660,10 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
             m["criticality_eur_per_year"] += r["criticality_eur_per_year"]
             if "note" in r and "note" not in m:
                 m["note"] = r["note"]
+            if step_mw:
+                m["delta_eue_range_mwh"] = [
+                    x + y for x, y in zip(m["delta_eue_range_mwh"],
+                                          r["delta_eue_range_mwh"])]
     for m in merged.values():
         fm = m["failure_mode"]
         crit = m["criticality_eur_per_year"]
@@ -1344,6 +1676,8 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
             occurrence_per_year=occ,
             in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
+    _drop_order_note(rows)
+    _note_uncertain_order(rows)
 
     # The merged split describes the fleet that was actually EVALUATED: a
     # unit with zero capacity in every block entered no table and gets no
@@ -1370,12 +1704,37 @@ def screening_analysis(units, residual_load: pd.Series, *, weights: pd.Series,
     return {"metrics": metrics, "rows": rows, "split": split,
             "dist": {label: a["dist"] for label, a in per.items()},
             "residual": {label: a["residual"] for label, a in per.items()},
+            "step_mw": step_mw,
+            "delta_mw": (1.0 if all(a["delta_mw"] == 1.0 for a in per.values())
+                         else step_mw),
             "fidelity_note": fidelity_note(split, k_exact=k_exact)}
 
 
+def rounding_note(step_mw, metrics, rows=()) -> str | None:
+    """What a reader is told when the units were rounded (E4-01): why, by how
+    much, and both ends, and whether it leaves the order of ``rows`` open.
+    None on exact tables."""
+    if not step_mw:
+        return None
+    (lole_lo, lole_hi), (eue_lo, eue_hi) = (
+        metrics["range"][k] for k in ("lole_hours", "eue_mwh"))
+    order = (" The order of units with nearly equal values is not certain."
+             if any(ORDER_ROW_NOTE in r.get("note", "") for r in rows) else "")
+    return (f"The units can add up to too many different totals for an exact table, "
+            f"so their sizes are rounded to steps of {step_mw:.2g} MW. The LOLE lies "
+            f"between {lole_lo:.4g} and {lole_hi:.4g} h and the EUE between "
+            f"{eue_lo:.4g} and {eue_hi:.4g} MWh; the higher values are shown."
+            + order)
+
+
+def _point_range(metrics) -> dict:
+    return {k: [metrics[k]] * 2 for k in ("lole_hours", "eue_mwh", "lolp_max")}
+
+
 def _screen_block(units, residual_load: pd.Series, *, weights: pd.Series,
-                  voll: float, delta_mw: float, k_exact: int,
-                  horizon_hours: float | None = None) -> dict:
+                  voll: float, delta_mw: float | None, k_exact: int,
+                  horizon_hours: float | None = None,
+                  max_sums: int = MAX_SUMS) -> dict:
     """One fleet at constant capacities over one residual series — the
     12c-pre pipeline, unchanged (``screening_analysis`` before Phase 12d)."""
     split = split_fleet(units, k_exact=k_exact)
@@ -1386,13 +1745,21 @@ def _screen_block(units, residual_load: pd.Series, *, weights: pd.Series,
             netted_expectation(split.netted, H)
             + deterministic_output(split.deterministic, H),
             index=residual_load.index)
-    dist = build_copt(list(split.table), delta_mw=delta_mw)
+    tables = (FleetTables(split.table, max_sums) if delta_mw is None else None)
+    dist = (tables.low if tables is not None
+            else build_copt(list(split.table), delta_mw=delta_mw))
     metrics = hourly_adequacy(dist, res, weights=weights, mixed=split.mixed)
+    if tables is not None and not tables.exact:
+        best = hourly_adequacy(tables.high, res, weights=weights, mixed=split.mixed)
+        metrics["range"] = {k: [best[k], metrics[k]]
+                            for k in ("lole_hours", "eue_mwh", "lolp_max")}
     rows = attribute_criticality(list(split.table), dist, res, weights=weights,
                                  voll=voll, mixed=split.mixed,
                                  netted=split.netted,
                                  deterministic=split.deterministic,
-                                 horizon_hours=horizon_hours)
+                                 horizon_hours=horizon_hours, tables=tables)
     return {"metrics": metrics, "rows": rows, "split": split, "dist": dist,
             "residual": res,
+            "step_mw": tables.step_mw if tables is not None else None,
+            "delta_mw": dist.delta_mw,
             "fidelity_note": fidelity_note(split, k_exact=k_exact)}

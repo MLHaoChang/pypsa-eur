@@ -160,7 +160,9 @@ export interface CoptPayload {
   }
   per_mode: Array<Record<string, unknown>>
   fleet: {
-    units: number; must_take: number; delta_mw: number
+    units: number; must_take: number
+    /** 1 on whole-MW fleets, null for the exact sums of any other, or the step they were rounded to. */
+    delta_mw: number | null
     /** Phase 12c-pre: units whose availability series rode INTO the sampled
      *  fleet (outages sampled on the series; the COPT mixes them per hour),
      *  the subset netted at expected output beyond the exact cap, and the
@@ -180,6 +182,8 @@ export interface CoptPayload {
   }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
+  /** E4-01: said when the unit sizes were rounded, with both ends; null on exact tables. */
+  rounding_note?: string | null
   /** Phase 12d: the activity disclosure (see `ActivitySummary`). */
   activity?: ActivitySummary
   /** P7 honesty: rate library + provenance only — not full RAM/CMMS. */
@@ -404,6 +408,11 @@ export function CoptChips({ copt, proxyEnsMwh }: {
           {(copt.fleet.netted_beyond_cap?.length ?? 0) > 0
             ? `, ${copt.fleet.netted_beyond_cap!.length} netted beyond the cap`
             : ''}
+        </span>
+      )}
+      {copt.rounding_note && (
+        <span className="basis-full text-[10px] text-muted" data-testid="copt-rounding-note">
+          {copt.rounding_note}
         </span>
       )}
       {diverges && (

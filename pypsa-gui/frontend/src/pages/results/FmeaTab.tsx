@@ -36,6 +36,7 @@ import {
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
 import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
+import { outageRowsReason } from '../../utils/correctedStudy'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
@@ -263,11 +264,19 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         {sourceLine && (
           <p data-testid="fmea-source-line" className="text-[11px] text-muted mt-1">{sourceLine}</p>
         )}
+        {modesPayload?.rounding_note && (
+          <p data-testid="fmea-rounding-note" className="text-[11px] text-muted mt-1">{modesPayload.rounding_note}</p>
+        )}
       </header>
 
       {studyRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-study-stale">
           <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+        </div>
+      )}
+      {outageRowsReason(modesPayload?.outage_rows_corrected_text) && (
+        <div data-testid="fmea-outage-rows-corrected">
+          <ResultState state="stale" reason={outageRowsReason(modesPayload?.outage_rows_corrected_text)!} />
         </div>
       )}
       {sweepRowsOutOfDate(modesPayload) && (

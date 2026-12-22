@@ -3,7 +3,7 @@
 
 # E4-01 — The analytic reliability screening is wrong for units whose size is not a whole number of MW
 
-Status: ready-for-agent
+Status: ready-for-agent; built in the pull request for E4-01, not merged
 Rank: A
 Area: E4, COPT
 

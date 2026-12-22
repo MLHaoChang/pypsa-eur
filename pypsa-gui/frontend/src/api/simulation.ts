@@ -1006,6 +1006,8 @@ export interface EhReferenceDesignReport {
   edited_since_study?: boolean | null
   /** Export route only: the study record's own. */
   corrected_since_study?: boolean
+  /** Why the generator outage rows are out of date after an app update; absent otherwise (E4-01). */
+  outage_rows_corrected_text?: string
   pack_hash: string
   assumptions_hash: string
   ens_cap_permyriad?: number | null
@@ -1260,6 +1262,8 @@ export interface EhStudyPayload {
   edited_since_study?: boolean | null
   /** True when an app update corrected the Monte Carlo since; absent otherwise. */
   corrected_since_study?: boolean
+  /** Why the generator outage rows are out of date after an app update; absent otherwise (E4-01). */
+  outage_rows_corrected_text?: string
   /** The defaults the study assumed; absent on an older record (not recorded), `[]` when none. */
   assumptions?: EhStudyAssumption[]
 }

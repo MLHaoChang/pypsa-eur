@@ -191,6 +191,10 @@ def corrected_since(record, *, ctx=None) -> bool:
     project the record belongs to (the active one when None)."""
     from services.adequacy.engine_revision import outdated
 
+    return _corrected(record, outdated, ctx)
+
+
+def _corrected(record, outdated, ctx) -> bool:
     if not isinstance(record, dict) or record.get("status") == "running":
         return False
     if ctx is None:
@@ -224,12 +228,20 @@ def _inputs_moved(record, ctx) -> bool:
 def corrected_since_field(record, *, ctx=None) -> dict:
     """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
     cause in words) for a payload of that study, or ``{}``: only a study from
-    before a correction carries the keys."""
-    from services.adequacy.engine_revision import CORRECTED_TEXT
+    before a correction carries the keys. ``outage_rows_corrected_text`` is the
+    generator outage rows' own cause (E4-01)."""
+    from services.adequacy.engine_revision import (
+        CORRECTED_TEXT,
+        OUTAGE_ROWS_TEXT,
+        outage_rows_outdated,
+    )
 
-    if not corrected_since(record, ctx=ctx):
-        return {}
-    return {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
+    out = {}
+    if corrected_since(record, ctx=ctx):
+        out = {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
+    if _corrected(record, outage_rows_outdated, ctx):
+        out["outage_rows_corrected_text"] = OUTAGE_ROWS_TEXT
+    return out
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:

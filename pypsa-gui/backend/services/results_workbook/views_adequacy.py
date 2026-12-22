@@ -306,6 +306,11 @@ def _fmea(run) -> ViewData | None:
                      + (" — the network was edited since that study, so they are out of date"
                         if p.get("edited_since_study") else "")
                      + "; a contingency sweep run after the study replaces them.")
+        if p.get("outage_rows_corrected_text"):
+            notes.append(f"{p['outage_rows_corrected_text']} The class A rows are out of "
+                         "date. Run the study again to refresh.")
+    if p.get("rounding_note"):
+        notes.append(p["rounding_note"])
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):

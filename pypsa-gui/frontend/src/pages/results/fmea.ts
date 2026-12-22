@@ -27,6 +27,10 @@ export interface ModesPayload {
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
+  /** E4-01: why the study's generator outage rows are out of date after an app update. */
+  outage_rows_corrected_text?: string | null
+  /** E4-01: said when the unit sizes were rounded for the generator outage rows. */
+  rounding_note?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */

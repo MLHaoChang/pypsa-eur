@@ -37,6 +37,15 @@ Order: PR 1 = E4-02 + E4-03 (GO), PR 2 = E4-01 (GO), PR 3 = E4-04 (send the plan
 - G3. COPT and MC agree on every fleet of the test table (MC inside its 95 % range).
 - G4. Say what `harness/copt_calculations.py` does afterwards. RTS-79 and RBTS bit-identical.
 
+### Built (GO of GK A2 (14), 22 December)
+
+- `copt.FleetTables`: whole-MW fleets keep the 1 MW table bit for bit. Any other fleet gets the sums its units can reach (`SumTable`), no unit split. Sums within 1e-9 MW are one, a group is never wider; a load is covered within 1e-6 MW, as in the Monte Carlo.
+- Past `MAX_SUMS` (500,000 for one screening, shared by its periods and event states) every unit is rounded down in one table and up in the other. The true LOLE and EUE lie between. The higher value is shown, the range travels with it, and a row says when its place in the list is open.
+- Measured (`repro/e4/table_cap.py`, one year, every size different): 18 units 0.3 s and exact; 40 units 2.5 s, 178 MB, LOLE 302.95 to 303.60 h; 100 units 7.7 s, 189 MB, 190.58 to 192.32 h; 40 units in three periods 3.0 s, 83 MB. A cap of 4,000,000 gave 40 units 303.17 to 303.42 h for 8.2 s and 479 MB.
+- `mc_zonal` reads the rounded-down table: the import gets less, never more. With more than about 18 different grid sizes the import's own rounding is therefore on the safe side in both ends of the hub's range.
+- `harness/copt_calculations.py` is unchanged: it takes `delta_mw == 1.0` only, and other fleets now send None or the step.
+- `ENGINE_REVISION` 3 marks an older study's generator outage rows alone (`outage_rows_outdated`); the verdict keeps revision 2's rule.
+
 ## PR 3 (plan to be sent again)
 
 - H1. Proof by the table: sound for independent units, and storage charging only from surplus can only lower the LOLE. State it per case; test that it is not offered for common cause, planned outages, pockets, netted units and zonal.

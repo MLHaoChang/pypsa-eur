@@ -390,6 +390,9 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
             if text:
                 out.append(f"{section_id} — the engine's own standing note, "
                            f"which travels with this result: {text}")
+        class_a = payload.get("class_a") if section_id == "fmea_top" else None
+        if isinstance(class_a, dict) and class_a.get("copt_rounding_note"):
+            out.append(f"Generator outages: {class_a['copt_rounding_note']}")
         class_b = payload.get("class_b") if section_id == "fmea_top" else None
         if isinstance(class_b, dict) and class_b.get("status") not in (None, "run"):
             line = (f"fmea_top — the class-B Link sweep was "

@@ -564,10 +564,14 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
     block at their constant block capacity, as ``screening_analysis`` does.
     The split and the table depend on the fleet only, so they are built
     ONCE per block and every threshold is read off them.
+
+    E4-01: where a fleet is too varied for an exact table, its sizes are
+    rounded DOWN (``FleetTables.low``): less surplus to import, more shortfall.
     """
     from services.adequacy.activity import block_capacity
     from services.adequacy.copt import (
-        build_copt,
+        MAX_SUMS,
+        FleetTables,
         deterministic_output,
         mixture_hourly,
         netted_expectation,
@@ -598,7 +602,7 @@ def _grid_surfaces(units, xs, periods) -> list[tuple[np.ndarray, np.ndarray]]:
         split = split_fleet(block_units)
         shift = (netted_expectation(split.netted, hb)
                  + deterministic_output(split.deterministic, hb))
-        dist = build_copt(list(split.table))
+        dist = FleetTables(split.table, MAX_SUMS // max(len(blocks), 1)).low
         for x, (lolp, es) in zip(xs, out):
             lolp[start:end], es[start:end] = mixture_hourly(
                 dist, x[start:end] - shift, split.mixed)

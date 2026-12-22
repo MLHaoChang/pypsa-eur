@@ -72,6 +72,19 @@ describe('FMEA worksheet with the study as its source', () => {
     expect(screen.queryByText(/ranked by criticality/)).toBeNull()
   })
 
+  it('names an app update that corrected the outage rows, and rounded sizes (E4-01)', async () => {
+    await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: false, voll_eur_per_mwh: null,
+      outage_rows_corrected_text: 'An app update corrected them.', rounding_note: 'Sizes are rounded.' })
+    const stale = screen.getByTestId('fmea-outage-rows-corrected')
+    expect(stale.querySelector('[data-state="stale"]')).toBeTruthy()
+    expect(stale.textContent).toContain('An app update corrected them. Run the study again to refresh.')
+    expect(screen.getByTestId('fmea-rounding-note').textContent).toBe('Sizes are rounded.')
+    cleanup()
+    await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: false, voll_eur_per_mwh: null })
+    expect(screen.queryByTestId('fmea-outage-rows-corrected')).toBeNull()
+    expect(screen.queryByTestId('fmea-rounding-note')).toBeNull()
+  })
+
   it('marks the study rows out of date once the network was edited since', async () => {
     await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: true,
       voll_eur_per_mwh: null })

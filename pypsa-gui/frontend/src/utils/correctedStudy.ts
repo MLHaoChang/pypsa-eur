@@ -28,3 +28,8 @@ export const correctedBannerText = (edited: boolean | null | undefined): string 
       : `${CORRECTED_BANNER_TEXT} The app can't tell whether the network changed since.`
 export const CORRECTED_GREETING =
   'An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design.'
+
+/** The generator outage rows' own cause (E4-01), which leaves the verdict as it was; the backend's
+ *  `engine_revision.OUTAGE_ROWS_TEXT`, sent only when it holds. */
+export const outageRowsReason = (cause: string | null | undefined): string | null =>
+  cause ? `${cause} Run the study again to refresh.` : null

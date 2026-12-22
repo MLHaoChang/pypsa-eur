@@ -94,6 +94,9 @@ class FixedPlanSnapshot:
     # the screening's fidelity note (profiled units beyond K_EXACT netted).
     screening_units: list = field(default_factory=list)
     copt_fidelity_note: str | None = None
+    # E4-01: the step and both ends, when the fleet was too varied for an
+    # exact table (``copt.rounding_note``); None on exact tables.
+    copt_rounding_note: str | None = None
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
@@ -1043,7 +1046,13 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
 
     import pandas as pd
 
-    from services.adequacy.copt import screening_analysis
+    from services.adequacy.copt import (
+        MAX_SUMS,
+        _drop_order_note,
+        _note_uncertain_order,
+        _point_range,
+        screening_analysis,
+    )
     from services.adequacy.mc_zonal import _area_common_mode_q
 
     weights = pd.Series(inputs.weights, index=index)
@@ -1052,8 +1061,9 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
         units, res = _screening_fleet(inputs, zonal, scope, down=down)
         return screening_analysis(units, pd.Series(res, index=index),
                                   weights=weights, voll=voll,
-                                  delta_mw=1.0), units
+                                  max_sums=MAX_SUMS // n_states), units
 
+    n_states = 1
     cm_areas = ([k for k, a in enumerate(zonal.areas)
                  if _area_common_mode_q(a) > 0.0] if zonal is not None else [])
     if not cm_areas:
@@ -1067,6 +1077,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
                 f"screening (more than {MAX_SCREENED_CM_AREAS} event areas); "
                 "the MC and import_exact include them")
     qs = {k: _area_common_mode_q(zonal.areas[k]) for k in cm_areas}
+    n_states = 2 ** len(cm_areas)
     states = []
     for bits in itertools.product((0, 1), repeat=len(cm_areas)):
         down = frozenset(k for k, b in zip(cm_areas, bits) if b)
@@ -1096,6 +1107,18 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
         "by_period": by_period,
         "common_mode_states": len(states),
     }
+    # E4-01: both ends, when a state's fleet was too varied for exact tables.
+    step_mw = max((a["step_mw"] for _p, _d, a, _u in states if a["step_mw"]),
+                  default=None)
+    ends = [a["metrics"].get("range") or _point_range(a["metrics"])
+            for _p, _d, a, _u in states]
+    if step_mw:
+        ps = [st[0] for st in states]
+        metrics["range"] = {
+            k: [float(sum(p * e[k][i] for p, e in zip(ps, ends))) for i in (0, 1)]
+            for k in ("lole_hours", "eue_mwh")}
+        metrics["range"]["lolp_max"] = [
+            float(max(e["lolp_max"][i] for e in ends)) for i in (0, 1)]
     merged: dict[str, dict] = {}
     for p, _d, a, _u in states:
         for r in a["rows"]:
@@ -1103,10 +1126,16 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             if m is None:
                 m = {**r, "failure_mode": dict(r["failure_mode"]),
                      "delta_eue_mwh": 0.0, "criticality_eur_per_year": 0.0}
+                if step_mw:
+                    m["delta_eue_range_mwh"] = [0.0, 0.0]
                 merged[r["name"]] = m
             m["delta_eue_mwh"] += p * float(r["delta_eue_mwh"])
             m["criticality_eur_per_year"] += p * float(
                 r["criticality_eur_per_year"])
+            if step_mw:
+                ends_r = r.get("delta_eue_range_mwh") or [r["delta_eue_mwh"]] * 2
+                m["delta_eue_range_mwh"] = [
+                    x + p * y for x, y in zip(m["delta_eue_range_mwh"], ends_r)]
     # LC-30: per year, like the rows above (annualised in the COPT).
     from services.adequacy.metrics import (
         HOURS_PER_YEAR,
@@ -1118,9 +1147,13 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
     for k in cm_areas:
         area = zonal.areas[k]
         q = qs[k]
-        e_up = sum(st[0] * e for st, e in zip(states, eues) if k not in st[1])
-        e_up = e_up / (1.0 - q) if q < 1.0 else 0.0
-        delta = max(eue_mix - e_up, 0.0)
+        # Worst pairing past the table's cap: the high EUE as is, the low one
+        # with the event held up (one figure each on exact tables).
+        up_low, up_high = (
+            sum(st[0] * e["eue_mwh"][i] for st, e in zip(states, ends)
+                if k not in st[1]) / (1.0 - q) if q < 1.0 else 0.0
+            for i in (0, 1))
+        delta = max(eue_mix - up_low, 0.0)
         crit = delta * max(float(voll), 0.0) * scale
         occ = sum(8760.0 * float(c.q) / float(c.mttr_hours)
                   for c in area.common_mode if float(c.mttr_hours) > 0)
@@ -1143,6 +1176,9 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             "note": ("shared event: the area's import Link(s) and grid down "
                      "together; ΔEUE = EUE − E[EUE | event up]"),
         }
+        if step_mw:
+            merged[name]["delta_eue_range_mwh"] = [
+                max(metrics["range"]["eue_mwh"][0] - up_high, 0.0), delta]
     for m in merged.values():
         fm = m["failure_mode"]
         crit = m["criticality_eur_per_year"]
@@ -1155,7 +1191,10 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             occurrence_per_year=occ,
             in_metric_scope=bool(fm.get("in_metric_scope", True)), voll=voll)
     rows = sorted(merged.values(), key=lambda r: (-r["delta_eue_mwh"], r["name"]))
-    return {**base_analysis, "metrics": metrics, "rows": rows}, base_units, note
+    _drop_order_note(rows)
+    _note_uncertain_order(rows)
+    return ({**base_analysis, "metrics": metrics, "rows": rows,
+             "step_mw": step_mw}, base_units, note)
 
 
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
@@ -1242,6 +1281,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         return snap
     snap.mc_inputs = inputs
     try:
+        from services.adequacy.copt import rounding_note
 
         analysis, screen_units, cm_note = _screen(
             inputs, snap.zonal_inputs, scope, voll=snap.voll,
@@ -1253,6 +1293,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if cm_note:
             snap.copt_fidelity_note = "; ".join(
                 x for x in (snap.copt_fidelity_note, cm_note) if x)
+        snap.copt_rounding_note = rounding_note(analysis["step_mw"],
+                                                snap.copt_metrics,
+                                                snap.copt_rows)
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
@@ -1293,8 +1336,9 @@ def _flatten_mode(row: dict, *, rank: int) -> dict:
     fm = dict(row.get("failure_mode") or {})
     out = {"rank": rank, **fm}
     out["delta_eue_mwh"] = row.get("delta_eue_mwh")
-    if "note" in row:
-        out["note"] = row["note"]
+    for key in ("note", "delta_eue_range_mwh"):
+        if key in row:
+            out[key] = row[key]
     return out
 
 

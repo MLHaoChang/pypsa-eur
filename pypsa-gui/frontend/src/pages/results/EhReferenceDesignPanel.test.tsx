@@ -2007,17 +2007,21 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
             criticality_eur_per_year: 1200, delta_eue_mwh: 8 }],
           fleet_scope: { mode: 'hub_side' as const, copt_import_model: 'two_state' as const,
             copt_common_mode: 'event_mixture' as const,
-            copt_import_note: 'common-mode events are MIXED exactly' } } },
+            copt_import_note: 'common-mode events are MIXED exactly' },
+          copt_rounding_note: 'Sizes are rounded.' } },
       },
     }
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
       status: 'done', study: 'eh_study', archetype: 'weak_flexible', report,
+      outage_rows_corrected_text: 'An app update corrected them.',
     } as never)
     await openPanel()
     expect((await screen.findByTestId('eh-fmea-top-row-1')).textContent)
       .toMatch(/CommonMode/)
     expect(screen.getByTestId('eh-fmea-top-copt-notes').textContent)
-      .toMatch(/MIXED exactly/)
+      .toMatch(/MIXED exactly.*Sizes are rounded\./)
+    expect(screen.getByTestId('eh-fmea-outage-rows-corrected').textContent)
+      .toBe('An app update corrected them. Run the study again to refresh.')
     expect(screen.getByTestId('eh-fmea-top-copt-import').textContent)
       .toMatch(/common-mode events mixed exactly/)
   })
