@@ -59,21 +59,33 @@ Scripts: `scripts/api/` of the performance review. `conc.py` was changed to star
 
 ## 4. Option A in detail
 
-**Shape.** The server stays the only owner of projects, jobs, sessions and access. A worker is started with the `spawn` method and gets one job folder. It has no database connection, no sign-in secrets and no provider keys, and it writes only its result folder.
+**Shape.** The server stays the only owner of projects, jobs, sessions and access. A worker is started with `spawn`, is given one job folder, and is given no database connection or keys.
+
+**What the worker inherits.** `spawn` passes on every environment variable, and the server's hold the provider keys (`services/app_secrets.py:311-317`) and possibly `DATABASE_URL`. So the worker starts with an allow-list of variables, as `child_env` in `services/site_scene/blender_worker.py:374` does, and does not run the start-up code that loads `.env` or the app secrets.
+
+**Not a security boundary.** The worker runs as the same system user, so custom Python in a solve (`extra_functionality_code`) could still open the server's files. Today's gate stays: the operator's switch plus an organisation admin, checked by the server before it hands over the job.
+
+**One worker per job.** A warm worker has loaded code only. It takes one job and then ends, so nothing of one organisation's solve reaches the next. It must be able to start child processes itself, because the binary process check does (`services/solver/process_uc.py:790`).
+
+**Access at both ends.** When the job starts, the server checks that the person who queued it may still write the project (`_enqueuer_may_not_write`, `services/solve_queue.py:328`, does this today). Before saving the result it checks again, under the project's locks, and reads the project and its folder from the database at that point. If access has ended, nothing is saved and the job says so. A log stream ends when its reader loses access.
+
+**Job folder.** Only the server's account can read it. It has a random name, is never part of an export or a copy of the project, and is removed after every kind of end. The start-up clean-up removes what a crash leaves.
 
 **Input.** Reuse `solve_capture`: network, settings, series and side files with a sha256 list. For an ordinary queued solve the capture is taken when the job starts, not when it is queued, so unsaved edits stay included as today. The project stays blocked for edits until the hand-back is finished.
 
 **Output.** The solved network, the solve snapshot, the side results (`RESULT_STATE_KEYS`), diagnostics, and the run evidence input. A failed solve must return its diagnostics too, because users read them today.
 
+**Nothing from the worker is trusted.** The server takes only a fixed list of file names: regular files, no links, with a size limit. It reads the side results with the restricted unpickler (`routers/projects.py:580`). Storage paths are removed from log lines and diagnostics before a user sees them.
+
 **Hand-back.** The existing check of `_apply_capture`: under the project's locks, compare the identity and save only if it is unchanged. Two things to get right:
 - The resident project keeps its undo history and its study records, some of which exist only in memory.
 - The Run button leaves its result unsaved today. That must stay so, and the project must still be marked as unsaved.
 
-**Log and stop.** The worker sends lines and progress over a pipe, and the server puts them into the same `BufferedLogQueue`, so the pages do not change. Stop asks first and ends the worker after a short wait. That is better than today, where a solve inside the solver's own code cannot be interrupted.
+**Log and stop.** The worker sends lines and progress over a pipe as JSON or plain text, never as Python objects (`Connection.recv()` unpickles, which would let a worker run code in the server). The server puts them into the same `BufferedLogQueue`, so the pages do not change. Stop asks first, then ends the worker and any solver process it started after a short wait. That is better than today, where a solve inside the solver's own code cannot be interrupted.
 
-**Failures.** Worker crash or out of memory: the job fails with a clear message and the server lives. Server crash: the worker sees its pipe close and ends, and the next start marks the job interrupted, as today.
+**Failures.** Worker crash or out of memory: the job fails with a clear message and the server lives. Server crash: the worker ends when its pipe closes, and where the system can tie it to the server it does, because a worker deep in a solver may not notice the pipe. The next start marks the job interrupted, as today.
 
-**Start-up time.** Loading the backend takes about 5 s (performance review). Keep one worker warm, at about 0.4 GB, or the shortest solves get slower.
+**Start-up time.** Loading the backend takes about 5 s (performance review). Start the next worker ahead of time, at about 0.4 GB, or the shortest solves get slower.
 
 ### Steps
 
@@ -82,17 +94,17 @@ Scripts: `scripts/api/` of the performance review. `conc.py` was changed to star
 | – | Filed fixes 03, 04, 11, 12 of the performance review | S-M each | see each issue; 04 and 12 still need triage |
 | 1 | Separate places for waiting chat turns | S | with 80 turns at once, a status read stays under 1 s |
 | 2 | A solve as a closed step, still in the server | M | the network, side results and evidence equal today's, on every template |
-| 3 | Queued solves in a worker, behind a switch that is off | L | log, stop, worker crash and server crash are tested with real processes; during a solve, light requests keep at least 80% of the idle rate |
+| 3 | Queued solves in a worker, behind a switch that is off | L | log, stop, worker crash and server crash are tested with real processes; a test reads the worker's environment and finds no key, secret or database address; the worker has a memory and a time limit; during a solve, light requests keep at least 80% of the idle rate |
 | 4 | Run button, then switch on for servers | M | the unsaved mark, undo and study records are unchanged |
 | 5 | Packaged desktop apps, then switch on | S-M | a packaged Windows and macOS build solves, stops and quits cleanly |
 | 6 | Grid runs, campus studies, guided studies | L | per kind as 3; its gain is measured first |
-| 7 | Several solves at once | M | a cap per organisation and a memory limit; no organisation can fill the queue |
+| 7 | Several solves at once | M | a cap per organisation and a limit on the memory of all workers together; no organisation can fill the queue |
 
-Reviewers: GK for 2-4 and 6, Security for 3, 4 and 7.
+Reviewers: GK for 2-4 and 6, Security for 2, 3, 4, 6 and 7.
 
 ## 5. Option B in detail
 
-Each server gets its own database and projects folder, as the "One server per project store" section of the README on `claude/one-server-per-store` describes. Accounts, shared libraries and settings are separate too. Moving a project means exporting and importing it. Two such servers on one machine doubled the number of light requests (section 1).
+Each server gets its own database and projects folder, as the "One server per project store" section of the README on `claude/one-server-per-store` describes. Accounts, shared libraries and settings are separate too. Each server needs its own host name and its own secrets: browsers share cookies between ports of one host name, and both servers call theirs `pypsa_gui_session` (`settings.py:28`). On one host name, signing in to one server would sign you out of the other and send it your session token. Moving a project means exporting and importing it. Two such servers on one machine doubled the number of light requests (section 1).
 
 ## 6. Option C in detail
 
@@ -103,9 +115,9 @@ The database keeps one row per open project: owner process, hold number, lease e
 3. Queue: worker column, conditional claim, one active job per project enforced by the database. A start recovers only jobs whose owner is gone.
 4. Start-up clean-ups and the harness runner leave living peers alone.
 5. Chat: sessions, approvals and stop go to the owner. The chat history gets a shared lock.
-6. Keys, model settings, login throttle and rate limits shared.
+6. Keys, model settings, login throttle and rate limits shared. Keys in a database must be encrypted.
 7. Reports, scene proposals, change log and other in-memory jobs shared or routed.
-8. The router, with live streams.
+8. The router, with live streams. It passes on the user's own cookie, never a statement that the user has access, and the servers behind it cannot be reached from outside.
 9. Handover when a user switches project, and when a server dies or is updated.
 10. Two-process tests, then relax the one-server guard for Postgres only.
 

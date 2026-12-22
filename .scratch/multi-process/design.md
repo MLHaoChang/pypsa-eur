@@ -5,7 +5,7 @@ Status: draft for the owner. Design only; nothing is built (ONE-PROCESS-1, step 
 | Option | What users gain | What can go wrong with their work | New infrastructure | Desktop app | Pull requests | Running cost |
 | --- | --- | --- | --- | --- | --- | --- |
 | **A. One server, solves in a separate worker process (recommended)** | Light pages stay fast while someone solves (during studies and grid runs only after step 6). Several solves can run at once. A crashed solve no longer takes the app down. | A result could come back to a project that changed meanwhile. The hand-back checks for that and refuses it. | None | Same code. About 0.5 GB more memory during a solve. | 7, plus 4 already filed | The same machine, if it has a spare core and 0.5-1.6 GB of memory per solve |
-| **B. A separate server for each team, each with its own projects** | Teams never slow each other down | Nothing new. But teams can't share projects or accounts. | One more server and project store per team | None | 0; possible today | About 0.5 GB of memory per team plus its projects; one more server to look after |
+| **B. A separate server for each team, each with its own projects** | Teams never slow each other down | Nothing new if each server has its own web address and its own secrets. Teams can't share projects or accounts. | One more server and project store per team | None | 0; possible today | About 0.5 GB of memory per team plus its projects; one more server to look after |
 | **C. Several servers on one store, each project owned by one of them** | Room for many more people. A restart affects only part of them. | A server that stalled and comes back could save over newer work, so every save must first prove it still owns the project | Postgres, and a router that sends each user to the right server | None, but two ways of running to keep tested | About 10, and best after A | A larger machine or a second one, plus Postgres |
 | **D. Several servers, with open projects kept in Postgres or Redis** | Any server can answer anyone | Two people's edits can overwrite each other unless every edit path is rewritten | Postgres and Redis | None, but two ways of running to keep tested | 15 or more | As C, plus Redis memory for every open project and its undo history |
 
@@ -59,6 +59,6 @@ Each step can ship alone, and stopping after any of them leaves a working app. F
 6. Move the other long jobs (grid runs, campus and guided studies). Large, may be split.
 7. Allow several solves at once, with a limit per organisation and on memory. Medium.
 
-**What stays the same.** Editing a project is blocked while it solves, and its solve includes unsaved edits. The server alone checks who may see or change a project; the worker gets one job folder and no access to accounts or the database.
+**What stays the same.** Editing a project is blocked while it solves, and its solve includes unsaved edits. The server alone checks who may change a project, when the solve starts and again before it saves the result. The worker is given one job folder and no database connection or keys.
 
 **Not solved by A.** An update or a crash of the server itself still interrupts everyone, and unsaved edits are lost, as today.
