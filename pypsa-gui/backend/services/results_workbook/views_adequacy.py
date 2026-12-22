@@ -33,6 +33,7 @@ from services.results_workbook.views import HORIZON, Key, Table, ViewData
 from services.results_workbook.views_grid import NO_PERIODS, _is_number, _records, _scalar
 from services.results_workbook.scenarios import run_state as _state
 from services.results_workbook.views_network import _view
+from services.study_state import study_rows_words
 
 __all__: list[str] = []
 
@@ -302,12 +303,10 @@ def _fmea(run) -> ViewData | None:
     if p.get("source") == "eh_study":
         # template-e2e 24: say what the app's worksheet says about these rows.
         notes.append("Rows are the last Energy Hub study's fmea_top ranking, as the report "
-                     "lists them (class B, then class A, each ranked within its class)"
-                     + (" — the link-outage check has changed since that study, so they "
-                        "are out of date" if p.get("edited_since_study_cause")
-                        else " — the network was edited since that study, so they are out of date"
-                        if p.get("edited_since_study") else "")
-                     + "; a contingency sweep run after the study replaces them.")
+                     "lists them (class B, then class A, each ranked within its class); a "
+                     "contingency sweep run after the study replaces them.")
+        if words := study_rows_words(p.get("edited_since_study"), p.get("edited_since_study_cause")):
+            notes.append(words)
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):

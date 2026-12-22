@@ -347,6 +347,8 @@ def _eh_section(evidence: Evidence, name: str, figure_pngs: dict[str, bytes],
                               extra_tables=extra_tables))
     fig = _figure_block(name, figure_pngs, figures)
     if fig is not None:
+        if name == "fmea_top":
+            fig.caption = figures[fig.figure_id].caption = _dated(evidence, fig.caption)
         blocks.append(fig)
     if section.note:
         blocks.append(Callout(kind="disclosure", text=f"Stage note: {section.note}"))
@@ -537,10 +539,15 @@ def _right_columns(table_id: str, columns: list[str]) -> list[int]:
     return []
 
 
+def _dated(evidence: Evidence, caption: str | None) -> str:
+    """``caption`` of the failure-mode ranking, led by whether it is out of date."""
+    return f"{evidence.fmea_out_of_date} {caption or ''}".strip()
+
+
 def _for_display(evidence: Evidence) -> Evidence:
-    """The evidence as a reader sees it: the no-study note in its current wording
-    and the headline figures table. Both are applied here and not at collection,
-    so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
+    """The evidence as a reader sees it: the no-study note in its current wording,
+    the headline figures table, and whether the failure-mode ranking is out of date. All are
+    applied here and not at collection, so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
     old = NO_DATA_HINTS["eh_reference_design"]
     sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
                       if sec.note == old else sec)
@@ -548,6 +555,9 @@ def _for_display(evidence: Evidence) -> Evidence:
     tables = dict(evidence.tables)
     if (figs := summary_figures_table(sections)) is not None:
         tables[SUMMARY_FIGURES] = figs
+    if (ranked := tables.get("fmea_top")) is not None and ranked.rows:
+        tables["fmea_top"] = ranked.model_copy(update={
+            "caption": _dated(evidence, ranked.caption)})
     return evidence.model_copy(update={
         "sections": sections, "tables": tables,
         "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})

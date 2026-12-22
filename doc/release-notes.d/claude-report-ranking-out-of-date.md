@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Reports, the exported Word file and the results workbook say above the study's failure-mode ranking when it is out of date: the network was edited since the study, the link-outage check has changed, or it is not known.

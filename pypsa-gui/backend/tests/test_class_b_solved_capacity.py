@@ -668,10 +668,9 @@ def test_the_workbook_note_names_the_cause(install, grid, edit, flag, cause):
             solver_state=dict(_state),
         )
     )
-    note = next(n for n in view.notes if "Energy Hub study" in n)
-    checked = "the link-outage check has changed since that study" in note
-    edited = "the network was edited since that study" in note
-    assert (checked, edited) == (cause is not None, flag and cause is None)
+    words = study_state.study_rows_words(flag, cause)
+    said = [n for n in view.notes if "since this study" in n]
+    assert said == ([words] if flag else [])
 
 
 @pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])

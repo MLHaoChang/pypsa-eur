@@ -42,6 +42,8 @@ def _populated() -> dict:
     """The MVP-A skeleton with four sections established (copied, not imported)."""
     report = _skeleton()
     report.update({
+        # A current study, as the route serves it: its document says nothing more.
+        "edited_since_study": False,
         "ens_cap_permyriad": 10.0, "achieved_ens_permyriad": 8.25,
         "achieved_shed_hours": 12.5, "mc_lole_h": None,
         "cost_at_target_eur": 1_234_567.89, "period_basis": "single_period",

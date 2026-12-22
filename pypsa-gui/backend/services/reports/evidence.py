@@ -48,6 +48,7 @@ from services.adequacy.study_report import (
 from services.adequacy.eh_report import CONNECTION_TOL_MW
 from services.flow_service import OFF_GRID_WORDS
 from services.reports import formatting as F
+from services.study_state import study_rows_words
 
 # ── vocabulary ───────────────────────────────────────────────────────────
 
@@ -234,6 +235,10 @@ class Evidence(BaseModel):
     # A plant with no load (template-e2e 27): the report has no reliability chapters.
     # Not serialised, so every other report's evidence and hash stay byte-equal.
     no_reliability: bool = Field(default=False, exclude=True)
+    # What the study's failure-mode rows lead with when they are, or may be, out
+    # of date. For display only: not serialised, so the hash never sees it, and
+    # evidence that never recorded it reads as unknown.
+    fmea_out_of_date: str = Field(default=study_rows_words(None, None), exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -1352,6 +1357,9 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
                           has_study=has_study), **_chapter_tables(sections), **harness_tables},
         no_reliability=no_reliability,
+        fmea_out_of_date=study_rows_words(
+            eh_report.get("edited_since_study"), eh_report.get("edited_since_study_cause"))
+        if has_eh else "",
     )
 
 

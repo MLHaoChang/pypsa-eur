@@ -302,6 +302,27 @@ def cause_field(key: str, record) -> dict:
     return {key: cause} if cause else {}
 
 
+def study_rows_words(edited, cause) -> str:
+    """What a document says about a study's failure-mode rows, given the
+    study's ``edited_since`` and its cause; "" when they are current."""
+    if edited is None:
+        return (
+            "It is not known whether the network changed since this study, "
+            "so these rows may be out of date."
+        )
+    if not edited:
+        return ""
+    if not cause:
+        return "The network was edited since this study, so these rows are out of date."
+    changed = (
+        "The app's link-outage check has changed since this study, "
+        "so these rows are out of date."
+    )
+    if cause == LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN:
+        return f"{changed} Whether the network changed as well is not known."
+    return changed
+
+
 def class_b_rule_moved(
     record: dict, *, ctx=None, other_project: bool = False
 ) -> bool | None:

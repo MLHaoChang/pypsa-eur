@@ -344,7 +344,7 @@ def test_the_results_workbook_lists_the_study_rows_and_says_so(study, monkeypatc
     frame = view.tables[0].frame
     assert len(frame) == len(fmea_top_modes(PAYLOAD))
     note = next(n for n in view.notes if "Energy Hub study" in n)
-    assert "out of date" in note
+    assert any("so these rows are out of date" in n for n in view.notes)
     assert "a contingency sweep run after the study replaces them" in note
 
 
