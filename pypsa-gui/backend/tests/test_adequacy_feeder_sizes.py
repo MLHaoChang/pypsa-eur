@@ -126,8 +126,11 @@ def test_efficiency_and_hourly_availability_reduce_a_feeder():
     n.links.at["crit_feeder", "efficiency"] = 0.5  # 20 MW in, 10 MW out: enough
     assert _terms(n)[0] == pytest.approx(87.6)
     n.links_t.p_max_pu["crit_feeder"] = np.where(np.arange(168) < 84, 1.0, 0.4)
-    # Half the hours at 4 MW: always short there, 1 % of the others.
-    assert _terms(n)[0] == pytest.approx(4380.0 * 1.01)
+    # Half the hours at 20 x 0.4 x 0.5 = 4 MW: 6 MW short there, all 10 MW in
+    # 1 % of the hours.
+    assert _terms(n) == pytest.approx(
+        (4380.0 * 1.01, 4380.0 * (0.99 * 6 + 0.01 * 10) + 43.8 * 10)
+    )
 
 
 def test_a_feeder_run_backwards_carries_its_reverse_limit():
@@ -220,6 +223,48 @@ def test_a_feeder_that_comes_with_its_bus_s_unit_is_not_chained():
         n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
     )
     assert not any(r["chained"] for r in rows)
+
+
+@pytest.mark.parametrize("mwh, own", [(30.0, True), (0.0, False)])
+def test_a_store_is_supply_of_its_own_by_its_energy(mwh, own):
+    n = _hub_with_one_critical_feeder()
+    n.add("Store", "bess", bus="crit", carrier="battery", e_nom=mwh)
+    rows, _ = _rows(n)
+    assert [r["own_units"] for r in rows] == [own]
+
+
+def test_a_must_stay_on_bus_with_no_link_at_all_has_no_row():
+    n = _hub_with_one_critical_feeder()
+    n.add("Bus", "alone", carrier="AC")
+    n.buses.at["alone", "eh_critical"] = True
+    n.add("Generator", "own", bus="alone", carrier="gas", p_nom=5.0)
+    rows, _ = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "alone"], import_links=["import_poc"]
+    )
+    assert [r["name"] for r in rows] == ["crit_feeder"]
+
+
+def test_a_feeder_without_capacity_gives_a_chained_bus_no_figure():
+    """The chain has no bound, so the 0 MW feeder beside it brings none in."""
+    n = _hub_with_one_critical_feeder()
+    n.add("Bus", "mid", carrier="AC")
+    n.links.at["crit_feeder", "bus0"] = "mid"
+    _second(n, "up", bus0="island", bus1="mid")
+    _second(n, "none", p_nom=0.0)
+    rows, mw = cf.critical_feeders(
+        n, hub_buses=["island", "crit", "mid"], import_links=["import_poc"]
+    )
+    assert {r["name"]: r["model"] for r in rows} == {
+        "crit_feeder": "unsampled",
+        "none": "no_capacity",
+    }
+    assert cf.pocket_series(n, rows, feeder_mw=mw) == []
+
+
+@pytest.mark.parametrize("model, said", [("sampled", True), ("composed", False)])
+def test_only_a_simulated_bus_can_send_power_back(model, said):
+    row = {"name": "f", "model": model, "buses": ["crit"], "partial": True}
+    assert ("sends back to the hub" in cf.certification_note([row])) is said
 
 
 def test_a_unit_the_solve_did_not_build_is_no_supply_of_its_own():
