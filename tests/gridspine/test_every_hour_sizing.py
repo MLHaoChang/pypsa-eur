@@ -5,11 +5,15 @@ The campus sizing judges every hour of the run (E9-01). Each case here fails in 
 extremes the ranking takes, so a sizing of the chosen hours alone passes it.
 """
 
+import json
+
 import pandas as pd
 import pytest
 import yaml
 
 from gridspine.drivers import campus_study as cs
+from gridspine.schema.contracts import ContractError
+from gridspine.static import campus_hours
 
 
 def t(value):
@@ -133,7 +137,8 @@ def test_the_voltage_takes_the_hour_of_the_lowest_voltage(tmp_path):
 
 
 def test_the_result_is_the_same_on_two_processes(tmp_path):
-    names = (cs.LF_TRAFO_CSV, cs.LF_BUS_CSV, cs.LF_PCC_CSV, cs.LF_LINE_CSV, cs.REACTIVE_CSV, cs.COMPLIANCE_CSV)
+    names = (cs.LF_TRAFO_CSV, cs.LF_BUS_CSV, cs.LF_PCC_CSV, cs.LF_LINE_CSV, cs.REACTIVE_CSV, cs.COMPLIANCE_CSV,
+             cs.STUDY_HOURS_CSV, cs.HOURS_JSON, cs.SIZING_TRAFO_CSV, cs.SIZING_COMP_CSV)  # fmt: skip
     one, two = tmp_path / "one", tmp_path / "two"
     feeders(one, 9.0, 0.3)
     feeders(two, 9.0, 0.3)
@@ -163,3 +168,122 @@ def test_each_row_says_how_many_hours_were_judged_and_how_many_fail(tmp_path):
     assert counts.loc["switchgear"].isna().all()  # judged per period, with every installed unit in
     low = feeders(tmp_path / "low", 16.0, 0.6)
     assert row(low, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [12, 1]
+
+
+def test_the_hours_are_counted_as_they_are_done(tmp_path):
+    run, said = tmp_path / "run", []
+    motors(run)
+    cs.size_campus(run, progress=lambda *at: said.append(at))
+    # hours 3, 4, 5, 6 and 8 to 11 are alike, and so run once
+    assert said == [(i, 5) for i in range(1, 6)]
+
+
+def test_the_steps_after_the_sizing_get_the_worst_hours_too(tmp_path):
+    run = tmp_path / "run"
+    feeders(run, 16.0, 0.6)
+    study = cs.study_hours(run).set_index("hour")
+    assert set(cs.selected_hours(run)["hour"]) == set(study.index[study["ranked"]])
+    assert not study.at[6, "ranked"]
+    assert {"lowest voltage", "largest cable current"} <= set(study.at[6, "reasons"])
+    cs.rank_campus(run)  # a new ranking takes the old sizing's hours away
+    assert set(cs.study_hours(run)["hour"]) == set(cs.selected_hours(run)["hour"])
+
+
+def frame(columns, *rows):
+    return pd.DataFrame(rows, columns=["period", "hour", *columns])
+
+
+def test_the_worst_hours_have_both_ends_and_an_unsolved_hour_of_each_case():
+    found = campus_hours.worst_hours(
+        bus=frame(["case", "bus", "vm_pu"], (1, 0, "intact", "A", 0.95), (1, 1, "intact", "A", 1.05),
+                  (1, 2, "intact", "A", 1.0), (2, 0, "intact", "A", 1.0)),
+        trafo=frame(["case", "trafo", "loading_pct"], (1, 3, "intact", "T", 90.0), (1, 4, "N-1:X", "T", 120.0),
+                    (1, 5, "intact", "T", 80.0)),
+        line=frame(["case", "cable", "i_ka"], (1, 6, "intact", "C", 0.3), (1, 7, "intact", "C", 0.2)),
+        series_cap=frame(["case", "series_cap", "i_ka"], (1, 8, "intact", "S", 0.3), (1, 7, "intact", "S", 0.2)),
+        reactive=frame(["converged", "q0_mvar", "q_comp_mvar"], (1, 9, True, 5.0, 0.0), (1, 10, True, -5.0, 0.0),
+                       (1, 11, True, 0.0, 2.0), (1, 12, True, 0.0, -2.0), (1, 13, False, float("nan"), 0.0)),
+        pcc=frame(["case", "converged"], (1, 14, "intact", False), (1, 15, "intact", False),
+                  (1, 15, "N-1:X", False), (1, 16, "N-1:X", False), (1, 17, "intact", True)),
+    )  # fmt: skip
+    # not hours 2, 5, 7, 16 and 17: no end of anything, or a case an earlier hour stands for
+    assert [h for p, h in found if p == 1] == [0, 1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    assert found[(2, 0)] == ["lowest voltage", "highest voltage"]
+
+
+def test_the_tables_leave_rows_out_and_say_how_many(tmp_path, monkeypatch):
+    """Eight hours fail by voltage and one failing hour is kept beside the hours studied further."""
+    monkeypatch.setattr(campus_hours, "KEPT_FAILING", 1)
+    run = tmp_path / "run"
+    units = {"PLANT_A": load("MV", 1.0, 1.0), "PLANT_B": load("FB", 12.0, 0.9)}
+    prepared(run, campus(units, ("MV", "FB"), {"CB": cable("MV", "FB", 16.0, 0.6)}),
+             {"PLANT_A": [0.0] * 20, "PLANT_B": [1.0] * 12 + [12.0 - i / 100 for i in range(8)]})  # fmt: skip
+    out = cs.size_campus(run)
+    assert row(out, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [20, 8]
+    said = json.loads((run / cs.HOURS_JSON).read_text())
+    bus = pd.read_csv(run / cs.LF_BUS_CSV)
+    site = set(bus.loc[bus["bus"] == "FB", "hour"])
+    assert set(cs.study_hours(run)["hour"]) <= site and len(site) < 20
+    assert said["failing_hours_left_out"]["campus_voltage"] == len(set(range(12, 20)) - site) > 0
+    assert said["hours_per_period"] == {"2030": 20} and said["rows"][cs.LF_BUS_CSV] == {"written": len(bus), "left_out": 2 * (20 - len(site))}  # fmt: skip
+    # the connection point's voltage is there at every hour, for the voltage-stability screen
+    assert bus.loc[bus["bus"] == "PCC", "hour"].tolist() == list(range(20))
+
+
+def unsolved_in_hour_7(run):
+    """Hour 7 draws 20 MW at a power factor of 0.05, which no transformer of the site carries: no solution."""
+    units = {"FURNACE": load("MV", 20.0, 0.05), "ELY": load("MV", 30.0, 1.0)}
+    chosen = prepared(run, campus(units), {"FURNACE": [0.0] * 7 + [20.0] + [0.0] * 4, "ELY": [30, 29, 28] + [5] * 4 + [0] + [6] * 4})  # fmt: skip
+    assert 7 not in chosen
+    return cs.size_campus(run)
+
+
+def test_an_unsolved_hour_nobody_chose_is_counted_and_never_passed_by_the_investment(tmp_path):
+    run = tmp_path / "run"
+    voltage = row(unsolved_in_hour_7(run), "campus_voltage")
+    assert voltage["status_as_is"] == "unknown" and voltage["hours_unsolved"] == 1
+    assert "no load-flow solution" in cs.study_hours(run).set_index("hour").at[7, "reasons"]
+    table = cs.invest_campus(run)["compliance"].set_index("check")
+    for check in ("campus_voltage", "transformer_loading", "pcc_reactive"):
+        assert "pass" not in table.loc[check, ["status_as_is", "status_with_measures"]].tolist()
+
+
+def test_the_investment_says_that_it_judged_the_chosen_hours_only(tmp_path):
+    run = tmp_path / "run"
+    motors(run)
+    table = cs.invest_campus(run)["compliance"].set_index("check")
+    n = len(cs.study_hours(run))
+    words = f"Judged at the chosen hours only, {n} of 12."
+    for check in ("pcc_voltage", "campus_voltage", "pcc_reactive", "transformer_loading"):
+        assert table.at[check, "detail_with_measures"].endswith(words)
+        assert table.at[check, "hours_judged_with_measures"] == n < 12
+    assert words not in table.at["switchgear", "detail_with_measures"]
+
+
+def test_an_hour_without_a_reading_withdraws_the_pass(tmp_path):
+    from tests.gridspine.test_campus_compliance import inputs, solved
+
+    given = inputs(**solved())
+    hours = [(2030, 1), (2030, 2)]
+    assert set(cs.campus_compliance(**given, hours=hours)["status_as_is"]) == {"pass"}
+    table = cs.campus_compliance(**given, hours=[*hours, (2030, 3)]).set_index("check")
+    for check in ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"):
+        assert table.loc[check, ["status_as_is", "status_with_measures"]].tolist() == ["unknown"] * 2
+        assert table.at[check, "detail"].endswith("Not judged in 1 hour of 3.")
+
+
+def test_a_failure_names_its_hour_and_writes_nothing(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    motors(run)
+    before = {p.name: p.read_bytes() for p in run.iterdir()}
+    real = cs.solve_cases
+
+    def broken(campus, rows, **kw):
+        if (rows["hour"] == 7).any():
+            raise ValueError("a broken table")
+        return real(campus, rows, **kw)
+
+    monkeypatch.setattr(cs, "solve_cases", broken)
+    with pytest.raises(ContractError, match="period 2030 hour 7 failed: a broken table"):
+        cs.size_campus(run)
+    assert {p.name: p.read_bytes() for p in run.iterdir()} == before

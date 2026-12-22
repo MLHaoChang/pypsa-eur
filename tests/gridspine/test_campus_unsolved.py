@@ -107,10 +107,10 @@ def test_a_study_with_no_solved_hour_is_refused_before_it_writes(tmp_path):
     run = ranked(tmp_path, 40.0, 40.0)
     before = {p.name: p.read_bytes() for p in run.iterdir()}
     with pytest.raises(
-        ContractError, match="no selected hour has a load-flow solution"
+        ContractError, match="no hour has a load-flow solution"
     ) as exc:
         cs.size_campus(run)
-    for hour in cs.selected_hours(run)["hour"]:
+    for hour in range(5):  # the first five of all hours, then how many more
         assert f"period 2030 hour {int(hour)}" in str(exc.value)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
@@ -134,7 +134,7 @@ def test_the_invest_re_check_refuses_when_nothing_solves(tmp_path, monkeypatch):
 
     monkeypatch.setattr(campus_invest, "solve_cases", lost)
     with pytest.raises(
-        ContractError, match="no selected hour has a load-flow solution"
+        ContractError, match="no hour has a load-flow solution"
     ) as exc:
         cs.invest_campus(run)
     for hour in cs.selected_hours(run)["hour"]:
