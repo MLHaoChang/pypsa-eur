@@ -695,6 +695,11 @@ def offered(n) -> list[str]:
 # ── the planned mix's figures ─────────────────────────────────────────────
 
 NOT_RECORDED = "not recorded: the planning table predates the mix figures"
+#: A staged design's availability stored before it was worked out per period.
+ALL_PERIODS_FIGURE = (
+    "out of date: its availability was not worked out for each investment "
+    "period. Run this option again."
+)
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 
 
@@ -742,11 +747,11 @@ def _cfe(n, cfg) -> dict:
 
 
 def _availability(n, target: float | None) -> dict:
-    from services.adequacy.rbd import template_rbd
+    from services.adequacy.rbd import period_rbds
     from services.study_chain import availability as AV
 
     try:
-        m = AV.system_metric(template_rbd(n), target=target)
+        m = AV.period_metric(period_rbds(n), target=target)
     except (ValueError, AV.MetricInputError) as exc:
         return _figure(None, f"the planned design has no availability: {exc}")
     except Exception:  # noqa: BLE001 - a figure, never the run
@@ -761,6 +766,8 @@ def _availability(n, target: float | None) -> dict:
         target=m["target"],
         meets_target=m["meets_target"],
         note=m["note"],
+        # A staged network's worst period, and every period (STAGED-OUTAGE-1).
+        **{k: m[k] for k in ("period", "periods") if k in m},
     )
 
 

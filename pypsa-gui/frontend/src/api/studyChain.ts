@@ -151,7 +151,7 @@ export interface StageRow {
   stage: string
   label: string
   status: StageStatus
-  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
+  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`, `all_periods`. */
   stale_because: string[]
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */

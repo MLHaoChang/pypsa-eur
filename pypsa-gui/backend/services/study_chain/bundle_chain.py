@@ -62,9 +62,7 @@ RAM_FILE = "scenario_bundle_ram.json"
 #: skipped stage's reason as its note, so each starts with NO_FLOOR_HELD
 #: (UX (48) on #2690).
 NO_FLOOR_HELD = "No firm floor is held"
-RAM_NO_TARGET = (
-    f"{NO_FLOOR_HELD}: the study basis and the scenario give no availability target."
-)
+RAM_NO_TARGET = R.RAM_NO_TARGET
 RAM_NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
 RAM_NO_FLOOR = (
     f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
@@ -229,6 +227,22 @@ def _ram_target(r: StageRun) -> tuple[float | None, dict[str, dict]]:
     return AV.availability_from_lole(float(lole)), judged
 
 
+def _no_floor_in(refused: Mapping) -> str:
+    """The skip reason naming every period that refuses the firm floor, and
+    the units whose missing outage data caused it."""
+    from services.adequacy import ram_exchange as X
+    from services.reports.evidence import _and
+
+    said = []
+    for p, why in refused.items():
+        rest = str(why)[len(X.FLEET_ALL_OUT) :].strip()
+        said.append(f"{p} {rest}" if rest else str(p))
+    return (
+        f"{NO_FLOOR_HELD}: in {_and(said)}, every unit in the diagram "
+        "would have to be assumed out to meet the target."
+    )
+
+
 def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
     from services.adequacy import ram_exchange as X
@@ -238,11 +252,14 @@ def _run_ram(r: StageRun) -> None:
         not_modelled_note,
         note_field,
     )
-    from services.adequacy.rbd import template_rbd
+    from services.adequacy.activity import period_blocks
+    from services.adequacy.rbd import PeriodDiagramError, period_rbds
+    from services.reports.evidence import _and
+    from services.study_chain import availability as AV
 
     target, judged = _ram_target(r)
 
-    def skip(reason: str) -> None:
+    def skip(reason: str, by_period: dict | None = None) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
         # with no floor, and the record says why (record.evaluate settles it).
         _record(
@@ -252,22 +269,38 @@ def _run_ram(r: StageRun) -> None:
             reason=reason,
             network_fingerprint=r.network_fingerprint,
             judged=judged,
+            by_period=by_period,
         )
 
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
+    labels = [b[0] for b in period_blocks(n.snapshots)]
     try:
-        model = template_rbd(n)
+        models = period_rbds(n)
+    except PeriodDiagramError as exc:
+        logger.info("RAM stage skipped, no reliability diagram: %s", exc)
+        years = _and([str(p) for p in exc.causes])
+        return skip(
+            f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
+            AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
+        )
     except ValueError as exc:
         # The cause is for the log, never the note (UX (48) on #2690, 1).
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        return skip(RAM_NO_DIAGRAM)
+        listed = None
+        if labels != ["ALL"]:  # a staged network with no critical load at all
+            listed = AV.undrawn_periods(labels, {}, ())
+        return skip(RAM_NO_DIAGRAM, listed)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
-        ex = X.constraints_out(model, n.generators.index, target, artefact_id)
+        ex = X.constraints_out_by_period(n, models, target, artefact_id)
     except (ValueError, X.RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
+    by_period = X.by_period(ex)
+    if by_period is not None and ex["floor"]["refused"]:
+        logger.info("RAM stage skipped, no firm floor: %s", ex["floor"]["refused"])
+        return skip(_no_floor_in(ex["floor"]["refused_periods"]), by_period)
     if ex["floor"]["refused"]:
         # No floor can be handed on: skipped with the cause, never done
         # without its floor (GK A (53) on #2690, 2).
@@ -303,6 +336,7 @@ def _run_ram(r: StageRun) -> None:
                 "floor": ex["floor"],
                 "check": ex["check"],
                 "rows": ex["rows"],
+                **({"by_period": by_period} if by_period is not None else {}),
                 "basis_note": X.BASIS_NOTE,
                 **note_field(cc_note),
                 **mw_note_field(mw_note),
@@ -320,6 +354,7 @@ def _run_ram(r: StageRun) -> None:
         assumptions=B.assumptions(r.overrides) + not_modelled,
         constraints_out=ex["rows"],
         judged=judged,
+        by_period=by_period,
     )
 
 
@@ -556,6 +591,7 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     the fork no cost."""
     from services import ic_sensitivity as ics
     from services import study_chain
+    from services.period_utils import is_multi_period
     from services.provenance_graph import runs
 
     if probe is not None and (
@@ -576,7 +612,12 @@ def comparison_state(fork_dir, fork_name: str, probe=None) -> dict:
     fp, digests = runs.input_digest_set(ctx, exact=False)
     return study_chain.chain_state(
         fork_dir,
-        study_chain.NetworkProbe(fp, None if fp else SAVED_NO_FINGERPRINT, digests),
+        study_chain.NetworkProbe(
+            fp,
+            None if fp else SAVED_NO_FINGERPRINT,
+            digests,
+            is_multi_period(ctx.network),
+        ),
     )
 
 

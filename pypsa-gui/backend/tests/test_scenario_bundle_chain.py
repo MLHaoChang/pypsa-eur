@@ -932,7 +932,7 @@ def _dc17_three_units(monkeypatch, q=0.05):
     them added to the copy, each 10 MW at ``q``."""
     from services.adequacy import rbd
 
-    def diagram(n):
+    def diagram(n, **_kw):
         units = tuple(
             rbd.Component(g, q, 10.0, 10.0, "library")
             for g in list(n.generators.index)[:3]

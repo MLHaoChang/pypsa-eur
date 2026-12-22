@@ -72,6 +72,7 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code === 'network') return 'the network changed since it ran'
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
+  if (code === 'all_periods') return 'its availability was not worked out for each investment period'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
   if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'

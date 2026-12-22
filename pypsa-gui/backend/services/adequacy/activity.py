@@ -147,17 +147,19 @@ def _row_value(row, col) -> float | None:
         return None
 
 
-def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
+def vintage_breakdown(n, comp: str, name: str, row, *, cls: str | None = None) -> dict | None:
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
     the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
-    positive lifetime, else ``inf`` (module docstring)."""
+    positive lifetime, else ``inf`` (module docstring). ``cls`` names the class
+    the breakdown is stored under when ``comp`` is not one the engines score
+    by vintage (``period_capacities``)."""
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
     if not isinstance(root, dict):
         return None
-    by_asset = root.get(_CLASS_OF_COMP.get(comp, ""))
+    by_asset = root.get(cls or _CLASS_OF_COMP.get(comp, ""))
     entry = by_asset.get(str(name)) if isinstance(by_asset, dict) else None
     if not isinstance(entry, dict):
         return None
@@ -198,9 +200,10 @@ class ActivityContext:
     ONCE per network (one ``get_active_assets`` per period, not per row),
     and the per-row capacity rule applied against them."""
 
-    def __init__(self, n, comp: str, blocks) -> None:
+    def __init__(self, n, comp: str, blocks, *, cls: str | None = None) -> None:
         self.n = n
         self.comp = comp
+        self.cls = cls
         self.blocks = tuple(blocks)
         self.labels = [b[0] for b in self.blocks]
         self.H = int(self.blocks[-1][2]) if self.blocks else 0
@@ -225,7 +228,7 @@ class ActivityContext:
         from services.adequacy.copt import solved_capacity
 
         base = float(solved_capacity(row))
-        bd = vintage_breakdown(self.n, self.comp, name, row)
+        bd = vintage_breakdown(self.n, self.comp, name, row, cls=self.cls)
         out: list[float] = []
         for P in self.labels:
             act = self.is_active(name, P)
@@ -254,6 +257,31 @@ class ActivityContext:
         for (_label, start, end), c in zip(self.blocks, caps):
             series[start:end] = c
         return cap_max, series
+
+
+def period_capacities(n, comp: str, cls: str, attr: str, period: int) -> dict:
+    """``{name: capacity}`` in ``period`` of every row of ``comp`` built in
+    vintages, by ``ActivityContext.capacity_by_period``: units and branches
+    alike. ``cls`` is the class its breakdown is stored under, ``attr`` its
+    capacity column (``p_nom``, or a line's ``s_nom``). A row without a
+    consistent breakdown is not listed: its own capacity stands."""
+    meta = getattr(n, "meta", None)
+    root = meta.get("vintage_results") if isinstance(meta, dict) else None
+    stored = root.get(cls) if isinstance(root, dict) else None
+    if not isinstance(stored, dict):
+        return {}
+    df = getattr(n, comp)
+    ctx = ActivityContext(n, comp, ((period, 0, 0),), cls=cls)
+    out = {}
+    for name in df.index:
+        if str(name) not in stored:
+            continue
+        row = df.loc[name].rename({
+            attr: "p_nom", f"{attr}_opt": "p_nom_opt",
+            f"{attr}_extendable": "p_nom_extendable"})
+        if vintage_breakdown(n, comp, name, row, cls=cls) is not None:
+            out[name] = ctx.capacity_by_period(name, row)[0]
+    return out
 
 
 def split_power_by_period(n, e, link_ctx: ActivityContext,
