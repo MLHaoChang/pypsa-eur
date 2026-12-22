@@ -464,7 +464,7 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
                        "lifetime": _num(p.lifetime), "fom_share": _num(p.fom_share)}
                       for p in e.parts],
             "build_year": e.build_year, "source": e.source, "source_hash": e.source_hash,
-            "money_year": _converted_words(tuple(was.values())) if was else money,
+            "money_year": money_text.upfront(next(iter(was.values()))) if was else money,
             "cod": cod,
             # The campus library's cost tag (campus-IC 02): `illustrative` is true
             # for an `assumed` cost; both None when the source did not say.
@@ -475,13 +475,6 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
 
 def _converted(case) -> tuple:
     return tuple(c for c in getattr(case, "money_conversions", ()) or () if c.converted is not None)
-
-
-def _converted_words(converted) -> str:
-    """"upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)"."""
-    c = converted[0]
-    return (f"upfront costs in {c.money_year} {c.currency}, converted to {c.to_year} {c.currency} "
-            f"at {c.rate * 100:g} % a year (assumed)")
 
 
 def _money_conversion_block(case) -> dict[str, Any]:
@@ -498,8 +491,9 @@ def _money_conversion_block(case) -> dict[str, Any]:
     converted = _converted(case)
 
     def row(c):
-        return {"asset": c.asset, "item": c.item, "period": c.period, "amount": _num(c.amount),
-                "currency": c.currency, "money_year": c.money_year}
+        out = {"asset": c.asset, "item": c.item, "period": c.period, "amount": _num(c.amount),
+               "currency": c.currency, "money_year": c.money_year}
+        return {**out, "item_text": money_text.item(out)}
 
     def kept(c):
         price, per = c.price or (None, None)

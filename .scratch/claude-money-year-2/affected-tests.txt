@@ -1,4 +1,4 @@
-# 34 of 754 files, run at 928b805c in name order of a priority list; stopped at the hand-off, none failed
+# run at 01e674b5 and earlier, still in progress; the files the later fixes touch run again
 tests/test_adequacy_report.py  PASS  12p 0f 0s  22s
 tests/test_asset_health_provenance.py  PASS  30p 0f 0s  23s
 tests/test_assistant_tasks_study_brief.py  PASS  59p 0f 0s  145s
@@ -33,3 +33,4 @@ tests/test_campus_du_draft.py  PASS  38p 0f 0s  69s
 tests/test_campus_electrical_file_digest.py  PASS  16p 0f 0s  92s
 tests/test_campus_electrical_ic_source.py  PASS  20p 0f 0s  429s
 tests/test_campus_electrical_router.py  PASS  30p 0f 0s  24s
+tests/test_ipp_finance_staleness_e2e.py  PASS  6p 0f 0s  190s

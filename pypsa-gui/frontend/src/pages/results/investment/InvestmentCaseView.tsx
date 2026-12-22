@@ -291,10 +291,10 @@ function MoneyConversionBlock({ report }: { report: InvestmentCaseReportPayload 
               <tr key={c.id}>
                 <td className="text-left">{c.name}</td>
                 <td className="text-left">{c.item}</td>
-                <td className="text-right whitespace-nowrap">{c.amount}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.amount}</td>
                 <td className="text-left pl-3">{c.year}
                   {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
-                <td className="text-right whitespace-nowrap">{c.converted}</td>
+                <td className="text-right font-mono whitespace-nowrap">{c.converted}</td>
               </tr>
             ))}</tbody>
           </table>

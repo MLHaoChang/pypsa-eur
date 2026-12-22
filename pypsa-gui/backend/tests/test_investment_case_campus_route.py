@@ -461,10 +461,11 @@ def test_the_librarys_price_year_goes_to_the_case_builder(
     assert [e.money_year for e in calls[0]["extra_assets"]] == [money_year]
 
 
-def test_only_a_conversion_changes_the_campus_part_of_the_key():
+def test_only_a_conversion_changes_the_campus_part_of_the_key(monkeypatch):
     """A study priced in the case's year, or for a case that states none, keeps its key from before."""
     import routers.results as R
     from models.finance import FinanceInputs
+    from services.results import case_money
 
     def digest(currency_year, price_year=2026):
         fin = FinanceInputs.model_validate(_s2_inputs(currency="EUR", currency_year=currency_year))
@@ -472,6 +473,10 @@ def test_only_a_conversion_changes_the_campus_part_of_the_key():
 
     assert digest(2026) == digest(None)
     assert digest(2020) not in (digest(2026), digest(2020, price_year=2025))
+    # Another way of converting puts a converted study out of date, and only that one (GK finance).
+    same, converted = digest(2026), digest(2020)
+    monkeypatch.setattr(case_money, "METHOD", case_money.METHOD + 1)
+    assert digest(2026) == same and digest(2020) != converted
 
 
 def test_a_case_in_2026_money_takes_the_shipped_2025_library_to_convert(

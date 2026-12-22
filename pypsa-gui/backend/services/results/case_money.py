@@ -94,10 +94,10 @@ def _upkeep_money(stamps: dict) -> _Money:
     if own.year is not None or not fom or not inv or _hand_typed(fom):
         return own
     source, investment = fom.get("source"), _stamp_money(inv)
-    if not source or source != inv.get("source") or \
+    if not source or source != inv.get("source") or investment.year is None or \
             (own.currency and investment.currency and own.currency != investment.currency):
         return own
-    return dataclasses.replace(investment, note="year_from_investment")
+    return dataclasses.replace(investment, currency=investment.currency or own.currency, note="year_from_investment")
 
 
 def _verdict(m: _Money, fin) -> str | None:
@@ -288,7 +288,7 @@ def extras_to_case_money(extras, fin, base_year: int
     out, records = [], []
     for e in extras:
         if e.money_year is None:
-            out.append(e)
+            out.append((e, None))
             continue
         m = _Money(e.money_year, fin.currency.upper())
         why = _verdict(m, fin)
@@ -321,7 +321,7 @@ def extras_to_case_money(extras, fin, base_year: int
             renewals=tuple(dataclasses.replace(r, amount=_convert(r.amount, m, fin)) for r in e.renewals),
         )  # fmt: skip
 
-    return tuple(e if isinstance(e, ExtraOwnerAsset) else moved(*e) for e in out), tuple(records)
+    return tuple(moved(e, m) for e, m in out), tuple(records)
 
 
 def worth_naming(records) -> tuple[MoneyConversion, ...]:

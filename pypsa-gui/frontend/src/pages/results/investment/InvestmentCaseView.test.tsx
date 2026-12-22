@@ -467,12 +467,12 @@ async function renderCampus(project: Record<string, unknown>, flags: string[] = 
 }
 
 describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEAR-2, -3)', () => {
-  const row = (i: number, over = {}) => ({ asset: `wind_${i}`, item: 'investment', period: null, amount: 1e6,
+  const row = (i: number, over = {}) => ({ asset: `wind_${i}`, item: 'investment', item_text: 'investment', period: null, amount: 1e6,
     currency: 'EUR', money_year: 2025, converted: 1104080.8, year_from_investment: false, ...over })
   const kept = (i: number) => ({ asset: `g${i}`, item: 'investment', text: `G${i}, investment: no money year is recorded` })
   const block = (over = {}) => ({ money_conversion: { to_year: 2030, currency: 'EUR', title: 'Costs converted to 2030 EUR',
     lead: 'At its capex escalation of 2 % a year.', lead_default_rate: 'At the default capex escalation of 2 % a year.',
-    warning: null, converted: [row(1), row(1, { item: 'fixed_om', amount: 2e4, converted: 22081.6, year_from_investment: true })],
+    warning: null, converted: [row(1), row(1, { item: 'fixed_om', item_text: 'yearly fixed O&M', amount: 2e4, converted: 22081.6, year_from_investment: true })],
     kept: [], ...over } })
 
   it('the converted costs: recorded, money year and converted, each with its unit', async () => {

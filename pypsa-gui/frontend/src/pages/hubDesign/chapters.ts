@@ -43,10 +43,10 @@ export interface ChapterTile {
   state: ResultStateKind
   reason?: string
   open: ChapterOpen
-  /** The operation tile's control line (GFM-b): the grid-forming settings, and
-   *  the re-solve an applied recommendation needs (owner decision 2026-10-15). */
   /** A caveat that stands beside the figure, in the warning colour (a cost counted in the wrong currency). */
   warning?: string
+  /** The operation tile's control line (GFM-b): the grid-forming settings, and
+   *  the re-solve an applied recommendation needs (owner decision 2026-10-15). */
   control?: { text: string; state: ResultStateKind; resolve?: boolean }
 }
 

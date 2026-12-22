@@ -1094,12 +1094,6 @@ export interface MoneyConversionView {
   to: string; converted: MoneyCost[]; kept: string[]
 }
 
-const costItem = (item: string, period: unknown) => {
-  const words = item === 'fixed_om' ? 'yearly fixed O&M'
-    : item === 'power' || item === 'energy' ? `${item} part` : item.replace(/_/g, ' ')
-  return typeof period === 'string' ? `${words} (${period})` : words
-}
-
 /** The costs recorded in another money year or currency than the case's (MONEY-YEAR-2, -3), in the
  *  report's own sentences (`services/finance/money_text.py`, which the files use too); null when the
  *  report has none, or is older than the conversion. */
@@ -1113,7 +1107,7 @@ export function moneyConversion(report: InvestmentCaseReportPayload | null | und
     const said = (v: unknown) => { const x = established(v); return x === null ? NOT_ESTABLISHED : `${fmtAmount(x)} ${unit}` }
     return {
       id: `${String(c.asset)}:${String(c.item)}:${i}`,
-      name: sentenceStart(assetLabel(String(c.asset ?? NOT_ESTABLISHED))), item: costItem(String(c.item ?? ''), c.period),
+      name: sentenceStart(assetLabel(String(c.asset ?? NOT_ESTABLISHED))), item: text(c.item_text) ?? '',
       amount: said(c.amount), converted: said(c.converted), year: String(c.money_year),
       yearAssumed: c.year_from_investment === true,
     }

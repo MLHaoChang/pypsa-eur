@@ -182,6 +182,17 @@ def test_upkeep_without_a_year_moves_only_with_its_own_pack_investment(ipp, stam
     assert _records(case, converted=False)["wind_farm", "fixed_om"].note == "no_money_year"
 
 
+def test_upkeep_in_another_currency_is_still_named_after_the_investment_is_typed(ipp, stamps):
+    """The user follows the warning for the purchase cost only: the upkeep still counts GBP as EUR."""
+    n, cfg = ipp
+    for field in ("overnight_cost", "fom_cost"):
+        stamps["Generator"]["wind_farm"][field].update(currency="GBP")
+    provenance.mark_customised(n, "Generator", "wind_farm", ["overnight_cost"])
+    case, _ = _case(n, cfg)
+    assert _records(case, converted=False)["wind_farm", "fixed_om"].note == "other_currency"
+    assert "wind farm" in _block(case)["warning"]
+
+
 def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(ipp, stamps):
     n, cfg = ipp
     before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
@@ -456,6 +467,7 @@ def test_the_report_block(ipp):
     rows = {(r["asset"], r["item"]): r for r in b["converted"]}
     assert len(rows) == 7
     wind, fom = rows["wind_farm", "investment"], rows["wind_farm", "fixed_om"]
+    assert (wind["item_text"], fom["item_text"]) == ("investment", "yearly fixed O&M")
     assert (wind["currency"], wind["money_year"], wind["year_from_investment"]) == ("EUR", 2025, False)
     assert wind["converted"] == pytest.approx(wind["amount"] * F5) and fom["year_from_investment"] is True
 

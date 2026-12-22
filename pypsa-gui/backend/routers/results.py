@@ -2441,7 +2441,7 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
     02/05: `unresolved` as given; the summary's `study_method` and each asset's
     cost tag, after the cut; campus-IC 04: each asset's `lineage`, `purchase`,
     `replaces` and `service_to`; MONEY-YEAR-2: the `price_year` the case converts
-    from) join only when stated, so a study that states none of them keeps its
+    from, with the method's version) join only when stated, so a study that states none of them keeps its
     digest from before (GK plan condition 1)."""
     from services.finance.investment_case_runner import json_digest
 
@@ -2457,7 +2457,10 @@ def _ic_campus_digest(source_hash, stale, flags, assets, unresolved=(), summary=
     if lineage:
         parts["lineage"] = [list(x) for x in lineage]
     if price_year is not None:
+        from services.results.case_money import METHOD
+
         parts["price_year"] = price_year
+        parts["money_method"] = METHOD
     return json_digest(parts)
 
 

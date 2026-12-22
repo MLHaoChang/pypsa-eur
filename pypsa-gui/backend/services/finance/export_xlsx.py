@@ -161,19 +161,13 @@ def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
     if not block:
         return []
 
-    def line(c):
-        unit = f"{c['currency']} per year" if c["item"] == "fixed_om" else c["currency"]
-        return (f"{T.asset(c['asset'])}, {T.item(c)}: {T.number(c['amount'])} {unit} in {c['money_year']} money, "
-                f"{T.number(c['converted'])} {unit} in {block['to_year']} money"
-                + (f" ({c['money_year']}, taken from its investment cost)" if c.get("year_from_investment") else ""))
-
     out: list[list[Any]] = []
     warning = T.other_currency(block, every=True)
     if warning:
         out.append(["Warning: currency", warning])
     if block["converted"]:
         out.append([T.title(block), T.lead(block)])
-        out += [["Converted cost (assumed)", line(c)] for c in block["converted"]]
+        out += [["Converted cost (assumed)", T.converted(c, block["to_year"])] for c in block["converted"]]
     return out + [["Cost used as recorded", T.kept(c, block["to_year"])] for c in block["kept"]]
 
 

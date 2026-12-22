@@ -82,6 +82,20 @@ def kept(row: dict, to_year: int | None = None) -> str:
     return f"{name[:1].upper()}{name[1:]}, {item(row)}: {why}"
 
 
+def converted(row: dict, to_year: int) -> str:
+    """One converted cost in the files: both amounts, each with its money year."""
+    unit = f"{row['currency']} per year" if row["item"] == "fixed_om" else row["currency"]
+    return (f"{asset(row['asset'])}, {item(row)}: {number(row['amount'])} {unit} in {row['money_year']} money, "
+            f"{number(row['converted'])} {unit} in {to_year} money"
+            + (f" ({row['money_year']}, taken from its investment cost)" if row.get("year_from_investment") else ""))
+
+
+def upfront(c) -> str:
+    """"upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)", of a `MoneyConversion`."""
+    return (f"upfront costs in {c.money_year} {c.currency}, converted to {c.to_year} {c.currency} "
+            f"at {rate(c.rate)} a year (assumed)")
+
+
 def basis(money_years: Iterable[int], r: float) -> str:
     """The price basis line's addition: "Costs in 2025 money are converted at 2 % a year."."""
     return f"Costs in {years(money_years)} money are converted at {rate(r)} a year."
@@ -123,8 +137,7 @@ def other_currency(block: dict, *, every: bool = False) -> str | None:
 # ── the refusals ─────────────────────────────────────────────────────────────
 
 
-def _due(due: Iterable[tuple[str, int]]) -> tuple[str, str]:
-    due = list(due)
+def _due(due: list[tuple[str, int]]) -> tuple[str, str]:
     names = list(dict.fromkeys(name for name, _y in due))
     return (f"cost{'s' if len(names) > 1 else ''} of {_first([f'“{asset(n)}”' for n in names])}",
             f"in {years(y for _n, y in due)} money")  # fmt: skip
