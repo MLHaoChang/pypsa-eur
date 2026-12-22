@@ -76,6 +76,7 @@ UNIT_LABELS = {"per_kwh": "/kWh", "per_kw_month": "/kW/month", "per_kw_year": "/
 _MINOR = {minor: code for code, minor in _SUBUNITS.items()}
 # A cent as a quote words it: "ct", "Cent", "cents", "Eurocent", "EUR-ct", "€ct".
 _CENTS = re.compile(r"(?:€|\beuro?)?[ -]?(?:\b|(?<=euro)|(?<=eur))(?:ct|cents?)\b", re.I)
+_MONEY_WORD = re.compile(rf"{_CENTS.pattern}|€|\beur(?:o|os)?\b", re.I)
 
 _MWH = {"mwh": 1}
 # field → (label, units, money, any sign, whole number)
@@ -949,12 +950,17 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
     # ("Preis je kWh: 7.25 ct/kWh, gueltig ab 2030"; second pass at #3045).
     direct = next((u for u in sorted(units, key=len, reverse=True)
                    if re.match(rf"(?:[a-z]{{3}}|[€£$])?/?{re.escape(u)}(?![a-z])", after)), None)
-    # "Preis in Cent: 7.25 je kWh": a cent word before the first number, and no euro beside
-    # this one, makes its /kWh a ct/kWh (second pass at #3045).
+    # "Preise 2027 in Cent: 7.25 je kWh": the money word that heads the number is the last one
+    # before it, else the first after it, that is not itself a number's ("120 EUR"). A cent
+    # there, and no euro beside this number, makes its /kWh a ct/kWh (second pass at #3045).
+    ends = {x["end"] for x in found}
+    words = [m for m in _MONEY_WORD.finditer(quote) if len(quote[:m.start()].rstrip()) not in ends]
+    heading = next((m.group() for m in reversed(words) if m.end() <= found[at]["start"]),
+                   next((m.group() for m in words if m.start() >= found[at]["end"]), ""))
     near = D.normal(beside + quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)])
     minor = next((u for u in units if u.split("/")[0] in _MINOR), None)
     if (minor and (direct or stated(_quote_units(beside))) == minor.split("/", 1)[1]
-            and _CENTS.search(D.normal(quote[:found[0]["start"]]))
+            and heading and _CENTS.fullmatch(heading)
             and not re.search(r"€|\beur(?:o|os)?\b", near, re.I)):
         return minor, minor
     if direct:
