@@ -308,6 +308,27 @@ def test_the_fuel_line_names_a_refused_limit_in_words(tmp_path):
     assert "Island-" not in fuel["note"] and "2.5 MW" in fuel["note"]
 
 
+def test_the_fuel_line_starts_each_refusal_with_a_capital(tmp_path):
+    """Two scenarios refused for different reasons."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    config = json.loads((d / "island_config.json").read_text())
+    config["requirements"]["scenarios"] = ["seamless", "ups_bridged"]
+    (d / "island_config.json").write_text(json.dumps(config))
+    raw = "Island-n1-up-bess_new: short by {} with nothing this solve can size"
+    stored = {
+        "variants": {
+            sc: {"status": "refused", "reason": raw.format(short)}
+            for sc, short in (("seamless", 2.5), ("ups_bridged", 4.0))
+        }
+    }
+    (d / "campus_electrical").mkdir()
+    (d / "campus_electrical" / "island_study.json").write_text(json.dumps(stored))
+    note = _rows(G.grid_readiness(d, n, PROFILE))["fuel_on_site"]["note"]
+    assert note.startswith("Not checked: the limit \u201c")
+    assert "short by 2.5 MW, " in note and "short by 4.0 MW, " in note
+    assert "would close it. The limit \u201c" in note
+
+
 def test_a_long_list_of_units_names_five_and_counts_the_rest():
     names = [f"g_{i}" for i in range(7)]
     fixed = I.not_checked_reason(_with(skipped=I.NOTHING_EXTENDABLE, fixed=names))
@@ -406,7 +427,17 @@ def _sized(have, solved=True):
         (
             {"status": "row", "buses": {"f": _sized(0, False)}, "unchecked": []},
             "unknown",
-            "Solve the project first",
+            "Not checked: the project has no current solve, so the size of its own tank on the fuel bus \u201cF\u201d is not "
+            "known. Solve the project, then run the study again.",
+        ),
+        (
+            {
+                "status": "row",
+                "buses": {"f": _sized(0, False), "g": _sized(0, False)},
+                "unchecked": [],
+            },
+            "unknown",
+            "so the sizes of its own tanks on the fuel buses \u201cF\u201d, \u201cG\u201d are not known.",
         ),
         (  # a fixed tank that covers the need does so without a solve
             {"status": "row", "buses": {"f": _sized(300, False)}, "unchecked": []},
@@ -1158,7 +1189,7 @@ def test_a_tank_of_a_project_never_solved_is_not_checked():
     assert I.fuel_enlarged(facts) is None
     binding = I.island_study(n, config)["variants"]["seamless"]["binding"]
     assert "Island-fuel-fuel" in [b["row"] for b in binding]
-    assert "Solve the project first" in I.fuel_not_held(facts)
+    assert "the project has no current solve" in I.fuel_not_held(facts)
 
 
 def test_a_tank_edited_since_the_solve_is_not_checked():
@@ -1171,7 +1202,7 @@ def test_a_tank_edited_since_the_solve_is_not_checked():
     assert clear_dispatch(_solve(n)) and n.is_solved
     facts, bus = _own_tank(n, config)
     assert bus["solved"] is False and bus["have_mwh"] == 0.0
-    assert "Solve the project first" in I.fuel_not_held(facts)
+    assert "the project has no current solve" in I.fuel_not_held(facts)
 
 
 def test_a_dispatch_without_a_solve_is_no_solve():

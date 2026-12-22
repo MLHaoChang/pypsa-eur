@@ -11,7 +11,7 @@
 | Fixed tank too small, or no tank on the fuel bus | fail | fail, however the solve ended (M2) |
 | The project's own tank covers the need | pass, "large enough, when full" | unchanged |
 | Solved project, own tank too small, so the study enlarged it | fail, with both sizes | unchanged, with a pointer to the fuel line |
-| Project never solved, or edited since so that its dispatch is gone | unknown, "Solve the project first" | unchanged |
+| Project never solved, or edited since so that its dispatch is gone | unknown, "the project has no current solve" | unchanged |
 | Study stored before it recorded the tank size or the generators without a tank | unknown, "Run the study again" | unchanged |
 
   "Solved" reads the saved objective and the dispatch, because a saved network drops a tank whose solved size is 0.

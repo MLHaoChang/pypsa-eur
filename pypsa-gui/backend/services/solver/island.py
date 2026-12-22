@@ -833,8 +833,10 @@ def fuel_not_held(facts) -> str | None:
                 "Run the study again")
     unsized = [bus for bus, b in _small_tanks(facts) if not b["solved"]]
     if unsized:
-        return (f"the project has not been solved, so the size of its own tank on the fuel bus {_named(unsized)} is "
-                "not known. Solve the project first, then run the study again")
+        which = (f"the size of its own tank on the fuel bus {_named(unsized)} is" if len(unsized) == 1
+                 else f"the sizes of its own tanks on the fuel buses {_named(unsized)} are")
+        return (f"the project has no current solve, so {which} not known. Solve the project, then run the study "
+                "again")
     return None
 
 

@@ -2525,7 +2525,8 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
             note = ("Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d "
                     "line says why.")
         else:
-            note = f"Not checked: {' '.join(reasons)}" if reasons else NO_ISLAND_STUDY
+            note = (f"Not checked: {' '.join([reasons[0], *map(study_rules.capital, reasons[1:])])}" if reasons
+                    else NO_ISLAND_STUDY)
     elif any((f.get("fuel") or {}).get("reason") == study_rules.NO_GENSETS for f in found):
         note = "Not checked: the network has none of the island's generators in service, so there is no fuel to check"
     else:
