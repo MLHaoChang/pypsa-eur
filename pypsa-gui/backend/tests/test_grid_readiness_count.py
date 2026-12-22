@@ -57,7 +57,7 @@ def test_not_run_is_not_evaluated_never_zero():
     }
     assert c["text"]["guided"] == (
         "3 things to look at · 3 not yet known · 1 pass with the battery or UPS"
-        " · grid checks fill in after the run"
+        " · grid study not run yet"
     )
 
 
@@ -151,12 +151,18 @@ def test_text_is_built_once_for_every_reader():
 @pytest.mark.parametrize(
     "rows, over, says",
     [
-        (None, {}, "grid checks fill in after the run"),
+        (None, {}, "grid study not run yet"),
         ([_row("fail")], {}, "grid checks after the run: 0 of 1 pass"),
         (
             [_row("fail")],
             {"stale": True},
             "grid checks after the run (out of date): 0 of 1 pass",
+        ),
+        ([_row("unknown")], {}, "grid checks after the run: none could be judged"),
+        (
+            [_row("unknown")],
+            {"stale": True},
+            "grid checks after the run (out of date): none could be judged",
         ),
         (
             None,

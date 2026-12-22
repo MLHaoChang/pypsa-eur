@@ -9,9 +9,9 @@ export function countFixture(over: Over = {}): GridReadinessCount {
     after_run: { state: 'not_run', pass: null, judged: null, without_limit: null, not_checked: null },
     ...over,
     text: {
-      guided: '2 things to look at · 2 not yet known · grid checks fill in after the run',
-      expert: '2 red flags · 2 unknown · 3 assumed · grid checks fill in after the run',
-      headline: '1 of 5 grid-readiness checks pass · 2 red flags · grid checks fill in after the run',
+      guided: '2 things to look at · 2 not yet known · grid study not run yet',
+      expert: '2 red flags · 2 unknown · 3 assumed · grid study not run yet',
+      headline: '1 of 5 grid-readiness checks pass · 2 red flags · grid study not run yet',
       ...over.text,
     },
   }

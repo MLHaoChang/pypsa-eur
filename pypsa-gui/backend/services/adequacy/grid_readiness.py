@@ -3270,10 +3270,11 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
-    late = {"not_run": "grid checks fill in after the run",
+    said = f"{after['pass']} of {after['judged']} pass" if after["judged"] else "none could be judged"
+    late = {"not_run": "grid study not run yet",
             "unreadable": "grid checks could not be read: run the study again",
-            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
-            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+            "stale": f"grid checks after the run (out of date): {said}",
+            "ready": f"grid checks after the run: {said}"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {

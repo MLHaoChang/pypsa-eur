@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): The grid-readiness line in the Results Summary also says how the grid checks after the run stand, as the readiness scorecard does. Before, it read "5 of 7 grid-readiness checks pass" with no word on checks that failed after the run.
+* Fix(pypsa-gui): The grid-readiness line in the Results Summary also says how the grid checks after the run stand, as the readiness scorecard does. Before, it read "5 of 7 grid-readiness checks pass" with no word on checks that failed after the run. Without a grid study, all these lines now read "grid study not run yet".
