@@ -172,3 +172,50 @@ def test_a_thread_that_holds_the_lock_never_sleeps_on_it(monkeypatch):
     with ctx.mutation_lock, pytest.raises(S.NetworkBusy):
         S.quiet_read(ctx, lambda: "read")
     assert clock.sleeps == 0
+
+
+@pytest.mark.parametrize("lock", [threading.Lock(), threading.RLock()])
+def test_a_lock_another_thread_holds_is_waited_for_with_no_solve(monkeypatch, lock):
+    """An idle solver and a lock held elsewhere (the context's own is an
+    ``RLock``): the read waits."""
+    ctx = _ctx()
+    ctx.mutation_lock = lock
+    ctx.solver_state_lock = threading.Lock()
+    ctx.solver_state = {"thread": None}
+    taken, free = threading.Event(), threading.Event()
+
+    def neighbour():
+        with lock:
+            taken.set()
+            free.wait()
+
+    t = threading.Thread(target=neighbour)
+    t.start()
+    taken.wait()
+
+    def let_go(clock):
+        free.set()
+        t.join()
+
+    clock = _clock(monkeypatch, let_go)
+    try:
+        assert S.quiet_read(ctx, lambda: "read") == "read"
+        assert clock.sleeps == 1
+    finally:
+        free.set()
+        t.join()
+
+
+def test_past_the_bound_a_moved_network_is_read_twice_only(monkeypatch):
+    ctx = _ctx()
+    clock = _clock(monkeypatch)
+    calls = []
+
+    def read():
+        calls.append(1)
+        clock.now += 5
+        ctx.write_epoch.value += 2
+
+    with pytest.raises(S.NetworkBusy):
+        S.quiet_read(ctx, read)
+    assert len(calls) == 2
