@@ -1008,20 +1008,15 @@ def naming_models(n) -> list:
     window may name, in service now or not: the whole asset table's, then each
     period's. One that cannot be built is left out; with none, the refusal of
     ``period_rbds``."""
-    models: list = []
     try:
-        models.append(template_rbd(n))
+        models = [template_rbd(n)]
     except ValueError:
-        pass  # the periods may still have one each
+        models = []  # the periods may still have one each
     try:
         periods = period_rbds(n)
-    except PeriodDiagramError as exc:
-        periods = exc.models
+    except ValueError as exc:
+        periods = getattr(exc, "models", {})
         if not models and not any(periods.values()):
-            raise
-    except ValueError:
-        periods = {}
-        if not models:
             raise
     return models + [m for m in periods.values() if m is not None]
 

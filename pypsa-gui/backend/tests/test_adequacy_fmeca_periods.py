@@ -259,6 +259,11 @@ def test_an_element_is_known_when_only_the_periods_have_a_diagram():
     n.links.loc["old_feed", "active"] = True
     with pytest.raises(ValueError):
         rbd.naming_models(n)
+    # Staged, with two critical buses: no period has one either.
+    two = staged()
+    two.buses.loc["dc_mv", "eh_critical"] = True
+    with pytest.raises(rbd.PeriodDiagramError):
+        rbd.naming_models(two)
     # Staged, with one period refused: the others still name theirs.
     names = {
         c.name
