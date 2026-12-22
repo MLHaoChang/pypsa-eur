@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 
 from services.adequacy.coupling import MAX_LOOP_SOLVES, SEARCH_TOLERANCE, unfinished
 from services.adequacy.lever_text import format_lever_value
@@ -19,6 +20,17 @@ from services.adequacy.private_study import FINAL_WITHHELD
 def percent(m: float) -> str:
     """A margin in words; the smallest one the search tries is not "0.0%"."""
     return f"{m:.2%}" if 0 < m < 5e-4 else f"{m:.1%}"
+
+
+def cap_text(e: float) -> str:
+    """A cap as the study's table shows it (``compact`` in LoopPanel.tsx): two
+    decimals from 1 up, two significant figures below. The exact value
+    (``format_lever_value``) is only for a sentence that tells the user what
+    to set."""
+    d = Decimal(e)
+    step = Decimal("0.01") if e >= 1 else Decimal(1).scaleb(d.adjusted() - 1)
+    text = format(d.quantize(step, ROUND_HALF_UP), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 @dataclass(frozen=True)
@@ -51,7 +63,7 @@ CAP = Lever(
     "cap",
     "energy cap",
     "eps_permyriad",
-    lambda e: f"{format_lever_value(e)}‱",
+    lambda e: f"{cap_text(e)}‱",
     "looser",
     "loosest",
     "tightest",
@@ -77,6 +89,14 @@ def _unset(lever: Lever, value: float) -> bool:
     """No standard at all: a cap that allows all of the demand to be shed, or
     a margin of 0."""
     return value >= 10_000.0 if lever is CAP else value <= 0.0
+
+
+def _apart(lever: Lever, a: float, b: float) -> tuple[str, str]:
+    """Two values in words, exact when the table's digits make them one."""
+    said = lever.value(a), lever.value(b)
+    if lever is CAP and said[0] == said[1]:
+        return f"{format_lever_value(a)}‱", f"{format_lever_value(b)}‱"
+    return said
 
 
 def _at(lever: Lever, value: float) -> str:
@@ -122,7 +142,7 @@ def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
         lead = (
             f" The plan without a {lever.noun} "
             if _unset(lever, value)
-            else f" The next {lever.looser} {lever.noun} tried, {lever.value(value)}, "
+            else f" The next {lever.looser} {lever.noun} tried, {_apart(lever, tight, value)[1]}, "
         )
         text = lead + (
             f"is not decided ({_range(row, basis)})."
@@ -131,7 +151,7 @@ def next_looser_copy(lever: Lever, bracket, rows, target: float, basis) -> str:
         )
     else:
         text = (
-            f" The next {lever.looser} {lever.noun}, {lever.value(loose)}, gave no result, "
+            f" The next {lever.looser} {lever.noun}, {_apart(lever, tight, loose)[1]}, gave no result, "
             f"so a {lever.looser} {lever.noun} may also meet the goal."
         )
     if lever.ratio(tight, loose) > 1.0 + SEARCH_TOLERANCE:
@@ -143,7 +163,8 @@ def between_copy(lever: Lever, tight: float, loose: float) -> str:
     low, high = sorted((tight, loose))
     if _unset(lever, high):
         return f" {lever.noun.capitalize()}s {lever.looser} than {lever.value(low)} were not all tried."
-    return f" {lever.noun.capitalize()}s between {lever.value(low)} and {lever.value(high)} were not all tried."
+    low, high = _apart(lever, low, high)
+    return f" {lever.noun.capitalize()}s between {low} and {high} were not all tried."
 
 
 def untried_copy(lever: Lever, bracket) -> str:
@@ -179,9 +200,12 @@ def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
             "stops it. Run a plain solve to see which constraint cannot hold."
         )
     if proof == "bracket_closed":
+        loose, tight = _apart(lever, bracket["loose"], bracket["tight"])
+        at = "Without a" if _unset(lever, bracket["loose"]) else "At a"
+        of = "" if _unset(lever, bracket["loose"]) else f" of {loose}"
         return (
-            f"{_at(lever, bracket['loose']).capitalize()} the plan misses the goal, "
-            f"and at {lever.value(bracket['tight'])} no feasible plan exists. No "
+            f"{at} {lever.noun}{of} the plan misses the goal, "
+            f"and at {tight} no feasible plan exists. No "
             f"{lever.noun} between them is left to try. "
         )
     if proof != "tightest_missed":
@@ -221,7 +245,7 @@ def undecided_copy(lever: Lever, rows, target: float, basis) -> str:
         f"No plan was found that meets the goal, but the plan {_at(lever, row[lever.key])} is not "
         f"decided: its expected shortfall is {hours(row['mc']['lole_hours'], basis)}, over the "
         f"goal of {hours(target, basis)}, but its range ({_range(row, basis)}) reaches the "
-        "goal. More draws would decide it; more solves would not."
+        "goal. More draws can decide it; more solves can't."
     )
 
 
@@ -261,7 +285,8 @@ def own_setting_copy(
         )
     if restore != "final":
         return text + " The study ran on a copy, so your network is unchanged."
-    text += " Nothing was applied."
+    if own is not None:  # without one, "unchanged" is said above
+        text += " No setting was changed."
     if word == FINAL_WITHHELD:
         return (
             text + " Your network was edited during the run, so it was not re-solved."

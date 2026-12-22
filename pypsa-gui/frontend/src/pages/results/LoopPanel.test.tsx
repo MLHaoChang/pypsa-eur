@@ -693,6 +693,14 @@ describe('LoopPanel iteration table', () => {
     expect(second.querySelector('[title*="presolve"]')).not.toBeNull()
   })
 
+  it('asks for no setting the user already has', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...MET, own_cap: MET.eps_star })
+    await openPanel()
+    const copy = (await screen.findByTestId('loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan uses the cap you already have; solve the network if you have not done so since you set it.')
+    expect(copy).not.toContain('To keep that plan, set')
+  })
+
   it('names no setting to apply when no energy cap is needed', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
       { ...MET, standard_needed: false, eps_star: null, verdict: 'No energy cap is needed: …' })

@@ -66,7 +66,7 @@ def test_the_answer_is_called_the_loosest_only_when_nothing_looser_met():
         (
             {"tight": 1.0, "loose": 1.025, "loose_outcome": "miss"},
             [row(W.CAP, 1.025, 9.0)],
-            " The next looser cap tried, 1.025‱, misses the goal (9 h/yr).",
+            " The next looser cap tried, 1.02‱, misses the goal (9 h/yr).",
         ),
         # The interval reaches the goal of 2, also when it only touches it.
         (
@@ -186,15 +186,15 @@ def test_what_an_unreachable_goal_rests_on():
         ),
         (
             {"restore": "final"},
-            " Nothing was applied. Your network was re-solved and holds that plan.",
+            " No setting was changed. Your network was re-solved and holds that plan.",
         ),
         (
             {"restore": "final", "word": W.FINAL_WITHHELD, "base_restored": False},
-            " Nothing was applied. Your network was edited during the run, so it was not re-solved.",
+            " No setting was changed. Your network was edited during the run, so it was not re-solved.",
         ),
         (
             {"restore": "final", "base_restored": False},
-            " Nothing was applied. The final re-solve failed, so your network does not hold that plan yet. "
+            " No setting was changed. The final re-solve failed, so your network does not hold that plan yet. "
             "Re-solve to hold it.",
         ),
     ],
@@ -211,7 +211,8 @@ def test_how_the_network_was_left_when_the_users_own_setting_is_the_answer(
     )
     assert W.own_setting_copy(W.CAP, final, 2.0, YEAR, own=None, **given) == (
         "No energy cap is needed: the plan without one already meets the goal of 2 h/yr "
-        "(expected shortfall 1 h/yr). Your settings are unchanged." + text
+        "(expected shortfall 1 h/yr). Your settings are unchanged."
+        + text.replace(" No setting was changed.", "")
     )
     assert (
         "Your settings are unchanged. The plan was not checked for a cheaper one."
@@ -236,6 +237,34 @@ def test_the_undecided_plan_that_is_named_is_the_one_whose_range_reaches_the_goa
     rows[0]["lever_value"] = 0.0
     said = W.undecided_copy(W.MARGIN, rows, 3.0, YEAR)
     assert "but the plan without a margin is not decided" in said
+
+
+@pytest.mark.parametrize(
+    "cap, text",
+    [
+        (59.4603557501, "59.46"),
+        (80.0, "80"),
+        (1.125, "1.13"),
+        (0.99, "0.99"),
+        (0.999, "1"),
+        (0.034728149, "0.035"),
+        (0.01, "0.01"),
+    ],
+)
+def test_a_sentence_shows_a_cap_with_the_tables_digits(cap, text):
+    assert W.CAP.value(cap) == f"{text}‱"
+
+
+def test_two_caps_the_tables_digits_make_one_are_told_apart():
+    bracket = {"tight": 0.0101, "loose": 0.0104, "loose_outcome": "miss"}
+    rows = [row(W.CAP, 0.0104, 9.0)]
+    assert W.next_looser_copy(W.CAP, bracket, rows, 2.0, YEAR) == (
+        " The next looser cap tried, 0.0104‱, misses the goal (9 h/yr)."
+        " Caps between 0.0101‱ and 0.0104‱ were not all tried."
+    )
+    assert W.proof_copy(
+        W.CAP, "bracket_closed", bracket, rows, YEAR, own=None
+    ).startswith("At a cap of 0.0104‱ the plan misses the goal, and at 0.0101‱ no ")
 
 
 def test_the_plan_without_a_cap_is_not_called_a_cap():

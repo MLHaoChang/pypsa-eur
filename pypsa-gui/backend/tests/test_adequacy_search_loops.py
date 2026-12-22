@@ -283,7 +283,7 @@ def test_the_users_own_margin_is_never_lowered(loop, client):
         "Your own reserve margin, 20.0%, already meets the goal of 10 h (expected shortfall "
     )
     assert (
-        "Your margin of 20.0% stays in the settings. The plan was not checked for a cheaper one. Nothing"
+        "Your margin of 20.0% stays in the settings. The plan was not checked for a cheaper one. No setting was changed."
         in out["verdict"]
     )
     assert client.get("/api/simulation/solver_config").json()["reserve_margin"] == 0.2
@@ -403,7 +403,7 @@ def test_a_largest_margin_the_draws_do_not_settle_is_not_decided(loop):
     assert out["verdict"].startswith(
         "No plan was found that meets the goal, but the plan without a margin is not decided: "
     )
-    assert "More draws would decide it; more solves would not." in out["verdict"]
+    assert "More draws can decide it; more solves can't." in out["verdict"]
 
 
 # ── a solve that does not say whether a plan exists (A13) ───────────────────
@@ -648,7 +648,7 @@ def test_a_strictest_cap_the_draws_do_not_settle_is_not_decided(loop):
         "undecided",
         "not_decided",
     ), out["verdict"]
-    assert "More draws would decide it; more solves would not." in out["verdict"]
+    assert "More draws can decide it; more solves can't." in out["verdict"]
 
 
 @pytest.mark.parametrize("solves, more", [(3, True), (8, False)])

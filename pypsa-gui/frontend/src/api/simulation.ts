@@ -512,6 +512,8 @@ export interface CouplingLoopPayload {
   draws: number
   seed: number
   eps0: number
+  /** The user's own cap when the study started; null when they set none. */
+  own_cap?: number | null
   max_solves: number
   restore: 'base' | 'final'
   base_restored: boolean

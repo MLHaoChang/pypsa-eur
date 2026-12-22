@@ -537,6 +537,7 @@ def start_coupling_loop(
         "draws": draws,
         "seed": seed,
         "eps0": eps0,
+        "own_cap": own_cap,
         "max_solves": max_solves,
         "restore": restore,
         "base_restored": False,
@@ -686,8 +687,7 @@ def start_coupling_loop(
             return not_confident_copy(
                 nearest["mc"],
                 target,
-                "the energy strictness ε = "
-                f"{format_lever_value(nearest['eps_permyriad'])}‱",
+                f"the energy strictness ε = {CAP.value(nearest['eps_permyriad'])}",
                 base_restored=base_restored,
             )
         if status == "unreachable":
@@ -737,15 +737,15 @@ def start_coupling_loop(
                 other_standard=_prm_margin(base_cfg) is not None,
             )
         if status == "met" and eps_star is not None:
-            # `format_lever_value`, never `%g` — and never the badge's two
-            # significant figures either. The panel's own restore explainer
+            # In "set ens_cap_permyriad = …": `format_lever_value`, never `%g`,
+            # and never the badge's two significant figures. The panel's own restore explainer
             # prints this same number, and the two disagreed IN THE SAME
             # PANEL: the verdict said 0.0347281 where the explainer said
             # 0.035. An ENS cap is a CEILING on unserved energy, so a value
             # rounded UP is a strictly LOOSER standard that need not
             # reproduce the certified plan. One number, spelled once.
             cap_text = format_lever_value(eps_star)
-            at = f"ε* = {cap_text}‱" + answer_copy(CAP, final, rows)
+            at = f"ε* = {CAP.value(eps_star)}" + answer_copy(CAP, final, rows)
             looser = next_looser_copy(CAP, bracket, rows, target, basis)
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (

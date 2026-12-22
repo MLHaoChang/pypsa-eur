@@ -64,6 +64,7 @@ export const MARGIN_LEVER: LeverCopy = {
   // `lever` (see `leverCopy`), which is the backend's word, not this file's.
   field: 'reserve_margin',
   symbol: 'm*',
+  noun: 'margin',
   format: leverSpelling,
 }
 
@@ -321,7 +322,7 @@ export function MarginLoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.lever_star, lever, payload?.standard_needed)}
+                {' — '}{restoreSentence('base', payload?.lever_star, lever, payload?.standard_needed, payload?.own_margin)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
@@ -480,7 +481,7 @@ export function MarginLoopPanel() {
                           MarginIteration. Nothing nullable reaches
                           `leverPct`/`compact` from this row. */}
                       <td className="py-0.5 pr-3 text-right">
-                        {leverPct(r.lever_value, leverUnit)}
+                        {r === start && payload.own_margin == null ? 'no margin' : leverPct(r.lever_value, leverUnit)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">
                         {rowSolveWords(r, rows[i + 1])}

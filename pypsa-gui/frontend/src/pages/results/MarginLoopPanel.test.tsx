@@ -554,7 +554,7 @@ describe('MarginLoopPanel verdict', () => {
       await openPanel()
       const first = (await screen.findByTestId('margin-loop-iter-0')).textContent ?? ''
       expect(first).toContain(words)
-      expect(first).toContain(leverPct(own, '%'))
+      expect(first).toMatch(set == null ? /^no margin/ : /^15%/)
       expect(screen.getByTestId('margin-loop-iterations').textContent?.match(/Start:/g)).toHaveLength(1)
       expect(screen.getByTestId('margin-loop-iter-3').textContent).toContain(leverPct(1.357, '%'))
     })
@@ -579,6 +579,14 @@ describe('MarginLoopPanel verdict', () => {
     expect(second.textContent).toContain('Solved again, because the first answer did not say whether a plan exists')
     expect(second.textContent).not.toMatch(/presolve/)
     expect(second.querySelector('[title*="presolve"]')).not.toBeNull()
+  })
+
+  it('asks for no setting the user already has', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, own_margin: MET.lever_star })
+    await openPanel()
+    const copy = (await screen.findByTestId('margin-loop-restore-explain')).textContent ?? ''
+    expect(copy).toContain('The plan uses the margin you already have; solve the network if you have not done so since you set it.')
+    expect(copy).not.toContain('To keep that plan, set')
   })
 
   it('names no setting to apply when no margin is needed', async () => {

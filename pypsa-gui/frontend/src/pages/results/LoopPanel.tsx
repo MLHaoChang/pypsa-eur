@@ -194,6 +194,8 @@ export interface LeverCopy {
   field: string
   /** How the certified value is named before a run has produced one. */
   symbol: string
+  /** "cap" | "margin". */
+  noun: string
   /** The value AS IT MUST BE TYPED into that config field — not as it is
    *  badged. The margin badge reads "135.7%"; the field takes 1.357. */
   format: (v: number) => string
@@ -226,7 +228,7 @@ export function leverSpelling(v: number): string {
 
 /** The energy-cap lever — the loop this module was written for. */
 export const CAP_LEVER: LeverCopy = {
-  field: 'ens_cap_permyriad', symbol: 'ε*', format: leverSpelling,
+  field: 'ens_cap_permyriad', symbol: 'ε*', noun: 'cap', format: leverSpelling,
 }
 
 /**
@@ -247,7 +249,7 @@ export const CAP_LEVER: LeverCopy = {
  */
 export function restoreSentence(
   mode: 'base' | 'final', leverStar: number | null | undefined,
-  lever: LeverCopy = CAP_LEVER, needed?: false | null,
+  lever: LeverCopy = CAP_LEVER, needed?: false | null, own?: number | null,
 ): string {
   const v = leverStar != null && isFinite(leverStar)
     ? lever.format(leverStar) : lever.symbol
@@ -262,6 +264,11 @@ export function restoreSentence(
   if (needed === false) {
     return 'Leave your settings alone: the study runs on a copy, so your original '
       + 'network is left unchanged. The plan needs no new setting.'
+  }
+  if (own != null && own === leverStar) {
+    return 'Leave your settings alone: the study runs on a copy, so your original '
+      + `network is left unchanged. The plan uses the ${lever.noun} you already have; solve the `
+      + 'network if you have not done so since you set it.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
     + 'network is left unchanged and does not hold the certified plan. '
@@ -482,7 +489,7 @@ export function LoopPanel() {
             >
               <span className={restore === 'base' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">base</span>
-                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER, payload?.standard_needed)}
+                {' — '}{restoreSentence('base', payload?.eps_star, CAP_LEVER, payload?.standard_needed, payload?.own_cap)}
               </span>
               <span className={restore === 'final' ? 'text-text' : 'text-muted'}>
                 <span className="font-semibold">final</span>
