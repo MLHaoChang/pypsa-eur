@@ -116,6 +116,18 @@ def test_hours_with_the_same_inputs_are_run_once_and_a_period_apart_are_not():
     assert list(ran) == HOURS and told[-1] == (2, 2)
 
 
+def test_without_the_grouping_every_hour_is_run_even_with_equal_results():
+    told = []
+    same = dict.fromkeys(HOURS, 80.0)
+    E.judge_hours(HOURS, _judge, _context, (same,), progress=lambda *a: told.append(a))
+    assert told[-1] == (4, 4)
+
+
+def test_hours_read_from_a_float_column_are_whole_numbers():
+    ran = E.judge_hours([(2030.0, 0.0)], _judge, _context, (LOAD,))
+    assert [type(x) for h in ran for x in h] == [int, int]
+
+
 @pytest.mark.parametrize(
     "column,to", [("p_mw", 5.0 + 1e-12), ("unit", "c"), ("new", 1)]
 )

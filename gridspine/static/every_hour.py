@@ -27,8 +27,12 @@ def alike_hours(hours: Iterable[Hour], tables, *marks) -> dict[Hour, Hour]:
     ``{hour: the first of ``hours`` with the same inputs}``: its period,
     its rows of each of ``tables`` in every column to the last digit, and
     whether it is in each of ``marks`` (sets of hours; None marks them all).
-    ``tables`` must hold everything of the hour the check reads: what is left
-    out here would give one hour the result of another.
+
+    ``tables`` and ``marks`` must hold everything of the hour the check reads:
+    every load, unit output, state of charge, running unit and switch. What is
+    left out here would give one hour the result of another, so a check that
+    reads anything else of the hour goes without this and runs every hour,
+    and a check that uses it has a test that changes each thing it reads.
     """
     rows = []
     for table in tables:
