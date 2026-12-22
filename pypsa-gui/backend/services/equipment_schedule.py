@@ -453,9 +453,10 @@ def _reactive(run: Path) -> list:
     return rows
 
 
-def _not_built(run: Path) -> set:
-    """The units of the campus file that this solve builds in no period:
-    ``status`` 0 in every hour of the run's hourly table."""
+def _out_of_service(run: Path) -> set:
+    """The units of the campus file with ``status`` 0 in every hour of the
+    run's hourly table: not built by the solve, switched off, or outside
+    their years. The table does not say which."""
     path = run / cs.HOURLY_CSV
     if not path.is_file():
         return set()
@@ -464,7 +465,7 @@ def _not_built(run: Path) -> set:
     return set(in_service.index[in_service == 0])
 
 
-def _bays(spec: dict, not_built=frozenset()) -> dict:
+def _bays(spec: dict, out_of_service=frozenset()) -> dict:
     """Connections per bus: one switchgear bay each (assumed), none for a unit
     that is not built."""
     n: dict = {}
@@ -481,7 +482,7 @@ def _bays(spec: dict, not_built=frozenset()) -> dict:
         add(c.get("from_bus"), k)
         add(c.get("to_bus"), k)
     for name, u in (spec.get("units") or {}).items():
-        if str(name) not in not_built:
+        if str(name) not in out_of_service:
             add(u.get("bus"))
     return n
 
@@ -510,7 +511,7 @@ def _no_fault_level(periods: str) -> str:
     return f"{word} {periods} had no fault level."
 
 
-def _switchgear(run: Path, spec: dict, not_built=frozenset()) -> list:
+def _switchgear(run: Path, spec: dict, out_of_service=frozenset()) -> list:
     sg = _read(
         run / cs.SWITCHGEAR_RATING_CSV,
         ("bus", "chosen_id", "governing", "flag", "skipped_periods"),
@@ -524,7 +525,7 @@ def _switchgear(run: Path, spec: dict, not_built=frozenset()) -> list:
             "declared_ka",
         ),
     )
-    bays = _bays(spec, not_built)
+    bays = _bays(spec, out_of_service)
     bus_kv = _bus_kv(spec)
     rows = []
     for r in sg.itertuples(index=False):
@@ -656,7 +657,7 @@ def _cables(run: Path) -> list:
     return rows
 
 
-def _units(spec: dict, not_built=frozenset()) -> list:
+def _units(spec: dict, out_of_service=frozenset()) -> list:
     rows = []
     for name, u in (spec.get("units") or {}).items():
         kind = u.get("kind")
@@ -666,8 +667,8 @@ def _units(spec: dict, not_built=frozenset()) -> list:
         e = _tagged(u.get("e_mwh"))
         rating, unit = (s, "MVA") if s is not None else (p, "MW")
         gov = "declared in the campus file" + (f" · {e:g} MWh" if e is not None else "")
-        if str(name) in not_built:
-            gov += " · not built in this solve"
+        if str(name) in out_of_service:
+            gov += " · not in service in this study"
         rows.append(
             _row(
                 kind=kind,
@@ -675,7 +676,7 @@ def _units(spec: dict, not_built=frozenset()) -> list:
                 location=str(u.get("bus")),
                 rating=rating,
                 unit=unit,
-                quantity=0 if str(name) in not_built else 1,
+                quantity=0 if str(name) in out_of_service else 1,
                 governing=gov,
                 source="declared",
             )
@@ -806,14 +807,14 @@ def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     filters, filter_assumptions = _filters(run)
     rows = _transformers(run, spec, lib) + _reactive(run) + filters
     missing = []
-    not_built = _not_built(run)
+    out_of_service = _out_of_service(run)
     if (run / cs.SWITCHGEAR_RATING_CSV).is_file() and (
         run / cs.CABLE_RATING_CSV
     ).is_file():
-        rows += _switchgear(run, spec, not_built) + _cables(run)
+        rows += _switchgear(run, spec, out_of_service) + _cables(run)
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
-    rows += _units(spec, not_built)
+    rows += _units(spec, out_of_service)
     if not expand and (run / LAYOUT_USED_FILE).is_file():
         rows = _fold(rows)
     for r in rows:

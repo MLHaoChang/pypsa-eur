@@ -486,7 +486,7 @@ def test_the_transformer_price_needs_hv_lv_and_rating_to_match(tmp_path):
     assert (tr["library_id"], tr["capex_eur"]) == ("OK", 2000.0)
 
 
-def test_a_unit_the_solve_builds_in_no_period_has_no_bay_and_says_so(tmp_path):
+def test_a_unit_in_service_in_no_period_has_no_bay_and_says_so(tmp_path):
     """E6-09: the campus file keeps the unit; a unit of one period is equipment."""
     run = _run(tmp_path)
     units = sorted(_spec()["campus"]["units"], key=lambda u: "LOAD" in u)
@@ -507,9 +507,9 @@ def test_a_unit_the_solve_builds_in_no_period_has_no_bay_and_says_so(tmp_path):
         assert bays(after, at) == bays(before, at) - (at == bus)
     said = {r["asset"]: (r["quantity"], r["governing"]) for r in after}
     assert said[units[0]][0] == 0
-    assert said[units[0]][1].endswith("not built in this solve")
+    assert said[units[0]][1].endswith("not in service in this study")
     assert all(
-        said[u][0] == 1 and "not built" not in said[u][1]
+        said[u][0] == 1 and "not in service" not in said[u][1]
         for u in units[1:]
         if u in said
     )

@@ -77,6 +77,17 @@ def test_a_unit_the_file_has_is_out_of_service_when_the_solve_does_not_build_it(
     assert set(got.get_group("pv")) == {1}
 
 
+def test_a_unit_that_is_switched_off_is_out_of_service_too():
+    """The table has 0 for it as for a unit that is not built, so no reader can name the cause from it."""
+    n, campus = hub(5.0), draft_campus(hub(5.0)).spec
+    n.storage_units["active"] = n.storage_units.index != "bess_new"
+    hourly, _ = campus_hourly(n, campus)
+    names = {k: u["pypsa_name"] for k, u in campus["campus"]["units"].items()}
+    got = hourly.assign(name=hourly["unit_id"].map(names)).groupby("name")["status"]
+    assert set(got.get_group("bess_new")) == {0}
+    assert set(got.get_group("electrolyser")) == {1}
+
+
 def test_the_power_a_solver_leaves_on_an_unbuilt_unit_is_not_carried_over():
     campus = draft_campus(hub(5.0)).spec
     n = hub(DUST)
