@@ -1944,12 +1944,12 @@ def _ride_through_row(n, sns, sns_p, units, req, l_c, gen, out_mw, storage) -> d
         steps = req["values"]["sustained_h"] / dt
         if abs(steps - round(steps)) > 1e-9 or round(steps) > len(sns_p):
             raise IslandRefusal("the ride-through window")
-        held = sum((np.clip(_solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
-                            - _e_min_pu(n, s) * _solved_nom(n, "StorageUnit", s) * float(n.storage_units.at[s, "max_hours"]),
-                            0.0, None) * float(n.storage_units.at[s, "efficiency_dispatch"]) for s in storage),
-                   np.zeros(len(sns_p)))
     except IslandRefusal:
         return dict.fromkeys(("shortfall_mwh", "ride_through_mwh"), math.nan)
+    held = np.zeros(len(sns_p))
+    for s in storage:
+        soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
+        held = held + _battery_room(n, s, _solved_nom(n, "StorageUnit", s), soc, soc)["energy_out_mwh"]
     left = sum((g["avail"] * g["nom"] for g in gen.values()), pd.Series(0.0, index=sns_p)) - out_mw
     lacks = np.clip(l_c.to_numpy(dtype=float) - left.to_numpy(dtype=float), 0.0, None)
     ahead = np.concatenate([lacks, lacks if all(bool(n.storage_units.at[s, "cyclic_state_of_charge"]) for s in storage)

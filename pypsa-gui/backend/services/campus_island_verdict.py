@@ -12,8 +12,8 @@ islanding fail without one. ``judge`` reads the tables the run wrote
 sensitivity: named, never a failure.
 
 E4 writes a row for each pickup block it reached and stops at one that does
-not settle, so its rows are counted against the blocks of the run's campus
-file; ``pickup_complete`` says whether the last one settled. A run made under
+not settle, so its rows are counted against the ``blocks`` its hour's load takes
+(the campus file's list where the row does not say); ``pickup_complete`` says whether the last one settled. A run made under
 another rule (``frequency.rule_changed``) is not judged.
 """
 

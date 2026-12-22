@@ -124,8 +124,16 @@ def test_the_battery_carries_only_the_missing_megawatt_and_answers_each_step_on_
     res = start(11.0, [battery()], shortfall_mwh=4.0, ride_through_mwh=5.0)
     assert [s["B"] for s in seen] == pytest.approx([0.0, 1.0, 1.0, 1.0, 1.0])
     assert [s["G"] for s in seen] == pytest.approx([0.0, 1.5, 4.0, 6.5, 9.0])
+    assert res.leans == "rests on the battery B, with 9.0 MW to spare"
     # 2.5 MW on 5 + 5 MW/Hz settles 0.25 Hz low, on the genset alone 0.5 Hz
     assert res.blocks[0].df_qss_hz == pytest.approx(-0.25, abs=1e-3)
+
+
+def test_a_start_with_nothing_to_spare_says_so():
+    """10 + 1 MW for 10.98 MW: 0.02 MW are left, shown as none; without a battery there is nothing to say."""
+    one = dataclasses.replace(battery(p_n=1.0), i_max_mw=1.0)
+    assert start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=5.0).leans == "rests on the battery B, with 0.0 MW to spare"
+    assert start(10.0, [one]).leans == "" and start(10.98, [one], shortfall_mwh=1.0, ride_through_mwh=0.0).leans == ""
 
 
 def test_a_battery_takes_no_part_where_the_gensets_are_enough():
@@ -229,7 +237,7 @@ def test_the_studys_ride_through_battery_makes_up_for_the_gensets_with_the_energ
         ih, iu = tables([11.0, 11.0], shortfall=4.0, held=held)
         st = F.campus_frequency_study(campus(), hourly(), [(2030, 0)], island_unit_hourly=iu, island_hourly=ih)
         return st.events[st.events["event"] == "E4"]
-    assert e4(9.0)["pickup_complete"].all()
+    assert e4(9.0)["pickup_complete"].all() and "rests on the battery BESS1" in e4(9.0).iloc[-1]["note"]
     for rows, lacks in ((e4(1.0), "1 MWh do not cover the 4 MWh missing"), (e4(math.nan), "energy is not known")):
         assert not rows["pickup_complete"].any() and F.failed(rows.iloc[-1]["ok"])
         assert f"{F.NOT_CARRIED}: the gensets left carry 10 MW of the 11 MW of critical load" in rows.iloc[-1]["binding"]

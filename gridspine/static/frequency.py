@@ -978,7 +978,8 @@ class BridgedStart:
     blocks). ``complete``: every block settled within its horizon.
     ``dropped`` names what N+k removed: a genset, or ``"NAME: 1 x U MW"``.
     ``steps`` holds the MW of each block of the hour's load; ``short`` says
-    why the units left cannot carry it, "" where they can."""
+    why the units left cannot carry it, "" where they can; ``leans`` names
+    the batteries a start rests on, with the MW left to spare, "" without."""
     trace: Trace
     ready_s: float
     block_times_s: list
@@ -988,6 +989,7 @@ class BridgedStart:
     dropped: list                # the gensets left out (N+k)
     steps: list = dataclasses.field(default_factory=list)
     short: str = ""
+    leans: str = ""
 
 
 def _scaled(g, f):
@@ -1187,9 +1189,13 @@ def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_h
         reasons.append(f"the batteries' {ride_through_mwh:.3g} MWh cover the {shortfall_mwh:.3g} MWh missing over the "
                        f"ride-through time, but not the {given:.2g} MWh they give in the load steps as well")
     complete = complete and not reasons
+    # the spare rounds down: 0.0 is never shown as more
+    leans = (f"rests on the {'battery' if len(batteries) == 1 else 'batteries'} {', '.join(b.name for b in batteries)}, "
+             f"with {math.floor(10.0 * max(0.0, left + room - load) + 1e-9) / 10.0:.1f} MW to spare"
+             if share and complete else "")
     return BridgedStart(trace, ready, times, per, complete,
                         _bridges(ups, bridge_s, ready + times[-1] if complete else math.inf), dropped, steps,
-                        "; ".join(reasons))
+                        "; ".join(reasons), leans)
 
 
 #: A load within this share of what the units carry is carried: the solve's
@@ -1351,7 +1357,7 @@ LEDGER += (
     "order of the pickup blocks, the last one cut to what is left; full first blocks are the larger steps, and a load "
     "that rises during a long outage is judged at its own hour",
     "frequency: in E4 the grid-forming ride-through batteries give only what the gensets left cannot carry, if they "
-    "hold, together, what the hours of sustained_h ask of them and what they give in the load steps",
+    "hold, together, what the hours of the ride-through time ask of them and what they give in the load steps",
     "frequency: E4 assumes secondary or load-share control restores f0 between pickup blocks, so each block "
     "starts from nominal at the accumulated loading (owner, 2026-10-14); N+k removes the k largest units, a "
     "genset's unit_mw where it has several",
@@ -2122,7 +2128,9 @@ def _study_hour(c, hour_key):
                            "t_nadir_s": m.t_nadir_s, "df_qss_hz": m.df_qss_hz, "t_return_s": m.t_return_s,
                            "trip_s": m.trip[0] if m.trip else None,
                            "ok": v.ok, "binding": v.binding, "worst": v.worst,
-                           "emt": "; ".join(emt_flags(m, limits, f0)), "note": paralleled if i == 0 else ""})
+                           "emt": "; ".join(emt_flags(m, limits, f0)), 
+                           "note": "; ".join(filter(None, [paralleled if i == 0 else "",
+                                                           res.leans if i == len(res.steps) - 1 else ""]))})
             if res.short:                                # the last block reached says what the units left lack
                 ev[-1] |= {"ok": False, "binding": "; ".join(filter(None, [ev[-1]["binding"], f"{NOT_CARRIED}: {res.short}"]))}
             for b in res.bridge:
@@ -2154,7 +2162,8 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
       running unit, ``largest_trip``, with the whole genset beside it) and E5 (the
       island's PV output lost); Q8 reruns E1 and E2 at each
       ``i_max_sensitivity_pu``;
-    * ``ups_bridged``: E4 with the ``pickup_blocks`` at N+k, and the bridge
+    * ``ups_bridged``: E4 on the hour's critical load of ``island_hourly``
+      (I3a; without it the whole list of ``pickup_blocks``) at N+k, and the bridge
       check on each UPS's e(t−1) (I3a's ``soc_start_mwh``, else ``e_mwh``);
     * ``planned``: E6 on the same ΔP_AC, its ramp time.
 
