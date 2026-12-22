@@ -343,6 +343,7 @@ def test_an_old_records_edit_still_reads_first(old):
 
 def test_a_stamped_record_reads_as_its_basis_says(old):
     assert _edited({**old, **RULE_STAMPS}, import_site()) is False
+    assert _edited({**old, **RULE_STAMPS}, None) is False  # needs no network
     assert _edited({**old, A.CAPACITY_RULE_KEY: "another"}, import_site()) is True
 
 

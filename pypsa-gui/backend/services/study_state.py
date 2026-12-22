@@ -294,8 +294,8 @@ def _link_steps_moved(n, solver_config) -> bool | None:
 
 
 #: ``(stamp key, stamp, whether a record is subject to the rule, whether the rule
-#: moves the figures: ``(network, solver config)`` to True, False or None)``, one row per engine rule that changed what
-#: a stored study says without an edit.
+#: moves the figures: ``(network, solver config)`` to True, False or None)``,
+#: one row per engine rule that changed what a stored study says without an edit.
 _ENGINE_RULES = (
     (activity.CAPACITY_RULE_KEY, activity.CAPACITY_RULE,
      _reads_link_capacity, _link_steps_moved),
@@ -313,8 +313,6 @@ def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=No
     if network is None:
         if ctx is None:
             ctx = PyPSAService.get_active_context()
-        if getattr(ctx, "network", None) is None:
-            return None
         solver_config = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
 
     def read(n):
