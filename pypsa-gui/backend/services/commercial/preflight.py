@@ -363,17 +363,18 @@ def _contract_warnings(n, cfg, dsr: dict) -> list[tuple[str, str, str, str, str]
                             f"Financial PPA {c.id!r} keeps paying (price − ref) at negative "
                             "prices, but the optimisation curtails there on the market price: "
                             "the dispatch is not optimal for the contract."))
-        if c.type == "ppa" and earns_export and not c.changes_dispatch and not financial \
+        if c.type == "ppa" and c.kind in ("pay_as_produced", "sleeved") and earns_export \
+                and not c.changes_dispatch and not financial \
                 and _lp.same_party(c.seller, cfg.site_party):
             sold = [a for a in c.asset_ids if a in onsite]
             if sold:
                 out.append(("warning", "commercial.ppa_export_double_count", "Generator",
                             sold[0],
                             f"The site ({cfg.site_party!r}) sells PPA {c.id!r}'s output of "
-                            f"{sold} behind the meter, and its exported share also earns the "
-                            f"export price through {cfg.export_link!r}: the same MWh is paid "
-                            "twice. Settle one of them, settle the PPA as financial, or let the "
-                            "PPA change dispatch."))
+                            f"{sold}, and its exported energy also earns the export price through "
+                            f"{cfg.export_link!r}. The investment case counts the contract's price "
+                            "for that energy, not both. The bill and the contracts table still "
+                            "show both, and the optimisation follows the export price."))
         if _lp.is_dispatch_ppa(c) and c.share != 1.0:
             out.append(("warning", "commercial.ppa_uncontracted_output_free", "", c.id,
                         f"PPA {c.id} covers {c.share:.0%} of the output of {', '.join(c.asset_ids)}. "

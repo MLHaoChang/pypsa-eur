@@ -40,6 +40,9 @@ CONTRACT_CLASS = "contract"
 # with the asset, −S·g not): part of the avoided-bill VALUE, never a cost of
 # the investment itself — the LCOE's asset costs skip it (WP4.6a review B1).
 DEGRADATION_SOURCE = "degradation"
+# The source of the line that takes the market revenue of a physical contract's energy off, while
+# the contract runs (E5-09): that energy earns the contract's price, not the market's as well.
+CONTRACT_MARKET_SOURCE = "contract_market"
 # The adapter's flag for an asset whose only cost is a `capital_cost`
 # back-calculation (IC S0b plan S1): its capex is not established, and the
 # engine gives this as the reason beside `overnight_cost_missing:<asset>`.

@@ -135,7 +135,9 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
     market from the base year. A CfD, or a PPA that holds it: financial, baseload, market plus
     premium.
     `contract_share` 1 (E5-10): the solve prices a contract on the share it covers. A
-    `changes_dispatch` PPA for a part of the output."""
+    `changes_dispatch` PPA for a part of the output.
+    `contract_paid_once` 1 (E5-09): energy sold under a physical contract earns the contract's
+    price only, not the export price as well. A physical PPA at a site that can export."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
     ppas = [c for c in contracts if contract_type(c) == "ppa"]
     cfds = [c for c in contracts if contract_type(c) == "cfd"]
@@ -145,6 +147,9 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
             c.get("settlement") == "financial" or c.get("kind") == "baseload"
             or c.get("pricing") == "market_plus_premium" for c in ppas),
         "contract_share": any(c.get("changes_dispatch") and c.get("share", 1.0) != 1.0 for c in ppas),
+        "contract_paid_once": (commercial or {}).get("export_link") and any(
+            c.get("kind") in ("pay_as_produced", "sleeved") and c.get("settlement") != "financial"
+            for c in ppas),
     }
     return {rule: 1 for rule, applies in rules.items() if applies}
 
