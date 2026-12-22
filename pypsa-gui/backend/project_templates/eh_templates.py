@@ -132,8 +132,9 @@ GRID_SUPPLY_FOR = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * 8760.0), 9)
 GRID_SUPPLY_MTTR_H = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * GRID_SUPPLY_SAIFI), 4)
 _GRID_SUPPLY_SOURCE = (
     "CEER-ECRB 7th Benchmarking Report on the Quality of Electricity and Gas "
-    "Supply (2022), Table 2-18, TSO SAIDI and SAIFI excluding exceptional "
-    "events, 2011-2018, median year")
+    "Supply (2022), Table 2-18, p. 79: Slovenia's transmission grid only "
+    "(110 kV and above), SAIDI and SAIFI excluding exceptional events, "
+    "2011-2018, median year")
 
 
 #: DC chain 04 (GK A Q1): what the load-side battery role costs the hourly study.
@@ -175,12 +176,11 @@ def grid_supply_outage_ledger() -> list[dict]:
     ]
 
 
-# ── The failure data of the site's own links (OUTAGE-DATA-1 to -3) ──────────
+# ── The failure data of the site's own links (OUTAGE-DATA-1 to -4) ──────────
 #
-#: The grid connection's failure rate and repair time (h), in every template that has one. No source
-#: was found: the ledger says so until published data replaces them (OUTAGE-DATA-3).
-GRID_CONNECTION_FOR = 0.002
-GRID_CONNECTION_MTTR_H = 12.0
+#: The failure rate and repair time (h) of a grid connection the published data do not cover: the site
+#: form's, below 110 kV. No source was found, and the ledger says so.
+UNSOURCED_CONNECTION = (0.002, 12.0)
 #: The hospital feeder's length (km). Assumed: the template has no drawing to read it from.
 HOSPITAL_FEEDER_KM = 1.0
 
@@ -214,13 +214,53 @@ def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, floa
             row("mttr", "mean time to repair", outage[1], "h", "mttr_hours")]
 
 
-def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connection",
-                           section: str = "connection") -> list[dict]:
+def grid_connection_outage(transformer: bool) -> tuple[float, float]:
+    """A grid connection's unavailability and repair time (h), from the balance-of-plant library: one 110 kV
+    circuit breaker and, where the voltage changes, one transformer with no spare (OUTAGE-DATA-4)."""
+    from services.adequacy.bop import grid_connection, unavailability
+
+    rate, repair = grid_connection(transformer)
+    return round(unavailability(rate, repair), 9), round(repair, 1)
+
+
+def unsourced_connection_ledger() -> list[dict]:
     """The rows that say the grid connection's failure data have no source."""
+    rate, repair = UNSOURCED_CONNECTION
     return _link_outage_rows(
-        link, name, "assumed, no source", (GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H), section,
-        f"Assumed, no source. The connection is out {GRID_CONNECTION_FOR * 100:g} % of the time, which is "
-        f"{GRID_CONNECTION_FOR * 8760:.1f} h/yr. Ask the network operator for the connection's outage record.")
+        "grid_import", "Grid connection", "assumed, no source", (rate, repair), "connection",
+        f"Assumed, no source. The connection is out {rate * 100:g} % of the time, which is "
+        f"{rate * 8760:.1f} h/yr. Ask the network operator for the connection's outage record.")
+
+
+def grid_connection_ledger(kv: float, transformer: bool, export: bool = False) -> list[dict]:
+    """The rows of a grid connection at ``kv`` whose failure data are survey averages. ``export``: the
+    site also exports through a link of its own, which is the same connection."""
+    rate, repair = outage = grid_connection_outage(transformer)
+    hours = f"{rate * 8760:.1f}" if transformer else f"{rate * 8760:.2f}"
+    note = ("Assumed for this site from survey averages, not its own record: one 110 kV circuit breaker "
+            "(one failure in 48 years, 15 h)")
+    if transformer:
+        note += (" and one transformer with no spare (one failure in 65 years, 1,178.5 h), together "
+                 f"{hours} h/yr. The repair time shown is the average over both kinds of failure.")
+    else:
+        note += f", {hours} h/yr. The voltage does not change here, so no transformer is counted."
+    if kv != 110.0:
+        note += f" The breaker value is for 110 kV; this connection is at {kv:g} kV."
+    if export:
+        note += " Import and export are one connection and fail together, so these values cover both."
+    note += (" The line or cable to the site is not counted; a buried cable would add about 0.18 h/yr per km "
+             "(above 15 kV) or 3.6 h/yr per km (110 kV).")
+    if transformer:
+        note += (" Other published values: 4.3 h/yr at 110 kV and 9.3 h/yr at 220 kV (German networks), 3.3 h/yr "
+                 "if the network operator holds a spare, 0.35 h/yr with two transformers.")
+    note += (" Ask the network operator for the connection's outage record. Sources, as reported in M.H.J. Bollen, "
+             "TU Eindhoven report 93-E-276 (1993): Kloeppel et al. 1990 for the breaker, p. 21")
+    note += ("; 1979 IEEE survey for the transformer, Table 3, p. 7; Kloeppel et al. for the German "
+             "transformers, p. 5." if transformer else ".")
+    return _link_outage_rows(
+        "grid_import", "Grid connection",
+        "survey average, one transformer, no spare" if transformer else "survey average, circuit breaker only",
+        outage, "connection", note)
 
 
 #: What the simulation's weekly restart does to the staged campus's figure (GK A O2): measured on 4,000 and
@@ -258,12 +298,12 @@ def _hospital_feeder_ledger() -> list[dict]:
         "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
 
-#: The templates' links to the grid with failure data: template → (link, its name, its section).
-_GRID_CONNECTION_LINKS = {
-    **{tid: (("grid_import", "Grid connection", "connection"),) for tid in (
-        "eh_datacenter", "eh_datacenter_staged", "eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged",
-        "eh_concentrator_staged")},
-    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection"), ("grid_export", "Grid export", "assets")),
+#: The templates' grid connections with failure data: template → its voltage on the grid side (kV), whether a
+#: transformer is in it, and whether the site also exports through it.
+_GRID_CONNECTIONS = {
+    "eh_datacenter": (132.0, True), "eh_datacenter_staged": (132.0, True),
+    "eh_h2_hub": (220.0, True), "eh_h2_hub_staged": (220.0, True), "eh_ammonia_staged": (220.0, True),
+    "eh_concentrator_staged": (110.0, True), "eh_ipp_hybrid": (110.0, False, True),
 }
 
 
@@ -275,8 +315,8 @@ def outage_ledger(template_id: str) -> list[dict]:
         rows += _site_transformer_ledger(template_id)
     if template_id in ("eh_microgrid", "eh_microgrid_staged"):
         rows += _hospital_feeder_ledger()
-    for link in _GRID_CONNECTION_LINKS.get(template_id, ()):
-        rows += grid_connection_ledger(*link)
+    if template_id in _GRID_CONNECTIONS:
+        rows += grid_connection_ledger(*_GRID_CONNECTIONS[template_id])
     return rows
 
 
@@ -832,7 +872,7 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["it_bus", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
+    _outage(n, "links", "grid_import", *grid_connection_outage(transformer=True))
     # Site transformer failure islands the IT bus onto its UPS: a Class-B
     # mode fmea_top should rank.
     _outage(n, "links", "site_transformer", *site_transformer_outage())
@@ -1748,7 +1788,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["electrolyser", "eh_role"] = "electrolyser"
     n.links.at["fuel_cell", "eh_role"] = "fuel_cell"
     # Link outage data → Class-B contingencies for fmea_top.
-    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
+    _outage(n, "links", "grid_import", *grid_connection_outage(transformer=True))
     _outage(n, "links", "electrolyser", 0.04, 48.0)
     _outage(n, "links", "fuel_cell", 0.05, 36.0)
     # The hub as it stands is in service and sunk, as the island's below:

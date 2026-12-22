@@ -117,6 +117,14 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         replace_source="1979 IEEE survey, 192 h to replace with a spare, an "
         f"estimate for work around the clock, {_BOLLEN}, Table 3, p. 7",
     ),
+    "hv_circuit_breaker_110kv": BopDefault(
+        "Circuit breaker, 110 kV",
+        1.0 / 48.0,
+        15.0,
+        "Kloeppel et al. 1990, German networks, open 110 kV circuit breaker, "
+        f"one failure in 48 years, {_BOLLEN}, p. 21",
+        f"Kloeppel et al. 1990, 15 h per failure, {_BOLLEN}, p. 21",
+    ),
     "mv_cable_per_km": BopDefault(
         "MV cable, buried, per km",
         1.0 / 49.4,
@@ -257,6 +265,20 @@ def cable_feeder(length_km: float) -> tuple[float, float]:
             (km * cable.failure_rate_per_year, cable.mttr_hours),
             (2.0 * end.failure_rate_per_year, end.mttr_hours),
         ]
+    )
+
+
+def grid_connection(transformer: bool) -> tuple[float, float]:
+    """``(λ, r)`` of a site's connection to the grid, from the library: one
+    110 kV circuit breaker and, with ``transformer``, one transformer above
+    10 MVA repaired with no spare. ``r`` is the mean over both kinds of
+    failure. The line or cable to the site is not counted."""
+    kinds = ["hv_circuit_breaker_110kv"]
+    if transformer:
+        kinds.append("power_transformer_above_10mva")
+    rows = [_row(k) for k in kinds]
+    return series_rate_and_repair(
+        [(row.failure_rate_per_year, row.mttr_hours) for row in rows]
     )
 
 

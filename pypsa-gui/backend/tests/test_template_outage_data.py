@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""OUTAGE-DATA-1 to -3: where the templates' failure data come from.
+"""OUTAGE-DATA-1 to -4: where the templates' failure data come from.
 
-The data centre's transformer and the microgrid's hospital feeder carry
-published values, computed by ``services.adequacy.bop`` (no copied number).
-The grid connection's 0.2 % has no source yet and says so in every template
-that has it, on the shipped years and on entered ones.
+The data centre's transformer, the microgrid's hospital feeder and the grid
+connection carry published values, computed by ``services.adequacy.bop`` (no
+copied number), on the shipped years and on entered ones. Only the site form's
+connections below 110 kV have no source, and say so.
 """
 
 from __future__ import annotations
@@ -158,35 +158,95 @@ def test_the_feeder_row_s_figures_follow_from_the_library():
     [(t, False) for t in GRID_IMPORT]
     + [(t, True) for t in GRID_IMPORT if t in ENTERED],
 )
-def test_the_grid_connection_says_it_has_no_source(tid, entered):
-    # OUTAGE-DATA-3 until published data replaces it.
+def test_the_grid_connection_is_a_breaker_and_a_transformer_where_the_voltage_changes(
+    tid, entered
+):
     rows = _rows(tid, ENTERED[tid] if entered else None)
     n = T.BUILDERS[tid]()
-    links = ["grid_import"] + (["grid_export"] if tid == "eh_ipp_hybrid" else [])
-    for link in links:
-        rate, mttr = rows[f"{link}_outage_rate"], rows[f"{link}_mttr"]
-        assert (rate["value"], mttr["value"]) == (0.002, 12.0)
-        assert n.links.at[link, "outage_rate_value"] == rate["value"]
-        assert n.links.at[link, "mttr_hours"] == mttr["value"]
-        for r in (rate, mttr):
-            assert r["source"] == "assumed" and r["entity"] == link
-            assert "assumed, no source" in r["label"]
-            assert r["note"] == (
-                "Assumed, no source. The connection is out 0.2 % of the time, which is "
-                "17.5 h/yr. Ask the network operator for the connection's outage record."
-            )
+    link = n.links.loc["grid_import"]
+    kv, site_kv = n.buses.loc[[link["bus0"], link["bus1"]], "v_nom"]
+    transformer = bool(kv != site_kv)
+    lam, repair = bop.grid_connection(transformer)
+    rate, mttr = rows["grid_import_outage_rate"], rows["grid_import_mttr"]
+    assert link["outage_rate_value"] == rate["value"]
+    assert link["mttr_hours"] == mttr["value"]
+    assert rate["value"] == pytest.approx(bop.unavailability(lam, repair), abs=1e-9)
+    assert mttr["value"] == round(repair, 1)
+    hours = "18.4 h/yr" if transformer else "0.31 h/yr"
+    assert f"{rate['value'] * HOURS:.{1 if transformer else 2}f} h/yr" == hours
+    for r in (rate, mttr):
+        note = r["note"]
+        assert (r["source"], r["entity"]) == ("assumed", "grid_import")
+        assert note.startswith("Assumed for this site from survey averages")
+        assert hours in note and "one failure in 48 years, 15 h" in note
+        assert "line or cable to the site is not counted" in note
+        assert "93-E-276 (1993)" in note and "p. 21" in note
+        assert ("no spare" in r["label"]) is transformer
+        assert ("one failure in 65 years, 1,178.5 h" in note) is transformer
+        assert ("Table 3, p. 7" in note) is transformer
+        # The breaker value is for 110 kV: said wherever the connection is not.
+        assert (f"this connection is at {kv:g} kV" in note) is (kv != 110.0)
 
 
-def test_the_site_form_marks_its_grid_connection_too():
-    p = site.site_params({"site_type": "hospital"})
+def test_the_connection_note_s_range_follows_from_its_sources():
+    # Bollen 93-E-276: transformer 110 kV 1/30 a year, 120 h, and 220 kV 1/20, 180 h (p. 5);
+    # cable above 15 kV 1/90.7 per km, 16 h (p. 94); 110 kV cable 1/11 per km, 40 h.
+    breaker = bop.BOP_LIBRARY["hv_circuit_breaker_110kv"]
+    survey = bop.BOP_LIBRARY["power_transformer_above_10mva"]
+    b = (breaker.failure_rate_per_year, breaker.mttr_hours)
+
+    def hours(*parts):
+        return bop.unavailability(*bop.series_rate_and_repair([b, *parts])) * HOURS
+
+    spare = (survey.failure_rate_per_year, survey.replace_hours)
+    one = bop.unavailability(survey.failure_rate_per_year, survey.mttr_hours)
+    assert (b[0] * 48, b[1]) == (pytest.approx(1.0), 15.0)
+    note = _rows("eh_h2_hub")["grid_import_mttr"]["note"]
+    for value, text in (
+        (hours((1 / 30, 120.0)), "4.3 h/yr at 110 kV"),
+        (hours((1 / 20, 180.0)), "9.3 h/yr at 220 kV"),
+        (hours(spare), "3.3 h/yr if the network operator holds a spare"),
+        (hours() + one**2 * HOURS, "0.35 h/yr with two transformers"),
+        (16 / 90.7, "0.18 h/yr per km (above 15 kV)"),
+        (40 / 11, "3.6 h/yr per km (110 kV)"),
+    ):
+        stated = text.split(" ")[0]
+        assert f"{value:.{len(stated.split('.')[1])}f}" == stated
+        assert text in note
+
+
+def test_the_hybrid_plant_s_two_meters_are_one_connection():
+    rows = _rows("eh_ipp_hybrid")
+    n = T.BUILDERS["eh_ipp_hybrid"]()
+    assert not [item for item in rows if item.startswith("grid_export_")]
+    assert n.links.loc["grid_export", ["outage_rate_value", "mttr_hours"]].isna().all()
+    for item in ("grid_import_outage_rate", "grid_import_mttr"):
+        assert (
+            "Import and export are one connection and fail together"
+            in rows[item]["note"]
+        )
+
+
+@pytest.mark.parametrize("mw, sourced", [(30.0, False), (31.0, True)])
+def test_the_site_form_uses_the_published_values_at_110_kv_only(mw, sourced):
+    p = site.site_params({"site_type": "hospital", "connection_mw": mw})
     rows = {r["item"]: r for r in site.template_meta(p)["ledger"]}
     n = site.build_eh_site(p)
-    for item, field in (
-        ("grid_import_outage_rate", "outage_rate_value"),
-        ("grid_import_mttr", "mttr_hours"),
+    outage = T.grid_connection_outage(transformer=True) if sourced else (0.002, 12.0)
+    assert bool(n.buses.at["grid", "v_nom"] == 110.0) is sourced
+    for item, field, value in zip(
+        ("grid_import_outage_rate", "grid_import_mttr"),
+        ("outage_rate_value", "mttr_hours"),
+        outage,
     ):
-        assert rows[item]["value"] == n.links.at["grid_import", field]
-        assert "assumed, no source" in rows[item]["label"]
+        assert rows[item]["value"] == n.links.at["grid_import", field] == value
+        assert ("assumed, no source" in rows[item]["label"]) is not sourced
+
+
+def test_the_grid_supply_says_its_table_is_one_country():
+    for item in ("grid_supply_outage_rate", "grid_supply_mttr"):
+        note = _rows("eh_datacenter")[item]["note"]
+        assert "Table 2-18, p. 79: Slovenia's transmission grid only" in note
 
 
 def test_no_template_marks_a_link_it_does_not_have():
@@ -203,7 +263,7 @@ def test_no_template_marks_a_link_it_does_not_have():
         ("eh_datacenter", "site_transformer_outage_rate", "0.207 %"),
         ("eh_microgrid", "hospital_feeder_outage_rate", "0.0222 %"),
         ("eh_datacenter", "grid_supply_outage_rate", "0.000751 %"),
-        ("eh_datacenter", "grid_import_outage_rate", "0.2 %"),
+        ("eh_datacenter", "grid_import_outage_rate", "0.21 %"),
     ],
 )
 def test_an_outage_rate_shows_in_percent_to_three_figures_and_binds_them_all(
@@ -255,7 +315,7 @@ def test_other_rows_keep_their_digits():
     [
         ("eh_datacenter", "site_transformer_mttr", "1,178.5 h"),
         ("eh_microgrid", "hospital_feeder_mttr", "93.4506 h"),
-        ("eh_datacenter", "grid_import_mttr", "12 h"),
+        ("eh_datacenter", "grid_import_mttr", "509.2 h"),
     ],
 )
 def test_a_repair_time_groups_its_thousands_in_the_to_check_list(tid, item, text):

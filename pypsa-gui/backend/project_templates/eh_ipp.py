@@ -112,8 +112,8 @@ def profiles(year: int = YEAR) -> tuple[pd.Series, pd.Series]:
     return (pd.Series(wind.to_numpy(dtype=float), index=idx), pd.Series(pv, index=idx))
 
 
-def _cpu_stable_fn():
-    """``eh_templates._cpu_stable`` (the one copy), via the module key eh_site uses."""
+def _templates():
+    """The ``eh_templates`` module, via the module key eh_site uses."""
     key = "_eh_templates_for_site"
     mod = sys.modules.get(key)
     if mod is None:
@@ -122,7 +122,7 @@ def _cpu_stable_fn():
         mod = importlib.util.module_from_spec(spec)
         sys.modules[key] = mod
         spec.loader.exec_module(mod)
-    return mod._cpu_stable
+    return mod
 
 
 def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
@@ -136,7 +136,7 @@ def price_shape(case: str = "base", year: int = YEAR) -> pd.Series:
     if case == "cannibalised":
         s["solar_dip"] = CANNIBALISED_SOLAR_DIP
     rng = np.random.default_rng(PRICE_SEED)
-    stable = _cpu_stable_fn()
+    stable = _templates()._cpu_stable
     # Array np.exp/np.sin/np.cos last bit depends on the CPU's SIMD kernel; the exact fingerprint hashes
     # float.hex, so round right after the call (#1881, _cpu_stable).
     p = (s["level"] + s["winter"] * stable(np.cos(2 * np.pi * (doy - 15) / 365.25))
@@ -219,13 +219,10 @@ def _tag(n) -> None:
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The export meter carries no role: `export_link` names it (7a), and `grid_export` is no
     # Energy Hub role, so the Link form would refuse every edit of a Link tagged with it.
-    # Outage data on the meter (a POI outage costs the export): the FMEA ranks it.
-    for link in ("grid_import", "grid_export"):
-        for col, default in (("outage_rate_value", float("nan")), ("mttr_hours", float("nan"))):
-            if col not in n.links.columns:
-                n.links[col] = default
-        n.links.at[link, "outage_rate_value"] = 0.002
-        n.links.at[link, "mttr_hours"] = 12.0
+    # One connection, metered by two Links: its outage data sit on the import Link, and the failure
+    # ranking closes the export with it (`sweep.connection_partners`). No voltage change, no transformer.
+    T = _templates()
+    T._outage(n, "links", "grid_import", *T.grid_connection_outage(transformer=False))
 
 
 # ── Commercial and finance (spec §6, §8.3a; every value lives in section 7) ─

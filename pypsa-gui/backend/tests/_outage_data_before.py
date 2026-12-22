@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""The failure data that OUTAGE-DATA-1 replaced.
+"""The failure data that OUTAGE-DATA-1 and -4 replaced.
 
 Several tests compare a template's build with a digest recorded on an earlier
 master, to prove that some other feature changed nothing. They put these values
@@ -10,7 +10,12 @@ byte is still checked. ``test_template_outage_data.py`` checks today's values.
 
 from __future__ import annotations
 
-FORMER = {"site_transformer": (0.005, 72.0), "hospital_feeder": (0.01, 8.0)}
+FORMER = {
+    "site_transformer": (0.005, 72.0),
+    "hospital_feeder": (0.01, 8.0),
+    "grid_import": (0.002, 12.0),
+    "grid_export": (0.002, 12.0),
+}
 
 
 def with_former_outage_data(n):

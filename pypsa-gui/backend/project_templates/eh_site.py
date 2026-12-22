@@ -579,6 +579,12 @@ def candidate_names(p: dict) -> list[str]:
             for k in ("genset", "bess", "pv") if p["candidates"][k]["enabled"]]
 
 
+def _grid_kv(p: dict) -> float:
+    """The grid's voltage at the connection: 110 kV above 30 MW, with a transformer to the site's 20 kV,
+    else 20 kV. The published failure data cover the first (OUTAGE-DATA-4)."""
+    return 110.0 if p["connection_mw"] > 30.0 else 20.0
+
+
 def build_eh_site(params: dict | None = None) -> pypsa.Network:
     """The generic site for ``params`` (checked through ``site_params``).
 
@@ -596,7 +602,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     for c, co2 in (("AC", 0.0), (fuel_carrier, fuel_co2), ("solar", 0.0), ("battery", 0.0),
                    ("grid", 0.35)):
         n.add("Carrier", c, co2_emissions=co2)
-    v_grid = 110.0 if p["connection_mw"] > 30.0 else 20.0
+    v_grid = _grid_kv(p)
     v_site = 20.0 if p["connection_mw"] > 10.0 else 10.0
     n.add("Bus", "grid", v_nom=v_grid, carrier="AC", x=0.0, y=0.0)
     n.add("Bus", "site_mv", v_nom=v_site, carrier="AC", x=0.0, y=0.0)
@@ -654,7 +660,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["site_mv", "eh_ibr_mva"] = ibr
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    _T._outage(n, "links", "grid_import", _T.GRID_CONNECTION_FOR, _T.GRID_CONNECTION_MTTR_H)
+    _T._outage(n, "links", "grid_import",
+               *(_T.grid_connection_outage(transformer=True) if v_grid == 110.0 else _T.UNSOURCED_CONNECTION))
     for feeder in CRITICAL_FEEDERS:
         _T._outage(n, "links", feeder, 0.005, 72.0)
 
@@ -951,7 +958,8 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                      "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
                      "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
                      "switchboard, set their share in Common-cause groups in Results."},
-            *_T.grid_connection_ledger(),
+            *(_T.grid_connection_ledger(110.0, transformer=True) if _grid_kv(p) == 110.0
+              else _T.unsourced_connection_ledger()),
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "

@@ -145,52 +145,26 @@
       "entity": "grid_import",
       "field": "outage_rate_value",
       "item": "grid_import_outage_rate",
-      "label": "Grid import outage rate (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "label": "Grid connection outage rate (survey average, circuit breaker only)",
+      "note": "Assumed for this site from survey averages, not its own record: one 110 kV circuit breaker (one failure in 48 years, 15 h), 0.31 h/yr. The voltage does not change here, so no transformer is counted. Import and export are one connection and fail together, so these values cover both. The line or cable to the site is not counted; a buried cable would add about 0.18 h/yr per km (above 15 kV) or 3.6 h/yr per km (110 kV). Ask the network operator for the connection's outage record. Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): Kloeppel et al. 1990 for the breaker, p. 21.",
       "panel": null,
       "section": "connection",
       "source": "assumed",
       "unit": "p.u. (FOR)",
-      "value": 0.002
+      "value": 3.5672e-05
     },
     {
       "component": "Link",
       "entity": "grid_import",
       "field": "mttr_hours",
       "item": "grid_import_mttr",
-      "label": "Grid import mean time to repair (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
+      "label": "Grid connection mean time to repair (survey average, circuit breaker only)",
+      "note": "Assumed for this site from survey averages, not its own record: one 110 kV circuit breaker (one failure in 48 years, 15 h), 0.31 h/yr. The voltage does not change here, so no transformer is counted. Import and export are one connection and fail together, so these values cover both. The line or cable to the site is not counted; a buried cable would add about 0.18 h/yr per km (above 15 kV) or 3.6 h/yr per km (110 kV). Ask the network operator for the connection's outage record. Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): Kloeppel et al. 1990 for the breaker, p. 21.",
       "panel": null,
       "section": "connection",
       "source": "assumed",
       "unit": "h",
-      "value": 12.0
-    },
-    {
-      "component": "Link",
-      "entity": "grid_export",
-      "field": "outage_rate_value",
-      "item": "grid_export_outage_rate",
-      "label": "Grid export outage rate (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
-      "panel": null,
-      "section": "assets",
-      "source": "assumed",
-      "unit": "p.u. (FOR)",
-      "value": 0.002
-    },
-    {
-      "component": "Link",
-      "entity": "grid_export",
-      "field": "mttr_hours",
-      "item": "grid_export_mttr",
-      "label": "Grid export mean time to repair (assumed, no source)",
-      "note": "Assumed, no source. The connection is out 0.2 % of the time, which is 17.5 h/yr. Ask the network operator for the connection's outage record.",
-      "panel": null,
-      "section": "assets",
-      "source": "assumed",
-      "unit": "h",
-      "value": 12.0
+      "value": 15.0
     }
   ],
   "name": "Renewables IPP with battery",
