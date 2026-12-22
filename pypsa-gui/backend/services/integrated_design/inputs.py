@@ -106,18 +106,15 @@ def files(project_dir, into=None) -> dict[str, str | None]:
     return out
 
 
-def _set_value(value: Any) -> Any:
+def _set_value(value: Any) -> str | None:
     """``value`` as it is hashed, None when the cell says nothing: saving a network fills a column with blanks and
-    False, which changes no input. 0 is a value."""
+    False, which changes no input. 0 is a value, and so is an infinity, which an import can hold."""
     value = value.item() if hasattr(value, "item") else value
     if value is None or value is False or value == "":
         return None
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        value = float(value)
-        if math.isfinite(value):
-            return value
-        return None if math.isnan(value) else str(value)
-    return value if isinstance(value, (bool, str)) else str(value)
+    if isinstance(value, (int, float)):
+        return None if math.isnan(value) else float(value).hex()
+    return str(value)
 
 
 def outage_inputs(n) -> dict[str, dict]:

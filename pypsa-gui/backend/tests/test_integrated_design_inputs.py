@@ -7,6 +7,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,12 +17,15 @@ import pandas as pd
 import pypsa
 import pytest
 
+from project_templates import eh_templates
+from routers import projects
 from services import grid_code_setting, solve_capture, study_chain
 from services.adequacy import ram_inputs
 from services.adequacy.eh_columns import eh_columns_for
 from services.integrated_design import inputs, store
 from services.project_context import ProjectContext
 from services.provenance_graph import runs
+from tests import _year_base
 
 MARKER = "eh_template.json"
 #: The columns that only a reliability run reads, and the modules that turn outages into hours. Written out, so one that
@@ -46,6 +50,17 @@ RULE_MODULES = {
     "services.adequacy.maintenance",
     "services.adequacy.eh_stages",
 }
+TEMPLATES = (
+    "eh_ammonia_staged",
+    "eh_concentrator_staged",
+    "eh_datacenter",
+    "eh_datacenter_staged",
+    "eh_h2_hub",
+    "eh_h2_hub_staged",
+    "eh_ipp_hybrid",
+    "eh_microgrid",
+    "eh_microgrid_staged",
+)
 #: A value for each kind of column, other than what a blank one says.
 OTHER = {"bool": True, "number": 3.0, "float": 3.0, "int": 3}
 
@@ -334,6 +349,19 @@ def _touch_settings(ctx):
 def test_a_design_that_nothing_changed_is_current(ctx, tmp_path):
     _record(ctx, inputs.take(ctx, ctx.storage_dir, tmp_path / "run"))
     assert _state(ctx) == (store.CURRENT, ())
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_design_of_every_shipped_template_is_stored_and_read_back(tmp_path, template):
+    d = tmp_path / template
+    shutil.copytree(projects._PROJECT_TEMPLATES_DIR / template, d)
+    # The concentrator on its first period: its full plan is large, and the pins are the same.
+    n = _year_base.build_for_solve(eh_templates, template)
+    ctx = ProjectContext(network=n, storage_dir=str(d))
+    _record(ctx, inputs.take(ctx, d, tmp_path / "run"))
+    assert _state(ctx) == (store.CURRENT, ())
+    _touch_rate(ctx)
+    assert _state(ctx) == (store.OUT_OF_DATE, ("pin:outage_inputs",))
 
 
 @pytest.mark.parametrize(
