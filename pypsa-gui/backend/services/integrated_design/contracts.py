@@ -2077,9 +2077,7 @@ class Result:
         for i in up.confirmed.indices:
             was = before.get((*i.scope, i.period))
             _need(
-                was is None
-                or was.state != JUDGED
-                or set(was.sized) == set(i.sized),
+                was is None or was.state != JUDGED or set(was.sized) == set(i.sized),
                 "the confirmation shows the effects of known size of the chosen set",
             )
             if was is not None and was.proof is not None:
