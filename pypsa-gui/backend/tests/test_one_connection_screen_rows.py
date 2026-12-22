@@ -226,6 +226,24 @@ def test_a_resonance_row_does_not_repeat_that_no_normal_case_was_given():
     ]
 
 
+def test_the_scan_shows_every_resonance_without_the_repeated_note(tmp_path):
+    from gridspine.drivers import campus_study as cs
+    from gridspine.static.harmonic_scan import NO_NORMAL
+
+    pd.DataFrame(
+        {"case": ["intact", "TR1 out"], "note": [f"high; {NO_NORMAL}", NO_NORMAL]}
+    ).to_csv(tmp_path / cs.HARMONIC_RESONANCE_CSV, index=False)
+    envelope = {c: [1.0] for c in ("h", "z_max_ohm", "x_min_ohm", "x_max_ohm")}
+    pd.DataFrame(envelope).to_csv(tmp_path / cs.HARMONIC_ENVELOPE_CSV, index=False)
+    (tmp_path / ce.HARMONIC_SCAN_META).write_text(json.dumps({"notes": [NO_NORMAL]}))
+    scan = ce._harmonic_scan_results(tmp_path)
+    assert scan["resonance"] == [
+        {"case": "intact", "note": "high"},
+        {"case": "TR1 out", "note": None},
+    ]
+    assert len(scan["notes"]) == 1
+
+
 @pytest.mark.parametrize("judged", [False, True])
 def test_the_filter_design_names_its_pairs_only_where_it_is_not_judged(
     tmp_path, judged

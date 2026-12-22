@@ -407,7 +407,9 @@ def test_a_nameless_cable_beside_a_named_one_stands_for_links_between_the_same_b
     assert unstated_connections(n, spec) == {}
     # two cables that both draw power in are no pair
     n = plant(texts=None)
-    n.links.loc["grid_export", ["bus0", "bus1"]] = n.links.loc["grid_import", ["bus0", "bus1"]].tolist()
+    n.links.loc["grid_export", ["bus0", "bus1"]] = n.links.loc[
+        "grid_import", ["bus0", "bus1"]
+    ].tolist()
     assert unstated_connections(n, spec) == {}
 
 
