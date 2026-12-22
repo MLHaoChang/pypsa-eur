@@ -465,14 +465,23 @@ def test_a_study_without_the_scenario_is_no_study_of_it(tmp_path):
     (d / "campus_electrical").mkdir()
     stored = {"variants": {"baseline": {"status": "ok", "condition": "optimal"}}}
     (d / "campus_electrical" / "island_study.json").write_text(json.dumps(stored))
-    ride = _rows(G.grid_readiness(d, n, PROFILE))["ride_through:ups_bridged"]
-    assert (ride["verdict"], ride["note"]) == ("unknown", f"{G.NO_ISLAND_STUDY}.")
+    rows = _rows(G.grid_readiness(d, n, PROFILE))
+    for row in (rows["ride_through:ups_bridged"], rows["fuel_on_site"]):
+        assert (row["verdict"], row["note"]) == ("unknown", f"{G.NO_ISLAND_STUDY}.")
 
 
-def test_a_failed_case_without_a_reason_gives_its_status(tmp_path):
-    ride, _ = _card(tmp_path, {"status": "infeasible"})
+@pytest.mark.parametrize(
+    "extra, words",
+    [
+        ({}, "infeasible"),
+        ({"condition": "infeasible_or_unbounded"}, "infeasible_or_unbounded"),
+        ({"condition": "infeasible_or_unbounded", "reason": "Why."}, "Why"),
+    ],
+)
+def test_a_failed_case_gives_its_reason_else_how_it_ended(tmp_path, extra, words):
+    ride, _ = _card(tmp_path, {"status": "infeasible", **extra})
     assert ride["verdict"] == "fail" and ride["note"].endswith(
-        "case: infeasible. The study is the stored one, re-run it after a network edit."
+        f"case: {words}. The study is the stored one, re-run it after a network edit."
     )
 
 
