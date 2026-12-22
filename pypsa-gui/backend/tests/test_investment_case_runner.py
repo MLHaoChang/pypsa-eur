@@ -591,3 +591,15 @@ def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
     from services.finance.investment_case_runner import case_rules
 
     assert case_rules({"contracts": [contract]}) == {r: 1 for r in rules}
+
+
+@pytest.mark.parametrize("kind, terms, twice", [
+    ("pay_as_produced", {}, True), ("sleeved", {"pricing": "market_plus_premium"}, True),
+    ("pay_as_produced", {"settlement": "financial"}, False), ("as_consumed_btm", {}, False),
+    ("baseload", {}, False)])
+def test_the_paid_once_rule_reaches_a_physical_contract_at_a_site_that_exports(kind, terms, twice):
+    from services.finance.investment_case_runner import case_rules
+
+    com = {"contracts": [{"type": "ppa", "kind": kind, **terms}], "export_link": "export"}
+    assert ("contract_paid_once" in case_rules(com)) is twice
+    assert "contract_paid_once" not in case_rules({**com, "export_link": None})

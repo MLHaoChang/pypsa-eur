@@ -614,7 +614,8 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df,
                 f"ppa_not_matched:{','.join(sorted(named))}",
                 " and ".join(f"Contract {i} sells {v:,.0f} MWh a year" for i, v in sorted(named.items()))
                 + " that did not leave the site in the same hour, so the case cannot say what that "
-                  "energy earned. Settle it on the energy that leaves the site, or as financial")
+                  "energy earned. Settle the contract as financial, or lower the share of the "
+                  "output it covers")
     growth = fin.escalation.get(REFERENCE_CLASS)
     return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
                   for y, v in by_year.items()} for key, by_year in amounts.items()}
