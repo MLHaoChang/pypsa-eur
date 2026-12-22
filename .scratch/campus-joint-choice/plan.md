@@ -3,7 +3,7 @@
 
 # The joint optimisation chooses the campus's electrical assets (E8-21 to E8-24, E8-27)
 
-Status: plan, waits for GK GridSpine
+Status: slice 1 has a GO with conditions (GK GridSpine, 22 December, on 5484b24ac3); slice 2 waits for the owner's two answers
 
 Findings: `claude/engine-check-e8-loops` @978f510ba7, `.scratch/engine-check-2026-12-22/issues/e8-21` to `e8-24`. Direction from the coordinator: one optimisation, accuracy before speed, up to 24 h. The joint optimisation decides by default; the pick need by need is its start value and a named fallback, never "least cost".
 
@@ -55,3 +55,19 @@ It is a loop of linear models around the AC point, so it proves no global optimu
 ## Not in this work
 
 A proof of the global optimum. Several hours at once, cables and switchgear in the enumeration: the finder did not cover them; slice 1 adds one case with two hours. The pick's own sizing of the bank for the old transformer stays, because it is only a start value.
+
+## GK GridSpine's conditions (22 December)
+
+**Answers.** (1) The joint rule for the banks. The result names the remaining distance to the band in Mvar, per direction, with its hour. The page says that the study's recommended Mvar is an estimate with margin. (2) The pick's costs, marked preliminary, and also "incomplete" with the needs named when the pick has unmet ones. An out-of-date joint result is never used in the case. The mark goes wherever the cost goes: report, export, chat. (3) No limit in MW; time grows with needs x candidates x hours x outage cases. Also measure a layout with many deployment units, a weak grid where the start value does not converge, and a site of about 100 kW. If a design there passes on the fixed Mvar tolerances alone, file it; no change here.
+
+**Slice 1**
+- A. Raising a need that does not cure its check: back to the cheapest candidate with the best result, marked as not met. Test: a transformer group without a candidate that causes a low voltage; no banks bought in vain.
+- B. A step count whose load flow does not solve is skipped, and the hour stays when another count solves. Test. The docstring says that a setting that needs the inverters on the other side is not tried.
+- C. The PR lists, for the nine templates, hours outside the band whose figures change without coming into it, and the purchases that change.
+- D. "Not complete" is its own state. `feasible` stays false, the unmet need's checks are named, and any other failing check counts against the design. The PR lists every reader of `feasible` and `c8_feasible`.
+- E. After #3125 a reactive need can be without a size. It has no candidates, takes the E8-27 path and reads "not sized", never "not needed". Test on the merged code.
+- F. The joint optimisation crashes on master when the pick has an hour without a solution (`campus_milp.py:586`). #3125's builder fixes it next; land after it.
+- G. A stopped, cancelled or capped joint run gives its best passing design with that reason named.
+- H. Tests that compare with the enumeration keep literals for cost and choice.
+
+Base slice 1 on master after #3118 and #3125; #3107 and the sizing PR of issue 24 change the same files. A redundant unit is never taken away (question 4, from the grid side).
