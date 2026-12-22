@@ -381,10 +381,12 @@ def test_the_chat_create_tool_stores_the_marks_and_architecture_ac(
     """C2, P2: chat's create tool goes through the same handler as the route
     (and the wizard): an omitted architecture is "ac", every field assumed."""
     from services import chat_tools
+    from services.pypsa_service import PyPSAService
 
     out = chat_tools.create_project_from_template(
         "eh_datacenter", "dc_chat_marks", {"dc_load": {}}
     )
+    PyPSAService.get_active_context().adoptable = True  # for the session under test
     name = out.get("name") or "dc_chat_marks"
     block = client.get(f"/api/projects/{name}/eh_template").json()["dc_load"]
     assert block["assumed"] == list(FIELDS) and "assumed_fallback" not in block
