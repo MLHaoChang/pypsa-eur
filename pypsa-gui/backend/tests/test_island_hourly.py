@@ -341,9 +341,31 @@ def test_the_data_center_template_gives_complete_tables():
     assert unit.groupby("unit_id").size().eq(len(n.snapshots)).all()
 
 
+def test_a_batterys_energy_above_its_floor_and_until_full():
+    """20 MW x 2 h = 40 MWh, 90 % out and 80 % in, floor 10 % = 4 MWh. Hour 1
+    starts at 30 MWh: (30 − 4)·0.9 = 23.4 out and 10 / 0.8 = 12.5 in."""
+    n = _solved()
+    n.storage_units.loc["bess", ["efficiency_dispatch", "efficiency_store"]] = [0.9, 0.8]
+    n.storage_units["e_min_pu"] = [0.1, 0.0]
+    unit, _ = island_hourly(n, _sidecar())
+    r = _row(unit, "bess", 1)
+    assert r["soc_start_mwh"] == pytest.approx(30.0)
+    assert (r["energy_out_mwh"], r["energy_in_mwh"]) == (pytest.approx(23.4), pytest.approx(12.5))
+    assert unit[unit["unit_id"] != "bess"][["energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+
+
+def test_a_battery_below_its_floor_gives_nothing_and_an_unreadable_floor_is_left_empty():
+    n = _solved()
+    n.storage_units["e_min_pu"] = [0.9, 0.0]
+    assert _row(island_hourly(n, _sidecar())[0], "bess", 1)["energy_out_mwh"] == 0.0
+    n.storage_units["e_min_pu"] = [1.0, 0.0]
+    r = _row(island_hourly(n, _sidecar())[0], "bess", 1)
+    assert r[["energy_out_mwh", "energy_in_mwh"]].isna().all() and r["soc_start_mwh"] == pytest.approx(30.0)
+
+
 # ── DC 14b: an element a deployment-unit layout splits over several units ────
 
-_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw")
+_ADDITIVE = ("soc_start_mwh", "headroom_up_mw", "headroom_down_mw", "p_ups_it_mw", "energy_out_mwh", "energy_in_mwh")
 _STATE = ("online",)
 
 

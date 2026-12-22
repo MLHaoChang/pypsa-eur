@@ -86,7 +86,7 @@ const COLUMN_WORDS: Record<string, string> = {
   collapse_s: 'Collapse time (s)', trip_s: 'Trip time (s)', binding: 'Limiting check', worst: 'Worst case', emt: 'EMT check',
   block: 'Block', t_block_s: 'Block time (s)', i4_viable: 'Island load flow viable', i4_reason: 'Reason',
   dp_ac_mw: 'AC power step (MW)', import_lossless_mw: 'Import, lossless (MW)', losses_mw: 'Losses (MW)',
-  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
+  e_mwh: 'Energy (MWh)', it_mw: 'IT load (MW)', rating_mw: 'Rating (MW)', lasts_min: 'Battery lasts (min)', autonomy_s: 'Autonomy (s)', needed_s: 'Needed (s)',
   pickup_complete: 'Pickup complete', ready_s: 'Ready after (s)', dropped: 'Dropped', energy_mwh: 'Energy used (MWh)',
   join_s: 'Joins after (s)', until_s: 'Holds until (s)', import_mw: 'Import (MW)', feasible: 'Feasible',
   ramp_s: 'Ramp time (s)', shortfall_mw: 'Shortfall (MW)', ups: 'UPS', drops: 'Drops', first_drop_s: 'First drop (s)',

@@ -306,7 +306,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
                      "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule",
-                     "not_checked_hours", "not_viable_hours", "keep_running")
+                     "not_checked_hours", "energy_assumed", "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -602,6 +602,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "event_rule": F.EVENT_RULE,
         # an event that had not settled at the longest run, or a UPS left open: neither passing nor failing
         "not_checked_hours": [list(h) for h in unchecked],
+        # batteries whose efficiency and floor the solve did not record
+        "energy_assumed": F.energy_assumed(campus, unit),
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
