@@ -1166,7 +1166,7 @@ class Evaluated:
                     (index, subject, product, d, period) in value for d in (LONG, SHORT)
                 )
                 _need(
-                    not both or parts >= own or _same(parts, own),
+                    not both or _same(parts, own),
                     "long and short interruptions are together all of them",
                 )
             energy = value.get(("eens", subject, product, duration, period))
