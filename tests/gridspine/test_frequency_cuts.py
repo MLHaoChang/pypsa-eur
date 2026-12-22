@@ -555,6 +555,8 @@ def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():
 def test_a_cut_row_says_whether_a_cut_was_found_none_was_found_or_none_can_fix_it(monkeypatch):
     camp, ih, iu, st = study_for()
     failing = st.events[st.events["i_max_pu"].isna()].assign(ok=False)
+    trip = failing["event"] == "E3"
+    assert trip.any() and not trip.all()
     cases = [(("inertia", 1.0, "b", F.BISECTION, True, ""), "cut"),
              (("inertia", math.inf, "b", F.BISECTION, False, ""), "none_found"),
              (("inertia", math.inf, "b", F.BISECTION + "; on the event with B's range lifted", False, ""), "none_found"),
@@ -563,11 +565,10 @@ def test_a_cut_row_says_whether_a_cut_was_found_none_was_found_or_none_can_fix_i
              (("inertia", math.inf, F.COLLAPSE, "collapse", False, ""), "not_fixable")]
     for row, outcome in cases:
         monkeypatch.setattr(F, "cuts_for_event", lambda *a, row=row, **k: [row])
-        cuts = F.propose_cuts(camp, hourly(), failing, island_hourly=ih, island_unit_hourly=iu)
-        trip = cuts["event"] == "E3"
-        assert trip.any() and (cuts[trip]["outcome"] == "not_fixable").all()         # no cut on the total covers a trip
-        assert len(cuts[~trip]) and (cuts[~trip]["outcome"] == outcome).all()
-        assert (cuts["feasible"] == (cuts["outcome"] == "cut")).all()
+        for rows, want in ((failing[~trip], outcome), (failing[trip], "not_fixable")):     # no cut on the total covers a trip
+            cuts = F.propose_cuts(camp, hourly(), rows, island_hourly=ih, island_unit_hourly=iu)
+            assert len(cuts) and (cuts["outcome"] == want).all()
+            assert (cuts["feasible"] == (cuts["outcome"] == "cut")).all()
 
 
 def test_the_inertia_cut_that_is_offered_is_one_the_engine_ran_and_passed():
