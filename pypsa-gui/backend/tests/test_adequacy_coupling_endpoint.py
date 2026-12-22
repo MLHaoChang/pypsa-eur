@@ -680,6 +680,8 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     assert client.get("/api/simulation/solver_config").json() == before
     goal = nearest["mc"]["goal"]
     assert goal["event_h"] == pytest.approx(0.2)
+    assert {k: body[k] for k in ("event_h", "settle_draws", "settle_reason")} == {
+        k: goal[k] for k in ("event_h", "settle_draws", "settle_reason")}
     for k in ("event_h", "settle_draws", "settle_reason"):
         assert body[k] == goal[k], (k, body)
     assert body["verdict"] == not_confident_copy(
