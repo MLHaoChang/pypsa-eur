@@ -899,6 +899,8 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   equity_pre_tax: STREAM_FLAG('equity cash flow before tax'),
   equity_post_tax: STREAM_FLAG('equity cash flow after tax'),
   ledger_party_unknown: v => `The paying or receiving party is not established for ${v}.`,
+  ppa_bounds_not_indexed: v => `The floor and cap of contract ${assetLabel(v)} stay as typed in every year; only its market price and premium grow.`,
+  contract_market_growth_missing: v => `Contract ${assetLabel(v)} pays a market price, and no growth rate is stated for export prices, so its later years are not established.`,
   difference_line_single_class: v => `The whole difference on ${v} escalates in one class because its volume could not be allocated.`,
   degradation_link_unknown: v => `The generation link needed to price degradation is not established for ${v}.`,
   export_degrades_by_generation_share: v => `Export revenue on ${exportTargetWords(v)} degrades in proportion to each owner's generator output.`,

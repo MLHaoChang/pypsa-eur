@@ -40,6 +40,8 @@
     "degradation_part_ambiguous",
     "degradation_sunk_part",
     "difference_line_single_class",
+    "ppa_bounds_not_indexed",
+    "contract_market_growth_missing",
     "equity_post_tax",
     "equity_pre_tax",
     "export_degrades_by_generation_share",

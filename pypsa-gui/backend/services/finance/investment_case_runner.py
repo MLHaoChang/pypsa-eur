@@ -130,9 +130,23 @@ def case_rules(commercial: dict | None) -> dict[str, int]:
     rule changes; add a rule only for the cases whose figures it can move.
 
     `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost. A case with a PPA
-    or a CfD, the contract types `finance_case._is_sale` can mark."""
+    or a CfD, the contract types `finance_case._is_sale` can mark.
+    `contract_market_part` 1 (E5-08): the market price inside a contract line grows with the
+    market from the base year. A CfD, or a PPA that holds it: financial, baseload, market plus
+    premium.
+    `contract_share` 1 (E5-10): the solve prices a contract on the share it covers. A
+    `changes_dispatch` PPA for a part of the output."""
     contracts = [c for c in (commercial or {}).get("contracts") or [] if isinstance(c, dict)]
-    return {"lcoe": 1} if any(contract_type(c) in ("ppa", "cfd") for c in contracts) else {}
+    ppas = [c for c in contracts if contract_type(c) == "ppa"]
+    cfds = [c for c in contracts if contract_type(c) == "cfd"]
+    rules = {
+        "lcoe": ppas or cfds,
+        "contract_market_part": cfds or any(
+            c.get("settlement") == "financial" or c.get("kind") == "baseload"
+            or c.get("pricing") == "market_plus_premium" for c in ppas),
+        "contract_share": any(c.get("changes_dispatch") and c.get("share", 1.0) != 1.0 for c in ppas),
+    }
+    return {rule: 1 for rule, applies in rules.items() if applies}
 
 
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
