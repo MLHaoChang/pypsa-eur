@@ -19,7 +19,7 @@ from gridspine.schema import island, transformer
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.transformer import check_vector_group
-from gridspine.templates import campus_assets
+from gridspine.templates import campus_assets, grid_codes
 from gridspine.templates.campus_assets import DEFAULT_PATH, KINDS, load_asset_library
 from gridspine.templates.grid_codes import (
     PROCESSES,
@@ -387,6 +387,10 @@ def limit(**k):
     return {"clause": "demo", "source": "assumed", **k}
 
 
+def band(**k):
+    return limit(kv_min=1, kv_max=500, v_min=0.9, v_max=1.1, **k)
+
+
 def requirement(**k):
     row = dict(id="a", requirement="r", value="1", clause="c", source="code")
     return {**row, "applies_to": "facility", **k}
@@ -519,6 +523,18 @@ CITED = dict(source="code", page=1, quote="q")
             [[requirement(unit=v)] for v in (" ", 5)],
             "dynamic_requirements[0].unit must be non-empty text, got ",
         ),
+        (
+            "load_ramp_mw_per_min",
+            [limit(value=0.5)],
+            [limit(value=v) for v in (0, -1, BIG, "3")],
+            "load_ramp_mw_per_min.value must be a positive number, got ",
+        ),
+        (
+            "voltage_bands",
+            [[band(v_max_30min=1.2)]],
+            [[band(v_max_30min=v)] for v in (1.1, 1.0, BIG, float("inf"), "2")],
+            "voltage_bands[0].v_max_30min must be a number above v_max, got ",
+        ),
         ("process", list(PROCESSES), ["x", ["x"]], "process must be one of "),
     ],
 )
@@ -533,6 +549,13 @@ def test_each_check_of_a_grid_code_names_the_place_and_the_value(
         with pytest.raises(ContractError) as exc:
             validate_profile("mine", {**p, key: value})
         assert text in str(exc.value)
+
+
+def test_a_project_profile_that_cannot_be_read_is_refused_by_name(tmp_path):
+    path = tmp_path / "mine.yaml"
+    path.write_text("a: [")
+    with pytest.raises(ContractError, match="'mine' .* is not valid YAML: "):
+        grid_codes._read_project("mine", path)
 
 
 def test_each_check_of_a_voltage_curve_names_the_place_and_the_value():
