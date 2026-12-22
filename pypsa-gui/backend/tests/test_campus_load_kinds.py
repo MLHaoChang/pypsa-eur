@@ -182,6 +182,17 @@ def test_the_state_reads_a_network_once_per_version_and_marker(hub, monkeypatch)
     assert ce.site_kinds(hub) == {"dc_load": "cooling"} and len(reads) == 2
 
 
+def test_a_runs_kinds_come_from_its_own_network_not_the_projects(hub, tmp_path):
+    """The marker fits both networks, but the run's own has another load."""
+    _site(hub, ("Load", "dc_load", "it"), ("Load", "chillers", "cooling"))
+    nc = tmp_path / "network.nc"
+    n = ce.cs.load_solved_network(ce._network(hub))
+    n.add("Load", "chillers", bus=n.loads.at["dc_load", "bus"], p_set=1.0)
+    n.export_to_netcdf(str(nc))
+    assert ce.site_kinds(hub) == {"dc_load": "it"}
+    assert ce.site_kinds(hub, nc) == {"dc_load": "it", "chillers": "cooling"}
+
+
 def test_a_network_that_cannot_be_read_never_fails_the_state(hub):
     _site(hub, ("Load", "dc_load", "it"))
     ce.draft(hub)
