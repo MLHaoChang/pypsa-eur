@@ -468,6 +468,13 @@ def test_fuel_price_reads_the_hourly_efficiency_the_solve_reads():
     B.apply_fuel_price(n, 2.0)
     assert n.generators.at["hourly", "marginal_cost"] == 300.0
     assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+    # A gap reads the single value, and an hour at 0 burns nothing.
+    n.generators_t.efficiency["hourly"] = float("nan")
+    n.generators.loc["hourly", "efficiency"] = 0.5
+    n.generators_t.efficiency.loc[n.snapshots[0], "hourly_import"] = 0.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 600.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
 
 
 def test_fuel_price_scales_a_time_varying_marginal_cost():

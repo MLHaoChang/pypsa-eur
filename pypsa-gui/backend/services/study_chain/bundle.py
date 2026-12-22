@@ -514,7 +514,8 @@ def apply_fuel_price(n, f: float) -> list[str]:
         # An hourly efficiency is the one the solve reads, whatever the single value says.
         eff_t = n.generators_t.get("efficiency")
         if eff_t is not None and g in eff_t.columns:
-            eff = eff_t[g].min()
+            hourly = eff_t[g].fillna(eff)
+            eff = hourly[hourly > 0].min()  # an hour at 0 burns nothing
         burns = has_curve or (pd.notna(eff) and float(eff) < 1.0)
         if not (on_fuel_bus or burns):
             # An emitting supply onto a non-fuel bus at efficiency 1 is an

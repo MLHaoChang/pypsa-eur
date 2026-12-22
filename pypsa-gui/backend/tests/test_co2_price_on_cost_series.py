@@ -110,6 +110,12 @@ def test_the_solve_pays_co2_at_the_hourly_efficiency():
     from services.compare.emissions import _compute_emissions_summary
     kt = _compute_emissions_summary(n, [], False, True).total_kt.total
     assert kt * 1000 * 100.0 == pytest.approx(3_504_000.0)
+    # The Emissions page: the unit's intensity is what its hours gave, not the single value's 0.2.
+    from services.results.emissions import compute_emissions
+    from tests.test_homer_fuel_curve import _result_df
+    (row,) = compute_emissions(n, "lopf", result_df=_result_df)["by_generator"]
+    assert row["tCO2"] == pytest.approx(35_040.0)
+    assert row["intensity_tCO2_per_MWh_out"] == pytest.approx(0.4)
 
 
 @pytest.mark.parametrize("single", [0.5, 1.0, 0.0])
@@ -173,6 +179,11 @@ def test_a_solve_from_before_reads_out_of_date_only_where_the_price_changed():
     assert not marked(n, priced)
     n.generators_t.efficiency["G_scalar"] = [0.4, 0.5, 0.6]
     assert marked(n, priced) and not marked(n, _cfg())
-    assert priced_by_hourly_efficiency(n, _cfg(co2_price_per_period={"2030": 5.0})) == ["G_scalar"]
+    # A price per period counts on a multi-period network only, as in the solve.
+    per_period = _cfg(co2_price_per_period={"2030": 5.0})
+    assert priced_by_hourly_efficiency(n, per_period) == []
+    multi = _multi()
+    multi.generators_t.efficiency["G_scalar"] = 0.4
+    assert priced_by_hourly_efficiency(multi, per_period) == ["G_scalar"]
     n.carriers.loc["gas", "co2_emissions"] = 0.0
     assert not marked(n, priced)

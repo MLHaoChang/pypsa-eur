@@ -785,11 +785,9 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #    scalar + surcharge. Bumping only the scalar silently dropped the
         #    CO2 cost of every series; writing scalar + surcharge into the
         #    table overwrote the user's series.
-        has_per_period_price = (
-            bool(getattr(cfg, "co2_price_per_period", None))
-            and isinstance(n.snapshots, pd.MultiIndex)
-        )
-        if (cfg.co2_price > 0 or has_per_period_price) and not n.generators.empty and not n.carriers.empty:
+        from services.co2_override import co2_price_applies
+        co2_priced, has_per_period_price = co2_price_applies(n, cfg)
+        if co2_priced and not n.generators.empty and not n.carriers.empty:
             co2 = n.carriers["co2_emissions"] if "co2_emissions" in n.carriers.columns else pd.Series(dtype=float)
             co2 = co2[co2 > 0]
             if not co2.empty:

@@ -239,7 +239,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         eff_t = link_efficiency_t(n, name, eff, sns)
         h2_t = link_output_t(disp, eff_t, energy_weights)
         h2_produced_mwh = float(h2_t.sum())
-        if eff_t is not eff and h2_produced_mwh > 0:     # the row shows the efficiency it ran at
+        if isinstance(eff_t, _pd.Series) and h2_produced_mwh > 0:     # the row shows the efficiency it ran at
             eff = h2_produced_mwh / float((consume * energy_weights).sum())
         if h2_produced_mwh <= 0:
             # Link wasn't dispatched as a consumer during this run.

@@ -71,7 +71,7 @@ def vom_t(flow: pd.Series, hourly_mc: pd.Series | None, static_mc: float, weight
 
 def link_efficiency_t(n, name: str, static_eff: float, sns) -> float | pd.Series:
     """A Link's efficiency to bus1 as the LP reads it (E1-06): its hourly series over `sns` (a heat pump's
-    COP), the single value on a snapshot it leaves empty; the single value alone without one."""
+    COP), else the single value. Validation refuses a series with gaps; a gap reads the single value here."""
     tv = n.links_t.get("efficiency")
     if tv is None or name not in tv.columns:
         return static_eff
