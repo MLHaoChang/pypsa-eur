@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from gridspine.drivers import campus_study as cs
-from gridspine.producers.campus import campus_hourly, draft_campus
+from gridspine.producers.campus import campus_hourly, draft_campus, is_built, not_built
 from gridspine.schema.campus import P_TOL_MW
 from tests.gridspine.test_campus_hourly import solved_hub
 
@@ -118,3 +118,16 @@ def test_the_purchase_has_no_bay_for_a_unit_that_no_period_builds(tmp_path, buil
     ]
     # the transformer, DC load, PV plant, battery and office; the three others when built
     assert bays == (8 if built else 5)
+
+
+def test_before_any_solve_an_extendable_unit_counts_as_built():
+    """Its solved size is still 0 then, and says nothing."""
+    n = hub(0.0)
+    assert not is_built(n, "links", "electrolyser")
+    for frames in (n.generators_t, n.storage_units_t, n.links_t, n.loads_t):
+        for name in ("p", "p0", "p1"):
+            if name in frames:
+                frames[name] = frames[name].iloc[:, :0]
+    assert is_built(n, "links", "electrolyser") and not not_built(n, "electrolyser")
+    n.links.loc["electrolyser", ["p_nom_extendable", "p_nom"]] = [False, 0.0]
+    assert not is_built(n, "links", "electrolyser")  # a fixed size is known

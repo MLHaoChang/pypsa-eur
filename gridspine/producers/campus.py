@@ -1403,8 +1403,12 @@ def _injection(n, tbl, ts, name, uid, solved, kind="load"):
 
 
 def is_built(n, tbl, name) -> bool:
-    """Whether the solve built the element: more than ``P_TOL_MW``. A load is not built by a solve."""
-    return tbl == "loads" or not _rating(getattr(n, tbl), name) <= P_TOL_MW
+    """Whether the solve built the element: more than ``P_TOL_MW``. A load is not built by a solve, and before
+    any solve the size of an extendable asset is not known, so it counts as built."""
+    df = getattr(n, tbl)
+    if tbl == "loads" or not _rating(df, name) <= P_TOL_MW:
+        return True
+    return bool(df.at[name, "p_nom_extendable"]) and not is_solved(n)
 
 
 def not_built(n, name) -> bool:
