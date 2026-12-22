@@ -10,8 +10,8 @@ A profile job on the queue worker opens a cutout while another request may read 
 
 ## Where
 
-`services/profile_gen/cutout_digest.py` (`cutout_record`, called from `job.py`), and `atlite.Cutout` in `atlite_source.py` and `cutout_cache.py`.
+`atlite.Cutout` in `services/profile_gen/atlite_source.py` (`generate_frame`) and `cutout_cache.py`. Holding the lock for the whole computation would stall every save, so only the reads should take it. `cutout_digest.cutout_record` is fixed in #3055.
 
 ## Evidence
 
-Found by reading in the second-pass review of #3055. Not reproduced.
+Found by reading in the reviews of #3055. Not reproduced.

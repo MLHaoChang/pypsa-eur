@@ -279,6 +279,26 @@ def test_a_viewers_open_keeps_an_edit_whose_lock_has_ended(shared):
     assert _xs(owner) == edited
 
 
+def test_opening_a_solved_project_saves_its_results_and_goes_through(
+    shared, monkeypatch
+):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    [solved] = [
+        c for c in PyPSAService._contexts.values() if c.loaded_project == "Shared"
+    ]
+    solved.results_unsaved = True
+    saved = []
+    save = projects._save_context
+    monkeypatch.setattr(
+        projects,
+        "_save_context",
+        lambda ctx, *a, **k: (saved.append(ctx), save(ctx, *a, **k))[1],
+    )
+    assert viewer.get("/api/projects/Shared").status_code == 200
+    assert saved == [solved]
+
+
 def test_opening_a_project_is_refused_when_the_holders_results_cannot_be_saved(
     shared, monkeypatch
 ):
@@ -298,6 +318,7 @@ def test_opening_a_project_is_refused_when_the_holders_results_cannot_be_saved(
     refused = viewer.get("/api/projects/Shared")
     assert refused.status_code == 409
     assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
+    assert solved.results_unsaved
 
 
 def test_opening_a_project_is_refused_when_saving_the_holders_edit_fails(
@@ -363,6 +384,71 @@ def test_opening_a_project_is_refused_while_the_holders_study_runs(
     assert refused.json()["detail"].startswith("an FMEA sweep is running")
     assert PyPSAService._contexts[key] is studied
     assert viewer.get("/api/projects/Shared").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "late", ["edit", "edit_in_progress", "results", "solve", "study"]
+)
+@pytest.mark.parametrize("edited_first", [True, False])
+def test_what_the_holder_does_while_the_project_is_read_is_kept(
+    shared, monkeypatch, late, edited_first
+):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    assert viewer.post("/api/projects/Shared/activate").status_code == 200
+    if edited_first:
+        _move(owner, 7.0)
+    [(key, held)] = [
+        (k, c)
+        for k, c in PyPSAService._contexts.items()
+        if c.loaded_project == "Shared"
+    ]
+    release = threading.Event()
+    worker = threading.Thread(target=release.wait, args=(30,), daemon=True)
+    worker.start()
+    read = PyPSAService.import_network_from_netcdf
+
+    def reads_slowly(n, path):
+        read(n, path)
+        if late == "edit":
+            held.network.buses.loc[:, "x"] = 99.0
+            held.network_revision += 1
+        elif late == "edit_in_progress":  # captured for undo, not counted yet
+            held.undo.stack.append(object())
+        elif late == "results":
+            held.results_unsaved = True
+        elif late == "solve":
+            held.solver_state["thread"] = worker
+        else:
+            held.solver_state["fmea_sweep"] = {"status": "running", "thread": worker}
+
+    with monkeypatch.context() as slow:
+        slow.setattr(
+            PyPSAService, "import_network_from_netcdf", staticmethod(reads_slowly)
+        )
+        refused = viewer.get("/api/projects/Shared")
+    release.set()
+    worker.join(5)
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert detail["error_kind"] == "project_changed_while_opening"
+    assert PyPSAService._contexts[key] is held
+    # The caller is not left on an empty network either.
+    assert _xs(viewer) == _xs(owner)
+    if late == "edit":
+        assert set(_xs(owner).values()) == {99.0}
+        assert viewer.get("/api/projects/Shared").status_code == 200
+
+
+def test_an_open_does_not_bring_back_the_buses_the_holder_removed(shared):
+    owner, viewer = shared["owner"], shared["viewer"]
+    assert owner.post("/api/projects/Shared/lock").status_code == 200
+    for bus in _xs(owner):
+        assert owner.delete(f"/api/network/buses/{bus}").status_code == 204
+    refused = viewer.get("/api/projects/Shared")
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "unsaved_edits_not_saved"
+    assert _xs(owner) == {}
 
 
 def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):

@@ -4272,6 +4272,28 @@ def _edits_are_not_the_callers(db, user, project, lock_info) -> bool:
     return project_write_gate.is_viewer(db, user, str(project.id))
 
 
+def _edit_mark(ctx) -> tuple[int, list]:
+    """What an edit moves: the counter once it is done, and usually the undo
+    stack before it starts."""
+    return ctx.network_revision, list(ctx.undo.stack)
+
+
+def _moved_since(ctx, mark: tuple[int, list]) -> bool:
+    """Whether replacing `ctx` now would lose an edit, a result or a running
+    solve or study that was not there at `mark`."""
+    from routers.simulation import _solver_in_flight_ctx
+    from services.project_context import running_study_key
+
+    revision, stack = _edit_mark(ctx)
+    return (
+        revision != mark[0]
+        or [id(step) for step in stack] != [id(step) for step in mark[1]]
+        or ctx.results_unsaved
+        or _solver_in_flight_ctx(ctx)
+        or running_study_key(ctx.solver_state) is not None
+    )
+
+
 @router.get("/{name}", response_model=None)
 def load_project(
     name: str,
@@ -4357,6 +4379,7 @@ def load_project(
     # viewer, or someone else holds the edit lock: the context is shared, so
     # the edits in it are not the caller's to discard.
     displaced = PyPSAService._contexts.get(registry_id)
+    kept_mark: tuple[int, list] | None = None
     if (
         displaced is not None
         and (displaced is not PyPSAService.get_active_context()
@@ -4369,7 +4392,10 @@ def load_project(
         # the load is refused instead. The study check above reads the caller's
         # own context, not this one.
         PyPSAService.refuse_if_study_running("load a project", ctx=displaced)
-        unsaved = displaced.results_unsaved or len(displaced.undo.stack) > 0
+        # Before the save, so an edit during it counts as moved (`_moved_since`).
+        kept_mark = _edit_mark(displaced)
+        results_unsaved = displaced.results_unsaved
+        unsaved = results_unsaved or len(displaced.undo.stack) > 0
         if not unsaved and _solver_in_flight_ctx(displaced):
             raise HTTPException(409, {
                 "error_kind": "solver_in_flight",
@@ -4377,13 +4403,25 @@ def load_project(
                            "lose the results. Nothing was changed. "
                            "Try again when the run has finished.",
             })
-        if unsaved and not PyPSAService._save_evicted_ctx(registry_id, displaced):
-            raise HTTPException(409, {
-                "error_kind": "unsaved_edits_not_saved",
-                "message": f"{project.name} has unsaved edits that cannot be saved right now, "
-                           "for example because it is being solved. Nothing was changed. "
-                           "Try again when the run has finished.",
-            })
+        if unsaved:
+            if displaced.network.buses.empty:
+                # The save never writes an empty network over a saved one.
+                raise HTTPException(409, {
+                    "error_kind": "unsaved_edits_not_saved",
+                    "message": f"{project.name} has unsaved edits that removed every bus, and "
+                               "those are not saved automatically. Nothing was changed. Save or "
+                               "undo them where they were made, then try again.",
+                })
+            # Cleared before the save, so results marked during it still show.
+            displaced.results_unsaved = False
+            if not PyPSAService._save_evicted_ctx(registry_id, displaced):
+                displaced.results_unsaved = displaced.results_unsaved or results_unsaved
+                raise HTTPException(409, {
+                    "error_kind": "unsaved_edits_not_saved",
+                    "message": f"{project.name} has unsaved edits that cannot be saved right now, "
+                               "for example because it is being solved. Nothing was changed. "
+                               "Try again when the run has finished.",
+                })
 
     # The loaded project gets its own empty undo stack and a clean dirty flag:
     # `reset_network()` builds a fresh context (P33b gate B-1), so the clears
@@ -4543,6 +4581,16 @@ def load_project(
             with PyPSAService.get_lock():
                 PyPSAService.reset_network()
             raise _queue_solve_conflict(name)
+        # The same for the holder: they can have edited, or started a solve or a
+        # study, during the disk read. Their context stays the registered one.
+        if resident is displaced and kept_mark is not None and _moved_since(displaced, kept_mark):
+            with PyPSAService.get_lock():
+                PyPSAService.reset_network()
+            raise HTTPException(409, {
+                "error_kind": "project_changed_while_opening",
+                "message": f"{project.name} changed while it was being opened, so it was not "
+                           "opened and the new changes are kept. Try again.",
+            })
         # No write-back of the displaced context: see `displaced` above.
         PyPSAService.register(registry_id, ctx, write_back=False)
     # Persist the pointer, mirroring activate_project. Written AFTER the swap

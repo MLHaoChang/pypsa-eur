@@ -45,6 +45,8 @@ def cutout_record(path: Path | str) -> dict:
     cutout with x/y/time coordinates)."""
     import xarray as xr
 
+    from services.pypsa_service import PyPSAService
+
     path = Path(path)
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -52,7 +54,7 @@ def cutout_record(path: Path | str) -> dict:
         for chunk in iter(lambda: fh.read(_CHUNK), b""):
             digest.update(chunk)
         try:
-            with xr.open_dataset(path) as ds:
+            with PyPSAService.get_netcdf_io_lock(), xr.open_dataset(path) as ds:
                 xs, ys, times = ds["x"].values, ds["y"].values, ds["time"].values
         except KeyError as exc:
             raise ValueError(f"not a cutout: no {exc} coordinate") from exc
