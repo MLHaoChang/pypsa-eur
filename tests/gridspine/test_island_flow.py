@@ -162,12 +162,42 @@ def test_frequency_watt_does_nothing_inside_its_deadband():
     assert pv.p_mw == pytest.approx(pv.p0_mw, abs=1e-9)
 
 
+def with_battery2(block, p_mw=0.0, **kw):
+    """The campus with a second battery (15 MW) on MV1 that runs ``block``."""
+    s = spec()
+    u = s["campus"]["units"]
+    u["BESS2"] = {**copy.deepcopy(u["BESS1"]), "p_mw": t(15.0), "s_mva": t(16.5), "island": block}
+    r = pd.concat([rows(**kw), pd.DataFrame({"unit_id": ["BESS2"], "p_mw": [p_mw], "status": [1]})])
+    return IF.island_flow(build_campus(s), r)
+
+
 def test_frequency_watt_responds_beyond_its_deadband_at_the_common_frequency():
-    res = IF.island_flow(build_campus(spec(pv_island=fw(db=0.2, k=2.0))), rows())
-    pv = unit(res, "PV1")
+    res = with_battery2(fw(db=0.2, k=2.0))
+    b2 = unit(res, "BESS2")
     expected = -2.0 * math.copysign(1.0, res.df_hz) * max(0.0, abs(res.df_hz) - 0.2)
-    assert pv.p_mw - pv.p0_mw == pytest.approx(expected, abs=1e-4)
-    assert pv.p_mw > pv.p0_mw                          # under-frequency: it raises output
+    assert b2.p_mw - b2.p0_mw == pytest.approx(expected, abs=1e-4)
+    assert b2.p_mw > b2.p0_mw                          # under-frequency: it raises output
+    assert IF.check_gate(res)["ok"]
+
+
+def test_solar_with_frequency_watt_does_not_rise_above_its_dispatch():
+    res = IF.island_flow(build_campus(spec(pv_island=fw(db=0.0, k=2.0))), rows())
+    assert res.df_hz < -0.1
+    assert unit(res, "PV1").p_mw == pytest.approx(10.0, abs=1e-9)
+    assert IF.check_gate(res)["ok"]
+
+
+@pytest.mark.parametrize("pv,falls_to", [(0.0, 0.0), (0.2, 0.0), (6.0, None)])
+def test_solar_with_frequency_watt_curtails_to_zero_and_not_below(pv, falls_to):
+    """The genset's 5 MW are more than the 2 MW load: the frequency rises. At
+    6 MW the solar still has room and sits on its law; at 0 and 0.2 MW it
+    stops at 0 MW and the references take the rest."""
+    res = IF.island_flow(build_campus(spec(pv_island=fw(db=0.0, k=2.0))), rows(load=2.0, pv=pv))
+    assert res.viable and res.df_hz > 0.1
+    p = unit(res, "PV1").p_mw
+    assert p == pytest.approx(pv - 2.0 * res.df_hz if falls_to is None else falls_to, abs=1e-4)
+    b, g = unit(res, "BESS1"), unit(res, "GEN1")
+    assert b.p_mw + g.p_mw + p == pytest.approx(2.0, abs=0.05)       # the load, and small losses
     assert IF.check_gate(res)["ok"]
 
 
@@ -344,6 +374,7 @@ def test_a_law_with_no_operating_point_still_says_it_did_not_settle():
     assert "every grid-forming source" in first.reason and early    # nothing confirms that limit
     res = IF.island_flow(camp, weak_rows())
     assert not res.viable and res.reason == "the outer loops did not settle"
+    assert IF.check_gate(res)["ok"]                     # no flow, so nothing is off its law
 
 
 def test_a_state_without_a_load_flow_solution_still_says_so():
@@ -498,6 +529,99 @@ def test_the_share_of_the_q_step(w, last, now, share):
     assert IF._q_share(w, last, now) == pytest.approx(share, abs=1e-12)
 
 
+# ── every source inside its range and its current limit ─────────────────────
+
+@pytest.mark.parametrize("kind,p_n,p0,span", [("bess", 20.0, 3.0, (-20.0, 20.0)), ("genset", 10.0, 3.0, (0.0, 10.0)),
+                                              ("pv", 15.0, 3.0, (0.0, 3.0)), ("wind", 15.0, 3.0, (0.0, 3.0)),
+                                              ("fuel_cell", 15.0, 3.0, (0.0, 3.0))])
+def test_the_range_of_p_is_one_rule_for_the_load_flow_and_the_frequency_study(kind, p_n, p0, span):
+    from gridspine.static.frequency import units_from_campus
+    assert IF.p_range(kind, p_n, p0) == span
+    s = spec(pv_island=gfm_bess())
+    if kind in ("wind", "fuel_cell"):
+        s["campus"]["units"]["PV1"]["kind"] = kind
+    uid, r = {"bess": ("BESS1", rows(bess=3.0)), "genset": ("GEN1", rows(gen=3.0))}.get(kind, ("PV1", rows(pv=3.0)))
+    camp = build_campus(s)
+    f = next(u for u in units_from_campus(camp, r) if u.name == uid)
+    row = unit(IF.island_flow(camp, r), uid)
+    assert (f.lo, f.hi) == (row.p_min_mw, row.p_max_mw) == span
+
+
+@pytest.mark.parametrize("kind", ["pv", "wind", "fuel_cell"])
+def test_a_grid_forming_source_other_than_a_battery_does_not_rise_above_its_dispatch(kind):
+    """It used to go from 5 to 10.05 MW, power the hour does not have."""
+    s = spec(pv_island=gfm_bess())
+    s["campus"]["units"]["PV1"]["kind"] = kind
+    res = IF.island_flow(build_campus(s), rows(load=25.0, pv=5.0))
+    pv, b, g = unit(res, "PV1"), unit(res, "BESS1"), unit(res, "GEN1")
+    assert pv.p_mw == pytest.approx(5.0, abs=1e-6) and pv.saturated == "p_limit"
+    assert (b.p_mw + g.p_mw) == pytest.approx(20.0, abs=0.5)
+    assert IF.check_gate(res)["ok"]
+
+
+def beside_isochronous(load, i_max=1.0, gen=5.0, bess=20.0):
+    iso = genset()
+    iso["governor"] = "isochronous"
+    del iso["droop_pct"]
+    b = gfm_bess()
+    b["i_max_pu"] = t(i_max)
+    s = spec(gen_island=iso, bess_island=b)
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.9)
+    return IF.island_flow(build_campus(s), rows(load=load, bess=bess, gen=gen))
+
+
+def test_a_battery_held_beside_an_isochronous_genset_has_a_current_limit():
+    """At 32 MW it carries 21.527 MVA of 21.696, at 35 MW 21.875 of 21.660.
+    Beyond the limit it is reduced, the genset takes the rest and the
+    frequency holds."""
+    below, above = beside_isochronous(32.0), beside_isochronous(35.0)
+    b = unit(below, "BESS1")
+    assert (b.role, b.saturated) == ("fixed", "none") and b.p_mw == pytest.approx(20.0, abs=1e-6)
+    assert math.hypot(b.p_mw, b.q_mvar) == pytest.approx(21.527, abs=1e-3)
+    free, b = beside_isochronous(35.0, i_max=1.2), unit(above, "BESS1")
+    assert unit(free, "BESS1").saturated == "none"
+    assert b.saturated == "current_limit" and b.p_mw < 20.0 - 1e-3
+    assert math.hypot(b.p_mw, b.q_mvar) == pytest.approx(b.s_max_mva, abs=1e-4)
+    assert above.df_hz == 0.0
+    assert unit(above, "GEN1").p_mw > unit(free, "GEN1").p_mw + 1e-3
+    assert IF.check_gate(above)["ok"]
+
+
+def test_when_the_genset_cannot_take_the_rest_the_hour_fails():
+    """At 39.5 MW GEN1 carries 9.93 of its 10 MW beside the full battery.
+    What the battery gives up at its limit is more than that leaves."""
+    free = unit(beside_isochronous(39.5, i_max=1.2), "GEN1")
+    assert free.saturated == "none" and free.p_mw == pytest.approx(9.929, abs=1e-3)
+    res = beside_isochronous(39.5, i_max=1.0)
+    assert not res.viable and "every grid-forming source" in res.reason
+
+
+def at_the_p_limit(i_max):
+    """BESS1 discharges its 20 MW and GEN1's droop takes the rest."""
+    b = {**gfm_bess(), "droop_pct": t(0.5)}
+    b["i_max_pu"] = t(i_max)
+    s = spec(bess_island=b)
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.9)
+    return IF.island_flow(build_campus(s), rows(load=36.0, bess=18.0))
+
+
+def test_a_source_held_at_its_p_limit_still_has_a_current_limit():
+    free = at_the_p_limit(1.2)
+    b = unit(free, "BESS1")
+    s = math.hypot(b.p_mw, b.q_mvar)
+    v = b.s_max_mva / (1.2 * 22.0)
+    assert b.saturated == "p_limit" and b.p_mw == pytest.approx(20.0, abs=1e-6)
+    edge = s / (22.0 * v)
+    assert unit(at_the_p_limit(edge + 0.002), "BESS1").saturated == "p_limit"
+    over = at_the_p_limit(edge - 0.002)
+    b = unit(over, "BESS1")
+    assert b.saturated == "current_limit"
+    # the bus voltage rises with the genset's Q, which gives it room again, but never past 20 MW
+    assert b.p_mw == pytest.approx(20.0, abs=1e-6)
+    assert math.hypot(b.p_mw, b.q_mvar) == pytest.approx(b.s_max_mva, abs=1e-4)
+    assert IF.check_gate(over)["ok"]
+
+
 # ── verdicts and structure ─────────────────────────────────────────────────
 
 def test_a_voltage_outside_the_band_is_not_viable():
@@ -594,9 +718,9 @@ def test_in_an_exporting_hour_the_battery_absorbs_and_frequency_rises():
 
 
 def test_frequency_watt_is_capped_at_its_limit():
-    res = IF.island_flow(build_campus(spec(pv_island=fw(db=0.0, k=50.0, limit=1.0))), rows())
-    pv = unit(res, "PV1")
-    assert pv.p_mw - pv.p0_mw == pytest.approx(1.0, abs=1e-6)
+    res = with_battery2(fw(db=0.0, k=50.0, limit=1.0))
+    b2 = unit(res, "BESS2")
+    assert b2.p_mw - b2.p0_mw == pytest.approx(1.0, abs=1e-6)
     assert IF.check_gate(res)["ok"]
 
 

@@ -29,8 +29,11 @@ output P0, then opens the PCC and solves the island the units form:
   Q = P * tan phi (a fixed cos phi, over-excited) or follows its cos phi(P)
   curve (a negative cos phi absorbs); ``gfl_fw`` adds
   -K_fw * sign(Δf) * max(0, |Δf| - db), capped at ``fw_p_limit_mw``. The
-  unit stays between 0 MW and its dispatch, a battery within its rating. The
-  common Δf is a fixed point that includes that response.
+  unit stays inside its range. The common Δf is a fixed point that includes that response.
+* **Range of P** (``p_range``). Solar, wind and a fuel cell, grid-forming or
+  not, stay between 0 MW and their dispatch: power that was curtailed is not
+  counted. A battery stays within plus and minus its rating, a genset between
+  0 MW and its rating.
 * **Steep Q(U) curves.** On a weak bus the undamped law can jump between two
   Q values. The hour is then solved again with Q damped and the limits judged
   only once the laws have settled (``island_flow``). "Did not settle" is
@@ -176,13 +179,19 @@ def _build(campus, rows, online, settings, island=True):
     return net, plan, (sgen_idx, load_idx)
 
 
+def p_range(kind, p_n, p0):
+    """``(lowest, highest)`` P of a source in the island (MW); ``frequency.py``
+    uses it too. A battery charges or discharges up to its rating and a genset
+    gives up to its rating. Any other converter can only curtail: the hourly
+    table holds its dispatch, not the available power, so power that was
+    curtailed is not counted as reserve."""
+    if kind == "bess":
+        return -p_n, p_n
+    return 0.0, p_n if kind == "genset" else p0
+
+
 def _p_range(r):
-    """A battery charges or discharges up to its rating, a genset gives up to
-    its rating. Any other source is grid-following and can only curtail: it
-    has no reserve above its dispatch (as in ``frequency.py``)."""
-    if r["kind"] == "bess":
-        return -r["p_n"], r["p_n"]
-    return 0.0, r["p_n"] if r["role"] == "reference" else r["p0_mw"]
+    return p_range(r["kind"], r["p_n"], r["p0_mw"])
 
 
 def _interp(points, x):
@@ -361,8 +370,13 @@ def _solve(campus, rows, online, settings, damped):
         for uid, (si, term, cp, cq, s_cap) in limited.items():
             s_now = s_cap * float(net.res_bus.at[term, "vm_pu"])
             if abs(s_now - math.hypot(net.sgen.at[si, "p_mw"], net.sgen.at[si, "q_mvar"])) > settings.tol_mw:
-                net.sgen.at[si, "p_mw"], net.sgen.at[si, "q_mvar"] = cp * s_now, cq * s_now
-                fixed_pq[uid] = (cp * s_now, cq * s_now)
+                p, q = cp * s_now, cq * s_now
+                lo, hi = _p_range(refs.loc[uid])
+                if not lo <= p <= hi:            # a higher voltage gives it room, but not past its P range
+                    p = min(hi, max(lo, p))
+                    q = math.copysign(math.sqrt(s_now**2 - p**2), cq)
+                net.sgen.at[si, "p_mw"], net.sgen.at[si, "q_mvar"] = p, q
+                fixed_pq[uid] = (p, q)
                 changed = True
         for uid, (p, q) in step.items():
             i = sgen_idx[uid]

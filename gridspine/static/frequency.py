@@ -606,7 +606,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
     ``cold`` gensets join at ``start_s`` + ``sync_s`` from P = 0. A UPS
     carries the hour's draw of its ``it_load``; its stored energy is
     ``soc[uid]`` (e(t−1), I3a) when given, else the campus ``e_mwh``."""
-    from gridspine.static.island_flow import IslandSettings, _build
+    from gridspine.static.island_flow import IslandSettings, _build, p_range
 
     _, plan, _ = _build(campus, rows, online, IslandSettings())
     soc = soc or {}
@@ -625,7 +625,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
             continue
         if r["kind"] == "genset":
             join = (v["start_s"] + v["sync_s"]) if uid in cold else 0.0
-            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, 0.0, p_n,
+            out.append(Unit(uid, "genset", 0.0 if uid in cold else p0, p_n, s_n, *p_range("genset", p_n, p0),
                             r=v["droop_pct"] / 100.0 if "droop_pct" in v else math.nan, h=v["H_s"], t_g=v["T_g_s"],
                             isochronous=r["block"]["governor"] == "isochronous",
                             step_mw=v["load_step_max_pct"] / 100.0 * p_n, ramp_mw_per_s=v["ramp_pu_per_s"] * p_n,
@@ -633,8 +633,7 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
                             unit_mw=v.get("unit_mw", math.nan)))
             continue
         control = r["block"].get("control")
-        lo = -p_n if r["kind"] == "bess" else 0.0
-        hi = p_n if r["kind"] == "bess" else p0
+        lo, hi = p_range(r["kind"], p_n, p0)
         if control in ("gfm_droop", "gfm_vsm"):
             out.append(Unit(uid, control, p0, p_n, s_n, lo, hi,
                             r=v["droop_pct"] / 100.0, h=v.get("H_v_s", 0.0), tau_f=v.get("tau_f_s", 0.0),
