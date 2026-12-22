@@ -666,7 +666,7 @@ describe('CampusElectricalPanel', () => {
       expect(screen.getByTestId('campus-run-pending')).toBeTruthy()
       api.state.mockResolvedValue({ ...sized(), settings: asked })
       expect((await screen.findByTestId('campus-run-outcome', {}, { timeout: 5000 })).textContent).toMatch(/finished the run/)
-    })
+    }, 15000)  // it waits for three real reads, 4.5 s
 
     it('keeps a refusal the backend answered as a refusal, without re-reading', async () => {
       api.state.mockResolvedValue(sized())
