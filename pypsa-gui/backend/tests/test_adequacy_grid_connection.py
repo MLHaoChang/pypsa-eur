@@ -6,6 +6,7 @@ and the figure beside. The rule itself: ``test_adequacy_battery_relief.py``.
 """
 
 import dataclasses
+import json
 
 import numpy as np
 import pandas as pd
@@ -15,7 +16,7 @@ import pytest
 from services.adequacy import elcc, link_supply
 from services.adequacy import mc as M
 from services.adequacy.coupling import snapshot_hash
-from services.adequacy.grid_connection import either_h, span_both
+from services.adequacy.grid_connection import battery_field, either_h, span_both
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.occurrence import OutageRateError
 
@@ -145,6 +146,8 @@ def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
     from models.energy_hub import ImportOverlaySpec
 
     n = _site()
+    n.links.loc["b", ["outage_rate_value", "mttr_hours"]] = np.nan
+    n.links.loc["b", "outage_rate_basis"] = ""
     boundary = {"import_links": ["a", "b"], "removed_buses": ["grid"],
                 "excluded_import_links": [{"link": "b", "reason": "no data"}]}  # fmt: skip
     inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec(), boundary=boundary))
@@ -299,3 +302,86 @@ def test_an_unknown_connection_spans_both_and_decides_only_what_both_agree_on():
     assert verdict(between)["verdict"] == "not_confident" and verdict(between)["settle_draws"] is None
     assert verdict(beside["lole_hours"] / 2)["verdict"] == "miss"
     assert verdict(got["lole_ci"][1] * 2)["verdict"] == "pass"
+
+
+# ── what a review of the branch found ──────────────────────────────────────
+
+
+@pytest.mark.parametrize("links, watches, use", [
+    ((("a", 0.0),), ["a"], "off_grid"),
+    ((("a", 60.0), ("b", 0.0)), ["b"], "held"),
+])  # fmt: skip
+def test_a_control_on_a_connection_out_of_use_is_read(links, watches, use):
+    n = _site(links=links, control={**STATED, "relief_protects": json.dumps(watches)})
+    (battery,) = _fleet(n).battery_uses
+    assert battery.use == use
+    if use == "held":
+        assert battery.code == "connection_not_watched" and "does not watch “a”" in battery.reason
+
+
+def test_a_connection_without_capacity_is_named():
+    inp = _fleet(_site(links=(("a", 0.0),)))
+    (note,) = battery_field(inp)["batteries"]["notes"]
+    assert note.startswith("“a” has no capacity in any hour. The site is treated as off the grid")
+
+
+def _hidden(lole, ci, other, other_ci):
+    row = lambda h, c: {"lole_hours": h, "lole_ci": c, "eue_mwh": h, "eue_ci": c}  # noqa: E731
+    beside = {"id": "battery_help", **row(other, other_ci), "by_period": {"ALL": row(other, other_ci)}}
+    batteries = {"connection_unknown": [{"cause": "no_link"}], "matters": True, "beside": beside}
+    return {**row(lole, ci), "by_period": {"ALL": row(lole, ci)}, "batteries": batteries, "n_samples": 400, "event_h": 5.0}
+
+
+def test_the_goal_of_a_run_reads_the_range_over_both_results():
+    from services.adequacy.mc_loop_runner import _goal_block
+
+    goal = {"value": 2.0, "source": "project"}
+    run = _hidden(1.9, [1.7, 1.99], 1.8, [1.4, 2.4])
+    assert _goal_block(run, goal, 2.0)["verdict"] == "not_confident"
+    assert _goal_block(_hidden(1.9, [1.7, 1.99], 1.8, [1.4, 1.95]), goal, 2.0)["verdict"] == "pass"
+
+
+def test_a_stopped_run_without_the_other_result_decides_no_goal():
+    from services.adequacy.mc_loop_runner import _goal_block
+
+    run = _hidden(15.8, [15.0, 16.0], 0.4, [0.1, 0.9])
+    del run["batteries"]["beside"]
+    got = _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)
+    assert got["verdict"] == "not_confident" and "stopped" in got["settle_reason"]
+    run["batteries"]["matters"] = False
+    assert _goal_block(run, {"value": 3.0, "source": "project"}, 3.0)["verdict"] == "miss"
+
+
+def test_two_equal_results_leave_no_figure_beside():
+    # Short in every hour: the battery is empty after the first ones, with its help and without.
+    n = _site(load=160.0)
+    n.storage_units["max_hours"] = 1e-6
+    got = _mc(_fleet(n), beside=True)["batteries"]
+    assert got["matters"] is False and "beside" not in got
+
+
+def test_one_connection_with_two_common_mode_statements_is_refused():
+    from services.adequacy.occurrence import OutageRateError
+
+    n = _site()
+    n.links["physical_connection"] = "cable 1"
+    n.links["common_mode_rate"], n.links["common_mode_mttr_hours"] = [0.01, 0.05], [10.0, 100.0]
+    with pytest.raises(OutageRateError, match="failures together with the grid"):
+        _fleet(n)
+    n.links["common_mode_rate"], n.links["common_mode_mttr_hours"] = 0.01, 10.0
+    assert _fleet(n)
+
+
+def test_one_physical_connection_moves_the_fingerprint_and_marks_an_older_study():
+    from services.adequacy.engine_revision import ENGINE_KEY, outdated
+    from services.adequacy.portfolio import network_fingerprint
+
+    n = _site()
+    n.remove("StorageUnit", "bess")
+    plain = network_fingerprint(n)
+    n.links["physical_connection"] = ""
+    assert network_fingerprint(n) == plain
+    record = {"study": "eh_study", ENGINE_KEY: 2, "report": {"mc_lole_h": 1.0}}
+    assert outdated(record, n) is False
+    n.links["physical_connection"] = "cable 1"
+    assert network_fingerprint(n) != plain and outdated(record, n) is True

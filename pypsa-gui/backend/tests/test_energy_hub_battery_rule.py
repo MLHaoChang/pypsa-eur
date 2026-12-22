@@ -13,7 +13,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from models.energy_hub import AvailabilityTarget, default_strong_grid_pack
+from models.energy_hub import AvailabilityTarget, default_strong_grid_pack, default_weak_flexible_pack
 from services.adequacy import eh_study as S
 from services.adequacy.eh_review import review_report
 from services.reports.evidence import _t_certification
@@ -37,15 +37,17 @@ def _hub(link_data: bool, link_mw=80.0, **bess):
     return n
 
 
-def _certificate(n, goal):
+def _certificate(n, goal, base=None, **overlay):
     from services.pypsa_service import PyPSAService
 
-    base = default_strong_grid_pack()
+    base = base or default_strong_grid_pack()
     pack = base.model_copy(update={
         "availability": AvailabilityTarget(ens_cap_permyriad=2000.0, target_lole_h=goal, certification_metric="mc_lole"),
         "levers": base.levers.model_copy(update={"storage_duration": False}), "mc_draws": 400,
         "mc_cov_target": 10.0,  # one batch: two studies then share their draws
     })  # fmt: skip
+    if overlay:
+        pack = pack.model_copy(update={"import_overlay": pack.import_overlay.model_copy(update=overlay)})
     PyPSAService.set_network(n)
     report = S.run_eh_study(
         n, pack, SolverConfig(voll=150.0), lock=PyPSAService.get_lock(), stop_event=threading.Event(),
@@ -131,3 +133,9 @@ def test_a_ups_alone_gets_no_sentence_on_the_grid_area():
     ups, held = {"battery": "ups", "use": "not_counted"}, {"battery": "bess", "use": "held"}
     assert not _a_battery_counts({"batteries": {"uses": [ups]}}) and not _a_battery_counts({})
     assert _a_battery_counts({"batteries": {"uses": [ups, held]}})
+
+
+def test_a_connection_with_a_yearly_energy_limit_is_named_as_left_out_not_as_without_data():
+    _report, cert = _certificate(_hub(link_data=True), 100.0, default_weak_flexible_pack(), import_p_nom_mw=80.0, import_energy_mwh_per_year=300000.0)
+    assert [c["cause"] for c in cert["batteries"]["connection_unknown"]] == ["left_out"]
+    assert "The study leaves out “grid_import”, because its yearly energy is limited." in cert["batteries"]["notes"]

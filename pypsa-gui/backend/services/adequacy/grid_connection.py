@@ -24,8 +24,9 @@ from services.adequacy.battery_relief import ReliefControl
 # Why the app cannot tell which connection limits the site.
 NO_LINK, NO_OUTAGE_DATA = "no_link", "no_outage_data"
 NOT_SEPARATING, CARRIER_ONLY = "not_separating", "carrier_only"
+LEFT_OUT = "left_out"
 
-# How a battery is treated and why: the names of ``integrated_design.contracts`` (``BATTERY_USES``, ``BATTERY_CODES``).
+# How a battery is treated, in the words of the integrated design's records (#3098).
 HELD, CONTROLLED, OFF_GRID = "held", "controlled", "off_grid"
 UNKNOWN, NOT_COUNTED = "connection_unknown", "not_counted"
 
@@ -117,15 +118,19 @@ def _branch_beside(n, links) -> str:
 
 
 def unknown_causes(n, scope) -> tuple:
-    """``((cause, names, beside), ...)``, ``beside`` the one branch that joins the two sides as well, or "": why the app cannot tell which connection limits the site ``scope`` (a
-    ``FleetScope``) certifies; empty when it can, or when nothing hints at a connection (B5)."""
+    """``((cause, names, beside), ...)``: why the app cannot tell which connection limits the site ``scope`` (a
+    ``FleetScope``) certifies; empty when it can, or when nothing hints at a connection (B5). ``beside`` is the one
+    branch that joins the two sides as well, or ""."""
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy.archetypes import _poc_buses, select_import_links_with_rule
 
     if scope.mode == "hub_side":
-        left_out = tuple(m.name for m in scope.link_models if m.model == "excluded")
         # Every other Link separates the sides; with none of a size the site is off the grid.
-        return ((NO_OUTAGE_DATA, left_out, ""),) if left_out else ()
+        left_out = [m for m in scope.link_models if m.model == "excluded" and m.cap_mw_max > 0.0]
+        known = {m.name for m in left_out if m.source == "asset" and _number(n.links, m.name, "mttr_hours") is not None}
+        no_data = tuple(m.name for m in left_out if m.name not in known)
+        other = tuple(m.name for m in left_out if m.name in known)
+        return tuple((cause, names, "") for cause, names in ((LEFT_OUT, other), (NO_OUTAGE_DATA, no_data)) if names)
     links, rule = list(scope.import_links), "carrier" if scope.import_links else "none"
     named, named_rule = select_import_links_with_rule(n, ImportOverlaySpec(import_carriers=[]))
     if named:
@@ -249,7 +254,7 @@ def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, Rel
     # A name of one cable or transformer covers all of its Links (B7).
     covered = {groups[x] for x in protects if x in groups}
     watched = tuple(c for c in connections if c in protects or groups.get(c) in covered)
-    made = ReliefControl(watched, response, fails)
+    made = ReliefControl(watched, response, fails) if watched else None
     if open_ := [c for c in connections if c not in watched]:
         return held("connection_not_watched", start + f"its control does not watch {_quoted(open_)}."), made
     source = _text(frame, name, "relief_source") or None
@@ -285,7 +290,8 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
             words = "The app can't tell which connection limits this site."
             use = BatteryUse(e.name, UNKNOWN, "connection_unknown", words)
         elif not connections:
-            use = BatteryUse(e.name, OFF_GRID)
+            tie = f"{_quoted(known)} {'have' if len(known) > 1 else 'has'} no capacity in any hour." if known else None
+            use = BatteryUse(e.name, OFF_GRID, reason=tie)
         uses.append(use)
     specs = tuple(dataclasses.replace(s, control=controls[s.name]) if controls.get(s.name) else s for s in storage)
     return specs, tuple(uses)
@@ -298,6 +304,8 @@ def _cause_text(cause: str, names, beside: str) -> str:
     many = len(names) > 1
     if cause == NO_OUTAGE_DATA:
         return f"Enter the outage data of {_quoted(names)}: {'they have' if many else 'it has'} none."
+    if cause == LEFT_OUT:
+        return f"The study leaves out {_quoted(names)}, because {'their' if many else 'its'} yearly energy is limited."
     if cause == NOT_SEPARATING:
         ways = f"{_quoted(names)} {'are not the only ways' if many else 'is not the only way'} from the grid to the site: "
         if beside:
@@ -330,6 +338,8 @@ def _notes(uses, causes) -> list[str]:
         ]
     if counted[0].use == OFF_GRID:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
+        if counted[0].reason:
+            return [f"{counted[0].reason} The site is treated as off the grid, so {what} in full."]
         return [f"No grid connection found: treated as off the grid, so {what} in full."]
     controlled = [u for u in counted if u.use == CONTROLLED]
     notes = [
@@ -397,6 +407,12 @@ def span_both(metrics: dict) -> dict:
         for label, row in metrics["by_period"].items()
     }
     return out
+
+
+def undecided(metrics: dict) -> bool:
+    """Whether the figure beside may decide a goal too (B5) and is missing, because the run was stopped."""
+    batteries = metrics.get("batteries") or {}
+    return bool(batteries.get("connection_unknown") and batteries.get("matters") and not batteries.get("beside"))
 
 
 def either_h(metrics: dict) -> float | None:

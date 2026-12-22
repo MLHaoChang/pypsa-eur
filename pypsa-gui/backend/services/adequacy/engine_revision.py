@@ -17,7 +17,8 @@ it.
 Revision 3 (BATTERY-RELIEF-2): while a grid connection is in service a battery
 relieves it only through a stated automatic control. A record from before it is
 spared where the network has no battery that serves hours, or shows no grid
-connection with a size.
+connection with a size, unless several of its Links are one physical connection:
+those fail together from this revision on.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ def outdated(record, n=None) -> bool:
     if not _has_mc_figures(record.get("report")):
         return False
     if isinstance(made_with, int) and made_with >= 2:
-        return _battery_rule_may_matter(n)
+        return _battery_rule_may_matter(n) or _joins_links(n)
     return not _unaffected(n) or _battery_rule_may_matter(n)
 
 
@@ -89,6 +90,14 @@ def _battery_rule_may_matter(n) -> bool:
         return _counts_a_battery(n) and _has_a_connection(n)
     except Exception:  # noqa: BLE001  unreadable proves nothing
         return True
+
+
+def _joins_links(n) -> bool:
+    """Whether several Links are one connection, which fail together from revision 3 on."""
+    from services.adequacy.grid_connection import connection_groups
+
+    groups = connection_groups(n, n.links.index)
+    return len(set(groups.values())) < len(groups)
 
 
 def _counts_a_battery(n) -> bool:

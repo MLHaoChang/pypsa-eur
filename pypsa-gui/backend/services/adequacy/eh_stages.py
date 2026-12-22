@@ -697,6 +697,13 @@ def _one_unit_per_connection(n, models, units, link_grid, common_mode) -> list:
                 f"{entered}their outage data differ. Enter the same outage data "
                 "on both, or give each a different text in “Physical "
                 "connection”.")
+        events = [[(e["rate"], e["mttr_hours"]) for e in common_mode
+                   if e["link"] == x.name] for x in (lead, m)]
+        if events[0] != events[1]:
+            raise OutageRateError(
+                f"{entered}their outage data for failures together with the grid "
+                "differ. Enter the same data on both, or give each a different "
+                "text in “Physical connection”.")
         a, b = by_unit[f"link:{lead.name}"], by_unit.pop(f"link:{m.name}")
         size = [u.capacity_mw if u.capacity_series is None else u.capacity_series
                 for u in (a, b)]

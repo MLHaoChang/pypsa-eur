@@ -2026,6 +2026,13 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
             batteries["beside"] = _replay(
                 inputs, batches, simulate_blocks, stop_event,
                 {**sim_kwargs, "battery_help": beside_helps(batteries)})
+            other = batteries["beside"]
+            if other is None:  # stopped
+                del batteries["beside"]
+            elif all(np.array_equal(other[k], figures[k]) for k in
+                     ("lole_hours", "eue_mwh", "lole_ci", "eue_ci")):
+                del batteries["beside"]
+                batteries["matters"] = False
 
     from services.adequacy.metrics import resolve_time_basis
 

@@ -276,6 +276,10 @@ def network_fingerprint(n) -> str:
             h.update(label)
             h.update("\x1f".join(f"{i}={v}" for i, v in col.iloc[:, 0].items()).encode())
     _derived_store_roles(n, h)
+    # The Links of one cable or transformer fail together, likewise.
+    from services.adequacy.grid_connection import connection_groups
+    if groups := connection_groups(n, n.links.index):
+        h.update(b"\x1dphysical_connection" + repr(sorted(groups.items())).encode())
     # BATTERY-RELIEF-2: a battery's stated control, likewise only when entered.
     from services.adequacy.grid_connection import control_tags
     for label, tags in control_tags(n):

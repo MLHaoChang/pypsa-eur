@@ -1,5 +1,3 @@
 * Feat(pypsa-gui): In the reliability simulation, a battery now counts against an overloaded or full grid connection only where the project states an automatic control that starts it within seconds, with its own chance to fail. Without one it still does its planned work, such as peak shaving, and it counts in full when no grid connection is left. The figure the other way stands beside the result, and a reliability goal reads as met or missed only when that is clear. Expected shortfalls can rise on sites where a battery covered for a failed unit or connection. Older energy hub studies that this may change are marked out of date.
 
 * Feat(pypsa-gui): A battery takes five new optional fields for that control: whether it has one, the connections it watches, how fast it starts, how often it fails to start, and the source. The API, the bulk edit, the workbook and the assistant take them; the form follows.
-
-* Fix(pypsa-gui): Several import links entered as one physical connection now fail together in the reliability simulation, as one connection. Before, each failed on its own.

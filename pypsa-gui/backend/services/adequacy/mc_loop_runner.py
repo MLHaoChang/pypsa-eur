@@ -561,12 +561,18 @@ def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
     goal change never re-labels it."""
     if target_horizon is None:
         return None
-    from services.adequacy.grid_connection import either_h
+    from services.adequacy.grid_connection import either_h, span_both, undecided
     from services.adequacy.lole_verdict import lole_verdict
     from services.adequacy.mc import MAX_DRAWS
 
-    return {"target_lole_h": float(target["value"]),
-            "target_source": target["source"],
+    metrics = span_both(metrics)
+    goal = {"target_lole_h": float(target["value"]), "target_source": target["source"]}
+    if undecided(metrics):
+        return {**goal, "confident": False, "event_h": metrics.get("event_h"),
+                "settle_draws": None, "verdict": "not_confident",
+                "settle_reason": "the run was stopped before the result with "
+                "the batteries' help was ready"}
+    return {**goal,
             **lole_verdict(metrics["lole_hours"], metrics.get("lole_ci"),
                            target_horizon, metrics.get("event_h"),
                            metrics["n_samples"], MAX_DRAWS,
