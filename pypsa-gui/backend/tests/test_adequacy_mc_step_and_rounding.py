@@ -314,7 +314,8 @@ def test_the_time_without_supply_uses_the_stores_efficiency():
 
 def test_a_part_of_a_step_carries_that_part_of_its_weight():
     # A 3 h step that stands for 156 h, two thirds of it without supply.
-    assert _lost([3.0], 10.0, [(10.0, 10.0)], weights=[156.0])[0] == 104.0
+    # 104 h without supply, 1,040 MWh at 10 MW.
+    assert _lost([3.0], 10.0, [(10.0, 10.0)], weights=[156.0]) == (104.0, 1040.0)
 
 
 def test_whole_hours_stay_whole():
@@ -651,6 +652,34 @@ def test_the_hubs_and_the_grids_batteries_count_together(
         )["ALL"]
         assert lole[0] == pytest.approx(hours, abs=1e-9 if step == 3.0 else 2 / 60)
         assert eue[0] == pytest.approx(energy, abs=1e-6)
+
+
+def test_two_areas_scale_a_step_by_its_weight():
+    z = _zonal(3.0)
+    parts = (z.hub, z.areas[0].grid)
+    hub, grid = (dataclasses.replace(x, weights=np.full(4, 156.0)) for x in parts)
+    area = dataclasses.replace(z.areas[0], grid=grid)
+    lole, eue = Z.simulate_zonal_blocks(Z.ZonalInputs(hub, (area,)), draws=1, seed=0)[
+        "ALL"
+    ]
+    assert lole[0] == pytest.approx(8.0 * 52)
+    assert eue[0] == pytest.approx(80.0 * 52)
+
+
+def test_a_link_that_delivers_nothing_in_a_step_gives_nothing():
+    # 9 h served from 100 MWh, then 3 h with the Link's delivery at zero.
+    z = _zonal(3.0)
+    store = (M.StorageSpec("gs", 10.0, 100.0, 1.0, 1.0),)
+    area = dataclasses.replace(
+        z.areas[0],
+        delivery_ratio=np.array([1.0, 1.0, 1.0, 0.0]),
+        grid=dataclasses.replace(z.areas[0].grid, storage=store),
+    )
+    with np.errstate(all="raise"):
+        lole, eue = Z.simulate_zonal_blocks(
+            Z.ZonalInputs(z.hub, (area,)), draws=1, seed=0
+        )["ALL"]
+    assert (lole[0], eue[0]) == (pytest.approx(3.0), pytest.approx(30.0))
 
 
 @pytest.mark.parametrize("source", ["common mode", "link", "grid"])
