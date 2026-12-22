@@ -152,6 +152,7 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 - The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
 - GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
 - An effect whose size is known for one figure of the goal needs a size in each; 0 is one.
+- Planning lead (6), 22 December, for the simulation (issue 01, condition 5): the two-group sampling covers the grid connection too, not only the site transformer. With OUTAGE-DATA-4 (0.0362 failures a year, 509 h mean repair) plain draws leave one added generator undecided: 100,000 weeks give 2.5 h/yr (2.0 to 3.0) against a goal of 3; with the rate raised 40 times and the difference divided by 40, 2.4 (2.4 to 2.5). Script: `.scratch/integrated-design/repro/example_grid_connection.py` on `claude/reliability-network-spec` @a74f30aa.
 - PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
 - A compliance step that crashes on a usable model is a failed job, not "not run".
 - A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.
