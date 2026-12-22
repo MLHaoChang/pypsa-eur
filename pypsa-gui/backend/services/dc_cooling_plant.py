@@ -625,7 +625,8 @@ def flows(n) -> dict[str, pd.Series] | None:
     """The plant's solved flows per snapshot (MW): ``electricity`` (the no-storage
     cooling plus charging less the chiller electricity discharging saves),
     ``heat_removed`` (the plant's thermal output: IT heat less discharge plus
-    charge) and ``heat_rejected`` (that plus the electricity in mechanical hours). None without a plant. A network from before
+    charge) and ``heat_rejected`` (that plus the electricity in mechanical
+    hours). None without a plant. A network from before
     ``free_cooling_fan_ratio`` keeps the figure without that electricity."""
     if META_KEY not in n.meta:
         return None
@@ -713,7 +714,8 @@ def outputs(n) -> dict | None:
 
 def _heat_notes(meta: dict) -> list[str]:
     """What the water of an evaporative plant leaves out of the heat rejected."""
-    if not any(meta["water_l_per_mwh_th"].values()):
+    wet = [k for k, litres in meta["water_l_per_mwh_th"].items() if litres > 0]
+    if not wet:
         return []
     fan = meta.get("free_cooling_fan_ratio")
     if fan is None:
@@ -721,13 +723,19 @@ def _heat_notes(meta: dict) -> list[str]:
             "water leaves out the chiller's own heat; build the project again for the "
             "full figure"
         ]
-    ratio = max((r for r in fan.values() if r is not None), default=None)
-    if ratio is None:
-        return []
-    return [
-        "water counts the chiller's own heat; it leaves out fan and pump power, up to "
-        f"{ratio:g} of the heat in free-cooling hours"
-    ]
+    ratios = [fan[k] for k in wet if fan[k] is not None]
+    notes = []
+    if ratios:
+        notes.append(
+            "water counts the chiller's own heat; it leaves out fan and pump power, up "
+            f"to {max(ratios):g} of the heat in free-cooling hours"
+        )
+    if len(ratios) < len(wet):
+        notes.append(
+            "water counts free-cooling hours as chiller hours where both can have the "
+            "same efficiency: the higher figure"
+        )
+    return notes
 
 
 def view(n) -> dict:

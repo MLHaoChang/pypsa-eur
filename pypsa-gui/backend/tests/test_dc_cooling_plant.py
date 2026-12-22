@@ -590,6 +590,18 @@ def test_each_period_reads_its_own_fan_ratio():
     assert f["heat_rejected"].equals(f["it"])  # every hour is free in every period
 
 
+def test_the_note_reads_only_the_phases_that_use_water():
+    meta = {
+        "water_l_per_mwh_th": {"2027": 1700.0, "2030": 0.0},
+        "free_cooling_fan_ratio": {"2027": 0.04, "2030": 0.15},
+    }
+    (note,) = P._heat_notes(meta)
+    assert "up to 0.04 of the heat in free-cooling hours" in note
+    meta["free_cooling_fan_ratio"]["2027"] = None  # as efficient as the chiller
+    (note,) = P._heat_notes(meta)
+    assert "counts free-cooling hours as chiller hours" in note
+
+
 def test_a_network_saved_before_keeps_its_figure_and_says_what_it_leaves_out():
     n = _build(_spec(cooling={"type": "evaporative"}))
     del n.meta[P.META_KEY]["free_cooling_fan_ratio"]
@@ -603,7 +615,9 @@ def test_a_network_saved_before_keeps_its_figure_and_says_what_it_leaves_out():
 
 def test_a_dry_plant_uses_no_water():
     n = _solve(_build(_spec(**_hot())))
-    out = P.outputs(n)["periods"]["ALL"]
+    out = P.outputs(n)
+    assert not any("own heat" in x for x in out["notes"])  # no water, nothing left out
+    out = out["periods"]["ALL"]
     assert out["water_m3"] == 0.0 and out["wue_l_per_kwh"] == 0.0
     assert n.links_t.marginal_cost.columns.intersection([P.CHARGE, P.DISCHARGE]).empty
 
@@ -871,11 +885,11 @@ def test_d1_solved_thermal_output_within_each_periods_cap():
         STAGED, phases=phases, cooling={"chiller_mw_th": 60.0, "storage_mwh_th": 10.0}
     )
     n = _solve(_build(spec, STAGED))
-    rejected = P.flows(n)["heat_removed"]
+    removed = P.flows(n)["heat_removed"]
     years = list(n.investment_periods)
-    assert (rejected.loc[years[1]] <= 30.0 + 1e-6).all()
+    assert (removed.loc[years[1]] <= 30.0 + 1e-6).all()
     for y in (years[0], years[2]):
-        assert (rejected.loc[y] <= 60.0 + 1e-6).all()
+        assert (removed.loc[y] <= 60.0 + 1e-6).all()
 
 
 def test_d2_energy_balance_nets_the_storage_links():
