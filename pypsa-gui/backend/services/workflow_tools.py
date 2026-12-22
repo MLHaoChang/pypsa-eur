@@ -1295,6 +1295,8 @@ def _record_solve_inputs(network, config):
     # When this solve ran (UTC), saved with the project: the Results source-run line names it
     # (control-strategy walkthrough 06). Stamped first, so a fingerprint failure after it (the caller then
     # drops both fingerprints) never leaves the previous solve's time on this new dispatch.
+    # Before the fingerprints for the same reason: this solve sized every asset again (dispatch_status).
+    network.meta.pop("sizes_cleared", None)
     network.meta["assistant_solve_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     # A queued solve of another project runs in `solving_context(ctx)`: its
     # own uploaded series (user_ts) belong in the fingerprint, as every later
@@ -1311,6 +1313,5 @@ def _record_solve_inputs(network, config):
         plain_digest = _network_input_fingerprint(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
-    network.meta.pop("sizes_cleared", None)  # and it sized every asset again (dispatch_status)
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest

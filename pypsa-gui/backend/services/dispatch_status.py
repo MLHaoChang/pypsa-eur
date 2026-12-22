@@ -300,20 +300,25 @@ NOM_OF_CLASS = {"Generator": "p_nom", "StorageUnit": "p_nom", "Store": "e_nom",
                 "Link": "p_nom", "Line": "s_nom", "Transformer": "s_nom"}
 
 
-def note_size_cleared(n, component_class: str, name: str, solved, extendable) -> None:
+def note_size_cleared(n, component_class: str, name: str, solved, was_extendable, extendable) -> None:
     """An edit reset this asset's solved size ``solved`` to PyPSA's 0 (E8-28). Where a solve is to size the
-    asset, that 0 is no size the solve chose, so a reader must not fix the asset at it. Lives in `n.meta`;
-    a solve (`_record_solve_inputs`) drops it."""
-    if getattr(n, "is_solved", False) and bool(extendable) and pd.notna(solved) and float(solved) > 0:
+    asset, that 0 is no size the solve chose, so a reader must not fix the asset at it. An asset that was
+    fixed until this edit has none either. Lives in `n.meta`; a solve (`_record_solve_inputs`) drops it."""
+    had_size = not was_extendable or (pd.notna(solved) and float(solved) > 0)
+    if getattr(n, "is_solved", False) and bool(extendable) and had_size:
         n.meta.setdefault(SIZES_CLEARED_KEY, {})[f"{component_class}/{name}"] = True
 
 
 def size_cleared(n, component_class: str, name: str) -> bool:
     """Whether an edit since the last solve took this asset's solved size away (`note_size_cleared`).
-    ``component_class`` or its table ("Generator" or "generators")."""
+    ``component_class`` or its table ("Generator" or "generators"). An asset that is gone or has since been
+    given a size of its own is not waiting for one."""
     component_class = _AXIS_CLASS.get(component_class, component_class)
     cleared = (getattr(n, "meta", None) or {}).get(SIZES_CLEARED_KEY) or {}
-    return f"{component_class}/{name}" in cleared
+    if f"{component_class}/{name}" not in cleared:
+        return False
+    df = n.static(component_class)
+    return name in df.index and bool(df.at[name, f"{NOM_OF_CLASS[component_class]}_extendable"])
 
 
 def clear_dispatch(n: pypsa.Network) -> bool:

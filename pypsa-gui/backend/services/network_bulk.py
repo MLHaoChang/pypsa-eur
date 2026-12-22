@@ -687,11 +687,12 @@ def apply_bulk_update(body: dict) -> dict:
                 df.loc[_targets, col] = value
             # E8-28: a size edit ends the solved size, as the single edit's remove and add does.
             if sizes and f"{nom}_opt" in df.columns:
+                ext = f"{nom}_extendable"
                 for t in _targets:
                     if all(_same_value(old_sizes.at[t, c], df.at[t, c]) for c in sizes):
                         continue
                     note_size_cleared(n, component_class, t, df.at[t, f"{nom}_opt"],
-                                      df.at[t, f"{nom}_extendable"])
+                                      old_sizes.at[t, ext] if ext in sizes else df.at[t, ext], df.at[t, ext])
                     df.at[t, f"{nom}_opt"] = 0.0
             # Same as the single edit (S1a): a typed field whose value changed is the person's own now, so an
             # approval stamp (an applied reference, a value accepted from memory) ends with the old value.

@@ -16,6 +16,8 @@ import pandas as pd
 import pytest
 
 from services.adequacy.copt import solved_capacity
+from services.adequacy.sweep import freeze_capacities
+from services.dispatch_status import size_cleared
 from services.study.findings import copy_network
 from tests.test_adequacy_front_http import URL, _revision, _run, _setup
 from tests.test_adequacy_mc_endpoint import _network
@@ -215,7 +217,7 @@ def test_an_asset_edited_after_the_solve_is_not_studied_at_size_zero(
     from services.adequacy.island_survival import NotSolved, fix_design
     from services.adequacy.mc_loop_runner import _installed
     from services.adequacy.scr_gate import _solved_assets
-    from services.adequacy.sweep import SizeClearedError, freeze_capacities
+    from services.adequacy.sweep import SizeClearedError
 
     def built(n):
         return {r["name"]: r["built_mw"] for r in sized_assets(n)}
@@ -268,7 +270,6 @@ def test_a_unit_the_solve_declined_is_still_not_built(
     client, install_network, session_ctx
 ):
     from services.adequacy.mc_loop_runner import _installed
-    from services.adequacy.sweep import freeze_capacities
 
     n = _sizing_network()
     n.generators["p_nom_max"] = 200.0
@@ -281,6 +282,77 @@ def test_a_unit_the_solve_declined_is_still_not_built(
         n = session_ctx(client).network
         assert _installed(n, "g2") == {"mw": 0.0, "basis": "not_built"}
         freeze_capacities(copy_network(n))
+
+
+def _edit(client, way, **updates):
+    if way == "together":
+        body = {"component_class": "Generator", "names": ["g1"], "updates": updates}
+        r = client.patch(BULK, json=body)
+    else:
+        r = client.put(
+            "/api/network/generators/g1", json={"name": "g1", "bus": "b", **updates}
+        )
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def edited(client, install_network, session_ctx):
+    """Solved with g1 at 80 MW, then its limit edited: no solved size."""
+    install_network(_sizing_network())
+    solve(client)
+    _edit(client, "together", p_nom_max=70.0)
+    assert size_cleared(session_ctx(client).network, "Generator", "g1")
+    return lambda: session_ctx(client).network
+
+
+def test_a_solve_without_a_plan_keeps_the_record(client, edited):
+    n = edited()
+    n.loads.loc["l", "p_set"] = 1e4
+    client.post("/api/simulation/run")
+    for _ in range(600):
+        status = client.get("/api/simulation/status").json()
+        if status.get("status") not in ("running", "queued", "building", "solving"):
+            break
+        time.sleep(0.05)
+    assert status["status"] != "completed", status
+    assert size_cleared(edited(), "Generator", "g1")
+
+
+def test_the_record_follows_undo_rename_delete_and_a_copy(client, edited, tmp_path):
+    assert client.post("/api/network/undo").status_code == 200
+    assert not size_cleared(edited(), "Generator", "g1")
+    assert edited().generators.at["g1", "p_nom_opt"] == pytest.approx(80.0)
+
+    _edit(client, "one by one", p_nom_max=70.0)
+    edited().export_to_netcdf(tmp_path / "copy.nc")
+    copied = type(edited())(tmp_path / "copy.nc")
+    assert size_cleared(copied, "Generator", "g1")
+
+    body = {"name": "unit", "bus": "b"}
+    r = client.put("/api/network/generators/g1", json=body)
+    assert r.status_code == 200, r.text
+    n = edited()
+    assert size_cleared(n, "Generator", "unit") and not size_cleared(
+        n, "Generator", "g1"
+    )
+    assert client.delete("/api/network/generators/unit").status_code in (200, 204)
+    n = edited()
+    assert not size_cleared(n, "Generator", "unit")
+    freeze_capacities(copy_network(n))
+
+
+@pytest.mark.parametrize("way", ["one by one", "together"])
+def test_only_an_asset_a_solve_sizes_is_waiting_for_a_size(client, edited, way):
+    """Fixed at its own size it counts at that size; handed back to the solve it waits again."""
+    _edit(client, way, p_nom_extendable=False, p_nom=50.0)
+    n = edited()
+    assert not size_cleared(n, "Generator", "g1")
+    freeze_capacities(copy_network(n))
+    n.meta.pop("sizes_cleared")
+    _edit(client, way, p_nom=40.0)
+    assert "sizes_cleared" not in edited().meta
+    _edit(client, way, p_nom_extendable=True)
+    assert size_cleared(edited(), "Generator", "g1")
 
 
 def test_the_assistants_size_edit_owns_the_solved_size_it_ends():
@@ -338,7 +410,7 @@ def test_a_design_that_cannot_be_applied_leaves_the_solved_sizes(
 
 def test_many_assets_without_a_solved_size_are_counted():
     from services.adequacy.scope_statements import _without_a_size
-    from services.adequacy.sweep import SizeClearedError, freeze_capacities
+    from services.adequacy.sweep import SizeClearedError
 
     n = _network()
     for i in range(7):

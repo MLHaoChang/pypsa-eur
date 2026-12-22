@@ -911,6 +911,7 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             # The add left PyPSA's 0 as the solved size (E8-28); a size an earlier edit cleared stays cleared.
             note_size_cleared(n, component_class, new_name,
                               1.0 if size_cleared(n, component_class, name) else stored.get(f"{nom}_opt"),
+                              stored.get(f"{nom}_extendable", False),
                               merged.get(f"{nom}_extendable", False))
         # Re-key any saved per-period bounds so the modal data follows the
         # rename instead of stranding under the old key.
