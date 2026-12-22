@@ -137,7 +137,7 @@ Title and tag every session the way the owner's naming decision says (for exampl
 | Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-6` |
 | {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-6` |
 
-Use only the models in this table, for sessions, subagents and scheduled tasks alike. List here any model the owner has ruled out.
+Use only the models in this table, for sessions, subagents and scheduled tasks alike. List here any model the owner has ruled out. Reviewers of high-risk code (engine, security) can start with `effort: high` if the owner asks; every other session keeps the default.
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 
