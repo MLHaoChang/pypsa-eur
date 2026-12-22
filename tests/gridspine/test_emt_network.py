@@ -2,7 +2,6 @@
 
 import ast
 import hashlib
-import math
 import re
 
 import pandapower as pp
@@ -34,53 +33,60 @@ def row(frame, name):
 # --- hand cases --------------------------------------------------------------
 
 
-def test_transformer_hand_case_tapped_hv_parallel_and_rated_not_bus_kv():
+def test_transformer_hand_case_rated_hv_basis_for_an_hv_and_an_lv_tap():
     """
-    132/33 kV, 100 MVA, vk 12 %, vkr 0.5 %, on a 130 kV bus, HV tap +2 x 1.25 %, parallel 2.
+    Two 132/33 kV, 100 MVA, vk 12 %, vkr 0.5 %, parallel 2 units on a 130 kV / 33 kV bus pair,
+    T1 tapped +2 x 1.25 % on HV, T2 tapped -3 x 1.25 % on LV (GK A (66) E2: rated basis).
 
     z on 100 MVA = 0.12 x (100/100) / 2 = 0.06 pu, r = 0.005 / 2 = 0.0025 pu.
-    Tapped HV winding = 132 x 1.025 = 135.3 kV; Zbase = 135.3^2 / 100 = 183.0609 ohm.
-    R = 0.0025 x 183.0609 = 0.45765225 ohm; X = sqrt(0.06^2 - 0.0025^2) x 183.0609 = 10.974115 ohm.
-    A bus-kV base (130), an untapped base (132) or a dropped parallel each moves these.
+    Rated HV winding 132 kV: Zbase = 132^2 / 100 = 174.24 ohm, on both rows.
+    R = 0.0025 x 174.24 = 0.4356 ohm; X = sqrt(0.06^2 - 0.0025^2) x 174.24 = 10.445321 ohm.
+    A bus-kV base (130), a tapped base (135.3) or a dropped parallel each moves these.
+    The tap is in the ratio columns: T1 WINDV1 = 132 x 1.025 / 130, WINDV2 = 1;
+    T2 WINDV1 = 132 / 130, WINDV2 = 1 - 3 x 0.0125 = 0.9625.
     """
     net, a, b = two_bus()
-    pp.create_transformer_from_parameters(
-        net,
-        a,
-        b,
-        sn_mva=100.0,
-        vn_hv_kv=132.0,
-        vn_lv_kv=33.0,
-        vkr_percent=0.5,
-        vk_percent=12.0,
-        pfe_kw=0.0,
-        i0_percent=0.0,
-        shift_degree=150.0,
-        tap_side="hv",
-        tap_neutral=0,
-        tap_min=-8,
-        tap_max=8,
-        tap_step_percent=1.25,
-        tap_pos=2,
-        tap_changer_type="Ratio",
-        parallel=2,
-        name="T1",
+    for name, side, pos in (("T1", "hv", 2), ("T2", "lv", -3)):
+        pp.create_transformer_from_parameters(
+            net,
+            a,
+            b,
+            sn_mva=100.0,
+            vn_hv_kv=132.0,
+            vn_lv_kv=33.0,
+            vkr_percent=0.5,
+            vk_percent=12.0,
+            pfe_kw=0.0,
+            i0_percent=0.0,
+            shift_degree=150.0,
+            tap_side=side,
+            tap_neutral=0,
+            tap_min=-8,
+            tap_max=8,
+            tap_step_percent=1.25,
+            tap_pos=pos,
+            tap_changer_type="Ratio",
+            parallel=2,
+            name=name,
+        )
+    br = NET.network_tables(net).branches
+    for name in ("T1", "T2"):
+        t = row(br, name)
+        assert t["r_ohm [ohm]"] == pytest.approx(0.4356, rel=1e-9), name
+        assert t["x_ohm [ohm]"] == pytest.approx(10.445321, rel=1e-6), name
+        assert t["parallel [-]"] == 2.0
+        assert (t["tap_step_percent [%]"], t["shift_degree [deg]"]) == (1.25, 150.0)
+    t1, t2 = row(br, "T1"), row(br, "T2")
+    assert (t1["tap_side"], t1["tap_pos [-]"]) == ("hv", 2.0)
+    assert (t2["tap_side"], t2["tap_pos [-]"]) == ("lv", -3.0)
+    assert (t1["windv1_pu [pu]"], t1["windv2_pu [pu]"]) == (
+        pytest.approx(135.3 / 130.0),
+        pytest.approx(1.0),
     )
-    t = row(NET.network_tables(net).branches, "T1")
-    assert t["r_ohm [ohm]"] == pytest.approx(0.45765225, rel=1e-9)
-    assert t["x_ohm [ohm]"] == pytest.approx(
-        math.sqrt(0.06**2 - 0.0025**2) * 183.0609, rel=1e-9
+    assert (t2["windv1_pu [pu]"], t2["windv2_pu [pu]"]) == (
+        pytest.approx(132.0 / 130.0),
+        pytest.approx(0.9625),
     )
-    assert t["x_ohm [ohm]"] == pytest.approx(10.974115, rel=1e-6)
-    assert t["windv1_pu [pu]"] == pytest.approx(135.3 / 130.0)
-    assert t["windv2_pu [pu]"] == pytest.approx(1.0)
-    assert (
-        t["parallel [-]"],
-        t["tap_pos [-]"],
-        t["tap_step_percent [%]"],
-        t["shift_degree [deg]"],
-    ) == (2.0, 2.0, 1.25, 150.0)
-    assert t["tap_side"] == "hv"
 
 
 def test_line_hand_case_totals_with_parallel_and_given_zero_sequence():
@@ -375,24 +381,103 @@ def test_a_live_impedance_that_is_no_series_capacitor_is_refused_by_name():
 
 
 def test_injections_match_the_raw_of_the_same_bundle_unit_by_unit(tmp_path):
+    """
+    Each unit's P in injections.csv is its RAW generator's PG, keyed on unit id through
+    the RAW's own machine identities (dyr_writer.machine_records), and loads on PL.
+    """
+    import copy
+    import dataclasses
+
+    from gridspine.handoff.campus_bundle import _split_combined_cycle
+    from gridspine.handoff.dyr_writer import machine_records
+    from gridspine.static.campus_flow import apply_hour
+    from tests.gridspine.test_campus_bundle import rows
+
     camp, b = bundle(tmp_path)
     raw = read_raw(next(b.path.glob("*.raw")))
-    inj = pd.read_csv(b.path / "emt" / NET.INJECTIONS_CSV)
-    num = dict(zip(raw.tables["bus"]["NAME"].str.strip(), raw.tables["bus"]["I"]))
-    gens = inj[inj["kind"].isin(["gen", "sgen", "storage"])]
-    emt = sorted((num[b], round(p, 6)) for b, p in zip(gens["bus"], gens["p_mw [MW]"]))
+    hour = dataclasses.replace(camp, net=copy.deepcopy(camp.net))
+    apply_hour(hour, rows())
+    ids = {
+        (num, str(mid).strip()): unit
+        for unit, num, mid, *_ in machine_records(_split_combined_cycle(hour).net)
+    }
     rg = raw.tables["generator"]
-    slack = set(num[n] for n in inj.loc[inj["kind"] == "ext_grid", "bus"])
-    assert emt == sorted(
-        (i, round(p, 6)) for i, p in zip(rg["I"], rg["PG"]) if i not in slack
-    )
+    pg = {
+        ids[(i, str(m).strip())]: round(p, 6)
+        for i, m, p in zip(rg["I"], rg["ID"], rg["PG"])
+    }
+    inj = pd.read_csv(b.path / "emt" / NET.INJECTIONS_CSV).set_index("name")
+    units = inj[inj["kind"].isin(["gen", "sgen", "storage"])]
+    assert len(units) == 3
+    assert {u: round(p, 6) for u, p in units["p_mw [MW]"].items()} == {
+        u: p for u, p in pg.items() if u in units.index
+    }
+    assert set(pg) - set(units.index) == set(inj.index[inj["kind"] == "ext_grid"])
     loads = inj[inj["kind"] == "load"]
-    rl = raw.tables["load"]
-    assert sorted(loads["p_mw [MW]"].round(6)) == sorted(rl["PL"].round(6))
-    hour = camp.net.sgen.set_index("name")[
-        "p_mw"
-    ]  # the campus before the hour: the rows set it
-    assert len(gens) == len(hour)
+    assert sorted(loads["p_mw [MW]"].round(6)) == sorted(
+        raw.tables["load"]["PL"].round(6)
+    )
+
+
+def test_a_line_without_shunt_conductance_lists_it_never_zero():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_line_from_parameters(net, a, c, 1.0, 0.1, 0.4, 10.0, 1.0, name="L1")
+    net.line["g_us_per_km"] = float("nan")
+    t = NET.network_tables(net)
+    assert pd.isna(row(t.branches, "L1")["g_us [uS]"])
+    assert {
+        "sheet": NET.SHEET,
+        "element": "L1",
+        "param": "g_us",
+        "why": NET._G_WHY,
+    } in t.gaps
+
+
+def test_an_element_on_an_unknown_bus_is_refused_by_name():
+    net, a, b = two_bus()
+    pp.create_sgen(net, b, p_mw=1.0, name="PV")
+    net.sgen.loc[net.sgen.index[0], "bus"] = 99
+    with pytest.raises(
+        ContractError,
+        match=r"a bus the network does not hold: \['sgen PV \(bus \[99\]\)'\]",
+    ):
+        NET.network_tables(net)
+
+
+def test_a_switch_on_an_unknown_bus_is_refused_by_name():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    pp.create_switch(net, a, c, et="b", name="S1")
+    net.switch.loc[net.switch.index[0], "element"] = 77
+    with pytest.raises(ContractError, match=r"switch S1 \(bus \[77\]\)"):
+        NET.network_tables(net)
+
+
+def test_a_net_without_an_unmodelled_table_reads_it_as_empty():
+    net, a, b = two_bus()
+    del net["svc"]
+    NET.network_tables(net)  # no KeyError
+
+
+def test_an_unnamed_element_is_named_by_table_and_index():
+    net, a, b = two_bus()
+    pp.create_sgen(net, b, p_mw=1.0)
+    assert list(NET.network_tables(net).injections["name"]) == ["G", "sgen 0"]
+
+
+def test_read_manifest_accepts_a_pack_with_the_network_and_refuses_a_changed_network_file(
+    tmp_path,
+):
+    from gridspine.readback.pack import read_manifest
+
+    emt = pack(
+        tmp_path, network=True
+    ).path  # a battery pack: read_manifest needs battery.json
+    assert NET.BRANCHES_CSV in read_manifest(emt)["files"]
+    (emt / NET.BRANCHES_CSV).write_text("kind\n", encoding="utf-8")
+    with pytest.raises(ContractError, match="network/branches.csv"):
+        read_manifest(emt)
 
 
 def test_a_setpoint_the_network_does_not_hold_is_listed_never_zero():

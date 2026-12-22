@@ -11,9 +11,9 @@ series capacitor's buses) is a ``bus_tie`` row, so a closed tie is never lost.
 
 Values are ohm and microsiemens, totals over the element (per-km values times
 length, divided or multiplied by ``parallel``). A transformer's R and X come
-from ``raw_writer.trafo_impedance`` (tap-adjusted as the RAW writes it) and are
-referred to the HV terminals at the tapped HV winding voltage
-``WINDV1 x bus kV``: never the bus kV alone, never untapped.
+from ``raw_writer.trafo_impedance`` in ohm on the HV winding's rated voltage
+``vn_hv_kv`` (never the bus kV); the tap is carried only in the tap and WINDV
+columns.
 
 A value an EMT study needs that the network does not hold (zero sequence of a
 line, a vector group, a P, Q or vm setpoint) is left empty and listed for
@@ -115,6 +115,7 @@ _Z0_WHY = "line zero sequence for unbalanced faults (TRGC 17); the network holds
 _VG_WHY = (
     "transformer vector group for the EMT model; the campus holds no windings for it"
 )
+_G_WHY = "line shunt conductance; the network holds none"
 _SETPOINT_WHY = (
     "{what} setpoint of this unit at the dispatch point; the network holds none"
 )
@@ -158,7 +159,11 @@ def _num(v):
 
 def _refuse_unmodelled(net, excluded) -> None:
     for table in UNMODELLED:
-        df = net[table]  # every pandapower net holds these tables, empty or not
+        if (
+            table not in net
+        ):  # an older pandapower net without the table: nothing to lose
+            continue
+        df = net[table]
         live = df[df["in_service"].astype(bool)]
         if not live.empty:
             raise ContractError(
@@ -207,6 +212,45 @@ def _status(net, table, name, live, buses, names, excluded, switched=()) -> int:
     return 0 if why else 1
 
 
+def _name(v, table, k) -> str:
+    """An element's name, or ``<table> <index>`` for an unnamed one."""
+    return v if isinstance(v, str) and v else f"{table} {k}"
+
+
+#: each element table's bus columns
+_BUS_COLUMNS = {
+    "line": ("from_bus", "to_bus"),
+    "trafo": ("hv_bus", "lv_bus"),
+    "impedance": ("from_bus", "to_bus"),
+    "ext_grid": ("bus",),
+    "gen": ("bus",),
+    "sgen": ("bus",),
+    "storage": ("bus",),
+    "load": ("bus",),
+    "shunt": ("bus",),
+}
+
+
+def _refuse_unknown_buses(net) -> None:
+    """Refuse by name an element (or a switch) on a bus the network does not hold."""
+    known = set(net.bus.index)
+    bad = []
+    for table, cols in _BUS_COLUMNS.items():
+        for k, r in net[table].iterrows():
+            missing = [int(r[c]) for c in cols if r[c] not in known]
+            if missing:
+                bad.append(f"{table} {_name(r['name'], table, k)} (bus {missing})")
+    for k, r in net.switch.iterrows():
+        ends = [r["bus"]] + ([r["element"]] if r["et"] == "b" else [])
+        missing = [int(b) for b in ends if b not in known]
+        if missing:
+            bad.append(f"switch {_name(r['name'], 'switch', k)} (bus {missing})")
+    if bad:
+        raise ContractError(
+            f"{WHAT}: element(s) on a bus the network does not hold: {bad}"
+        )
+
+
 def _per_km(v, km, factor):
     """A per-km value times length and ``factor``, or None when not held."""
     return None if v is None else v * km * factor
@@ -216,15 +260,19 @@ def _lines(net, ids, names, opened, excluded, gaps, f_hz):
     out = []
     w = 2 * math.pi * f_hz
     for (k, ln), (_, _, ckt) in zip(net.line.iterrows(), ids):
-        name = str(ln["name"])
+        name = _name(ln["name"], "line", k)
         par = float(ln.get("parallel", 1))
         km = float(ln["length_km"])
         z = {
             "r_ohm": ln["r_ohm_per_km"] * km / par,
             "x_ohm": ln["x_ohm_per_km"] * km / par,
             "b_us": w * ln["c_nf_per_km"] * 1e-3 * km * par,  # nF -> uS: 1e-9 F x 1e6
-            "g_us": float(ln.get("g_us_per_km", 0.0)) * km * par,
+            "g_us": _per_km(_num(ln.get("g_us_per_km")), km, par),
         }
+        if z["g_us"] is None:
+            gaps.append(
+                {"sheet": SHEET, "element": name, "param": "g_us", "why": _G_WHY}
+            )
         zero = {
             "r0_ohm": _num(ln.get("r0_ohm_per_km")),
             "x0_ohm": _num(ln.get("x0_ohm_per_km")),
@@ -269,10 +317,11 @@ def _lines(net, ids, names, opened, excluded, gaps, f_hz):
 def _trafos(net, ids, names, opened, excluded, gaps, windings):
     out = []
     for (k, tr), (_, _, ckt) in zip(net.trafo.iterrows(), ids):
-        name = str(tr["name"])
+        name = _name(tr["name"], "trafo", k)
         r_pu, x_pu, windv1, windv2 = trafo_impedance(net, tr)
-        # the tapped HV winding voltage, as the RAW's WINDV1 states it
-        zbase = (windv1 * float(net.bus.at[tr["hv_bus"], "vn_kv"])) ** 2 / SBASE_MVA
+        zbase = (
+            float(tr["vn_hv_kv"]) ** 2 / SBASE_MVA
+        )  # rated HV winding (GK A (66) E2)
         w = windings.get(name)
         group = _vector_group(w) if w is not None else None
         if group is None:
@@ -317,7 +366,7 @@ def _trafos(net, ids, names, opened, excluded, gaps, windings):
                 "tap_step_percent": _num(tr.get("tap_step_percent")),
                 "shift_degree": _num(tr.get("shift_degree")),
                 "vector_group": group,
-                "note": "R, X referred to the HV terminals at WINDV1 x bus kV (tap-adjusted)",
+                "note": "R, X in ohm on the rated HV winding voltage; tap in the tap and WINDV columns",
             }
         )
     return out
@@ -330,7 +379,7 @@ def _caps(net, names, excluded):
     caps, bypasses = [], []
     for k, (_, _, ckt, byp) in ids.items():
         sc = net.impedance.loc[k]
-        name = str(sc["name"])
+        name = _name(sc["name"], "impedance", k)
         a, b = int(sc["from_bus"]), int(sc["to_bus"])
         zbase = float(net.bus.at[a, "vn_kv"]) ** 2 / SBASE_MVA
         r_pu, x_pu = cap_pu(net, k, WHAT)
@@ -384,7 +433,7 @@ def _ties(net, names, excluded):
         a, b = int(s["bus"]), int(s["element"])
         if frozenset((a, b)) in cap_pairs:
             continue
-        name = str(s["name"]) if isinstance(s["name"], str) else f"switch {k}"
+        name = _name(s["name"], "switch", k)
         closed = bool(s["closed"])
         if not closed:
             excluded.append(
@@ -422,8 +471,8 @@ def _injections(net, names, excluded, gaps):
 
     for table in ("ext_grid", "gen", "sgen", "storage", "load"):
         df = net[table]
-        for _, u in df.iterrows():
-            name = str(u["name"])
+        for k, u in df.iterrows():
+            name = _name(u["name"], table, k)
             live = _status(
                 net, table, name, bool(u["in_service"]), (u["bus"],), names, excluded
             )
@@ -458,8 +507,8 @@ def _injections(net, names, excluded, gaps):
 
 def _shunts(net, names, excluded):
     out = []
-    for _, s in net.shunt.iterrows():
-        name = str(s["name"])
+    for k, s in net.shunt.iterrows():
+        name = _name(s["name"], "shunt", k)
         live = _status(
             net, "shunt", name, bool(s["in_service"]), (s["bus"],), names, excluded
         )
@@ -486,6 +535,7 @@ def network_tables(net, windings=None) -> NetworkTables:
     for its vector group.
     """
     excluded = []
+    _refuse_unknown_buses(net)
     _refuse_unmodelled(net, excluded)
     names = net.bus["name"].astype(str)
     nums = _bus_numbers(net)
@@ -545,9 +595,9 @@ circuit ids) plus bus-bus switches as `bus_tie` rows. Every row dead at the hour
 service, switched out, on a dead bus, an open bypass or tie) carries `in_service` 0 and is listed
 with its reasons in `{EXCLUDED_CSV}`; the RAW does not read switches, so a row an open line or
 transformer switch takes out is still live there. Values are ohm and microsiemens totals per
-element; a transformer's R and X are referred to its HV terminals at the tapped winding voltage
-(WINDV1 x bus kV), so enter them with the untapped ratio or the tap counts twice; its magnetising
-data are `pfe_kw` and `i0_percent`. Injections use pandapower signs (load P consumed positive,
+element; a transformer's R and X are in ohm on its rated HV winding voltage (`vn_hv_kv`), and
+its tap is given only in the tap and WINDV columns; its magnetising data are `pfe_kw` and
+`i0_percent`. Injections use pandapower signs (load P consumed positive,
 generation P produced positive) times `scaling`, as the RAW writes them; a shunt's Q is per step,
 absorbed positive, at its `vn_kv`. Harmonic filters are in `filters.csv`, not here. A
 combined-cycle plant is one unit here, split into its machines only in the RAW. Empty tap columns
