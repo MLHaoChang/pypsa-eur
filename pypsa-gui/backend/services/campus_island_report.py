@@ -182,10 +182,10 @@ def _hours_text(entries) -> str:
 
 def _summary_table(tid, title, summary, keys, group) -> dict:
     """A driver summary as ``(item, value)`` rows: its hour lists as text, its
-    other values as they are, then one ``ledger`` row per ledger line."""
+    other values as they are, then one row per governor note and per ledger line."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models") or key not in summary:
+        if key in ("label", "ledger", "models", "governor_notes") or key not in summary:
             continue
         value = summary[key]
         if isinstance(value, list) and all(isinstance(e, list) for e in value):
@@ -193,6 +193,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
         elif isinstance(value, list):
             value = ", ".join(str(v) for v in value)
         rows.append([key, value])
+    rows += [["governor_notes", line] for line in summary.get("governor_notes", [])]
     rows += [["ledger", line] for line in summary.get("ledger", [])]
     return _table(tid, title, summary.get("label", ""), ("item", "value"), rows, group=group)
 
