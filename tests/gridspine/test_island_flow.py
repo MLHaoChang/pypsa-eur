@@ -647,6 +647,30 @@ def test_a_source_held_at_its_p_limit_still_has_a_current_limit():
     assert IF.check_gate(over)["ok"]
 
 
+def charging_at_the_p_limit(i_max):
+    """BESS1 charges with its 20 MW and GEN1 backs off for the rest."""
+    b = {**gfm_bess(), "droop_pct": t(0.5)}
+    b["i_max_pu"] = t(i_max)
+    s = spec(bess_island=b)
+    u = s["campus"]["units"]
+    u["DC_LOAD"]["pf"] = t(0.3)
+    u["PV1"].update(s_mva=t(40.0), p_mw=t(40.0))
+    return IF.island_flow(build_campus(s), rows(load=6.0, bess=-18.0, gen=8.0, pv=20.0))
+
+
+def test_a_charging_battery_is_held_at_its_lower_p_limit_and_at_its_current_limit():
+    free = charging_at_the_p_limit(1.2)
+    b = unit(free, "BESS1")
+    assert b.saturated == "p_limit" and b.p_mw == pytest.approx(-20.0, abs=1e-6)
+    assert unit(free, "GEN1").p_mw < 8.0 - 1.0 and free.df_hz > 0
+    edge = 1.2 * math.hypot(b.p_mw, b.q_mvar) / b.s_max_mva
+    over = charging_at_the_p_limit(edge - 0.002)
+    b = unit(over, "BESS1")
+    assert b.saturated == "current_limit" and b.p_mw == pytest.approx(-20.0, abs=1e-6)
+    assert math.hypot(b.p_mw, b.q_mvar) == pytest.approx(b.s_max_mva, abs=1e-4)
+    assert IF.check_gate(free)["ok"] and IF.check_gate(over)["ok"]
+
+
 # ── verdicts and structure ─────────────────────────────────────────────────
 
 def test_a_voltage_outside_the_band_is_not_viable():

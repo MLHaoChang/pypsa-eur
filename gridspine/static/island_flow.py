@@ -340,7 +340,7 @@ def _solve(campus, rows, online, settings, damped):
             gi = gen_idx[uid]
             p, q = float(net.res_gen.at[gi, "p_mw"]), float(net.res_gen.at[gi, "q_mvar"])
             lo, hi = _p_range(refs.loc[uid])
-            if saturated[uid] == "none" and (p > hi + settings.tol_mw or p < lo - settings.tol_mw):
+            if p > hi + settings.tol_mw or p < lo - settings.tol_mw:
                 net.gen.at[gi, "p_mw"] = hi if p > hi else lo
                 net.gen.at[gi, "slack"] = False
                 net.gen.at[gi, "slack_weight"] = 0.0
