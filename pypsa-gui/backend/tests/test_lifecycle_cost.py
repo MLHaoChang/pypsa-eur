@@ -1476,14 +1476,18 @@ def test_multi_period_fixed_om_is_in_the_cost_and_the_total():
         ("nominal", 68_799_859.43450959, 57_083_216.96, 11_716_642.48),
     ],
 )
-def test_eh_h2_hub_lifecycle_cost_is_pinned(monkeypatch, basis, total, capital, operation):
+def test_eh_h2_hub_lifecycle_cost_is_pinned(
+    monkeypatch, basis, total, capital, operation
+):
     """The restated figure on the shipped eh_h2_hub (GK B condition 4): the
     degradation pair skipped, and the lines its counterfactual shares (the
     bill, the new assets' FOM) booked only where they add cost."""
     from tests.test_template_finance_defaults import T, _case
 
     shipped = T.solver_config
-    monkeypatch.setattr(T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis})
+    monkeypatch.setattr(
+        T, "solver_config", lambda t: {**shipped(t), "annuity_rate_basis": basis}
+    )
     _case_, res = _case("eh_h2_hub")
     got = lc.from_finance_result(res)
     lines = {x["key"]: x["value"] for x in got.guided()}
