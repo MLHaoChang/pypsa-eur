@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# P0, PR 1a (records) and the plan for PR 1b (store, readers), 22 December 2026
+# P0, PR 1a (records) and PR 1b (store, readers), 22 December 2026
 
 Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, the reviewers' conditions and the unreviewed search code stay on `claude/integrated-design-p0` @e8eef065; `reliability.py`, `candidates.py` and `search.py` there still use the old names.
 
@@ -88,22 +88,41 @@ Earlier rules and where they are:
 - The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.
 - `cut` trusts its count of cheaper sets; a reader can only check that count against the sets on offer.
 
-**For PR 1b:** a row takes about 1.2 kB in `metadata.json` (indented), so choose the cap from that. Not yet checked: a candidate's `stage` against the site's periods.
+## Done in PR 1b: store, readers, pins
 
-## Next: store and readers, decided but not written
+`services/study_chain/record.py`, `services/study_chain/__init__.py`, `services/integrated_design/store.py`, `services/integrated_design/inputs.py`. Tests: `test_study_chain_design_group.py` (group), `test_integrated_design_store.py` (store), `test_integrated_design_inputs.py` (inputs), `test_integrated_design_routes.py` (routes).
 
-1. **`study_chain/record.py`:** a `StageGroup` (stages, upstream, labels, which read the network). `STUDY` is today's eight and the default argument of `validate`, `validate_attempt`, `build_record`, `record_fingerprint` and `evaluate`; `DESIGN` is baseline, upgrade, compliance, each reading the one before. Two optional maps in `inputs`, for the design group only and stored only when present: `files` (name to sha256) and `pins` (name to fingerprint). In `evaluate` a current value of None reads "unknown", never "fresh".
-2. **Where:** `metadata.json["study_chain"]["design"] = {records, attempts, result}`. Same key, same write, so Save As, copy and export carry it and every other writer keeps it (they all copy the stored value). The eight stages' `records` and `attempts` are not touched. `stored_state` and `chain_state` must read a store with nothing beside `design` (schema version 1, empty `records`) as nothing stored; another schema version or a wrong shape stays unreadable.
-3. **Goal:** pinned through the `availability` criterion on the upgrade stage, in a table of its own beside `basis.STAGE_CRITERIA`, with `judged=` so a goal changed during the run is refused.
-4. **Pins.** Outage inputs per component table: `outage_rate_value`, `outage_rate_basis`, `mttr_hours`, `occurrence.FLAG_COL` (`p_max_pu_includes_outages`), the links' `common_mode_rate`, `common_mode_mttr_hours`, `common_mode_basis`, and `eh_columns.eh_columns_for(class)`; none of the first three is in the network fingerprint, check the others. Files: `solve_capture.sidecars()`, `ram_inputs.CC_FILE`, `ram_inputs.MW_FILE`, `solver_config.json`. Grid code: the id and the content of the profile (`grid_code_setting.resolve_dir`, `basis.load_project_profile`). An absent file is a known state, an unreadable one is unknown.
-5. **Rule stamp.** The reliability engine has none. Decided: a fingerprint of the compiled code of its modules (`mc`, `copt`, `critical_feeders`, `link_supply`, `lole_verdict`, `occurrence`, `common_cause`, `maintenance`, `eh_stages`), from `loader.get_code`, walking `co_code` and `co_consts` (sort frozensets). It works in the packaged app, ignores comments, and needs no one to raise a number. Ask GK A2.
-6. **Capture:** network, settings and files once under the context's lock; hash the bytes that are parsed. Test an edit in the middle.
-7. **Reader:** state none, unreadable, current, out of date or unknown; the run's time; the attempt beside it; what changed as data (id, label, old value from `Result.inputs`, new value), "unknown" when either cannot be read. It never waits on a lock (`study_chain._quiet`, `context_probe`) and is not called by the chain's polls. The result pins the fingerprints of its three records.
-8. **Tests:** the list in `p0-verdict-app.md`, points 1 to 3 (byte-equal pin of a store written by master, invisible design run, save, Save As, copy, export and import: patterns in `tests/test_study_chain_routes.py` from line 537).
+| Condition (`p0-verdict-app.md`) | In the code | Test (starts with `test_`) |
+|---|---|---|
+| 1a: a design run is invisible to the eight stages | `study_chain._without_design` | store: `a_design_run_is_invisible_to_the_eight_stages`; routes: `a_design_run_shows_in_no_study_step` |
+| 1b: a group as an argument, the eight by default | `record.StageGroup`, `STUDY`, `DESIGN` | group: `no_stage_is_in_both_groups`, `a_group_refuses_the_stages_of_the_other`; store: `each_group_writes_only_its_own_stages` |
+| 1c: the eight stages' records keep their bytes | `study_chain._write` | store: `the_records_of_the_eight_stages_keep_their_bytes` |
+| 2a: a later run that failed | `store.store_result` (`made_from`), `store.read` | store: `a_later_run_that_failed_leaves_the_old_result_out_of_date`, `a_result_is_kept_only_beside_the_steps_it_was_made_from` |
+| 2b: one reader, unreadable by name | `store.read`, `Result.from_dict`, `project_meta` | store: `a_design_that_does_not_fit_its_schema_is_unreadable`, `a_file_nested_too_deep_…` |
+| 2c: a cap, with the true numbers | `store.MOST_BYTES`, `contracts.cut` | store: `a_long_search_is_cut_and_keeps_its_true_numbers` |
+| 2d: save, Save As, copy, export, import, other writers | same key as the chain | routes: all |
+| 3a: outage inputs | `inputs.outage_inputs` | inputs: `each_outage_input_moves_the_digest` (one case per column) |
+| 3b: grid code, engine version | `inputs.grid_code`, `inputs.rules` | inputs: `the_grid_code_is_pinned_with_its_content`, `the_rules_…` |
+| 3c: what the run read | `inputs.take` | inputs: `an_edit_during_the_run_leaves_the_result_out_of_date`, `the_bytes_that_are_pinned_are_the_ones_copied` |
+| 3d: the goal | `basis.DESIGN_CRITERIA`, `judged` | store: `the_goal_is_pinned_and_one_changed_during_the_run_is_refused` |
+| 3e: unknown is never fresh, the read never waits | `record.evaluate`, `inputs.now` | store: `what_cannot_be_read_now_is_unknown_and_never_current`; inputs: `a_busy_project_starts_no_run_and_reads_unknown_at_once` |
+| #3098 note 1: a missing key | `contracts._build` | contracts: `a_stored_result_that_lacks_a_field_is_refused` |
+| note 2: another version first | `Result.from_dict`, `store.read` | contracts: `a_stored_result_of_another_schema_is_refused` |
+| note 3: blank or doubled texts | `contracts._texts` | contracts: `the_texts_of_a_list_are_neither_blank_nor_doubled` |
+| note 4: `stage` against the periods | `Result.__post_init__` | contracts: `a_candidate_is_bought_in_a_period_of_the_site` |
 
-Then: check whether today's `ram` stage has the same gap (failure rate and repair time not in the fingerprint); if so file an issue, do not fix it here. Mutants, mp-code-review, release note, `prepush.sh`, PR.
+**Choices the reviewers should see**
+- Every change of a field raises `SCHEMA_VERSION`: a result is read only with exactly the fields of its version.
+- The rule stamp is a digest of the compiled code of the nine reliability modules. Comments and moved functions change nothing; a docstring or a new Python version does. The modules of PR 2 join the list. The grid-check engine is not in it.
+- The settings are pinned from the open project, without those at their default, not as the file `solver_config.json`: a first save would create that file and change nothing.
+- A blank cell, NaN and False are no input, because saving a network fills columns with them. 0 is one.
+- An input that the result shows with another value than now makes it out of date, also when no pin moved.
+- The cap is 300 kB for the result as stored, not a number of sets: a row takes 2 to 7 kB.
+- A project that is not open reads "unknown", or "out of date" when a file or the grid code has changed.
 
-**Size:** the contract and its tests are about 3,800 lines; the store is a PR of its own.
+**For PR 2:** `Now.inputs` (what changed, with the old and the new value) is filled by the engine that chooses which inputs a result shows; `take` and `now` do not know them. The run reads its files from the folder of `take`; the grid code is read from the project.
+
+The same gap in today's reliability step is issue 84 of `.scratch/dc-template-study-chain/`.
 
 ## Table for the PR body (ALL-TEMPLATES-1)
 
