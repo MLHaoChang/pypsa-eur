@@ -31,7 +31,37 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 
 The session on issue 23 got the same "before" on plain master 05ac647b, solved on its own (concentrator at 0.2 %).
 
-## State, 22 December, 14:20 UTC (read this first; it replaces what differs below)
+## State, 22 December, 14:55 UTC (read this first; it replaces what differs below)
+
+No PR is open; #3074 and #3075 were not merged at 14:55. The code review skill ran on both branches (standards and spec); its findings are fixed or listed here. `mutants.py`, `prepush.sh`, PR 1's pictures and the PR bodies are left on both.
+
+**PR 1, `claude/one-connection-checks`, code at 3b6ef945.** Fixed after the review, each with a test:
+
+- A link that runs only backwards (`p_max_pu` 0, `p_min_pu` below 0, fixed or as a series) counts in the direction it carries power, for the pair and for the rating of a stated connection. Before, the gatekeeper's 110 kV case passed with such an export link.
+- A cable or transformer without a project name is matched by its two buses (`_branches` in `producers/campus.py`).
+- `run_actions.contingency` takes no pass from a run from before the pair was looked for.
+- The recorded Link payload (`asset_schema_payload_pre_catalogue.json` and its digest) follows the new help text; two tests failed before.
+
+For the body: `cable_loading` in the invested table still passes on two halves until PR 2, besides the list under 13:45. `size_campus` called directly on an old run whose project file has changed since still passes; the app prepares first and marks it out of date. `attrs_doc.py` shortens two sentences to stay within its length limit. The issue's `site_facts.py` does not exist on this branch. "Grid cable" and "grid cable" are two texts.
+
+Tests on 3b6ef945: `test_one_connection.py` (58), `test_run_profile_datacenter_staged`, `..._shipped_campus`, `test_dgs_extras_fields`, `test_catalogue_legacy_schema_pin` and four campus files passed. `tests-left-pr1.txt` is what is left, files that read changed modules first. Slow ones: `test_campus_background_harmonics` (over 8 minutes), `test_campus_electrical_milp_job` and `test_campus_electrical_ic_source` (6 to 7). `run_queue.py` runs them.
+
+**PR 2, `claude/one-connection-sizing`, code at 08e14735, PR 1 merged in.** Fixed after the review:
+
+- `cable_loading` is unknown when a cable may be half a connection; such a cable is an open need at any loading and none of its renewals is priced.
+- Compensation (`_reactive_not_judged`): "not needed" is an open need, a purchase stays with the note; the equipment schedule the same. This is option A of a question to GK GridSpine (12), not answered yet; B was: size and buy none.
+- The state gives the bare reason (`not_judged` on a row, `open_links` on the filter design, `_links_reason`), so no screen takes a sentence apart. The investment section lists needs that are not judged in a box of their own, without a price.
+- The sub-synchronous row names the links and the field; the workbook counts unknown checks with the assets.
+
+Left as it is: the compensation line of the sizing block still shows 0 Mvar as drawn; the workbook's capex total does not say that the pair is left out; in the schedule `not_judged` replaces an earlier flag of the pair's row.
+
+Tests on 08e14735: `test_one_connection_screen_rows`, `test_one_connection_readers`, `test_one_connection_sizing -k halves`, four frontend files (164) and the type check passed. Run the rest of `test_one_connection_sizing.py`, `test_one_connection_screens.py` and all of `tests-left-pr2.txt`.
+
+Pictures: all of `shots/24-sizing` that show the investment section, the after-run card or the filter block are older than these changes; take them again, with the control state. UX (68) was told to wait for them.
+
+**Others.** GK GridSpine is now (12), session_01G7qCujzn3gxLA6b6KvCYQb; it has the question and PR 1's changes. UX (68) has PR 1's text change. The Merge lead tells the builder when #3074 and #3075 land; it, GridSpine 02, issue 23, issue 26 and the interest rate session were told the id of session (8), so tell them the new one. The money year builder did not write.
+
+## State, 22 December, 14:20 UTC (older)
 
 No PR is open. Both branches are pushed; `prepush.sh`, `mutants.py` and the code review skill have not run on either.
 
