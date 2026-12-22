@@ -88,7 +88,7 @@ Two separate words:
 | Kind | What happens | Examples |
 |---|---|---|
 | **Known size** | added to the bad end of the range as a line of its own, with its source; the goal is judged on that end. Separately for hours, energy and number of outages: a size for hours is no size for the others. Library values count and are marked "assumed" | breaker that fails to open, 0.015 h/yr with 19 branches; a protection that trips without a fault |
-| **No size known, a limit of the method** | stands in a short list right beside the word, on every page, report and export. The list is fixed in the code, the same for every project; a run cannot add to it | voltage dips; outages taken as independent, only where no common cause is stated |
+| **No size known, a limit of the method** | stands in a short list right beside the word, on every page, report and export. The list is fixed in the code, the same for every project; a run cannot add to it | words agreed by UX (67) with P0, heading "Not covered by this result:": voltage dips; wrong protection settings; operating errors; events the failure data do not include; common causes, and where the project states some, "Common causes other than the ones you entered". Entries still to be confirmed by GK A2 (14) |
 | **Left out by this run** | refuses the word | a missing input or failure rate, a week or a window repeated for the year, a capped search, states not judged, a step not run, a stated common cause not counted, an overload with load behind it on a site without data on schemes and relays |
 
 - Example, data centre with a second transformer and two generators: 0.8 (0.7 to 0.9) h/yr; a known effect of 0.1 (made-up) gives 1.0 at the bad end, within 3.
