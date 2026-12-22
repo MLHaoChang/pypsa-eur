@@ -47,7 +47,7 @@ In all three the user can change the value on each load, and it is marked as an 
 - **The typed limit is an example.** No template comes with one. 0.97 is CAISO's lagging limit as the CIGRE paper gives it, used on both sides, with the EU code for everything else. A typed 0.95, such as Ameren's, gives the same Mvar limit as table 2; the generic voltage bands of table 2 would not apply.
 - The transformer, switchgear, cable and campus voltage limits are assumed in all three tables; only the reactive limit changes source.
 - Leading power factor was not run. GK GridSpine's unity case is still to come with PR 2.
-- The IPP hybrid has no load. Its cable loading fails at both values, which has nothing to do with this question.
+- The IPP hybrid has no load. Its cable loading fails at both values, which has nothing to do with this question. The coordinator's explanation: one connection is drawn as two, so half of the export flows through the import cable; #3120 and a follow-up correct it.
 
 #### Table 1. EU code range, 48 % of the peak exchange (the app's default). Limit from: grid code
 

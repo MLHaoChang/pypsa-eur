@@ -241,6 +241,9 @@ It is the fallback, with a value per load that the user can change; never keyed 
 3. The comparison's required 0.95 is a separate value from the load's own, else the load's Mvar cancel out.
 4. Find every other 0.98.
 5. Table for the nine templates with changed verdicts and sizes, not only Mvar, to the coordinator before the merge. Its own PR.
+6. Electrolyser: a bare 12-pulse thyristor rectifier falls from 0.82 at full load to 0.35 at 20 % load; with trap filters it goes from 0.99 to 0.92 (simulated, see `load-pf-table.md`). So the app asks whether the rectifier has filters, or states the assumption next to the value.
+
+The coordinator puts it to the owner at 02:00Z on 23 December, recommending a value by load kind: 0.98 for IT load, 0.95 for every other kind, both assumed and editable per load, keyed to the kind and never to a template.
 
 Load kinds are coordinated with generic engine (3), `claude/g2-load-kinds`.
 
