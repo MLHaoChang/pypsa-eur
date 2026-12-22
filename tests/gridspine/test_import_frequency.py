@@ -270,8 +270,8 @@ def test_a_frequency_that_is_not_finite_is_warned_and_not_recorded(value):
     assert dict(n.meta) == {}
 
 
-@pytest.mark.parametrize("text", ["inf", "nan", "1e999", "9" * 5000])
-def test_a_powerfactory_frequency_that_is_not_finite_is_warned(tmp_path, text):
+@pytest.mark.parametrize("text", ["inf", "nan", "1e999", "1_0", "9" * 5000])
+def test_a_powerfactory_frequency_that_is_no_finite_number_is_warned(tmp_path, text):
     rows = {**D.ROWS, "ElmNet": [f"2;Grid;{text}"]}
     text = D.dgs_text(rows).replace("frnom(r)", "frnom(a:6000)")
     res = D.read_text(tmp_path, text)
@@ -291,3 +291,10 @@ def test_many_powerfactory_grids_give_one_short_warning(tmp_path, stated):
     res = D.read_text(tmp_path, text)
     (w,) = [w for w in res.report.warnings if "frequenc" in w]
     assert "and 495 more" in w and len(w) < 1000
+
+
+def test_five_grids_that_disagree_are_all_named(tmp_path):
+    grids = [f"{900 + i if i else 2};N{i};{40 + i}" for i in range(5)]
+    res = _dgs(tmp_path, *grids)
+    (w,) = [w for w in res.report.warnings if "frequenc" in w]
+    assert "N0" in w and "N4" in w and "more" not in w

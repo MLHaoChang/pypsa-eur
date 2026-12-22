@@ -375,7 +375,7 @@ class _Mapper:
                 continue
             name = _short(self.label("ElmNet", oid, row), 100)
             try:
-                hz = float(f)
+                hz = math.nan if "_" in str(f) else float(f)  # float("1_0") is 10
             except (ValueError, TypeError, OverflowError):
                 hz = math.nan
             if math.isfinite(hz):

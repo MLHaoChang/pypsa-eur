@@ -215,12 +215,13 @@ def test_a_redraft_keeps_the_frequency_the_user_corrected(
     assert f"f_hz 50 kept from the campus file ({why})" in r.json()["skipped"]
 
 
-def _store_meta(_auth_db, project_id, meta):
-    """Write ``meta`` into the project's network file, and drop its campus file."""
+def _store_meta(_auth_db, project_id, meta, keep=False):
+    """Write ``meta`` into the project's network file; drop its campus file unless ``keep``."""
     with _auth_db[1]() as db:
         project = db.get(Project, uuid.UUID(project_id))
         path = ce.project_registry.project_dir(project) / "network.nc"
-        (ce.campus_dir(project) / ce.CAMPUS_FILE).unlink()
+        if not keep:
+            (ce.campus_dir(project) / ce.CAMPUS_FILE).unlink()
     n = pypsa.Network(str(path))
     n._meta = meta
     n.export_to_netcdf(str(path))
@@ -253,7 +254,19 @@ def test_a_project_file_with_an_unusable_f_hz_is_refused_in_words(
     project_id = _imported(client, "psse", 60, tmp_path)["project_id"]
     _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
     _store_meta(_auth_db, project_id, {"f_hz": value})
-    r = client.post(
-        f"/api/campus-electrical/{project_id}/draft", json={"overwrite": True}
-    )
+    base = f"/api/campus-electrical/{project_id}"
+    r = client.post(f"{base}/draft", json={"overwrite": True})
     assert r.status_code == 422 and "must be 50 or 60" in r.json()["detail"]
+
+
+def test_a_redraft_keeps_the_campus_files_frequency_over_an_unusable_one(
+    client, _auth_db, bound_ctx, tmp_path
+):
+    project_id = _imported(client, "psse", 60, tmp_path)["project_id"]
+    _solve_save_reopen_draft(client, project_id, _auth_db[1], bound_ctx)
+    _store_meta(_auth_db, project_id, {"f_hz": "60"}, keep=True)
+    base = f"/api/campus-electrical/{project_id}"
+    r = client.post(f"{base}/draft", json={"overwrite": True})
+    assert r.status_code == 200, r.text
+    (note,) = [s for s in r.json()["skipped"] if s.startswith("f_hz")]
+    assert "f_hz 60 kept from the campus file" in note and "cannot be read" in note
