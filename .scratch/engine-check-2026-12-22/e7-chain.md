@@ -17,6 +17,7 @@ Projects: `eh_ipp_hybrid` (ipp), `eh_datacenter` (dc), `eh_microgrid` (mg), as s
 | [E7-04](issues/e7-04-library-costs-of-2025-read-as-2030-money.md) | A | Power producer: 2025 equipment prices spent as 2030 prices; IRR 9.58 % against 8.54 % |
 | [E7-05](issues/e7-05-copies-lose-the-grid-model-and-its-cost.md) | B | Save As and scenario copies lose the grid model and 6.8 m EUR of equipment |
 | [E7-06](issues/e7-06-margin-loop-refuses-the-microgrid.md) | C | Neither planning loop can repair the microgrid's shortfall as shipped |
+| [E7-07](issues/e7-07-campus-file-calls-every-value-assumed.md) | B | The grid model marks every value "assumed", also the solve's results |
 
 Known, not filed again: the server process ended when a report was made while a campus study ran (matches #3122); opex differs between report and workbook (shared walk 12); out-of-date not marked everywhere (shared walk 17).
 
@@ -31,7 +32,9 @@ Known, not filed again: the server process ended when a report was made while a 
 | Investment case | refused, `not_solved` | same | same |
 | Business case | refused, names its inputs | same | same |
 | Workbook | refused, "nothing has been solved" | same | same |
-| Report | refused, "nothing to report on" | **made** (content to be read) | **made** (same) |
+| Report | refused, "nothing to report on" | **made**: each study chapter says that no study was run, but the screening chapter prints the 0.066 h/yr as a normal result (E7-02's figure, with units still to be sized) | **made**, same, 0.0 h/yr |
+
+**Order in Guided and Expert.** Guided has Start, Site, Goal, Results, Improve. Only Improve is closed until the study has run; Results opens and says "not run yet" (`frontend/src/pages/hubDesign/flow.ts`, read, not clicked). Expert's ten sections (`services/flow_sections.py`) are all open; the first eight show complete, warning or not needed. In both, the refusals in the table above do the stopping.
 
 ## (b) Hand-offs that hold, checked with numbers from the runs
 
@@ -87,6 +90,17 @@ Undo gives every figure back. The solve reads "fresh" again; the hub study, Mont
 
 Each hand-off broken on purpose failed its test: contingency left out; battery 10 % smaller in the campus file; grid equipment at half price. The faults E7-01 to 06 are not asserted.
 
-## Open
+## Input sources (SOURCE-FLAG-1), at the hand-offs
 
-Guided's own step list; input sources (SOURCE-FLAG-1); whether the report made before the first solve says that nothing was solved.
+| Input that does not come from the step before | Source | Shown? | Can be changed? | Survives? |
+|---|---|---|---|---|
+| Library costs, in the investment case | library, money of 2025 | on the asset, not in the case (E7-04) | yes | yes |
+| Contingency 5 %, price growth 2 %, phasing 40/60 | template | nine inputs without a mark: E5-13 | yes | yes |
+| Values the campus draft adds | default or calculated | all read "assumed" (E7-07) | yes | export and import only (E7-05) |
+| Grid run settings: N-1, margin 20 %, code profile | default | in the run's settings | yes, per run | no copy keeps them (E7-05) |
+| Prices of grid equipment | library, money of 2025 | in the case's About sheet | yes | with the campus files |
+| Outage goal 3 h/yr | default | the goal is marked "default" | yes | yes |
+
+## Not checked
+
+Guided and Expert were read in code and driven through the API, not clicked. The staged templates and the hydrogen hubs were not run. Snapshots: read in the table of contents, not run.
