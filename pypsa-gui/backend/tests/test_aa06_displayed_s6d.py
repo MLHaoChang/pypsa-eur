@@ -427,6 +427,25 @@ def test_a_source_is_refused(client, hub):
 # ── GK B S2 / (112) E2: a campus run moved under the read is refused ────────
 
 
+def test_the_own_marker_is_bound_when_its_source_cannot_be_resolved(
+    hub, baseline, monkeypatch
+):
+    """`_marker_source` names nothing then, so the project's own marker is bound
+    by its own entry, and a rewrite of it moves the digest."""
+    from services import project_registry, template_marker
+
+    def resolve(_folder):
+        raise RuntimeError("no base row")
+
+    monkeypatch.setattr(template_marker, "source_path", resolve)
+    project = _project(baseline[1])
+    own = project_registry.project_dir(project) / template_marker.MARKER_FILE
+    own.write_text("a")
+    before = results_displayed._campus_digest(project)
+    own.write_text("b")
+    assert results_displayed._campus_digest(project) != before
+
+
 def _during_last_read(monkeypatch, change):
     module, name = SOURCES[PARTS[-1]]
     original = getattr(module, name)

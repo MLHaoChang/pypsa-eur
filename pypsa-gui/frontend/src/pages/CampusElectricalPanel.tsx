@@ -1121,10 +1121,12 @@ function ElectricalDesignBound({ name }: { name: string }) {
     queryKey: [...CAMPUS_KEY(name), 'displayed', 'electrical_design'], queryFn: displayedResultsApi.electricalDesign,
     retry: false,
     // While a run goes, and while the view answers 204 (not run): a first run that ends then shows its results
-    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace. A
-    // later refused or unreadable read keeps the wait; a refused first read (data undefined) never polls.
-    refetchInterval: q => (q.state.data !== undefined && q.state.data?.data.state == null ? CAMPUS_NOT_RUN_POLL_MS
-      : runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS : false),
+    // without a remount (GK B (112) #3037 ask 3); the 204 carries no run state, so it polls at the idle pace. An
+    // unreadable state keeps the wait, and so does a refused read (a 409 while a run's files moved), first or
+    // later; a project that is not a hub is read once.
+    refetchInterval: q => (runGoing(q.state.data?.data.state) ? CAMPUS_RUN_POLL_MS
+      : (q.state.data !== undefined && q.state.data?.data.state == null)
+        || (isOtherKind(q.state.error) && !isWrongProjectKind(q.state.error)) ? CAMPUS_NOT_RUN_POLL_MS : false),
   })
   if (view.isError) {
     return isWrongProjectKind(view.error) ? <NotHub />

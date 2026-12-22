@@ -327,4 +327,69 @@ describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
       vi.useRealTimers()
     }
   })
+
+  const moved = () => Object.assign(new Error('moved'), {
+    response: { status: 409, data: { detail: { error_kind: 'electrical_design_run_changed',
+      message: 'The campus study changed while Electrical design was read. Read it again.' } } } })
+
+  it('a refused first read is read again, so the results show', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign').mockRejectedValueOnce(moved())
+    try {
+      api.campusState.mockResolvedValue(hubState(true))
+      mount(<ElectricalDesignTab />)
+      await waitFor(() => expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a refused refresh of shown results is read again, so they show again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign')
+    try {
+      api.campusState.mockResolvedValue(hubState(true))
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      render(<QueryClientProvider client={client}><ElectricalDesignTab /></QueryClientProvider>)
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+      spy.mockRejectedValueOnce(moved())
+      await act(async () => { await client.invalidateQueries() })
+      await waitFor(() => expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100) })
+      expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a project that is not a hub is read once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign')
+    try {
+      api.campusState.mockRejectedValue(notHub())
+      mount(<ElectricalDesignTab />)
+      expect(await screen.findByText('Not available for this project')).toBeTruthy()
+      await act(async () => { await vi.advanceTimersByTimeAsync(20000) })
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('an unreadable state beside a schedule not run shows no switchgear table', async () => {
+    const { SCHEDULE_NOT_RUN } = await import('../../test/displayedFromRoutes')
+    api.campusState.mockRejectedValue(new Error('disk'))
+    api.schedule.mockResolvedValue(SCHEDULE_NOT_RUN)
+    mount(<ElectricalDesignTab />)
+    expect(await screen.findByTestId('campus-tab-unreadable')).toBeTruthy()
+    expect(screen.queryByTestId('switchgear-chosen')).toBeNull()
+  })
 })
