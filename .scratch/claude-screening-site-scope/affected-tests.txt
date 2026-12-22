@@ -50,3 +50,17 @@ tests/test_reliability_engine_revision.py  PASS  42p 0f  42s
 tests/test_report_assemble.py  PASS  26p 0f  35s
 tests/test_report_evidence.py  PASS  21p 0f  36s
 tests/test_margin_import_cap.py  PASS  91p 0f  111s
+tests/test_results_workbook_views_adequacy.py  PASS  28p 0f  59s
+tests/test_front_dc_island.py  PASS  29p 0f  205s
+tests/test_split_storage_readers.py  PASS  45p 0f  58s
+tests/test_study_decision_report.py  PASS  46p 0f  32s
+tests/test_study_report.py  PASS  34p 0f  33s
+tests/test_run_assumptions.py  PASS  84p 0f  148s
+tests/test_study_chain_mix.py  PASS  87p 0f  97s
+tests/test_study_report_lp_flags.py  PASS  8p 0f  17s
+tests/test_studies_off_shared_lock.py  PASS  61p 0f  165s
+tests/test_study_report_sections.py  PASS  7p 0f  59s
+tests/test_study_report_live_lp.py  PASS  6p 0f  83s
+tests/test_study_solve_fallback.py  PASS  27p 0f  81s
+tests/test_study_report_routes.py  PASS  15p 0f  299s
+DONE 57 pass, 7 fail, 1144s

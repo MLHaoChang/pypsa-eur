@@ -150,7 +150,7 @@ def _basis_detail(refused):
 
 
 def source(ctx, entity, profile=PROFILE):
-    from services.adequacy.copt_endpoint import build_copt_payload, site_view
+    from services.adequacy.copt_endpoint import build_copt_payload, site_view, statement_texts
     from services.adequacy.link_supply import fleet_side
     from services.adequacy.occurrence import OutageBasisError, OutageRateError
     from services.pypsa_service import PyPSAService
@@ -186,7 +186,7 @@ def source(ctx, entity, profile=PROFILE):
                    "recalculate. The app's own figures are given here unchecked.",
             "app_figures": {"screening_lole_h": metrics["lole_hours"], "screening_eue_mwh": metrics["eue_mwh"],
                             "screening_lolp_max": metrics["lolp_max"]},
-            "site_statements": payload["site"]["statements"],
+            "site_statements": statement_texts(payload["site"]),
         })
     if payload["fleet"]["delta_mw"] != DELTA_MW or any(
         u.profile is not None or u.capacity_series is not None
@@ -220,7 +220,7 @@ def source(ctx, entity, profile=PROFILE):
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),
-        "site_statements": payload["site"]["statements"],
+        "site_statements": statement_texts(payload["site"]),
     }
 
 

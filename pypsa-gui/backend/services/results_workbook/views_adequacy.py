@@ -254,7 +254,11 @@ def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
 
 
 def _fmea(run) -> ViewData | None:
-    from services.adequacy.copt_endpoint import build_fmea_modes_payload, study_fmea_args
+    from services.adequacy.copt_endpoint import (
+        build_fmea_modes_payload,
+        statement_texts,
+        study_fmea_args,
+    )
     if run.context is None:
         from services.pypsa_service import PyPSAService
         get_lock = PyPSAService.get_lock
@@ -306,8 +310,8 @@ def _fmea(run) -> ViewData | None:
                      + (" — the network was edited since that study, so they are out of date"
                         if p.get("edited_since_study") else "")
                      + "; a contingency sweep run after the study replaces them.")
-    if p.get("site_statements"):  # E7-02
-        notes.append("Class A rows, COPT screening: " + " ".join(p["site_statements"]))
+    if said := statement_texts(p.get("site")):  # E7-02
+        notes.append("Class A rows, COPT screening: " + " ".join(said))
     if p.get("sweep_status"):
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):

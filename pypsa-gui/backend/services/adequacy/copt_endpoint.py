@@ -69,35 +69,61 @@ def _unmarked_grid_links(n) -> list[str]:
             if (a in supply and b in demand) or (b in supply and a in demand)]
 
 
-def site_statements(n, scope, zonal) -> list[str]:
-    """What the figure counts, in the sentences every surface shows beside it
-    (the tab, the report, the workbook, the assistant)."""
-    out = ["Batteries and other storage are not counted; the Monte Carlo run and the "
-           "energy hub study count them."]
-    for m in scope.link_models:
-        through = f"The grid counts only through {m.name}, up to {m.cap_mw_max:,.4g} MW"
+#: Links named one by one beside the figure; the rest are counted.
+_LINKS_NAMED = 5
+
+
+def site_statements(n, scope, zonal) -> list[dict]:
+    """What the figure counts: the sentences every surface shows beside it (the
+    tab, the report, the workbook, the assistant), each ``{id, text, names}``.
+    ``id`` says which one it is; ``names`` are the links it quotes."""
+    out: list[dict] = []
+
+    def say(sid: str, text: str, *names: str) -> None:
+        out.append({"id": sid, "text": text, "names": list(names)})
+
+    def more(links) -> None:
+        if (k := len(links) - _LINKS_NAMED) > 0:
+            say("link_more", f"And {k} more link{'s' * (k > 1)}.")
+
+    say("storage", "Batteries and other storage are not counted; the Monte Carlo run and the "
+                   "energy hub study count them.")
+    for m in scope.link_models[:_LINKS_NAMED]:
+        through = f"The grid counts only through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
         if m.model == "sampled_unit":
-            out.append(f"{through} and with its own outages.")
+            say("link_counted", f"{through} and with the link's own outages.", m.name)
         elif m.model == "firm_block":
-            why = ("it has no outage data" if m.source == "missing"
-                   else "its outage data has no usable repair time")
-            out.append(f"{through}. The link is taken as never failing, because {why}.")
+            why, enter = (("it has no outage data", "outage data") if m.source == "missing"
+                          else ("its outage data has no usable repair time", "repair time"))
+            say("link_never_fails", f"{through}. The link is taken as never failing, because "
+                f"{why}. Enter its {enter} to count its failures.", m.name)
         elif m.model == "islanded":
-            out.append(f"{m.name} has no capacity in any hour, so the grid behind it "
-                       "is not counted.")
+            say("link_open", f"“{m.name}” has no capacity in any hour, so the grid behind it is "
+                "not counted.", m.name)
+    more(scope.link_models)
     if scope.mode != "hub_side":
-        names = ", ".join(scope.import_links)
-        if names:
-            out.append(f"{names} is marked as the grid connection, but it is not the only "
-                       "path to the grid, so the supply behind it is counted in full.")
-        out += [f"{lk} looks like the grid connection but is not marked as one, so the "
-                "supply behind it is counted in full."
-                for lk in ([] if names else _unmarked_grid_links(n))]
-        out.append("Limits of lines and links are not counted.")
+        in_full = "so the supply behind it is counted in full."
+        for lk in scope.import_links[:_LINKS_NAMED]:
+            say("link_bypassed", f"“{lk}” is marked as the grid connection, but it is not the "
+                f"only way from the grid to the site, {in_full} Check the other lines and links "
+                "between the two.", lk)
+        more(scope.import_links)
+        unmarked = [] if scope.import_links else _unmarked_grid_links(n)
+        for lk in unmarked[:_LINKS_NAMED]:
+            say("link_unmarked", f"“{lk}” looks like the grid connection but is not marked as "
+                f"one, {in_full} If it is the grid connection, set its role to “Grid import”.", lk)
+        more(unmarked)
+        say("no_limits", "The limits of lines and links are not counted, so the shortfall can "
+                         "be too low.")
     if zonal is not None:
-        out.append("The failure modes are ranked with the grid's average surplus, so they "
-                   "need not add up to the total.")
+        say("ranking", "The failure modes are ranked with the grid's average surplus, so they "
+                       "need not add up to the total.")
     return out
+
+
+def statement_texts(site: dict | None) -> list[str]:
+    """The sentences of a payload's ``site`` block, for the surfaces that print them."""
+    return [s["text"] for s in (site or {}).get("statements", ())]
 
 
 def _supply_link_of(inputs) -> dict[str, str]:
@@ -331,10 +357,10 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
     """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
     copt = build_copt_payload(n, cfg, get_lock=get_lock)
-    statements: list[str] = []
+    site: dict | None = None
     if isinstance(copt, dict):
         per_mode.extend(copt["per_mode"])
-        statements = copt["site"]["statements"]
+        site = {k: copt["site"][k] for k in ("mode", "statements")}
     sweep = sweep_record
     # Phase 12e: an ABORTED sweep measured real contingencies before it was
     # stopped, and the worksheet is where those rows are read. Dropping them
@@ -385,7 +411,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
         per_mode = [{**r, **{k: None for k in _EUR_FIELDS}} for r in per_mode]
     return {"per_mode": per_mode,
             "source": "live",
-            **({"site_statements": statements} if statements else {}),
+            **({"site": site} if site else {}),
             "voll_eur_per_mwh": _voll,
             "sweep_status": (sweep or {}).get("status"),
             # Phase 12e (shipped-code review, finding 14): the worksheet is

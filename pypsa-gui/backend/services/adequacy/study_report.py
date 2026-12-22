@@ -33,6 +33,7 @@ It writes no prose. The caller narrates, and can only narrate what is here.
 from __future__ import annotations
 
 from services import report_sections
+from services.adequacy.copt_endpoint import statement_texts
 
 # Section id → (what it is, what a reader must be told about its fidelity).
 # The caveats are the routers' own sentences, condensed; they are the reason
@@ -289,7 +290,7 @@ def _disclosures(sections: list[dict]) -> list[str]:
             if note:
                 out.append(note.capitalize() + ".")
         if section["id"] == "copt" and section["status"] == "ok":
-            said = (section["payload"].get("site") or {}).get("statements")
+            said = statement_texts(section["payload"].get("site"))
             if said:
                 out.append("COPT screening: " + " ".join(said))
     out += _engine_warnings(sections)

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, type AdequacyReportPayload, type CoptPayload } from './adequacy'
+import { act, cleanup, render, screen } from '@testing-library/react'
+import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, SiteStatements, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type SiteStatement } from './adequacy'
+import { useUIStore } from '../../store/uiStore'
+import { displayName } from '../../utils/displayName'
 
 afterEach(() => cleanup())
 
@@ -92,11 +94,37 @@ describe('CoptChips — the screening row', () => {
     expect(screen.getByText(/EUE 33\.6 MWh/)).toBeTruthy()
   })
   it('says what the figure counts, beside it', () => {
-    const statements = ['Batteries and other storage are not counted.',
-      'The grid counts only through tie, up to 12 MW and with its own outages.']
+    const statements: SiteStatement[] = [
+      { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
+      { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
+      { id: 'link_unmarked', text: '“tie” looks like the grid connection.', names: ['tie'] },
+      { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
+    ]
+    useUIStore.setState({ uiMode: 'expert' })
     render(<CoptChips copt={coptPayload({ site: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
-    expect(screen.getByTestId('copt-site').textContent).toBe(statements.join(' '))
-    expect(screen.getByText('screening, no storage')).toBeTruthy()
+    const line = screen.getByTestId('copt-site')
+    expect(line.textContent).toBe(statements.slice(0, 3).map(s => s.text).join(' '))
+    expect(line.querySelector('[data-statement="link_unmarked"]')!.className).toBe('text-warn')
+    expect(line.querySelector('[data-statement="link_counted"]')!.className).toBe('')
+    expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
+    // The failure modes' own tab says how they are ranked too.
+    render(<SiteStatements lines={statements} testId="fmea-site" ranking />)
+    expect(screen.getByTestId('fmea-site').textContent).toBe(statements.map(s => s.text).join(' '))
+    act(() => useUIStore.setState({ uiMode: 'guided' }))
+    expect(screen.getByTestId('copt-site').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
+    expect(displayName('grid_import')).not.toBe('grid_import')
+  })
+  it('reads a plan over several years per year, with its total', () => {
+    render(<CoptChips copt={coptPayload({ metrics: { ...coptPayload().metrics, lole_hours: 7346.28,
+      eue_mwh: 10358.7, time_basis: 'hours_per_horizon', horizon_years: 5.000000000000002 } })} proxyEnsMwh={null} />)
+    expect(screen.getByText('LOLE 1,469.3 h/yr on average (7,346.3 h over 5 years)')).toBeTruthy()
+    expect(screen.getByText('EUE 2,071.7 MWh/yr on average (10,358.7 MWh over 5 years)')).toBeTruthy()
+    // One year or less keeps its form; a small figure keeps its digits.
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon', horizon_years: 1.0000000001 })).toBeNull()
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_year', horizon_years: 1 })).toBeNull()
+    expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon' })).toBeNull()
+    expect(yearlyAverage(0.0264, 'h', { time_basis: 'hours_per_horizon', horizon_years: 2 }, '< '))
+      .toBe('< 0.0132 h/yr on average (< 0.0264 h over 2 years)')
   })
   it('says nothing about the site on a payload from before', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)

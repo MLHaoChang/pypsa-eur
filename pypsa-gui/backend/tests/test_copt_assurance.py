@@ -342,7 +342,7 @@ def test_the_grid_counts_up_to_its_link(classical, checked):
     assert engine()["lole_hours"] == pytest.approx(values["screening_lole"])
     frames = ask(checked, classical, values)
     assert answered(checked, frames) == values
-    assert "The grid counts only through tie, up to 20 MW and with its own outages." in public_text(frames)
+    assert "The grid counts only through “tie”, up to 20 MW and with the link's own outages." in public_text(frames)
 
 
 def test_a_sampled_grid_is_not_recalculated_and_the_apps_figure_is_given(classical, checked):

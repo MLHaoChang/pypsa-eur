@@ -119,59 +119,88 @@ def test_without_a_link_to_the_grid_nothing_changes():
     ]
 
 
+def _said(*args, change=lambda n: None, **kw):
+    """Every sentence but the first, as ``(id, text, names)``."""
+    n = _site(DIESELS, *args, **kw)
+    change(n)
+    out = _copt(n)
+    modes = copt_endpoint.build_fmea_modes_payload(
+        n, None, sweep_record=None, get_lock=PyPSAService.get_lock
+    )
+    assert modes["site"] == {k: out["site"][k] for k in ("mode", "statements")}
+    first, *rest = out["site"]["statements"]
+    assert first == {
+        "id": "storage",
+        "names": [],
+        "text": "Batteries and other storage are not counted; the Monte Carlo run and "
+        "the energy hub study count them.",
+    }
+    return [(s["id"], s["text"], s["names"]) for s in rest]
+
+
+NO_LIMITS = (
+    "no_limits",
+    "The limits of lines and links are not counted, so the shortfall can be too low.",
+    [],
+)
+THROUGH = "The grid counts only through “tie”, up to 12 MW"
+IN_FULL = "so the supply behind it is counted in full."
+
+
 def test_a_link_never_failing_is_said_and_one_that_is_open_too():
-    def said(*args, change=lambda n: None, **kw):
-        n = _site(DIESELS, *args, **kw)
-        change(n)
-        out = _copt(n)
-        modes = copt_endpoint.build_fmea_modes_payload(
-            n, None, sweep_record=None, get_lock=PyPSAService.get_lock
-        )
-        assert modes["site_statements"] == out["site"]["statements"]
-        first, *rest = out["site"]["statements"]
-        assert (
-            first
-            == "Batteries and other storage are not counted; the Monte Carlo run and the energy hub study count them."
-        )
-        return rest
+    counted = ("link_counted", f"{THROUGH} and with the link's own outages.", ["tie"])
+    assert _said(link=(12.0, 1.0, 0.02), supply=BIG) == [counted]
+    never = f"{THROUGH}. The link is taken as never failing, because "
+    assert _said(link=(12.0, 1.0, None), supply=BIG) == [
+        ("link_never_fails", never + "it has no outage data. Enter its outage data to "
+         "count its failures.", ["tie"])]  # fmt: skip
+    assert _said(link=(12.0, 0.0, None), supply=BIG) == [
+        ("link_open", "“tie” has no capacity in any hour, so the grid behind it is not "
+         "counted.", ["tie"])]  # fmt: skip
+    assert _said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
+        counted,
+        ("ranking", "The failure modes are ranked with the grid's average surplus, so "
+         "they need not add up to the total.", [])]  # fmt: skip
+    assert _said() == [NO_LIMITS]
 
-    one_bus = "Limits of lines and links are not counted."
-    counts = "The grid counts only through tie, up to 12 MW"
-    assert said(link=(12.0, 1.0, 0.02), supply=BIG) == [
-        f"{counts} and with its own outages."
-    ]
-    assert said(link=(12.0, 1.0, None), supply=BIG) == [
-        f"{counts}. The link is taken as never failing, because it has no outage data."
-    ]
-    assert said(link=(12.0, 0.0, None), supply=BIG) == [
-        "tie has no capacity in any hour, so the grid behind it is not counted."
-    ]
-    assert said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
-        f"{counts} and with its own outages.",
-        "The failure modes are ranked with the grid's average surplus, so they need not "
-        "add up to the total.",
-    ]
-    assert said() == [one_bus]
-    in_full = "so the supply behind it is counted in full."
 
+def test_a_grid_link_that_does_not_split_the_site_is_named():
     def unmarked(n):
         n.links.loc["tie", ["eh_role", "carrier"]] = ["", "AC"]
 
-    # Known by its carrier alone, or marked and bypassed by a line: named.
-    assert said(link=(12.0, 1.0, 0.02), supply=BIG, change=unmarked) == [
-        f"tie looks like the grid connection but is not marked as one, {in_full}", one_bus]  # fmt: skip
-    assert said(link=(12.0, 1.0, 0.02), supply=BIG, grid_load=5.0, change=unmarked) == [
-        one_bus
-    ]
+    # Known by its carrier alone, or marked and bypassed by a line.
+    tie = dict(link=(12.0, 1.0, 0.02), supply=BIG)
+    assert _said(**tie, change=unmarked) == [
+        ("link_unmarked", "“tie” looks like the grid connection but is not marked as one, "
+         f"{IN_FULL} If it is the grid connection, set its role to “Grid import”.", ["tie"]),
+        NO_LIMITS]  # fmt: skip
+    assert _said(**tie, grid_load=5.0, change=unmarked) == [NO_LIMITS]
 
     def bypassed(n):
         n.add("Line", "cable", bus0="grid", bus1="hub", s_nom=5.0, x=0.1)
 
-    assert said(link=(12.0, 1.0, 0.02), supply=BIG, change=bypassed) == [
-        "tie is marked as the grid connection, but it is not the only path to the grid, "
-        + in_full,
-        one_bus,
-    ]
+    assert _said(**tie, change=bypassed) == [
+        ("link_bypassed", "“tie” is marked as the grid connection, but it is not the only "
+         f"way from the grid to the site, {IN_FULL} Check the other lines and links "
+         "between the two.", ["tie"]),
+        NO_LIMITS]  # fmt: skip
+
+
+@pytest.mark.parametrize("more", [0, 1, 2])
+@pytest.mark.parametrize("marked", [True, False])
+def test_at_most_five_links_are_named(more, marked):
+    def many(n):
+        row = {k: n.links.at["tie", k] for k in ("bus0", "bus1", "p_nom")}
+        for i in range(4 + more):
+            n.add("Link", f"tie_{i}", eh_role="grid_import", **row)
+        if not marked:
+            n.links["eh_role"], n.links["carrier"] = "", "AC"
+
+    kind = "link_never_fails" if marked else "link_unmarked"
+    said = _said(link=(12.0, 1.0, None), supply=BIG, change=many)
+    assert [s for s, _t, _n in said].count(kind) == 5
+    rest = [t for s, t, _n in said if s == "link_more"]
+    assert rest == {0: [], 1: ["And 1 more link."], 2: ["And 2 more links."]}[more]
 
 
 @pytest.mark.parametrize("bus", ["hub", "grid"])

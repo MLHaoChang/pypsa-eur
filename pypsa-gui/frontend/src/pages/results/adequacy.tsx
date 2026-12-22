@@ -3,6 +3,8 @@
 // unit-testable without mounting SolverSettings or LostLoadTab.
 import { AlertTriangle, Target } from 'lucide-react'
 import type { ActivitySummary } from '../../api/simulation'
+import { useUIStore } from '../../store/uiStore'
+import { displayName } from '../../utils/displayName'
 
 // Payload of GET /results/adequacy (models/adequacy.py, serialized). Only
 // the fields the UI renders — the backend owns the full contract.
@@ -181,7 +183,7 @@ export interface CoptPayload {
   /** E7-02: which part of the network was screened, and what of its supply counts. */
   site?: {
     mode: 'hub_side' | 'whole_network'
-    statements: string[]
+    statements: SiteStatement[]
   }
   /** The one sentence about profiled units; null when the fleet has none. */
   fidelity_note?: string | null
@@ -340,11 +342,63 @@ export function basisSuffix(
   return hours && hours > 0 ? `h / ${hours} h horizon` : 'h / horizon'
 }
 
+/** The modelled years when a figure sums over more than one, else null. */
+function severalYears(m: { time_basis?: string; horizon_years?: number | null }): number | null {
+  if (m.time_basis === 'hours_per_year' || m.horizon_years == null || !isFinite(m.horizon_years)) return null
+  const years = Math.round(m.horizon_years * 10) / 10
+  return years > 1 ? years : null
+}
+
+const figure = (v: number) => v >= 10
+  ? v.toLocaleString('en-GB', { maximumFractionDigits: 1 })
+  : String(Number(v.toPrecision(3)))
+
+/** A total over several years as "1,469 h/yr on average (7,346 h over 5 years)"; null for a plan of
+ *  one year or less, which keeps its own form. `below` marks a resolution floor. */
+export function yearlyAverage(
+  total: number, unit: 'h' | 'MWh', m: { time_basis?: string; horizon_years?: number | null }, below = '',
+): string | null {
+  const years = severalYears(m)
+  if (years == null || !isFinite(total)) return null
+  return `${below}${figure(total / m.horizon_years!)} ${unit}/yr on average (${below}${figure(total)} ${unit} over ${years} years)`
+}
+
+export interface SiteStatement {
+  id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
+    | 'link_unmarked' | 'no_limits' | 'ranking'
+  text: string
+  /** The links the sentence quotes, each as “name”. */
+  names: string[]
+}
+
+/** COPT screening's limits, for the hover texts. */
+export const coptLimits = (mode?: string) =>
+  `no storage, and no line or link limits${mode === 'hub_side' ? ' inside the site' : ''}`
+
 /** What the screening counts of the site and its grid link, in the backend's own sentences
- *  (`copt_endpoint.site_statements`), so the tabs, the report and the workbook say the same. */
-export function SiteStatements({ lines, testId }: { lines?: string[] | null; testId: string }) {
-  if (!lines?.length) return null
-  return <p className="basis-full text-[11px] text-muted" data-testid={testId}>{lines.join(' ')}</p>
+ *  (`copt_endpoint.site_statements`), so the tabs, the report and the workbook say the same.
+ *  Guided reads each link by its display name. */
+export function SiteStatements({ lines, testId, ranking = false }: {
+  lines?: SiteStatement[] | null; testId: string
+  /** Also the sentence on how the failure modes are ranked. */
+  ranking?: boolean
+}) {
+  const guided = useUIStore(s => s.uiMode !== 'expert')
+  const shown = lines?.filter(s => ranking || s.id !== 'ranking')
+  if (!shown?.length) return null
+  const words = (s: SiteStatement) => guided
+    ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
+    : s.text
+  return (
+    <p className="basis-full text-[11px] text-muted" data-testid={testId}>
+      {shown.map((s, i) => (
+        <span key={i} data-statement={s.id}
+          className={s.id === 'link_unmarked' || s.id === 'link_bypassed' ? 'text-warn' : undefined}>
+          {i > 0 && ' '}{words(s)}
+        </span>
+      ))}
+    </p>
+  )
 }
 
 export function CoptChips({ copt, proxyEnsMwh }: {
@@ -353,8 +407,8 @@ export function CoptChips({ copt, proxyEnsMwh }: {
 }) {
   if (!copt) return null
   const tip =
-    'COPT screening (analytic convolution): no storage, and no line or link ' +
-    'limits inside the site. NOT comparable to a statutory standard. Its divergence ' +
+    `COPT screening (analytic convolution): ${coptLimits(copt.site?.mode)}. ` +
+    'NOT comparable to a statutory standard. Its divergence ' +
     'from the LP proxy is the diagnostic.'
   const diverges =
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
@@ -368,10 +422,12 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         screening, no storage
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
-        LOLE {copt.metrics.lole_hours.toFixed(1)} {basisSuffix(copt.metrics)}
+        LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
+          ?? `${copt.metrics.lole_hours.toFixed(1)} ${basisSuffix(copt.metrics)}`}
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
-        EUE {copt.metrics.eue_mwh.toFixed(1)} MWh
+        EUE {yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics)
+          ?? `${copt.metrics.eue_mwh.toFixed(1)} MWh`}
       </span>
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px] text-muted" title={tip}>
         {copt.fleet.units} unit(s), {copt.fleet.must_take} must-take

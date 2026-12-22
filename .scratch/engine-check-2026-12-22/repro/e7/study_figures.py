@@ -37,4 +37,4 @@ for tid in sys.argv[1:]:
     p = cert["payload"] or {}
     print(tid, archetype, cert["status"], {k: p.get(k) for k in (
         "lole_h", "lole_h_per_horizon", "lole_ci", "lole_h_per_year", "eue_mwh", "horizon_years", "n_samples", "verdict")},
-        cert.get("reason") or "", flush=True)  # fmt: skip
+        cert.get("note") or "", flush=True)  # fmt: skip
