@@ -199,7 +199,7 @@ function QuoteDisclosure({ quote }: { quote: string }) {
 }
 
 function heldWords(n: number): string {
-  return `Only the first ${n === 1 ? 'value is' : `${n} values are`} held; the ones marked cannot be applied.`
+  return `Only the first ${n === 1 ? 'value is' : `${n} values are`} held, so the rest cannot be applied.`
 }
 
 export function notReadSummary(total: number): string {

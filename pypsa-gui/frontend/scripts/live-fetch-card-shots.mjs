@@ -60,7 +60,11 @@ const results: Record<string, unknown> = {
     { label: F('Grundpreis'), quote: F('q'), loc: null, reason: 'unit_missing' },
     { label: F('Blindarbeit'), quote: F('q'), loc: null, reason: 'out_of_bounds' }] },
   empty: { ...base, values: [], values_total: 0 },
-  redirected: { ...base, source: { ...source, final_host: 'xn--netzentgelte-strme-bwb.cdn-fixture.example' } },
+  redirected: { ...base, source: { ...source, final_host: 'xn--netzentgelte-strme-bwb.cdn-fixture.example', final_operator: null } },
+  'redirected-listed': { ...base, source: { ...source, final_host: 'www.uebertragungsnetz-fixture.de', final_operator: 'Übertragungsnetz Fixture AG' } },
+  'too-long': { _truncated: true, length: 52000, preview: '{"summary": ...' },
+  'held-cap': { ...base, values: [...values.slice(0, 2), { ...values[2], page: null }] },
+  'no-project': { ...base, values: values.map(v => ({ ...v, page: null })) },
   'not-held': { ...base, source: { ...source, final_host: null, fetched_at: null } },
   refused: { _outcome: { outcome: 'denied' }, live_fetch_refused: 'live_fetch_budget_exhausted' },
 }
@@ -81,7 +85,7 @@ createRoot(document.getElementById('root')!).render(<div className="bg-bg text-t
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
   const shots = [
     ...['confirm', 'confirm-unavailable'].flatMap(s => ['guided', 'expert'].map(m => [s, m])),
-    ...['result', 'not-read-truncated', 'empty', 'redirected', 'not-held', 'refused'].map(s => [s, 'guided']),
+    ...['result', 'not-read-truncated', 'empty', 'redirected', 'redirected-listed', 'not-held', 'too-long', 'held-cap', 'no-project', 'refused'].map(s => [s, 'guided']),
   ]
   for (const [shot, mode] of shots) {
     for (const theme of ['light', 'dark']) {

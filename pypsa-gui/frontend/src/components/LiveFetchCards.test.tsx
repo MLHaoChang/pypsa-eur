@@ -160,7 +160,7 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
     slot({ ...RESULT, values: [RESULT.values[0], { ...RESULT.values[1], page: null }] })
     expect(screen.getAllByTestId('live-fetch-result-value-not-held')).toHaveLength(1)
     expect(screen.getByTestId('live-fetch-result-some-not-applicable').textContent).toBe(
-      'Only the first value is held; the ones marked cannot be applied.')
+      'Only the first value is held, so the rest cannot be applied.')
   })
 
   it('H2: with no final host the profile host is never shown as the source', () => {
