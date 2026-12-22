@@ -60,6 +60,7 @@ import copy
 import dataclasses
 import json
 import math
+from collections.abc import Mapping
 from fractions import Fraction
 from pathlib import Path
 
@@ -69,7 +70,7 @@ from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
                                           format_record, machine_records)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
-from gridspine.handoff.raw_writer import write_raw
+from gridspine.handoff.raw_writer import raw_elements, write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
 from gridspine.static.campus_flow import apply_hour
@@ -103,12 +104,16 @@ REGFM_B1_EXAMPLE = {"wFlag": 0, "VdrpFlag": 0, "QVFlag": 1, "PQFlag": 1, "FFlag"
 SPEC = {"REGFM_A1": "PNNL-35110 example (assumed)", "REGFM_B1": "UNIFI VSM specification example (assumed)"}
 PENDING = ("REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON order; their parameters are in "
            "gfm_models.csv by name, not in the .dyr")
+LEDGER_GRID = "campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip"
+#: Replaces LEDGER_GRID when the PSS/E pack holds system cases (DC 47).
+LEDGER_GRID_CASES = (LEDGER_GRID + "; it sits behind the RAW's 0.15 pu source impedance, which each system case of the "
+                     "PSS/E pack replaces with the campus's minimum short-circuit impedance")
 LEDGER = (
     "campus bundle: every genset governor is DEGOV1, the PSS/E diesel-engine model; a gas engine is approximated "
     "by it (owner decision)",
     "campus bundle: a genset's GENSAL X_d is its saturated xd_sat; X'd, X_q, X_l, the time constants and the "
     "saturation points are typical values (assumed)",
-    "campus bundle: the grid is a GENCLS with H = 0, an infinite bus, until the islanding trip",
+    LEDGER_GRID,
     "campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: "
     "mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n",
 )
@@ -388,30 +393,10 @@ def dc_load_rows(campus) -> pd.DataFrame:
                          for uid in loads for k, v in DC_LOAD_PARAMS.items()], columns=DC_LOAD_COLUMNS)
 
 
-def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
-                         variant=None, ratings=None, filter_branches=()) -> CampusBundle:
-    """Write the bundle for one island ``hour`` (a label) from that hour's
-    rows of the campus hourly table. ``ledger`` adds the caller's entries
-    to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
-    and ``model_set``/``variant`` (the GC-01 model set) go to the PSS/E
-    pack, which then writes REPCA1, the psspy scripts and the citation;
-    the bundle's own files do not change with them. ``ratings`` (a
-    ``test_battery.PackRatings``, GC-28: the campus's declared plant
-    ratings) goes to both the PSS/E and the EMT pack. ``filter_branches``
-    (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
-    DC review 08) are RAW fixed shunts, fundamental only, listed in the
-    manifest; the EMT pack does not carry them."""
-    case = f"{campus.name}_{hour}"
-    out = Path(outdir) / case
-    out.mkdir(parents=True, exist_ok=True)
-    hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
-    apply_hour(hour_campus, rows)
-    raw_campus = _split_combined_cycle(hour_campus)  # the EMT pack keeps the unit whole
+def _draft_records(raw_campus) -> tuple:
+    """``(.dyr lines, drafted values, GFM rows, omitted units, record counts,
+    grid machine)`` of the RAW campus's synchronous and grid machines."""
     net = raw_campus.net
-    f_hz = float(net.f_hz)
-    write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
-              fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
-
     lines, drafted, gfm, omitted = [], [], [], []
     records = {"GENSAL": 0, "DEGOV1": 0, "SEXS": 0, "GENCLS": 0}
     grid_id = None
@@ -443,6 +428,83 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
         else:
             omitted.append((uid, "a grid-following converter: REGCA1/REECA1 need the OEM's parameters, none is "
                                  "invented"))
+    return lines, drafted, gfm, omitted, records, grid_id
+
+
+def _refuse_hour_records(label, point, lines) -> None:
+    """Refuse a dispatch point whose own records differ from the pack's one .dyr
+    for a machine running there: the steam turbine behind an isochronous gas
+    turbine is blocked at its hour's dispatch (``_steam_governor``)."""
+    running = {k for k, m in raw_elements(point.net).machines.items() if m.on}
+    for mine, own in zip(_draft_records(point)[0], lines, strict=True):
+        num, model, mid = mine.replace("'", " ").split()[:3]
+        if mine != own and (int(num), mid) in running:
+            raise ContractError(f"dispatch point {label}: the {model} record of machine ({num}, {mid!r}) depends on "
+                                "the dispatch hour and differs from the pack's .dyr; write this dispatch point in a "
+                                "pack of its own hour")
+
+
+def steam_partner(campus, unit_id):
+    """The other machine of a split combined-cycle unit (``_split_combined_cycle``), or None."""
+    pairs = {st: (b or {}).get(_STEAM_OF) for st, b in campus.island["units"].items()}
+    return pairs.get(unit_id) or next((st for st, gt in pairs.items() if gt == unit_id), None)
+
+
+def _hour_campus(campus, rows) -> tuple:
+    """``(hour campus, RAW campus)`` for one hour's ``rows``, on a copy of the
+    network: the RAW campus has its combined-cycle units split."""
+    hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
+    apply_hour(hour_campus, rows)
+    return hour_campus, _split_combined_cycle(hour_campus)
+
+
+def _dispatch_campuses(campus, dispatch_rows) -> dict:
+    """``{label: RAW campus}`` for the system cases' dispatch points."""
+    if not isinstance(dispatch_rows, Mapping):
+        raise ContractError(f"dispatch_rows must map each dispatch point to its rows, got "
+                            f"{type(dispatch_rows).__name__}")
+    out = {}
+    for label, rows in dispatch_rows.items():
+        try:
+            out[label] = _hour_campus(campus, rows)[1]
+        except ContractError as exc:
+            raise ContractError(f"dispatch point {label}: {exc}") from exc
+    return out
+
+
+def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
+                         variant=None, ratings=None, filter_branches=(), system_cases=None, dispatch_rows=None,
+                         chain_fingerprint=None) -> CampusBundle:
+    """Write the bundle for one island ``hour`` (a label) from that hour's
+    rows of the campus hourly table. ``ledger`` adds the caller's entries
+    to the README's. ``plant`` (the aggregated plant, a ``psse_pack.Plant``)
+    and ``model_set``/``variant`` (the GC-01 model set) go to the PSS/E
+    pack, which then writes REPCA1, the psspy scripts and the citation;
+    the bundle's own files do not change with them. ``ratings`` (a
+    ``test_battery.PackRatings``, GC-28: the campus's declared plant
+    ratings) goes to both the PSS/E and the EMT pack. ``filter_branches``
+    (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
+    DC review 08) are RAW fixed shunts, fundamental only, listed in the
+    manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
+    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
+    ``chain_fingerprint`` go to the PSS/E pack."""
+    system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
+    dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
+    case = f"{campus.name}_{hour}"
+    out = Path(outdir) / case
+    hour_campus, raw_campus = _hour_campus(campus, rows)  # the EMT pack keeps the unit whole
+    net = raw_campus.net
+    f_hz = float(net.f_hz)
+
+    lines, drafted, gfm, omitted, records, grid_id = _draft_records(raw_campus)
+    for label, point in (dispatch_points or {}).items():
+        _refuse_hour_records(label, point, lines)
+    from gridspine.handoff.psse_pack import SUBDIR, check_system_request, write_psse_pack  # noqa: PLC0415 (GC-04)
+    system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint}
+    check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file
+    out.mkdir(parents=True, exist_ok=True)
+    write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
+              fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
     with open(out / f"{case}.dyr", "w", newline="\n") as f:
         f.write("".join(f"{ln}\n" for ln in lines))
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
@@ -452,12 +514,13 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if len(dc_load):  # only a campus with loads gets the sidecar; one without is as before
         dc_load.to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
-    from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
     psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
-                           model_set=model_set, variant=variant, ratings=ratings)
+                           model_set=model_set, variant=variant, ratings=ratings, **system)
     assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
+    if system_cases:
+        own_ledger = tuple(LEDGER_GRID_CASES if e == LEDGER_GRID else e for e in own_ledger)
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
