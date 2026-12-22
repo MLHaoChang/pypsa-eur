@@ -1,7 +1,7 @@
 """The island rows are built with one merge per row and each battery's
 headroom share once (speed only): on every template that ships island rows the
-LP is the one a chain of ``+`` with every share rebuilt gives, entry by entry,
-and so are the objective and the dispatch."""
+LP is the one a chain of ``+`` gives, entry by entry, and on the single-year
+ones so are the objective and the dispatch (the same LP on the staged ones)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,11 @@ def _add_rebuilding(self, other, sign=1.0):
     self.terms += [t * sign for t in other.terms]
     self.const = self.const + sign * other.const
     return self
+
+
+def _as_chains(monkeypatch):
+    monkeypatch.setattr(I, "_total", _chain)
+    monkeypatch.setattr(I._Lin, "add", _add_rebuilding)
 
 
 def _variants(tid):
@@ -114,8 +119,7 @@ def test_the_lp_is_the_one_a_chain_of_additions_gives(monkeypatch, tid):
     for island in _variants(tid):
         n, facts = _lp(tid, island)
         with monkeypatch.context() as m:
-            m.setattr(I, "_total", _chain)
-            m.setattr(I._Lin, "add", _add_rebuilding)
+            _as_chains(m)
             ref_n, ref_facts = _lp(tid, island)
         assert facts == ref_facts and facts["instant"]["rows"]
         assert facts["cuts"]["applied"] or not island.get("cuts")
@@ -139,8 +143,7 @@ def test_the_objective_and_the_dispatch_are_the_same(monkeypatch, tid):
         return n
 
     n = solved()
-    monkeypatch.setattr(I, "_total", _chain)
-    monkeypatch.setattr(I._Lin, "add", _add_rebuilding)
+    _as_chains(monkeypatch)
     ref = solved()
     assert n.objective == ref.objective
     for frame, attr in (
@@ -224,8 +227,7 @@ def _by_chain(monkeypatch, build):
 
     got = outcome()
     with monkeypatch.context() as m:
-        m.setattr(I, "_total", _chain)
-        m.setattr(I._Lin, "add", _add_rebuilding)
+        _as_chains(m)
         return got, outcome()
 
 

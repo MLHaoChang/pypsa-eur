@@ -196,9 +196,13 @@ def _fault_tables(campus, online, kept) -> dict:
         key = None
     if key in kept:
         return kept[key]
-    tables = {fn.__name__: fn(campus, online=online)
-              for fn in (SC.island_fault_levels, SC.relay_check, SEQ.unbalanced_fault_levels, SEQ.earth_reference,
-                         SEQ.earth_fault_relay_check)}
+    tables = {
+        "island_fault_levels": SC.island_fault_levels(campus, online=online),
+        "relay_check": SC.relay_check(campus, online=online),
+        "unbalanced_fault_levels": SEQ.unbalanced_fault_levels(campus, online=online),
+        "earth_reference": SEQ.earth_reference(campus, online=online),
+        "earth_fault_relay_check": SEQ.earth_fault_relay_check(campus, online=online),
+    }
     if key is not None:
         kept[key] = tables
     return tables

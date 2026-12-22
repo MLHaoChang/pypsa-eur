@@ -32,7 +32,7 @@ def test_every_shipped_file_is_listed():
 @pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.name)
 def test_both_loaders_build_the_same_data(path):
     # repr too: 1 == 1.0 == True, and a mapping's order does not count in ==
-    ours, pure = yaml_read.read_yaml(path), yaml.safe_load(path.read_text())
+    ours, pure = yaml_read.read_yaml(str(path)), yaml.safe_load(path.read_text())
     assert ours == pure and repr(ours) == repr(pure)
 
 
@@ -67,7 +67,8 @@ def test_a_file_that_is_not_shipped_is_refused_with_pyyamls_own_text(tmp_path):
 @pytest.mark.parametrize("path", SHIPPED, ids=lambda p: p.name)
 def test_a_caller_owns_what_it_gets(path):
     first, pure = yaml_read.read_yaml(path), yaml.safe_load(path.read_text())
-    first.clear()
+    nested = next(v for v in first.values() if isinstance(v, (dict, list)))
+    nested.clear()
     assert yaml_read.read_yaml(path) == pure
 
 
