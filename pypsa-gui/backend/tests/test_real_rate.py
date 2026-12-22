@@ -210,6 +210,17 @@ def test_without_inflation_nothing_moves():
         assert n.storage_units.at["bat", "discount_rate"] == 0.07
 
 
+def test_a_config_read_without_an_inflation_or_a_basis():
+    assert PC.rates_in_force(
+        {"discount_rate": 0.07, "inflation_rate": None}
+    ) == PC.Rates(0.07, 0.0)
+    assert PC.basis_in_force({"inflation_rate": 0.02}) == "nominal"
+    assert PC.basis_in_force({}) == "real"
+    # A rate equal to the inflation is a real rate of 0, which is usable; without an inflation nothing is judged.
+    assert PC.Rates(0.02, 0.02).real() == 0.0
+    assert PC.Rates(-0.01).real() == -0.01
+
+
 def test_the_upfront_cost_of_a_typed_annual_cost_is_worked_back_at_the_real_rate():
     from services.asset_schema.access import upfront_parts
 

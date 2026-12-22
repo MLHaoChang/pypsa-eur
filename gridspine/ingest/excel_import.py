@@ -590,6 +590,7 @@ class _Reader:
         solver: dict[str, Any] = {}
         period_header = None
         seen: set[str] = set()
+        unread: set[str] = set()
         for r, row in enumerate(rows, start=1):
             key = self.s.cell(sheet, r, 4)
             if key in settings:
@@ -637,6 +638,7 @@ class _Reader:
                             )
                         solver[key] = v
                 except _Bad as exc:
+                    unread.add(key)
                     self.unmapped(shown, str(exc))
             elif [self.s.cell(sheet, r, j) for j in (1, 2, 3)] == [
                 k for k, _, _ in L.PERIOD_COLUMNS
@@ -665,7 +667,9 @@ class _Reader:
             self._periods = periods
         if "inflation_rate" not in solver:
             self.report.warnings.append(
-                "The workbook states no inflation rate; 0 % is assumed."
+                "The workbook's inflation rate could not be read; 0 % is assumed."
+                if "inflation_rate" in unread
+                else "The workbook states no inflation rate; 0 % is assumed."
             )
         elif solver["inflation_rate"] and "annuity_rate_basis" not in solver:
             solver["annuity_rate_basis"] = "real"

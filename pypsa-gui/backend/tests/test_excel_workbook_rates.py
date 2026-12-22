@@ -16,6 +16,7 @@ from tests.test_real_rate import REAL, crf
 
 HORIZON = "Horizon and finance"
 NOTE = "The workbook states no inflation rate; 0 % is assumed."
+UNREAD = "The workbook's inflation rate could not be read; 0 % is assumed."
 PARTS = {
     "inv_power_overnight": 100.0,
     "inv_power_lifetime": 10.0,
@@ -129,11 +130,15 @@ def test_another_basis_text_refuses_the_import_by_name(client, store):  # noqa: 
     assert r.status_code == 422 and "mixed" in r.text and "real, nominal" in r.text
 
 
-def test_an_inflation_in_another_unit_is_reported_not_read():
-    def unit(ws, rows):
-        ws.cell(rows["inflation_rate"], 3).value = "fraction"
+@pytest.mark.parametrize(
+    ("column", "value"), [(3, "fraction"), (2, "2,0"), (2, "abc"), (2, "inf")]
+)
+def test_an_inflation_that_cannot_be_read_is_reported_as_such(column, value):
+    def change(ws, rows):
+        ws.cell(rows["inflation_rate"], column).value = value
 
-    p = prep(edit(book(inflation_rate=0.02), unit))
+    p = prep(edit(book(inflation_rate=0.02), change))
+    assert UNREAD in p.report.warnings and NOTE not in p.report.warnings
     assert rates(p)[1] == 0.0 and any(
         "Inflation rate" in str(u) for u in p.report.unmapped
     )
@@ -171,3 +176,19 @@ def test_a_project_round_trips_to_an_equal_rate(
     for key in X.SOLVER_KEYS:
         assert getattr(p.solver_config, key) == getattr(before, key), key
     assert isinstance(p.solver_config, SolverConfig)
+
+
+@pytest.mark.parametrize(
+    ("solver", "words"),
+    [
+        ({"discount_rate": -2.0}, "discount rate cannot be used"),
+        ({"inflation_rate": 0.09}, "discount and inflation rates cannot be used"),
+    ],
+)
+def test_a_workbook_with_unusable_rates_is_refused(client, store, solver, words):  # noqa: F811
+    r = _import(client, book(**{"inflation_rate": 0.0, **solver}), "Bad")
+    assert r.status_code == 422 and words in r.text, r.text
+
+
+def test_a_workbook_without_settings_takes_the_default_rate():
+    assert X.workbook_rate({}).nominal == SolverConfig().discount_rate
