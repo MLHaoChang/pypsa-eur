@@ -79,8 +79,10 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON
+from gridspine.static.switches import hours_without_result, named, never_supplied, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
 CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading", "switchgear", "pcc_q_band",
@@ -99,7 +101,7 @@ Q_TOL = 0.011
 #: factor check: near zero exchange the ratio is undefined or meaningless.
 PF_MIN_P_SHARE = 0.1
 #: The detail of a row whose studied hours have no load flow result at all.
-NO_RESULT = "no studied hour has a load flow result"
+NO_RESULT = "Not judged: no studied hour has a load flow result."
 #: The detail of a row whose limit the profile does not set.
 NO_LIMIT = "The grid code sets no limit for this."
 
@@ -216,20 +218,19 @@ def _not_supplied(rows, supply, trafo):
     if buses:
         for r in rows:
             if r["check"] == "campus_voltage":
-                _hold_back(r, f"not evaluated: {', '.join(buses)} without supply in every hour")
+                _hold_back(r, never_supplied("bus", buses))
     if len(trafo):
         tested = set(trafo.loc[trafo["loading_pct"].notna(), "trafo"])
         idle = sorted(set(trafo["trafo"]) - tested)
         if idle:
             for r in rows:
                 if r["check"] == "transformer_loading":
-                    _hold_back(r, f"not evaluated: {', '.join(idle)} without supply in every hour")
+                    _hold_back(r, never_supplied("transformer", idle))
     cut = supply.cut()
     if cut:
         period, hour, case, flow = cut[0]
-        hours = {c[:2] for c in cut}
-        why = (f"{flow.no_supply} (period {period} hour {hour}, {case}); {len(hours)} of "
-               f"{len({c[:2] for c in supply.cases})} hours without a result")
+        why = hours_without_result(len({c[:2] for c in cut}), len({c[:2] for c in supply.cases}),
+                                   (period, hour, case), flow.no_supply)
         for r in rows:
             if r["check"] == "campus_voltage":
                 r.update(status_as_is="fail", status_with_measures="fail", value=math.nan, limit=math.nan,
@@ -242,7 +243,7 @@ def _hold_back(row, why):
     for status in ("status_as_is", "status_with_measures"):
         if row[status] == "pass":
             row[status] = "unknown"
-    row["detail"] = f"{why}; {row['detail']}" if row["detail"] else why
+    row["detail"] = f"{why} {row['detail']}" if row["detail"] else why
 
 
 def _switch_row(supply):
@@ -252,16 +253,15 @@ def _switch_row(supply):
     judged = [x for x in seen if x[3].state == CLOSED]
     missing = sorted({(r.switch, r.state) for *_, r in seen if r.state not in (CLOSED, OPEN)})
     never = sorted({r.switch for *_, r in seen} - {r.switch for *_, r in seen if r.state != OPEN})
-    said = [f"{name} {state}" for name, state in missing]
-    if never:
-        said.append(f"open in every case: {', '.join(never)}")
+    why = [unjudged(state, sorted(n for n, s in missing if s == state)) for state in sorted({s for _, s in missing})]
+    opened = [f"open in every case: {named(never)}"] if never else []
     clause = "equipment rating (not a grid-code clause)"
     if not judged:
-        return _unknown("switch_loading", "%", clause, "assumed", "; ".join(said) or "no closed switch to judge")
+        return _unknown("switch_loading", "%", clause, "assumed", " ".join([*why, *opened]) or "Not judged: no switch is closed.")
     period, hour, case, top = max(judged, key=lambda x: x[3].loading_pct)
     status = "fail" if top.loading_pct > 100.0 + 1e-9 else "unknown" if missing else "pass"
     return _row("switch_loading", status, status, float(top.loading_pct), 100.0, "%", (period, hour), clause,
-                "assumed", "; ".join([f"worst {top.contact} ({case}), {top.i_ka:.3f} kA", *said]), str(case))
+                "assumed", " ".join([*why, "; ".join([f"worst {top.contact} ({case}), {top.i_ka:.3f} kA", *opened])]), str(case))
 
 
 class _Hour(NamedTuple):
@@ -399,7 +399,11 @@ def _pf_row(profile, hours, p_ref):
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
                       pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None) -> pd.DataFrame:
     """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
-    for a campus with switches, and only then is there a ``switch_loading`` row."""
+    for a campus with switches, and only then is there a ``switch_loading`` row.
+    A sizing table of such a campus without ``supply`` is refused: nothing would
+    say which hours have no result."""
+    if supply is None and SIZING_REASON in sizing:
+        raise ContractError("campus_compliance: this campus has switches, so it needs supply")
     rows = []
     comp = compensation.set_index("direction")
     measures = bool((compensation["recommended_mvar"] > 0).any() or len(_to_resize(sizing)))
@@ -465,7 +469,7 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
         rows.append(_transformer_row(loaded, sizing, held))
     elif len(sizing) or held:
         rows.append(_unknown("transformer_loading", "%", "equipment rating (not a grid-code clause)", "assumed",
-                             "no transformer has a loading" if len(trafo) else NO_RESULT))
+                             "Not judged: no transformer has a calculated loading." if len(trafo) else NO_RESULT))
     else:
         kvs = [bus_kv[pcc_bus]] + sorted({v for b, v in bus_kv.items() if b != pcc_bus}, reverse=True)
         note = NO_TRANSFORMER.format(kv="/".join(f"{v:g}" for v in kvs) if len(kvs) > 1 else f"{kvs[0]:g}")

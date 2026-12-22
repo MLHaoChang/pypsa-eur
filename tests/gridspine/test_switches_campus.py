@@ -247,6 +247,7 @@ HOW = {
     "gridspine/handoff/dyr_writer.py": BUILT,
     "gridspine/handoff/emt_network.py": BUILT,
     "gridspine/handoff/emt_workbook.py": BUILT,
+    "gridspine/handoff/psse_system_cases.py": BUILT,
     "gridspine/handoff/raw_writer.py": BUILT,
     "gridspine/handoff/seq_writer.py": BUILT,
     "gridspine/ingest/aggregate.py": GATE,

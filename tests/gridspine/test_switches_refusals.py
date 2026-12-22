@@ -47,7 +47,7 @@ KNOWS = {
 }
 #: They read a unit's own data or the file's tagged values, never what is connected to what.
 UNITS_ONLY = {
-    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment"},
+    "handoff/campus_bundle.py": {"dc_load_rows", "model_assignment", "steam_partner"},
     "handoff/converter_controls.py": {"converter_controls", "csv_text"},
     "handoff/psse_pack.py": {"grid_following"},
     "handoff/test_battery.py": {"check_plant_ratings"},
@@ -138,7 +138,7 @@ NETS = {
         "the run's file",
     ),
     "handoff/campus_bundle.py:export_campus_bundle": (
-        {"export_note", "machine_records", "model_assignment", "write_raw"},
+        {"export_note", "model_assignment", "write_raw"},
         "itself",
     ),
     "handoff/campus_bundle.py:model_assignment": (
@@ -150,6 +150,16 @@ NETS = {
     "handoff/psse_pack.py:_contingency_set": (
         {"branch_contingencies", "bus_section_contingencies", "registry_from_net"},
         ("write_psse_pack",),
+    ),
+    "handoff/psse_pack.py:_case_notes": ({"raw_elements"}, ("_case_row",)),
+    "handoff/psse_pack.py:check_system_request": ({"machine_records"}, "itself"),
+    "handoff/psse_system_cases.py:dispatch_ids": (
+        {"fault_bypasses", "raw_elements"},
+        "itself",
+    ),
+    "handoff/psse_system_cases.py:not_held": (
+        {"machine_records", "raw_elements"},
+        "itself",
     ),
     "handoff/psse_pack.py:write_psse_pack": (
         {

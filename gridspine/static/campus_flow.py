@@ -71,7 +71,8 @@ from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import refuse_built
 from gridspine.static import series_caps as SC
-from gridspine.static.switches import SWITCH_COLUMNS, dead_buses, joined, no_supply, rated_currents, switch_flow
+from gridspine.static.switches import (SWITCH_COLUMNS, dead_buses, hours_without_result, joined, never_supplied, no_supply,
+                                       rated_currents, switch_flow)
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -363,20 +364,17 @@ SIZING_COLUMNS = ["group", "units", "unit_rating_mva", "max_s_intact_mva", "max_
 
 #: A last column of ``size_transformers``, only for a campus with switches: why a group has no verdict.
 SIZING_REASON = "not_judged"
-NEVER_SUPPLIED = "not evaluated: without supply in every hour"
 
 
 def _supply_reason(members, flows) -> str:
     """Why the group ``members`` cannot be judged on ``flows``, or "": an hour
     has units without supply, or the group is without supply in every hour."""
-    cut = [(key, f.no_supply) for key, cases in flows.items()
-           if (f := next((f for f in cases.values() if f.no_supply), None))]
+    cut = [((*key, case), f.no_supply) for key, cases in flows.items() for case, f in cases.items() if f.no_supply]
     if cut:
-        (period, hour), text = cut[0]
-        return f"{len(cut)} of {len(flows)} hours without a result, first period {period} hour {hour}: {text}"
+        return hours_without_result(len({first[:2] for first, _ in cut}), len(flows), *cut[0])
     seen = [f.trafo.loc[f.trafo["trafo"].isin(members), "loading_pct"] for cases in flows.values()
             for f in cases.values() if f.converged]
-    return NEVER_SUPPLIED if seen and not any(s.notna().any() for s in seen) else ""
+    return never_supplied("transformer", members) if seen and not any(s.notna().any() for s in seen) else ""
 
 
 def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCriteria()) -> pd.DataFrame:

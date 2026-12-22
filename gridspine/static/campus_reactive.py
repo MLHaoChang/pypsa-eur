@@ -70,7 +70,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
-from gridspine.static.switches import dead_buses, joined, no_supply
+from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
@@ -514,8 +514,8 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
         rows.append({"direction": "dynamic", "required_mvar": float(q_dyn_mvar),
                      "recommended_mvar": float(math.ceil(q_dyn_mvar * (1 + criteria.margin) - 1e-9)),
                      "worst_period": None, "worst_hour": None, "margin": criteria.margin})
-    cut = [r.no_supply for r in results.values() if r.no_supply]
+    cut = [((*key, "intact"), r.no_supply) for key, r in results.items() if r.no_supply]
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
-            row[SIZING_REASON] = f"{len(cut)} of {len(results)} hours without a result: {cut[0]}"
+            row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
     return pd.DataFrame(rows)

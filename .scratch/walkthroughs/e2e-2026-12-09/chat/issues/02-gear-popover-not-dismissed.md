@@ -1,6 +1,6 @@
 # Chat ⚙ popover ignores Escape and outside click
 
-Status: done (#2434)
+Status: done (#2434; rechecked on f11b1555, 2026-12-22)
 Severity: minor
 Area: chat (walkthrough e2e-2026-12-09)
 

@@ -74,6 +74,8 @@ the v36 NAME / DROOPNAME fields, transformer ZCOD, which PSS/E itself leaves
 off two-winding records) are omitted, so the importer's defaults apply.
 """
 import math
+from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 
@@ -149,6 +151,24 @@ def sgen_mbase(s) -> float:
         return float(sn)
     p_inst = float(s["p_mw"])
     return p_inst if p_inst > 0 else SBASE_MVA
+
+
+def sgen_q(s) -> tuple:
+    """An sgen row's ``(QG, QT, QB)`` as the RAW writes them. Without both limits
+    finite the machine is fixed-Q: QT = QB = QG."""
+    qg = float(s.get("q_mvar", 0.0)) * float(s.get("scaling", 1.0))
+    qt_raw = s.get("max_q_mvar", np.nan)
+    qb_raw = s.get("min_q_mvar", np.nan)
+    if np.isfinite(qt_raw) and np.isfinite(qb_raw):
+        return qg, float(qt_raw), float(qb_raw)
+    # A lone bound is not a capability box; backfilling the
+    # missing side from QG can invert the pair (QT < QB —
+    # malformed v33 record). Collapse to fixed-Q instead.
+    return qg, qg, qg
+
+
+#: Every machine's ZX (pu on its MBASE), with ZR = 0: one value for all, not machine data
+ZX_PU = 0.15
 
 
 class _IdCounter:
@@ -250,6 +270,72 @@ def branch_ids(net):
             ids.append((i, j, ckts.next((min(i, j), max(i, j)))))
         out.append(ids)
     return tuple(out)
+
+
+class RawMachine(NamedTuple):
+    """One GENERATOR record. ``kind``: the ``swing``'s P and Q and a ``controlled``
+    machine's Q (QT > QB) are solved; a ``fixed`` machine's Q (QT = QB) is an input."""
+
+    name: str
+    on: bool  # STAT
+    kind: str
+    qg: float  # Mvar
+
+
+@dataclass(frozen=True)
+class RawElements:
+    """What ``write_raw`` writes for a network, by the RAW's own ids
+    (``raw_elements``). ``True`` is the record's own status (IDE 4 is ``False``)."""
+
+    buses: dict  # number -> (in service, BASKV)
+    loads: dict  # (I, ID) -> (STAT, PL MW)
+    machines: dict  # (I, ID) -> RawMachine
+    branches: dict  # (I, J, CKT) -> STAT; lines, series capacitors, bypasses, transformers
+
+
+def raw_elements(net) -> RawElements:
+    """The ids, statuses and stated values of every record ``write_raw`` writes
+    for ``net``, from its own numbering. Two branches with the same buses and
+    circuit id (a line beside a transformer) are refused: one id must name one
+    record."""
+    nums = _bus_numbers(net)
+    num_at = {i: nums[net.bus.at[i, "name"]] for i in net.bus.index}
+    buses = {num_at[i]: (bool(net.bus.at[i, "in_service"]), round(float(net.bus.at[i, "vn_kv"]), 4))
+             for i in net.bus.index}
+    ids, loads = _IdCounter(), {}
+    for _, ld in net.load.iterrows():
+        num = num_at[ld["bus"]]
+        pl = round(float(ld["p_mw"]) * float(ld.get("scaling", 1.0)), 3)
+        loads[(num, ids.next(num))] = (bool(ld["in_service"]), pl)
+    ids, machines = _IdCounter(), {}
+
+    def add(row, kind, qg):
+        num = num_at[row["bus"]]
+        machines[(num, ids.next(num))] = RawMachine(row["name"], bool(row["in_service"]), kind, qg)
+
+    for _, g in net.gen.iterrows():
+        add(g, "controlled", 0.0)
+    for _, e in net.ext_grid.iterrows():
+        add(e, "swing", 0.0)
+    for _, s in net.sgen.iterrows():
+        qg, qt, qb = sgen_q(s)
+        add(s, "controlled" if qt > qb else "fixed", qg)
+    lines, trafos = branch_ids(net)
+    rows = list(zip(lines, net.line["in_service"]))
+    caps, joined = cap_ids(net), SC._switched(net)
+    for k, (i, j, ckt, bypass) in caps.items():
+        sc = net.impedance.loc[k]
+        rows.append(((i, j, ckt), sc["in_service"]))
+        rows.append(((i, j, bypass), frozenset((int(sc["from_bus"]), int(sc["to_bus"]))) in joined))
+    rows += zip(trafos, net.trafo["in_service"])
+    branches, seen = {}, set()
+    for (i, j, ckt), stat in rows:
+        key = (min(i, j), max(i, j), ckt)
+        if key in seen:
+            raise ContractError(f"PSS/E RAW: two branches are {i}-{j} circuit {ckt!r}; the id names no one record")
+        seen.add(key)
+        branches[(i, j, ckt)] = bool(stat)
+    return RawElements(buses, loads, machines, branches)
 
 
 #: X (pu on SBASE) of a series capacitor's bypass breaker, written as a
@@ -502,7 +588,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
         return (
             f"{num},'{mach_ids.next(num):<2s}',{p_mw:10.3f},{qg:8.3f},"
             f"{qt:8.3f},{qb:9.3f},"
-            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,0.15000, 0.00000, 0.00000,1.00000,"
+            f"{vm_pu:7.5f}, 0,{nreg}{mbase:9.3f}, 0.00000,{ZX_PU:7.5f}, 0.00000, 0.00000,1.00000,"
             f"{stat},100.0,{mbase:9.3f},   0.000,{baslod} 1,1.0000"
         )
 
@@ -520,16 +606,7 @@ def write_raw(net, path, title="gridspine export", f_hz=50.0, version=33, fixed_
             scal = float(s.get("scaling", 1.0))
             p_inst = float(s["p_mw"])
             mbase = sgen_mbase(s)
-            qg = float(s.get("q_mvar", 0.0)) * scal
-            qt_raw = s.get("max_q_mvar", np.nan)
-            qb_raw = s.get("min_q_mvar", np.nan)
-            if np.isfinite(qt_raw) and np.isfinite(qb_raw):
-                qt, qb = float(qt_raw), float(qb_raw)
-            else:
-                # A lone bound is not a capability box; backfilling the
-                # missing side from QG can invert the pair (QT < QB —
-                # malformed v33 record). Collapse to fixed-Q instead.
-                qt = qb = qg
+            qg, qt, qb = sgen_q(s)
             lines.append(gen_record(s["bus"], p_inst * scal, 1.0, mbase,
                                     1 if s["in_service"] else 0,
                                     qg=qg, qt=qt, qb=qb))

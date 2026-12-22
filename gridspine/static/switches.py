@@ -24,8 +24,10 @@ def joined(net) -> dict:
 
 
 def at_connection_point(campus) -> frozenset:
-    """The names of the buses that closed switches join to the PCC bus: they
-    are at the connection point and are judged there, not inside the campus."""
+    """
+    The names of the buses that closed switches join to the PCC bus: they
+    are at the connection point and are judged there, not inside the campus.
+    """
     net, node = campus.net, joined(campus.net)
     pcc = int(net.ext_grid["bus"].iloc[0])
     return frozenset(
@@ -39,6 +41,37 @@ def dead_buses(net) -> set:
     in service and closed switches. From the topology, never from a voltage.
     """
     return {int(b) for b in top.unsupplied_buses(net)}
+
+
+def named(names, most=5) -> str:
+    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
+    shown = [f"“{n}”" for n in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(shown)} and {len(names) - most} more"
+    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+
+
+def never_supplied(kind, names) -> str:
+    """
+    Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
+    without supply in every hour.
+    """
+    many = len(names) > 1
+    ending = ("es" if kind == "bus" else "s") if many else ""
+    have = "have" if many else "has"
+    return f"Not judged: {kind}{ending} {named(names)} {have} no supply in any hour."
+
+
+def hours_without_result(count, total, first, why) -> str:
+    """
+    How many hours have units without supply, and ``why`` for the ``first``
+    one, ``(period, hour, case)``.
+    """
+    period, hour, case = first
+    return (
+        f"No result in {count} of {total} hours. "
+        f"First one: period {period}, hour {hour}, {case}. {why}"
+    )
 
 
 def no_supply(net, tol_mw) -> str:
@@ -66,10 +99,12 @@ def no_supply(net, tol_mw) -> str:
     opened = sorted({str(n).split("~")[0] for n in sw.loc[beside, "name"]})
     buses = sorted({str(net.bus.at[b, "name"]) for b, _ in units})
     text = (
-        f"no supply: {', '.join(sorted(u for _, u in units))} at {', '.join(buses)} "
-        "has no closed way to the grid connection"
+        f"No supply: {named(sorted(u for _, u in units))} at "
+        f"bus{'es' if len(buses) > 1 else ''} {named(buses)} "
+        f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
+        "through closed switches."
     )
-    return f"{text}; open: {', '.join(opened)}" if opened else text
+    return f"{text} Open: {named(opened)}." if opened else text
 
 
 #: Every pandapower table whose power a bus of a campus net can carry:
@@ -90,10 +125,28 @@ _ENDS = (
 BALANCE_TOL_MVA = 1e-3
 SWITCH_COLUMNS = ("switch", "contact", "i_ka", "loading_pct", "state")
 #: ``state`` of a contact that is neither judged (``closed``) nor open: why.
-DEAD = "not evaluated: without supply"
-NO_RATING = "not evaluated: the switch has no rated current"
-IN_A_LOOP = "not evaluated: another closed switch or path of switches lies beside it"
-NO_BALANCE = "not evaluated: the power at its buses does not add up"
+DEAD = "no_supply"
+NO_RATING = "no_rating"
+IN_A_LOOP = "in_a_loop"
+NO_BALANCE = "no_balance"
+_UNJUDGED = {  # the words for one switch, then for several
+    DEAD: ("has no supply", "have no supply"),
+    NO_RATING: ("has no rated current", "have no rated current"),
+    IN_A_LOOP: (
+        "has another closed way beside it, so its share of the current is not known",
+        "have another closed way beside them, so their share of the current is not known",
+    ),
+    NO_BALANCE: (
+        "joins buses whose power does not add up",
+        "join buses whose power does not add up",
+    ),
+}
+
+
+def unjudged(state, names) -> str:
+    """Why the switches ``names`` have no loading (``state``)."""
+    many = len(names) > 1
+    return f"Not judged: switch{'es' if many else ''} {named(names)} {_UNJUDGED[state][many]}."
 
 
 def switch_flow(net, ratings) -> pd.DataFrame:
@@ -152,12 +205,20 @@ def switch_flow(net, ratings) -> pd.DataFrame:
                 state = NO_BALANCE
             else:
                 bus = closed[i][0]
-                kv = float(net.res_bus.at[bus, "vm_pu"]) * float(net.bus.at[bus, "vn_kv"])
+                kv = float(net.res_bus.at[bus, "vm_pu"]) * float(
+                    net.bus.at[bus, "vn_kv"]
+                )
                 i_ka = abs(s) / (math.sqrt(3) * kv)
                 state = CLOSED if rated else NO_RATING
                 loading = 100.0 * i_ka / rated if rated else math.nan
         rows.append(
-            {"switch": name, "contact": contact, "i_ka": i_ka, "loading_pct": loading, "state": state}
+            {
+                "switch": name,
+                "contact": contact,
+                "i_ka": i_ka,
+                "loading_pct": loading,
+                "state": state,
+            }
         )
     return pd.DataFrame(rows, columns=list(SWITCH_COLUMNS))
 
