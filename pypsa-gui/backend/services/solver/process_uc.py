@@ -784,9 +784,13 @@ def _solve_in_workers(n, cfg, solver_options: dict, slots: list, workers: int) -
     """``_period_row`` of each window in ``slots``, in order, on ``workers`` fresh processes. Each worker reads the
     solved network once from a temporary NetCDF export (a Network does not pickle); an abort's KeyboardInterrupt
     stops them all."""
+    from services.pypsa_service import PyPSAService
+
     with tempfile.TemporaryDirectory(prefix="uc-check-") as tmp:
         path = os.path.join(tmp, "plan.nc")
-        _copy(n).export_to_netcdf(path)
+        plan = _copy(n)
+        with PyPSAService.get_netcdf_io_lock():
+            plan.export_to_netcdf(path)
         pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
                                    initializer=_init_worker, initargs=(path, cfg, solver_options))
         try:
