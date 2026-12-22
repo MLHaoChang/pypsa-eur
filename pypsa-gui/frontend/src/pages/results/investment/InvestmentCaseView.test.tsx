@@ -4,7 +4,7 @@
 // three states; the cashflow, debt and tax tables; the xlsx link; every
 // button named.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../../store/uiStore'
 import { financeApi, StudyBusyError } from '../../../api/finance'
@@ -341,7 +341,20 @@ describe('InvestmentCaseView', () => {
     cleanup()
     gates({ inflation: 'ok', annuity_basis: 'differs' }, { inflation: 0.02, lp_inflation_rate: 0.02 })
     expect((await screen.findByTestId('ic-inflation-notes')).textContent)
-      .toContain('sized without taking inflation out of the discount rate')
+      .toContain('sized without taking inflation out of the discount rate, so the yearly cost of each investment is higher')
+    expect(screen.queryByRole('button', { name: 'Finance inputs >' })).toBeNull()
+    cleanup()
+    gates({ inflation: 'ok', annuity_basis: 'differs' }, { inflation: 0, lp_inflation_rate: 0 })
+    await screen.findByTestId('ic-report')
+    expect(screen.queryByTestId('ic-inflation-notes')).toBeNull()
+    cleanup()
+    gates({ inflation: 'differs', annuity_basis: 'differs' }, { inflation: 0.03, lp_inflation_rate: 0.02 })
+    await screen.findByTestId('ic-inflation-notes')
+    expect(screen.getByRole('button', { name: 'Finance inputs >' })).toBeTruthy()
+    act(() => useUIStore.setState({ uiMode: 'expert' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Inflation rate >' }))
+    expect(useUIStore.getState()).toMatchObject({ uiMode: 'expert', activeSlidePanel: 'economics', economicsTabRequest: 'finance' })
+    expect(useUIStore.getState().flowReturn?.label).toBe('Investment case')
     cleanup()
     gates({ inflation: null }, { inflation: 0.02, lp_inflation_rate: null })
     await screen.findByTestId('ic-report')

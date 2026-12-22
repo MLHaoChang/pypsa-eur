@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatApiDetail } from '../../api/client'
 import { simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
+import { INFLATION_FIELD } from '../../layout/flowNavigation'
 import { nk } from '../../utils/queryKeys'
 import { RATE_WORDS } from './rateWords'
 
@@ -69,7 +70,7 @@ export default function RatesForm() {
             className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs font-mono text-text" />
           <span>In %, with price rises included (nominal). Sizing takes the inflation rate out: (1 + discount rate) / (1 + inflation) − 1. For a rate that is already real, set inflation to 0 %. It turns each overnight cost into a yearly cost over the lifetime; an asset's own rate overrides it. Typical: 5–10 %.{used != null && ` Sizing uses ${(used * 100).toFixed(2)} %.`}</span>
         </label>
-        <label className="flex flex-col gap-0.5 text-[10px] text-muted">
+        <label className="flex flex-col gap-0.5 text-[10px] text-muted" data-field={INFLATION_FIELD}>
           {RATE_WORDS.inflationLp} (%)
           <input type="number" step="0.1" value={inflation} onChange={e => setInflation(e.target.value)} aria-label={`${RATE_WORDS.inflationLp} (%)`}
             className="bg-bg border border-border rounded px-1.5 py-0.5 text-xs font-mono text-text" />
@@ -81,9 +82,9 @@ export default function RatesForm() {
           className="text-xs px-2 py-1 rounded bg-accent text-white disabled:opacity-40">Save rates</button>
         {save.isError && <span role="alert" className="text-[10px] text-danger">Could not save the rates. {reason(save.error)}</span>}
       </div>
-      {cfg?.annuity_rate_basis === 'nominal' && (
+      {cfg?.annuity_rate_basis === 'nominal' && (cfg.inflation_rate ?? 0) > 0 && (
         <div className="px-3 pb-3 flex flex-col items-start gap-1 text-[10px] text-muted" data-testid="economics-rates-nominal">
-          <span>An app update changed how sizing counts inflation. This project was sized without taking inflation out of the discount rate, and keeps that until you change it here. Results stay visible until you solve again.</span>
+          <span>An app update changed how sizing counts inflation. This project still sizes without taking inflation out of the discount rate, so the yearly cost of each investment comes out higher than with the new way. To change that, use the button, then solve again.</span>
           <button type="button" onClick={() => makeReal.mutate()} disabled={makeReal.isPending}
             className="text-xs px-2 py-1 rounded border border-border text-text disabled:opacity-40">Take inflation out of the yearly costs</button>
           {makeReal.isError && <span role="alert" className="text-danger">Could not change it. {reason(makeReal.error)}</span>}

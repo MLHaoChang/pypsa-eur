@@ -31,7 +31,7 @@ import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
-import { openSectionInExpert, openSectionInGuided } from '../../../layout/flowNavigation'
+import { openInflationRate, openSectionInExpert, openSectionInGuided } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
@@ -395,9 +395,14 @@ function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
   if (notes.length === 0) return null
   return (
     <div className="space-y-1 text-[11px] text-warn" data-testid="ic-inflation-notes">
-      {notes.map(note => <p key={note}>{note}</p>)}
-      <button type="button" className="underline"
-        onClick={() => (expert ? openSectionInExpert : openSectionInGuided)('commercial')}>Finance inputs &gt;</button>
+      {notes.map(note => (
+        <p key={note.fix}>{note.text}{' '}
+          {note.fix === 'inflation_rate'
+            ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate &gt;</button>
+            : <button type="button" className="underline"
+                onClick={() => (expert ? openSectionInExpert : openSectionInGuided)('commercial')}>Finance inputs &gt;</button>}
+        </p>
+      ))}
     </div>
   )
 }

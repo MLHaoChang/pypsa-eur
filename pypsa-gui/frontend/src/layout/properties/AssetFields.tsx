@@ -241,6 +241,8 @@ export function focusFieldControl(key: string): boolean {
     ?? (key === 'overnight_cost' || key === 'capital_cost'
       ? document.querySelector<HTMLElement>('[data-part-field$="_overnight"]') : null)
   if (!el) return false
+  // A field under a closed "More settings" cannot take focus.
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   el.focus({ preventScroll: true })
   el.classList.remove('field-flash')

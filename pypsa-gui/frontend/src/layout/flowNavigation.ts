@@ -351,6 +351,22 @@ export function openVollField(from?: string): void {
   }, false, from)
 }
 
+/** The Rates form's inflation field (`data-field`). */
+export const INFLATION_FIELD = 'inflation_rate'
+
+/** Show the inflation rate the sizing uses: section 7's Finance block, at the field. Never flips the
+ *  mode; Back returns to the investment case. */
+export function openInflationRate(): void {
+  withReturn(null, () => {
+    if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('commercial')
+    else {
+      openSectionInExpert('commercial')
+      useUIStore.getState().requestEconomicsTab('finance')
+    }
+    focusWhenShown(INFLATION_FIELD)
+  }, false, 'Investment case')
+}
+
 /** Show the site type select (W3b-R): Guided's Site card (section 3), or the
  *  top of Expert's Connection & grid panel. Never flips the mode; Back
  *  returns to the view it left. */
