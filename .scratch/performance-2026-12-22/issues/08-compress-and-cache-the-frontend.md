@@ -47,4 +47,4 @@ Median of 7 loads of the project list, before and after in turn on one machine:
 
 - The repeat load is slower because the page and `/brand.css` are now fetched every time. Before, a browser could keep both after an update.
 - `/brand.css` is `no-store`: with `no-cache`, the back button paired an updated page with the old styles (seen in Chromium). The built pages also ask for it with a hash of its content, so a copy kept from before this change is not used.
-- A window left open across an update still fails to load a script it had not opened yet, as before. Fonts, images and 3D models have no hash, so it can get a newer one of those.
+- A window left open across an update still fails to load a script it had not opened yet, as before. Fonts, images and 3D models have no hash, so it can get a newer one of those (issue 14).
