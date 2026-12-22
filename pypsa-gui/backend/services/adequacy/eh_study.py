@@ -1069,19 +1069,21 @@ def _stage_fmea_top(st: _Study) -> None:
     closed = _closed_import_links(fcopy, st.pack)
     if closed:
         fcopy.remove("Link", closed)
+    left_out = sw.class_b_left_out(fcopy)
+    named = {"left_out": left_out} if left_out else {}
     try:
         contingencies, refused = sw.class_b_scan(fcopy)
     except sw.SweepBudgetError as exc:
-        return _not_established(str(exc))
+        return _not_established(str(exc), named=named)
     k = len(contingencies)
     # LG-13c (GK A (63) C1): a Link with a refused outage basis is named, never
     # read as "no outage data"; the key and the note only when there is one.
-    named = {"basis_refused": refused} if refused else {}
+    if refused:
+        named["basis_refused"] = refused
     from services.adequacy.occurrence import refused_list_text
 
     refused_note = f"; {refused_list_text(refused)}" if refused else ""
-    if left_out := sw.class_b_left_out(fcopy):
-        named["left_out"] = left_out
+    if left_out:
         refused_note += f"; {sw.left_out_text(left_out)}"
     if k == 0:
         if named:
@@ -1093,7 +1095,7 @@ def _stage_fmea_top(st: _Study) -> None:
     if cost > st.remaining():
         return _not_established(
             f"not run: the sweep needs {cost} solves and budget_solves leaves "
-            f"{st.remaining()} — a partial ranking would mislead")
+            f"{st.remaining()} — a partial ranking would mislead", named=named)
     cfg = st.cfg
     commercial = getattr(cfg, "commercial", None)
     if closed and isinstance(commercial, dict) and commercial.get("poc_link") in closed:
@@ -1128,7 +1130,7 @@ def _stage_fmea_top(st: _Study) -> None:
                 note="aborted mid-sweep — partial ranking withheld")
         st.sections["fmea_top"] = (
             "not_established",
-            {"rows": [], "top_n": top_n,
+            {"rows": [], "top_n": top_n, **named,
              "class_a": _class_a_block(st, [], top_n)},
             f"{FMEA_TOP_LINK_PRIMARY_NOTE}; aborted mid-sweep — partial "
             "ranking withheld")

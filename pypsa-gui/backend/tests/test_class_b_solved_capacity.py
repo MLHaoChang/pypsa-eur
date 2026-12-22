@@ -355,6 +355,32 @@ def test_the_study_section_and_its_worksheet_name_the_link(held, monkeypatch):
     assert "left_out" not in payload and "not evaluated" not in note
 
 
+def test_a_study_sweep_that_does_not_run_still_names_the_link(held, monkeypatch):
+    from tests.test_lg13c_refused_basis_readers import _FakeStudy
+
+    monkeypatch.setattr(_FakeStudy, "remaining", lambda _self: 1)
+    status, payload, note = _fmea_top(_surface_net(), monkeypatch)
+    assert status == "not_established" and "not run: the sweep needs 2" in note
+    assert payload["left_out"] == OFF
+    monkeypatch.undo()
+
+    many = _surface_net()
+    for i in range(S.MAX_CLASS_B_LINKS):
+        _link(many, f"l{i}")
+    status, payload, note = _fmea_top(many, monkeypatch)
+    assert status == "not_established" and "exceed the class-B budget" in note
+    assert payload["left_out"] == OFF
+
+    monkeypatch.setattr(
+        S,
+        "run_class_b_sweep",
+        lambda *_a, **_k: ([], {"aborted": True, "left_out": OFF}),
+    )
+    status, payload, note = _fmea_top(_surface_net(), monkeypatch)
+    assert status == "not_established" and "aborted mid-sweep" in note
+    assert payload["left_out"] == OFF
+
+
 # ── readiness ────────────────────────────────────────────────────────────
 
 
@@ -383,6 +409,31 @@ def test_readiness_counts_a_link_not_sized_yet_as_an_upper_bound():
     row = _ready(n, budget=3)
     assert (row["prediction"], row["solves"]) == ("may_skip_budget", 0)
     assert row["reason"] == "needs 3 solves, 2 left"
+
+
+def test_readiness_never_counts_an_unsized_link_the_sweep_refuses():
+    n = _net()
+    _sized(n, "refused", 0.0, outage_rate_basis="EAF")
+    row = _ready(n)
+    assert (row["prediction"], row["solves"]) == ("not_established", 0)
+    assert "refused (no capacity in this plan" in row["reason"]
+    _link(n, "tie")
+    assert _ready(n)["basis"] == "exact"
+
+
+def test_readiness_says_the_sweep_may_not_fit_its_link_budget():
+    n = _surface_net(off=False)
+    for i in range(S.MAX_CLASS_B_LINKS - 1):
+        _sized(n, f"u{i}", 0.0)
+    row = _ready(n)
+    assert (row["prediction"], row["solves"]) == ("run", S.MAX_CLASS_B_LINKS + 1)
+    _sized(n, "one_more", 0.0)
+    row = _ready(n)
+    assert (row["prediction"], row["solves"]) == ("may_skip_budget", 0)
+    assert row["reason"] == (
+        "up to 21 links with outage data if the plan builds them all, over the "
+        "sweep's budget of 20"
+    )
 
 
 def test_readiness_names_the_links_when_none_can_be_swept():
@@ -441,6 +492,10 @@ def test_a_master_study_without_a_link_sweep_keeps_its_reading():
     record = copy.deepcopy(RECORDS["eh_study"])
     del record["report"]["sections"]["fmea_top"]
     assert _edited(record, network=_records_net()) is False
+    # A section that cannot be read cannot vouch for it.
+    for sections in ([1], {"fmea_top": [1]}, {"fmea_top": {"payload": [1]}}):
+        record["report"]["sections"] = sections
+        assert _edited(record, network=_records_net(grid=False)) is None
 
 
 @pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])

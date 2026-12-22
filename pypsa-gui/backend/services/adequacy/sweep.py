@@ -617,6 +617,15 @@ def class_b_left_out(n) -> list[dict]:
             if reason is not None]
 
 
+def class_b_unsized(n) -> int:
+    """How many links ``class_b_scan`` would add if a solve built them: not
+    built in this plan, on an outage basis the sweep takes."""
+    from services.adequacy.occurrence import basis_refusal
+
+    return sum(reason == LEFT_OUT_NOT_BUILT and basis_refusal(row) is None
+               for _name, row, reason in _links_with_outage_data(n))
+
+
 def left_out_text(entries) -> str:
     """``name: reason`` of the first five ``class_b_left_out`` entries."""
     more = f"; and {len(entries) - 5} more" if len(entries) > 5 else ""

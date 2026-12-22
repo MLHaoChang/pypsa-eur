@@ -813,6 +813,7 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
+    from services.study_state import class_b_rule_moved
 
     stamp = report.input_stamp
     if stamp is None:
@@ -839,6 +840,11 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "stale", "reason": "sidecars_changed"}
     if moved is None:
         return {"state": "unknown", "reason": "no_sidecar_basis"}
+    # Coherence issue 15: a link ranking from before the sweep read solved sizes.
+    moved = class_b_rule_moved(rec, ctx=ctx, other_project=True)
+    if moved is not False:
+        return {"state": "stale" if moved else "unknown",
+                "reason": "link_sweep_rule_changed"}
     return {"state": "current", "reason": None}
 
 

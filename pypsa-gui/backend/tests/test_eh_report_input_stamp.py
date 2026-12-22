@@ -209,3 +209,31 @@ def test_the_route_serves_inputs_freshness(client, install_network):
     finally:
         with runs._cache_lock:
             runs._cache.clear()
+
+
+def test_a_link_ranking_by_the_old_rule_is_never_current(project, monkeypatch):  # noqa: F811
+    """Coherence issue 15: the inputs did not move, the rule that picked the links did."""
+    from services.adequacy import sweep
+
+    n, live, d = project
+    report = _run(n, live)
+    old = _record(d, front_runner.study_basis(d)) | {
+        "study": "eh_study",
+        "report": {"sections": {"fmea_top": {"payload": {"rows": [], "top_n": 5}}}},
+    }
+    seen: list = []
+    answers = iter([True, False])
+
+    def moved(network):
+        seen.append(network)
+        return next(answers)
+
+    monkeypatch.setattr(sweep, "class_b_rule_moved", moved)
+    reason = "link_sweep_rule_changed"
+    assert _fresh(report, old, live) == {"state": "stale", "reason": reason}
+    assert _fresh(report, old, live)["state"] == "current"
+    assert all(net is live.network for net in seen) and len(seen) == 2
+    malformed = {**old, "report": "cut"}
+    assert _fresh(report, malformed, live) == {"state": "unknown", "reason": reason}
+    stamped = {**old, sweep.CLASS_B_RULE_KEY: sweep.CLASS_B_RULE}
+    assert _fresh(report, stamped, live)["state"] == "current"

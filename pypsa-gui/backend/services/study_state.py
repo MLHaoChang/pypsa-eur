@@ -234,14 +234,15 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
-    named = revision is not None
+    other_project = revision is not None
     if revision is None:
         from services import dirty_state
 
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    moved = _class_b_rule_moved(record, network, ctx, named)
+    moved = class_b_rule_moved(record, network=network, ctx=ctx,
+                               other_project=other_project)
     if moved is not False:
         return moved
     # The study record itself, not a campaign log entry of the same study
@@ -273,24 +274,28 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
     return False
 
 
-def _class_b_rule_moved(record: dict, network, ctx, named: bool) -> bool | None:
+def class_b_rule_moved(record: dict, *, network=None, ctx=None,
+                       other_project: bool = False) -> bool | None:
     """Whether ``record`` holds a class-B sweep made before
-    ``sweep.CLASS_B_RULE`` that could have picked other links. ``named``: the
-    caller gave the revision of a project that need not be the active one."""
+    ``sweep.CLASS_B_RULE`` that could have picked other links; None when
+    the record or the network cannot be read. ``other_project``: the record's
+    project need not be the active one, so that one is not read."""
     from services.adequacy import sweep
 
     if record.get(sweep.CLASS_B_RULE_KEY) == sweep.CLASS_B_RULE:
         return False
     if record.get("study") == "eh_study":
-        report = record.get("report")
-        sections = report.get("sections") if isinstance(report, dict) else None
-        section = sections.get("fmea_top") if isinstance(sections, dict) else None
-        if not (isinstance(section, dict) and section.get("payload")):
-            return False
+        held = record
+        for key in ("report", "sections", "fmea_top", "payload"):
+            held = held.get(key)
+            if not held:
+                return False
+            if not isinstance(held, dict):
+                return None
     elif not ("rows" in record and "base_restore_status" in record):
         return False  # not the FMEA sweep's record
     if network is None:
-        if ctx is None and not named:
+        if ctx is None and not other_project:
             ctx = PyPSAService.get_active_context()
         network = getattr(ctx, "network", None)
     if network is None:

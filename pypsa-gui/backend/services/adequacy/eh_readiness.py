@@ -82,6 +82,12 @@ def _stage_estimate(stage: str, net, pack: ArchetypePack, ctx: dict) -> tuple[
         # plan has no size for may be swept after all.
         unsized = ctx["class_b"].get("unsized", 0)
         if unsized:
+            from services.adequacy.sweep import MAX_CLASS_B_LINKS
+
+            if k + unsized > MAX_CLASS_B_LINKS:
+                return 0, "upper_bound", (
+                    f"up to {k + unsized} links with outage data if the plan "
+                    f"builds them all, over the sweep's budget of {MAX_CLASS_B_LINKS}")
             return S.fmea_solve_cost(k + unsized), "upper_bound", None
         named = []
         if not k and ctx["class_b"].get("basis_refused"):
@@ -396,7 +402,7 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             class_b["basis_refused"] = refused
         if left_out := sw.class_b_left_out(fcopy):
             class_b["left_out"] = left_out
-        if unsized := sum(e["reason"] == sw.LEFT_OUT_NOT_BUILT for e in left_out):
+        if unsized := sw.class_b_unsized(fcopy):
             class_b["unsized"] = unsized
     except sw.SweepBudgetError as exc:
         class_b["error"] = str(exc)
@@ -454,6 +460,8 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             pred, reason, solves = skip_budget, (
                 f"budget_solves exhausted before this stage"), 0
         elif reason is not None:
+            if basis == "upper_bound":
+                skip_budget = "may_skip_budget"
             pred = skip_budget if "budget" in reason else "not_established"
             solves = 0
         elif stage == "fmea_top" and solves > ctx["remaining"]:
