@@ -46,7 +46,7 @@ const shot = async (page, testId, name, width = 900) => {
   const top = Math.max(0, b.y - 60)
   await page.screenshot({ path: path.join(OUT, `${name}.png`), clip: { x: b.x - 10, y: top, width: Math.min(width, b.width + 20), height: Math.min(520, 1440 - top) } })
 }
-// The Monte Carlo panel: its notice slot, then the cross-engine table.
+// The Monte Carlo panel, from its notice slot to the cross-engine table, in one view.
 const mcShots = async (auth, stage, payload = null) => {
   for (const scheme of ['light', 'dark']) {
     const { ctx, page } = await context(auth, scheme, 'expert')
@@ -56,8 +56,16 @@ const mcShots = async (auth, stage, payload = null) => {
     await tab(page, 'adequacy')
     await page.getByTestId('mc-toggle').click()
     await page.getByTestId('engine-comparison').waitFor()
-    await shot(page, 'mc-panel', `${stage}-panel-${scheme}`, 1200)
-    await shot(page, 'engine-comparison', `${stage}-table-${scheme}`, 1200)
+    // The sentence waits for the COPT, so wait for its row before taking the picture.
+    await page.waitForFunction(() => document.querySelector('[data-testid="cmp-value-copt"]')?.textContent !== '—')
+    await page.evaluate(() => { for (const n of document.querySelectorAll('div[style*="z-index: 9999"]')) n.style.visibility = 'hidden' })
+    await page.getByTestId('mc-panel').evaluate(n => n.scrollIntoView({ block: 'start' }))
+    await page.waitForTimeout(300)
+    const top = await page.getByTestId('mc-panel').boundingBox()
+    const table = await page.getByTestId('engine-comparison').boundingBox()
+    const bottom = table.y + table.height + 10
+    if (bottom > 1500) throw new Error(`${stage}: the notice and the table do not fit one view (${bottom})`)
+    await page.screenshot({ path: path.join(OUT, `${stage}-${scheme}.png`), clip: { x: top.x - 10, y: Math.max(0, top.y - 10), width: Math.min(1200, top.width + 20), height: bottom - Math.max(0, top.y - 10) } })
     await ctx.close()
   }
 }

@@ -928,16 +928,34 @@ describe('McPanel — edited since the study (LC-41)', () => {
     async (solve_match, edited, label, amber) => {
       vi.mocked(resultsApi.getMc).mockResolvedValue({
         ...DONE, edited_since_study: edited, solve_match, solve_note: 'The backend sentence.' } as never)
+      vi.mocked(resultsApi.getCopt).mockResolvedValue(COPT as never)
       await openPanel()
-      const notice = await screen.findByTestId('mc-edited')
-      expect(notice.textContent).toBe('The backend sentence.')
+      const notice = await screen.findByText('The backend sentence.')
+      expect(notice.dataset.testid).toBe('mc-edited')
       expect(notice.className.includes('text-warn')).toBe(amber)
       expect(screen.queryByText(EDITED_TEXT)).toBeNull()
       expect(screen.getByTestId('cmp-row-mc').textContent).toContain(label)
-      for (const id of ['cmp-metric-header', 'cmp-value-header', 'cmp-metric-copt']) {
+      for (const id of ['cmp-metric-header', 'cmp-value-header', 'cmp-metric-lp_proxy', 'cmp-metric-copt',
+        'cmp-metric-mc']) {
         expect(screen.getByTestId(id).getAttribute('title')).toBeNull()
       }
     })
+
+  // UX (59): the sentence compares two results, so it waits for both.
+  it.each([
+    ['no COPT result', null, DONE.result, true],
+    ['no COPT result, not edited', null, DONE.result, false],
+    ['no Monte Carlo figures', COPT, null, true],
+  ] as const)('%s: only the edited line, when it applies', async (_, copt, result, edited) => {
+    vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result, edited_since_study: edited, solve_match: 'other', solve_note: 'The backend sentence.' } as never)
+    await openPanel()
+    await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(copt === null))
+    await waitFor(() => expect(screen.getByTestId('cmp-row-mc').textContent).toContain('(earlier state)'))
+    expect(screen.queryByTestId('mc-edited')?.textContent).toBe(edited ? EDITED_TEXT : undefined)
+    expect(screen.queryByText('The backend sentence.')).toBeNull()
+  })
 
   it('a run of the solve shown is named and aligned as before', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, edited_since_study: false } as never)

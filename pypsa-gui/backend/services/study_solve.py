@@ -169,7 +169,7 @@ SOLVE_NOTES = {
             "cannot be compared with the COPT screening's. Run it again to compare them."
         ),
         "unknown": (
-            "It is not recorded which state of this network the last Monte Carlo run was made on, so "
+            "The last Monte Carlo run does not record which state of this network it was made on, so "
             "its figures cannot be compared with the COPT screening's. Run it again to compare them."
         ),
     },

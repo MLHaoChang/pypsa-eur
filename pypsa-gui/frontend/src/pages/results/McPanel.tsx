@@ -494,7 +494,9 @@ export function McPanel() {
       >
         <Dices size={11} /> Sequential Monte Carlo {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} note={payload?.solve_note} testId="mc-edited" />
+      {/* The sentence is about comparing with the COPT, so it needs both results on the page. */}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study}
+        note={m && copt ? payload?.solve_note : undefined} testId="mc-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">
