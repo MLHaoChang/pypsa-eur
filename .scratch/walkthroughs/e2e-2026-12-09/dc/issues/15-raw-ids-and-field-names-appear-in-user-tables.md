@@ -1,6 +1,6 @@
 # Raw ids and field names appear in user tables
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still there; the island tables show bess_new, gfm_droop, Island-rocof-block, not_determinable_hours)
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Stress & FMEA, Island
 

@@ -1,6 +1,6 @@
 # Intents are named 'diesel' but the template's gensets burn gas
 
-Status: needs-triage
+Status: done (rechecked 2026-12-22 in the app: the intents read "Replace the gensets", "Keep the gensets ...", with no "diesel")
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Grid study → Intent comparison
 

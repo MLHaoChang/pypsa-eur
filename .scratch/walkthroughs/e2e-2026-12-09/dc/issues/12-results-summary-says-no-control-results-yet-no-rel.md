@@ -1,6 +1,6 @@
 # Results Summary says 'No control results yet' / 'No reliability result yet' although both exist
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: after a study the Expert reliability row now shows energy not served but hides the failed certification, see e2e-2026-12-22/dc-expert/issues/01; the Control row was not rechecked after an island study)
 Severity: major
 Area: dc (walkthrough e2e-2026-12-09), step: Results → Summary (Expert)
 
