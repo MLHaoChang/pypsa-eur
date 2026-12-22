@@ -499,6 +499,29 @@ def review_report(report: dict, record: dict | None = None,
                     "plan builds — compare its cost with the value of keeping "
                     "critical demand on.")
 
+    # ── cost not established ───────────────────────────────────────────
+    cost_sec = sections.get("cost") or {}
+    if cost_sec.get("status") == "not_established" and cost_sec.get("note"):
+        add("cost_not_established", "medium", str(cost_sec["note"]).rstrip("."),
+            {"cost_at_target_eur": None},
+            "The study shows no cost and no cost per MWh. Solve the whole plan "
+            "at once (full horizon), then run the study again.")
+
+    # ── product deliveries left short ──────────────────────────────────
+    me = (sections.get("multi_energy") or {}).get("payload") or {}
+    for u in me.get("unmet_products") or []:
+        share = 100.0 * float(u["share"])
+        shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
+        add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium",
+            f"{u['product']} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
+            f"short ({shown} of demand)",
+            {"product": u["product"], "loads": u["loads"], "unmet": u["unmet"],
+             "demand": u["demand"], "share": u["share"], "unit": u["unit"]},
+            "The reliability target covers electricity only, so it can read as "
+            "met while this product runs short. The study's cost leaves out what "
+            "the plan did not deliver, so do not compare it with a plan that "
+            "delivers in full. Add production or storage, or lower the demand.")
+
     # ── levers ─────────────────────────────────────────────────────────
     lev = (sections.get("levers") or {}).get("payload") or {}
     # Options looser than the pack / connection permits are not candidates.

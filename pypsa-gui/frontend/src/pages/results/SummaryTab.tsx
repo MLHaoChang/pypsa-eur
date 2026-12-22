@@ -225,6 +225,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
     enabled: !!project && fromStudy && report?.period_basis === 'npv_multi_period',
   })
   const studyCost = fromStudy ? decompositionRead?.cost_before_shortfall_eur ?? null : null
+  const studyCostReason = fromStudy ? decompositionRead?.cost_before_shortfall_reason ?? null : null
   const studyKind = flow?.sections.find(sec => sec.section === 'results')?.freshness_by_kind?.study
   const requestDispatchSolve = useUIStore(st => st.requestDispatchSolve)
   const projectRun = useProjectRun()
@@ -311,6 +312,9 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           {/* Template-e2e 18: the run's figure (the solve toast's and the status bar's) with its basis, and
               why it is not the total system cost above, so the two never read as a contradiction. Where it is
               the strip's figure under another name (no gap to explain), it is not repeated (K1). */}
+          {studyCost == null && studyCostReason && (
+            <span data-testid="summary-study-cost-reason">Study cost not established: {studyCostReason}</span>
+          )}
           {studyCost != null && (
             // Guided's cost tile, word for word and the same number (UX 37 on te 58).
             <span data-testid="summary-study-cost">

@@ -135,7 +135,7 @@ ENERGY_FLOOR_MWH = 1.0
 _OPTIMAL = ("ok", "optimal")
 
 _ROW_KEYS = ("eps_permyriad", "solve_status", "condition", "cost_eur",
-             "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
+             "cost_reason", "ens_mwh", "cap_mwh", "binding", "plateau", "mc")
 
 
 def _f(v) -> float | None:
@@ -219,12 +219,15 @@ def _warn_if_crn_broke(plan_hash, reused: dict, fresh: dict) -> None:
             plan_hash)
 
 
-def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
+def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc,
+         cost_reason=None) -> dict:
     return {
         "eps_permyriad": float(eps),
         "solve_status": str(status) if status is not None else "failed",
         "condition": condition,
         "cost_eur": cost,
+        # Why a solved iterate has no cost, in words; None when it has one.
+        "cost_reason": cost_reason,
         "ens_mwh": ens,
         "cap_mwh": cap,
         "binding": binding,
@@ -348,6 +351,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         status = res.get("status")
         condition = res.get("condition")
         cost = _f(res.get("cost_eur"))
+        why = res.get("cost_reason")
         ens = _f(res.get("ens_mwh"))
         cap = _f(res.get("cap_mwh"))
         binding = res.get("binding")
@@ -356,7 +360,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # NEVER evaluated: `p_nom_opt` still holds the previous plan, so
             # an MC here would score the wrong iterate against this ε.
             row = _row(e, status, condition, cost, ens, cap, binding,
-                       False, None)
+                       False, None, why)
             _emit(row)
             return row, ("infeasible" if _is_infeasible(status, condition)
                          else "failed"), None
@@ -385,7 +389,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             except Exception as exc:                          # noqa: BLE001
                 logger.exception("coupling loop: evaluate raised at eps=%r", e)
                 row = _row(e, status, f"evaluate failed: {exc}",
-                           cost, ens, cap, binding, False, None)
+                           cost, ens, cap, binding, False, None, why)
                 _emit(row)
                 return row, "error", None
             if reusable and plan_hash is not None \
@@ -410,14 +414,14 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             # route's record running for ever with no iterates on it.
             logger.exception("coupling loop: unusable metrics at eps=%r", e)
             row = _row(e, status, f"evaluate returned unusable metrics: {exc}",
-                       cost, ens, cap, binding, False, None)
+                       cost, ens, cap, binding, False, None, why)
             _emit(row)
             return row, "error", None
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                                   mc["event_h"], mc["n_samples"], MAX_DRAWS)
-        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
+        row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc, why)
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]

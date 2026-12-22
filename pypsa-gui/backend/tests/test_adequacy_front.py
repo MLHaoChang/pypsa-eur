@@ -1400,6 +1400,7 @@ def _capped_two_periods():
 
 def test_the_shadow_is_the_dearest_period_and_an_unread_mu_is_unknown():
     n, names = _capped_two_periods()
+    n.meta["pypsa_gui_solve_discount"] = None  # stamped: no auto-discount
     n.global_constraints["mu"] = [-10.0, -40.0]
     _t, shadow, binding = fr._co2(n, names)
     assert binding is True and shadow == pytest.approx(40.0)
@@ -1544,6 +1545,7 @@ def test_a_period_shadow_factor_with_no_objective_weight_is_one():
     n = _two_periods()
     fr.apply_co2_cap(n, 1000.0)
     gc = n.global_constraints
+    n.meta["pypsa_gui_solve_discount"] = None  # stamped: no auto-discount
     n.investment_period_weightings.loc[:, "objective"] = [0.0, 1.0]
     n.investment_period_weightings.loc[:, "years"] = [10.0, float("inf")]
     assert fr._period_shadow_factor(n, gc, "co2_cap_2030") == 1.0

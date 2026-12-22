@@ -621,11 +621,13 @@ def get_objective_decomposition():
         cb = None
     out = compute_objective_decomposition(n, cb, _state.get('solver_config') if run is None else run.cfg)
     # The study's figure (template-e2e 58): the objective less the shortfall cost this run captured,
-    # the same function the study's `cost_at_target` is (`report.cost_before_shortfall`).
-    from services.adequacy.report import cost_before_shortfall
+    # the same function the study's `cost_at_target` is (`solve_basis.study_cost`).
+    from services.adequacy.solve_basis import reason_text, study_cost
 
-    out["cost_before_shortfall_eur"] = (
-        None if run is None else cost_before_shortfall(n, run.state.get("last_lost_load")))
+    cost, why = (None, None) if run is None else study_cost(n, run.state.get("last_lost_load"))
+    out["cost_before_shortfall_eur"] = cost
+    # Why it has no value, in words; None when it has one or nothing is solved.
+    out["cost_before_shortfall_reason"] = reason_text(why)
     return out
 
 

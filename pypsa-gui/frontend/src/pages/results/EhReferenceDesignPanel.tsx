@@ -50,6 +50,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { CostReasons } from './CostReasons'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -2287,6 +2288,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={redTable.options} testId="eh-redundancy-cost-reason" />
             </div>
           )}
 
@@ -2348,6 +2350,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={levTable.options} testId="eh-levers-cost-reason" />
               {leverBaseLine(levTable, eur) && (
                 <p className="text-[10px] text-muted" data-testid="eh-levers-base">
                   {leverBaseLine(levTable, eur)}
@@ -2487,6 +2490,7 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              <CostReasons rows={dtcPlanTable.contingencies} testId="eh-dtc-planning-cost-reason" />
             </div>
           )}
         </div>

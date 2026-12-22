@@ -104,11 +104,14 @@ def _p_nom(row) -> float:
 
 
 def _weighted_energy(n, name: str) -> float | None:
-    """A solved generator's output over the horizon, snapshot-weighted."""
+    """A solved generator's output over the horizon: snapshot weighting × each
+    period's years, undiscounted."""
+    from services.period_utils import snapshot_weights
+
     p = getattr(n.generators_t, "p", None)
     if not getattr(n, "is_solved", False) or p is None or name not in p.columns:
         return None
-    return float((p[name] * n.snapshot_weightings.generators).sum())
+    return float((p[name] * snapshot_weights(n, "generators")).sum())
 
 
 # One rule for "the grid-side bus holds nothing else of the site's", shared
@@ -403,33 +406,6 @@ def sized_assets(n) -> list[dict[str, Any]]:
     return rows
 
 
-def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float | None:
-    """Weighted electrical demand less ENS (served energy for LCOE).
-
-    Prefer ``loads_t.p_set`` (demand) over ``loads_t.p`` (which can include
-    shed-as-dispatch artefacts). Subtract ``ens_mwh`` when provided so LCOE
-    is cost / *served* energy, not cost / gross demand.
-    """
-    if n.loads is None or n.loads.empty:
-        return None
-    weights = n.snapshot_weightings.generators
-    demand: float | None = None
-    if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
-            and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
-    elif "p_set" in n.loads.columns:
-        hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
-        demand = float(n.loads["p_set"].fillna(0).sum()) * hours
-    elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
-        # Last resort — may not distinguish shed; caller should pass ens_mwh.
-        demand = float((n.loads_t.p.clip(lower=0).mul(weights, axis=0)).sum().sum())
-    if demand is None or demand <= 0:
-        return None
-    if ens_mwh is not None:
-        return max(0.0, float(demand) - float(ens_mwh))
-    return float(demand)
-
-
 # The electrolyser-Link carrier tokens ``services.results.lcoh.compute_lcoh``
 # filters on (and the frontend's ``isElectrolyzerCarrier``). Read from the
 # engine's own frame walk below rather than duplicated as a rule: this module
@@ -515,11 +491,14 @@ def _fill_lcoa(block: TeaBlock, network, cfg) -> None:
 
 def compute_tea(*, cost_eur: float | None,
                 served_energy_mwh: float | None,
-                network=None, cfg=None) -> TeaBlock:
+                network=None, cfg=None,
+                reason: str | None = None) -> TeaBlock:
     """Post-process LCOE (+ optional LCOH) from existing cost + energy — no
     second cost engine (spec decision 9).
 
-    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost). LCOH is
+    LCOE = ``cost_at_target_eur / served_energy_mwh`` (ex-shed cost, both on
+    the weights the solve charged: `solve_basis`); ``reason`` says why either
+    is missing. LCOH is
     the fleet ``lcoh_eur_per_kg_h2`` of ``services.results.lcoh.compute_lcoh``
     over the solved network's electrolyser Links, when ``network`` is given
     and has any. ADR-0001: an LCOH that cannot be established is ``None`` +
@@ -530,7 +509,8 @@ def compute_tea(*, cost_eur: float | None,
     """
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
         block = TeaBlock(
-            notes="LCOE not established: need cost_at_target_eur and served energy > 0")
+            notes=("LCOE not established: "
+                   + (reason or "need cost_at_target_eur and served energy > 0")))
     else:
         block = TeaBlock(
             lcoe_eur_per_mwh=float(cost_eur) / float(served_energy_mwh),

@@ -37,6 +37,8 @@ import math
 import queue
 import threading
 
+from services.adequacy.solve_basis import reason_text, shed_electricity_mwh
+
 logger = logging.getLogger(__name__)
 
 # A frontier point costs one full capacity-expansion solve. Twelve is already
@@ -295,7 +297,9 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     # Kept with its reason, never plotted at 0 or fed to the knee.
                     points.append({"target_permyriad": e, "status": "cost_not_established",
                                    "point": None,
-                                   "reason": rep["cost"].get("total_system_cost_reason")})
+                                   "reason": rep["cost"].get("total_system_cost_reason"),
+                                   "cost_reason": reason_text(
+                                       rep["cost"].get("total_system_cost_reason"))})
                     continue
                 sysblk = rep["target"]["system"]
                 points.append({
@@ -304,6 +308,10 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                     "point": {
                         "cap_mwh": float(sysblk["cap_mwh"]),
                         "achieved_ens_mwh": float(sysblk["achieved_ens_mwh"]),
+                        # The same shed on the weights the cost is on (present
+                        # value), for the knee; never the ENS to show.
+                        "ens_on_cost_basis_mwh": shed_electricity_mwh(
+                            network, sink.get("last_lost_load")),
                         "achieved_shed_hours": float(sysblk["achieved_shed_hours"]),
                         "total_system_cost_eur": float(rep["cost"]["total_system_cost_eur"]),
                         "engine": rep["engine"],
@@ -330,6 +338,13 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
         return result
 
 
+def _knee_ens(point: dict) -> float:
+    """A point's ENS on its cost's own basis; a record from before that field
+    has the horizon's only."""
+    got = point.get("ens_on_cost_basis_mwh")
+    return float(point["achieved_ens_mwh"] if got is None else got)
+
+
 def knee_index(points: list[dict], voll: float) -> int | None:
     """
     The economic knee: the last point where a step of tightening still buys
@@ -347,7 +362,7 @@ def knee_index(points: list[dict], voll: float) -> int | None:
     for i in range(len(ok) - 1):
         a, b = ok[i]["point"], ok[i + 1]["point"]
         d_cost = b["total_system_cost_eur"] - a["total_system_cost_eur"]
-        d_ens = a["achieved_ens_mwh"] - b["achieved_ens_mwh"]
+        d_ens = _knee_ens(a) - _knee_ens(b)
         if d_ens <= 0:
             continue
         if d_cost > voll * d_ens:

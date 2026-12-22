@@ -65,3 +65,22 @@ Failing tests first, each with a literal: shed on a discounted two-period networ
 1. Is `W` right for both cost and energy, including a network solved before the stamp existed? Proposal: cost not established when it is staged, shed something and has no stamp.
 2. Myopic and rolling solves: `n.objective` is the last window's only, so the study cost is wrong there for another reason. Proposal: not established, in PR 1.
 3. `frontier` knee compares a discounted cost step with `VoLL ×` undiscounted ENS. Proposal: put the ENS step on `W`, in PR 1.
+
+## Comments
+
+**2026-12-22 · GK A (66), plan verdict, verbatim.**
+
+> GK A (66): FIX-FIRST-1 study cost and cost per MWh, PR 1 plan: GO with L1–L8. Record this GO verbatim in .scratch/study-cost-lcoe/ under ## Comments (GK A (43)). Owner questions 2 (product cost) and the discounting ones stay with the coordinator; this GO does not decide them.
+>
+> Q1: yes, W for both cost and energy, i.e. present value ÷ present value, the levelized basis. Without a stamp, though, the problem is not only shed. If the weights the LP charged can't be known, the served-energy denominator is unknown too. So: (i) study cost is "not established" when the solve is staged, shed load and has no stamp. (ii) Cost per MWh is "not established" when it is staged and unstamped, whether or not it shed. Exception: the solve's own record shows auto-discount was off, so the network's investment_period_weightings.objective are what the LP charged. Use that exception only if such a record exists, and cite where it is read.
+> Q2: agreed, "not established" for myopic and rolling in PR 1, with a named reason, because n.objective covers only the last window.
+> Q3: agreed, put the ENS step on W in PR 1, so the knee compares like with like.
+>
+> L1 (one helper): W is read from the run being shown, meaning its stamp and its network. It is never read from the current config or the live network. Every reader in your list goes through it: report.cost_before_shortfall, eh_report served energy, front._objective_years, _period_shadow_factor and the frontier ENS. Show with a grep that no reader of investment_period_weightings remains outside the helper, or list each one with why.
+> L2 (named reasons): unstamped-staged, myopic and rolling each have one reason text from one helper. Every consumer shows it: Results Summary, report, levers, redundancy, frontier, loops and review. None shows a number or 0 (GK A (60) 5). One test per consumer for one reason.
+> L3 (two energy bases, labelled): figure_words says "present value" for cost per MWh (discounted cost over discounted energy), and buy-in and shortfall energy say MWh over the horizon, undiscounted. A test pins both words.
+> L4 (single period unchanged): F = 1, so eh_datacenter, eh_microgrid and eh_h2_hub keep master's figures byte for byte. Pin the literals, computed on master.
+> L5 (staged literals): pin the table's proposed values for all six staged templates as literals (105.2, 41.0, 82.9, 26.7, 25.7, 514.8), with a hand case that computes PV ÷ PV on a two-period network by hand. Add mutants: discount dropped from the shed only, years dropped from the energy only, and W with snapshot weighting × years instead of F.
+> L6 (_period_shadow_factor): the CO2 price figures move. Give their before/after table in the PR body per template, and test them with a literal.
+> L7 (h2 09 and 10): a test for the negative-cost case with the correct 56,560,370 EUR. The unmet-product finding names the product, the unmet quantity and its share, and is in eh_review's own words. A test asserts it appears when the shortfall is above zero and is absent at zero.
+> L8: tests red on master first, as you listed. mutants.py on the helper and each moved reader, survivors argued (GK A (63) 1). One release-note fragment with the table. SAGC-1: template data only.

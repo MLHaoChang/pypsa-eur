@@ -24,6 +24,7 @@ from models.energy_hub import (
     AvailabilityTarget,
     ImportOverlaySpec,
 )
+from services.adequacy.solve_basis import reason_text
 
 IMPORT_ROLES = EH_IMPORT_ROLES
 
@@ -448,6 +449,7 @@ def compare_lever_scenarios(
                 "status": status,
                 "condition": condition,
                 "cost_at_target_eur": cost.get("total_system_cost_eur"),
+                "cost_reason": reason_text(cost.get("total_system_cost_reason")),
                 "achieved_ens_mwh": achieved,
                 "cap_mwh": cap,
                 "binding_metric": "ens",

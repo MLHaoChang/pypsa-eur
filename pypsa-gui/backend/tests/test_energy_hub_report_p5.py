@@ -27,6 +27,7 @@ from models.energy_hub import (
 from services.adequacy import eh_report as R
 from services.adequacy import eh_study as S
 from services.adequacy import slack
+from services.adequacy.solve_basis import served_electricity_mwh
 from services.solver_service import SolverConfig
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "eh_archetypes"
@@ -343,9 +344,10 @@ def test_tea_lcoe_is_cost_over_served_energy():
 
 def test_served_energy_subtracts_ens_from_demand():
     n = _ens_network()
-    # Demand = 100 MW × 4 h × weight 3 = 1200 MWh; ENS 120 → served 1080.
-    served = R.served_energy_mwh_from_network(n, ens_mwh=120.0)
-    assert served == pytest.approx(1080.0)
+    # Demand = 100 MW × 4 h × weight 3 = 1200 MWh; 10 MW shed is 120 → served 1080.
+    shed = pd.DataFrame({"l": 10.0}, index=n.snapshots)
+    served, why = served_electricity_mwh(n, {"lost_load_t": shed})
+    assert served == pytest.approx(1080.0) and why is None
     tea = R.compute_tea(cost_eur=61_200.0, served_energy_mwh=served)
     assert tea.lcoe_eur_per_mwh == pytest.approx(61_200.0 / 1080.0)
 

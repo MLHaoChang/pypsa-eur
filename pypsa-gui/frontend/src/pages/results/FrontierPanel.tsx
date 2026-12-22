@@ -26,6 +26,8 @@ import { signFirstEuro } from '../../utils/format'
 export interface FrontierPoint {
   cap_mwh: number
   achieved_ens_mwh: number
+  /** The same shed on the cost's own basis (present value), for the knee only. */
+  ens_on_cost_basis_mwh?: number | null
   achieved_shed_hours: number
   total_system_cost_eur: number
   engine: string
@@ -37,6 +39,8 @@ export interface FrontierRow {
   point: FrontierPoint | null
   binding?: string
   period_basis?: string
+  /** Why a solved target has no cost, in words. */
+  cost_reason?: string | null
 }
 export interface FrontierPayload {
   status: string
@@ -121,7 +125,8 @@ export function kneeMessage(
   const a = ok[knee].point!, b = ok[knee + 1]?.point
   if (!b) return null
   const dCost = b.total_system_cost_eur - a.total_system_cost_eur
-  const dEns = a.achieved_ens_mwh - b.achieved_ens_mwh
+  const dEns = (a.ens_on_cost_basis_mwh ?? a.achieved_ens_mwh)
+    - (b.ens_on_cost_basis_mwh ?? b.achieved_ens_mwh)
   const perMwh = dEns > 0 ? dCost / dEns : NaN
   const rate = isFinite(perMwh)
     ? `${eur(perMwh)}/MWh avoided against a VoLL of ${eur(voll)}/MWh`
@@ -173,7 +178,8 @@ export function FrontierPanel({ goalMwh }: {
     [rows],
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
-  const unreachable = rows.filter(r => r.status !== 'ok')
+  // A target that solved without a cost was reached: its reason says what is missing.
+  const unreachable = rows.filter(r => r.status !== 'ok' && r.status !== 'cost_not_established')
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
@@ -316,7 +322,9 @@ export function FrontierPanel({ goalMwh }: {
                         </>
                       ) : (
                         <td colSpan={4} className="pl-3 font-sans text-warn">
-                          no plan meets this target ({r.status})
+                          {r.status === 'cost_not_established'
+                            ? `cost not established${r.cost_reason ? `: ${r.cost_reason}` : ''}`
+                            : `no plan meets this target (${r.status})`}
                         </td>
                       )}
                     </tr>

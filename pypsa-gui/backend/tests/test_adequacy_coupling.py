@@ -735,8 +735,8 @@ def test_the_rows_and_the_result_carry_exactly_the_spec_keys():
                         "confident", "eps_star", "solves_used"}
     row = res["iterations"][0]
     assert set(row) == {"eps_permyriad", "solve_status", "condition",
-                        "cost_eur", "ens_mwh", "cap_mwh", "binding",
-                        "plateau", "mc"}
+                        "cost_eur", "cost_reason", "ens_mwh", "cap_mwh",
+                        "binding", "plateau", "mc"}
     assert set(row["mc"]) == {"engine", "fidelity", "lole_hours", "lole_ci",
                               "eue_mwh", "eue_ci", "n_samples", "event_h",
                               "by_period", "goal"}

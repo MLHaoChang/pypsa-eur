@@ -285,8 +285,10 @@ class MetricsBlock(BaseModel):
     horizon_years: float | None = None
 
 
-# Why the cost axis has no value: the objective was missing, NaN or infinite.
-CostNotEstablishedReason = Literal["objective_not_finite"]
+# Why the cost axis has no value; in words in `services.adequacy.solve_basis`.
+CostNotEstablishedReason = Literal[
+    "objective_not_finite", "solve_weights_unknown",
+    "objective_covers_last_period_only", "objective_covers_last_window_only"]
 
 
 class CostBlock(BaseModel):
@@ -295,8 +297,8 @@ class CostBlock(BaseModel):
     x-axis inside the y-axis and makes the frontier self-referential — so
     the exclusion is a ``Literal[True]``: a consumer can never receive a
     report where it is false."""
-    # None when the solve recorded no finite objective (AA 21, never 0):
-    # the reason says why, and is set if and only if the cost is None.
+    # None when not established (AA 21, never 0): the reason says why, and is
+    # set if and only if the cost is None.
     total_system_cost_eur: float | None
     total_system_cost_reason: CostNotEstablishedReason | None = None
     excludes_shed_cost: Literal[True] = True
