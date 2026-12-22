@@ -1147,6 +1147,8 @@ def test_a_tank_of_a_project_never_solved_is_not_checked():
     facts, bus = _own_tank(n, config)
     assert bus["solved"] is False and bus["have_mwh"] == 0.0
     assert I.fuel_enlarged(facts) is None
+    binding = I.island_study(n, config)["variants"]["seamless"]["binding"]
+    assert "Island-fuel-fuel" in [b["row"] for b in binding]
     assert "Solve the project first" in I.fuel_not_held(facts)
 
 
