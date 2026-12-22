@@ -223,6 +223,27 @@ def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, 
     assert said(second) == ("unknown", changed[1])
 
 
+def test_the_queued_run_of_a_reuse_knows_the_project_behind_it(user_and_db, study, solved):
+    """`run_study_dir` is what the queue calls; `run_pipeline(queued=False)` is not."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+
+    def written():
+        gs.run_study_dir(gs.gridspine_dir(second))
+        manifest = json.loads((gs.run_dir(second) / "manifest.json").read_text())
+        said = [note for note in PROJECT_NOTES.values() if note in manifest["ledger"]]
+        return manifest["dispatch_source"]["unchecked"], said
+
+    assert written() == ([], [])
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+    changed = [PROJECT_NOTES["changed"]]
+    assert written() == (changed, changed)
+
+
 def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_and_db, study, solved):
     """Load shedding as the app solves it: priced generators at the loads, taken
     out again before the network is saved, so the tables miss their power."""

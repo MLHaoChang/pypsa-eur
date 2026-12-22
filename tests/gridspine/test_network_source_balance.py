@@ -704,6 +704,34 @@ def test_a_growth_factor_of_zero_is_refused_as_one(grid, grown):
         tables_from_network(grown, *grid)
 
 
+@pytest.mark.parametrize("count, tail", [(3, "”)"), (4, " and 1 more)")])
+def test_a_note_names_three_loads_and_counts_the_rest(count, tail, grid, grown):
+    grown.loads_t.p_set.loc[[2040], grown.loads.index[:count]] *= 1.3
+    notes = tables_from_network(grown, *grid)[2]["notes"]
+    (note,) = [n for n in notes if n.startswith(f"{count} loads (")]
+    assert note.partition(" in period")[0].endswith(tail)
+    assert ("more" in note.partition(" in period")[0]) is (count > 3)
+
+
+@pytest.mark.parametrize("count, more", [(5, ""), (6, " And 1 more.")])
+def test_a_refusal_names_five_elements_and_counts_the_rest(count, more, grid, plain):
+    for i in range(count):
+        plain.add("StorageUnit", f"S{i}", bus=BUS, p_nom=10)
+        plain.storage_units_t.p[f"S{i}"] = 5.0
+    with pytest.raises(ContractError) as refused:
+        tables_from_network(plain, *grid)
+    assert f"“S4” on {BUS} injects 5.0 MW at hour 0" in str(refused.value)
+    said = str(refused.value).partition("“S4”")[2].partition(" The study has")[0]
+    assert said.endswith(f".{more}") and ("more" in said) is bool(more)
+
+
+def test_the_sign_of_an_element_turns_its_power(grid, plain):
+    plain.add("StorageUnit", "TURNED", bus=BUS, p_nom=10, sign=-1.0)
+    plain.storage_units_t.p["TURNED"] = 5.0
+    with pytest.raises(ContractError, match=f"“TURNED” on {BUS} draws 5.0 MW"):
+        tables_from_network(plain, *grid)
+
+
 def test_five_notes_are_all_there_is_to_say(grid, grown):
     for i, name in enumerate(grown.loads.index[:4]):
         grown.loads_t.p_set.loc[[2040], name] *= 1.3 + i / 10
@@ -723,8 +751,9 @@ def test_one_edited_hour_in_a_grown_period_is_refused(grid, grown):
     n.loads_t.p_set.loc[(2040, 2), "LD_BUS_16"] += 40.0
     with pytest.raises(
         ContractError, match=r"“LD_BUS_16”.*hour 5 \(period 2040, snapshot 2\)"
-    ):
+    ) as refused:
         tables_from_network(n, *grid)
+    assert "growth factor" not in str(refused.value)
 
 
 def test_a_constant_load_never_grows(grid, grown):
@@ -1316,6 +1345,14 @@ def test_what_a_record_says_is_limited():
     said = said_of_dispatch(record)
     assert (len(said["notes"]), len(said["notes"][0])) == (50, 2_000)
     assert set(said["balance"]) == {"checked", "largest_gap_mw", "hour"}
+
+
+def test_only_true_counts_as_checked():
+    record = {
+        "balance": {"checked": "yes", "largest_gap_mw": 0.0, "hour": 0},
+        "notes": [], "unchecked": [], "project": None,
+    }  # fmt: skip
+    assert said_of_dispatch(record)["balance"]["checked"] is False
 
 
 def test_a_record_that_is_too_large_is_not_read(plain_path, tmp_path):
