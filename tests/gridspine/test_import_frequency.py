@@ -14,6 +14,7 @@ import pytest
 
 from gridspine.ingest import excel_layout as L
 from gridspine.producers.campus import draft_campus
+from gridspine.schema.contracts import ContractError
 from tests.gridspine import test_dgs_import as D
 from tests.gridspine import test_excel_workbook as X
 from tests.gridspine import test_psse_import as P
@@ -115,6 +116,11 @@ def test_the_campus_file_s_frequency_wins_and_the_note_names_both(meta, note):
     draft = draft_campus(n, f_hz=50)
     assert draft.spec["campus"]["f_hz"] == 50
     assert _assumed_lines(draft.skipped) == ([note] if note else [])
+
+
+def test_a_campus_file_frequency_other_than_50_or_60_is_refused():
+    with pytest.raises(ContractError, match="55"):
+        draft_campus(hub(), f_hz=55)
 
 
 def _keep_only_the_grid(n):
