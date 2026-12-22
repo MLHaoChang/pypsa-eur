@@ -93,7 +93,17 @@ def touches(n, cfg=None) -> bool:
     staged = (
         isinstance(n.snapshots, pd.MultiIndex) and len(n.snapshots.unique(level=0)) > 1
     )
-    return staged and any(True for _ in _components(n))
+    for _comp, df in _components(n):
+        if staged:
+            return True
+        forced = (
+            (_column(df, "min_up_time", 0.0) > 1)
+            | (_column(df, "min_down_time", 0.0) > 1)
+            | (_column(df, "shut_down_cost", 0.0) != 0)
+        )
+        if (_committable(df) & _free(df) & forced).any():
+            return True
+    return False
 
 
 def _starts(n, sns) -> list[int]:
@@ -141,7 +151,7 @@ class _Labels:
 
 def add_rows(n, sns) -> int:
     """Rewrite the linking rows at each period's start; returns the number of units reached."""
-    starts = [s for s in _starts(n, sns) if s > 0 or sns[0] != n.snapshots[0]]
+    starts = _starts(n, sns)
     if not starts:
         return 0
     reached = 0
