@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the fourth's; the reader is the fifth)
+# Hand-off: planning lead, integrated design, 22 December 2026 (the fourth's, kept by the fifth)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -26,15 +26,20 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - New issues: 29 (money year), 30 (missing failure data).
 - Switchgear faults in the data centre's example, simulated (`repro/example_switchgear.py`): two shared ones turn the cheapest set from one generator to two.
 
+## Done by the fifth lead
+
+- BATTERY-RELIEF-2 in issue 31, 07 and the spec, with a count of the templates: no shipped figure moves, the worked examples' choice stays (`repro/battery_held_templates.py`, `repro/example_battery_held.py`).
+- REAL-RATE-1 in issues 06 and 15. The second pass's two notes on switchgear in the spec and issue 07.
+
 ## Next
 
-1. **Answers to come:** second pass (13), its final word on `spec.md` after BATTERY-RELIEF-1; GK A2 (10), "fields fixed" for P0's records, then its ruling on import Links that a battery helps today (issue 07, condition 11); pages (3) and G (2) on what they were sent, both wait for a place.
+1. **Answers to come:** GK A2 (10), "fields fixed" for P0's records, and three questions in issue 31; GK GridSpine (9), the text of its conditions 6 to 10 for issue 24; pages (3) and G (2) on what they were sent, both wait for a place.
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
 3. **Issue 07's plan** goes to GK A2 (10) and GK GridSpine (9) before any code.
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
 5. **Money year (29):** its builder may report a changed scope from the finance gatekeeper or the owner; change the issue.
 6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
-8. **Issue 31, new:** a battery that keeps the grid connection within its limit already counts today, in every grid-connected project. GK A2 (10) rules on it; count the affected templates. It may go to the owner.
+8. **Issue 31:** after GK A2's answer set it to ready-for-agent and tell the coordinator. The owner sees the builder's list before the merge.
 7. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting

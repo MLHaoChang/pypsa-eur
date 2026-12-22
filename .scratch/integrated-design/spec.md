@@ -66,7 +66,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
 - Outages of lines, cables and transformers happen inside the hour-by-hour simulation, battery included (`branch-outages.md`, conditions I1 to I13). Every state they lead to is judged by AC load flow: acceptable, not acceptable, not judged (`../reliability-network/issues/02`).
-- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch only where the project states an automatic control for it (BATTERY-RELIEF-1, issue 07).
+- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch, transformer or grid connection only where the project states an automatic control for it (BATTERY-RELIEF-1 and -2, issues 07 and 31). Otherwise it does not count there, and the figure with its help stands beside. It always counts where a part of the site has no supply from outside: missing power there, within its power and energy.
 
 ### Compliance
 
@@ -113,7 +113,8 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
   | 2 generators, EUR 11.6 million | 0.2 (0.1 to 0.3) | 0.5 (0.4 to 0.6) | **0.8 (0.7 to 0.9)** |
   | 1 generator, 2 batteries, EUR 15.5 million | 1.3 (1.2 to 1.5) | 1.6 (1.5 to 1.8) | 1.9 (1.8 to 2.1) |
 
-  With two shared switchgears, one generator misses the goal, only just (its range starts at 3.0), and two generators reach it. One generator with one battery is EUR 0.9 million cheaper than two generators and stays undecided at 280,000 draws. So the answer would be two generators, "not settled", with that set named. More units lower none of the switchgears' share, about 0.3 h/yr each. How many a real site shares comes from its campus file (issue 07, condition 4).
+  With two shared switchgears, two generators reach the goal. One generator is probably above it but not decided: the unrounded lower end lies between 2.996 and 3.017, depending on how the rare fault is sampled. One generator with one battery is EUR 0.9 million cheaper than two generators and also undecided at 280,000 draws. So the answer would be two generators, "not settled", with both cheaper sets named. More units lower none of the switchgears' share, about 0.3 h/yr each. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated), and one generator misses the goal clearly. The number comes from the campus file (issue 07, condition 4).
+- **The battery at the grid connection (BATTERY-RELIEF-2) changes nothing here.** Without help while the connection is up, no set in the first table with a battery moves in the second decimal (`repro/example_battery_held.py`, 100,000 draws; with two transformers also 280,000). A shortfall with the connection up needs at least four of the five generators out. The batteries' worth comes from hours with the grid out.
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
@@ -182,7 +183,7 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Issues
 
-`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
+`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data, 31 the battery at the grid connection. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
 
 ## Open
 
