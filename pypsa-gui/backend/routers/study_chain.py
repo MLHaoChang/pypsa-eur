@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session as DBSession
 from db.models import User
 from db.session import get_db
 from deps import optional_user
-from routers import scenario_bundle
+from routers import chain_feedback, scenario_bundle
 from routers.deps import AuthorizedProject, ProjectAccessDep
 from services import study_chain
 from services.upload_guard import read_capped
@@ -35,6 +35,8 @@ router = APIRouter()
 # The scenario bundle (DC chain 31) mounts here, under the same prefix and
 # guard, so it needs no line of its own in `main.py`.
 router.include_router(scenario_bundle.router)
+# The chain feedback loop's durable task (DC 32 PR2), the same way.
+router.include_router(chain_feedback.router)
 
 
 @router.get("/{name}/study-chain")

@@ -1,0 +1,266 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""DC 32 PR2: the chain feedback routes (GK B (110) F7, GK B (112) K3, K8). The queue is paused, so a started run
+stays queued and no LP runs; the inputs resolver is replaced where a test is not about it."""
+
+from __future__ import annotations
+
+import pytest
+
+from services import ic_sensitivity, solve_queue, study_chain
+from services.study_chain import feedback_run as FR
+from services.study_chain import feedback_store as S
+from tests.test_asset_health_foreign_lock import (  # noqa: F401
+    _is_lock_refusal,
+    same_org_other_user,
+)
+
+BODY = {"inputs": {}, "max_rounds": 3}
+
+
+def _url(name, tail=""):
+    return f"/api/projects/{name}/chain-feedback{tail}"
+
+
+@pytest.fixture
+def paused(monkeypatch):
+    q = solve_queue.solve_queue
+    q.reset_for_tests()
+    q.pause()
+    monkeypatch.setattr(FR, "resolve_inputs", lambda row, sd, n, req, gc: ({}, {"availability_target": 0.999}))
+    yield q
+    q.reset_for_tests()
+    q.resume()
+
+
+def _kind(r):
+    detail = r.json().get("detail")
+    return detail.get("error_kind") if isinstance(detail, dict) else None
+
+
+def _jobs(q, kind=None):
+    return [j for j in q.list_jobs() if kind is None or j["kind"] == kind]
+
+
+def test_a_start_queues_one_chain_feedback_job_and_the_get_shows_it(client, api_project, paused):
+    name = api_project("cf-start")
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 202, r.text
+    assert r.json()["job"]["kind"] == "chain_feedback" and r.json()["job"]["status"] == "queued"
+    got = client.get(_url(name)).json()
+    assert got["job"]["id"] == r.json()["job"]["id"] and got["run"] is None and got["checked"] is True
+
+
+def test_a_second_start_is_refused_by_the_queue_not_only_by_the_lock(client, api_project, paused, project_row):
+    """K3: the first run is queued, its log not written yet, so only `enqueue_unique` can refuse the second."""
+    from services import project_registry
+
+    name = api_project("cf-twice")
+    assert client.post(_url(name), json=BODY).status_code == 202
+    assert S.read(project_registry.project_dir(project_row(name))) is None  # no log: nothing but the queue refuses
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
+    assert "chain_feedback job queued" in r.json()["detail"]["message"]
+    assert len(_jobs(paused, "chain_feedback")) == 1
+
+
+def test_another_job_on_the_project_refuses_the_start(client, api_project, paused, project_row):
+    from services import project_registry
+
+    name = api_project("cf-busy")
+    row = project_row(name)
+    paused.enqueue_unique(name, project_key=project_registry.registry_key(row), kind="solve")
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
+    assert "solve job queued" in r.json()["detail"]["message"]
+    assert _jobs(paused, "chain_feedback") == []
+
+
+def test_a_running_sensitivity_chain_refuses_the_start(client, api_project, paused, monkeypatch):
+    """F7: the #3008 chain between its steps holds no job; its record is read."""
+    name = api_project("cf-sens")
+    monkeypatch.setattr(ic_sensitivity, "settle", lambda sd: {"status": "running"})
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
+    assert _jobs(paused, "chain_feedback") == []
+
+
+def test_a_queued_run_refuses_a_sensitivity_job_on_the_project(client, api_project, paused, project_row):
+    """F7, the other order: the run's job holds the project's one queue slot."""
+    from services import project_registry
+
+    name = api_project("cf-order")
+    assert client.post(_url(name), json=BODY).status_code == 202
+    key = project_registry.registry_key(project_row(name))
+    job, created = paused.enqueue_unique(name, project_key=key, kind="ic_sensitivity")
+    assert not created and job.kind == "chain_feedback"
+
+
+def test_an_open_project_that_differs_from_its_save_is_refused(client, api_project, paused, monkeypatch):
+    name = api_project("cf-unsaved")
+    monkeypatch.setattr(
+        study_chain, "network_probe", lambda n, k: study_chain.NetworkProbe("fp-edited", None, frozenset({"fp-edited"}))
+    )
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_unsaved"
+    assert _jobs(paused, "chain_feedback") == []
+
+
+def test_an_edit_in_flight_is_refused_as_busy(client, api_project, paused, monkeypatch):
+    name = api_project("cf-inflight")
+    monkeypatch.setattr(study_chain, "network_probe", lambda n, k: study_chain.NetworkProbe(None, study_chain.BUSY))
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"inputs": {}, "max_rounds": 9},
+        {"inputs": {}, "max_rounds": 0},
+        {"inputs": {}, "budget_s": -1},
+        {"inputs": {"ram_rows": []}},
+    ],
+)
+def test_refused_settings_are_422_and_queue_nothing(client, api_project, paused, body):
+    name = api_project("cf-bad")
+    r = client.post(_url(name), json=body)
+    assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
+    assert _jobs(paused) == []
+
+
+def test_no_availability_target_is_refused(client, api_project, paused, monkeypatch):
+    name = api_project("cf-target")
+    monkeypatch.setattr(FR, "resolve_inputs", lambda *a: ({}, {"availability_target": None}))
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
+
+
+def test_abort_stops_a_queued_run_and_then_has_nothing_to_stop(client, api_project, paused):
+    name = api_project("cf-abort")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    r = client.post(_url(name, "/abort"))
+    assert r.status_code == 200
+    assert paused.get_job(__import__("uuid").UUID(job["id"]))["status"] == "aborted"
+    r = client.post(_url(name, "/abort"))
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_not_running"
+
+
+@pytest.mark.parametrize("tail", ["", "/abort"])
+def test_each_write_is_refused_under_a_foreign_lock(client, api_project, paused, same_org_other_user, tail):  # noqa: F811
+    """K8 (#2679): the edit lock, per write route; nothing is queued or stopped."""
+    name = api_project(f"cf-lock{tail.replace('/', '-')}")
+    if tail:
+        assert client.post(_url(name), json=BODY).status_code == 202
+    assert client.post(f"/api/projects/{name}/lock").status_code == 200
+    r = same_org_other_user.post(_url(name, tail), json=BODY)
+    assert _is_lock_refusal(r), r.text
+    assert len(_jobs(paused, "chain_feedback")) == (1 if tail else 0)
+    assert all(j["status"] == "queued" for j in _jobs(paused, "chain_feedback"))
+
+
+def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(client, api_project, project_row, monkeypatch):
+    """F5, K7: the real load, snapshot, private solving context and template, with the sizing loop faked. The
+    resident project's network, revision and solver state are unchanged, and of the saved files only the
+    metadata (the study chain's entry) changes."""
+    import dataclasses
+    import json
+    import os
+    import threading
+    import uuid
+    from types import SimpleNamespace
+
+    from services import project_registry
+    from services.pypsa_service import PyPSAService
+    from services.study_chain import feedback_template as FT
+    from tests import test_sizing_loop_commercial as M
+    from tests.test_chain_feedback_template_wiring import Sizing
+
+    name = api_project("cf-iso")
+    row = project_row(name)
+    key, sd = project_registry.registry_key(row), str(project_registry.project_dir(row))
+    resident = PyPSAService.get_context(key)
+    assert resident is not None and resident.loaded_project == name  # the run is checked against an open project
+    before = {
+        "network": id(resident.network),
+        "revision": getattr(resident, "network_revision", None),
+        "state": repr(sorted((resident.solver_state or {}).items())),
+        "fp": study_chain.network_probe(name, key).fingerprint,
+    }
+    files = {f: open(os.path.join(sd, f), "rb").read() for f in os.listdir(sd) if os.path.isfile(os.path.join(sd, f))}
+    fp, _ = FR._fingerprint(FR._load(sd, name))
+    inputs = {**dataclasses.asdict(M._inputs()), "availability_target": 0.99}
+    job = SimpleNamespace(
+        id=uuid.uuid4(), storage_dir=sd, project_id=name, project_key=key,
+        solver_config_json=json.dumps({"run_id": "iso", "project_uuid": str(row.id), "request": {}, "grid_code": None,
+                                       "max_rounds": 2, "budget_s": None, "fingerprint": fp}),
+    )
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    seen = {}
+    real_template = FT.Template
+
+    def template(*a, **kw):
+        t = real_template(*a, **kw)
+        seen["snap"] = kw["storage_dir"]
+        seen["network"] = a[0]
+        return t
+
+    monkeypatch.setattr(FT, "Template", template)
+    status = FR.run_queued(job, threading.Event(), resolve=lambda *a: (M.SolverConfig(), inputs), sizing=Sizing())
+    assert status in ("completed", "failed")
+    log = S.read(sd)
+    assert log["run_id"] == "iso" and log["status"] != "running"
+    assert seen["snap"] and not os.path.exists(seen["snap"])
+    assert seen["network"] is not resident.network
+    after_resident = PyPSAService.get_context(key)
+    assert id(after_resident.network) == before["network"]
+    assert getattr(after_resident, "network_revision", None) == before["revision"]
+    assert repr(sorted((after_resident.solver_state or {}).items())) == before["state"]
+    assert study_chain.network_probe(name, key).fingerprint == before["fp"]
+    now = {f: open(os.path.join(sd, f), "rb").read() for f in os.listdir(sd) if os.path.isfile(os.path.join(sd, f))}
+    changed = {f for f in set(files) | set(now) if files.get(f) != now.get(f)}
+    assert changed <= {"metadata.json"}, changed
+
+
+def _wait_terminal(q, job_id, timeout=60):
+    import time
+    import uuid
+
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        got = q.get_job(uuid.UUID(job_id))
+        if got and got["status"] in ("completed", "failed", "aborted", "interrupted"):
+            return got
+        time.sleep(0.05)
+    raise AssertionError(f"job {job_id} did not end: {got}")
+
+
+@pytest.mark.parametrize(
+    "body, status, error",
+    [
+        (lambda job, stop: "completed", "completed", None),
+        (lambda job, stop: "aborted", "aborted", None),
+        (lambda job, stop: (_ for _ in ()).throw(RuntimeError("worker died")), "failed", "RuntimeError: worker died"),
+    ],
+)
+def test_the_queue_runs_a_chain_feedback_job_to_its_end(client, api_project, paused, monkeypatch, body, status, error):
+    name = api_project("cf-queue")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    monkeypatch.setattr(FR, "run_queued", body)
+    paused.resume()
+    got = _wait_terminal(paused, job["id"])
+    assert got["status"] == status and got["error"] == error
+
+
+def test_a_run_cancelled_before_it_starts_writes_no_log(client, api_project, paused, project_row, monkeypatch):
+    from services import project_registry
+
+    name = api_project("cf-cancel")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    ran = []
+    monkeypatch.setattr(FR, "run_queued", lambda job, stop: ran.append(job) or "completed")
+    assert client.post(_url(name, "/abort")).status_code == 200
+    paused.resume()
+    assert _wait_terminal(paused, job["id"])["status"] == "aborted"
+    assert ran == [] and S.read(project_registry.project_dir(project_row(name))) is None

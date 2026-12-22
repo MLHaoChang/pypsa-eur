@@ -1,0 +1,416 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""DC 32 PR2: the chain feedback loop as a durable task (GK B (110) F5-F10, GK B (112) K1-K9). No LP: the plan and
+the checks are fakes, the driver (`feedback.run_feedback`) and the store are real."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import threading
+import uuid
+from types import SimpleNamespace
+
+import pytest
+
+from services import study_chain
+from services.study_chain import feedback as F
+from services.study_chain import feedback_run as FR
+from services.study_chain import feedback_store as S
+from services.study_chain import feedback_template as FT
+from services.study_chain import record as R
+
+FP = "fp-bound"
+ME = "replica-me"
+
+
+def _plan(cost=100.0, cuts=None, status="converged"):
+    return {"status": status, "verdict": status, "cost_eur": cost, "sizes": {"gt1": 10.0},
+            "cuts": cuts or {}, "run_id": "inner"}
+
+
+def _ok(**kw):
+    return {"ok": True, "evaluated": 1, "source": "fake", **kw}
+
+
+class FakeTemplate:
+    """The Template's surface, with scripted plans and checks."""
+
+    plans: list = [_plan()]
+    check_results: list = [_ok()]
+    during_plan = None
+    seen: dict = {}
+
+    def __init__(self, network, config, inp, *, run_id, target_availability, stop_event, storage_dir, sizing):
+        FakeTemplate.seen = {"network": network, "storage_dir": storage_dir, "stop_event": stop_event,
+                             "target": target_availability}
+
+    @property
+    def derate_targets(self):
+        return frozenset({"gt1"})
+
+    def plan(self, state):
+        if FakeTemplate.during_plan:
+            FakeTemplate.during_plan(state)
+        return FakeTemplate.plans[min(state["round"], len(FakeTemplate.plans)) - 1]
+
+    def checks(self):
+        def ram(p, s):
+            return FakeTemplate.check_results[min(s["round"], len(FakeTemplate.check_results)) - 1]
+
+        return [("ram", ram)]
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """A project folder, a running job of this process, and every heavy seam replaced."""
+    job_state = {"status": "running"}
+    probe = {"value": None, "calls": 0}
+    contexts: list = []
+    FakeTemplate.plans, FakeTemplate.check_results, FakeTemplate.during_plan = [_plan()], [_ok()], None
+
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: job_state["status"])
+    monkeypatch.setattr(FR, "_fingerprint", lambda ctx: (ctx.fp, frozenset()))
+    monkeypatch.setattr(FR, "_row", lambda uid: SimpleNamespace(id=uid, name="p"))
+    monkeypatch.setattr(FT, "Template", FakeTemplate)
+    from services.adequacy import sizing_loop_runner as slr
+    monkeypatch.setattr(slr, "SizingInputs", lambda **kw: kw)
+    from services.pypsa_service import PyPSAService
+
+    @contextlib.contextmanager
+    def solving(ctx):
+        contexts.append(("in", ctx))
+        try:
+            yield
+        finally:
+            contexts.append(("out", ctx))
+
+    monkeypatch.setattr(PyPSAService, "solving_context", staticmethod(solving))
+
+    def make_job(**spec):
+        body = {"run_id": "run-1", "project_uuid": str(uuid.uuid4()), "request": {}, "grid_code": None,
+                "max_rounds": 4, "budget_s": None, "fingerprint": FP, **spec}
+        return SimpleNamespace(id=uuid.uuid4(), storage_dir=str(tmp_path), project_id="p", project_key="o:p",
+                               solver_config_json=json.dumps(body))
+
+    def run(job=None, *, stop=None, fp=FP, **kw):
+        job = job or make_job()
+        ctx = SimpleNamespace(network=object(), fp=fp)
+        kw.setdefault("load", lambda sd, name: ctx)
+        kw.setdefault("resolve", lambda row, sd, n, req, gc: ({}, {"availability_target": 0.999}))
+        kw.setdefault("probe", lambda *a: (probe.__setitem__("calls", probe["calls"] + 1), probe["value"])[1])
+        status = FR.run_queued(job, stop or threading.Event(), **kw)
+        return status, ctx
+
+    return SimpleNamespace(dir=tmp_path, job_state=job_state, probe=probe, contexts=contexts, make_job=make_job,
+                           run=run)
+
+
+def _attempt(d):
+    return next(s for s in study_chain.chain_state(d)["stages"] if s["stage"] == "planning")["attempt"]
+
+
+# ── ends ───────────────────────────────────────────────────────────────────
+
+
+def test_a_converged_run_writes_planning_and_completes(env):
+    status, _ = env.run()
+    log = S.read(env.dir)
+    assert status == "completed"
+    assert log["status"] == "converged"
+    assert log["settings"]["owner_replica_id"] == ME
+    assert study_chain.chain_state(env.dir)["stages"][0]  # readable
+    rec = study_chain.project_meta.read_key(env.dir, study_chain.META_KEY)["records"]["planning"]
+    assert rec["artefacts"][0]["id"] == "feedback#run-1/r1"
+
+
+def test_the_whole_driver_runs_in_the_private_context(env):
+    FakeTemplate.during_plan = lambda s: env.contexts.append(("plan", s["round"]))
+    _, ctx = env.run()
+    assert env.contexts == [("in", ctx), ("plan", 1), ("out", ctx)]
+    assert FakeTemplate.seen["network"] is ctx.network
+
+
+def test_the_snapshot_dir_is_removed_even_on_a_raise(env):
+    import os
+
+    def boom(s):
+        raise RuntimeError("solver crashed")
+
+    FakeTemplate.during_plan = boom
+    status, _ = env.run()
+    snap = FakeTemplate.seen["storage_dir"]
+    assert snap and not os.path.exists(snap)
+    assert status == "failed"
+    assert S.read(env.dir)["status"] == "failed"
+
+
+def test_a_raise_mid_round_fails_the_attempt_and_keeps_the_finished_rounds(env):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+
+    def boom(s):
+        if s["round"] == 2:
+            raise RuntimeError("round 2 crashed")
+
+    FakeTemplate.during_plan = boom
+    status, _ = env.run()
+    log = S.read(env.dir)
+    assert status == "failed"
+    assert [r["round"] for r in log["rounds"]] == [1]
+    assert log["status"] == "failed"
+    att = _attempt(env.dir)
+    assert att["status"] == R.FAILED and "failed" in att["reason"]
+
+
+def test_a_stop_reads_stopped_and_aborts_the_job(env):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    stop = threading.Event()
+    FakeTemplate.during_plan = lambda s: stop.set() if s["round"] == 2 else None
+    status, _ = env.run(stop=stop)
+    log = S.read(env.dir)
+    assert status == "aborted"
+    assert log["status"] == "stopped" and [r["round"] for r in log["rounds"]] == [1]
+    assert _attempt(env.dir)["status"] == R.FAILED
+
+
+def test_the_budget_end_has_its_own_status(env, monkeypatch):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok(cuts={"pst_rhs_mva": 4.0})]
+    ticks = iter([0.0, 0.0, 100.0, 100.0, 100.0, 100.0])
+    real = F.run_feedback
+    monkeypatch.setattr(F, "run_feedback", lambda *a, **kw: real(*a, clock=lambda: next(ticks), **kw))
+    status, _ = env.run(env.make_job(budget_s=10.0))
+    log = S.read(env.dir)
+    assert log["status"] == "budget_ended" and len(log["rounds"]) == 1
+    assert status == "completed"
+    assert "planning" not in (study_chain.project_meta.read_key(env.dir, study_chain.META_KEY).get("records") or {})
+
+
+def test_not_converged_without_a_budget_is_not_budget_ended(env):
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(4)]
+    env.run(env.make_job(max_rounds=2))
+    assert S.read(env.dir)["status"] == "not_converged"
+
+
+# ── bound inputs (F6, K4) ──────────────────────────────────────────────────
+
+
+def test_an_edit_between_rounds_stops_at_the_boundary_keeping_round_one(env):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    env.probe["value"] = "inputs_changed"  # the edit lands after round 1 is saved
+    status, _ = env.run()
+    log = S.read(env.dir)
+    assert log["status"] == "inputs_changed"
+    assert [r["round"] for r in log["rounds"]] == [1]
+    assert "as it was when the run started" in log["verdict"]
+    assert "planning" not in (study_chain.project_meta.read_key(env.dir, study_chain.META_KEY).get("records") or {})
+    assert status == "completed"
+
+
+def test_a_converged_end_needs_a_fresh_equal_read(env):
+    calls = {"n": 0}
+
+    def probe(*a):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else "inputs_unverified"  # the final read finds the lock held
+
+    env.run(probe=probe)
+    log = S.read(env.dir)
+    assert calls["n"] == 2
+    assert log["status"] == "inputs_unverified"
+    assert "planning" not in (study_chain.project_meta.read_key(env.dir, study_chain.META_KEY).get("records") or {})
+
+
+def test_a_save_between_start_and_run_ends_before_any_round(env):
+    env.run(fp="fp-other")
+    log = S.read(env.dir)
+    assert log["status"] == "inputs_changed" and log["rounds"] == []
+
+
+def test_the_probe_never_counts_busy_as_unchanged(monkeypatch, tmp_path):
+    from services import ic_sensitivity as ics
+
+    stamp = ics._saved_stamp(str(tmp_path))
+    cases = {
+        study_chain.NetworkProbe(FP, None, frozenset({FP})): None,
+        study_chain.NetworkProbe("fp-new", None, frozenset({"fp-new"})): "inputs_changed",
+        study_chain.NetworkProbe(None, study_chain.BUSY): "inputs_unverified",
+        study_chain.NetworkProbe(None, study_chain.NO_FINGERPRINT): "inputs_unverified",
+        study_chain.NetworkProbe(None, study_chain.NOT_OPEN): None,
+    }
+    for probe, want in cases.items():
+        monkeypatch.setattr(study_chain, "network_probe", lambda name, key, p=probe: p)
+        assert FR.inputs_now("p", "o:p", FP, str(tmp_path), stamp) == want, probe
+    (tmp_path / "network.nc").write_bytes(b"saved again")
+    monkeypatch.setattr(study_chain, "network_probe", lambda name, key: study_chain.NetworkProbe())
+    assert FR.inputs_now("p", "o:p", FP, str(tmp_path), stamp) == "inputs_changed"
+
+
+def test_the_probe_does_not_wait_on_a_held_writer_lock(monkeypatch, tmp_path):
+    """K4: `network_probe` only tries the mutation lock; a held one reads busy, so the run stops unverified."""
+    from services import ic_sensitivity as ics
+
+    held = threading.Lock()
+    held.acquire()
+    ctx = SimpleNamespace(loaded_project="p", mutation_lock=held)
+    monkeypatch.setattr(study_chain, "_resident", lambda name, key: ctx)
+    monkeypatch.setattr(study_chain, "_quiet", lambda c: None)
+    from services.provenance_graph import runs
+
+    monkeypatch.setattr(runs, "settled_digest_set", lambda c, quiet: (quiet() is not None, (None, frozenset())))
+    out = FR.inputs_now("p", "o:p", FP, str(tmp_path), ics._saved_stamp(str(tmp_path)))
+    assert out == "inputs_unverified"
+
+
+# ── the lease (K1, K2) ─────────────────────────────────────────────────────
+
+
+def _running_log(d, *, owner=ME, until=1e12, job_id="job-1", run_id="run-1"):
+    S.start(d, run_id, settings={"owner_replica_id": owner, "lease_until": until, "job_id": job_id,
+                                 "max_rounds": 4})
+
+
+ROW = {"round": 1, "plan": {"status": "converged", "cost_eur": 1.0, "settled": True}, "held": {}}
+
+
+@pytest.mark.parametrize("part", ["owner", "expired", "job", "job_id", "run"])
+def test_each_lease_part_alone_refuses_a_round(tmp_path, monkeypatch, part):
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "aborted" if part == "job" else "running")
+    lease = FR.lease_for("job-2" if part == "job_id" else "job-1", "other" if part == "owner" else ME,
+                         clock=lambda: 2e12 if part == "expired" else 0.0)
+    run_id = "run-0" if part == "run" else "run-1"
+    with pytest.raises(S.FeedbackSuperseded):
+        S.save_round(tmp_path, run_id, ROW, lease=lease)
+    assert S.read(tmp_path)["rounds"] == []
+    with pytest.raises(S.FeedbackSuperseded):
+        S.finish(tmp_path, run_id, "not_converged", "x", lease=lease)
+    assert S.read(tmp_path)["status"] == "running"
+
+
+def test_a_held_lease_writes(tmp_path, monkeypatch):
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    lease = FR.lease_for("job-1", ME, clock=lambda: 0.0)
+    S.save_round(tmp_path, "run-1", ROW, lease=lease)
+    S.renew(tmp_path, "run-1", lease, 5.0)
+    assert S.read(tmp_path)["lease_until"] == 5.0 and len(S.read(tmp_path)["rounds"]) == 1
+
+
+def test_a_late_round_after_a_takeover_writes_nothing(env):
+    """GK B F1: a second run started after a takeover; the old worker's late round writes nothing."""
+
+    def takeover(s):
+        if s["round"] == 2:
+            _running_log(env.dir, run_id="run-2", job_id="job-2")
+
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    FakeTemplate.during_plan = takeover
+    env.run()
+    log = S.read(env.dir)
+    assert log["run_id"] == "run-2" and log["rounds"] == [] and log["status"] == "running"
+
+
+def test_settle_ends_a_log_whose_job_is_gone_from_this_process(tmp_path, monkeypatch):
+    _running_log(tmp_path)
+    study_chain.mark_attempt(tmp_path, "planning", R.RUNNING)
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: None)
+    log, checked = FR.settle(tmp_path)
+    assert checked and log["status"] == "interrupted"
+    assert _attempt(tmp_path)["status"] == R.FAILED and "interrupted" in _attempt(tmp_path)["reason"]
+
+
+def test_settle_leaves_a_log_whose_job_still_runs(tmp_path, monkeypatch):
+    _running_log(tmp_path, until=0.0)
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    assert FR.settle(tmp_path)[0]["status"] == "running"
+
+
+def test_another_replicas_leased_log_is_never_settled_but_an_expired_one_is(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: None)
+    _running_log(tmp_path, until=time.time() + 60)
+    assert FR.settle(tmp_path)[0]["status"] == "running"
+    _running_log(tmp_path, until=time.time() - 1)
+    log = FR.settle(tmp_path)[0]
+    assert log["status"] == "interrupted" and "lease expired" in log["verdict"]
+
+
+def test_the_boot_sweep_settles_an_expired_feedback_run(tmp_path, monkeypatch):
+    from services import solve_job_store as store
+
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    _running_log(tmp_path, until=0.0)
+    rows = [{"id": uuid.uuid4(), "kind": "chain_feedback", "storage_dir": str(tmp_path)}]
+    monkeypatch.setattr(store, "load_by_status", lambda st: rows if st == ("running",) else [])
+
+    class _Db:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, *a):
+            return None
+
+        def commit(self):
+            pass
+
+    import db.session as dbs
+
+    monkeypatch.setattr(dbs, "SessionLocal", _Db)
+    store.reconcile_on_boot()
+    assert S.read(tmp_path)["status"] == "interrupted"
+
+
+def test_the_polled_read_never_waits_on_the_lock(tmp_path, monkeypatch):
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: None)
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    with FR._LOCK:
+        log, checked = FR.settle(tmp_path, wait=False)
+        v = FR.view(tmp_path, "o:p", wait=False)
+    assert not checked and log["status"] == "running"
+    assert v["checked"] is False and v["note"] == FR.COULD_NOT_CHECK
+
+
+# ── readers map every status (GK B (112) a) ────────────────────────────────
+
+
+@pytest.mark.parametrize("status", list(FR.STATUS_WORDS))
+def test_every_status_has_its_own_words(status):
+    out = FR.outcome(status)
+    assert out["status"] == status and out["words"] == FR.STATUS_WORDS[status]
+    assert out["converged"] is (status == "converged")
+    assert out["settled"] is (status != "running")
+
+
+def test_an_unknown_status_reads_not_converged():
+    out = FR.outcome("done")
+    assert out["status"] == "unknown" and not out["converged"] and "not converged" in out["words"]
+
+
+def test_every_log_status_is_mapped():
+    assert set(S.LOG_STATUSES) == set(FR.STATUS_WORDS)
+
+
+def test_the_view_counts_stages_run_and_flags_earlier_inputs(env, monkeypatch):
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    env.run()
+    monkeypatch.setattr(FR, "_active_job", lambda key: None)
+    v = FR.view(env.dir, "o:p")
+    assert v["run"]["round"] == 2 and v["run"]["of"] == 4
+    assert v["run"]["stages_run"] == 4  # two rounds × (plan + RAM check)
+    assert v["run"]["from_inputs_at_start"] is False and v["state"]["converged"]

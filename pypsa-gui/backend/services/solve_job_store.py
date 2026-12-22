@@ -536,6 +536,17 @@ def reconcile_on_boot() -> tuple[int, int]:
         logger.exception("solve-queue boot reconciliation failed; continuing without it")
         return interrupted, resumed
     try:
+        # DC 32 PR2 (GK B (112) K2): a feedback run whose job died with the
+        # process ends `interrupted` once its lease has expired; one still
+        # leased is left for a later read (`feedback_run.settle`).
+        from services.solve_queue import KIND_CHAIN_FEEDBACK
+        from services.study_chain import feedback_run
+        for row in running or ():
+            if row.get("kind") == KIND_CHAIN_FEEDBACK and row.get("storage_dir"):
+                feedback_run.settle(row["storage_dir"])
+    except Exception:  # noqa: BLE001 — never fail the boot over a feedback log
+        logger.exception("solve-queue boot reconciliation: feedback runs not settled")
+    try:
         # HH-10 (study harness 05, C6g): captures no live job names.
         from services import solve_capture
         live = {str((row.get("capture") or {}).get("id")) for row in load_by_status(("queued", "running"))

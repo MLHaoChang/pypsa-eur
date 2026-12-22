@@ -229,6 +229,8 @@ POST   /api/projects/{base}/scenarios  write path:base
 DELETE /api/projects/{name}  write path:name
 POST   /api/projects/{name}  write path:name
 PUT    /api/projects/{name}/asset_health  write path:name
+POST   /api/projects/{name}/chain-feedback  write path:name
+POST   /api/projects/{name}/chain-feedback/abort  write path:name
 POST   /api/projects/{name}/flow/ack  write path:name
 POST   /api/projects/{name}/flow/ack-many  write path:name
 PUT    /api/projects/{name}/flow/energization  write path:name

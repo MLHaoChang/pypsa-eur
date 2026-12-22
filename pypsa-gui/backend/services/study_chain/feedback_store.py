@@ -17,7 +17,14 @@ staleness, ``study_state._ram_record_changed``), and a dispatch record offers th
 which the loop's private solves did not write.
 
 What the log never reads is ``done``: a run is ``running`` until it ends ``converged``, ``not_converged``,
-``failed`` or ``stopped`` (``interrupted`` is the durable task's, when a worker dies, PR2).
+``failed`` or ``stopped``, or one of the durable task's own ends (PR2, ``feedback_run``): ``budget_ended`` (the
+wall-clock budget ran out), ``inputs_changed`` (the project changed during the run; its rounds are from the
+inputs at start), ``inputs_unverified`` (the project's inputs could not be read to compare) and ``interrupted``
+(its worker is gone). None of those is converged, so each leaves the planning record as it was (GK B (112) a).
+
+THE LEASE (PR2; GK B (112) K1). ``save_round``, ``finish`` and ``renew`` take ``lease(log)``, called on the log
+inside the same locked change before anything is written; it raises ``FeedbackSuperseded`` when the run's
+worker no longer holds it, and nothing is written.
 """
 
 from __future__ import annotations
@@ -39,8 +46,12 @@ FINAL = {
     "not_converged": "not_converged",
     "failed": "failed",
     "aborted": "stopped",
+    "budget_ended": "budget_ended",
+    "inputs_changed": "inputs_changed",
+    "inputs_unverified": "inputs_unverified",
 }
-LOG_STATUSES = (RUNNING, *FINAL.values(), "interrupted")
+INTERRUPTED = "interrupted"
+LOG_STATUSES = (RUNNING, *FINAL.values(), INTERRUPTED)
 ARTEFACT_PREFIX = "feedback#"
 
 
@@ -174,9 +185,17 @@ def _json(row: Mapping) -> dict:
     return json.loads(json.dumps(row, default=str, allow_nan=False))
 
 
-def _guarded(run_id: str, k: int):
+def _leased(stored, run_id: str, lease) -> dict:
+    """The current, running log, once ``lease`` (when given) has passed it."""
+    log = _current(stored, run_id)
+    if lease is not None:
+        lease(log)
+    return log
+
+
+def _guarded(run_id: str, k: int, lease=None):
     def guard(stored) -> dict:
-        log = _current(stored, run_id)
+        log = _leased(stored, run_id, lease)
         if k in [r.get("round") for r in log.get("rounds") or []]:
             raise FeedbackSuperseded(
                 f"round {k} of feedback run {run_id} is already written; nothing written"
@@ -186,10 +205,10 @@ def _guarded(run_id: str, k: int):
     return guard
 
 
-def save_round(project_dir, run_id: str, row: Mapping) -> None:
+def save_round(project_dir, run_id: str, row: Mapping, *, lease=None) -> None:
     """Write one finished round's row to the log, while ``run_id`` is current. No stage record: only the
     plan of a run that ends converged becomes the planning record (``finish``; GK A G3, GK B Q2)."""
-    guard = _guarded(run_id, int(row["round"]))
+    guard = _guarded(run_id, int(row["round"]), lease)
     logged = _json(row)
 
     def change(stored: Any) -> dict:
@@ -211,6 +230,7 @@ def finish(
     not_run=(),
     network_fingerprint: str | None = None,
     now: str | None = None,
+    lease=None,
 ) -> dict:
     """End the current run with the driver's ``status`` (``aborted`` reads ``stopped``). A converged run's last
     logged round becomes the planning record, in the same locked write (artefact ``feedback#<run>/r<k>``); any
@@ -232,7 +252,7 @@ def finish(
 
     def end_log_only() -> dict:
         def change(stored: Any) -> dict:
-            return {**_base(stored), LOG_KEY: ended(_current(stored, run_id))}
+            return {**_base(stored), LOG_KEY: ended(_leased(stored, run_id, lease))}
 
         project_meta.update_key(project_dir, study_chain.META_KEY, change)
         return out
@@ -251,7 +271,7 @@ def finish(
     k = int(last["round"])
 
     def guard(stored):
-        log = _current(stored, run_id)
+        log = _leased(stored, run_id, lease)
         rounds = log.get("rounds") or []
         if not rounds or rounds[-1] != last:
             raise FeedbackSuperseded(
@@ -292,6 +312,37 @@ def _write_planning(project_dir, run_id, k, last, network_fingerprint, guard, al
     )
 
 
+def renew(project_dir, run_id: str, lease, until: float) -> None:
+    """Move the current run's ``lease_until`` to ``until`` while ``lease`` passes (PR2's heartbeat)."""
+
+    def change(stored: Any) -> dict:
+        log = _leased(stored, run_id, lease)
+        return {**_base(stored), LOG_KEY: {**log, "lease_until": float(until)}}
+
+    project_meta.update_key(project_dir, study_chain.META_KEY, change)
+
+
+def interrupt(project_dir, run_id: str, reason: str, *, when=None, now: str | None = None):
+    """End ``run_id`` ``interrupted`` with ``reason`` when it is still the current, running run and ``when(log)``
+    (read inside the lock) holds; the log as written, or None when nothing was written. Never a planning record."""
+    out: dict = {}
+
+    def change(stored: Any) -> Any:
+        log = _log_of(stored)
+        if log is None or log.get("run_id") != run_id or log.get("status") != RUNNING:
+            raise FeedbackSuperseded(f"feedback run {run_id} is not running")
+        if when is not None and not when(log):
+            raise FeedbackSuperseded(f"feedback run {run_id} still holds its lease")
+        out.update(log, status=INTERRUPTED, verdict=reason, not_run=[], ended_at=now or _now())
+        return {**_base(stored), LOG_KEY: dict(out)}
+
+    try:
+        project_meta.update_key(project_dir, study_chain.META_KEY, change)
+    except FeedbackSuperseded:
+        return None
+    return out
+
+
 def run_and_persist(
     project_dir,
     run_id: str,
@@ -299,17 +350,22 @@ def run_and_persist(
     *,
     network_fingerprint: str | None,
     settings: Mapping | None = None,
+    lease=None,
 ) -> dict:
     """``driver(on_round)`` runs the loop (``feedback.run_feedback`` with its callables bound); every finished
     round is saved as it finishes and the run ends with its status. A raise ends the log ``failed`` with the
     error named, finished rounds kept, and is raised again."""
     start(project_dir, run_id, settings=settings)
     try:
-        out = driver(lambda row: save_round(project_dir, run_id, row))
+        out = driver(lambda row: save_round(project_dir, run_id, row, lease=lease))
     except BaseException as exc:
         try:
             finish(
-                project_dir, run_id, "failed", f"failed: {type(exc).__name__}: {exc}"
+                project_dir,
+                run_id,
+                "failed",
+                f"failed: {type(exc).__name__}: {exc}",
+                lease=lease,
             )
         except study_chain.StudyChainStoreError:
             pass  # superseded or unreadable: the later run's log is left as it is
@@ -322,6 +378,7 @@ def run_and_persist(
             out["verdict"],
             not_run=out.get("not_run") or (),
             network_fingerprint=network_fingerprint,
+            lease=lease,
         )
         out["verdict"] = logged["verdict"]
     except FeedbackSuperseded:

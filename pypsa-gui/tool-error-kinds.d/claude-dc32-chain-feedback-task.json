@@ -1,0 +1,9 @@
+{"kinds": {
+  "chain_feedback_running": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback answers 409 while the project's chain feedback loop is running. Nothing is queued; wait for it or stop it."},
+  "chain_feedback_project_busy": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback answers 409 when the project already has a queued or running job, the investment case's sensitivities are running, or an edit is in flight. Nothing is queued; wait, then start again."},
+  "chain_feedback_unsaved": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback answers 409 when the project has no save, or the open project differs from its save: the loop solves the saved copy. Save, then start again."},
+  "chain_feedback_refused": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback answers 422 when a setting (rounds, time budget) or an input is refused, or the study basis holds no availability target. Nothing is queued; the message names what to change."},
+  "chain_feedback_store": {"surface": "inline", "why": "The chain feedback routes answer 409 when the study chain's stored entry cannot be read, so a write would lose it. Nothing is written."},
+  "chain_feedback_not_running": {"surface": "inline", "why": "POST /api/projects/{name}/chain-feedback/abort answers 409 when no chain feedback run is queued or running. Nothing to stop."},
+  "chain_feedback_project_missing": {"surface": "inline", "why": "A queued chain feedback run whose project row is gone ends failed with this kind before any round. Nothing is written."}
+}}
