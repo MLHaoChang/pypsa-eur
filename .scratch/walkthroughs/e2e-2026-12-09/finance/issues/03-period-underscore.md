@@ -1,6 +1,6 @@
 # Caveat reads 'negative in period _'
 
-Status: ready-for-agent
+Status: done (#2450)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 

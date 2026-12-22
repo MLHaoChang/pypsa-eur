@@ -22,6 +22,7 @@ import type { FlowSectionId, FlowTarget } from '../../../api/flow'
 import { openFlowTargetInPlace } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import { failedReadState } from '../../../components/ResultState'
 
 export const SYNTHETIC_TEXT = 'Synthetic illustrative data unless you set your own: these results are not site-specific.'
 
@@ -158,7 +159,7 @@ export function useAssumptionRows() {
     queryFn: () => studyChainApi.getAssumptions(project as string),
     enabled: !!project,
   })
-  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, refetch: q.refetch }
+  return { rows: q.data ?? [], isPending: q.isPending, isError: q.isError, error: q.error, refetch: q.refetch }
 }
 
 /** The IT load's "Data-centre set-up" block, scrolled to once its panel has mounted. */
@@ -192,13 +193,13 @@ const FOLDED = 5
 
 /** The synthetic-data line stands once while a template default still does (as in the older list above). */
 /** Pending shows a skeleton, an error says so with "Try again": the list never just vanishes. */
-function LoadGate({ testId, isPending, isError, refetch }: { testId: string, isPending: boolean, isError: boolean, refetch: () => unknown }) {
+function LoadGate({ testId, isPending, isError, error, refetch }: { testId: string, isPending: boolean, isError: boolean, error: unknown, refetch: () => unknown }) {
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
       <SyntheticLine testId={testId} />
       {isPending
         ? <SkeletonLines what="the assumptions" testId={`${testId}-loading`} />
-        : <ResultState state="unavailable" reason="The assumptions could not be read. Try again in a moment."
+        : <ResultState state={failedReadState(error)} reason="The assumptions could not be read. Try again in a moment."
             action={{ label: 'Try again', onClick: () => { void refetch() } }} />}
     </div>
   )
@@ -313,9 +314,9 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
 
 /** Guided: the assumptions that move the result first, each with its edit link. */
 export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string }) {
-  const { rows, isPending, isError, refetch } = useAssumptionRows()
+  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
   const [open, setOpen] = useState(false)
-  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} error={readError} refetch={refetch} />
   const shown = open ? rows : rows.slice(0, FOLDED)
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
@@ -348,11 +349,11 @@ export function WhatWeAssumed({ testId = 'what-we-assumed' }: { testId?: string 
 
 /** Expert: the same words as Guided, in a table filterable by stage, provenance and impact. */
 export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: string }) {
-  const { rows, isPending, isError, refetch } = useAssumptionRows()
+  const { rows, isPending, isError, error: readError, refetch } = useAssumptionRows()
   const [stage, setStage] = useState('')
   const [moves, setMoves] = useState('')
   const [prov, setProv] = useState('')
-  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} refetch={refetch} />
+  if (isPending || isError) return <LoadGate testId={testId} isPending={isPending} isError={isError} error={readError} refetch={refetch} />
   const stages = [...new Set(rows.map(r => r.stage))]
   const provs = [...new Set(rows.map(r => r.provenance))]
   const kept = rows.filter(r => (!stage || r.stage === stage) && (!prov || r.provenance === prov)

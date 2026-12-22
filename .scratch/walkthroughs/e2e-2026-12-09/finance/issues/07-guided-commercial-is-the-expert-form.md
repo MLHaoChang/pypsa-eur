@@ -1,6 +1,6 @@
 # Guided step 7 for a plant is the whole Expert finance form
 
-Status: needs-triage
+Status: done (#2489)
 Severity: polish
 Area: finance (e2e walkthrough 2026-12-09)
 

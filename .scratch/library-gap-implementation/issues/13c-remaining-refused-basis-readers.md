@@ -3,7 +3,7 @@
 
 # LG-13c: three readers still take a refused outage basis as forced or usable data
 
-Status: ready-for-agent
+Status: done (#2959)
 Type: implementation
 Priority: P3
 Group: R5
