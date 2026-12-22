@@ -59,6 +59,10 @@ class FeedbackSuperseded(study_chain.StudyChainStoreError):
     """A write from a run that is no longer the current, running one."""
 
 
+class FeedbackHeld(study_chain.StudyChainStoreError):
+    """The stored log is another run's that may still move: a new run does not replace it."""
+
+
 class PlanningChanged(FeedbackSuperseded):
     """The planning record is no longer the one the run started from (another writer replaced it)."""
 
@@ -162,9 +166,15 @@ def _base(stored) -> dict:
 
 
 def start(
-    project_dir, run_id: str, *, settings: Mapping | None = None, now: str | None = None
+    project_dir,
+    run_id: str,
+    *,
+    settings: Mapping | None = None,
+    now: str | None = None,
+    may_replace=None,
 ) -> dict:
-    """Make ``run_id`` the current run, with no rounds. A run already current is superseded."""
+    """Make ``run_id`` the current run, with no rounds. A run already current is superseded, unless
+    ``may_replace(log)``, called on a running one inside the locked change, refuses by raising."""
     if not isinstance(run_id, str) or not run_id.strip():
         raise ValueError("a feedback run needs its id")
     log = {
@@ -177,11 +187,44 @@ def start(
 
     def change(stored: Any) -> dict:
         base = _base(stored)
+        held = _log_of(stored)
+        if may_replace is not None and held and held.get("status") == RUNNING:
+            may_replace(held)
         log["planning_at_start"] = _planning_of(base)
         return {**base, LOG_KEY: dict(log)}
 
     project_meta.update_key(project_dir, study_chain.META_KEY, change)
     return log
+
+
+def begin_attempt(project_dir, run_id: str, *, lease=None) -> None:
+    """Mark planning running for ``run_id``, and note that attempt in its log: the run's end then fails this
+    attempt and no other (``_ended``)."""
+    attempt = R.build_attempt(R.RUNNING)
+
+    def change(records: dict, attempts: dict, stored: Any) -> None:
+        _leased(stored, run_id, lease)
+        attempts["planning"] = attempt
+
+    study_chain._write(
+        project_dir,
+        "planning",
+        change,
+        lambda stored, out: {LOG_KEY: {**_log_of(stored), "attempt": attempt}},
+    )
+
+
+def _ended(stored, log: Mapping, reason: str) -> dict:
+    """The stored entry with ``log`` as its ended log and the attempt that run began failed with ``reason``: one
+    write, so an ended log never leaves its attempt running."""
+    base = _base(stored)
+    attempts = dict(base.get("attempts") or {})
+    if log.get("attempt") and attempts.get("planning") == log["attempt"]:
+        attempts["planning"] = R.build_attempt(
+            R.FAILED, reason=public_text(f"chain feedback {reason}")
+        )
+        base["attempts"] = attempts
+    return {**base, LOG_KEY: dict(log)}
 
 
 def constraints_out(row: Mapping, run_id: str) -> list[dict]:
@@ -278,7 +321,8 @@ def finish(
 ) -> dict:
     """End the current run with the driver's ``status`` (``aborted`` reads ``stopped``). A converged run's last
     logged round becomes the planning record, in the same locked write (artefact ``feedback#<run>/r<k>``); any
-    other end leaves the planning record as it was before the run. Returns the log as written."""
+    other end leaves the planning record as it was before the run and fails the run's planning attempt in the same
+    write. Returns the log as written."""
     if status not in FINAL:
         raise ValueError(f"a feedback run ends {', '.join(FINAL)}, not {status}")
     out: dict = {}
@@ -297,7 +341,8 @@ def finish(
 
     def end_log_only() -> dict:
         def change(stored: Any) -> dict:
-            return {**_base(stored), LOG_KEY: ended(_leased(stored, run_id, lease))}
+            log = ended(_leased(stored, run_id, lease))
+            return _ended(stored, log, f"{log['status']}: {verdict}")
 
         project_meta.update_key(project_dir, study_chain.META_KEY, change)
         return out
@@ -383,7 +428,7 @@ def interrupt(
         out.update(
             log, status=INTERRUPTED, verdict=reason, not_run=[], ended_at=now or _now()
         )
-        return {**_base(stored), LOG_KEY: dict(out)}
+        return _ended(stored, out, f"interrupted: {reason}")
 
     try:
         project_meta.update_key(project_dir, study_chain.META_KEY, change)
@@ -400,11 +445,12 @@ def run_and_persist(
     network_fingerprint: str | None,
     settings: Mapping | None = None,
     lease=None,
+    may_replace=None,
 ) -> dict:
     """``driver(on_round)`` runs the loop (``feedback.run_feedback`` with its callables bound); every finished
     round is saved as it finishes and the run ends with its status. A raise ends the log ``failed`` with the
-    error named, finished rounds kept, and is raised again."""
-    start(project_dir, run_id, settings=settings)
+    error named, finished rounds kept, and is raised again. ``written`` in the result says whether the end was."""
+    start(project_dir, run_id, settings=settings, may_replace=may_replace)
     try:
         out = driver(lambda row: save_round(project_dir, run_id, row, lease=lease))
     except BaseException as exc:
@@ -416,8 +462,8 @@ def run_and_persist(
                 f"failed: {type(exc).__name__}: {exc}",
                 lease=lease,
             )
-        except study_chain.StudyChainStoreError:
-            pass  # superseded or unreadable: the later run's log is left as it is
+        except (study_chain.StudyChainStoreError, TimeoutError):
+            pass  # superseded, unreadable or busy: the log is left as it is, for ``interrupt``
         raise
     try:
         logged = finish(
@@ -430,6 +476,7 @@ def run_and_persist(
             lease=lease,
         )
         out["verdict"] = logged["verdict"]
+        out["written"] = True
     except FeedbackSuperseded:
-        pass  # a later run took over; its log is left as it is
+        out["written"] = False  # a later run or a lost lease; the log is left as it is
     return out

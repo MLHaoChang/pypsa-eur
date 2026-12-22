@@ -12,7 +12,9 @@ only under the study chain's meta key (the feedback log, the planning attempt an
 planning record).
 
 **Bound inputs (F6, K4).** ``start`` binds the saved network's input fingerprint, and refuses when the open
-project differs from its save. After each finished round (that round saved first) the live project is probed
+project differs from its save; the job binds a digest of everything ``resolve_inputs`` read (the solver settings
+with their reliability goal, the PoC X/R, the ramp limit, the envelope, the availability target), which the
+fingerprint does not cover, and resolves again to compare it at each check below. After each finished round (that round saved first) the live project is probed
 without waiting (``study_chain.network_probe``): a different fingerprint, or a changed save of a project that is
 not open, stops the run ``inputs_changed``; a probe that cannot read (busy, no fingerprint) stops it
 ``inputs_unverified``. A converged end needs one more fresh probe equal to the bound fingerprint, else it ends the
@@ -25,16 +27,20 @@ the log, the lease is unexpired, the job is running and the run is current, all 
 process, or, for another process's log, only once its lease has expired; a lease further ahead than any worker sets
 (an imported log can hold one) counts as expired.
 
-**Admission (F7, K3).** One job per project (``enqueue_unique``) is the exclusion across processes; ``_LOCK`` only
-orders this process's start, settle and abort. A #3008 sensitivity chain between its steps holds no job, so its
+**Admission (F7, K3).** One job per project (``enqueue_unique``) is the exclusion within this process, whose queue it
+reads; ``_LOCK`` orders its start, settle and abort. Across processes the log is: a job never replaces a log that is
+running under another process's live lease (``_refuse_live``, inside ``FS.start``'s locked change), and fails. A #3008 sensitivity chain between its steps holds no job, so its
 record is read too (``ic_sensitivity.settle``); a sensitivity start meets this job through ``enqueue_unique``.
 
 **Every end settles (F8, K6).** The planning attempt is marked running at the start and failed, with the run's
-end named, on every end but converged (whose record replaces it), a raise included.
+end named, on every end but converged (whose record replaces it), a raise included: in the same locked write as the
+log's end. An end that could not be written leaves the log running, and ``settle`` ends both once the job is over.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import logging
 import shutil
@@ -43,7 +49,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 
 from services.study_chain import feedback as F
 from services.study_chain import feedback_store as FS
@@ -55,9 +61,12 @@ LEASE_S = 120.0
 RENEW_S = 30.0
 #: How far another process's clock may run ahead: a lease further off than ``LEASE_S`` plus this is none of ours.
 CLOCK_MARGIN_S = 60.0
-STAGE = "planning"
 COULD_NOT_CHECK = (
     "could not check the run's job just now: this shows the log as last written"
+)
+OTHER_PROCESS = (
+    "another process of the app runs this, or did until it stopped: this shows the log as last written, and it "
+    "reads interrupted once that run's lease ends"
 )
 _LOCK = threading.Lock()
 
@@ -84,6 +93,13 @@ class FeedbackRunError(Exception):
         super().__init__(detail["message"])
         self.detail, self.status = detail, status
         self.code, self.message = detail["error_kind"], detail["message"]
+
+
+class RunEnd(NamedTuple):
+    """How a job ended: its queue status, and why when it failed."""
+
+    status: str
+    error: str | None = None
 
 
 def outcome(status: Any) -> dict:
@@ -169,24 +185,11 @@ def _gone(log: Mapping, clock: Callable[[], float] = time.time) -> str | None:
     return "its worker's lease expired (the app restarted or the worker stopped)"
 
 
-def _fail_attempt(project_dir, reason: str, run_id: str) -> None:
-    """Mark the planning attempt failed, only while ``run_id`` is still the log's run: a run started later owns the
-    attempt from then on (its own ``mark_attempt``), and a late worker never fails it."""
-    from services import study_chain
-    from services.study_chain import record as R
-
-    try:
-        if (FS.read(project_dir) or {}).get("run_id") != run_id:
-            return
-        state = study_chain.chain_state(project_dir)
-        row = next((s for s in state["stages"] if s["stage"] == STAGE), {})
-        if (row.get("attempt") or {}).get("status") == R.RUNNING:
-            study_chain.mark_attempt(
-                project_dir, STAGE, R.FAILED, reason=FS.public_text(reason)
-            )
-    except Exception:  # noqa: BLE001 - the log already says why; the attempt is best kept
-        logger.exception(
-            "chain feedback: planning attempt of %s not marked failed", project_dir
+def _refuse_live(log: Mapping, clock: Callable[[], float] = time.time) -> None:
+    """``FS.start``'s check on a running log: one whose worker may still move it is not replaced."""
+    if _gone(log, clock) is None:
+        raise FS.FeedbackHeld(
+            f"feedback run {log.get('run_id')} of this project is still running; it was not replaced"
         )
 
 
@@ -197,13 +200,9 @@ def _settle(project_dir) -> dict | None:
     reason = _gone(log)
     if reason is None:
         return log
-    got = FS.interrupt(
+    FS.interrupt(
         project_dir, log.get("run_id"), reason, when=lambda now: _gone(now) is not None
     )
-    if got is not None:
-        _fail_attempt(
-            project_dir, f"chain feedback interrupted: {reason}", log.get("run_id")
-        )
     return FS.read(project_dir)
 
 
@@ -237,14 +236,38 @@ def _active_job(project_key: str) -> dict | None:
     return None
 
 
+def _failed_without_log(project_key: str, log: Mapping | None) -> dict | None:
+    """The project's newest feedback job when it failed before it wrote a log: only the job says why (K6)."""
+    from services import solve_queue as sq
+
+    jobs = [
+        j
+        for j in sq.solve_queue.list_jobs()
+        if j.get("kind") == _kind() and j.get("project_key") == project_key
+    ]
+    if not jobs or jobs[-1].get("status") != "failed":
+        return None
+    job = jobs[-1]
+    return None if job["id"] == _settings(log or {}).get("job_id") else job
+
+
 def view(project_dir, project_key: str, *, wait: bool = False) -> dict:
     """What the status route serves: the run's log as settled, its job, round x of N and elapsed time."""
     log, checked = settle(project_dir, wait=wait)
     job = _active_job(project_key)
+    note = None if checked else COULD_NOT_CHECK
+    if (
+        checked
+        and log
+        and log.get("status") == FS.RUNNING
+        and _settings(log).get("owner_replica_id") != _replica()
+    ):
+        checked, note = False, OTHER_PROCESS
     out: dict = {
         "checked": checked,
-        "note": None if checked else COULD_NOT_CHECK,
+        "note": note,
         "job": job,
+        "failed_job": _failed_without_log(project_key, log),
     }
     if not log:
         out.update(run=None, state=None)
@@ -500,6 +523,16 @@ def inputs_now(
     return "inputs_unverified"
 
 
+def _resolved_digest(config, inputs: Mapping) -> str:
+    """The digest of what ``resolve_inputs`` returned: every value the plans and checks take from the project."""
+    if dataclasses.is_dataclass(config):
+        config = dataclasses.asdict(config)
+    held = json.dumps(
+        {"config": config, "inputs": dict(inputs)}, sort_keys=True, default=str
+    )
+    return hashlib.sha256(held.encode()).hexdigest()
+
+
 _ENDS = {
     "inputs_changed": "the project changed during the run; its finished rounds are from the project as it was "
     "when the run started",
@@ -526,16 +559,14 @@ def run_queued(
     sizing=None,
     probe=inputs_now,
     clock: Callable[[], float] = time.time,
-) -> str:
-    """The queue's body for one run; the queue status for the job."""
+) -> RunEnd:
+    """The queue's body for one run; how the job ends."""
     from services.adequacy import front_runner
     from services.adequacy.sizing_loop_runner import SizingInputs
     from services.pypsa_service import PyPSAService
     from services.study_chain import feedback_template as FT
-    from services.study_chain import record as R
 
     from services import ic_sensitivity as ics
-    from services import study_chain
 
     spec = json.loads(job.solver_config_json or "{}")
     sd, run_id, bound = job.storage_dir, spec["run_id"], spec["fingerprint"]
@@ -544,25 +575,31 @@ def run_queued(
     ended: dict = {}
     snap = None
     beat_stop = threading.Event()
-    marked = False
     try:
+        with _LOCK:
+            _settle(sd)  # a dead run's log ends as its own before this one replaces it
         stamp0 = ics._saved_stamp(sd)
         ctx = (load or _load)(sd, job.project_id)
         fp, _ = _fingerprint(ctx)
-        row = _row(spec["project_uuid"])
-        if row is None:
-            raise FeedbackRunError(
-                {
-                    "error_kind": "chain_feedback_project_missing",
-                    "message": "the project is gone",
-                }
-            )
         # The private snapshot first; the inputs are resolved from the project folder after it, and a sidecar that
         # moved in between ends the run before any round (the inputs then match the snapshot every plan reads).
         snap, sidecars0 = front_runner._snapshot_sidecars(sd)
-        config, inputs = (resolve or resolve_inputs)(
-            row, sd, ctx.network, spec["request"], spec.get("grid_code")
-        )
+
+        def resolved():
+            row = _row(spec["project_uuid"])
+            if row is None:
+                raise FeedbackRunError(
+                    {
+                        "error_kind": "chain_feedback_project_missing",
+                        "message": "the project is gone",
+                    }
+                )
+            return (resolve or resolve_inputs)(
+                row, sd, ctx.network, spec["request"], spec.get("grid_code")
+            )
+
+        config, inputs = resolved()
+        digest = _resolved_digest(config, inputs)
         resolved_on_snapshot = _sidecars(sd) == (sidecars0 or {})
         template = FT.Template(
             ctx.network,
@@ -577,9 +614,14 @@ def run_queued(
 
         def check_inputs() -> str | None:
             try:
-                return probe(
+                changed = probe(
                     job.project_id, job.project_key, bound, sd, stamp0, sidecars0
                 )
+                if changed:
+                    return changed
+                # What the fingerprint leaves out (the reliability goal, the X/R, the ramp limit, the envelope).
+                same = _resolved_digest(*resolved()) == digest
+                return None if same else "inputs_changed"
             except Exception:  # noqa: BLE001 - a probe that fails cannot vouch for the inputs
                 logger.warning(
                     "chain feedback %s: inputs not checked", run_id, exc_info=True
@@ -587,7 +629,6 @@ def run_queued(
                 return "inputs_unverified"
 
         def driver(on_round):
-            nonlocal marked
             if fp != bound or not resolved_on_snapshot:
                 ended["status"] = "inputs_changed"
                 return {
@@ -595,8 +636,7 @@ def run_queued(
                     "verdict": _ENDS["inputs_changed"],
                     "rounds": [],
                 }
-            study_chain.mark_attempt(sd, STAGE, R.RUNNING)
-            marked = True
+            FS.begin_attempt(sd, run_id, lease=lease)
             beat = threading.Thread(
                 target=_heartbeat,
                 args=(sd, run_id, lease, beat_stop, stop_event, clock),
@@ -637,6 +677,13 @@ def run_queued(
                     "verdict": _ENDS[ended["status"]],
                     "not_run": [],
                 }
+            if out["status"] == F.CONVERGED and stop_event.is_set():
+                # Stopped after the last round's checks: the driver does not look again (K6).
+                return {
+                    **out,
+                    "status": F.ABORTED,
+                    "verdict": f"stopped after round {len(out['rounds'])}, before its plan was written",
+                }
             if _budget_ended(out, spec["budget_s"]):
                 return {**out, "status": "budget_ended"}
             return out
@@ -656,13 +703,16 @@ def run_queued(
             network_fingerprint=bound,
             settings=settings,
             lease=lease,
+            may_replace=lambda log: _refuse_live(log, clock),
         )
         ended["final"] = out["status"]
-        if out["status"] == F.CONVERGED and not _wrote_planning(sd, run_id):
-            # The end or the record was refused (a lost lease, a planning record replaced mid-run): not this
-            # run's plan, so its attempt is not left running.
-            ended["final"] = "converged_unwritten"
-            ended["reason"] = "its plan was not written as the planning record"
+        if out["status"] == F.FAILED:
+            ended["reason"] = out["verdict"]
+        if not out["written"]:
+            ended["final"] = "failed"
+            ended["reason"] = (
+                "the run no longer held its project's feedback log, so its end was not written"
+            )
     except FeedbackRunError as exc:
         logger.warning(
             "chain feedback %s on %s: %s", run_id, job.project_id, exc.message
@@ -677,30 +727,12 @@ def run_queued(
         beat_stop.set()
         if snap:
             shutil.rmtree(snap, ignore_errors=True)
-        final = ended.get("final", "failed")
-        if marked and final != "converged":
-            _fail_attempt(
-                sd,
-                f"chain feedback {final}"
-                + (f": {ended['reason']}" if ended.get("reason") else ""),
-                run_id,
-            )
-    final = ended.get("final")
-    if final == "converged":
-        return "completed"
+    final = ended["final"]
     if final == F.ABORTED:
-        return "aborted"
-    return "failed" if final == "failed" else "completed"
-
-
-def _wrote_planning(sd, run_id: str) -> bool:
-    """Whether the log ended converged for ``run_id`` with its plan written as the planning record."""
-    log = FS.read(sd) or {}
-    return (
-        log.get("run_id") == run_id
-        and log.get("status") == "converged"
-        and bool(log.get("record"))
-    )
+        return RunEnd("aborted")
+    if final == "failed":
+        return RunEnd("failed", FS.public_text(ended["reason"]))
+    return RunEnd("completed")
 
 
 def _heartbeat(

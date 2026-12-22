@@ -353,7 +353,7 @@ def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(
         return t
 
     monkeypatch.setattr(FT, "Template", template)
-    status = FR.run_queued(
+    status, _error = FR.run_queued(
         job,
         threading.Event(),
         resolve=lambda *a: (M.SolverConfig(), inputs),
@@ -394,8 +394,9 @@ def _wait_terminal(q, job_id, timeout=60):
 @pytest.mark.parametrize(
     "body, status, error",
     [
-        (lambda job, stop: "completed", "completed", None),
-        (lambda job, stop: "aborted", "aborted", None),
+        (lambda job, stop: FR.RunEnd("completed"), "completed", None),
+        (lambda job, stop: FR.RunEnd("aborted"), "aborted", None),
+        (lambda job, stop: FR.RunEnd("failed", "why"), "failed", "why"),
         (
             lambda job, stop: (_ for _ in ()).throw(RuntimeError("worker died")),
             "failed",
@@ -423,7 +424,7 @@ def test_a_run_cancelled_before_it_starts_writes_no_log(
     job = client.post(_url(name), json=BODY).json()["job"]
     ran = []
     monkeypatch.setattr(
-        FR, "run_queued", lambda job, stop: ran.append(job) or "completed"
+        FR, "run_queued", lambda job, stop: ran.append(job) or FR.RunEnd("completed")
     )
     assert client.post(_url(name, "/abort")).status_code == 200
     paused.resume()
@@ -447,3 +448,52 @@ def test_a_viewer_is_refused_both_writes_and_may_read_the_status(
     assert _jobs(paused) == []
     got = viewer.get(_url(world["project"]))
     assert got.status_code == 200 and got.json()["run"] is None
+
+
+def test_a_run_that_fails_before_its_log_says_why(
+    client, api_project, paused, monkeypatch
+):
+    """The project row is gone when the job runs: no log is written, so the job and the GET name the reason."""
+    name = api_project("cf-gone")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    monkeypatch.setattr(FR, "_row", lambda uid: None)
+    paused.resume()
+    got = _wait_terminal(paused, job["id"])
+    assert got["status"] == "failed" and got["error"] == "the project is gone"
+    seen = client.get(_url(name)).json()
+    assert seen["run"] is None and seen["job"] is None
+    assert seen["failed_job"]["id"] == job["id"]
+    assert seen["failed_job"]["error"] == "the project is gone"
+
+
+def test_a_log_the_run_could_not_end_is_settled_after_the_job(
+    client, api_project, paused, project_row, monkeypatch
+):
+    from services import project_registry
+
+    name = api_project("cf-late")
+    sd = project_registry.project_dir(project_row(name))
+    job = client.post(_url(name), json=BODY).json()["job"]
+
+    def body(job, stop):
+        S.start(
+            sd,
+            "run-late",
+            settings={"owner_replica_id": FR._replica(), "job_id": str(job.id)},
+        )
+        S.begin_attempt(sd, "run-late")
+        return FR.RunEnd("failed", "metadata lock busy")
+
+    monkeypatch.setattr(FR, "run_queued", body)
+    paused.resume()
+    _wait_terminal(paused, job["id"])
+    import time
+
+    end = time.monotonic() + 10
+    while S.read(sd)["status"] == "running" and time.monotonic() < end:
+        time.sleep(0.02)
+    assert S.read(sd)["status"] == "interrupted"
+    stage = next(
+        x for x in study_chain.chain_state(sd)["stages"] if x["stage"] == "planning"
+    )
+    assert stage["attempt"]["status"] == "failed"

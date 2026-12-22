@@ -149,8 +149,9 @@ def env(tmp_path, monkeypatch):
                 1
             ],
         )
-        status = FR.run_queued(job, stop or threading.Event(), **kw)
-        return status, ctx
+        end = FR.run_queued(job, stop or threading.Event(), **kw)
+        job_state["error"] = end.error
+        return end.status, ctx
 
     return SimpleNamespace(
         dir=tmp_path,
@@ -402,7 +403,7 @@ def test_a_late_round_after_a_takeover_writes_nothing(env):
 
 def test_settle_ends_a_log_whose_job_is_gone_from_this_process(tmp_path, monkeypatch):
     _running_log(tmp_path)
-    study_chain.mark_attempt(tmp_path, "planning", R.RUNNING)
+    S.begin_attempt(tmp_path, "run-1")
     monkeypatch.setattr(FR, "_replica", lambda: ME)
     monkeypatch.setattr(FR, "_job_status", lambda job_id: None)
     log, checked = FR.settle(tmp_path)
@@ -534,9 +535,10 @@ def test_a_converged_run_that_loses_its_lease_at_the_end_leaves_no_running_attem
         study_chain.project_meta.read_key(env.dir, study_chain.META_KEY).get("records")
         or {}
     )
-    att = _attempt(env.dir)
-    assert att["status"] == R.FAILED and "not written" in att["reason"]
-    assert status == "completed"
+    assert status == "failed" and "not written" in env.job_state["error"]
+    settled = FR.settle(env.dir)[0]  # the job is over, so the log and the attempt end
+    assert settled["status"] == "interrupted"
+    assert _attempt(env.dir)["status"] == R.FAILED
 
 
 def test_a_late_worker_never_fails_a_later_runs_attempt(env):
@@ -784,22 +786,6 @@ def test_only_a_converged_end_is_read_once_more(env):
     assert S.read(env.dir)["status"] == "not_converged"
 
 
-@pytest.mark.parametrize(
-    "log,wrote",
-    [
-        ({}, True),
-        ({"run_id": "run-2"}, False),
-        ({"status": "not_converged"}, False),
-        ({"record": None}, False),
-        (None, False),
-    ],
-)
-def test_a_plan_counts_as_written_only_for_this_converged_run(monkeypatch, log, wrote):
-    full = {"run_id": "run-1", "status": "converged", "record": "fp-record"}
-    monkeypatch.setattr(S, "read", lambda d: None if log is None else {**full, **log})
-    assert FR._wrote_planning("sd", "run-1") is wrote
-
-
 # ── a log from anywhere, and what it may say (security review) ─────────────
 
 
@@ -879,7 +865,7 @@ def test_no_storage_root_is_written_to_the_log_or_the_attempt(env, monkeypatch):
     assert "network.nc" in log["verdict"]
 
 
-def test_an_attempts_reason_holds_no_storage_root(env, monkeypatch):
+def test_a_jobs_error_holds_no_storage_root(env, monkeypatch):
     from settings import get_settings
 
     root = str(get_settings().projects_root)
@@ -888,6 +874,245 @@ def test_an_attempts_reason_holds_no_storage_root(env, monkeypatch):
         raise OSError(f"cannot write {root}/org-id/x")
 
     monkeypatch.setattr(S, "finish", finish)
+    status, _ = env.run()
+    assert status == "failed" and "cannot write" in env.job_state["error"]
+    assert root not in env.job_state["error"]
+
+
+# ── the gatekeeper's asks: one write, one owner, the last stop, the lease ──
+
+
+def test_a_live_run_of_another_process_is_never_replaced(env):
+    """K3: the queue's one-job rule is this process's own; the log is what another process can see."""
+    import time
+
+    _running_log(env.dir, owner="far", until=time.time() + 60, run_id="run-far")
+    before = S.read(env.dir)
+    status, _ = env.run()
+    assert status == "failed" and "still running" in env.job_state["error"]
+    assert S.read(env.dir) == before
+
+
+def test_a_dead_run_of_another_process_is_ended_then_replaced(env):
+    _running_log(env.dir, owner="far", until=1.0, run_id="run-far")
+    S.begin_attempt(env.dir, "run-far")
+    status, _ = env.run(fp="fp-later")  # ends before any round, so before its attempt
+    assert status == "completed" and S.read(env.dir)["run_id"] == "run-1"
+    assert "interrupted" in _attempt(env.dir)["reason"]
+
+
+def test_a_view_of_another_processes_run_does_not_state_it_as_fact(
+    tmp_path, monkeypatch
+):
+    import time
+
+    monkeypatch.setattr(FR, "_active_job", lambda key: None)
+    _running_log(tmp_path, owner="far", until=time.time() + 60)
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    v = FR.view(tmp_path, "o:p")
+    assert v["checked"] is False and v["note"] == FR.OTHER_PROCESS
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    v = FR.view(tmp_path, "o:p")
+    assert v["checked"] is True and v["note"] is None
+    _running_log(tmp_path, owner="far", until=1.0)
+    v = FR.view(tmp_path, "o:p")
+    assert v["checked"] is True and v["state"]["status"] == "interrupted"
+
+
+@pytest.mark.parametrize(
+    "end", ["not_converged", "failed", "aborted", "budget_ended", "inputs_changed"]
+)
+def test_the_log_and_its_attempt_end_in_one_write(tmp_path, monkeypatch, end):
+    S.start(tmp_path, "run-1")
+    S.begin_attempt(tmp_path, "run-1")
+    writes = []
+    real = study_chain.project_meta.update_key
+    monkeypatch.setattr(
+        study_chain.project_meta,
+        "update_key",
+        lambda *a, **kw: writes.append(1) or real(*a, **kw),
+    )
+    S.finish(tmp_path, "run-1", end, "why it ended")
+    assert len(writes) == 1
+    att = _attempt(tmp_path)
+    assert att["status"] == R.FAILED and "why it ended" in att["reason"]
+
+
+def test_a_busy_lock_at_the_end_leaves_nothing_running_once_settled(env, monkeypatch):
+    real = S.finish
+
+    def busy(*a, **kw):
+        raise TimeoutError("metadata lock busy")
+
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(4)]
+    monkeypatch.setattr(S, "finish", busy)
+    status, _ = env.run(env.make_job(max_rounds=2))
+    monkeypatch.setattr(S, "finish", real)
+    assert status == "failed" and "busy" in env.job_state["error"]
+    assert S.read(env.dir)["status"] == "running"
+    assert _attempt(env.dir)["status"] == R.RUNNING
+    env.job_state["status"] = "failed"
+    assert FR.settle(env.dir)[0]["status"] == "interrupted"
+    assert _attempt(env.dir)["status"] == R.FAILED
+
+
+def test_the_first_error_is_the_one_reported_when_the_end_is_busy_too(env, monkeypatch):
+    def busy(*a, **kw):
+        raise TimeoutError("metadata lock busy")
+
+    def boom(s):
+        raise RuntimeError("solver crashed")
+
+    monkeypatch.setattr(S, "finish", busy)
+    FakeTemplate.during_plan = boom
     env.run()
-    reason = _attempt(env.dir)["reason"]
-    assert root not in reason and "cannot write" in reason
+    assert env.job_state["error"] == "RuntimeError: solver crashed"
+
+
+def test_an_ending_run_leaves_an_attempt_that_is_not_its_own(tmp_path):
+    """(d): another planning run's attempt, begun after this run's, is not failed by this run's end."""
+    S.start(tmp_path, "run-1")
+    S.begin_attempt(tmp_path, "run-1")
+    study_chain._write(
+        tmp_path,
+        "planning",
+        lambda records, attempts, stored: attempts.update(
+            planning={**attempts["planning"], "at": "2030-01-01T00:00:00+00:00"}
+        ),
+    )
+    S.finish(tmp_path, "run-1", "failed", "x")
+    assert _attempt(tmp_path)["status"] == R.RUNNING
+
+
+def test_an_attempt_begins_only_under_the_lease(tmp_path, monkeypatch):
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "aborted")
+    with pytest.raises(S.FeedbackSuperseded):
+        S.begin_attempt(tmp_path, "run-1", lease=FR.lease_for("job-1", ME, lambda: 0.0))
+    assert _attempt(tmp_path) is None
+
+
+@pytest.mark.parametrize("at_check", [1, 2])
+def test_a_stop_during_the_last_input_checks_is_not_lost(env, at_check):
+    """The abort route has answered by then: the run ends stopped and writes no plan."""
+    stop, calls = threading.Event(), []
+
+    def probe(*a):
+        calls.append(1)
+        if len(calls) == at_check:
+            stop.set()
+
+    status, _ = env.run(stop=stop, probe=probe)
+    log = S.read(env.dir)
+    assert status == "aborted" and log["status"] == "stopped"
+    assert len(log["rounds"]) == 1 and "record" not in log
+    assert _attempt(env.dir)["status"] == R.FAILED
+
+
+def test_a_value_the_fingerprint_leaves_out_ends_the_run(env):
+    """F6: the probe sees no change; what the inputs resolve to does."""
+    targets = iter([0.999, 0.999, 0.99, 0.99])
+    FakeTemplate.plans = [_plan(100.0), _plan(101.0)]
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0}), _ok()]
+    env.run(resolve=lambda *a: ({}, {"availability_target": next(targets)}))
+    log = S.read(env.dir)
+    assert log["status"] == "inputs_changed" and len(log["rounds"]) == 2
+
+
+def test_inputs_that_no_longer_resolve_end_the_run_unverified(env, monkeypatch):
+    rows = iter([SimpleNamespace(id="x", name="p"), None])
+    monkeypatch.setattr(FR, "_row", lambda uid: next(rows))
+    env.run()
+    assert S.read(env.dir)["status"] == "inputs_unverified"
+
+
+def test_the_resolved_digest_covers_the_settings_and_the_inputs():
+    from services.solver_service import SolverConfig
+
+    base = FR._resolved_digest(SolverConfig(), {"xr": 10.0})
+    assert base == FR._resolved_digest(SolverConfig(), {"xr": 10.0})
+    assert base != FR._resolved_digest(SolverConfig(), {"xr": 12.0})
+    assert base != FR._resolved_digest(SolverConfig(discount_rate=0.123), {"xr": 10.0})
+
+
+def test_a_long_run_keeps_its_lease_and_saves_every_round(env, monkeypatch):
+    import time
+
+    monkeypatch.setattr(FR, "LEASE_S", 0.6)
+    monkeypatch.setattr(FR, "RENEW_S", 0.05)
+    FakeTemplate.plans = [_plan(100.0 + k) for k in range(4)]
+    FakeTemplate.check_results = [
+        *[_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(3)],
+        _ok(),
+    ]
+    FakeTemplate.during_plan = lambda s: time.sleep(0.3)
+    status, _ = env.run()
+    log = S.read(env.dir)
+    assert status == "completed" and log["status"] == "converged"
+    assert len(log["rounds"]) == 4
+
+
+def test_a_run_that_loses_its_lease_is_stopped(env, monkeypatch):
+    monkeypatch.setattr(FR, "RENEW_S", 0.02)
+    stopped = []
+
+    def lose(s):
+        env.job_state["status"] = "aborted"
+        stopped.append(FakeTemplate.seen["stop_event"].wait(10))
+
+    FakeTemplate.during_plan = lose
+    status, _ = env.run()
+    assert stopped == [True] and status == "failed"
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_the_lease_thread_ends_with_the_run(env, raises):
+    import time
+
+    def beats():
+        return [
+            t
+            for t in threading.enumerate()
+            if t.name == "chain-feedback-lease-run-beat"
+        ]
+
+    seen = []
+
+    def during(s):
+        seen.extend(beats())
+        if raises:
+            raise RuntimeError("solver crashed")
+
+    FakeTemplate.during_plan = during
+    env.run(env.make_job(run_id="run-beat"))
+    assert len(seen) == 1
+    end = time.monotonic() + 5
+    while beats() and time.monotonic() < end:
+        time.sleep(0.01)
+    assert beats() == []
+
+
+@pytest.mark.parametrize(
+    "jobs,shown",
+    [
+        ([], None),
+        ([("a", "failed")], "a"),
+        ([("a", "failed"), ("b", "completed")], None),
+        ([("a", "completed"), ("b", "failed")], "b"),
+        ([("logged", "failed")], None),
+        ([("a", "failed", {"kind": "solve"})], None),
+        ([("a", "failed", {"project_key": "o:other"})], None),
+    ],
+)
+def test_a_job_that_failed_without_a_log_is_shown(monkeypatch, jobs, shown):
+    from services import solve_queue as sq
+
+    base = {"kind": "chain_feedback", "project_key": "o:p"}
+    rows = [
+        {**base, "id": j[0], "status": j[1], **(j[2] if len(j) > 2 else {})}
+        for j in jobs
+    ]
+    monkeypatch.setattr(sq.solve_queue, "list_jobs", lambda: rows)
+    got = FR._failed_without_log("o:p", {"settings": {"job_id": "logged"}})
+    assert (got or {}).get("id") == shown

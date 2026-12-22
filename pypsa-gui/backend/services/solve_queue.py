@@ -1516,14 +1516,20 @@ class SolveQueue:
                 error = "chain feedback job has no authorized storage directory"
                 return
             log_queue.put(f"chain feedback: starting on {job.project_id}")
-            status = fr.run_queued(job, stop_event)
+            status, error = fr.run_queued(job, stop_event)
             log_queue.put(f"chain feedback: {job.project_id} {status}")
         except BaseException as exc:  # noqa: BLE001 - recorded, never re-raised
-            error = f"{type(exc).__name__}: {exc}"
+            error = fr.FS.public_text(f"{type(exc).__name__}: {exc}")
             logger.exception("solve_queue: chain_feedback job %s failed", job.id)
         finally:
             log_queue.put(None)
             self._finish(job, status, error=error)
+            try:
+                # An end the run could not write (a busy lock, a lost lease): the job is over, so its log is too.
+                if job.storage_dir:
+                    fr.settle(job.storage_dir)
+            except Exception:  # noqa: BLE001 - the next read settles it
+                logger.exception("solve_queue: chain_feedback log of %s not settled", job.id)
 
     def _run_blender_scene_job(self, job: SolveJob) -> None:
         """Run one site-scene Blender job (`site_scene.blender_job.run_queued`).
