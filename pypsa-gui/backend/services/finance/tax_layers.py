@@ -55,6 +55,8 @@ class OwnerAsset:
     name: str
     carrier: str
     basis: float            # depreciable basis (installed cost incl. contingency, + IDC)
+    campus_kind: str | None = None          # a campus study's equipment (`ExtraOwnerAsset.kind`) ...
+    voltage_kv: float | None = None         # ... and a cable's rated voltage: its useful life depends on it
 
 
 @dataclass
@@ -149,9 +151,12 @@ def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, late
 
 
 def write_off_words(flag: str) -> str | None:
-    """A flag of a write-off that is closed in a purchase's year, in words; None for any other flag.
+    """A flag of a write-off that is assumed, or closed in a purchase's year, in words; None for any other flag.
     The finance page says the same (`financeModel.ts` PROJECT_FLAG_WORDS)."""
     code, _, rest = flag.partition(":")
+    if code == "depreciation_class_assumed":
+        return (f"The tax write-off of {rest} is assumed from the German table for public energy "
+                "supply, by analogy: set its depreciation class to replace it.")
     if code == "first_year_allowance_closed":
         asset, _, year = rest.rpartition(":")
         return (f"The first-year tax allowance is closed for {asset} bought in {year}: "
@@ -168,15 +173,30 @@ def _in_window(rule: dict, acquired: date) -> bool:
     return date.fromisoformat(rule["acquired_from"]) <= acquired <= date.fromisoformat(rule["acquired_to"])
 
 
-def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
+def _campus_life(pack: JurisdictionPack, asset: OwnerAsset, res: ResolvedTax) -> int | None:
+    """The useful life of campus equipment by kind, a cable's by its voltage; None (no default)
+    for a kind the pack cites no line for, or a cable of unknown voltage."""
+    lives, kind = pack.rule("afa_campus_useful_life_years"), asset.campus_kind
+    if kind == "cable":
+        if asset.voltage_kv is None:
+            return None
+        kind = "cable_above_1kv" if asset.voltage_kv > 1.0 else "cable_low_voltage"
+    if lives.status != "ok" or kind not in lives.value:
+        return None
+    res.sources["afa_campus_useful_life_years"] = lives.source
+    return int(lives.value[kind])
+
+
+def _default_class(pack: JurisdictionPack, acq: date | None, asset: OwnerAsset,
                    res: ResolvedTax) -> str | None:
     if pack.jurisdiction != "eu_de":
         return None                 # US: the 2025 act changed energy classes — the case states it
     lives = pack.rule("afa_useful_life_years")
-    if lives.status != "ok" or carrier not in lives.value:
+    if lives.status == "ok" and asset.carrier in lives.value:
+        res.sources["afa_useful_life_years"] = lives.source
+        n = int(lives.value[asset.carrier])
+    elif (n := _campus_life(pack, asset, res)) is None:
         return None
-    res.sources["afa_useful_life_years"] = lives.source
-    n = int(lives.value[carrier])
     deg = pack.rule("degressive_afa")
     if deg.status == "ok":
         if acq is None:
@@ -213,7 +233,7 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     """The asset's class for one purchase, with share 1; None (and a `missing` entry) without one.
     `first` is the class of the asset's first purchase, None when this is that purchase."""
     typed = fin.depreciation_class_by_asset.get(a.name)
-    cls = typed or _default_class(pack, acquired, a.carrier, res)
+    cls = typed or _default_class(pack, acquired, a, res)
     if cls is None:
         res.missing.append(f"depreciation_class:{a.name}")
         return None
@@ -232,6 +252,8 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     except (KeyError, ValueError, ZeroDivisionError) as e:
         res.missing.append(f"depreciation_class:{a.name}:{e}")
         return None
+    if typed is None and a.campus_kind:
+        res.flags.append(f"depreciation_class_assumed:{a.name}")      # CAMPUS-DEPR-1: said, never silent
     year = in_service.year if later else acquired.year if acquired else in_service.year
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         res.flags.append(f"depreciation_class_closed:{a.name}:{year}:{cls}")

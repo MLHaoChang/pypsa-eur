@@ -65,6 +65,20 @@ def make_pack() -> JurisdictionPack:
                                       "(BMF-Schreiben vom 15.12.2000): Fundstelle 3.1.6 "
                                       "Photovoltaikanlagen 20 Jahre; Fundstelle 3.1.5 "
                                       "Windkraftanlagen 16 Jahre"),
+        # Campus electrical equipment by kind (CAMPUS-DEPR-1). The table is written for works of
+        # the PUBLIC supply; BFH IV R 46/09 para. 33 gives it priority for a private wind farm, so
+        # a private campus takes it by analogy. A shunt reactor has no line: absent, never guessed.
+        # The table was read in a third-party copy: not confirmed at the source (the ministry's file
+        # was not reachable on 2026-12-22). Cables: the BFH names 25 years up to 20 kV, citing the
+        # table's overhead-line row; the table's own cable rows are used here.
+        "afa_campus_useful_life_years": Rule(
+            {"transformer": 20, "switchgear": 20, "capacitor_bank": 20, "statcom": 20,
+             "cable_above_1kv": 35, "cable_low_voltage": 25},
+            "AfA-Tabelle für den Wirtschaftszweig Energie- und Wasserversorgung (BMF-Schreiben "
+            "vom 24.01.1995, IV A 8 - S 1551 - 9/95, BStBl. I 1995 S. 144), by analogy for a "
+            "private site (BFH 14.04.2011, IV R 46/09, Rn. 33): 1.2.16 Transformatoren 20 Jahre; "
+            "1.2.13 Schaltanlagen 20; 1.2.10 Kondensatoren 20; 1.2.18 Umformeranlagen 20 "
+            "(STATCOM, by analogy); 1.2.9.1 Hochspannungskabel 35; 1.2.9.2 Niederspannungskabel 25"),
         # Straight-line AfA is pro rata by month in the year of acquisition.
         "afa_first_year": Rule("pro_rata_months", "§7 Abs. 1 Satz 4 EStG"),
     }

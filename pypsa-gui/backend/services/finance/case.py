@@ -447,7 +447,8 @@ class ExtraOwnerAsset:
     until then). Refused as `extra_asset_invalid:<name>:renewals`,
     `:service_to` (not a finite number after `build_year`, or None beside
     renewals: a lineage without it would be no lineage and lose them) or
-    `:existing_renewal` (not a bool)."""
+    `:existing_renewal` (not a bool). `voltage_kv` is None or a number above 0
+    (`:voltage_kv`)."""
 
     name: str
     kind: str
@@ -460,10 +461,14 @@ class ExtraOwnerAsset:
     renewals: tuple[CampusRenewal, ...] = ()
     service_to: float | None = None
     existing_renewal: bool = False
+    voltage_kv: float | None = None         # a cable's rated voltage (its German useful life), else None
 
     def __post_init__(self):
         def bad(field_: str, detail: str):
             raise ValueError(f"extra_asset_invalid:{self.name}:{field_}: {detail}")
+
+        if self.voltage_kv is not None and not (_real(self.voltage_kv) or 0.0) > 0.0:
+            bad("voltage_kv", f"{self.voltage_kv!r} is not a voltage above 0")
 
         if not isinstance(self.name, str) or not self.name.strip():
             bad("name", "an extra asset needs a name")

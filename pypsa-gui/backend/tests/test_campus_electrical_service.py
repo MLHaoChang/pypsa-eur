@@ -1026,7 +1026,8 @@ def purchase_rows():
 
 import hashlib
 
-CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash"]
+CONTRACT_FIELDS = ["name", "kind", "basis", "quantity", "parts", "build_year", "source", "source_hash",
+                   "voltage_kv"]
 META_FIELDS = {"need", "library_id", "units", "length_km", "currency", "price_year", "provenance", "illustrative",
                "study_method", "action", "purchase", "lineage", "replaces", "service_to", "commissioned_source"}
 
@@ -1046,12 +1047,19 @@ def test_each_purchased_item_is_one_owner_asset_in_the_ic_shape(hub):
         "name": "campus:TR_132_33_63#1", "kind": "transformer", "basis": "lump", "quantity": 2.0,
         "parts": [{"name": "investment", "upfront_per_unit": 1_652_200.0, "lifetime": 40.0, "fom_share": 0.015}],
         "build_year": 2030, "source": "campus_study", "source_hash": digest,
+        "voltage_kv": None,
         "meta": {"need": "transformer GRID_IMPORT", "library_id": "TR_132_33_63", "units": 2, "length_km": None,
                  "currency": "EUR", "price_year": 2025, "provenance": "literature", "illustrative": False,
                  "study_method": "least_cost",
                  "action": None,                          # a table from before plan C13 has no action column
                  # nor the purchase columns of plan C14: one first purchase, no lineage
                  "purchase": 1, "lineage": None, "replaces": None, "service_to": None, "commissioned_source": None}}
+
+
+def test_a_cable_names_its_voltage_and_nothing_else_does(hub):
+    fake_investment(hub, purchase_rows())
+    kv = {a["kind"]: a["voltage_kv"] for a in ce.extra_owner_assets(hub)}
+    assert kv.pop("cable") == 33.0 and set(kv.values()) == {None}
 
 
 def test_the_top_level_keys_are_exactly_the_contract_fields_and_meta(hub):

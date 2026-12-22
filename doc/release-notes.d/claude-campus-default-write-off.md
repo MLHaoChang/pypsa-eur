@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Under the German tax pack, the campus study's transformers, switchgear, capacitor banks, STATCOMs and cables take a default write-off period, so the investment case has its tax without typing a class for each. The page says the class is assumed; a typed class replaces it. A shunt reactor and a cable of unknown voltage still need a class.

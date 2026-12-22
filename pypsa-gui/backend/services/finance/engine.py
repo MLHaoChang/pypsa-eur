@@ -224,6 +224,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
         elif capex_total is not None:
             idc = debt.idc_total
             owner_assets = []
+            campus = {e.name: e for e in case.extra_assets}
             for a in case.assets:
                 if a.overnight_cost is None:
                     continue
@@ -232,7 +233,9 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
                 share = 0.0 if a.name in stages else \
                     a.overnight_cost * (1.0 + (fin.contingency_share or 0.0))
                 owner_assets.append(OwnerAsset(
-                    a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0))
+                    a.name, a.carrier or "", share + idc * share / capex_total if capex_total else 0.0,
+                    campus_kind=campus[a.name].kind if a.name in campus else None,
+                    voltage_kv=campus[a.name].voltage_kv if a.name in campus else None))
             bought: dict[str, tuple[int, ...]] = {}
             for i, _amount, asset in vintages:
                 bought[asset] = (*bought.get(asset, ()), int(tl.years[i]))

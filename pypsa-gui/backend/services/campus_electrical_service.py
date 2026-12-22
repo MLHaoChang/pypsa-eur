@@ -1776,6 +1776,7 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
          "build_year": int,   # the campus build_year (its invest_period for a table before plan C14)
          "source": "campus_study",
          "source_hash": str,  # campus_study_hash(project): the same for every entry
+         "voltage_kv": float | None,   # a cable's rated voltage, else None
          "meta": {"need", "library_id", "units", "length_km", "currency", "price_year",
                   "provenance", "illustrative", "study_method", "action",
                   "purchase", "lineage", "replaces", "service_to", "commissioned_source"}}
@@ -1870,6 +1871,7 @@ def _owner_assets(method: str, run_dir: Path, replacements: bool = False) -> lis
                        "fom_share": float(entry["opex_frac"]["value"])}],
             "build_year": int(r["invest_period"]) if build_year is None else build_year,
             "source": OWNER_ASSET_SOURCE, "source_hash": digest,
+            "voltage_kv": float(entry["vn_kv"]["value"]) if kind == "cable" and "vn_kv" in entry else None,
             "meta": {"need": r["need"], "library_id": r["library_id"], "units": units,
                      "length_km": float(length) if basis == "per_km" else None,
                      "currency": lib["currency"], "price_year": lib["price_year"],

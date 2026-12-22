@@ -1,0 +1,91 @@
+"""Campus electrical equipment takes a default German write-off by kind (CAMPUS-DEPR-1).
+
+Lives from the AfA table for energy and water supply, by analogy: 20 years for transformers,
+switchgear, capacitor banks and STATCOMs, 35 for a cable above 1 kV, 25 below. A shunt reactor has
+no line and stays unset, as does everything in the other countries' packs.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from models.finance import FinanceInputs
+from services.finance.case import ExtraAssetPart, ExtraOwnerAsset
+from services.finance.engine import run_case
+from services.finance.packs.base import load_pack
+from services.finance.tax_layers import OwnerAsset, resolve_tax_layers, write_off_words
+from tests.test_finance_staged import _case
+
+COD = date(2028, 1, 1)
+DE = load_pack("eu_de", as_of=date(2026, 6, 1))
+
+
+def _resolve(kind, voltage=None, *, acquired=date(2028, 1, 1), typed=None, pack=DE, **kw):
+    name = "campus:X_1#1"
+    fin = FinanceInputs(financial_close=COD, tax_losses="offset_other_income", acquisition_date=acquired,
+                        depreciation_class_by_asset={name: typed} if typed else {}, **kw)
+    asset = OwnerAsset(name, "", 1000.0, campus_kind=kind, voltage_kv=voltage)
+    return resolve_tax_layers(pack, fin, [asset], COD)
+
+
+@pytest.mark.parametrize("kind, voltage, years", [
+    ("transformer", None, 20), ("switchgear", None, 20), ("capacitor_bank", None, 20), ("statcom", None, 20),
+    ("cable", 33.0, 35), ("cable", 1.0, 25), ("cable", 0.4, 25)])
+def test_each_kind_takes_its_line_of_the_table(kind, voltage, years):
+    res = _resolve(kind, voltage, hebesatz_pct=400.0)
+    assert res.missing == []
+    assert [layer.depreciation[0].name for layer in res.layers] == [f"campus:X_1#1:afa_{years}"] * 2
+    assert "depreciation_class_assumed:campus:X_1#1" in res.flags
+    assert "BStBl. I 1995 S. 144" in res.sources["afa_campus_useful_life_years"]
+
+
+@pytest.mark.parametrize("kind, voltage", [("shunt_reactor", None), ("cable", None)])
+def test_a_kind_without_a_line_stays_unset_and_is_named(kind, voltage):
+    res = _resolve(kind, voltage, hebesatz_pct=400.0)
+    assert res.layers == () and "depreciation_class:campus:X_1#1" in res.missing
+
+
+def test_a_typed_class_wins_and_is_not_called_assumed():
+    res = _resolve("transformer", typed="afa_30", hebesatz_pct=400.0)
+    assert res.layers[0].depreciation[0].name == "campus:X_1#1:afa_30"
+    assert not [f for f in res.flags if "assumed" in f]
+
+
+def test_the_default_follows_the_german_window():
+    res = _resolve("transformer", acquired=date(2027, 12, 31), hebesatz_pct=400.0)
+    assert res.layers[0].depreciation[0].name == "campus:X_1#1:db_0.15_20"
+
+
+@pytest.mark.parametrize("pack, kw", [("us_federal", {"state_rate": 0.0}), ("ca_federal", {"state_rate": 0.0}),
+                                      ("eu_nl", {})])
+def test_the_other_countries_have_no_default(pack, kw):
+    res = _resolve("transformer", pack=load_pack(pack, as_of=date(2026, 6, 1)), **kw)
+    assert "depreciation_class:campus:X_1#1" in res.missing
+
+
+def test_a_case_with_campus_equipment_establishes_its_tax():
+    """`pv` typed; the cable (35 years) and its case: 1 100 + 220 depreciated from 2031."""
+    cable = ExtraOwnerAsset(name="campus:CB#1", kind="cable", basis="per_km", quantity=2.0,
+                            parts=(ExtraAssetPart("investment", 100.0, 40.0, 0.0),), build_year=2031,
+                            source="campus_study", source_hash="0" * 16, voltage_kv=33.0)
+    import dataclasses
+
+    case = _case(fin_over={"tax_pack_id": "eu_de", "hebesatz_pct": 400.0, "acquisition_date": date(2031, 1, 1),
+                           "depreciation_class_by_asset": {"pv": "afa_20", "bess": "afa_10"}})
+    case = dataclasses.replace(case, assets=(*case.assets, cable.asset_finance()), extra_assets=(cable,))
+    r = run_case(case, DE)
+    assert not r.reasons.get("tax"), r.reasons
+    first = dict(zip(r.tl.years.tolist(), r.tax.depreciation["kst"], strict=True))[2031]
+    assert first == pytest.approx(1100.0 / 20 + 220.0 / 35)
+    words = [w for w in map(write_off_words, r.flags) if w]
+    assert words == ["The tax write-off of campus:CB#1 is assumed from the German table for public energy supply, "
+                     "by analogy: set its depreciation class to replace it."]
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), "33", True])
+def test_a_voltage_that_is_none_is_refused(bad):
+    with pytest.raises(ValueError, match="voltage_kv"):
+        ExtraOwnerAsset(name="c", kind="cable", basis="per_km", quantity=1.0,
+                        parts=(ExtraAssetPart("investment", 1.0, 40.0, 0.0),), build_year=2031,
+                        source="campus_study", source_hash="0" * 16, voltage_kv=bad)
