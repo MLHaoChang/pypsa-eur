@@ -184,7 +184,7 @@ def test_a_campus_with_switches_is_not_saved_and_not_run(hub):
     for action in (lambda: ce.save_campus(hub, text), lambda: ce.run(hub, {})):
         with pytest.raises(HTTPException) as exc:
             action()
-        assert exc.value.status_code == 422 and "switches are not supported here yet" in str(exc.value.detail)
+        assert exc.value.status_code == 422 and "switches are not supported yet" in str(exc.value.detail)
     assert path.read_text() == text
     assert not (ce.campus_dir(hub) / "run" / ce.cs.CAMPUS_YAML).exists()
     assert ce.get_state(hub)["campus_yaml"] == text

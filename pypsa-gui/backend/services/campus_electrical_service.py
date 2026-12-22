@@ -1952,7 +1952,8 @@ def _refuse_dropping_switches(path: Path) -> None:
         found = [key for key in SWITCH_BLOCKS if key.encode() in raw]
     if found:
         raise HTTPException(status_code=422, detail=f"The campus file has {' and '.join(found)}, which a new draft would "
-                            "delete. Copy them, take them out of the file and save it, then draft again and add them back.")
+                            "delete. Copy them if you need them later, take them out of the file and save it, "
+                            "then select “Draft again”.")
 
 
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:

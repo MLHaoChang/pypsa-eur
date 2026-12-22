@@ -204,9 +204,10 @@ def refuse_switches(spec, reader) -> None:
         return
     found = [key for key in BLOCKS if block.get(key)]
     if found and reader not in SWITCH_READERS:
+        named = " and ".join(found)
         raise ContractError(
-            f"campus: {' and '.join(found)} are not supported here yet: this step would read every switch as "
-            "missing and give a wrong result. Take them out of the campus file"
+            f"Campus file: {named} are not supported yet. The studies would read every switch as missing "
+            f"and give a wrong result. Take the {named} out of the campus file and save it."
         )
 
 

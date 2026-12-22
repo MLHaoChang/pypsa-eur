@@ -123,7 +123,7 @@ ENTRIES = {
 def test_every_entry_refuses_a_campus_with_switches_by_name(
     tmp_path, entry, spec, named
 ):
-    with pytest.raises(ContractError, match=f"{named} are not supported here yet"):
+    with pytest.raises(ContractError, match=f"{named} are not supported yet"):
         ENTRIES[entry](spec, tmp_path)
     assert not (tmp_path / "run").exists()
 
@@ -132,7 +132,8 @@ def test_both_blocks_are_named():
     spec = two_bars()
     spec["campus"]["interlocks"] = interlocks_only()["campus"]["interlocks"]
     with pytest.raises(
-        ContractError, match="switches and interlocks are not supported"
+        ContractError,
+        match="switches and interlocks are not supported yet.*Take the switches and interlocks out",
     ):
         build_campus(spec)
 
@@ -156,7 +157,7 @@ def test_the_investment_choice_refuses_switches(select):
         "statcoms",
         "switchgear",
     )
-    with pytest.raises(ContractError, match="switches are not supported here yet"):
+    with pytest.raises(ContractError, match="switches are not supported yet"):
         select(
             two_bars(),
             hourly,
