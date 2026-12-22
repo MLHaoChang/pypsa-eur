@@ -148,7 +148,7 @@ def test_a_run_from_before_the_question_was_asked_passes_no_screen(
 def test_a_run_from_before_the_question_was_asked_keeps_its_low_margins(
     tmp_path, monkeypatch
 ):
-    V._write(tmp_path, [V._period(margin_pct=1.0, q=1.0)])
+    V._write(tmp_path, [V._period(margin_pct=1.0, q=-1.0)])
     monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: False)
     before = V._vs(tmp_path)[:2]
     monkeypatch.setattr(ce, "unstated_not_recorded", lambda run: True)
