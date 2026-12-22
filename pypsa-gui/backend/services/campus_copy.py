@@ -149,6 +149,18 @@ def _keep_island_time(src: Path, dst: Path) -> None:
         os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+def _record(path: Path) -> dict | None:
+    """The JSON object in ``path``, None when there is none."""
+    try:
+        got = json.loads(path.read_bytes())
+    except (
+        FileNotFoundError,
+        ValueError,
+    ):  # ValueError: a cut-off file, or bytes that are not text
+        return None
+    return got if isinstance(got, dict) else None
+
+
 def _bundle_status(run: Path, folder: str, name: str) -> dict:
     """The copy's status of one kind of hand-off files: they stayed behind when ``run`` has any, else why the
     run wrote none, in its own words."""
@@ -156,24 +168,27 @@ def _bundle_status(run: Path, folder: str, name: str) -> dict:
 
     if ce._psse_bundle_dirs(run / folder):
         return {"skipped": BUNDLES_LEFT}
-    try:
-        status = json.loads((run / name).read_text())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(status, dict):
-        return {}
+    status = _record(run / name) or {}
     return {k: status[k] for k in ("skipped", "error") if status.get(k)}
 
 
 def _bind(src: Path, dst: Path, staged: Path) -> None:
-    """Point the copied run at the destination's network file (see the module docstring)."""
+    """Point the copied run at the destination's network file (see the module docstring). A run whose record
+    cannot be read is left out, with the joint optimisation that starts from it: nothing tells whether it is
+    current. A damaged basis of the joint optimisation stays: it reads out of date (`_milp_stale`)."""
     from services import campus_electrical_service as ce
 
     manifest = staged / "run" / ce.cs.CAMPUS_MANIFEST
     if not manifest.is_file():
         return
-    was = ce._sha256_file(manifest)
-    ran_on = json.loads(manifest.read_text()).get("network_sha256")
+    record = _record(manifest)
+    if record is None:
+        logger.warning("grid run of %s not copied: its record cannot be read", src)
+        for name in RUN_DIRS:
+            if (staged / name).exists():
+                shutil.rmtree(staged / name)
+        return
+    was, ran_on = ce._sha256_file(manifest), record.get("network_sha256")
     nc, new = src / NETWORK_FILE, dst / NETWORK_FILE
     current = (
         nc.is_file()
@@ -185,7 +200,11 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
         path = staged / name / ce.cs.CAMPUS_MANIFEST
         if not path.is_file():
             continue
-        m = json.loads(path.read_text())
+        m = _record(path)
+        if m is None:
+            logger.warning("%s of %s not copied: its record cannot be read", name, src)
+            shutil.rmtree(staged / name)
+            continue
         m["network_path"] = str(
             dst / Path(str(m.get("network_path") or NETWORK_FILE)).name
         )
@@ -195,8 +214,9 @@ def _bind(src: Path, dst: Path, staged: Path) -> None:
     # The joint optimisation records the digest of the run's manifest it was made from.
     basis_file = staged / ce.MILP_SUBDIR / ce.MILP_BASIS_FILE
     if basis_file.is_file():
-        basis = json.loads(basis_file.read_text())
-        if basis.get("inputs", {}).get(ce.cs.CAMPUS_MANIFEST) == was:
+        basis = _record(basis_file) or {}
+        inputs = basis.get("inputs")
+        if isinstance(inputs, dict) and inputs.get(ce.cs.CAMPUS_MANIFEST) == was:
             basis["inputs"][ce.cs.CAMPUS_MANIFEST] = ce._sha256_file(manifest)
             _rewrite(basis_file, basis)
     for folder, name in _BUNDLES.items():
@@ -269,7 +289,18 @@ def copy_grid_study(src: Path | None, dst: Path, *, op: str, source=None) -> Non
                     if source is not None:
                         from services.campus_island_tuning import applied_record
 
-                        applied_record(source)
+                        try:
+                            applied_record(source)
+                        except (
+                            AttributeError,
+                            TypeError,
+                            ValueError,
+                        ):  # a damaged record
+                            logger.warning(
+                                "applied converter settings of %s cannot be read",
+                                src,
+                                exc_info=True,
+                            )
                     _stage(s, staged, op)
                     _bind(Path(src), dst, staged)
                     _keep_island_time(Path(src), dst)

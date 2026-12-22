@@ -613,6 +613,48 @@ def test_a_network_of_no_project_saved_over_one_takes_its_grid_study_out(
         assert _tree(project_storage_dir(studied)) == kept
 
 
+DAMAGED = [
+    b"",
+    b'{"netw',
+    b"[1]",
+    b"null",
+    b'"x"',
+    b"\xff\xfe{",
+    b'{"inputs": [1]}',
+    b'{"inputs": null}',
+]
+
+
+@pytest.mark.parametrize("shape", DAMAGED)
+@pytest.mark.parametrize("which", ["run", "run_milp", "basis", "applied"])
+def test_a_damaged_run_record_does_not_keep_a_scenario_from_being_made(
+    client, studied, project_storage_dir, which, shape
+):
+    from services import campus_island_tuning as cit
+
+    d = project_storage_dir(studied) / "campus_electrical"
+    sound = json.dumps({"network_path": "network.nc", "network_sha256": "0"})
+    for run in ("run", "run_milp"):
+        (d / run / "campus_manifest.json").write_text(sound)
+    path = {
+        "run": d / "run/campus_manifest.json",
+        "run_milp": d / "run_milp/campus_manifest.json",
+        "basis": d / "run_milp" / ce.MILP_BASIS_FILE,
+        "applied": d / cit.APPLIED_FILE,
+    }[which]
+    path.write_bytes(shape)
+    r = client.post(f"/api/projects/{studied}/scenarios", json={"name": "child"})
+    assert r.status_code == 201, r.text
+    copy = project_storage_dir("child") / "campus_electrical"
+    assert (copy / "campus_input.yaml").read_text() == FILES["campus_input.yaml"]
+    # An object is a record, whatever is in it: it names no network, so the run reads out of date.
+    lost = which in ("run", "run_milp") and not shape.startswith(b'{"inputs"')
+    assert (copy / "run").is_dir() is not (lost and which == "run")
+    assert (copy / "run_milp").is_dir() is not lost
+    if which in ("basis", "applied"):
+        assert (copy / path.relative_to(d)).read_bytes() == shape
+
+
 def test_a_kept_old_study_reads_out_of_date_beside_the_new_network(
     client, studied, project_storage_dir, project_row, monkeypatch
 ):
