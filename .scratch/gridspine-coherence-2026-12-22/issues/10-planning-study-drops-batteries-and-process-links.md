@@ -3,12 +3,12 @@
 
 # 10 The planning study drops batteries and process links, and never checks the balance
 
-Status: ready-for-agent (in progress on claude/gridspine-coherence-10-batteries-links, see `../handoff-10.md`)
+Status: ready-for-agent (in progress on claude/gridspine-coherence-10-batteries-links, PR open)
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
 Evidence: CONFIRMED, a2 re-run by the review: `repro/A/a2_study.py`, `a7_e2e.py`
-Related: 23, 25
+Related: 23, 26
 
 ## What
 
@@ -52,7 +52,26 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 
 - 3: a saved network cannot tell an idle element from one added after the solve, for any type, so the line always says "no solved power".
 - 7: a 0 MW load on a bus the grid does not know is refused, as on master.
-- 8 (wrong, to be redone; see `../handoff-10.md`): losses come from the solved bus injections, not from `p0 + p1`. PyPSA 1.1.2 charges the losses of Transformers but writes only those of Lines into `p0`/`p1`, so the 39-bus template solved with losses showed a false gap of about 8.5 MW. The bus injections closed exactly in all six loss settings tried.
+- 8: losses come from PyPSA's `loss` series of Lines and Transformers, not from `p0 + p1`. PyPSA 1.1.2 charges the losses of Transformers but writes only those of Lines into `p0`/`p1`, so the 39-bus template solved with losses showed a false gap of about 8.5 MW. The bus injections (`buses_t.p`), used at first, are generation minus load and closed every gap.
 - a: the record is also kept beside the tables, in `dispatch_balance.json` with both files' digests. A study that reuses its own directory has already lost its manifest by then.
 - b: client tables already have a balance check (`producers/external._check_balance`, which records `max_imbalance_mw`), so no follow-up was filed.
-- c: issue 25.
+- c: issue 26.
+
+**2026-12-22 · Builder, faults an independent review found, fixed.** `repro/10/t4_app_solves.py` solves each case through the app.
+
+- The balance check was circular (see 8), and passed a switched-off unit's or load's old power. Every solved series is now read as 0 where the element is not in service.
+- A battery or link switched off and solved again was refused, for the same reason.
+- A project with load growth over several periods was refused with untrue causes. The study now takes the demand that was solved.
+- A reuse of a reuse, and a generated run that ended before its manifest, were told that batteries may be missing. The chain is now followed to its first run.
+
+**2026-12-22 · GridSpine gatekeeper, on the demand that was solved.** Option B of three, with conditions:
+
+> 1. Multi-period: accept a ratio that is constant over the period, per load. The note names the load (or its carrier), the period and the ratio, and says it is load growth OR a uniform change made after the solve, because the saved file cannot tell them apart. It says the study uses the demand the project was solved with. Show the note in the panel, not only in the manifest.
+> 2. Single-period: any ratio other than 1 beyond a stated tolerance is refused, naming the load, the ratio and the hour.
+> 3. Growth scales only the loads with a `loads_t.p_set` column. A load with a static `p_set` whose solved demand differs is refused in both cases.
+> 4. Judge the ratio only on hours where the stated demand is not 0. Stated 0 with solved demand above the tolerance is refused, as is the reverse on an active load. A load that is inactive in a period is left out of the comparison there. A load with no `loads_t.p` column is refused as not solved, never read as 0.
+> 5. Build the multi-period test by a real solve through the app's load scalers, then save and reload. Include two carriers with different factors, and one period at factor 1.0 that gives no note.
+>
+> If a lossy solve comes back without [the loss tables], the balance reads "not checked", never closed. After an AC power flow, show that the check still reads the optimisation's figures, or refuse.
+
+The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).

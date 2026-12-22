@@ -34,6 +34,7 @@ import time
 import numpy as np
 import pandas as pd
 
+from gridspine.drivers.freshness import read_record
 from gridspine.drivers.planning import CASE39_F_HZ
 from gridspine.drivers.planning import LEDGER as PLANNING_LEDGER
 from gridspine.drivers.progress import NULL_PROGRESS
@@ -52,8 +53,6 @@ from gridspine.ingest.synthetic_profiles import (
 )
 from gridspine.producers.pypsa_nodal import (
     DEFAULT_MIP_REL_GAP,
-    check_balance,
-    left_out,
     load_solved_network,
     run_uc_rolling,
     tables_from_network,
@@ -299,12 +298,38 @@ def _write_balance(outdir: Path, balance: dict, notes: list) -> dict:
     return {"balance": balance, "notes": notes}
 
 
+def _no_project_fed(src: Path) -> bool:
+    """Whether the tables in `src` were generated here or are a client's own, so
+    that no project had anything to lose on the way. False when that is unknown.
+
+    A reuse names the run it took its tables from, and that run is asked, as
+    long as it still holds the same tables. A run that ended before its manifest
+    has the record of its inputs.
+    """
+    seen = set()
+    try:
+        tables = [_sha256(src / name) for name in ("dispatch.csv", "loads.csv")]
+        while (src := src.resolve()) not in seen:
+            seen.add(src)
+            if [_sha256(src / name) for name in ("dispatch.csv", "loads.csv")] != tables:
+                return False
+            if not (src / "manifest.json").is_file():
+                record, _ = read_record(src)
+                return record is not None and not {"from_network", "from_dispatch"} & set(record["sources"])
+            source = json.loads((src / "manifest.json").read_text())["dispatch_source"]
+            if source is None or "external" in source:
+                return True
+            src = Path(source["path"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return False
+
+
 def _source_balance(src: Path, dispatch, loads) -> tuple:
     """`(balance, notes)` of the run whose tables are being reused.
 
-    From its record; else, for a run made before the record existed, from its
-    manifest. A dispatch generated here (`dispatch_source` null) or a client's
-    own tables never came from a project, so nothing can be missing from them.
+    From its record; else, for a run made before the record existed, from where
+    its dispatch came from (`_no_project_fed`).
     """
     try:
         record = json.loads((src / BALANCE_JSON).read_text())
@@ -313,12 +338,8 @@ def _source_balance(src: Path, dispatch, loads) -> tuple:
     except (OSError, ValueError, KeyError, TypeError):
         pass
     gap = _table_gap(dispatch, loads)
-    try:
-        source = json.loads((src / "manifest.json").read_text())["dispatch_source"]
-        if source is None or "external" in source:
-            return gap, []
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    if _no_project_fed(src):
+        return gap, []
     mw = gap["largest_gap_mw"]
     meaning = (
         "above load, which may be grid losses, or power that a missing element drew"
@@ -415,16 +436,14 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
 
         stage = "dispatch"
         n = load_solved_network(src)
-        dispatch, loads, commitment = tables_from_network(n, net, registry)
+        dispatch, loads, record = tables_from_network(n, net, registry)
         _write_stage_tables(outdir, loads, dispatch)
         dispatch_source = {
             "network": str(src),
             "network_sha256": _sha256(src),
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
-            "commitment": commitment,
-            **_write_balance(
-                outdir, check_balance(n, net, dispatch, loads), left_out(n, net)
-            ),
+            "commitment": record["commitment"],
+            **_write_balance(outdir, record["balance"], record["notes"]),
         }
         progress.tick("dispatch", 1, 1)
         return net, registry, dispatch, loads, dispatch_source

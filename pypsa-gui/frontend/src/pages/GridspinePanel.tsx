@@ -198,7 +198,7 @@ function StudyView({ name }: { name: string }) {
         )}
         {(status.data?.source_notes?.length ?? 0) > 0 && (
           <div className="mt-2 text-[11px] text-muted" data-testid="source-notes">
-            <p className="text-text">Not in this study</p>
+            <p className="text-text">About the dispatch source</p>
             <ul className="list-disc pl-4">
               {status.data!.source_notes!.map(n => <li key={n}>{n}</li>)}
             </ul>

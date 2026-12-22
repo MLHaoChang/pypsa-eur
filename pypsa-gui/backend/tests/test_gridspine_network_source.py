@@ -209,3 +209,77 @@ def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_a
     cause = status["error"]["cause"]
     assert "does not balance at hour" in cause and "gap -" in cause
     assert "edited after the solve" in cause and "load shedding" in cause
+
+
+# --------------------------------------------------------------------------
+# what the app does around a solve (GridSpine coherence 10)
+# --------------------------------------------------------------------------
+
+
+def _solved_by_the_app(n, tmp_path, flow=False, **config):
+    """Solve `n` as the app does, save it, and read its tables as a study does."""
+    import queue
+    import threading
+
+    from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
+    from gridspine.producers.pypsa_nodal import load_solved_network, tables_from_network
+    from services.ac_pf_service import run_ac_pf_stage
+    from services.solver_service import SolverConfig, run_simulation
+
+    cfg = SolverConfig(**config)
+    assert run_simulation(cfg, n, threading.Lock(), threading.Event(), queue.SimpleQueue())[0] == "ok"
+    if flow:
+        lp = n.generators_t.p.copy()
+        out = run_ac_pf_stage(n, cfg, queue.Queue())
+        assert out["ac_pf_converged_count"] == len(n.snapshots)
+        assert (out["ac_pf_results"]["generators_t.p"] - lp).abs().max().max() > 1.0
+    path = tmp_path / "network.nc"
+    n.export_to_netcdf(str(path))
+    net = load_case39_res()
+    return tables_from_network(load_solved_network(path), net, registry_from_net(net))
+
+
+def _three_hours():
+    n = build_ieee39()
+    n.set_snapshots(n.snapshots[16:19])
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    return n
+
+
+def test_load_growth_per_carrier_is_studied_as_solved_and_named(tmp_path):
+    n = _three_hours()
+    n.set_investment_periods([2030, 2040, 2050])
+    first, *rest = n.loads.index
+    n.loads["carrier"] = "AC"
+    n.loads.loc[first, "carrier"] = "industry"
+    stated = n.loads_t.p_set.copy()
+    _, loads, record = _solved_by_the_app(
+        n, tmp_path, multi_investment_periods=True,
+        load_scalers_by_carrier={
+            "electrical": {"2030": 1.0, "2040": 1.1, "2050": 1.1},
+            "industry": {"2030": 1.0, "2040": 1.05, "2050": 1.1},
+        },
+    )
+    assert (n.loads_t.p_set == stated).all().all()     # the app put the stated demand back
+    assert record["balance"]["checked"] is True
+    said = "\n".join(record["notes"])
+    assert "2030" not in said and len(record["notes"]) == 3
+    assert f"Load '{first}' in period 2040: the project was solved with 1.05 times" in said
+    assert f"{len(rest)} loads of carrier AC (" in said and "in period 2040: the project was solved with 1.1 times" in said
+    assert "21 loads of carrier AC, industry (" in said and "in period 2050" in said
+    bus = n.loads.at[first, "bus"]
+    assert loads.loc[loads.bus == bus, "p_mw"].tolist()[3:6] == pytest.approx((stated[first].loc[2040] * 1.05).tolist())
+
+
+def test_the_balance_reads_the_solve_after_an_ac_power_flow(tmp_path):
+    """The flow's own losses and slack output stay out of the saved dispatch."""
+    n = _three_hours()
+    n.transformers["r"] = 0.001
+    n.transformers["x"] *= 0.1      # the template's own flow does not converge
+    n.generators["control"] = "PV"
+    dispatch, loads, record = _solved_by_the_app(n, tmp_path, flow=True, transmission_losses=True)
+    assert record["balance"]["checked"] is True and record["notes"] == []
+    assert abs(record["balance"]["largest_gap_mw"]) < 0.1
+    surplus = dispatch.groupby("hour").p_mw.sum() - loads.groupby("hour").p_mw.sum()
+    assert (surplus > 1.0).all()

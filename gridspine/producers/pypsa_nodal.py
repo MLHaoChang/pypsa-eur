@@ -329,7 +329,7 @@ def _refuse_merged_away(n: pypsa.Network, net) -> None:
         )
 
 
-def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
+def to_loads_table(n: pypsa.Network, net, demand: pd.DataFrame = None) -> pd.DataFrame:
     """Solved-or-unsolved PyPSA network + its source grid -> validated LoadsTable.
 
     Rows are (bus, hour, p_mw, q_mvar) — one per PyPSA Load per snapshot, keyed
@@ -340,6 +340,9 @@ def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
     whole of what the dispatch model knows about demand: PyPSA solves a real-
     power problem and carries no reactive load at all. Q therefore has to come
     from the detailed grid, and `net` is the only place it exists.
+
+    `demand` replaces `p_set` for a solved project: what the solve served
+    (`_solved_demand`), which load growth makes different from what is stated.
 
     LEDGER ASSUMPTION — CONSTANT POWER FACTOR. `q_mvar` is the bus's native
     pandapower Q scaled by the same factor the hour applies to its P, i.e.
@@ -366,7 +369,7 @@ def to_loads_table(n: pypsa.Network, net) -> pd.DataFrame:
         )
 
     # A load with one constant value has no column in `loads_t.p_set`.
-    p_set = n.get_switchable_as_dense("Load", "p_set")
+    p_set = n.get_switchable_as_dense("Load", "p_set") if demand is None else demand
     bus_of = n.loads["bus"]
     missing = sorted(set(bus_of) - set(ratio))
     if missing:
@@ -542,24 +545,40 @@ def run_uc_rolling(
     return n
 
 
+def _solved(n: pypsa.Network, component: str, attr: str) -> pd.DataFrame:
+    """A solved series for every element and snapshot; 0 where the element is not
+    in service. PyPSA writes only the elements a solve had, so one switched off
+    since an earlier solve still carries that solve's values. An element without
+    a column, and a series that was emptied, read as 0; a NaN stays."""
+    c = n.c[component]
+    p = c.dynamic.get(attr, pd.DataFrame())
+    if p.empty:
+        p = pd.DataFrame(0.0, index=n.snapshots, columns=c.static.index)
+    return p.reindex(columns=c.static.index, fill_value=0.0).where(c.get_activity_mask(), 0.0)
+
+
 def to_dispatch_table(n: pypsa.Network) -> pd.DataFrame:
     """Solved network -> validated DispatchTable.
 
     `q_mvar = 0.0` for every row: generators enter the load flow as PV nodes,
     so Q is a load-flow RESULT, not a dispatch decision (ledgered assumption).
     Non-committable units carry no `status` variable, so their commitment is
-    inferred from output: status 1 iff |p| exceeds the tolerance.
+    inferred from output: status 1 iff |p| exceeds the tolerance. A unit that is
+    not in service in an hour has status 0 there, whatever an earlier solve left.
     """
     from gridspine.schema.dispatch import validate_dispatch
 
     rows = []
-    p = n.generators_t.p
+    in_service = n.c["Generator"].get_activity_mask()
+    p = n.generators_t.p.where(in_service, 0.0)
     committable = n.generators["committable"]
     status_t = getattr(n.generators_t, "status", pd.DataFrame())
     for hour, snap in enumerate(n.snapshots):
         for unit in n.generators.index:
             p_mw = float(p.at[snap, unit])
-            if committable.at[unit] and unit in status_t.columns:
+            if not in_service.at[snap, unit]:
+                st = 0
+            elif committable.at[unit] and unit in status_t.columns:
                 st = int(round(float(status_t.at[snap, unit])))
             else:
                 st = 1 if abs(p_mw) > _STATUS_P_TOL_MW else 0
@@ -620,6 +639,10 @@ def load_solved_network(path) -> pypsa.Network:
 UNMAPPED_TOL_MW = 0.1
 BALANCE_TOL_MW = 0.1
 
+#: MW: the largest difference between the demand a load states and the demand it
+#: was solved with that still counts as none (rounding in the saved file).
+DEMAND_TOL_MW = 0.001
+
 #: Component -> (what the user reads, the attribute that holds its size, unit).
 _UNMAPPED = {
     "StorageUnit": ("storage unit", "p_nom", "MW"),
@@ -655,34 +678,35 @@ def _unmapped_elements(n: pypsa.Network, net) -> list:
     on_grid = _ac_grid(n, net)
     found = []
     for component, (kind, size_attr, unit) in _UNMAPPED.items():
-        static, series = n.c[component].static, n.c[component].dynamic
+        static, in_service = n.c[component].static, n.c[component].get_activity_mask()
         if component == "Link":
             ports = [m[1] for c in static.columns if (m := re.fullmatch(r"bus(\d+)", c))]
             terminals = [(f"bus{i}", f"p{i}", -1.0) for i in ports]
         else:
             terminals = [("bus", "p", 1.0)]
+        solved = {p_attr: _solved(n, component, p_attr) for _, p_attr, _ in terminals}
         for name, rec in static.iterrows():
             mw = {}
             for bus_attr, p_attr, direction in terminals:
                 bus = rec[bus_attr]
                 if bus not in on_grid:
                     continue
-                p = series.get(p_attr, pd.DataFrame())
-                p = p[name] if name in p.columns else pd.Series(0.0, n.snapshots)
-                mw[bus] = mw.get(bus, 0.0) + direction * float(rec.get("sign", 1.0)) * p
+                p = direction * float(rec.get("sign", 1.0)) * solved[p_attr][name]
+                mw[bus] = mw.get(bus, 0.0) + p
             if mw:
                 built = rec[f"{size_attr}_opt" if rec[f"{size_attr}_extendable"] else size_attr]
                 found.append({
                     "name": str(name), "label": f"{kind} '{name}'", "mw": mw,
                     "size": float(built), "unit": unit, "active": bool(rec["active"]),
+                    "in_service": bool(in_service[name].any()),
                 })
     return found
 
 
-def _refuse_unmapped(n: pypsa.Network, net) -> None:
+def _refuse_unmapped(n: pypsa.Network, elements: list) -> None:
     """Refuse, by name, every element that exchanges power and has no row."""
     said, ids = [], []
-    for e in _unmapped_elements(n, net):
+    for e in elements:
         parts = []
         for bus, mw in e["mw"].items():
             mw = mw.to_numpy(dtype=float)
@@ -710,13 +734,18 @@ def _refuse_unmapped(n: pypsa.Network, net) -> None:
     raise refusal
 
 
-def left_out(n: pypsa.Network, net) -> list:
+def _left_out(elements: list) -> list:
     """One sentence per element that `_refuse_unmapped` let pass."""
     notes = []
-    for e in _unmapped_elements(n, net):
+    for e in elements:
         where = f"{e['label']} on {' and '.join(e['mw'])}"
         if not e["active"]:
             notes.append(f"{where} is switched off in the project, so it has no part in the study.")
+        elif not e["in_service"]:
+            notes.append(
+                f"{where} is outside its build year and lifetime in every period, so it has no "
+                "part in the study."
+            )
         elif e["size"] <= 0:
             notes.append(f"{where} has a size of 0 {e['unit']} in the saved solve, so it has no part in the study.")
         else:
@@ -729,22 +758,112 @@ def left_out(n: pypsa.Network, net) -> list:
     return notes
 
 
+def _load_names(n: pypsa.Network, names: list) -> str:
+    if len(names) == 1:
+        return f"Load '{names[0]}'"
+    carriers = sorted({str(c) for c in n.loads.loc[names, "carrier"]} - {""})
+    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return f"{len(names)} loads" + (f" of carrier {', '.join(carriers)}" if carriers else "") + f" ({shown})"
+
+
+def _solved_demand(n: pypsa.Network) -> tuple:
+    """`(demand, notes)`: MW per load and snapshot as the project was solved.
+
+    The app scales a load's demand series for the solve, by one factor per
+    investment period, and puts the stated series back afterwards. So a factor
+    that is constant over a period is accepted and named; the saved file cannot
+    tell growth from a uniform edit after the solve. Any other difference from
+    the stated demand is such an edit, and is refused: on a project without
+    periods, and on a load with one constant value, nothing is ever scaled.
+    """
+    in_service = n.c["Load"].get_activity_mask()
+    unsolved = sorted(set(n.loads.index[in_service.any()]) - set(n.loads_t.p.columns))
+    if unsolved:
+        refusal = ContractError(
+            f"the project is not solved for the load(s) {unsolved}: the saved solve holds no "
+            "demand for them. Solve the project again and save it."
+        )
+        refusal.element_ids = unsolved
+        raise refusal
+    solved = _solved(n, "Load", "p")
+    stated = n.get_switchable_as_dense("Load", "p_set").where(in_service, 0.0)
+    expected, grown = stated.copy(), {}
+    if n.has_investment_periods:
+        for period in n.investment_periods:
+            for name in n.loads.index.intersection(n.loads_t.p_set.columns):
+                s, d = stated[name].loc[period], solved[name].loc[period]
+                ratio = (d[s != 0] / s[s != 0]).median()  # NaN when nothing is stated
+                if ratio > 0 and ((ratio - 1) * s).abs().max() > DEMAND_TOL_MW:
+                    expected.loc[[period], name] *= ratio
+                    grown.setdefault((period, f"{ratio:.4g}"), []).append(str(name))
+
+    off = (solved - expected).abs()
+    bad = ~(off <= DEMAND_TOL_MW)  # a NaN is a difference
+    if bad.to_numpy().any():
+        worst = np.where(bad, off.fillna(np.inf), -1.0)
+        hour, col = np.unravel_index(int(worst.argmax()), worst.shape)
+        name, s, d = str(solved.columns[col]), stated.iat[hour, col], solved.iat[hour, col]
+        ratio = f", {d / s:.4g} times that" if s else ""
+        others = int(bad.any().sum()) - 1
+        refusal = ContractError(
+            "the project's demand is not the demand it was solved with, so it was edited after "
+            f"the solve: load '{name}' states {s:.4g} MW at {hour_label(n, hour)} and was solved "
+            f"with {d:.4g} MW{ratio}"
+            + (f" ({others} more load(s) differ)" if others else "")
+            + ". Solve the project again and save it."
+        )
+        refusal.element_ids = [str(c) for c in solved.columns[bad.any()]]
+        raise refusal
+    return solved, [
+        f"{_load_names(n, names)} in period {period}: the project was solved with {ratio} times the "
+        "stated demand. That is load growth, or a uniform change made after the solve; the saved "
+        "file cannot tell them apart. The study uses the demand the project was solved with."
+        for (period, ratio), names in grown.items()
+    ]
+
+
+def _grid_losses(n: pypsa.Network, net) -> tuple:
+    """`(MW per hour, known)`: what the plan's own branches lost.
+
+    From PyPSA's `loss` series, which only a solve with losses writes and which
+    does not depend on generation or load. Not from `p0 + p1`: PyPSA (1.1.2)
+    adds the losses of Lines there and not those of Transformers. Not from
+    `buses_t.p` either: that is generation minus load, so it closes every gap.
+    `known` is False when the flows show losses that no `loss` series records.
+    An AC power flow leaves the same trace, and has replaced the dispatch: its
+    losses count as a gap.
+    """
+    on_grid = _ac_grid(n, net)
+    losses, across = np.zeros(len(n.snapshots)), np.zeros(len(n.snapshots))
+    recorded = ac_flow = False
+    for component in ("Line", "Transformer"):
+        c = n.c[component]
+        mine = c.static.index[c.static["bus0"].isin(on_grid)]
+
+        def total(attr):
+            return _solved(n, component, attr)[mine].sum(axis=1, skipna=False).to_numpy()
+
+        losses += total("loss")
+        across += total("p0") + total("p1")
+        recorded |= not c.dynamic.get("loss", pd.DataFrame()).empty
+        ac_flow |= bool(_solved(n, component, "q0").to_numpy().any())
+    known = recorded or ac_flow or bool(np.abs(across).max(initial=0.0) <= BALANCE_TOL_MW)
+    return losses, known
+
+
 def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataFrame) -> dict:
     """Generation against load plus the plan's own grid losses, per hour, over
     the two tables. Refuses a gap above `BALANCE_TOL_MW`; returns the largest.
 
-    What the buses of the AC grid took in at the solve and did not give back is
-    what the plan lost: 0 for a lossless one. `p0 + p1` over the branches would
-    not do: PyPSA (1.1.2) writes the losses of Lines there, not those of
-    Transformers, so a correct solve with losses would not close.
+    `checked` is False when the solve had losses that the file does not hold:
+    the surplus is then only reported. A deficit is refused all the same.
     """
     hours = range(len(n.snapshots))
     generation = dispatch.groupby("hour")["p_mw"].sum().reindex(hours).to_numpy()
     load = loads.groupby("hour")["p_mw"].sum().reindex(hours).to_numpy()
-    injected = n.buses_t.p.reindex(columns=sorted(_ac_grid(n, net)), fill_value=0.0)
-    losses = injected.sum(axis=1, skipna=False).to_numpy()
+    losses, known = _grid_losses(n, net)
     gap = generation - load - losses
-    bad = ~(np.abs(gap) <= BALANCE_TOL_MW)  # a NaN is a gap
+    bad = ~((gap >= -BALANCE_TOL_MW) & ((gap <= BALANCE_TOL_MW) | (not known)))  # a NaN is a gap
     hour = int(np.where(np.isnan(gap), np.inf, np.abs(gap)).argmax())
     if bad.any():
         raise ContractError(
@@ -753,14 +872,19 @@ def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataF
             f"losses in the solve {round(losses[hour], 1) + 0.0:.1f} MW, gap {gap[hour]:+.1f} MW "
             f"({int(bad.sum())} of {len(hours)} hours do not balance; this is the largest "
             "gap). The load flow would take the gap from the external grid. Possible "
-            "causes: the project was edited after the solve, or the solve did not serve "
-            "all demand (load shedding, demand response)."
+            "causes: the project was edited after the solve, the solve did not serve "
+            "all demand (load shedding, demand response), or the saved dispatch is that "
+            "of an AC power flow and not of the solve."
         )
-    return {"checked": True, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
+    return {"checked": known, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
 
 
 def tables_from_network(n: pypsa.Network, net, registry):
-    """Solved PyPSA network -> (DispatchTable, LoadsTable, commitment note).
+    """Solved PyPSA network -> (DispatchTable, LoadsTable, record).
+
+    The record is what the manifest keeps of the source: `commitment` (how it
+    was obtained), `balance` (`check_balance`) and `notes`, one sentence for
+    each thing the tables do not carry or carry differently from the project.
 
     The spec's IDENTITY MAP, checked rather than assumed. Everything after the
     dispatch is the detailed grid `net`, so the network is a source exactly
@@ -779,14 +903,16 @@ def tables_from_network(n: pypsa.Network, net, registry):
     the spec's "clustered producer", a later item, not a silent best effort.
 
     Loads take the detailed grid's constant power factor, exactly as a
-    generated dispatch does (`to_loads_table`); commitment comes from the
+    generated dispatch does (`to_loads_table`), and the demand that was solved
+    (`_solved_demand`); commitment comes from the
     status column for the units that have one and is inferred from output for
     the rest (`_commitment_note`, recorded in the manifest).
 
     A battery, store or link that exchanges power is refused by name first, so
     that no later refusal hides it, and the finished tables have to balance.
     """
-    _refuse_unmapped(n, net)
+    elements = _unmapped_elements(n, net)
+    _refuse_unmapped(n, elements)
     units = set(n.generators.index)
     expected = set(registry.index)
     missing = sorted(expected - units)
@@ -807,11 +933,23 @@ def tables_from_network(n: pypsa.Network, net, registry):
             + "; ".join(f"{u} on {got}, grid has it on {want}" for u, got, want in wrong_bus)
         )
     p = n.generators_t.p
-    if p.empty or set(p.columns) != units or p.isna().any().any():
+    if p.empty or set(p.columns) != units or _solved(n, "Generator", "p").isna().any().any():
         raise ContractError(
             "network is not solved: generators_t.p does not cover every unit — "
             "solve the project and save it, then pick it as the dispatch source"
         )
-    dispatch, loads = to_dispatch_table(n), to_loads_table(n, net)
-    check_balance(n, net, dispatch, loads)
-    return dispatch, loads, _commitment_note(n)
+    demand, notes = _solved_demand(n)
+    dispatch, loads = to_dispatch_table(n), to_loads_table(n, net, demand)
+    balance = check_balance(n, net, dispatch, loads)
+    if not balance["checked"]:
+        notes.append(
+            "The project was solved with grid losses, and the saved file does not hold them, so the "
+            "study could not check that generation and load balance. At "
+            f"{hour_label(n, balance['hour'])}, where the two differ most, generation is "
+            f"{balance['largest_gap_mw']:.1f} MW above load."
+        )
+    return dispatch, loads, {
+        "commitment": _commitment_note(n),
+        "balance": balance,
+        "notes": _left_out(elements) + notes,
+    }

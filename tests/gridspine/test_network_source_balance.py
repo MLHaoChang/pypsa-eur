@@ -10,6 +10,7 @@ Every case is a real 3-hour LP solve, saved and read back as the driver does.
 
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pandas as pd
 import pypsa
 import pytest
 
+from gridspine.drivers.freshness import RECORD_VERSION
 from gridspine.drivers.status import stage_status
 from gridspine.drivers.study import StudyConfig, run_study
 from gridspine.drivers.year_study import res_cf_for, year_load_shape
@@ -25,7 +27,6 @@ from gridspine.ingest.pandapower_source import load_case39_res, registry_from_ne
 from gridspine.producers.pypsa_nodal import (
     check_balance,
     hour_label,
-    left_out,
     load_solved_network,
     tables_from_network,
     to_dispatch_table,
@@ -45,28 +46,56 @@ def grid():
     return net, registry_from_net(net)
 
 
+def _solve_and_save(net, path, edit=None, after=None, **kwargs):
+    """Edit the grid's network, solve it, optionally edit again, save: the path."""
+    n = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    if edit:
+        edit(n)
+    status = n.optimize(
+        solver_name="highs", solver_options={"output_flag": False}, **kwargs
+    )
+    assert status == ("ok", "optimal")
+    if after:
+        after(n)
+    n.export_to_netcdf(str(path))
+    return path
+
+
 @pytest.fixture
 def solve(grid, tmp_path):
-    """Edit the grid's network, solve it, optionally edit again, save: the path."""
-    net, _ = grid
-
     def _solve(edit=None, after=None, **kwargs):
-        n = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
-        n.generators["committable"] = False
-        n.generators["p_min_pu"] = 0.0
-        if edit:
-            edit(n)
-        status = n.optimize(
-            solver_name="highs", solver_options={"output_flag": False}, **kwargs
-        )
-        assert status == ("ok", "optimal")
-        if after:
-            after(n)
-        path = tmp_path / "network.nc"
-        n.export_to_netcdf(str(path))
-        return path
+        return _solve_and_save(grid[0], tmp_path / "network.nc", edit, after, **kwargs)
 
     return _solve
+
+
+@pytest.fixture(scope="module")
+def plain_path(grid, tmp_path_factory):
+    """The unedited network, solved once."""
+    return _solve_and_save(grid[0], tmp_path_factory.mktemp("plain") / "network.nc")
+
+
+@pytest.fixture
+def plain(plain_path):
+    """The unedited solved network as saved: the test's own copy."""
+    return load_solved_network(plain_path)
+
+
+def _lossy(n):
+    n.transformers["r"] = 0.01
+
+
+@pytest.fixture(scope="module")
+def lossy_path(grid, tmp_path_factory):
+    path = tmp_path_factory.mktemp("lossy") / "network.nc"
+    return _solve_and_save(grid[0], path, _lossy, transmission_losses=True)
+
+
+@pytest.fixture
+def lossy(lossy_path):
+    return load_solved_network(lossy_path)
 
 
 def _tables(path, grid):
@@ -86,6 +115,9 @@ def _battery_as_links(n):
 
 
 def _store_on_the_grid(n):
+    # a second one, off the grid: PyPSA cannot solve with every store switched off
+    n.add("Bus", "aux")
+    n.add("Store", "spare", bus="aux", e_nom=1)
     n.add("Store", "GRID STORE", bus=BUS, e_nom=900, e_initial=900)
 
 
@@ -168,20 +200,6 @@ def test_a_missing_value_in_the_solved_power_is_refused(frame, edit, grid, solve
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def plain(grid):
-    """The unedited network, solved once; tests change a copy of its series."""
-    net, _ = grid
-    n = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
-    n.generators["committable"] = False
-    n.generators["p_min_pu"] = 0.0
-    assert (
-        n.optimize(solver_name="highs", solver_options={"output_flag": False})[0]
-        == "ok"
-    )
-    return n, to_dispatch_table(n), to_loads_table(n, net)
-
-
 def _short_by(loads, hour, mw):
     out = loads.copy()
     out.loc[out.index[(out.hour == hour) & (out.bus == BUS)], "p_mw"] += mw
@@ -189,8 +207,8 @@ def _short_by(loads, hour, mw):
 
 
 def test_the_balance_tolerance_holds_on_both_sides(grid, plain):
-    n, dispatch, loads = plain
-    net, _ = grid
+    n, net = plain, grid[0]
+    dispatch, loads = to_dispatch_table(n), to_loads_table(n, net)
     record = check_balance(n, net, dispatch, _short_by(loads, 1, 0.099))
     assert record["checked"] is True and record["hour"] == 1
     assert record["largest_gap_mw"] == pytest.approx(-0.099, abs=1e-5)
@@ -209,8 +227,8 @@ def test_the_element_tolerance_holds_on_both_sides(mw, refused, grid, solve):
         with pytest.raises(ContractError, match="BESS"):
             tables_from_network(n, *grid)
     else:
-        tables_from_network(n, *grid)
-        assert "exchanges at most 0.099 MW" in left_out(n, grid[0])[0]
+        notes = tables_from_network(n, *grid)[2]["notes"]
+        assert "exchanges at most 0.099 MW" in notes[0]
 
 
 def test_small_exchanges_that_add_up_are_caught_by_the_balance(grid, solve):
@@ -224,14 +242,18 @@ def test_small_exchanges_that_add_up_are_caught_by_the_balance(grid, solve):
         _tables(solve(edit), grid)
 
 
-def test_demand_edited_after_the_solve_is_refused_naming_hour_and_mw(grid, solve):
-    def grow(n):
-        n.loads_t.p_set.loc[1, "LD_BUS_16"] += 40.0
-
-    with pytest.raises(
-        ContractError, match=r"hour 1 \(snapshot 1\).*gap -40\.0 MW \(1 of 3 hours"
-    ):
-        _tables(solve(after=grow), grid)
+def test_demand_edited_after_the_solve_is_refused_naming_hour_and_mw(grid, plain):
+    plain.loads_t.p_set.loc[1, "LD_BUS_16"] += 40.0
+    with pytest.raises(ContractError) as refused:
+        tables_from_network(plain, *grid)
+    said = str(refused.value)
+    assert "edited after the solve: load 'LD_BUS_16' states" in said
+    assert "hour 1 (snapshot 1)" in said and "more load(s)" not in said
+    stated, served = map(
+        float, re.search(r"states (\S+) MW.*with (\S+) MW", said).groups()
+    )
+    assert stated - served == pytest.approx(40.0, abs=0.11)
+    assert refused.value.element_ids == ["LD_BUS_16"]
 
 
 def test_the_hour_is_named_by_period_and_snapshot():
@@ -263,11 +285,240 @@ def test_the_plans_own_losses_are_not_an_imbalance(losses, grid, solve):
     assert (in_lines > 1.0).all() and (surplus - in_lines > 1.0).all()
 
 
-def test_a_missing_bus_value_is_a_gap(grid, solve):
-    n = load_solved_network(solve())
-    n.buses_t.p.loc[1, BUS] = np.nan
+def test_a_missing_loss_value_is_a_gap(grid, lossy):
+    n = lossy
+    n.lines_t.loss.iloc[1, 0] = np.nan
     with pytest.raises(ContractError, match="does not balance at hour 1"):
         tables_from_network(n, *grid)
+
+
+@pytest.mark.parametrize("bus_table", ["kept", "emptied"])
+def test_the_losses_do_not_come_from_the_bus_balance(bus_table, grid, lossy):
+    """
+    `buses_t.p` is generation minus load, so it would close any gap; and the
+    app empties it for some older projects, which would read as no losses.
+    """
+    n = lossy
+    if bus_table == "emptied":
+        n.buses_t.p = n.buses_t.p.iloc[:, :0]
+    assert tables_from_network(n, *grid)[2]["balance"]["checked"] is True
+    n.generators_t.p.loc[1, "G_BUS_30"] += 50.0
+    n.buses_t.p = n.buses_t.p.assign(BUS_30=n.buses_t.p.get("BUS_30", 0.0))
+    n.buses_t.p.loc[1, "BUS_30"] += 50.0
+    with pytest.raises(ContractError, match=r"at hour 1 .*gap \+50\.0 MW"):
+        tables_from_network(n, *grid)
+
+
+def test_losses_the_file_does_not_hold_leave_the_balance_unchecked(grid, lossy):
+    n = lossy
+    for branches in (n.lines_t, n.transformers_t):
+        branches.loss = branches.loss.iloc[:, :0]
+    record = tables_from_network(n, *grid)[2]
+    assert record["balance"]["checked"] is False
+    assert record["balance"]["largest_gap_mw"] > 1.0
+    (note,) = record["notes"]
+    assert "could not check that generation and load balance" in note
+    # less generation than load cannot be losses
+    n.generators_t.p *= 0.8
+    with pytest.raises(ContractError, match="does not balance.*gap -"):
+        tables_from_network(n, *grid)
+
+
+def test_an_ac_power_flow_that_replaced_the_dispatch_is_refused(grid, solve):
+    """Its flows show losses too, but the dispatch is no longer the solve's."""
+
+    def soft(n):  # the template's own flow does not converge
+        n.transformers["x"] *= 0.1
+        n.generators["control"] = "PV"
+
+    def flow(n):
+        n.optimize.fix_optimal_dispatch()
+        assert n.pf()["converged"].all().all()
+
+    path = solve(soft, after=flow)
+    with pytest.raises(ContractError, match=r"gap \+.*an AC power flow"):
+        _tables(path, grid)
+
+
+# ---------------------------------------------------------------------------
+# switched off, and solved again: the earlier solve's values stay in the file
+# ---------------------------------------------------------------------------
+
+
+def _again(n):
+    assert n.optimize(solver_name="highs", solver_options={"output_flag": False}) == (
+        "ok",
+        "optimal",
+    )
+
+
+def test_a_unit_switched_off_and_solved_again_gives_nothing(grid, solve):
+    def off(n):
+        assert n.generators_t.p["G_BUS_30"].min() > 1
+        n.generators.loc["G_BUS_30", "active"] = False
+        _again(n)
+        assert n.generators_t.p["G_BUS_30"].min() > 1  # what makes it a trap
+
+    dispatch, _, record = _tables(solve(after=off), grid)
+    unit = dispatch[dispatch.unit_id == "G_BUS_30"]
+    assert unit.p_mw.tolist() == [0.0] * HOURS and unit.status.tolist() == [0] * HOURS
+    assert record["balance"]["checked"] is True
+
+
+def test_a_unit_switched_off_without_a_new_solve_is_a_gap(grid, plain):
+    plain.generators.loc["G_BUS_30", "active"] = False
+    with pytest.raises(ContractError, match="does not balance"):
+        tables_from_network(plain, *grid)
+
+
+def test_a_committed_unit_switched_off_has_status_0(plain):
+    plain.generators.loc["G_BUS_30", "committable"] = True
+    plain.generators.loc["G_BUS_30", "active"] = False
+    plain.generators_t["status"] = pd.DataFrame(1.0, plain.snapshots, ["G_BUS_30"])
+    table = to_dispatch_table(plain)
+    assert table.loc[table.unit_id == "G_BUS_30", "status"].tolist() == [0] * HOURS
+
+
+def test_a_load_switched_off_has_no_demand(grid, solve):
+    def off(n):
+        n.loads.loc["LD_BUS_16", "active"] = False
+
+    _, loads, _ = _tables(solve(off), grid)
+    assert loads.loc[loads.bus == BUS, "p_mw"].tolist() == [0.0] * HOURS
+
+
+@pytest.mark.parametrize(
+    "edit, frame, name",
+    [
+        (_battery, "storage_units", "BESS"),
+        (_store_on_the_grid, "stores", "GRID STORE"),
+        (_electrolyser, "links", "electrolyser"),
+    ],
+)
+def test_an_element_switched_off_and_solved_again_is_no_refusal(
+    edit, frame, name, grid, solve
+):
+    def off(n):
+        getattr(n, frame).loc[name, "active"] = False
+        _again(n)
+
+    (note,) = _tables(solve(edit, after=off), grid)[2]["notes"]
+    assert f"'{name}' on {BUS} is switched off in the project" in note
+
+
+# ---------------------------------------------------------------------------
+# the demand a project was solved with
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mw, refused", [(0.0009, False), (0.0011, True)])
+def test_the_demand_tolerance_holds_on_both_sides(mw, refused, grid, plain):
+    plain.loads_t.p_set.loc[1, "LD_BUS_16"] += mw
+    if refused:
+        with pytest.raises(ContractError, match="edited after the solve"):
+            tables_from_network(plain, *grid)
+    else:
+        tables_from_network(plain, *grid)
+
+
+def test_a_uniform_edit_without_periods_is_refused_with_its_ratio(grid, plain):
+    plain.loads_t.p_set *= 1.25
+    with pytest.raises(ContractError, match=r"0\.8 times that \(20 more load"):
+        tables_from_network(plain, *grid)
+
+
+def test_a_load_added_after_the_solve_is_refused_as_not_solved(grid, plain):
+    plain.add("Load", "NEW", bus=BUS, p_set=25.0)
+    with pytest.raises(ContractError, match=r"not solved for the load\(s\) \['NEW'\]"):
+        tables_from_network(plain, *grid)
+
+
+@pytest.mark.parametrize("stated, served", [(0.0, 30.0), (30.0, 0.0)])
+def test_demand_on_one_side_only_is_refused(stated, served, grid, plain):
+    plain.loads_t.p_set.loc[1, "LD_BUS_16"] = stated
+    plain.loads_t.p.loc[1, "LD_BUS_16"] = served
+    said = f"states {stated:.4g} MW.*with {served:.4g} MW"
+    with pytest.raises(ContractError, match=said):
+        tables_from_network(plain, *grid)
+
+
+@pytest.fixture(scope="module")
+def grown_path(grid, tmp_path_factory):
+    """Solved with 1.2 times the stated demand in 2040, as the app does it."""
+    net, _ = grid
+    n = to_pypsa(net, snapshots=HOURS, res_cf=res_cf_for(net, HOURS))
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    n.set_investment_periods([2030, 2040])
+    stated = n.loads_t.p_set.copy()
+    n.loads_t.p_set.loc[[2040]] *= 1.2
+    assert n.optimize(
+        solver_name="highs",
+        solver_options={"output_flag": False},
+        multi_investment_periods=True,
+    ) == ("ok", "optimal")
+    n.loads_t.p_set = stated
+    path = tmp_path_factory.mktemp("grown") / "network.nc"
+    n.export_to_netcdf(str(path))
+    return path
+
+
+@pytest.fixture
+def grown(grown_path):
+    return load_solved_network(grown_path)
+
+
+def test_growth_is_noted_and_the_solved_demand_is_studied(grid, grown):
+    _, loads, record = tables_from_network(grown, *grid)
+    (note,) = record["notes"]
+    assert note.startswith("21 loads (LD_") and "18 more) in period 2040" in note
+    assert (
+        "1.2 times the stated demand" in note
+        and "load growth, or a uniform change" in note
+    )
+    by_hour = loads.groupby("hour").p_mw.sum().to_numpy()
+    assert by_hour[HOURS:] == pytest.approx(1.2 * by_hour[:HOURS])
+
+
+def test_growth_skips_the_hours_without_stated_demand(grid, grown):
+    n = grown
+    for table in (n.loads_t.p_set, n.loads_t.p):
+        moved = table.loc[(2040, 1), "LD_BUS_16"]
+        table.loc[(2040, 1), "LD_BUS_16"] = 0.0
+    n.generators_t.p.loc[(2040, 1), "G_BUS_30"] -= moved
+    assert len(tables_from_network(n, *grid)[2]["notes"]) == 1
+    n.loads_t.p.loc[(2040, 1), "LD_BUS_16"] = 5.0
+    with pytest.raises(ContractError, match="states 0 MW at hour 4 .period 2040"):
+        tables_from_network(n, *grid)
+
+
+def test_one_edited_hour_in_a_grown_period_is_refused(grid, grown):
+    n = grown
+    n.loads_t.p_set.loc[(2040, 2), "LD_BUS_16"] += 40.0
+    with pytest.raises(
+        ContractError, match=r"'LD_BUS_16'.*hour 5 \(period 2040, snapshot 2\)"
+    ):
+        tables_from_network(n, *grid)
+
+
+def test_a_constant_load_never_grows(grid, grown):
+    """The app scales only the loads that have a series."""
+    n = grown
+    n.loads.loc["LD_BUS_16", "p_set"] = 300.0
+    n.loads_t.p_set = n.loads_t.p_set.drop(columns="LD_BUS_16")
+    n.loads_t.p["LD_BUS_16"] = [300.0] * HOURS + [360.0] * HOURS
+    with pytest.raises(ContractError, match="load 'LD_BUS_16' states 300 MW at hour 3"):
+        tables_from_network(n, *grid)
+
+
+def test_a_battery_outside_its_lifetime_is_left_out(grid, grown):
+    n = grown
+    n.add("StorageUnit", "OLD BESS", bus=BUS, p_nom=800, build_year=2000, lifetime=5)
+    n.storage_units_t.p["OLD BESS"] = 700.0
+    notes = tables_from_network(n, *grid)[2]["notes"]
+    assert (
+        "'OLD BESS'" in notes[0] and "outside its build year and lifetime" in notes[0]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -325,13 +576,13 @@ def _quiet(n):
     n.add("Store", "tank", bus="h2", e_nom=10)
 
 
-def test_quiet_elements_leave_the_tables_alone_and_are_named(grid, solve):
-    before = _tables(solve(), grid)
+def test_quiet_elements_leave_the_tables_alone_and_are_named(grid, solve, plain):
+    before = tables_from_network(plain, *grid)
     n = load_solved_network(solve(_quiet))
     after = tables_from_network(n, *grid)
     pd.testing.assert_frame_equal(before[1], after[1])
     assert after[0].p_mw.sum() == pytest.approx(before[0].p_mw.sum(), abs=1e-3)
-    unbuilt, empty, off = left_out(n, grid[0])  # not the tank: it is not on the grid
+    unbuilt, empty, off = after[2]["notes"]  # not the tank: it is not on the grid
     assert "'UNBUILT' on BUS_16 has a size of 0 MW" in unbuilt and "no part" in unbuilt
     assert "'EMPTY' on BUS_16 (50 MW) has no solved power" in empty
     assert "leaves out its fault contribution and its outage" in empty
@@ -398,8 +649,66 @@ def test_an_old_run_that_no_project_fed_has_nothing_missing(source, tmp_path):
     )
 
 
-def test_a_record_of_other_tables_is_not_believed(solve, tmp_path):
-    _study(tmp_path / "first", from_network=solve())
+def _old_reuse(folder, source):
+    """An old run in `folder` that took its tables from the run in `source`."""
+    shutil.copytree(OLD_RUN, folder)
+    (folder / "manifest.json").write_text(
+        json.dumps({"dispatch_source": {"path": str(source)}})
+    )
+    return folder
+
+
+def _notes(tmp_path, source):
+    return _study(tmp_path / "study", from_dispatch=source)["dispatch_source"]["notes"]
+
+
+@pytest.mark.parametrize("first, silent", [(None, True), ({"network": "x.nc"}, False)])
+def test_a_chain_of_reuses_is_followed_to_its_first_run(first, silent, tmp_path):
+    a = tmp_path / "a"
+    shutil.copytree(OLD_RUN, a)
+    (a / "manifest.json").write_text(json.dumps({"dispatch_source": first}))
+    c = _old_reuse(tmp_path / "c", _old_reuse(tmp_path / "b", a))
+    assert (_notes(tmp_path, c) == []) is silent
+
+
+def test_a_reuse_of_itself_ends_and_keeps_the_note(tmp_path):
+    assert _notes(tmp_path, _old_reuse(tmp_path / "a", tmp_path / "a"))
+
+
+@pytest.mark.parametrize("change", ["rewritten", "gone"])
+def test_a_first_run_that_no_longer_holds_the_tables_proves_nothing(change, tmp_path):
+    a = tmp_path / "a"
+    shutil.copytree(OLD_RUN, a)
+    (a / "manifest.json").write_text(json.dumps({"dispatch_source": None}))
+    b = _old_reuse(tmp_path / "b", a)
+    if change == "gone":
+        shutil.rmtree(a)
+    else:
+        with open(a / "loads.csv", "a") as table:
+            table.write("\n")
+    assert _notes(tmp_path, b)
+
+
+@pytest.mark.parametrize(
+    "sources, silent",
+    [({}, True), ({"from_external": "d"}, True), ({"from_network": "d"}, False),
+     ({"from_dispatch": {}}, False), (None, False)],
+)  # fmt: skip
+def test_a_run_that_ended_before_its_manifest_is_judged_by_its_inputs(
+    sources, silent, tmp_path
+):
+    a = tmp_path / "a"
+    shutil.copytree(OLD_RUN, a)
+    (a / "manifest.json").unlink()
+    if sources is not None:
+        (a / "inputs.json").write_text(
+            json.dumps({"version": RECORD_VERSION, "config": "d", "sources": sources})
+        )
+    assert (_notes(tmp_path, a) == []) is silent
+
+
+def test_a_record_of_other_tables_is_not_believed(plain_path, tmp_path):
+    _study(tmp_path / "first", from_network=plain_path)
     for name in ("dispatch.csv", "loads.csv"):
         shutil.copy(OLD_RUN / name, tmp_path / "first" / name)
     source = _study(tmp_path / "reuse", from_dispatch=tmp_path / "first")[

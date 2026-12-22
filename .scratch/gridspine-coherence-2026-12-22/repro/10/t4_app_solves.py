@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 # ruff: noqa
-# Throwaway evidence for issue 10; see ../../handoff-10.md.
+# Throwaway evidence for issue 10; see ../../issues/10-planning-study-drops-batteries-and-process-links.md.
 exec(open(__file__.replace("t4_app_solves","base")).read())
 import threading,queue,dataclasses
 from services import solver_service as ss

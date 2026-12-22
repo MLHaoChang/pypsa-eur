@@ -88,10 +88,10 @@ def test_a_saved_network_reproduces_the_in_memory_tables(grid, solved):
     n, path = solved
     loaded = load_solved_network(path)
     assert not loaded.generators_t.status.empty        # this solve cycles units, so status was saved
-    dispatch, loads, commitment = tables_from_network(loaded, net, registry)
+    dispatch, loads, record = tables_from_network(loaded, net, registry)
     pd.testing.assert_frame_equal(dispatch, to_dispatch_table(n))
     pd.testing.assert_frame_equal(loads, to_loads_table(n, net))
-    assert commitment == COMMITMENT_SOLVED
+    assert record["commitment"] == COMMITMENT_SOLVED
 
 
 def test_without_a_saved_status_commitment_is_inferred_and_the_tables_are_the_same(grid, solved):
@@ -100,9 +100,9 @@ def test_without_a_saved_status_commitment_is_inferred_and_the_tables_are_the_sa
     n, path = solved
     loaded = load_solved_network(path)
     loaded.generators_t["status"] = loaded.generators_t.status.iloc[:, :0]
-    dispatch, _loads, commitment = tables_from_network(loaded, net, registry)
+    dispatch, _loads, record = tables_from_network(loaded, net, registry)
     pd.testing.assert_frame_equal(dispatch, to_dispatch_table(n))
-    assert commitment == COMMITMENT_INFERRED
+    assert record["commitment"] == COMMITMENT_INFERRED
 
 
 def test_an_unsolved_network_is_refused_before_anything_is_mapped(grid):

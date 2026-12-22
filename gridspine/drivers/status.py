@@ -234,7 +234,7 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
         "converged_hours": [int(h) for h in manifest.get("converged_hours", [])],
         "bundles": {str(h): p.name for h, p in _bundles(outdir).items()},
         "stages": stages,
-        # What the reused or project dispatch does not carry, one sentence each.
+        # What the dispatch leaves out of, or changes from, its source: one sentence each.
         "source_notes": list((manifest.get("dispatch_source") or {}).get("notes", [])),
         # Spec stage 6 (increment 6): per bundle hour, whether the engineer's
         # PowerFactory export has been read back and how it did — the short
