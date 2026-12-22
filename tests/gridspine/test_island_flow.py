@@ -232,6 +232,241 @@ def test_q_v_droop_shares_reactive_power_through_x_v_and_converges_on_short_ties
     assert q1 / q2 == pytest.approx((0.08 + x_tie) / 0.04, rel=0.01)
 
 
+# ── steep Q(U) curves on a weak bus: the loop that jumps between two values ─
+
+#: The curve of the hydrogen hub's solar and wind farms.
+HUB_CURVE = [[0.9, 0.33], [0.97, 0.0], [1.03, 0.0], [1.1, -0.33]]
+#: No curve the schema takes: at 0.97 pu it drops from full to minus full.
+STEP = [[0.9, 0.33], [0.97, 0.33], [0.97, -0.33], [1.1, -0.33]]
+
+#: The default weak hub by hand: U, the solar's Q and the battery's Q from
+#: ``bisect_u``'s balance, worked out once without pandapower.
+HUB_U, HUB_Q_PV, HUB_Q_B = 0.96645803, 4.17446430, 18.45184592
+
+
+def weak_hub(load_mw=90.0, load_mvar=22.0, pv_mva=250.0, curve=HUB_CURVE):
+    """A 22 MVA grid-forming battery holds bus A alone, with ``pv_mva`` of
+    solar on the Q(U) ``curve``: far more Q per volt than the battery has."""
+    s = two_gfm(0.4)
+    u = s["campus"]["units"]
+    del u["B2"]
+    u["LOAD"].update(p_mw=t(load_mw), pf=t(math.cos(math.atan(load_mvar / load_mw))))
+    u["PV"] = {"kind": "pv", "bus": "A", "p_mw": t(0.9 * pv_mva), "s_mva": t(pv_mva), "k_sc": t(1.1), "rx_sc": t(0.1),
+               "island": {"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(curve)}}
+    return s
+
+
+def weak_rows(load_mw=90.0, pv_mw=None):
+    """The solar carries all but 2 MW of the load."""
+    pv_mw = load_mw - 2.0 if pv_mw is None else pv_mw
+    return pd.DataFrame({"unit_id": ["LOAD", "B1", "PV"], "p_mw": [-load_mw, 0.0, pv_mw], "status": [1, 1, 1]})
+
+
+def on_curve(curve, u):
+    return float(pd.Series([p[1] for p in curve], index=[p[0] for p in curve]).reindex(
+        sorted({p[0] for p in curve} | {u})).interpolate("index").at[u])
+
+
+def bisect_u(load_mvar=22.0, pv_mva=250.0, curve=HUB_CURVE):
+    """``(U, Q of the solar, Q of the battery)`` without any load flow: 1 pu
+    behind x_v = 0.04 pu on 22 MVA feeds the bus, so it delivers
+    Q(U) = (sqrt(U^2 - (P x)^2) - U^2) / x; the balance with the load and the
+    curve is bisected on U. The battery's Q is the one behind x_v, as in
+    ``IslandFlow.units``: the bus's share plus x * I^2."""
+    x, sn, p = 0.04, 22.0, 2.0 / 22.0
+
+    def surplus(u):
+        return sn * (math.sqrt(u * u - (p * x) ** 2) - u * u) / x + pv_mva * on_curve(curve, u) - load_mvar
+
+    lo, hi = 0.9, 1.1
+    assert surplus(lo) > 0 > surplus(hi)
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if surplus(mid) > 0 else (lo, mid)
+    q_pv = pv_mva * on_curve(curve, lo)
+    q = (load_mvar - q_pv) / sn
+    return lo, q_pv, sn * (q + x * (p * p + q * q) / (lo * lo))
+
+
+def passes(monkeypatch):
+    """The ``damped`` flag of every pass ``island_flow`` makes."""
+    seen, solve = [], IF._solve
+
+    def spy(*a, damped, **k):
+        seen.append(damped)
+        return solve(*a, damped=damped, **k)
+    monkeypatch.setattr(IF, "_solve", spy)
+    return seen
+
+
+def assert_same_flow(a, b):
+    assert (a.viable, a.reason, a.df_hz, a.delta_p_ac_mw, a.sync) == (b.viable, b.reason, b.df_hz, b.delta_p_ac_mw, b.sync)
+    for table in ("units", "bus", "trafo", "line"):
+        pd.testing.assert_frame_equal(getattr(a, table), getattr(b, table), check_exact=True)
+
+
+def test_a_state_that_jumped_between_two_q_values_lands_on_the_bisected_voltage(monkeypatch):
+    flows, run = [], pp.runpp
+    monkeypatch.setattr(IF.pp, "runpp", lambda *a, **k: (flows.append(1), run(*a, **k))[1])
+    res = IF.island_flow(build_campus(weak_hub()), weak_rows())
+    assert res.viable, res.reason
+    assert IF.check_gate(res)["ok"]
+    u, q_pv, q_b = bisect_u()
+    assert (u, q_pv, q_b) == pytest.approx((HUB_U, HUB_Q_PV, HUB_Q_B), abs=1e-5)
+    assert 0.9 < u < 0.97                               # on the slope, not in the dead band
+    assert float(res.bus.set_index("bus").at["A", "vm_pu"]) == pytest.approx(u, abs=1e-6)
+    assert unit(res, "PV").q_mvar == pytest.approx(q_pv, abs=1e-4)
+    assert unit(res, "B1").q_mvar == pytest.approx(q_b, abs=1e-3)
+    assert unit(res, "B1").saturated == "none"
+    assert len(flows) <= 15                             # the jump is seen at once, not after 60 rounds
+
+
+def test_two_steep_farms_on_two_buses_both_land_on_their_curves():
+    s = weak_hub(pv_mva=150.0)
+    s["campus"]["units"]["PV2"] = {**copy.deepcopy(s["campus"]["units"]["PV"]), "bus": "B", "s_mva": t(180.0)}
+    r = pd.concat([weak_rows(pv_mw=40.0), pd.DataFrame({"unit_id": ["PV2"], "p_mw": [48.0], "status": [1]})])
+    res = IF.island_flow(build_campus(s), r)
+    assert res.viable, res.reason
+    v = res.bus.set_index("bus")["vm_pu"]
+    assert abs(v["A"] - v["B"]) > 1e-4 and IF.check_gate(res)["ok"]
+    for uid, bus, sn in (("PV", "A", 150.0), ("PV2", "B", 180.0)):
+        assert unit(res, uid).q_mvar == pytest.approx(sn * on_curve(HUB_CURVE, float(v[bus])), abs=1e-4)
+
+
+def test_a_law_with_no_operating_point_still_says_it_did_not_settle():
+    """A curve that drops from +0.33 to -0.33 at 0.97 pu (the schema refuses
+    it, so it is put in after the build). More Q lifts the bus over the step,
+    less lets it fall below: no voltage meets the law. The damped steps close
+    in on 0.97 pu, so only the full law error can tell."""
+    camp = build_campus(weak_hub())
+    camp.island["units"]["PV"]["values"]["qu_points"] = STEP
+    first, _, early = IF._solve(camp, weak_rows(), None, IF.IslandSettings(), damped=False)
+    assert "every grid-forming source" in first.reason and early    # nothing confirms that limit
+    res = IF.island_flow(camp, weak_rows())
+    assert not res.viable and res.reason == "the outer loops did not settle"
+
+
+def test_a_state_without_a_load_flow_solution_still_says_so():
+    """The battery delivers at most about S_n / (4 x_v) = 137 Mvar; the load
+    takes 480 Mvar and the solar can give 82."""
+    res = IF.island_flow(build_campus(weak_hub(load_mvar=480.0)), weak_rows())
+    assert not res.viable and res.reason == "the island load flow did not converge"
+
+
+def test_a_current_limit_reached_only_before_q_settled_does_not_stick():
+    """With no Q from the solar yet, the battery would carry the load's whole
+    30 Mvar, past its 1.2 * 22 MVA. Once the solar follows its curve it
+    carries less than 1.2 * 22 * U, so it is not at its limit."""
+    camp, r = build_campus(weak_hub(load_mvar=30.0)), weak_rows()
+    first, _, early = IF._solve(camp, r, None, IF.IslandSettings(), damped=False)
+    assert "every grid-forming source" in first.reason and early
+    res = IF.island_flow(camp, r)
+    u, _, q_b = bisect_u(load_mvar=30.0)
+    assert math.hypot(2.0, q_b) < 1.2 * 22.0 * u
+    assert unit(res, "B1").saturated == "none"
+    assert unit(res, "B1").q_mvar == pytest.approx(q_b, abs=1e-3)
+
+
+def test_a_current_limit_the_settled_flow_still_exceeds_stays(monkeypatch):
+    seen = passes(monkeypatch)
+    res = IF.island_flow(build_campus(weak_hub(load_mw=50.0, load_mvar=33.0, pv_mva=60.0)), weak_rows(load_mw=50.0))
+    assert seen == [False, True]
+    assert not res.viable and "every grid-forming source" in res.reason
+
+
+@pytest.mark.parametrize("pv_mva", [16.5, 60.0])
+def test_a_case_that_settles_undamped_is_returned_unchanged_from_one_pass(monkeypatch, pv_mva):
+    """60 MVA on this curve swings around its answer on the way in, and still
+    settles by itself: it is not damped."""
+    camp = build_campus(weak_hub(load_mw=15.0, load_mvar=21.0, pv_mva=pv_mva))
+    r = weak_rows(load_mw=15.0)
+    seen = passes(monkeypatch)
+    res = IF.island_flow(camp, r)
+    assert seen == [False] and res.viable
+    monkeypatch.undo()
+    assert_same_flow(res, IF._solve(camp, r, None, IF.IslandSettings(), damped=False)[0])
+
+
+def test_the_first_answer_stands_when_the_second_pass_finds_the_same_limits(monkeypatch):
+    """BESS1 is past its current limit with or without the solar's small Q;
+    the limit is taken while that Q still moves, so the second pass checks it."""
+    s = spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(HUB_CURVE)})
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.42)
+    camp = build_campus(s)
+    seen = passes(monkeypatch)
+    res = IF.island_flow(camp, rows(load=22.0))
+    assert seen == [False, True]
+    assert unit(res, "BESS1").saturated == "current_limit"
+    monkeypatch.undo()
+    assert_same_flow(res, IF._solve(camp, rows(load=22.0), None, IF.IslandSettings(), damped=False)[0])
+
+
+def test_an_answer_on_an_early_limit_does_not_stand_when_the_second_pass_runs_out_of_rounds():
+    """The same case with 12 rounds a pass: enough for the first, which took
+    the limit while Q still moved, not for the second. Nothing confirms the
+    limit, so the hour did not settle."""
+    s = spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(HUB_CURVE)})
+    s["campus"]["units"]["DC_LOAD"]["pf"] = t(0.42)
+    camp, few = build_campus(s), IF.IslandSettings(max_iter=12)
+    first, settled, early = IF._solve(camp, rows(load=22.0), None, few, damped=False)
+    assert settled and early and "overload" in first.reason
+    res = IF.island_flow(camp, rows(load=22.0), settings=few)
+    assert not res.viable and res.reason == "the outer loops did not settle"
+
+
+def genset_hub(curve):
+    """The weak hub held by a 12.5 MVA genset, which has no current limit."""
+    s = weak_hub(load_mvar=15.0)
+    u = s["campus"]["units"]
+    del u["B1"]
+    u["G"] = {**copy.deepcopy(campus_spec()["campus"]["units"]["GEN1"]), "bus": "A", "island": genset()}
+    camp = build_campus(s)
+    camp.island["units"]["PV"]["values"]["qu_points"] = curve
+    return camp, pd.DataFrame({"unit_id": ["LOAD", "G", "PV"], "p_mw": [-90.0, 0.0, 88.0], "status": [1, 1, 1]})
+
+
+def test_an_overshoot_that_leaves_the_load_flow_without_a_solution_is_solved_again():
+    camp, r = genset_hub([[0.9, 1.0], [0.97, 0.0], [1.03, 0.0], [1.1, -1.0]])
+    first, _, early = IF._solve(camp, r, None, IF.IslandSettings(), damped=False)
+    assert first.reason == "the island load flow did not converge" and not early
+    res = IF.island_flow(camp, r)
+    assert res.viable, res.reason
+    assert IF.check_gate(res)["ok"]
+
+
+def test_a_first_answer_without_an_early_limit_keeps_its_reason():
+    camp, r = genset_hub([[0.9, 0.45], [0.97, 0.45], [0.97, -0.45], [1.1, -0.45]])
+    assert IF._solve(camp, r, None, IF.IslandSettings(), damped=True)[0].reason == "the outer loops did not settle"
+    assert IF.island_flow(camp, r).reason == "the island load flow did not converge"
+
+
+def two_batteries_and_a_genset(load_mvar, q2, i_max):
+    s = two_gfm(0.04, q2=q2)
+    u, w = s["campus"]["units"], weak_hub(load_mvar=load_mvar, pv_mva=100.0)["campus"]["units"]
+    u["LOAD"], u["PV"] = w["LOAD"], w["PV"]
+    u["G"] = {**copy.deepcopy(campus_spec()["campus"]["units"]["GEN1"]), "bus": "A", "island": genset()}
+    for b in ("B1", "B2"):
+        u[b]["island"]["i_max_pu"] = t(i_max)
+    r = pd.DataFrame({"unit_id": ["LOAD", "B1", "B2", "PV", "G"], "p_mw": [-90.0, 0.0, 0.0, 88.0, 0.0], "status": 1})
+    return IF.island_flow(build_campus(s), r)
+
+
+@pytest.mark.parametrize("load_mvar,q2,over", [(88.0, 4.0, ["B1", "B2"]), (82.0, 5.0, ["B1"])])
+def test_two_genuine_current_limits_are_found_together_or_one_after_the_other(load_mvar, q2, over):
+    """``over``: the batteries past 1.2 * 22 MVA * U at the point where the
+    laws settle with no limit in the way. With q2 = 5 % B2 stays below it
+    there, and goes over only once B1 is held."""
+    free = two_batteries_and_a_genset(load_mvar, q2, i_max=50.0)
+    v = free.bus.set_index("bus")["vm_pu"]
+    assert (free.units["saturated"] == "none").all()
+    assert [b for b, bus in (("B1", "A"), ("B2", "B"))
+            if math.hypot(unit(free, b).p_mw, unit(free, b).q_mvar) > 1.2 * 22.0 * v[bus]] == over
+    res = two_batteries_and_a_genset(load_mvar, q2, i_max=1.2)
+    assert unit(res, "B1").saturated == unit(res, "B2").saturated == "current_limit"
+    assert unit(res, "G").saturated == "none"
+    assert IF.check_gate(res)["ok"]
+
+
 # ── verdicts and structure ─────────────────────────────────────────────────
 
 def test_a_voltage_outside_the_band_is_not_viable():
@@ -347,6 +582,19 @@ def test_the_gate_catches_a_reference_off_the_common_frequency_and_fw_off_its_la
     assert not IF.check_gate(bad)["ok"]
 
 
+@pytest.mark.parametrize("uid,column,value,says", [
+    ("PV", "q_mvar", 1e-3, "Q off its law"),
+    ("PV", "p_mw", 200.0, "outside its range"),
+    ("PV", "p_mw", -200.0, "outside its range"),
+    ("B1", "q_mvar", 10.0, "beyond its current limit"),
+])
+def test_the_gate_catches_q_off_the_full_law_and_a_unit_beyond_its_limits(uid, column, value, says):
+    res = IF.island_flow(build_campus(weak_hub()), weak_rows())
+    assert IF.check_gate(res) == {"ok": True, "problems": []}
+    res.units.loc[res.units["unit_id"] == uid, column] += value
+    assert any(p.startswith(uid) and says in p for p in IF.check_gate(res)["problems"])
+
+
 # ── I4b: the grid-connected control-law check ─────────────────────────────
 
 def test_without_island_data_the_control_law_flow_is_todays_campus_flow():
@@ -381,3 +629,11 @@ def test_grid_connected_a_gfm_holds_its_dispatched_p_and_its_q_follows_its_droop
     g = law.units.set_index("unit_id").loc["GEN1"]
     assert g.p_mw == pytest.approx(5.0) and g.q_mvar == pytest.approx(0.0, abs=1e-9)
     assert law.label == "steady-state screening"
+
+
+def test_a_control_law_flow_that_runs_out_of_rounds_has_not_converged():
+    curve = [[0.95, 0.5], [1.05, -0.5]]
+    camp = build_campus(spec(pv_island={"control": "gfl_qu", "pf_rated": t(0.95), "qu_points": t(curve)}))
+    assert IF.control_law_flow(camp, rows()).converged
+    law = IF.control_law_flow(camp, rows(), settings=IF.IslandSettings(max_iter=1))
+    assert not law.converged and math.isnan(law.pcc_q_mvar) and law.units.empty

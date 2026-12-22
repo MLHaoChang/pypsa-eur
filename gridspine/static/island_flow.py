@@ -30,6 +30,11 @@ output P0, then opens the PCC and solves the island the units form:
   curve (a negative cos phi absorbs); ``gfl_fw`` adds
   -K_fw * sign(Δf) * max(0, |Δf| - db), capped at ``fw_p_limit_mw``. The
   common Δf is a fixed point that includes that response.
+* **Steep Q(U) curves.** On a weak bus the undamped law can jump between two
+  Q values. The hour is then solved again with Q damped and the limits judged
+  only once the laws have settled (``island_flow``). "Did not settle" is
+  reported only when that pass finds no point that meets every law in full.
+  Active power (frequency-watt) is not damped.
 * A converter or genset **without island data** stays a PQ injection at its
   dispatch, as on today's campus; it cannot form the island. A UPS keeps its
   battery dispatch and feeds no fault.
@@ -59,6 +64,9 @@ LABEL = "steady-state screening"
 #: The reference roles; "fixed" is a reference held at its P0 while an
 #: isochronous genset sets the frequency.
 _REF = ("reference", "fixed")
+#: Set-points this close to those of two rounds ago (MW, Mvar) are a loop that
+#: jumps between two values: it would do so for ever.
+_REPEAT_MW = 1e-9
 
 
 @dataclasses.dataclass(frozen=True)
@@ -207,7 +215,39 @@ def _fw_delta(values, df):
 
 def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandFlow:
     """The island the units form at this hour (see the module docstring).
-    ``online`` is the set of unit ids in the island; None means every unit."""
+    ``online`` is the set of unit ids in the island; None means every unit.
+
+    The first pass applies every law and every limit at once, undamped. Its
+    answer stands when no limit was taken while the laws still moved. Else a
+    second pass starts from the beginning, damps Q and judges the limits only
+    once the laws have settled: Q may have jumped between two values (a steep
+    Q(U) curve on a weak bus), or an overshoot may have taken a source to a
+    limit it does not reach. The first answer is returned unchanged when the
+    second finds the same limits. When the second does not settle, nothing
+    confirms a limit the first took too early, so neither "holds" nor a
+    refusal that rests on it stands; a first answer without one keeps its
+    reason."""
+    first, settled, early = _solve(campus, rows, online, settings, damped=False)
+    if settled and not early:
+        return first
+    second, confirmed, _ = _solve(campus, rows, online, settings, damped=True)
+    same = first.reason == second.reason and first.units["saturated"].equals(second.units["saturated"])
+    return first if same or not (confirmed or early) else second
+
+
+def _damped(w, last, now):
+    """The share of the next Q step: the secant through the last two rounds'
+    law errors, at most the full step."""
+    if last is None or last == now:
+        return w
+    return min(1.0, w * last / (last - now)) if last * now < 0 or abs(now) < abs(last) else w
+
+
+def _solve(campus, rows, online, settings, damped):
+    """One pass of the outer loops, with its own ``max_iter`` rounds:
+    ``(result, settled, early)``. ``settled``: the loops came to an end, on an
+    operating point or with every source at its limit. ``early``: a limit was
+    taken while a law still moved."""
     net, plan, (sgen_idx, load_idx) = _build(campus, rows, online, settings)
     f0 = float(net.f_hz)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
@@ -215,18 +255,27 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
     saturated = {uid: "none" for uid in refs.index}
     if refs.empty:
         return _result(net, plan, settings, False, "no reference: no grid-forming converter or genset can form the island",
-                       math.nan, math.nan, saturated, converged=False)
+                       math.nan, math.nan, saturated, converged=False), True, False
     fixed_pq = {}            # uid -> (p, q) for references held at a limit as PQ sources
     limited = {}             # uid -> (sgen index, terminal bus, P/S, Q/S, i_max * S_n)
     df = 0.0
     gfl = plan[plan["role"] == "gfl"]
+    early = False            # a limit was taken while a law still moved
+    share = dict.fromkeys(gfl.index, 1.0)    # damped: the share of the Q step taken
+    error = dict.fromkeys(gfl.index)         # damped: the Q law's error in the round before
+    before = []              # undamped: every set-point of the rounds since the last limit (the slack
+                             # and the held references change only with a limit)
+
+    def unsettled():
+        return _result(net, plan, settings, False, "the outer loops did not settle", df, math.nan, saturated,
+                       converged=False), False, early
 
     for _ in range(settings.max_iter):
         active = [u for u in refs.index if saturated[u] == "none"]
         if not active:
             return _result(net, plan, settings, False,
                            "every grid-forming source is at its limit: the island cannot carry the hour",
-                           df, math.nan, saturated, converged=False)
+                           df, math.nan, saturated, converged=False), True, early
         iso = [u for u in active if refs.at[u, "iso"]]
         slack = iso or active
         for uid in refs.index:
@@ -239,7 +288,7 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
             pp.runpp(net, distributed_slack=True)
         except pp.LoadflowNotConverged:
             return _result(net, plan, settings, False, "the island load flow did not converge",
-                           math.nan, math.nan, saturated, converged=False)
+                           math.nan, math.nan, saturated, converged=False), False, early
 
         changed = False
         # frequency from the slack references
@@ -249,6 +298,27 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
             u0 = slack[0]
             dp = float(net.res_gen.at[gen_idx[u0], "p_mw"]) - refs.at[u0, "p0_mw"]
             df = -dp / (refs.at[u0, "k_weight"] / f0)
+        # grid-following laws at this frequency and voltage
+        step = {}
+        for uid, r in gfl.iterrows():
+            i = sgen_idx[uid]
+            values = r["block"]["values"]
+            p = r["p0_mw"]
+            if r["block"]["control"] == "gfl_fw":
+                p = r["p0_mw"] + _fw_delta(values, df)
+            vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
+            q = _q_law(r, p, vt)
+            if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:
+                step[uid] = (p, q)
+        if damped and step:
+            for uid, (p, q) in step.items():
+                i = sgen_idx[uid]
+                now = q - float(net.sgen.at[i, "q_mvar"])
+                share[uid] = _damped(share[uid], error[uid], now)
+                error[uid] = now
+                net.sgen.at[i, "p_mw"] = p
+                net.sgen.at[i, "q_mvar"] += share[uid] * now
+            continue
         # limits on the slack references
         for uid in slack:
             gi = gen_idx[uid]
@@ -277,6 +347,9 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
                     saturated[uid] = "current_limit"
                     changed = True
         if changed:
+            early = early or bool(step)
+            error = dict.fromkeys(gfl.index)
+            before = []
             continue
         # a current-limited source carries i_max * S_n at the voltage it ends up at
         for uid, (si, term, cp, cq, s_cap) in limited.items():
@@ -285,30 +358,25 @@ def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandF
                 net.sgen.at[si, "p_mw"], net.sgen.at[si, "q_mvar"] = cp * s_now, cq * s_now
                 fixed_pq[uid] = (cp * s_now, cq * s_now)
                 changed = True
-        # grid-following laws at this frequency and voltage
-        for uid, r in gfl.iterrows():
+        for uid, (p, q) in step.items():
             i = sgen_idx[uid]
-            values = r["block"]["values"]
-            p = r["p0_mw"]
-            if r["block"]["control"] == "gfl_fw":
-                p = r["p0_mw"] + _fw_delta(values, df)
-            vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
-            q = _q_law(r, p, vt)
-            if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:
-                net.sgen.at[i, "p_mw"], net.sgen.at[i, "q_mvar"] = p, q
-                changed = True
+            net.sgen.at[i, "p_mw"], net.sgen.at[i, "q_mvar"] = p, q
+            changed = True
         if not changed:
             break
+        before.append(net.sgen[["p_mw", "q_mvar"]].to_numpy(copy=True))
+        if not damped and len(before) > 2 and abs(before[-1] - before[-3]).max() < _REPEAT_MW:
+            return unsettled()
     else:
-        return _result(net, plan, settings, False, "the outer loops did not settle", df, math.nan, saturated,
-                       converged=False)
+        return unsettled()
 
     dp_ac = 0.0
     for uid in refs.index:
         gi = gen_idx[uid]
         p = fixed_pq[uid][0] if uid in fixed_pq else float(net.res_gen.at[gi, "p_mw"])
         dp_ac += p - refs.at[uid, "p0_mw"]
-    return _result(net, plan, settings, True, None, df, dp_ac, saturated, converged=True, fixed_pq=fixed_pq)
+    res = _result(net, plan, settings, True, None, df, dp_ac, saturated, converged=True, fixed_pq=fixed_pq)
+    return res, True, early
 
 
 def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged, fixed_pq=None):
@@ -337,13 +405,20 @@ def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged
                 and not bool(net.gen.at[gen_idx[uid], "slack"])):
             role = "fixed"
         loading = math.hypot(p, q) / r["s_n"] * 100.0 if r["kind"] != "load" and r["s_n"] == r["s_n"] and r["s_n"] else math.nan
-        lo, hi = _p_range(r) if r["role"] == "reference" else (math.nan, math.nan)
+        lo, hi = _p_range(r) if r["role"] in ("reference", "gfl") else (math.nan, math.nan)
         fw = r["block"]["values"] if r["role"] == "gfl" and r["block"].get("control") == "gfl_fw" else {}
+        q_law = s_max = math.nan
+        if converged and r["role"] in ("reference", "gfl"):
+            vt = float(net.res_bus.at[int(net.sgen.at[sgen_idx[uid], "bus"]), "vm_pu"])
+            if r["role"] == "gfl":
+                q_law = _q_law(r, p, vt)
+            elif r["kind"] in CONVERTER_KINDS and "i_max_pu" in r["block"]["values"]:
+                s_max = r["block"]["values"]["i_max_pu"] * r["s_n"] * vt
         rows.append({"unit_id": uid, "kind": r["kind"], "control": r["control"], "role": role,
                      "p0_mw": r["p0_mw"], "p_mw": p, "q_mvar": q,
                      "k_mw_per_hz": r["k_weight"] / f0 if r["k_weight"] == r["k_weight"] else math.nan,
                      "saturated": saturated.get(uid, "none"), "loading_pct": loading,
-                     "p_min_mw": lo, "p_max_mw": hi,
+                     "p_min_mw": lo, "p_max_mw": hi, "q_law_mvar": q_law, "s_max_mva": s_max,
                      "fw_k_mw_per_hz": fw.get("fw_k_mw_per_hz", math.nan),
                      "fw_deadband_hz": fw.get("fw_deadband_hz", math.nan),
                      "fw_p_limit_mw": fw.get("fw_p_limit_mw", math.nan)})
@@ -383,7 +458,10 @@ def _result(net, plan, settings, viable, reason, df, dp_ac, saturated, converged
 def check_gate(res, tol_hz=1e-4) -> dict:
     """The per-unit consistency gate (plan N10): every unsaturated reference
     on the slack sits at the one Δf (-ΔP_i / K_i), every saturated one is at
-    its limit, and every frequency-watt unit sits on its law at that Δf."""
+    its limit, every frequency-watt unit sits on its law at that Δf, every
+    grid-following unit sits on its full Q law at its own terminal voltage,
+    and no reference or grid-following unit is beyond its power range or its
+    current limit."""
     u = res.units
     problems = []
     for _, r in u[(u["role"] == "reference") & (u["saturated"] == "none")].iterrows():
@@ -399,6 +477,13 @@ def check_gate(res, tol_hz=1e-4) -> dict:
         law = max(-r["fw_p_limit_mw"], min(r["fw_p_limit_mw"], law))
         if abs((r["p_mw"] - r["p0_mw"]) - law) > 1e-4:
             problems.append(f"{r['unit_id']}: frequency-watt off its law ({r['p_mw'] - r['p0_mw']:.6f} against {law:.6f})")
+    for _, r in u.iterrows():
+        if abs(r["q_mvar"] - r["q_law_mvar"]) > 1e-4:
+            problems.append(f"{r['unit_id']}: Q off its law ({r['q_mvar']:.6f} against {r['q_law_mvar']:.6f})")
+        if r["p_mw"] > r["p_max_mw"] + 1e-4 or r["p_mw"] < r["p_min_mw"] - 1e-4:
+            problems.append(f"{r['unit_id']}: {r['p_mw']:.6f} MW is outside its range")
+        if math.hypot(r["p_mw"], r["q_mvar"]) > r["s_max_mva"] + 1e-4:
+            problems.append(f"{r['unit_id']}: beyond its current limit")
     return {"ok": not problems, "problems": problems}
 
 
@@ -420,7 +505,9 @@ def control_law_flow(campus, rows, settings=IslandSettings()) -> ControlLawFlow:
     dispatched P and V0; a grid-following unit follows its Q law; a genset
     stays in power-factor control; a unit without island data stays PQ, as on
     today's campus. The MILP assumes a plant controller that can dispatch any
-    Q inside the capability; the difference to this flow is ledgered."""
+    Q inside the capability; the difference to this flow is ledgered.
+    ``converged`` is False too when the Q laws do not settle: Q is not damped
+    here."""
     net, plan, (sgen_idx, _) = _build(campus, rows, None, settings, island=False)
     gen_idx = dict(zip(net.gen["name"], net.gen.index))
     gfl = plan[plan["role"] == "gfl"]
@@ -439,6 +526,8 @@ def control_law_flow(campus, rows, settings=IslandSettings()) -> ControlLawFlow:
                 changed = True
         if not changed:
             break
+    else:
+        return ControlLawFlow(False, math.nan, math.nan, pd.DataFrame(), pd.DataFrame())
     rows_out = []
     for uid, r in plan.iterrows():
         if r["kind"] == "load":
