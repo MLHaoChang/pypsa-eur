@@ -96,7 +96,7 @@ describe('site coordinates', () => {
     expect(lines[1].warn).toBe(false)
     expect(outcomeNote({ ...stale, timezone: 'set' })).toEqual([])
     expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'updated', critical_bus: { before_mw: 34.49, after_mw: 34.42, short_mw: 0 } }))
-      .toEqual([{ text: 'The critical bus now carries the IT load with its losses: peak 34.5 MW before, 34.4 MW now. Undo restores it.', warn: false }])
+      .toEqual([{ text: 'Coordinates saved.', warn: false }, { text: 'The critical bus now carries the IT load with its losses: peak 34.5 MW before, 34.4 MW now. Undo restores it.', warn: false }])
     expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'skipped', ambient_reason: 'a study is running on this project.' }).map(l => l.text))
       .toContain('The ambient temperature was not re-derived: a study is running on this project.')
   })

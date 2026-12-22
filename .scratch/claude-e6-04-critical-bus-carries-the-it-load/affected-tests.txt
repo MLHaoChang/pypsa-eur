@@ -78,3 +78,9 @@ tests/test_firm_power_template.py  PASS  1p 0f  84s
 tests/test_flow_connection_limit.py  PASS  34p 0f  40s
 tests/test_grid_code_setting.py  PASS  32p 0f  59s
 tests/test_energy_hub_critical_feeder.py  PASS  41p 0f  187s
+tests/test_grid_template_scope.py  PASS  11p 0f  34s
+tests/test_grid_readiness_converters.py  PASS  37p 0f  99s
+tests/test_harness_run_shipped.py  PASS  207p 0f  64s
+tests/test_ic_baseline_keeps_fact.py  PASS  15p 0f  55s
+tests/test_import_capacity_p_max_pu.py  PASS  26p 0f  35s
+tests/test_grid_readiness.py  FAIL  200p 1f  231s

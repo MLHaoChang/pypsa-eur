@@ -335,7 +335,7 @@ def _confirm_site(client, name, lat):
 @pytest.mark.parametrize("typed", [False, True])
 def test_confirming_the_site_names_the_bus_it_moved_or_why_it_could_not(client, project, typed):
     name, _ctx = project(typed=typed)
-    out = _confirm_site(client, name, 60.0)
+    out = _confirm_site(client, name, 24.7)
     if typed:
         assert out["ambient"] == "skipped" and "critical_bus" not in out
         assert "the typed critical share is below the IT load" in out["ambient_reason"]

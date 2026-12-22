@@ -98,7 +98,7 @@ describe('LoadSeriesEditor', () => {
     const ambient = { source: 'site_location', entered: [], mean_c: 10, design_day_peak_c: 30, peak_pue: 1.3, peak_facility_mw: 40 }
     eh.getEhTemplate.mockResolvedValue({ dc_load: { spec: { pue_at_design: 1.3, site_latitude: 52, phases: [{ it_mw: 36 }] }, ambient } })
     site.getAnchor.mockResolvedValue({ version: 1, revision: 2, anchor: { lat: 24.7, lng: 46.7, source: 'manual', confirmed: true } })
-    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true })
+    site.setDcLoad.mockResolvedValue({ spec: {}, series_changed: true, critical_bus: { before_mw: 34.49, after_mw: 34.42, short_mw: 0.9 } })
     site.undo.mockResolvedValue({ undone: true, remaining: 0 })
     renderEditor('guided', undefined, 'it_load')
     const fixed = await screen.findByTestId('dc-ambient-fixed')
@@ -106,6 +106,7 @@ describe('LoadSeriesEditor', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Re-derive from the site location' }))
     await waitFor(() => expect(site.setDcLoad).toHaveBeenCalledWith('Site A', { site_latitude: 24.7 }))
     expect((await screen.findByTestId('dc-ambient-rederived')).getAttribute('role')).toBe('status')
+    expect(screen.getByTestId('dc-ambient-rederived').textContent).toContain('peak 34.5 MW before, 34.4 MW now')
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(site.undo).toHaveBeenCalled())
   })
