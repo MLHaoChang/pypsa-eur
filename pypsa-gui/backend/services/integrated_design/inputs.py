@@ -47,22 +47,57 @@ OUTAGE_COLUMNS = (
     "common_mode_rate",
     "common_mode_mttr_hours",
     "common_mode_basis",
+    # Links with the same text fail together.
+    "physical_connection",
+    # On a Generator, ``grid_supply`` is the sign of a grid connection the app cannot place.
+    "eh_role",
 )
-#: The modules that decide how outages become hours.
-RULE_MODULES = tuple(
-    f"services.adequacy.{name}"
-    for name in (
-        "mc",
-        "copt",
-        "critical_feeders",
-        "link_supply",
-        "lole_verdict",
-        "occurrence",
-        "common_cause",
-        "maintenance",
-        "eh_stages",
-    )
+#: The modules that decide how outages become hours. A module one of them imports from the app is here too, or in
+#: ``RULE_HELPERS`` with what they use of it, or named in the test of this list with the reason it changes no figure.
+RULE_MODULES = (
+    *(
+        f"services.adequacy.{name}"
+        for name in (
+            "mc",
+            "mc_zonal",
+            "copt",
+            "critical_feeders",
+            "link_supply",
+            "lole_verdict",
+            "occurrence",
+            "common_cause",
+            "maintenance",
+            "eh_stages",
+            "slack",
+            "energization",
+            "activity",
+            "metrics",
+            "demand",
+            "rbd",
+            "bop",
+            "archetypes",
+            "coupling",
+        )
+    ),
+    "services.solver.bess_roles",
+    "services.solver.storage_inventory",
+    "services.period_utils",
+    "models.energy_hub",
 )
+#: The functions and constants the engine uses of modules that do much else, so an edit elsewhere in them changes nothing.
+RULE_HELPERS = {
+    "services.solver.assumptions": (
+        "_canonical_load_carrier_key",
+        "_LOAD_ELECTRICAL_ALIASES",
+        "_LOAD_HEAT_TOKENS",
+        "_LOAD_HYDROGEN_TOKENS",
+    ),
+    "services.adequacy.eh_study": ("critical_buses",),
+    "services.solver.adequacy": ("_grid_imports",),
+    "services.solver.envelope_floors": ("_flagged",),
+    "services.solver.process_uc": ("_fallback_truthy",),
+    "services.solver.split_storage": ("_tagged",),
+}
 
 
 def _file_names() -> tuple[str, ...]:
@@ -137,7 +172,8 @@ def outage_inputs(n) -> dict[str, dict]:
 
 
 def settings(config) -> dict:
-    """The solver settings that are not the default."""
+    """The solver settings that are not the default. So a default an app update changes does not move this pin: one that
+    changes a figure has to be in the code of ``RULE_MODULES``, or the update has to say so in another way."""
     default = dataclasses.asdict(type(config)())
     own = dataclasses.asdict(config)
     return {k: v for k, v in own.items() if v != default[k]}
@@ -170,17 +206,17 @@ def _digest(value: Any) -> str | None:
         return None
 
 
+def _of_constant(x: Any) -> Any:
+    if isinstance(x, types.CodeType):
+        return _of_code(x)
+    if isinstance(x, frozenset):
+        # A set has no order, and its own differs from one process to the next.
+        return ["set", *sorted(map(repr, x))]
+    return [type(x).__name__, repr(x)]
+
+
 def _of_code(code: types.CodeType) -> list:
     """What ``code`` does, without where it stands in its file, so a comment or a moved function changes nothing."""
-
-    def const(x: Any) -> Any:
-        if isinstance(x, types.CodeType):
-            return _of_code(x)
-        if isinstance(x, frozenset):
-            # A set has no order, and its own differs from one process to the next.
-            return ["set", *sorted(map(repr, x))]
-        return [type(x).__name__, repr(x)]
-
     names = (code.co_names, code.co_varnames, code.co_freevars, code.co_cellvars)
     return [
         code.co_name,
@@ -188,17 +224,22 @@ def _of_code(code: types.CodeType) -> list:
         code.co_exceptiontable.hex(),
         [code.co_argcount, code.co_posonlyargcount, code.co_kwonlyargcount],
         [code.co_flags, *map(list, names)],
-        [const(x) for x in code.co_consts],
+        [_of_constant(x) for x in code.co_consts],
     ]
 
 
 @functools.cache
 def rules() -> str:
-    """The digest of the compiled code of ``RULE_MODULES``, which the packaged app has too."""
+    """The digest of the compiled code of ``RULE_MODULES`` and ``RULE_HELPERS``, which the packaged app has too."""
     out = {}
     for name in RULE_MODULES:
         spec = importlib.util.find_spec(name)
         out[name] = _of_code(spec.loader.get_code(name))
+    for name, used in RULE_HELPERS.items():
+        module = importlib.import_module(name)
+        for x in used:
+            own = getattr(module, x)
+            out[f"{name}.{x}"] = _of_constant(getattr(own, "__code__", own))
     return fingerprint(out)
 
 
