@@ -126,6 +126,23 @@ def test_fixed_leaves_no_size_of_the_last_solve_behind():
     assert n.links.at[M.LINK, "p_nom_opt"] == 58.0
 
 
+def test_the_frozen_transformer_is_one_of_the_planned_capacities():
+    """E8-01: the loop holds it by equal bounds, so the RAM check gets the size the plan pays for; before, a frozen
+    transformer was missing here and the check read the network's entered capacity."""
+    from tests import test_sizing_loop_runner as L
+
+    res = slr.solve_once(
+        L._tiny(),
+        L._config(),
+        L._inputs(),
+        {"cuts": {}, "frozen": {"trafo": 125.0}},
+        reduce=False,
+    )
+    caps = FT.capacities(res["network"], L._tiny())
+    assert caps[("links", "trafo")] == pytest.approx(125.0)
+    assert FT.fixed(L._tiny(), caps).links.at["trafo", "p_nom"] == pytest.approx(125.0)
+
+
 def test_fixed_copies_the_network_with_the_planned_capacities_fixed():
     n = M._campus()
     m = FT.fixed(
