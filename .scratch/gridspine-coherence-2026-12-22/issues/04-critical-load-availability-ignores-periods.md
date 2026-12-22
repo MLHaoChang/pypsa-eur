@@ -61,3 +61,9 @@ The PR needs a second pass, because it changes a headline figure. It needs no se
 - [x] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.
 
 **2026-12-22 · Slice 2** (`claude/staged-fmeca-per-period`). A stored group or window that names an inactive or out-of-period unit is named in the payload and not applied; one that names a unit no longer in the network still refuses. A group with a member out of service that still has two counts those and names the one left out (`common_cause_partial`). A refused period reaches the UI as data (`rbd.NoDiagram.cause`), never as the engine's text. The maintenance block of a staged project is that of the lowest calendar availability, which can be another period than the worksheet's; it names its own. `contingency_dispatch.py` (DC 27) still reads `template_rbd(n)`, for names and rates only.
+
+**2026-12-22 · GK A2 (4) on slice 2, before the PR: both behaviours confirmed, with conditions.**
+
+1. The maintenance block is the period with the lowest calendar availability. (a) When it is not the worksheet's period, its text names both, in the payload, the xlsx, the report and the chat; otherwise the text stays. (b) Those outputs are tested on `_close_call`.
+2. A group with a member out of service keeps its beta for the others. (a) `common_cause_partial` appears only when a group is partial, and the flat pin does not move. (b) A group is in `common_cause_partial` or `common_cause_not_applied`, never both; tested with 3, 2 and 1 of three in service. (c) The top-level list is the worksheet period's.
+3. The refusal as data is fine. (a) The panels, the xlsx, the chat, the report and the workbook read the object the route sends, and the new kind has its own fragment. (b) `NoDiagram` stays a `ValueError` apart from `NoCriticalLoad`, and the error keeps `.models`. (c) The PR body lists what each `except ValueError` around `template_rbd` and `period_rbds` does with the new type.

@@ -324,6 +324,12 @@ def build_fmeca_payload(
             for p, v in views.items()
         })
         calendar = {**views[out]["maintenance"], "period": out}
+        if out != period:
+            calendar["text"] += (
+                f" The calendar figures are those of investment period {out}, the one with the lowest calendar "
+                f"availability; the rows and the system availability above are those of {period}, so the "
+                "difference between them is not the effect of the windows."
+            )
     rows = table["rows"]
     sweep_state, swept = _sweep_reference(sweep_record)
     for r in rows:

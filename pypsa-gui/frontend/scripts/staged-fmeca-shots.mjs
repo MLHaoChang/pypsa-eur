@@ -67,7 +67,7 @@ try {
   await owner.close()
 
   for (const [name, mode, theme, change] of CASES) {
-    const ctx = await browser.newContext({ storageState: auth, viewport: { width: 1440, height: 1400 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
+    const ctx = await browser.newContext({ storageState: auth, viewport: { width: 1440, height: mode === 'expert' ? 2600 : 1400 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
     await ctx.route(u => ['http:', 'https:'].includes(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort())
     await ctx.addInitScript(({ mode, theme, project }) => {
       localStorage.setItem('network-diagram:current-project', project)

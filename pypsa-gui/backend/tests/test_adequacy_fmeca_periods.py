@@ -132,9 +132,55 @@ def test_the_calendar_headline_is_the_lowest_calendar_availability():
     p = payload(n, windows=(window("genset_1", 0, 4000), window("genset_2", 0, 4000)))
     rows = by_period(p)
     assert p["period"] == 2030 and p["maintenance"]["period"] == 2027
-    assert p["maintenance"] == {**rows[2027]["maintenance"], "period": 2027}
+    # Its text names both periods on top (the next test).
+    text = p["maintenance"]["text"]
+    assert p["maintenance"] == {
+        **rows[2027]["maintenance"],
+        "period": 2027,
+        "text": text,
+    }
     assert rows[2027]["maintenance"]["availability"] < rows[2030]["availability"]
     assert rows[2027]["maintenance"]["windows"] == 2
+
+
+def test_a_calendar_of_another_period_names_both_in_every_output(monkeypatch):
+    from services import chat_tools
+    from services.chat_dispatchers import study_chain_reads as D
+    from services.reports import chapters as C
+    from services.study_chain import chat_scope
+
+    windows = (window("genset_1", 0, 8000),)
+    p = payload(_close_call(), windows=windows)
+    assert (p["period"], p["maintenance"]["period"]) == (2030, 2027)
+    text = p["maintenance"]["text"]
+    assert text.startswith(F.MAINTENANCE_TEXT)
+    assert "calendar figures are those of investment period 2027" in text
+    assert "system availability above are those of 2030" in text
+    assert text in _cells(F.fmeca_workbook(p), "About")
+    src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
+    said = "\n".join(
+        C.study_ram_disclosures(C.study_ram_payload(C.STUDY_RAM_FMECA, src))
+    )
+    assert text in said and "investment period 2027. " in said
+    monkeypatch.setattr(chat_scope, "active_project", lambda: None)
+    monkeypatch.setattr(chat_tools, "_route", lambda _h: p)
+    assert D.get_fmeca()["maintenance"]["text"] == text
+    # The same period, or none: the text stays as it is.
+    same = payload(staged(), windows=(window("genset_new_2035"),))
+    assert same["period"] == same["maintenance"]["period"] == 2035
+    flat_block = payload(flat(), windows=windows)["maintenance"]
+    assert same["maintenance"]["text"] == flat_block["text"] == F.MAINTENANCE_TEXT
+
+
+@pytest.mark.parametrize("in_service", [3, 2, 1])
+def test_a_group_is_whole_partial_or_not_applied_never_two_of_them(in_service):
+    members = ("genset_1", "genset_2", "genset_3")
+    n = flat()
+    n.generators.loc[list(members[in_service:]), "active"] = False
+    p = payload(n, (group("G", *members),))
+    partial = [{"group": "G", "out_of_service": list(members[in_service:])}]
+    assert p.get("common_cause_partial") == (partial if in_service == 2 else None)
+    assert p.get("common_cause_not_applied") == (["G"] if in_service == 1 else None)
 
 
 def test_a_period_without_critical_load_is_listed_with_its_reason():
@@ -238,7 +284,9 @@ def test_a_group_short_of_a_member_says_which_one_everywhere():
     n = flat()
     n.generators.loc["genset_3", "active"] = False
     p = payload(n, (group("G", *GENSETS, "genset_3"),))
-    line = "Common-cause group “G” is counted without “genset_3”, which is not in service."
+    line = (
+        "Common-cause group “G” is counted without “genset_3”, which is not in service."
+    )
     assert F.not_applied_lines(p) == [line]
     assert line in _cells(F.fmeca_workbook(p), "About")
     from services.reports import chapters as C
@@ -255,7 +303,12 @@ def test_the_report_never_says_none_after_a_capped_search():
     p["rows"] = [{**r, "spof": False} for r in p["rows"]]
     for capped, said in ((False, "failure: none."), (True, "failure: not established")):
         figs = {**p, "spofs": [], "capped": capped}
-        src = {"state": "current", "figures": figs, "network_revision": 1, "digests": {}}
+        src = {
+            "state": "current",
+            "figures": figs,
+            "network_revision": 1,
+            "digests": {},
+        }
         got = C.study_ram_payload(C.STUDY_RAM_SPOFS, src)
         assert ("capped" in got) is capped
         assert said in " ".join(C.study_ram_disclosures(got))
@@ -438,9 +491,7 @@ def test_the_editors_offer_and_save_elements_of_every_period(
     assert r.json()["detail"]["error_kind"] == "mw_component_not_in_diagram"
 
 
-def test_the_routes_give_the_refused_periods_as_data(
-    client, install_network, ram_dir
-):
+def test_the_routes_give_the_refused_periods_as_data(client, install_network, ram_dir):
     install_network(staged())
     r = client.get("/api/results/fmeca.xlsx")
     assert 'filename="fmeca-2035.xlsx"' in r.headers["content-disposition"]
