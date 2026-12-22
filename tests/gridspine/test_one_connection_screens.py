@@ -64,10 +64,17 @@ def codes(tmp_path_factory):
     ibr = {"value": 0.33, "clause": "test ibr", "source": "assumed"}
     db = {"value": 1.0, "clause": "test deadband", "source": "assumed"}
     narrow = {"value": 1e-6, "clause": "test clearance", "source": "assumed"}
+    # met at most points of the chart, missed at some
+    band = {
+        "points": [[-1.5, -0.5, 0.5], [1.5, -0.5, 0.5]],
+        "clause": "test band",
+        "source": "assumed",
+    }
     extra = {
         "q_v_slope_pct": SLOPE,
         "voltage_deadband_pct": db,
         "q_range_ibr": ibr,
+        "q_capability_pq": band,
         "voltage_control_modes": MODES,
     }
     (d / "droop.yaml").write_text(yaml.safe_dump(_profile(**extra)))
@@ -101,6 +108,7 @@ def test_no_voltage_control_row_passes_on_two_halves(runs, codes):
     # a row that reads the grid code only stays, and no point of the chart passes
     assert a.loc["voltage_control_modes"].equals(b.loc["voltage_control_modes"])
     chart = pd.read_csv(runs[None] / cs.POC_PQ_CSV)
+    assert {"pass", "fail"} <= set(two["chart"]["status"])
     assert "pass" not in set(chart["status"]) and len(chart) == len(two["chart"])
     assert (
         chart.loc[(two["chart"]["status"] == "pass").to_numpy(), "detail"]

@@ -21,6 +21,7 @@ from gridspine.drivers.campus_study import (
     SPLIT_SIZE_NOTE,
     UNJUDGED_NOTE,
     _reactive_not_judged,
+    _sizing_not_judged,
     invest_campus,
 )
 from gridspine.producers.campus import draft_campus
@@ -81,6 +82,12 @@ def test_a_group_that_may_be_half_a_connection_is_not_called_adequate(tmp_path):
     assert table.loc[~pair, "adequate"].astype(str).tolist() == [
         "False"
     ]  # the wind farm's own transformer
+
+
+def test_an_empty_sizing_table_stays_as_it_is():
+    """A site without a transformer, whose two cables may be one connection."""
+    table = pd.DataFrame(columns=["group", "adequate"])
+    assert _sizing_not_judged(None, table, {"A": ["a", "b"]}) is table
 
 
 def test_a_group_that_is_too_small_even_as_two_halves_stays_too_small(tmp_path):
