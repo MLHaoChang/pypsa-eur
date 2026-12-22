@@ -1,0 +1,1337 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The shared records of the integrated design (P0): a result that contradicts itself cannot be built or read, and the
+records have room for every site type the app ships."""
+
+import dataclasses
+import json
+import typing
+
+import pytest
+
+import project_templates.eh_templates as T
+from services.integrated_design import contracts as C
+
+R = dataclasses.replace
+ASSUMED = C.Source(C.ASSUMED, "template value")
+CALC = C.Source(C.CALCULATED, "outage simulation")
+DRAWS = C.Draws(4000, 1, 0.95, 3)
+FRESH = R(DRAWS, seed=2)
+LOLE3 = C.Target("lole", C.CRITICAL_LOAD, "<=", 3.0, "h/yr", ASSUMED)
+H2 = C.Product("h2", "Hydrogen", "t", 9000.0, "t/yr", True, ASSUMED)
+SITE = C.Site("data centre", C.GRID_CONNECTED, ("it_load",))
+GOAL = C.Goal(C.CAPEX, (LOLE3,))
+INPUTS = {k: f"{k}-1" for k in C.SITE_INPUTS}
+VERSION = C.site_version(INPUTS)
+NOTHING, G, B, GB, GG, GGB = (
+    C.UnitSet(x)
+    for x in ({}, {"g": 1}, {"b": 1}, {"g": 1, "b": 1}, {"g": 2}, {"g": 2, "b": 1})
+)
+#: Every offered set, cheapest first.
+SETS = (NOTHING, B, G, GB, GG, GGB)
+PRICE = {"g": 10.0, "b": 4.0}
+MISS, HIT, UNSURE = (9.0, 8.0, 10.0), (1.0, 0.5, 2.0), (3.0, 2.0, 4.0)
+
+
+def refused(words):
+    return pytest.raises(C.ContractError, match=words)
+
+
+def candidate(cid="g", **kw):
+    figures = dict(
+        unit_size=10.0,
+        capex_eur=PRICE.get(cid, 0.0),
+        annual_cost_eur=1.0,
+        unavailability=0.03,
+        repair_h=24.0,
+    )
+    base = dict(
+        id=cid,
+        label="Generator",
+        component="Generator",
+        kind="generator",
+        unit="MW",
+        max_units=2,
+        **figures,
+    )
+    base.update(kw)
+    base.setdefault("sources", {k: ASSUMED for k in figures if base.get(k) is not None})
+    return C.Candidate(**base)
+
+
+OFFER = (candidate("g"), candidate("b", kind="storage", max_units=1))
+
+
+def index(value, low, high, name="lole", subject=C.CRITICAL_LOAD, unit="h/yr", **kw):
+    base = dict(value=value, low=low, high=high, draws=DRAWS, counted=("unit", "grid"))
+    return C.Index(name, subject, unit, CALC, **{**base, **kw})
+
+
+def not_judged(name="lole", subject=C.CRITICAL_LOAD, unit="h/yr", **kw):
+    base = dict(state=C.NOT_JUDGED, reason="the model has hourly steps")
+    return C.Index(name, subject, unit, CALC, **{**base, **kw})
+
+
+def design(units, version=VERSION, baseline=C.FIRST_DIMENSIONED):
+    return C.design_version(version, baseline, units)
+
+
+def row(units, *indices, goal=GOAL, site=SITE, **kw):
+    capex = kw.pop("capex", sum(k * PRICE[c] for c, k in units.counts.items()))
+    where = design(units, **{k: kw.pop(k) for k in ("version", "baseline") if k in kw})
+    return C.evaluated(where, site, goal, capex, 0.0, indices, **kw)
+
+
+def rows(*ranges, sets=SETS, **kw):
+    return tuple(row(u, index(*r), **kw) for u, r in zip(sets, ranges))
+
+
+def steps(**changed):
+    status = {**dict.fromkeys(C.STEPS, C.DONE), "outage_load_flow": C.NOT_RUN}
+    status.update(changed)
+    return tuple(
+        C.Step(k, s, "engine", "1", 1.0, reason=None if s == C.DONE else "why")
+        for k, s in status.items()
+    )
+
+
+CODE = C.Pinned("a grid code", INPUTS["grid_code"])
+STRATEGY = C.Pinned("follows the grid", "s1")
+NO_LOAD_FLOW = C.LeftOut("outage_load_flow", "No load flow.", C.WORSE)
+UNCOVERED = C.LeftOut(C.COVERAGE, "The share judged is not worked out.", C.EITHER)
+
+
+def compliance(where, status=C.PASS, **kw):
+    check = C.Check("v", "Voltage", status, "why", "campus study", CALC)
+    base = dict(checks=(check,), grid_code=CODE, strategy=STRATEGY)
+    return C.Compliance(where, status, **{**base, **kw})
+
+
+def upgrade(sets, outcome, chosen, goal=GOAL, confirm=True, **kw):
+    fresh = tuple(R(i, draws=FRESH) if i.draws else i for i in sets[chosen].indices)
+    base = dict(
+        curves=tuple(C.curve_of(sets, t) for t in goal.targets),
+        of=6,
+        confirmed=R(sets[chosen], indices=fresh) if confirm else None,
+    )
+    return C.Upgrade(chosen, tuple(sets), outcome=outcome, **{**base, **kw})
+
+
+def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
+    sets = sets or rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    up = up or upgrade(sets, outcome, chosen, kw.get("goal", GOAL))
+    base = dict(
+        site_version=VERSION,
+        site=SITE,
+        goal=GOAL,
+        candidates=OFFER,
+        upgrade=up,
+        compliance=compliance(up.row.design),
+        steps=steps(),
+        verdict=C.Verdict(C.NOT_VALIDATED, ("no load flow of the outage states",)),
+        left_out=(NO_LOAD_FLOW, UNCOVERED),
+        time=C.TimeBasis(168, True),
+        money_year=2025,
+        inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
+    )
+    if "baseline" not in kw:
+        kw["baseline"] = C.Baseline(C.FIRST_DIMENSIONED, "its assets", up.simulated[0])
+    return C.Result(**{**base, **kw})
+
+
+def through_json(r):
+    return C.Result.from_dict(json.loads(json.dumps(r.to_dict())))
+
+
+def test_a_result_survives_json_unchanged():
+    assert through_json(result()) == result()
+
+
+# ── versions ─────────────────────────────────────────────────────────────────
+
+
+def test_a_row_has_its_own_design_id_and_the_one_site_id():
+    r = result()
+    ids = [x.design.id for x in r.upgrade.simulated]
+    assert len(set(ids)) == 6
+    assert {x.design.site_id for x in r.upgrade.simulated} == {VERSION.id}
+    assert design(G).id == design(C.UnitSet({"g": 1, "b": 0})).id
+    assert design(G).id != design(G, baseline=C.AS_IS).id
+    assert design(G).id != design(G, C.site_version({**INPUTS, "network": "n2"})).id
+
+
+def test_an_id_is_checked_against_its_content():
+    with refused("site version's id"):
+        R(VERSION, id="0")
+    for change in (dict(id="0"), dict(units=GG), dict(baseline=C.AS_IS)):
+        with refused("design version's id"):
+            R(design(G), **change)
+
+
+@pytest.mark.parametrize("name", C.SITE_INPUTS)
+def test_a_site_version_names_every_input(name):
+    with refused(name):
+        C.site_version({k: v for k, v in INPUTS.items() if k != name})
+    none = {**INPUTS, name: C.NONE}
+    if name in ("island_file", "grid_code"):
+        C.site_version(none)
+    else:
+        with refused(name):
+            C.site_version(none)
+
+
+def test_every_row_is_of_the_one_site_and_starts_from_the_one_baseline():
+    other = C.site_version({**INPUTS, "network": "n2"})
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    with refused("site version"):
+        result((*sets[:5], row(GGB, index(*HIT), version=other)))
+    alien = C.Baseline(
+        C.AS_IS, "x", row(NOTHING, index(*MISS), version=other, baseline=C.AS_IS)
+    )
+    with refused("site version"):
+        result(other_baselines=(alien,))
+    with refused("starts from"):
+        result((*sets[:5], row(GGB, index(*HIT), baseline=C.AS_IS)))
+
+
+def test_compliance_is_of_exactly_the_chosen_set():
+    with refused("chosen set"):
+        result(compliance=compliance(design(GG)))
+    with refused("grid code"):
+        result(compliance=compliance(design(G), grid_code=C.Pinned("x", "other")))
+    with refused("grid code"):
+        result(compliance=compliance(design(G), grid_code=None))
+    with refused("strategy"):
+        compliance(design(G), strategy=None)
+
+
+def test_a_connected_site_names_its_grid_code_and_an_island_need_not():
+    version = C.site_version({**INPUTS, "grid_code": C.NONE})
+    for grid in (C.GRID_ABSENT, C.GRID_CONNECTED):
+        kw = dict(site=R(SITE, grid=grid))
+        sets = rows(MISS, MISS, HIT, HIT, HIT, HIT, version=version, **kw)
+        kw |= dict(site_version=version)
+        kw |= dict(compliance=compliance(design(G, version), grid_code=None))
+        if grid == C.GRID_ABSENT:
+            result(sets, **kw)
+        else:
+            with refused("names its grid code"):
+                result(sets, **kw)
+
+
+# ── what the search shows ────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "ranges,chosen,outcome",
+    [
+        ((HIT, HIT, HIT, HIT, HIT, HIT), 0, C.NOT_NEEDED),
+        ((MISS, MISS, HIT, HIT, HIT, HIT), 2, C.PROVEN),
+        ((MISS, MISS, HIT, MISS, UNSURE, HIT), 2, C.PROVEN),
+        ((MISS, UNSURE, HIT, HIT, HIT, HIT), 2, C.UNDECIDED),
+        ((MISS, MISS, MISS, MISS, MISS, MISS), 5, C.UNREACHABLE),
+        ((MISS, MISS, MISS, MISS, MISS, UNSURE), 5, C.UNDECIDED),
+        ((MISS, MISS, MISS, UNSURE, MISS, MISS), 5, C.UNDECIDED),
+    ],
+)
+def test_the_outcome_is_the_one_the_rows_show(ranges, chosen, outcome):
+    sets = rows(*ranges)
+    assert through_json(result(sets, outcome, chosen)).upgrade.outcome == outcome
+    for other in set(C.OUTCOMES) - {outcome}:
+        with refused(f"show {outcome}"):
+            result(sets, other, chosen)
+
+
+def test_the_chosen_set_is_the_cheapest_answer():
+    with refused("cheapest that is an answer"):
+        result(rows(MISS, HIT, HIT, HIT, HIT, HIT), C.PROVEN, 2)
+
+
+def test_sets_are_left_out_only_above_a_named_limit():
+    sets = rows(MISS, MISS, HIT, sets=SETS[:3])
+    with refused("measured limit"):
+        upgrade(sets, C.PROVEN, 2)
+    with refused("measured limit"):
+        upgrade(sets, C.PROVEN, 2, limit=C.SearchLimit(6, "10 s a set"))
+    limit = C.SearchLimit(5, "10 s a set")
+    result(up=upgrade(sets, C.PROVEN, 2, limit=limit))
+    with refused("more sets"):
+        upgrade(rows(MISS, MISS, HIT, HIT, HIT, HIT), C.PROVEN, 2, of=5)
+    with refused("offer does not match"):
+        result(up=upgrade(sets, C.PROVEN, 2, limit=limit, of=7))
+
+
+def test_proven_needs_every_cheaper_set_simulated():
+    limit = C.SearchLimit(5, "10 s a set")
+    gap = rows(MISS, HIT, HIT, sets=(NOTHING, G, GG))
+    with refused("show undecided"):
+        result(up=upgrade(gap, C.PROVEN, 1, limit=limit))
+    result(up=upgrade(gap, C.UNDECIDED, 1, limit=limit))
+    # All that is left out costs more, so nothing was found to be unreachable.
+    with refused("show undecided"):
+        result(up=upgrade(gap[:1], C.UNREACHABLE, 0, limit=limit))
+
+
+def test_too_many_cheaper_sets_to_walk_through_leave_it_undecided(monkeypatch):
+    monkeypatch.setattr(C, "MAX_SETS", 2)
+    up = upgrade(
+        rows(MISS, MISS, HIT, sets=SETS[:3]),
+        C.PROVEN,
+        2,
+        limit=C.SearchLimit(5, "10 s a set"),
+    )
+    with refused("show undecided"):
+        result(up=up)
+
+
+def test_the_sets_come_cheapest_first_and_once():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    for wrong in ((sets[0], sets[2], sets[1], *sets[3:]), (sets[0], *sets[:5])):
+        with refused("cheapest first"):
+            result(wrong)
+
+
+def test_equal_cost_is_decided_by_fewer_units_and_then_by_name():
+    a, b = C.UnitSet({"a": 1}), C.UnitSet({"b": 1})
+    keys = [C.cost_key(u, 5.0) for u in (a, b, C.UnitSet({"a": 2}))]
+    assert keys == sorted(keys) and len(set(keys)) == 3
+    assert C.cost_key(b, 4.999) == C.cost_key(b, 5.0001)
+    assert C.cost_key(b, 4.99) < C.cost_key(a, 5.0)
+
+
+def test_a_set_costs_the_sum_of_its_units():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    with refused("sum of its units"):
+        result((*sets[:5], row(GGB, index(*HIT), capex=23.0)))
+
+
+def test_a_lifetime_goal_orders_by_lifetime_cost_and_needs_every_set():
+    goal = C.Goal(C.LIFETIME_COST, (LOLE3,))
+    costs = (5.0, 4.0, -3.0, 2.0, 1.0, 0.0)
+    sets = [
+        row(
+            u,
+            index(*(MISS if u in (NOTHING, B) else HIT)),
+            goal=goal,
+            lifetime_cost_eur=c,
+        )
+        for u, c in zip(SETS, costs)
+    ]
+    order = sorted(sets, key=lambda r: r.lifetime_cost_eur)
+    base = C.Baseline(C.FIRST_DIMENSIONED, "x", sets[0])
+    result(order, C.PROVEN, 0, goal=goal, baseline=base)
+    with refused("cheapest first"):
+        result(sets, C.PROVEN, 2, goal=goal, baseline=base)
+    with refused("no lifetime cost"):
+        result(
+            [*order[:5], R(order[5], lifetime_cost_eur=None)],
+            C.PROVEN,
+            0,
+            goal=goal,
+            baseline=base,
+        )
+    some = upgrade(order[:3], C.PROVEN, 0, goal, limit=C.SearchLimit(5, "x"))
+    with refused("show undecided"):
+        result(up=some, goal=goal, baseline=base)
+
+
+def test_the_answer_is_the_confirmation_on_fresh_draws():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    up = upgrade(sets, C.PROVEN, 2)
+    assert result(up=up).upgrade.answer is up.confirmed and up.row is sets[2]
+    with refused("show undecided"):
+        result(up=R(up, confirmed=None))
+    with refused("fresh draws"):
+        result(up=R(up, confirmed=sets[2]))
+    with refused("of the chosen set"):
+        result(up=R(up, confirmed=upgrade(sets, C.PROVEN, 3).confirmed))
+    unsure = R(up, confirmed=row(G, index(*UNSURE, draws=FRESH)))
+    with refused("show undecided"):
+        result(up=unsure)
+    assert (
+        result(up=R(unsure, outcome=C.UNDECIDED)).upgrade.answer.goal_state
+        == C.NOT_DECIDED
+    )
+
+
+def test_exact_figures_need_no_confirmation():
+    exact = [
+        row(u, index(v, v, v, draws=None, proof="closed form"))
+        for u, v in zip(SETS, (9, 9, 1, 1, 1, 1))
+    ]
+    result(up=upgrade(exact, C.PROVEN, 2, confirm=False))
+
+
+def test_a_set_that_cannot_serve_its_load_is_no_answer():
+    sets = list(rows(MISS, MISS, HIT, HIT, HIT, HIT))
+    for dispatch, outcome in ((C.NOT_SERVED, C.PROVEN), (C.NOT_SOLVED, C.UNDECIDED)):
+        sets[2] = row(G, index(*HIT), dispatch=dispatch, dispatch_reason="sheds load")
+        up = result(tuple(sets), outcome, 3).upgrade
+        assert up.curves == ((0, 3),)
+    with refused("not_served"):
+        row(G, index(*HIT), dispatch=C.NOT_SERVED)
+
+
+ISLAND = C.ProjectLimit("island", "Runs 24 h as an island", ASSUMED)
+
+
+def limited(*states):
+    marks = {
+        s: (
+            C.LimitCheck(
+                "island", s, "" if s == C.HELD else "too small", 10.0, 20.0, "MW"
+            ),
+        )
+        for s in C.LIMIT_STATES
+    }
+    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+    return [row(u, index(*r), limits=marks[s]) for u, r, s in zip(SETS, ranges, states)]
+
+
+def test_a_set_that_breaks_a_project_limit_is_marked_and_never_proposed():
+    broken, held, open_ = C.BROKEN, C.HELD, C.NOT_JUDGED
+    sets = limited(broken, broken, broken, broken, held, held)
+    up = upgrade(sets, C.PROVEN, 4, without_limits=2)
+    r = result(up=up, limits=(ISLAND,))
+    assert through_json(r) == r
+    assert r.upgrade.simulated[r.upgrade.without_limits].breaks == ("island",)
+    with refused("cheapest that is an answer"):
+        result(up=upgrade(sets, C.PROVEN, 2, without_limits=2), limits=(ISLAND,))
+    for wrong in (None, 3):
+        with refused("without the project's limits"):
+            result(up=R(up, without_limits=wrong), limits=(ISLAND,))
+    with refused("unknown limit"):
+        result(up=up)
+    with refused("not held to a limit"):
+        result(up=up, limits=(ISLAND, R(ISLAND, id="other")))
+    sets = limited(broken, broken, open_, held, held, held)
+    with refused("show undecided"):
+        result(up=upgrade(sets, C.PROVEN, 3, without_limits=2), limits=(ISLAND,))
+    sets = limited(broken, broken, broken, broken, broken, broken)
+    sets[5] = R(
+        sets[5],
+        limits=limited(*[held] * 6)[5].limits,
+        dispatch=C.NOT_SERVED,
+        dispatch_reason="x",
+    )
+    with refused("that others hold"):
+        result(up=upgrade(sets, C.UNREACHABLE, 4, without_limits=2), limits=(ISLAND,))
+    result(up=upgrade(sets, C.UNREACHABLE, 5, without_limits=2), limits=(ISLAND,))
+    with refused("why a limit"):
+        C.LimitCheck("island", C.BROKEN)
+
+
+def test_the_set_without_upgrades_is_the_baseline():
+    base = C.Baseline(C.FIRST_DIMENSIONED, "x", row(NOTHING, index(*HIT)))
+    with refused("is the baseline"):
+        result(baseline=base)
+
+
+def test_a_curve_is_the_one_the_rows_give():
+    up = upgrade(rows(MISS, MISS, HIT, HIT, HIT, HIT), C.PROVEN, 2)
+    assert up.curves == ((0, 2),)
+    for wrong in ((), ((2, 0),), ((0, 2, 2),), ((0, 1, 2),)):
+        with refused("curve"):
+            result(up=R(up, curves=wrong))
+
+
+def test_a_curve_leaves_out_sets_another_beats():
+    def curve(target, values, **kw):
+        sets = [row(u, index(v, 0.0, 9.0, **kw)) for u, v in zip(SETS, values)]
+        return C.curve_of(sets, target)
+
+    assert curve(LOLE3, (9.0, 4.0, 5.0, 4.0, 1.0)) == (0, 1, 4)
+    share = dict(
+        name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT
+    )
+    target = C.Target(
+        "share_delivered", C.EXPORT, ">=", 0.9, "share", ASSUMED, share_of=C.OF_CONTRACT
+    )
+    sets = [row(u, index(v, 0.0, 1.0, **share)) for u, v in zip(SETS, (0.5, 0.4, 0.8))]
+    assert C.curve_of(sets, target) == (0, 2)
+    assert C.curve_of([row(G, not_judged())], LOLE3) == ()
+    assert C.curve_of([row(G, index(*HIT, duration=C.LONG))], LOLE3) == ()
+    two = row(G, index(1, 0, 2, period="a"), index(5, 4, 6, period="b"))
+    assert C.curve_of([row(NOTHING, index(4, 3, 5)), two], LOLE3) == (0,)
+
+
+def test_without_a_goal_there_is_nothing_to_search_for():
+    goal = C.Goal(C.CAPEX)
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT, goal=goal)
+    r = result(sets, C.NO_GOAL, 0, goal=goal)
+    assert r.upgrade.answer.goal_state == C.NO_GOAL and r.upgrade.curves == ()
+    with refused("nothing to add"):
+        result(sets, C.NO_GOAL, 2, goal=goal)
+
+
+# ── a long result, cut ───────────────────────────────────────────────────────
+
+
+def test_a_cut_result_keeps_what_the_answer_rests_on_and_the_true_numbers():
+    whole = result(rows(MISS, MISS, MISS, MISS, HIT, HIT), C.PROVEN, 4)
+    assert C.cut(whole, 6) is whole
+    small = C.cut(whole, 4)
+    up = small.upgrade
+    assert [r.units for r in up.simulated] == [NOTHING, B, G, GG]
+    assert (up.count, up.cut.cheaper, up.outcome) == (6, 4, C.PROVEN)
+    assert up.row == whole.upgrade.row and up.answer == whole.upgrade.answer
+    assert through_json(small) == small
+    assert C.cut(small, 5) is small
+
+
+def test_a_cut_result_keeps_the_undecided_set_and_the_one_without_limits():
+    unsure = C.cut(result(rows(MISS, MISS, MISS, UNSURE, HIT, HIT), C.UNDECIDED, 4), 4)
+    assert GB in [r.units for r in unsure.upgrade.simulated]
+    sets = limited(*[C.BROKEN] * 5, C.HELD)
+    up = upgrade(sets, C.PROVEN, 5, without_limits=2)
+    small = C.cut(result(up=up, limits=(ISLAND,)), 1).upgrade
+    assert len(small.simulated) == 4
+    assert small.simulated[small.without_limits].units == G
+
+
+def test_the_numbers_of_a_cut_result_fit_its_rows():
+    up = C.cut(result(rows(MISS, MISS, MISS, MISS, HIT, HIT), C.PROVEN, 4), 4).upgrade
+    for simulated, cheaper in ((4, 3), (6, 2), (6, 6)):
+        with refused("numbers of a cut result"):
+            R(up, cut=C.Cut(simulated, cheaper))
+    limit = C.SearchLimit(4, "x")
+    left_out = R(up, cut=C.Cut(5, 4), limit=limit)
+    result(up=left_out)
+    with refused("show undecided"):
+        result(up=R(up, cut=C.Cut(5, 3), limit=limit))
+
+
+# ── steps and the verdict ────────────────────────────────────────────────────
+
+
+def test_a_result_has_every_step_in_order():
+    for wrong in ((), steps()[:3], (*steps()[1:], steps()[0]), (*steps(), steps()[0])):
+        with refused("steps in order"):
+            result(steps=wrong)
+    with refused("step's name"):
+        C.Step("other", C.DONE, "engine", "1", 1.0)
+    for status in (C.STOPPED, C.FAILED, C.NOT_RUN):
+        with refused("reason"):
+            C.Step("upgrade", status, "engine", "1", 1.0)
+
+
+@pytest.mark.parametrize("name", ["baseline", "upgrade"])
+def test_an_outcome_needs_its_steps_done(name):
+    with refused("show undecided"):
+        result(steps=steps(**{name: C.STOPPED}))
+    result(outcome=C.UNDECIDED, steps=steps(**{name: C.STOPPED}))
+
+
+def test_an_outcome_needs_the_baseline():
+    none = C.Baseline(C.FIRST_DIMENSIONED, "x", None, reason="no solution")
+    with refused("show undecided"):
+        result(baseline=none)
+    result(outcome=C.UNDECIDED, baseline=none)
+
+
+def valid(**kw):
+    judged = [
+        row(u, index(*r, covered=1))
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+    base = dict(
+        up=upgrade(judged, C.PROVEN, 2),
+        steps=steps(outage_load_flow=C.DONE),
+        verdict=C.Verdict(C.VALIDATED, ()),
+        left_out=(C.LeftOut("spare", "Spare parts.", C.BETTER),),
+    )
+    return result(**{**base, **kw})
+
+
+def test_validated_needs_the_goal_every_check_every_step_and_every_state():
+    assert valid().verdict.state == C.VALIDATED
+    up = valid().upgrade
+    part = R(
+        up, confirmed=row(G, index(1, 0.5, 2, covered=0.9, unjudged=0.5, draws=FRESH))
+    )
+    unsure = [row(u, index(*UNSURE, covered=1)) for u in SETS]
+    for change in (
+        dict(compliance=compliance(design(G), C.OPEN)),
+        dict(compliance=compliance(design(G), C.FAIL)),
+        *(
+            dict(steps=steps(**{"outage_load_flow": C.DONE, k: C.STOPPED}))
+            for k in ("outage_load_flow", "compliance")
+        ),
+        dict(left_out=(NO_LOAD_FLOW,)),
+        dict(left_out=(R(NO_LOAD_FLOW, effect=C.EITHER),)),
+        dict(up=part),
+        dict(up=upgrade(unsure, C.UNDECIDED, 0)),
+    ):
+        with refused("validated only"):
+            valid(**change)
+
+
+def test_a_reached_goal_may_stand_beside_not_validated():
+    r = result()
+    assert r.upgrade.answer.goal_state == C.REACHED
+    assert r.verdict.state == C.NOT_VALIDATED
+
+
+def test_a_verdict_has_a_reason_exactly_when_it_is_not_validated():
+    for state, reasons in (
+        (C.NOT_VALIDATED, ()),
+        (C.VALIDATED, ("x",)),
+        (C.NOT_VALIDATED, (" ",)),
+    ):
+        with refused("reason"):
+            C.Verdict(state, reasons)
+
+
+def test_what_is_left_out_says_which_way_it_moves_the_figures():
+    with refused("effect"):
+        C.LeftOut("x", "X.", "makes it worse")
+
+
+# ── targets and figures ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "low,high,state",
+    [
+        (0.1, 3.0, C.REACHED),
+        (3.1, 5.0, C.NOT_REACHED),
+        (2.0, 4.0, C.NOT_DECIDED),
+        (3.0, 4.0, C.NOT_DECIDED),
+    ],
+)
+def test_a_target_is_decided_only_when_the_range_is_on_one_side(low, high, state):
+    assert C.target_state(LOLE3, index(low, low, high)) == state
+
+
+@pytest.mark.parametrize(
+    "low,high,state",
+    [(0.97, 0.99, C.REACHED), (0.5, 0.96, C.NOT_REACHED), (0.9, 0.97, C.NOT_DECIDED)],
+)
+def test_a_share_has_to_be_at_least_its_limit(low, high, state):
+    kw = dict(unit="share", share_of=C.OF_NO_FAILURES)
+    target = C.Target("share_delivered", C.EXPORT, ">=", 0.97, source=ASSUMED, **kw)
+    figure = index(low, low, high, "share_delivered", C.EXPORT, **kw)
+    assert C.target_state(target, figure) == state
+
+
+def test_each_scope_has_its_own_outcome():
+    """A microgrid: the whole site reaches its goal, the hospital does not."""
+    goal = C.Goal(C.CAPEX, (R(LOLE3, subject=C.ALL_LOAD, limit=20.0), LOLE3))
+    both = (index(9, 8, 10, subject=C.ALL_LOAD), index(9, 8, 10))
+    sets = tuple(row(u, *both, goal=goal) for u in SETS)
+    r = through_json(result(sets, C.UNREACHABLE, 0, goal=goal))
+    assert r.upgrade.answer.target_states == (C.REACHED, C.NOT_REACHED)
+    assert r.upgrade.answer.goal_state == C.NOT_REACHED
+    assert len(r.upgrade.curves) == 2
+    with refused("does not match its figures"):
+        result(
+            tuple(R(s, target_states=(C.REACHED,) * 2) for s in sets),
+            C.UNREACHABLE,
+            0,
+            goal=goal,
+        )
+
+
+def test_a_goal_has_one_limit_per_scope():
+    with refused("limit for each scope"):
+        C.Goal(C.CAPEX, (LOLE3, R(LOLE3, limit=5.0)))
+    with refused("minimised"):
+        C.Goal("emissions")
+
+
+def test_a_goal_holds_in_every_period_and_is_never_averaged():
+    periods = (C.Period("2027", 3), C.Period("2030", 5))
+    good, bad = index(*HIT, period="2027"), index(*MISS, period="2030")
+    unsure = index(*UNSURE, period="2030")
+
+    def state(*figures):
+        return C.target_states(GOAL, figures, periods)[0]
+
+    assert state(good, bad) == C.NOT_REACHED
+    assert state(good, unsure) == C.NOT_DECIDED
+    assert state(good) == C.NOT_DECIDED
+    assert state(good, R(good, period="2030")) == C.REACHED
+
+
+def test_a_row_has_a_figure_for_every_target_and_period():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    for other in (
+        index(*HIT, subject=C.ALL_LOAD),
+        index(*HIT, duration=C.SHORT),
+        index(*HIT, name="outage_hours"),
+    ):
+        with refused("missing for a target"):
+            result((*sets[:5], row(GGB, other)))
+    result((*sets[:5], row(GGB, not_judged())))
+    with refused("not a period"):
+        result((*sets[:5], row(GGB, index(*HIT), index(*HIT, period="2040"))))
+
+
+def test_a_figure_that_was_not_judged_never_reaches_a_goal():
+    assert C.target_state(LOLE3, not_judged()) == C.NOT_DECIDED
+
+
+def test_a_figure_without_a_value_has_a_reason_and_is_never_zero():
+    for state in (C.NOT_JUDGED, C.NOT_RUN, C.DOES_NOT_APPLY):
+        with refused("reason"):
+            not_judged(state=state, reason=None)
+        for name in ("value", "low", "high"):
+            with refused("no value"):
+                not_judged(state=state, **{name: 0.0})
+    with refused("no value"):
+        not_judged(causes=(C.Cause(("unit",), 0.0, 0.0, 0.0, True),))
+    with refused("number"):
+        index(None, None, None)
+
+
+def test_no_shortfall_seen_is_not_zero():
+    with refused("range with a width"):
+        index(0.0, 0.0, 0.0)
+    assert C.target_state(LOLE3, index(0.0, 0.0, 4.0)) == C.NOT_DECIDED
+    index(0.0, 0.0, 0.0, draws=None, proof="two units each carry the load")
+    for kw in (dict(draws=None), dict(proof="both"), dict(draws=None, proof=" ")):
+        with refused("exact"):
+            index(0.0, 0.0, 1.0, **kw)
+
+
+def test_the_states_not_judged_are_inside_the_range():
+    part = index(1.0, 0.5, 2.0, covered=0.9)
+    assert C.target_state(LOLE3, part) == C.NOT_DECIDED
+    assert C.target_state(LOLE3, R(part, unjudged=1.0)) == C.REACHED
+    assert C.target_state(LOLE3, R(part, unjudged=1.0, high=3.5)) == C.NOT_DECIDED
+    assert C.target_state(LOLE3, R(part, covered=1)) == C.REACHED
+    with refused("must hold what was not judged"):
+        R(part, unjudged=1.1)
+    with refused("nothing is left unjudged"):
+        R(part, covered=1, unjudged=0.5)
+    share = dict(
+        name="share_delivered", subject=C.EXPORT, unit="share", share_of=C.OF_CONTRACT
+    )
+    index(0.9, 0.7, 0.95, unjudged=0.2, **share)
+    index(0.9, 0.0, 0.95, unjudged=1.0, **share)
+    with refused("must hold what was not judged"):
+        index(0.9, 0.8, 1.0, unjudged=0.2, **share)
+
+
+def test_a_share_judged_that_is_not_known_is_named_as_left_out():
+    with refused("named as left out"):
+        result(left_out=(NO_LOAD_FLOW,))
+    kw = dict(
+        name="co2", subject=C.WHOLE_SITE, unit="t/yr", draws=None, proof="dispatch"
+    )
+    sets = [
+        row(u, index(*r, covered=1), index(5, 5, 5, **kw))
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+    result(sets, left_out=())
+
+
+def test_a_figure_held_back_keeps_a_goal_from_reading_reached():
+    held = dict(held_back=("stored common causes are not counted",))
+    assert C.target_state(LOLE3, index(*HIT, **held)) == C.NOT_DECIDED
+    assert C.target_state(LOLE3, index(*MISS, **held)) == C.NOT_REACHED
+
+
+def test_one_figure_per_scope_and_period():
+    with refused("a figure for each scope"):
+        row(G, index(*HIT), index(*MISS))
+    row(G, index(*HIT), index(*HIT, duration=C.LONG), index(*HIT, period="b"))
+
+
+def test_causes_add_up_and_name_only_what_is_counted():
+    def cause(value, *types, sampled=True):
+        return C.Cause(types, value, 0.0, 9.0, sampled)
+
+    grid, both = cause(2.0, "grid", sampled=False), cause(1.0, "unit", "grid")
+    assert index(3, 2, 4, causes=(grid, both)).causes[0].sampled is False
+    with refused("add up"):
+        index(4, 2, 5, causes=(grid, both))
+    with refused("does not count"):
+        index(2, 1, 4, causes=(cause(2.0, "switch"),))
+    with refused("each cause"):
+        index(2, 1, 4, causes=(both, cause(1.0, "grid", "unit")))
+    with refused("no causes"):
+        index(
+            0.9,
+            0.8,
+            1,
+            "share_delivered",
+            C.EXPORT,
+            "share",
+            share_of=C.OF_CONTRACT,
+            causes=(cause(0.9, "unit"),),
+        )
+    for types in ((), ("unit", "unit")):
+        with refused("outage type"):
+            cause(1.0, *types)
+
+
+@pytest.mark.parametrize(
+    "name,subject,unit",
+    [
+        ("lole", C.EXPORT, "h/yr"),
+        ("eens", C.PRODUCT, "MWh/yr"),
+        ("hours_below_contract", C.CRITICAL_LOAD, "h/yr"),
+        ("co2", C.ALL_LOAD, "t/yr"),
+        ("lole", C.CRITICAL_LOAD, "min/yr"),
+        ("saidi", C.ALL_LOAD, "h/yr"),
+    ],
+)
+def test_an_index_without_a_meaning_for_its_subject_is_refused(name, subject, unit):
+    words = "no meaning|is given in|nobody knows"
+    with refused(words):
+        C.Target(name, subject, "<=", 1.0, unit, ASSUMED)
+    with refused(words):
+        index(1, 0, 2, name=name, subject=subject, unit=unit)
+
+
+def test_every_index_has_its_direction_and_a_share_is_at_most_1():
+    with refused("limit with <="):
+        R(LOLE3, rule=">=")
+    kw = dict(unit="share", share_of=C.OF_CONTRACT)
+    with refused("limit with >="):
+        C.Target("share_delivered", C.EXPORT, "<=", 0.9, source=ASSUMED, **kw)
+    with refused("at most 1"):
+        C.Target("share_delivered", C.EXPORT, ">=", 1.1, source=ASSUMED, **kw)
+    with refused("at most 1"):
+        index(1.0, 0.9, 1.1, "share_delivered", C.EXPORT, **kw)
+    with refused("at most 1"):
+        index(*HIT, covered=1.1)
+
+
+def test_a_share_says_what_it_is_a_share_of():
+    base = ("share_delivered", C.EXPORT, ">=", 0.97, "share", ASSUMED)
+    with refused("share of"):
+        C.Target(*base)
+    with refused("share of"):
+        C.Target(*base, share_of="last year")
+    with refused("share of"):
+        R(LOLE3, share_of=C.OF_CONTRACT)
+    target = C.Target(*base, share_of=C.OF_NO_FAILURES)
+    figure = index(
+        0.9, 0.8, 1, "share_delivered", C.EXPORT, "share", share_of=C.OF_CONTRACT
+    )
+    assert not figure.answers(target)
+
+
+def test_a_product_target_names_its_product_and_when_it_can_be_made_up():
+    lost = ("not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED)
+    target = C.Target(*lost, product="h2")
+    assert target.make_up.days == 30 and target.make_up.source.kind == C.ASSUMED
+    week = C.MakeUp(7.0, C.Source("user", "contract"))
+    assert R(target, make_up=week).make_up == week
+    C.Goal(C.CAPEX, (target,), (H2,))
+    with refused("made up later"):
+        R(LOLE3, make_up=week)
+    with refused("make-up period"):
+        C.MakeUp(-1.0)
+    with refused("names a product"):
+        C.Target(*lost)
+    with refused("names a product"):
+        R(LOLE3, product="h2")
+    with refused("not a product"):
+        C.Goal(C.CAPEX, (R(target, product="nh3"),), (H2,))
+    with refused("contract's unit"):
+        C.Goal(C.CAPEX, (R(target, unit="kg/yr"),), (H2,))
+    with refused("each product"):
+        C.Goal(C.CAPEX, (), (H2, H2))
+    figure = index(1, 0, 2, "not_delivered", C.PRODUCT, "kg/yr", product="h2")
+    assert not figure.answers(target) and R(figure, unit="t/yr").answers(target)
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    with refused("not a product"):
+        result((*sets[:5], row(GGB, index(*HIT), figure)))
+
+
+def test_long_and_short_interruptions_need_their_boundary():
+    sets = [
+        row(u, index(*r), not_judged(duration=C.SHORT))
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+    with refused("boundary"):
+        result(sets)
+    r = result(sets, short_interruption=C.Boundary(3.0, ASSUMED))
+    assert through_json(r) == r
+    long = C.Goal(C.CAPEX, (R(LOLE3, duration=C.LONG),))
+    with refused("boundary"):
+        result(
+            [row(u, index(*MISS, duration=C.LONG), goal=long) for u in SETS],
+            C.UNREACHABLE,
+            0,
+            goal=long,
+        )
+
+
+def test_a_range_holds_its_value():
+    for value in (5.0, 0.5):
+        with refused("range"):
+            index(value, 1.0, 2.0)
+        with refused("range"):
+            C.Cause(("unit",), value, 1.0, 2.0, True)
+
+
+def test_draws_say_how_the_range_was_made():
+    for change in (
+        dict(count=0),
+        dict(looks=0),
+        dict(seed=-1),
+        dict(confidence=1),
+        dict(confidence=0),
+        dict(count=1.5),
+    ):
+        with refused("draws|looks|seed|confidence"):
+            R(DRAWS, **change)
+
+
+# ── candidates and costs ─────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "unit_size",
+        "capex_eur",
+        "annual_cost_eur",
+        "unavailability",
+        "repair_h",
+        "common_cause_share",
+    ],
+)
+def test_every_figure_of_a_candidate_has_its_source(name):
+    full = candidate(
+        common_cause_group="gas supply", common_cause_share=0.1, sources=ALL
+    )
+    with refused(f"no source for {name}"):
+        R(full, sources={k: v for k, v in ALL.items() if k != name})
+
+
+ALL = dict.fromkeys(
+    (
+        "unit_size",
+        "capex_eur",
+        "annual_cost_eur",
+        "unavailability",
+        "repair_h",
+        "common_cause_share",
+    ),
+    ASSUMED,
+)
+
+
+def test_a_failure_rate_says_what_it_is():
+    a_year = dict(unavailability=None, failures_per_year=2.0)
+    sources = {
+        **{k: ASSUMED for k in C._PER_UNIT},
+        "repair_h": ASSUMED,
+        "failures_per_year": ASSUMED,
+    }
+    assert candidate(**a_year, sources=sources).failures_per_year == 2.0
+    candidate(unavailability=None, repair_h=None)
+    with refused("one failure rate"):
+        candidate(failures_per_year=2.0)
+    with refused("repair time"):
+        candidate(repair_h=None)
+    with refused("repair time"):
+        candidate(unavailability=None)
+    with refused("at most 1"):
+        candidate(unavailability=1.5)
+    for kw in (dict(common_cause_group="gas"), dict(common_cause_share=0.1)):
+        with refused("common-cause group"):
+            candidate(**kw)
+    with refused("names no figure"):
+        candidate(sources={**candidate().sources, "colour": ASSUMED})
+
+
+def test_a_source_is_known_and_has_words():
+    for kind, text in (("guess", "x"), ("assumed", " ")):
+        with refused("source"):
+            C.Source(kind, text)
+
+
+@pytest.mark.parametrize("bad", [-1, 1.5, True, "2", None, 2**53])
+def test_unit_counts_are_whole_numbers(bad):
+    with refused("whole number"):
+        C.UnitSet({"g": bad})
+    with refused("whole number"):
+        candidate(max_units=bad)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0, True, "3", 10**400])
+def test_figures_are_finite_numbers(bad):
+    for build in (
+        lambda: index(bad, 0.0, 1.0),
+        lambda: candidate(unit_size=bad),
+        lambda: C.Cause(("unit",), bad, 0.0, 1.0, True),
+        lambda: row(G, capex=bad),
+    ):
+        with refused("number|at least 0"):
+            build()
+
+
+def test_a_yearly_cost_may_be_negative_and_an_investment_not():
+    sold = R(row(G, index(*HIT)), annual_cost_eur=-5.0, lifetime_cost_eur=-9.0)
+    assert sold.annual_cost_eur == -5.0
+    with refused("number"):
+        R(sold, annual_cost_eur=float("nan"))
+    with refused("at least 0"):
+        candidate(annual_cost_eur=-1.0)
+
+
+def test_only_offered_units_and_one_candidate_per_id():
+    with refused("not a candidate"):
+        result(candidates=OFFER[:1])
+    with refused("more of g"):
+        result(candidates=(R(OFFER[0], max_units=1), OFFER[1]))
+    with refused("each candidate"):
+        result(candidates=(OFFER[0], OFFER[0]))
+
+
+@pytest.mark.parametrize("field", ["inputs", "left_out", "limits"])
+def test_nothing_is_named_twice(field):
+    twice = {
+        "inputs": C.InputValue("a", "A", 1.0),
+        "left_out": UNCOVERED,
+        "limits": ISLAND,
+    }
+    with refused("appears once"):
+        result(**{field: (twice[field],) * 2})
+
+
+def test_amounts_have_one_currency_and_money_year():
+    for change in (dict(currency="USD"), dict(money_year=25)):
+        with refused("currency|money year"):
+            result(**change)
+
+
+# ── baselines, site, checks ──────────────────────────────────────────────────
+
+
+def test_a_baseline_without_figures_says_why_and_each_kind_appears_once():
+    with refused("no figures"):
+        C.Baseline(C.BARE_SITE, "nothing built", None)
+    bare = C.Baseline(C.BARE_SITE, "nothing built", None, reason="no supply")
+    as_is = C.Baseline(
+        C.AS_IS, "as it is", row(NOTHING, index(*MISS), baseline=C.AS_IS)
+    )
+    assert through_json(result(other_baselines=(bare, as_is))).other_baselines == (
+        bare,
+        as_is,
+    )
+    with refused("kind of baseline"):
+        result(other_baselines=(result().baseline,))
+    with refused("own kind"):
+        R(as_is, kind=C.BARE_SITE)
+    with refused("adds no unit"):
+        C.Baseline(C.FIRST_DIMENSIONED, "x", row(G, index(*HIT)))
+
+
+def test_a_site_names_only_known_parts_and_periods_once():
+    with refused("absent part"):
+        C.Absent("garden", "none")
+    gone = C.Absent("transformer", "none in the model")
+    with refused("each absent part"):
+        R(SITE, absent=(gone, gone))
+    with refused("periods"):
+        R(SITE, periods=(C.Period("a", 1), C.Period("a", 2)))
+    with refused("at least one period"):
+        R(SITE, periods=())
+    assert R(SITE, type=None).type is None
+
+
+def check(status=C.PASS, **kw):
+    return C.Check(
+        "v", "Voltage", status, kw.pop("detail", "why"), "campus study", CALC, **kw
+    )
+
+
+def test_a_check_does_not_pass_beyond_its_limit():
+    check(value=1.0, low_limit=0.97, high_limit=1.03)
+    check(value=-5.0, high_limit=-5.0)
+    check(C.FAIL, value=2.0, high_limit=1.0)
+    for value, words in ((0.96, "beyond"), (1.04, "beyond"), (None, "has its value")):
+        with refused(words):
+            check(value=value, low_limit=0.97, high_limit=1.03)
+    with refused("has its value"):
+        check(high_limit=1.0)
+    for status in (C.OPEN, C.NOT_RUN, C.DOES_NOT_APPLY):
+        with refused("reason"):
+            check(status, detail="")
+
+
+def test_compliance_never_passes_over_a_failed_or_open_check():
+    def of(status, *found):
+        checks = tuple(R(check(s), id=str(k)) for k, s in enumerate(found))
+        return compliance(design(G), status, checks=checks)
+
+    of(C.PASS, C.PASS, C.DOES_NOT_APPLY)
+    of(C.FAIL, C.PASS, C.FAIL)
+    for status, found in (
+        (C.PASS, (C.PASS, C.FAIL)),
+        (C.OPEN, (C.FAIL,)),
+        (C.FAIL, (C.PASS,)),
+    ):
+        with refused("failed check"):
+            of(status, *found)
+    for found in ((), (C.PASS, C.OPEN), (C.NOT_RUN,), (C.DOES_NOT_APPLY,)):
+        with refused("every check"):
+            of(C.PASS, *found)
+    with refused("each check"):
+        compliance(design(G), checks=(check(), check()))
+    for status in (C.NOT_RUN, C.DOES_NOT_APPLY):
+        with refused("reason"):
+            C.Compliance(design(G), status, ())
+        result(
+            compliance=C.Compliance(design(G), status, (), reason="no electrical model")
+        )
+    with refused("unknown period"):
+        result(compliance=compliance(design(G), checks=(check(period="2040"),)))
+
+
+# ── reading ──────────────────────────────────────────────────────────────────
+
+
+def _leaves(raw, tp, path=()):
+    """(path, type) of every place in a stored result, from the type hints."""
+    yield path, tp
+    origin, args = typing.get_origin(tp), typing.get_args(tp)
+    if raw is None:
+        return
+    if dataclasses.is_dataclass(tp):
+        for k, hint in typing.get_type_hints(tp).items():
+            yield from _leaves(raw[k], hint, (*path, k))
+    elif origin is tuple:
+        for k in sorted({0, len(raw) - 1} if raw else ()):
+            yield from _leaves(raw[k], args[0], (*path, k))
+    elif type(None) in args:
+        if len(args) == 2:
+            yield from _leaves(raw, args[0], path)
+    elif isinstance(raw, dict):
+        for k in list(raw)[:1]:
+            yield from _leaves(raw[k], args[1], (*path, k))
+
+
+def rich():
+    """A result with something in every field."""
+    cause = C.Cause(("unit",), 1.0, 0.5, 2.0, True)
+    more = dict(
+        causes=(cause,), covered=0.9, unjudged=0.5, held_back=("x",), assumed=("y",)
+    )
+    product = C.Target(
+        "not_delivered", C.PRODUCT, "<=", 90.0, "t/yr", ASSUMED, product="h2"
+    )
+    goal = C.Goal(C.CAPEX, (LOLE3, product), (H2,))
+    lost = dict(name="not_delivered", subject=C.PRODUCT, unit="t/yr", product="h2")
+    mark = (C.LimitCheck("island", C.HELD, "", 1.0, 2.0, "MW"),)
+    sets = [
+        row(
+            u,
+            index(1, 0.5, 2, **more),
+            index(1, 0.5, 2, **lost),
+            goal=goal,
+            limits=mark,
+        )
+        for u in SETS
+    ]
+    cc = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
+    seen = check(value=1.0, low_limit=0.9, high_limit=1.1, unit="pu", remedy="tap")
+    return result(
+        sets,
+        C.UNDECIDED,
+        0,
+        goal=goal,
+        site=R(SITE, absent=(C.Absent("island_data", "none"),)),
+        candidates=(R(OFFER[0], **cc), OFFER[1]),
+        baseline=C.Baseline(
+            C.FIRST_DIMENSIONED,
+            "x",
+            sets[0],
+            (C.Dimensioned("pv", 1.0, "MW", 1.0, ASSUMED),),
+        ),
+        limits=(ISLAND,),
+        compliance=compliance(design(NOTHING), checks=(seen,)),
+        short_interruption=C.Boundary(3.0, ASSUMED),
+    )
+
+
+JUNK = ("no", 7, 1.5, True, None, [], {}, [[]], float("nan"), 10**400, "\ud800")
+RAW = rich().to_dict()
+#: One place per field of each record: the last one, which has the optional records in it.
+PLACES = list(
+    {
+        (tuple(k for k in p if isinstance(k, str))[-2:], str(tp)): p
+        for p, tp in _leaves(RAW, C.Result)
+        if p
+    }.values()
+)
+
+
+@pytest.mark.parametrize("path", PLACES, ids=lambda p: ".".join(map(str, p)))
+def test_reading_fails_only_with_a_contract_error(path):
+    for junk in JUNK:
+        raw = json.loads(json.dumps(RAW))
+        at = raw
+        for k in path[:-1]:
+            at = at[k]
+        at[path[-1]] = junk
+        try:
+            back = C.Result.from_dict(raw)
+        except C.ContractError:
+            continue
+        # What was let through is of the type the record promises.
+        _typed(back, C.Result)
+
+
+def _typed(value, tp):
+    origin, args = typing.get_origin(tp), typing.get_args(tp)
+    if dataclasses.is_dataclass(tp):
+        assert isinstance(value, tp)
+        for k, hint in typing.get_type_hints(tp).items():
+            _typed(getattr(value, k), hint)
+    elif origin is tuple:
+        assert isinstance(value, tuple)
+        for v in value:
+            _typed(v, args[0])
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            assert isinstance(k, str)
+            _typed(v, args[1])
+    elif type(None) in args:
+        if value is not None:
+            kinds = [a for a in args if a is not type(None)]
+            if len(kinds) == 1:
+                _typed(value, kinds[0])
+            else:
+                assert type(value) in (str, float, int)
+    else:
+        assert type(value) in ((float, int) if tp is float else (tp,))
+
+
+def test_the_walk_over_stored_places_reaches_every_record():
+    names = {
+        f"{t.__name__}"
+        for p, t in _leaves(RAW, C.Result)
+        if dataclasses.is_dataclass(t)
+    }
+    known = {k for k, v in vars(C).items() if dataclasses.is_dataclass(v)}
+    assert known - names == {"SearchLimit", "Cut"}
+
+
+@pytest.mark.parametrize("raw", [None, [], "x", 7, {}])
+def test_something_that_is_no_result_is_refused(raw):
+    with pytest.raises(C.ContractError):
+        C.Result.from_dict(raw)
+
+
+def test_a_stored_result_of_another_schema_is_refused():
+    raw = result().to_dict()
+    with refused("schema"):
+        C.Result.from_dict({**raw, "schema_version": 99})
+    with refused("missing goal"):
+        C.Result.from_dict({k: v for k, v in raw.items() if k != "goal"})
+    with refused("does not know"):
+        C.Result.from_dict({**raw, "extra": 1})
+
+
+# ── one example per shipped template ─────────────────────────────────────────
+
+NH3 = C.Product("nh3", "Ammonia", "t", 50000.0, "t/yr", True, ASSUMED)
+CONC = C.Product("concentrate", "Concentrate", "t", 80000.0, "t/yr", True, ASSUMED)
+NO_TRANSFORMER = C.Absent("transformer", "the electrical model has none")
+NO_ISLAND = C.Absent("island_data", "the project has no island settings")
+
+
+def _delivered(subject, share, of, product=None):
+    return C.Target(
+        "share_delivered",
+        subject,
+        ">=",
+        share,
+        "share",
+        ASSUMED,
+        share_of=of,
+        product=product,
+    )
+
+
+def _sold(product):
+    return _delivered(C.PRODUCT, 0.99, C.OF_CONTRACT, product.id)
+
+
+SITE_LOAD = R(LOLE3, subject=C.ALL_LOAD, limit=20.0)
+#: The goal the site type counts, how its grid is connected, what it lacks.
+EXAMPLES = {
+    "eh_datacenter": (C.GRID_CONNECTED, (LOLE3,), (), ()),
+    "eh_datacenter_staged": (C.GRID_CONNECTED, (LOLE3,), (), ()),
+    "eh_microgrid": (C.GRID_ABSENT, (SITE_LOAD, LOLE3), (), ()),
+    "eh_microgrid_staged": (C.GRID_ABSENT, (SITE_LOAD, LOLE3), (), ()),
+    "eh_h2_hub": (C.GRID_CONNECTED, (_sold(H2),), (H2,), ()),
+    "eh_h2_hub_staged": (C.GRID_CONNECTED, (_sold(H2),), (H2,), ()),
+    "eh_ammonia_staged": (C.GRID_CONNECTED, (_sold(NH3),), (NH3,), (NO_ISLAND,)),
+    "eh_concentrator_staged": (
+        C.GRID_CONNECTED,
+        (LOLE3, _sold(CONC)),
+        (CONC,),
+        (NO_ISLAND,),
+    ),
+    "eh_ipp_hybrid": (
+        C.GRID_EXPORT,
+        (_delivered(C.EXPORT, 0.97, C.OF_NO_FAILURES),),
+        (),
+        (NO_TRANSFORMER, NO_ISLAND),
+    ),
+}
+
+
+@pytest.mark.parametrize("template", sorted(T.BUILDERS))
+def test_the_records_hold_an_example_of_every_shipped_template(template):
+    """A new template without a row here fails: ``EXAMPLES`` is looked up by every name the app ships."""
+    grid, targets, products, absent = EXAMPLES[template]
+    n = T.BUILDERS[template]()
+    years = n.investment_periods
+    periods = tuple(C.Period(str(y), 5.0) for y in years) or SITE.periods
+    crit = n.buses.index[n.buses.get("eh_critical", False) == True]  # noqa: E712
+    loads = tuple(n.loads.index[n.loads.bus.isin(crit)])
+    site = C.Site(template, grid, loads, periods, absent)
+    goal = C.Goal(C.CAPEX, targets, products)
+    figures = [
+        index(
+            t.limit,
+            t.limit * (1 if t.rule == ">=" else 0.5),
+            t.limit if t.rule == "<=" else 1.0,
+            t.index,
+            t.subject,
+            t.unit,
+            period=p.name,
+            product=t.product,
+            share_of=t.share_of,
+        )
+        for t in targets
+        for p in periods
+    ]
+    offer = tuple(
+        candidate(f"battery_{p.name}", kind="storage", stage=p.name, max_units=1)
+        for p in periods
+    )
+    none = row(NOTHING, *figures, goal=goal, site=site)
+    connection = R(
+        check(C.DOES_NOT_APPLY if grid == C.GRID_ABSENT else C.OPEN),
+        id="connection",
+        period=periods[0].name,
+    )
+    up = upgrade(
+        (none,),
+        C.NOT_NEEDED,
+        0,
+        goal,
+        of=2 ** len(periods),
+        limit=C.SearchLimit(1, "10 s a set"),
+    )
+    r = result(
+        up=up,
+        site=site,
+        goal=goal,
+        candidates=offer,
+        compliance=compliance(none.design, C.OPEN, checks=(connection,)),
+    )
+    assert through_json(r) == r
+    assert r.upgrade.answer.target_states == (C.REACHED,) * len(targets)
+    assert len(figures) == len(targets) * (len(years) or 1)

@@ -1,0 +1,1508 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The shared records of the integrated design (P0), for every site type.
+
+One run makes one ``Result``: the site, the goal, the baseline, the least-cost upgrade that reaches the goal, the
+grid compliance of exactly that design, and the verdict. A ``Result`` that contradicts itself cannot be built, so
+neither can one be read from a file.
+
+* ``Site``: facts, never a template name to branch on. A part it does not have is ``Absent``, with its reason.
+* ``Goal``: any number of targets, one per scope, each with its own state in every row (``target_states``). A target
+  has a subject (all load, the critical load, heat, a product, export, the site) and an index; ``INDICES`` says which
+  subjects an index has a meaning for, its unit, and which way is better.
+* ``Index``: one figure with its range, per period. It comes from draws (``Draws``) or is exact and says why
+  (``proof``). One that was not judged, not run or does not apply has a reason and no value, so it never reads as 0.
+* ``target_state``: reached when the whole range is on the right side of the limit, not reached when none of it is,
+  else not decided. Outage states that were not judged have to be inside the range (``unjudged``).
+* ``SiteVersion`` and ``DesignVersion``: one id for the site's inputs, the same in every row, and one per row from
+  the site, the baseline it starts from and its own units.
+* ``Upgrade``: every set simulated, cheapest first. What it found (``outcome``), the curves and the goal states are
+  worked out again from the rows; a stored one that differs is refused.
+* ``Source``: where a figure comes from. The study chain's five provenances, plus ``calculated``.
+
+Pure: no pypsa, no route, no file. ``to_dict`` gives JSON, ``from_dict`` checks and rebuilds it and fails only with
+``ContractError``.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+import math
+import types
+import typing
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
+
+from harness.guards import fingerprint
+from services.study_chain.record import PROVENANCES
+
+SCHEMA_VERSION = 1
+#: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
+MAX_WHOLE = 2**53 - 1
+#: No amount in a record is as large, so sums and products of them stay finite.
+LARGEST = 1e15
+#: More sets than this are not walked through to show that every cheaper one was simulated.
+MAX_SETS = 100_000
+
+ASSUMED = "assumed"
+CALCULATED = "calculated"
+SOURCES = (*PROVENANCES, CALCULATED)
+
+KINDS = (
+    "generator",
+    "storage",
+    "ups",
+    "conversion",
+    "product_storage",
+    "transformer",
+    "feeder",
+    "grid_connection",
+    "cable",
+    "switchgear",
+    "reactive",
+    "switch",
+)
+
+GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT = "connected", "connected_export", "absent"
+GRIDS = (GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT)
+#: The parts a site can lack.
+PARTS = ("transformer", "campus_file", "electrical_model", "island_data")
+
+ALL_LOAD, CRITICAL_LOAD, HEAT = "all_load", "critical_load", "heat"
+PRODUCT, EXPORT, WHOLE_SITE = "product", "export", "site"
+_LOADS = (ALL_LOAD, CRITICAL_LOAD, HEAT)
+_GOODS = (PRODUCT, EXPORT)
+
+RULES = AT_MOST, AT_LEAST = "<=", ">="
+
+
+class IndexKind(NamedTuple):
+    """The subjects an index has a meaning for, its unit (None: the subject's own, tonnes of a product or MWh of
+    export) and the rule of a target on it, which is also the way that is better."""
+
+    subjects: tuple[str, ...]
+    unit: str | None
+    rule: str = AT_MOST
+
+
+SHARE = "share"
+#: Every index. A new one is a new row.
+INDICES: dict[str, IndexKind] = {
+    "lole": IndexKind(_LOADS, "h/yr"),
+    "eens": IndexKind(_LOADS, "MWh/yr"),
+    "outage_frequency": IndexKind((*_LOADS, EXPORT), "1/yr"),
+    "outage_hours": IndexKind((CRITICAL_LOAD,), "h/yr"),
+    "hours_below_contract": IndexKind(_GOODS, "h/yr"),
+    "not_delivered": IndexKind(_GOODS, None),
+    "share_delivered": IndexKind(_GOODS, SHARE, AT_LEAST),
+    "co2": IndexKind((WHOLE_SITE,), "t/yr"),
+}
+#: What a delivered share is a share of: the contracted yearly amount, or what the same plant delivers when nothing
+#: fails.
+OF_CONTRACT, OF_NO_FAILURES = "contract", "no_failures"
+SHARES_OF = (OF_CONTRACT, OF_NO_FAILURES)
+
+#: Interruptions of any length, or only the long or the short ones (``Result.short_interruption`` is the boundary).
+ANY_LENGTH, LONG, SHORT = "any", "long", "short"
+DURATIONS = (ANY_LENGTH, LONG, SHORT)
+
+#: The period of a project with one investment period.
+SINGLE_PERIOD = "all"
+
+CAPEX, LIFETIME_COST = "capex", "lifetime_cost"
+MINIMISE = (CAPEX, LIFETIME_COST)
+
+DONE, STOPPED, FAILED, NOT_RUN = "done", "stopped", "failed", "not_run"
+STEP_STATUSES = (DONE, STOPPED, FAILED, NOT_RUN)
+#: The steps of a run, all of them in every result, in this order.
+BASELINE, UPGRADE, OUTAGE_LOAD_FLOW, COMPLIANCE = STEPS = (
+    "baseline",
+    "upgrade",
+    "outage_load_flow",
+    "compliance",
+)
+
+JUDGED, NOT_JUDGED, DOES_NOT_APPLY = "judged", "not_judged", "does_not_apply"
+INDEX_STATES = (JUDGED, NOT_JUDGED, NOT_RUN, DOES_NOT_APPLY)
+
+REACHED, NOT_REACHED, NOT_DECIDED, NO_GOAL = (
+    "reached",
+    "not_reached",
+    "not_decided",
+    "no_goal",
+)
+
+FIRST_DIMENSIONED, AS_IS, BARE_SITE = "first_dimensioned", "as_is", "bare_site"
+BASELINES = (FIRST_DIMENSIONED, AS_IS, BARE_SITE)
+
+#: Whether the site serves its load with this set when nothing fails. A solve stopped by a limit is no answer.
+SERVED, NOT_SERVED, NOT_SOLVED = "served", "not_served", "not_solved"
+DISPATCHES = (SERVED, NOT_SERVED, NOT_SOLVED)
+
+HELD, BROKEN = "held", "broken"
+LIMIT_STATES = (HELD, BROKEN, NOT_JUDGED)
+
+#: ``Upgrade.outcome``. ``not_needed``: the baseline reaches the goal. ``proven``: the chosen set reaches it and every
+#: cheaper one was simulated and does not. ``unreachable``: every offered set was simulated and none does.
+#: ``no_goal``: nothing to search for. ``undecided``: anything else.
+NOT_NEEDED, PROVEN, UNREACHABLE, UNDECIDED = (
+    "not_needed",
+    "proven",
+    "unreachable",
+    "undecided",
+)
+OUTCOMES = (NOT_NEEDED, PROVEN, UNREACHABLE, UNDECIDED, NO_GOAL)
+
+NOT_VALIDATED, VALIDATED = "not_validated", "validated"
+
+PASS, FAIL, OPEN = "pass", "fail", "unknown"
+CHECK_STATUSES = (PASS, FAIL, OPEN, NOT_RUN, DOES_NOT_APPLY)
+
+#: Which way something left out can move the figures.
+WORSE, BETTER, EITHER = "worse", "better", "either"
+EFFECTS = (WORSE, BETTER, EITHER)
+#: The ``LeftOut.id`` a result needs when a figure does not say which share of the outage states was judged.
+COVERAGE = "covered_share"
+
+#: What a site version names. ``NONE`` is a value of the optional ones only.
+SITE_INPUTS = (
+    "network",
+    "settings",
+    "goal",
+    "outage_data",
+    "baseline_sizes",
+    "reliability_rules",
+    "island_file",
+    "grid_code",
+)
+NONE = "none"
+OPTIONAL_INPUTS = ("island_file", "grid_code")
+
+
+class ContractError(ValueError):
+    """A record that does not satisfy the contract."""
+
+
+def _need(cond: bool, message: str) -> None:
+    if not cond:
+        raise ContractError(message)
+
+
+def _text(value: Any, what: str) -> None:
+    _need(isinstance(value, str) and bool(value.strip()), f"{what} must be a text")
+
+
+def _finite(value: Any, what: str) -> None:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+    # Compared, not converted: a whole number too large for a float would raise OverflowError.
+    _need(ok and -LARGEST < value < LARGEST, f"{what} must be a finite number")
+
+
+def _number(value: Any, what: str) -> None:
+    _finite(value, what)
+    _need(value >= 0, f"{what} must be at least 0")
+
+
+def _whole(value: Any, what: str, least: int = 0) -> None:
+    _need(
+        type(value) is int and least <= value <= MAX_WHOLE,
+        f"{what} must be a whole number of at least {least}",
+    )
+
+
+def _share(value: Any, what: str) -> None:
+    _number(value, what)
+    _need(value <= 1, f"{what} is at most 1")
+
+
+def _one_of(value: Any, allowed: tuple[str, ...], what: str) -> None:
+    _need(value in allowed, f"{what} must be one of {', '.join(allowed)}")
+
+
+def _once(items: Iterable[Any], what: str) -> None:
+    items = list(items)
+    _need(len(set(items)) == len(items), f"{what} appears once")
+
+
+def _same(a: float, b: float) -> bool:
+    return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-6)
+
+
+@dataclass(frozen=True)
+class Source:
+    """Where a figure comes from: a provenance and the words for it."""
+
+    kind: str
+    text: str
+
+    def __post_init__(self):
+        _need(self.kind in SOURCES, f"a source must be one of {', '.join(SOURCES)}")
+        _text(self.text, "a source's text")
+
+
+@dataclass(frozen=True)
+class Period:
+    """One investment period and the years it stands for."""
+
+    name: str
+    years: float
+
+    def __post_init__(self):
+        _text(self.name, "a period's name")
+        _number(self.years, "a period's years")
+        _need(self.years > 0, "a period needs its years")
+
+
+@dataclass(frozen=True)
+class Absent:
+    """A part this site does not have, and why."""
+
+    part: str
+    reason: str
+
+    def __post_init__(self):
+        _one_of(self.part, PARTS, "an absent part")
+        _text(self.reason, "why a part is absent")
+
+
+@dataclass(frozen=True)
+class Site:
+    """The facts of the site. ``type`` is for display only: nothing may decide on it."""
+
+    type: str | None
+    grid: str
+    critical_loads: tuple[str, ...] = ()
+    periods: tuple[Period, ...] = (Period(SINGLE_PERIOD, 1.0),)
+    absent: tuple[Absent, ...] = ()
+
+    def __post_init__(self):
+        if self.type is not None:
+            _text(self.type, "a site's type")
+        _one_of(self.grid, GRIDS, "a site's grid")
+        _need(bool(self.periods), "a site needs at least one period")
+        _once((p.name for p in self.periods), "each of a site's periods")
+        _once((a.part for a in self.absent), "each absent part")
+
+
+@dataclass(frozen=True)
+class Product:
+    """What the site promises to deliver besides power, whether a store may bridge an outage of it, and whether a
+    bought-in amount counts as delivered."""
+
+    id: str
+    label: str
+    unit: str
+    contract: float
+    contract_unit: str
+    store_may_bridge: bool
+    source: Source
+    bought_in_counts: bool = False
+
+    def __post_init__(self):
+        for what in ("id", "label", "unit", "contract_unit"):
+            _text(getattr(self, what), f"a product's {what}")
+        _number(self.contract, "a product's contract")
+
+
+@dataclass(frozen=True)
+class MakeUp:
+    """How long after an outage a missing amount may still be made up, from real spare production."""
+
+    days: float = 30.0
+    source: Source = Source(ASSUMED, "one month, the app's default")
+
+    def __post_init__(self):
+        _number(self.days, "a make-up period")
+
+
+def _check_index(what: str, x: Any) -> None:
+    """The index, subject, unit, product and share of a target or a figure ``x`` fit together."""
+    _need(x.index in INDICES, f"{what} has an index nobody knows: {x.index}")
+    kind = INDICES[x.index]
+    _need(x.subject in kind.subjects, f"{x.index} has no meaning for {x.subject}")
+    _text(x.unit, f"{what}'s unit")
+    _need(kind.unit in (None, x.unit), f"{x.index} is given in {kind.unit}")
+    _need(
+        (x.product is not None) == (x.subject == PRODUCT),
+        f"{what} names a product exactly when its subject is one",
+    )
+    _one_of(x.duration, DURATIONS, f"{what}'s duration")
+    _need(
+        (x.share_of is not None) == (kind.unit == SHARE),
+        f"{what} says what it is a share of exactly when it is one",
+    )
+    if x.share_of is not None:
+        _one_of(x.share_of, SHARES_OF, f"what {what} is a share of")
+
+
+@dataclass(frozen=True)
+class Target:
+    """One limit of the goal, for one scope. It holds in every period; there is no average over periods.
+    ``make_up`` belongs to a product target only and is filled with the default when it is left out."""
+
+    index: str
+    subject: str
+    rule: str
+    limit: float
+    unit: str
+    source: Source
+    product: str | None = None
+    duration: str = ANY_LENGTH
+    share_of: str | None = None
+    make_up: MakeUp | None = None
+
+    def __post_init__(self):
+        _check_index("a target", self)
+        rule = INDICES[self.index].rule
+        _need(self.rule == rule, f"a target on {self.index} is a limit with {rule}")
+        _number(self.limit, "a target's limit")
+        if self.unit == SHARE:
+            _share(self.limit, "a target on a share")
+        if self.subject == PRODUCT and self.make_up is None:
+            object.__setattr__(self, "make_up", MakeUp())
+        _need(
+            self.make_up is None or self.subject == PRODUCT,
+            "only a product can be made up later",
+        )
+
+    @property
+    def scope(self) -> tuple:
+        return self.index, self.subject, self.product, self.duration
+
+
+@dataclass(frozen=True)
+class Goal:
+    """What is minimised, and the limits to hold, one per scope. No target: the project has set none."""
+
+    minimise: str
+    targets: tuple[Target, ...] = ()
+    products: tuple[Product, ...] = ()
+
+    def __post_init__(self):
+        _one_of(self.minimise, MINIMISE, "what is minimised")
+        _once((p.id for p in self.products), "each product")
+        _once((t.scope for t in self.targets), "a limit for each scope")
+        known = {p.id: p for p in self.products}
+        for t in self.targets:
+            if t.product is None:
+                continue
+            _need(t.product in known, f"{t.product} is not a product of this goal")
+            _need(
+                INDICES[t.index].unit is not None
+                or t.unit == known[t.product].contract_unit,
+                f"a target on {t.product} is given in its contract's unit",
+            )
+
+
+_PER_UNIT = ("unit_size", "capex_eur", "annual_cost_eur")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One kind of unit on offer. Costs, size and outage data are per unit; ``sources`` has the source of every one
+    that is set, by field name. Outages are either ``failures_per_year`` or ``unavailability`` (the share of the time
+    a unit is out), with the repair time; ``common_cause_share`` is the share of its failures that take the whole
+    ``common_cause_group``. A unit offered in several purchase years is one candidate per year (``stage``)."""
+
+    id: str
+    label: str
+    component: str
+    kind: str
+    unit_size: float
+    unit: str
+    max_units: int
+    capex_eur: float
+    annual_cost_eur: float
+    sources: Mapping[str, Source]
+    failures_per_year: float | None = None
+    unavailability: float | None = None
+    repair_h: float | None = None
+    stage: str | None = None
+    common_cause_group: str | None = None
+    common_cause_share: float | None = None
+
+    def __post_init__(self):
+        for what in ("id", "label", "component", "unit"):
+            _text(getattr(self, what), f"a candidate's {what}")
+        _one_of(self.kind, KINDS, "a candidate's kind")
+        _whole(self.max_units, "a candidate's max_units")
+        figures = {
+            k: getattr(self, k)
+            for k in (
+                *_PER_UNIT,
+                "failures_per_year",
+                "unavailability",
+                "repair_h",
+                "common_cause_share",
+            )
+        }
+        for what, value in figures.items():
+            if value is not None or what in _PER_UNIT:
+                _number(value, f"a candidate's {what}")
+        _need(self.unit_size > 0, "a candidate's unit_size must be above 0")
+        for what in ("unavailability", "common_cause_share"):
+            if figures[what] is not None:
+                _share(figures[what], f"a candidate's {what}")
+        rates = [self.failures_per_year, self.unavailability]
+        _need(None in rates, "a candidate has one failure rate, not two")
+        _need(
+            (rates != [None, None]) == (self.repair_h is not None),
+            "a failure rate comes with a repair time",
+        )
+        _need(
+            (self.common_cause_group is None) == (self.common_cause_share is None),
+            "a common-cause group comes with its share of the failures",
+        )
+        missing = [
+            k for k, v in figures.items() if v is not None and k not in self.sources
+        ]
+        _need(not missing, f"a candidate has no source for {', '.join(missing)}")
+        for key in self.sources:
+            _need(
+                figures.get(key) is not None,
+                f"the source of {key} names no figure of this candidate",
+            )
+
+
+@dataclass(frozen=True)
+class UnitSet:
+    """How many units of each candidate. A count of 0 is left out, so equal sets compare equal."""
+
+    counts: Mapping[str, int] = field(default_factory=dict)
+
+    def __post_init__(self):
+        for cid, k in self.counts.items():
+            _text(cid, "a candidate id")
+            _whole(k, f"the count of {cid}")
+        object.__setattr__(
+            self, "counts", {c: k for c, k in sorted(self.counts.items()) if k}
+        )
+
+    def __hash__(self) -> int:
+        return hash(tuple(self.counts.items()))
+
+
+@dataclass(frozen=True)
+class SiteVersion:
+    """The site a result is about: the fingerprint of each input it was made from (``SITE_INPUTS`` at least), under
+    one id made from them and checked."""
+
+    id: str
+    inputs: Mapping[str, str]
+
+    def __post_init__(self):
+        missing = [k for k in SITE_INPUTS if k not in self.inputs]
+        _need(not missing, f"a site version does not name {', '.join(missing)}")
+        for k, v in self.inputs.items():
+            _text(k, "a site input")
+            _text(v, f"the fingerprint of {k}")
+            _need(v != NONE or k in OPTIONAL_INPUTS, f"a site always has its {k}")
+        _need(
+            self.id == fingerprint(dict(self.inputs)),
+            "the site version's id does not match its content",
+        )
+
+
+def site_version(inputs: Mapping[str, str]) -> SiteVersion:
+    return SiteVersion(fingerprint(dict(inputs)), dict(inputs))
+
+
+def _design_id(site_id: str, baseline: str, units: UnitSet) -> str:
+    return fingerprint(
+        {"site": site_id, "baseline": baseline, "units": dict(units.counts)}
+    )
+
+
+@dataclass(frozen=True)
+class DesignVersion:
+    """One design: the site, the baseline it starts from and the units added to that. ``id`` is made from the three
+    and checked."""
+
+    id: str
+    site_id: str
+    baseline: str
+    units: UnitSet
+
+    def __post_init__(self):
+        _text(self.site_id, "a design's site id")
+        _one_of(self.baseline, BASELINES, "a design's baseline")
+        _need(
+            self.id == _design_id(self.site_id, self.baseline, self.units),
+            "the design version's id does not match its content",
+        )
+
+
+def design_version(site: SiteVersion, baseline: str, units: UnitSet) -> DesignVersion:
+    return DesignVersion(_design_id(site.id, baseline, units), site.id, baseline, units)
+
+
+@dataclass(frozen=True)
+class Draws:
+    """How a sampled figure came about. ``looks``: how often the range was looked at, fixed beforehand; the
+    ``confidence`` holds over all of them together."""
+
+    count: int
+    seed: int
+    confidence: float
+    looks: int
+
+    def __post_init__(self):
+        _whole(self.count, "the number of draws", 1)
+        _whole(self.seed, "a seed")
+        _number(self.confidence, "a confidence level")
+        _need(0 < self.confidence < 1, "a confidence level is between 0 and 1")
+        _whole(self.looks, "the number of looks", 1)
+
+
+def _check_range(x: Any, what: str) -> None:
+    for name in ("value", "low", "high"):
+        _number(getattr(x, name), f"{what}'s {name}")
+    _need(x.low <= x.value <= x.high, f"{what}'s range must hold its value")
+
+
+@dataclass(frozen=True)
+class Cause:
+    """The part of a figure during which exactly these outage types were present together. One type alone is a cause
+    of its own; two at once are a third, so nothing is counted twice. ``sampled``: from draws, else from a formula."""
+
+    types: tuple[str, ...]
+    value: float
+    low: float
+    high: float
+    sampled: bool
+
+    def __post_init__(self):
+        _need(bool(self.types), "a cause needs its outage types")
+        _once(self.types, "each outage type of a cause")
+        _check_range(self, "a cause")
+
+
+@dataclass(frozen=True)
+class Index:
+    """One figure of one design in one period.
+
+    ``state`` other than ``judged`` has a reason and no value. A judged one has either ``draws`` and a range with a
+    width, or ``proof``: the words for why it is exact. ``counted`` names the outage types in it (``unit``, ``grid``,
+    ``feeder``, ``common_cause``, ``maintenance``, ``switch``), ``causes`` splits it by them. ``covered`` is the share
+    of the outage states that were judged, None when not worked out. ``unjudged`` is the most that the others can
+    still make it worse by, in its own unit, and lies inside the range. ``held_back``: why it cannot show a goal
+    reached although its range does. ``assumed``: the inputs behind it that are assumed."""
+
+    index: str
+    subject: str
+    unit: str
+    source: Source
+    value: float | None = None
+    low: float | None = None
+    high: float | None = None
+    period: str = SINGLE_PERIOD
+    product: str | None = None
+    duration: str = ANY_LENGTH
+    share_of: str | None = None
+    state: str = JUDGED
+    reason: str | None = None
+    draws: Draws | None = None
+    proof: str | None = None
+    counted: tuple[str, ...] = ()
+    causes: tuple[Cause, ...] = ()
+    covered: float | None = None
+    unjudged: float | None = None
+    held_back: tuple[str, ...] = ()
+    assumed: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        _check_index("a figure", self)
+        _text(self.period, "a figure's period")
+        _one_of(self.state, INDEX_STATES, "a figure's state")
+        if self.state != JUDGED:
+            _text(self.reason, f"the reason a figure is {self.state}")
+            _need(
+                self.value is None
+                and self.low is None
+                and self.high is None
+                and not self.causes,
+                f"a figure that is {self.state} has no value",
+            )
+            return
+        _check_range(self, "a figure")
+        if self.unit == SHARE:
+            _share(self.high, "a share")
+        _need(
+            (self.draws is None) != (self.proof is None),
+            "a figure has its draws, or the proof that it is exact",
+        )
+        if self.draws is None:
+            _text(self.proof, "why a figure is exact")
+        else:
+            _need(self.low < self.high, "a figure from draws has a range with a width")
+        for why in self.held_back:
+            _text(why, "why a figure is held back")
+        self._check_coverage()
+        self._check_causes()
+
+    def _check_coverage(self) -> None:
+        if self.covered is not None:
+            _share(self.covered, "the covered share")
+        if self.unjudged is None:
+            return
+        _number(self.unjudged, "what was not judged")
+        _need(
+            self.covered != 1 or self.unjudged == 0,
+            "nothing is left unjudged when every outage state was",
+        )
+        if INDICES[self.index].rule == AT_MOST:
+            room = self.high - self.value
+        else:
+            room = self.value - self.low
+        _need(
+            room >= self.unjudged
+            or _same(room, self.unjudged)
+            # A share cannot fall below 0, however much was not judged.
+            or (self.unit == SHARE and self.low == 0),
+            "the range must hold what was not judged",
+        )
+
+    def _check_causes(self) -> None:
+        if not self.causes:
+            return
+        _need(self.unit != SHARE, "a delivered share has no causes")
+        _once((frozenset(c.types) for c in self.causes), "each cause")
+        unknown = {t for c in self.causes for t in c.types} - set(self.counted)
+        _need(not unknown, "a cause names an outage type the figure does not count")
+        _need(
+            _same(math.fsum(c.value for c in self.causes), self.value),
+            "the causes must add up to the figure",
+        )
+
+    @property
+    def scope(self) -> tuple:
+        return self.index, self.subject, self.product, self.duration
+
+    def answers(self, target: Target) -> bool:
+        return (*self.scope, self.unit, self.share_of) == (
+            *target.scope,
+            target.unit,
+            target.share_of,
+        )
+
+
+def target_state(target: Target, figure: Index) -> str:
+    """The state of ``target`` by ``figure`` alone (module docstring)."""
+    if figure.state != JUDGED:
+        return NOT_DECIDED
+    if figure.covered not in (None, 1) and figure.unjudged is None:
+        return NOT_DECIDED
+    if target.rule == AT_MOST:
+        good, bad = figure.high <= target.limit, figure.low > target.limit
+    else:
+        good, bad = figure.low >= target.limit, figure.high < target.limit
+    if good and figure.held_back:
+        return NOT_DECIDED
+    return REACHED if good else NOT_REACHED if bad else NOT_DECIDED
+
+
+def _worst(states: Iterable[str]) -> str:
+    states = set(states)
+    return next((s for s in (NOT_REACHED, NOT_DECIDED) if s in states), REACHED)
+
+
+def target_states(
+    goal: Goal, indices: Iterable[Index], periods: Iterable[Period]
+) -> tuple[str, ...]:
+    """The state of each target, in the goal's order: missed in one period is missed, and a period without a figure
+    leaves it undecided."""
+    indices, periods, out = tuple(indices), tuple(periods), []
+    for target in goal.targets:
+        found = {
+            i.period: target_state(target, i) for i in indices if i.answers(target)
+        }
+        out.append(_worst(found.get(p.name, NOT_DECIDED) for p in periods))
+    return tuple(out)
+
+
+@dataclass(frozen=True)
+class LimitCheck:
+    """Whether a set of units holds one of the project's own limits (``Result.limits``), and what it would take."""
+
+    limit: str
+    state: str
+    reason: str = ""
+    value: float | None = None
+    needed: float | None = None
+    unit: str | None = None
+
+    def __post_init__(self):
+        _text(self.limit, "a limit's id")
+        _one_of(self.state, LIMIT_STATES, "a limit's state")
+        if self.state != HELD:
+            _text(self.reason, f"why a limit is {self.state}")
+        for what in ("value", "needed"):
+            if getattr(self, what) is not None:
+                _finite(getattr(self, what), f"a limit's {what}")
+
+
+@dataclass(frozen=True)
+class Evaluated:
+    """One set of units with its cost and its figures. The states are worked out (``evaluated``) and checked. A yearly
+    or lifetime cost is negative on a site that earns more from sales."""
+
+    design: DesignVersion
+    capex_eur: float
+    annual_cost_eur: float
+    indices: tuple[Index, ...]
+    target_states: tuple[str, ...]
+    goal_state: str
+    lifetime_cost_eur: float | None = None
+    dispatch: str = SERVED
+    dispatch_reason: str | None = None
+    limits: tuple[LimitCheck, ...] = ()
+
+    def __post_init__(self):
+        _number(self.capex_eur, "a set's capex")
+        _finite(self.annual_cost_eur, "a set's annual cost")
+        if self.lifetime_cost_eur is not None:
+            _finite(self.lifetime_cost_eur, "a set's lifetime cost")
+        _one_of(self.dispatch, DISPATCHES, "a set's dispatch")
+        if self.dispatch != SERVED:
+            _text(self.dispatch_reason, f"why a set is {self.dispatch}")
+        _once(((*i.scope, i.period) for i in self.indices), "a figure for each scope")
+        _once((x.limit for x in self.limits), "each limit of a set")
+
+    @property
+    def units(self) -> UnitSet:
+        return self.design.units
+
+    @property
+    def breaks(self) -> tuple[str, ...]:
+        """The project's limits this set breaks."""
+        return tuple(x.limit for x in self.limits if x.state == BROKEN)
+
+    def fits(self, ignore_limits: bool = False) -> bool | None:
+        """Whether this set is an answer: it reaches the goal, serves the load when nothing fails and holds the
+        project's limits. None: not known."""
+        limits = () if ignore_limits else tuple(x.state for x in self.limits)
+        missed = self.goal_state == NOT_REACHED or self.dispatch == NOT_SERVED
+        if missed or BROKEN in limits:
+            return False
+        if (
+            self.goal_state == REACHED
+            and self.dispatch == SERVED
+            and NOT_JUDGED not in limits
+        ):
+            return True
+        return None
+
+
+def evaluated(
+    design: DesignVersion,
+    site: Site,
+    goal: Goal,
+    capex_eur: float,
+    annual_cost_eur: float,
+    indices: Iterable[Index],
+    **more: Any,
+) -> Evaluated:
+    rows = tuple(indices)
+    states = target_states(goal, rows, site.periods)
+    return Evaluated(
+        design,
+        capex_eur,
+        annual_cost_eur,
+        rows,
+        states,
+        _worst(states) if states else NO_GOAL,
+        **more,
+    )
+
+
+@dataclass(frozen=True)
+class Dimensioned:
+    """One asset that first dimensioning adds, so that the load is served when nothing fails."""
+
+    asset: str
+    amount: float
+    unit: str
+    capex_eur: float
+    source: Source
+
+    def __post_init__(self):
+        _text(self.asset, "a dimensioned asset")
+        _text(self.unit, "a dimensioned asset's unit")
+        _number(self.amount, "a dimensioned asset's amount")
+        _number(self.capex_eur, "a dimensioned asset's capex")
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """The site without upgrades, and which of the three meanings of that was used. One that could not be worked
+    out has a reason and no figures."""
+
+    kind: str
+    note: str
+    result: Evaluated | None
+    dimensioned: tuple[Dimensioned, ...] = ()
+    reason: str | None = None
+
+    def __post_init__(self):
+        _one_of(self.kind, BASELINES, "a baseline's kind")
+        _text(self.note, "a baseline's note")
+        if self.result is None:
+            _text(self.reason, "why a baseline has no figures")
+            return
+        _need(
+            self.result.design.baseline == self.kind,
+            "a baseline's figures are of its own kind",
+        )
+        _need(not self.result.units.counts, "a baseline adds no unit")
+
+
+@dataclass(frozen=True)
+class SearchLimit:
+    """Why not every offered set was simulated: more than ``sets`` take too long, as measured (``reason``)."""
+
+    sets: int
+    reason: str
+
+    def __post_init__(self):
+        _whole(self.sets, "the limit of a search", 1)
+        _text(self.reason, "how the limit of a search was measured")
+
+
+@dataclass(frozen=True)
+class Cut:
+    """The stored rows are not all: ``simulated`` sets were simulated, ``cheaper`` of them come before the chosen
+    one."""
+
+    simulated: int
+    cheaper: int
+
+    def __post_init__(self):
+        _whole(self.simulated, "the sets simulated", 1)
+        _whole(self.cheaper, "the cheaper sets")
+
+
+@dataclass(frozen=True)
+class Upgrade:
+    """What the search found. ``simulated`` is every set simulated, in the order of ``cost_key``; ``chosen`` and
+    ``without_limits`` are places in it. ``chosen``: the cheapest set that is an answer, or the nearest one when none
+    is known to be. ``without_limits``: the cheapest one when the project's own limits are ignored. ``confirmed``: the
+    chosen set again on fresh draws; the answer is this one's. ``curves``: per target, the places of the sets no other
+    beats on both cost and that target. ``of``: how many sets are on offer."""
+
+    chosen: int
+    simulated: tuple[Evaluated, ...]
+    curves: tuple[tuple[int, ...], ...]
+    outcome: str
+    of: int
+    confirmed: Evaluated | None = None
+    without_limits: int | None = None
+    limit: SearchLimit | None = None
+    cut: Cut | None = None
+
+    def __post_init__(self):
+        _one_of(self.outcome, OUTCOMES, "an upgrade's outcome")
+        _whole(self.of, "the number of sets on offer", 1)
+        for k in (self.chosen, self.without_limits):
+            if k is not None:
+                _whole(k, "a place among the simulated sets")
+                _need(k < len(self.simulated), "that set was not simulated")
+        if self.cut is not None:
+            _need(
+                self.count > len(self.simulated)
+                and self.chosen <= self.cut.cheaper < self.count,
+                "the numbers of a cut result do not fit its rows",
+            )
+        _need(self.count <= self.of, "more sets simulated than there are")
+        _need(
+            self.count == self.of
+            or (self.limit is not None and self.of > self.limit.sets),
+            "sets are left out only above a measured limit, which the result names",
+        )
+
+    @property
+    def count(self) -> int:
+        """How many sets were simulated, stored or not."""
+        return self.cut.simulated if self.cut else len(self.simulated)
+
+    @property
+    def row(self) -> Evaluated:
+        return self.simulated[self.chosen]
+
+    @property
+    def answer(self) -> Evaluated:
+        """The chosen set with the figures that count: those on fresh draws when there are any."""
+        return self.confirmed or self.row
+
+
+def _capex(units: UnitSet, prices: Mapping[str, float]) -> float:
+    return math.fsum(k * prices[c] for c, k in units.counts.items())
+
+
+def cost_key(units: UnitSet, cost: float) -> tuple:
+    """The order of the sets: by cost to the cent, then by the number of units, then by their names."""
+    return round(cost, 2), sum(units.counts.values()), tuple(units.counts.items())
+
+
+def _keys(goal: Goal, candidates: Iterable[Candidate], rows: Iterable[Evaluated]):
+    prices = {c.id: c.capex_eur for c in candidates}
+    for r in rows:
+        if goal.minimise == CAPEX:
+            yield cost_key(r.units, _capex(r.units, prices))
+        else:
+            _need(r.lifetime_cost_eur is not None, "a set has no lifetime cost")
+            yield cost_key(r.units, r.lifetime_cost_eur)
+
+
+def _offered_before(candidates: Iterable[Candidate], key: tuple) -> set[UnitSet] | None:
+    """Every offered set that comes before ``key`` by capex; None when there are too many to walk through."""
+    prices, found = {}, [({}, 0.0)]
+    for c in candidates:
+        prices[c.id], grown = c.capex_eur, []
+        for counts, cost in found:
+            for k in range(c.max_units + 1):
+                total = cost + k * c.capex_eur
+                if total > key[0] + 0.01:
+                    break
+                grown.append(({**counts, c.id: k}, total))
+                if len(grown) > MAX_SETS:
+                    return None
+        found = grown
+    sets = (UnitSet(counts) for counts, _ in found)
+    return {u for u in sets if cost_key(u, _capex(u, prices)) < key}
+
+
+def search_outcome(
+    goal: Goal, candidates: tuple[Candidate, ...], upgrade: Upgrade
+) -> str:
+    """What the rows of ``upgrade`` show, whatever it says itself."""
+    if not goal.targets:
+        return NO_GOAL
+    rows, place = upgrade.simulated, upgrade.chosen
+    fits = [r.fits() for r in rows]
+    sampled = any(i.draws for i in upgrade.row.indices)
+    if (sampled and upgrade.confirmed is None) or (
+        upgrade.answer.goal_state != upgrade.row.goal_state
+    ):
+        return UNDECIDED
+    if True not in fits:
+        done = None not in fits and upgrade.count == upgrade.of
+        return UNREACHABLE if done else UNDECIDED
+    if None in fits[: fits.index(True)]:
+        return UNDECIDED
+    if upgrade.count < upgrade.of:
+        if goal.minimise != CAPEX:
+            # Only the simulation gives a lifetime cost, so a set left out could be cheaper.
+            return UNDECIDED
+        before = _offered_before(
+            candidates, next(_keys(goal, candidates, [upgrade.row]))
+        )
+        if before is None:
+            return UNDECIDED
+        if upgrade.cut is not None:
+            if len(before) != upgrade.cut.cheaper:
+                return UNDECIDED
+        elif before != {r.units for r in rows[:place]}:
+            return UNDECIDED
+    return PROVEN if upgrade.row.units.counts else NOT_NEEDED
+
+
+@dataclass(frozen=True)
+class Check:
+    """One grid check of the design, as its engine reported it. ``low_limit`` and ``high_limit``: the lowest and the
+    highest value allowed. ``remedy``: what would make a failed one pass."""
+
+    id: str
+    label: str
+    status: str
+    detail: str
+    engine: str
+    source: Source
+    value: float | None = None
+    low_limit: float | None = None
+    high_limit: float | None = None
+    unit: str | None = None
+    period: str = SINGLE_PERIOD
+    remedy: str | None = None
+
+    def __post_init__(self):
+        for what in ("id", "label", "engine", "period"):
+            _text(getattr(self, what), f"a check's {what}")
+        _one_of(self.status, CHECK_STATUSES, "a check's status")
+        if self.status not in (PASS, FAIL):
+            _text(self.detail, f"the reason a check is {self.status}")
+        for what in ("value", "low_limit", "high_limit"):
+            if getattr(self, what) is not None:
+                _finite(getattr(self, what), f"a check's {what}")
+        low, high = self.low_limit, self.high_limit
+        if self.status == PASS and (low is not None or high is not None):
+            _need(self.value is not None, "a check that passes a limit has its value")
+            _need(
+                (low is None or self.value >= low)
+                and (high is None or self.value <= high),
+                "a check does not pass beyond its limit",
+            )
+
+
+@dataclass(frozen=True)
+class Pinned:
+    """Something a step ran with, by name and content."""
+
+    name: str
+    fingerprint: str
+
+    def __post_init__(self):
+        _text(self.name, "what a step ran with")
+        _text(self.fingerprint, "the fingerprint of what a step ran with")
+
+
+@dataclass(frozen=True)
+class Compliance:
+    """The grid checks of exactly ``design``, with the grid code and the control strategy they ran with. It never
+    passes over a failed or an open check."""
+
+    design: DesignVersion
+    status: str
+    checks: tuple[Check, ...]
+    grid_code: Pinned | None = None
+    strategy: Pinned | None = None
+    reason: str | None = None
+
+    def __post_init__(self):
+        _one_of(self.status, CHECK_STATUSES, "a compliance status")
+        if self.status in (NOT_RUN, DOES_NOT_APPLY):
+            _text(self.reason, f"the reason compliance is {self.status}")
+        else:
+            _need(self.strategy is not None, "compliance names its control strategy")
+        _once(((c.id, c.period) for c in self.checks), "each check of a period")
+        found = {c.status for c in self.checks}
+        _need(
+            (self.status == FAIL) == (FAIL in found),
+            "compliance is a fail exactly when it has a failed check",
+        )
+        _need(
+            self.status != PASS or PASS in found and found <= {PASS, DOES_NOT_APPLY},
+            "compliance passes only when every check does",
+        )
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of the run: which engine did it, in which version, how long it took, what it contributed."""
+
+    name: str
+    status: str
+    engine: str
+    version: str
+    seconds: float
+    contributed: str = ""
+    reason: str | None = None
+
+    def __post_init__(self):
+        _one_of(self.name, STEPS, "a step's name")
+        _text(self.engine, "a step's engine")
+        _text(self.version, "a step's engine version")
+        _one_of(self.status, STEP_STATUSES, "a step's status")
+        _number(self.seconds, "a step's seconds")
+        if self.status != DONE:
+            _text(self.reason, f"the reason a step is {self.status}")
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """Something the result does not count, in words the user reads, and which way it can move the figures."""
+
+    id: str
+    text: str
+    effect: str
+
+    def __post_init__(self):
+        _text(self.id, "what is left out")
+        _text(self.text, "the words for what is left out")
+        _one_of(self.effect, EFFECTS, "the effect of what is left out")
+
+
+@dataclass(frozen=True)
+class Verdict:
+    state: str
+    reasons: tuple[str, ...]
+
+    def __post_init__(self):
+        _one_of(self.state, (VALIDATED, NOT_VALIDATED), "a verdict")
+        _need(
+            bool(self.reasons) == (self.state == NOT_VALIDATED),
+            "a verdict has a reason exactly when it is not validated",
+        )
+        for why in self.reasons:
+            _text(why, "a verdict's reason")
+
+
+@dataclass(frozen=True)
+class TimeBasis:
+    """The hours the model covers, and whether the yearly figures are scaled up from them."""
+
+    hours: int
+    scaled_to_year: bool
+
+    def __post_init__(self):
+        _whole(self.hours, "the hours a model covers", 1)
+
+
+@dataclass(frozen=True)
+class InputValue:
+    """One input as it was at the run, so a later reader can say what changed and from which value."""
+
+    id: str
+    label: str
+    value: str | float | None
+    unit: str = ""
+
+    def __post_init__(self):
+        _text(self.id, "an input's id")
+        _text(self.label, "an input's label")
+
+
+@dataclass(frozen=True)
+class Boundary:
+    """The longest interruption that still counts as short, in minutes."""
+
+    minutes: float
+    source: Source
+
+    def __post_init__(self):
+        _number(self.minutes, "the boundary of short interruptions")
+
+
+@dataclass(frozen=True)
+class ProjectLimit:
+    """A limit the project itself sets (its island rule), which the search keeps to."""
+
+    id: str
+    label: str
+    source: Source
+
+    def __post_init__(self):
+        _text(self.id, "a project limit's id")
+        _text(self.label, "a project limit's label")
+
+
+@dataclass(frozen=True)
+class Result:
+    """One integrated design run (module docstring). ``other_baselines`` holds the two other meanings of "without
+    upgrades", each with its figures or the reason it has none. Amounts are in ``currency`` of ``money_year``."""
+
+    site_version: SiteVersion
+    site: Site
+    goal: Goal
+    candidates: tuple[Candidate, ...]
+    baseline: Baseline
+    upgrade: Upgrade
+    compliance: Compliance
+    steps: tuple[Step, ...]
+    verdict: Verdict
+    left_out: tuple[LeftOut, ...]
+    time: TimeBasis
+    money_year: int
+    limits: tuple[ProjectLimit, ...] = ()
+    inputs: tuple[InputValue, ...] = ()
+    other_baselines: tuple[Baseline, ...] = ()
+    short_interruption: Boundary | None = None
+    currency: str = "EUR"
+    schema_version: int = SCHEMA_VERSION
+
+    def __post_init__(self):
+        _need(
+            self.schema_version == SCHEMA_VERSION,
+            "the result was stored under another schema version",
+        )
+        _one_of(self.currency, ("EUR",), "a result's currency")
+        _whole(self.money_year, "a result's money year", 1900)
+        for items, what in (
+            (self.candidates, "each candidate"),
+            (self.limits, "each project limit"),
+            (self.inputs, "each input"),
+            (self.left_out, "each thing left out"),
+        ):
+            _once((x.id for x in items), what)
+        _need(
+            tuple(s.name for s in self.steps) == STEPS,
+            f"a result has its steps in order: {', '.join(STEPS)}",
+        )
+        baselines = (self.baseline, *self.other_baselines)
+        _once((b.kind for b in baselines), "each kind of baseline")
+        for row in self._rows():
+            self._check_row(row)
+        self._check_upgrade()
+        self._check_compliance()
+        self._check_validated()
+
+    def _rows(self) -> list[Evaluated]:
+        found = [b.result for b in (self.baseline, *self.other_baselines)]
+        found += [*self.upgrade.simulated, self.upgrade.confirmed]
+        return [r for r in found if r is not None]
+
+    def _done(self, *names: str) -> bool:
+        return all(s.status == DONE for s in self.steps if s.name in names)
+
+    def _check_row(self, row: Evaluated) -> None:
+        _need(
+            row.design.site_id == self.site_version.id,
+            "every row must be of the result's site version",
+        )
+        offered = {c.id: c for c in self.candidates}
+        for cid, k in row.units.counts.items():
+            _need(cid in offered, f"{cid} is not a candidate of this result")
+            _need(k <= offered[cid].max_units, f"more of {cid} than are offered")
+        capex = _capex(row.units, {c.id: c.capex_eur for c in self.candidates})
+        _need(_same(row.capex_eur, capex), "a set costs the sum of its units")
+        periods = {p.name for p in self.site.periods}
+        products = {p.id for p in self.goal.products}
+        for i in row.indices:
+            _need(i.period in periods, f"{i.period} is not a period of this site")
+            _need(
+                i.product is None or i.product in products,
+                f"{i.product} is not a product of this goal",
+            )
+            _need(
+                i.state != JUDGED
+                or i.subject == WHOLE_SITE
+                or i.covered is not None
+                or COVERAGE in {x.id for x in self.left_out},
+                "a figure that does not say which share was judged is named as left out",
+            )
+        for t in self.goal.targets:
+            have = {i.period for i in row.indices if i.answers(t)}
+            _need(have == periods, "a figure is missing for a target in a period")
+        _need(
+            self.short_interruption is not None
+            or all(
+                x.duration == ANY_LENGTH for x in (*row.indices, *self.goal.targets)
+            ),
+            "long and short interruptions need the boundary between them",
+        )
+        states = target_states(self.goal, row.indices, self.site.periods)
+        _need(
+            row.target_states == states
+            and row.goal_state == (_worst(states) if states else NO_GOAL),
+            "a stored goal state does not match its figures",
+        )
+        known = {x.id for x in self.limits}
+        _need({x.limit for x in row.limits} <= known, "a set names an unknown limit")
+
+    def _check_upgrade(self) -> None:
+        up, base = self.upgrade, self.baseline.result
+        _need(
+            up.of == math.prod(c.max_units + 1 for c in self.candidates),
+            "the number of sets on offer does not match the candidates",
+        )
+        keys = list(_keys(self.goal, self.candidates, up.simulated))
+        _need(
+            all(a < b for a, b in zip(keys, keys[1:])),
+            "the simulated sets are cheapest first, each once",
+        )
+        known = {x.id for x in self.limits}
+        for row in up.simulated:
+            _need(
+                row.design.baseline == self.baseline.kind,
+                "every set starts from the result's baseline",
+            )
+            _need(
+                {x.limit for x in row.limits} == known, "a set was not held to a limit"
+            )
+            _need(
+                bool(row.units.counts) or base is None or row == base,
+                "the set without upgrades is the baseline",
+            )
+        _need(
+            up.curves == tuple(curve_of(up.simulated, t) for t in self.goal.targets),
+            "a curve does not match the simulated sets",
+        )
+        self._check_confirmed()
+        fits = [r.fits() for r in up.simulated]
+        if True in fits:
+            _need(
+                up.chosen == fits.index(True),
+                "the chosen set is the cheapest that is an answer",
+            )
+        else:
+            _need(
+                not up.row.breaks or all(r.breaks for r in up.simulated),
+                "the chosen set breaks a limit of the project that others hold",
+            )
+        free = [r.fits(ignore_limits=True) for r in up.simulated]
+        first = free.index(True) if self.limits and True in free else None
+        _need(
+            up.without_limits == first,
+            "the cheapest set without the project's limits does not match the rows",
+        )
+        found = search_outcome(self.goal, self.candidates, up)
+        if base is None or not self._done(BASELINE, UPGRADE):
+            found = UNDECIDED
+        _need(up.outcome == found, f"the simulated sets show {found}, not {up.outcome}")
+        _need(
+            found != NO_GOAL or not up.row.units.counts,
+            "without a goal there is nothing to add",
+        )
+
+    def _check_confirmed(self) -> None:
+        up = self.upgrade
+        if up.confirmed is None:
+            return
+        _need(
+            up.confirmed.design == up.row.design,
+            "the confirmation is of the chosen set",
+        )
+        used = {i.draws.seed for r in up.simulated for i in r.indices if i.draws}
+        fresh = {i.draws.seed for i in up.confirmed.indices if i.draws}
+        _need(not used & fresh, "the confirmation needs fresh draws")
+
+    def _check_compliance(self) -> None:
+        c = self.compliance
+        _need(
+            c.design == self.upgrade.row.design, "compliance must be of the chosen set"
+        )
+        pinned = c.grid_code.fingerprint if c.grid_code else NONE
+        ran = c.status not in (NOT_RUN, DOES_NOT_APPLY)
+        _need(
+            not ran or pinned == self.site_version.inputs["grid_code"],
+            "compliance ran with another grid code than the site version names",
+        )
+        _need(
+            not ran or c.grid_code is not None or self.site.grid == GRID_ABSENT,
+            "compliance of a connected site names its grid code",
+        )
+        periods = {p.name for p in self.site.periods}
+        _need({x.period for x in c.checks} <= periods, "a check of an unknown period")
+
+    def _check_validated(self) -> None:
+        if self.verdict.state == NOT_VALIDATED:
+            return
+        answer = self.upgrade.answer
+        judged = [
+            i for i in answer.indices if any(i.answers(t) for t in self.goal.targets)
+        ]
+        _need(
+            self.upgrade.outcome in (PROVEN, NOT_NEEDED)
+            and self.compliance.status == PASS
+            and self._done(*STEPS)
+            and all(i.covered == 1 for i in judged)
+            and all(x.effect == BETTER for x in self.left_out),
+            "a design is validated only when it reaches its goal, passes every check, every step is done, every "
+            "outage state is judged and nothing left out can make it worse",
+        )
+
+    def to_dict(self) -> dict:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> Result:
+        return _build(cls, raw, "a result")
+
+
+def curve_of(sets: Iterable[Evaluated], target: Target) -> tuple[int, ...]:
+    """The places of the sets no other beats on both cost and the target's index, in the order given (cheapest
+    first). The worst period counts. A set without a judged figure in it, or that does not serve its load when nothing
+    fails, is left out."""
+    sign = 1 if target.rule == AT_MOST else -1
+    out, best = [], math.inf
+    for k, s in enumerate(sets):
+        rows = [i for i in s.indices if i.answers(target)]
+        if not rows or s.dispatch != SERVED or any(i.state != JUDGED for i in rows):
+            continue
+        worst = max(sign * i.value for i in rows)
+        if worst < best:
+            best = worst
+            out.append(k)
+    return tuple(out)
+
+
+def cut(result: Result, most: int) -> Result:
+    """``result`` with at most ``most`` simulated sets, and the true numbers beside them. The chosen one, the one
+    without limits, the first undecided one and the baseline stay, then the curves, then the sets with one unit fewer
+    than the chosen one, then the cheapest."""
+    up, most = result.upgrade, max(most, 4)
+    rows = up.simulated
+    if len(rows) <= most:
+        return result
+    fits, mine = [r.fits() for r in rows], up.row.units.counts
+    fewer = [
+        k
+        for k, r in enumerate(rows)
+        if sum(r.units.counts.values()) == sum(mine.values()) - 1
+        and all(n <= mine.get(c, 0) for c, n in r.units.counts.items())
+    ]
+    wanted = [up.chosen]
+    wanted += [] if up.without_limits is None else [up.without_limits]
+    wanted += [fits.index(None)] if None in fits else []
+    wanted += [k for k, r in enumerate(rows) if not r.units.counts]
+    wanted += [*(k for c in up.curves for k in c), *fewer, *range(len(rows))]
+    keep = sorted(list(dict.fromkeys(wanted))[:most])
+    kept = tuple(rows[k] for k in keep)
+    return dataclasses.replace(
+        result,
+        upgrade=dataclasses.replace(
+            up,
+            chosen=keep.index(up.chosen),
+            without_limits=None
+            if up.without_limits is None
+            else keep.index(up.without_limits),
+            simulated=kept,
+            curves=tuple(curve_of(kept, t) for t in result.goal.targets),
+            cut=Cut(up.count, up.cut.cheaper if up.cut else up.chosen),
+        ),
+    )
+
+
+@functools.cache
+def _hints(tp: type) -> dict[str, Any]:
+    return typing.get_type_hints(tp)
+
+
+def _scalar(tp: type, raw: Any, what: str) -> Any:
+    if tp is str:
+        _need(isinstance(raw, str), f"{what} must be a text")
+    elif tp is bool:
+        _need(type(raw) is bool, f"{what} must be yes or no")
+    elif tp is int:
+        _need(
+            type(raw) is int and abs(raw) <= MAX_WHOLE, f"{what} must be a whole number"
+        )
+    else:
+        _finite(raw, what)
+    return raw
+
+
+def _build(tp: Any, raw: Any, what: str) -> Any:
+    """``raw`` (JSON) as ``tp``: the dataclasses, tuples, maps and plain types of this module only. Every type is
+    checked here, from the type hints."""
+    origin, args = typing.get_origin(tp), typing.get_args(tp)
+    if dataclasses.is_dataclass(tp):
+        _need(isinstance(raw, Mapping), f"{what} must be an object")
+        fields = {f.name: f for f in dataclasses.fields(tp)}
+        _need(set(raw) <= set(fields), f"{what} has a field this version does not know")
+        missing = [
+            n
+            for n, f in fields.items()
+            if n not in raw
+            and f.default is dataclasses.MISSING
+            and f.default_factory is dataclasses.MISSING
+        ]
+        _need(not missing, f"{what} is missing {', '.join(missing)}")
+        return tp(**{k: _build(_hints(tp)[k], v, k) for k, v in raw.items()})
+    if origin is tuple:
+        _need(isinstance(raw, (list, tuple)), f"{what} must be a list")
+        return tuple(_build(args[0], v, what) for v in raw)
+    if origin is Mapping:
+        _need(isinstance(raw, Mapping), f"{what} must be an object")
+        return {_scalar(str, k, what): _build(args[1], v, what) for k, v in raw.items()}
+    if origin is types.UnionType:
+        if raw is None:
+            return None
+        inner = [a for a in args if a is not types.NoneType]
+        if len(inner) == 1:
+            return _build(inner[0], raw, what)
+        # A text or a number.
+        return _scalar(str if isinstance(raw, str) else float, raw, what)
+    return _scalar(tp, raw, what)
