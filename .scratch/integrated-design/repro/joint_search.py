@@ -24,13 +24,12 @@ sc=loop_scope(n); inp=assemble_fleet(n,sc,side=fleet_side(n,sc),cfg=SolverConfig
 gi=[i for i,u in enumerate(inp.units) if u.name.startswith('cand_g')]
 names=[s.name for s in inp.storage]
 print('##',tid,'units',len(inp.units),'storage',names,'EUR/MW/a genset %.0f bess %.0f'%(cg,cb))
-import inspect
-src=inspect.getsource(mc._active_storage); evals=0; memo={}
+evals=0; memo={}
 def lole(g,b):
     global evals
     if (g,b) not in memo:
         evals+=1
-        l,e=mc.simulate(inp,draws=DR,seed=0,exclude=frozenset(gi[g:]) if 'exclude' else 0,exclude_storage=frozenset(f'cand_b{k}' for k in range(b,NB)))
+        l,e=mc.simulate(inp,draws=DR,seed=0,exclude=frozenset(gi[g:]),exclude_storage=frozenset(f'cand_b{k}' for k in range(b,NB)))
         memo[g,b]=(l.mean(),1.96*l.std(ddof=1)/DR**.5,e.mean())
     return memo[g,b]
 t=time.time(); grid={(g,b):lole(g,b) for g in range(NG+1) for b in range(NB+1)}; tb=time.time()-t
