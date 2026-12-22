@@ -117,8 +117,9 @@ def run_inputs(config) -> dict:
     `{"version", "config", "sources", "rules"}`: `config` is the config's values minus
     its path fields (and minus `hours`/`window`/`overlap` when a dispatch
     source brings its own); `sources` maps each path field the run reads to
-    its content digest (None when the file is missing); `rules` is the rule a
-    screened run judges by (`JUDGING_RULES`), None without a screen.
+    its content digest (None when the file is missing); `rules` is the
+    rule a run judges by (`JUDGING_RULES`): without a screen too, since the
+    ranking picks its hours by the outage severity.
     """
     values = config.to_json()
     has_source = any(
@@ -142,7 +143,7 @@ def run_inputs(config) -> dict:
         "version": RECORD_VERSION,
         "config": digest,
         "sources": _source_digests(config),
-        "rules": JUDGING_RULES if config.screen else None,
+        "rules": JUDGING_RULES,
     }
 
 

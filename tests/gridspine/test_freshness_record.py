@@ -237,9 +237,13 @@ def test_a_failed_write_leaves_the_previous_record_and_no_part_file(out, monkeyp
     assert not list(out.glob(".*part"))
 
 
-def test_a_screened_run_of_an_earlier_judging_rule_reads_stale(out):
-    """Loading at one end only (E2-09): the stored verdicts could change."""
-    cfg = _cfg(out)
+@pytest.mark.parametrize("screen", [True, False])
+def test_a_run_of_an_earlier_judging_rule_reads_stale(out, screen):
+    """
+    Loading at one end only (E2-09): the stored verdicts could change, and
+    without a screen the hours the ranking picks by the outage severity.
+    """
+    cfg = _cfg(out, screen=screen)
     fr.write_record(out, cfg)
     path = out / fr.INPUTS_RECORD
     record = json.loads(path.read_text())
@@ -250,13 +254,3 @@ def test_a_screened_run_of_an_earlier_judging_rule_reads_stale(out):
     ):
         path.write_text(json.dumps(old))
         assert _judge(out, cfg) == ("stale", ["rules"], None)
-
-
-def test_a_run_without_a_screen_does_not_depend_on_the_rule(out):
-    cfg = _cfg(out, screen=False)
-    fr.write_record(out, cfg)
-    path = out / fr.INPUTS_RECORD
-    record = json.loads(path.read_text())
-    assert record["rules"] is None
-    path.write_text(json.dumps({k: v for k, v in record.items() if k != "rules"}))
-    assert _judge(out, cfg) == ("current", [], None)
