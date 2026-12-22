@@ -15,8 +15,10 @@ import pytest
 import yaml
 
 from gridspine.ingest.campus import build_campus
+from gridspine.schema import island, transformer
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import validate_canonical
+from gridspine.schema.transformer import check_vector_group
 from gridspine.templates import campus_assets
 from gridspine.templates.campus_assets import DEFAULT_PATH, KINDS, load_asset_library
 from gridspine.templates.grid_codes import (
@@ -569,6 +571,31 @@ def test_a_tagged_text_with_an_unknown_key_is_refused_by_name():
     with pytest.raises(ContractError) as exc:
         campus_assets._tagged_text("transformer X", "vector_group", spec)
     assert "transformer X.vector_group: unknown key(s) ['extra']; " in str(exc.value)
+
+
+@pytest.mark.parametrize("group", ["Dyn12", "Zyn1", 5, ["Dyn11"], None])
+def test_a_text_that_is_no_vector_group_is_refused_by_name(group):
+    assert check_vector_group("TR1: vector_group", "YNd5") == 5
+    with pytest.raises(
+        ContractError, match="^TR1: vector_group .* is not a vector group"
+    ):
+        check_vector_group("TR1: vector_group", group)
+
+
+@pytest.mark.parametrize("value", [True, 1.0, BIG, "1"])
+def test_a_tap_that_is_no_plain_whole_number_is_refused_by_name(value):
+    assert transformer._whole("TR1.tap.max", 9) == 9
+    with pytest.raises(ContractError, match="^TR1.tap.max must be a whole number, got"):
+        transformer._whole("TR1.tap.max", value)
+
+
+@pytest.mark.parametrize("value", ["1", True, BIG, float("inf")])
+def test_a_cell_of_an_island_table_that_is_no_number_is_refused_with_its_row(value):
+    table = pd.DataFrame({"p_mw": pd.Series([1.0, value], dtype=object)})
+    with pytest.raises(
+        ContractError, match="^hours: p_mw must be a finite number, got .* on row 1$"
+    ):
+        island._numbers(table, "p_mw", "hours", required=lambda _i: True)
 
 
 def test_the_name_of_a_campus_is_kept_and_has_a_default():
