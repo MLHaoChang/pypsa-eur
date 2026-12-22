@@ -497,6 +497,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         # miss would stop as unreachable, the verdict below turns a held
         # not-confident iterate into "not_confident".
         miss_eps = eps
+        unsolved = False                # a tighter value missed, so a looser one can't meet it
         if row["cap_mwh"] is not None and row["cap_mwh"] < ENERGY_FLOOR_MWH:
             # The constrained plan already equals the zero-shed plan.
             verdict = "unreachable"

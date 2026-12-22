@@ -548,6 +548,34 @@ def test_an_infeasible_value_after_an_unsolved_one_proves_nothing():
     assert out["status"] == "budget_exhausted" and len(out["iterations"]) == 3
 
 
+def test_a_miss_after_an_unsolved_value_restores_the_proof():
+    from services.adequacy.coupling import run_coupling_loop
+
+    seen = iter([("warning", "time_limit"), ("ok", "optimal"), ("warning", "infeasible")])
+
+    def solve_at(_eps):
+        status, condition = next(seen)
+        return {"status": status, "condition": condition, "cost_eur": 1.0, "ens_mwh": 5.0,
+                "cap_mwh": 5.0, "binding": "system_cap"}
+
+    metrics = {"lole_hours": 50.0, "lole_ci": (45.0, 55.0), "eue_mwh": 9.0, "n_samples": 500, "event_h": 0.1}
+    out = run_coupling_loop(solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=4)
+    assert out["status"] == "unreachable"
+
+
+def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(reset_backend, stop_solve, monkeypatch):
+    from services import ac_pf_service
+    from services.adequacy.sweep import restore_is_clean
+
+    monkeypatch.setattr(ac_pf_service, "run_ac_pf_stage", lambda *_: {})
+    _, status, condition, _, _ = _solve_path(reset_backend, "full", uc=True, run_ac_pf_after_lopf=True)
+    assert (status, condition) == ("ok", "lopf+ac_pf_ok")
+    stop_solve(1)
+    _, status, condition, _, _ = _solve_path(reset_backend, "full", uc=True, run_ac_pf_after_lopf=True)
+    assert (status, condition) == ("ok", "time_limit; ac_pf_ok")
+    assert not restore_is_clean(condition)
+
+
 def test_an_infeasible_first_value_is_still_unreachable():
     assert _loop([("warning", "infeasible")])["status"] == "unreachable"
 

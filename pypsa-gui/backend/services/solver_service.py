@@ -1982,7 +1982,9 @@ def run_simulation(
                     # and there's no way to tell from the status card alone
                     # that Stage 2 followed). Mirrors the standalone trigger
                     # in routers/simulation.py which uses the same string.
-                    condition = "lopf+ac_pf_ok"
+                    # Not over a stop: that LP result is still unproven (E8-10).
+                    condition = ("lopf+ac_pf_ok" if str(condition) in ("optimal", "ok")
+                                 else f"{condition}; ac_pf_ok")
                 except Exception as exc:
                     # Push the full traceback so the user can diagnose a
                     # PF failure (singular-matrix slack, bad bus voltage,

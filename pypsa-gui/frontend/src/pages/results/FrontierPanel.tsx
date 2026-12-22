@@ -85,6 +85,7 @@ const noPlan = (status: string) => status.includes('infeasible')
 export function noPointWords(status: string): string {
   if (noPlan(status)) return `no plan meets this target (${status})`
   if (status === 'cost_not_established') return 'no result: the cost is not established'
+  if (status === 'no_report') return 'no result: the solve reported no reliability figures'
   return `no result: the solve ${solveWords(status)} (${status})`
 }
 

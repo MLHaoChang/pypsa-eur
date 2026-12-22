@@ -48,6 +48,7 @@ describe('noPointWords', () => {
     expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit (time_limit)')
     expect(noPointWords('terminated_by_limit (gap 0.31)'))
       .toBe('no result: the solve stopped at a solver limit (terminated_by_limit (gap 0.31))')
+    expect(noPointWords('no_report')).toBe('no result: the solve reported no reliability figures')
     expect(noPointWords('cost_not_established')).toBe('no result: the cost is not established')
   })
 })
