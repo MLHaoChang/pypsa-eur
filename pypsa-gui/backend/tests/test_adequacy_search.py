@@ -379,7 +379,7 @@ class Wide(World):
 @pytest.mark.parametrize("wall, tightest", [(0.0, 25.0), (99.0, None)])
 def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
     res = search(Wide([(math.inf, 4.0)], wall=wall), tightest=tightest)
-    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
+    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
 
 
 # ── what a review of the search found ───────────────────────────────────────
@@ -524,7 +524,7 @@ def test_values_the_searchs_own_tolerance_apart_end_it(monkeypatch):
 def test_an_interval_that_touches_the_goal_is_not_decided():
     """The strictest value misses at 4.04 h; its lower bound equals the goal."""
     res = search(World(NEVER), target=4.04 * 0.99, eps0=0.01)
-    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
+    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
 
 
 def test_a_search_with_no_known_side_has_no_bracket():
@@ -581,3 +581,22 @@ def test_an_unclear_solve_is_repeated_only_when_it_can_be(offered, stopped, call
     run_coupling_loop(solve, World(STEP).evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8,
                       tightest=100.0, stop_event=stop)
     assert asked == [100.0] * calls
+
+
+def test_a_loosest_value_not_solved_yet_is_no_proof_that_nothing_is_feasible():
+    res = search(World(STEP, wall=20.0), eps0=10.0, loosest=100.0, max_solves=1)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
+
+
+def test_a_stricter_value_that_did_not_finish_does_not_weaken_that_proof():
+    """10 never finishes; the loosest value has no plan, so none has."""
+    res = search(Failing(STEP, wall=1e9, low=9.0, high=10.5), eps0=10.0, loosest=100.0)
+    assert (res["status"], res["proof"], res["bracket"]["loose"]) == ("unreachable", "none_feasible", None)
+
+
+def test_a_plan_with_neither_a_cost_nor_a_hash_can_be_the_answer():
+    world = World(STEP)
+    res = run_coupling_loop(
+        lambda eps: {**world.solve_at(eps), "cost_eur": None},
+        lambda: (None, world.evaluate()[1]), target_lole_h=2.0, eps0=50.0, max_solves=4)
+    assert (res["status"], res["eps_star"]) == ("met", 50.0)
