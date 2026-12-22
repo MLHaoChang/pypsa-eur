@@ -322,7 +322,9 @@ def renew(project_dir, run_id: str, lease, until: float) -> None:
     project_meta.update_key(project_dir, study_chain.META_KEY, change)
 
 
-def interrupt(project_dir, run_id: str, reason: str, *, when=None, now: str | None = None):
+def interrupt(
+    project_dir, run_id: str, reason: str, *, when=None, now: str | None = None
+):
     """End ``run_id`` ``interrupted`` with ``reason`` when it is still the current, running run and ``when(log)``
     (read inside the lock) holds; the log as written, or None when nothing was written. Never a planning record."""
     out: dict = {}
@@ -333,7 +335,9 @@ def interrupt(project_dir, run_id: str, reason: str, *, when=None, now: str | No
             raise FeedbackSuperseded(f"feedback run {run_id} is not running")
         if when is not None and not when(log):
             raise FeedbackSuperseded(f"feedback run {run_id} still holds its lease")
-        out.update(log, status=INTERRUPTED, verdict=reason, not_run=[], ended_at=now or _now())
+        out.update(
+            log, status=INTERRUPTED, verdict=reason, not_run=[], ended_at=now or _now()
+        )
         return {**_base(stored), LOG_KEY: dict(out)}
 
     try:

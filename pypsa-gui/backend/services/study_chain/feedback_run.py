@@ -166,11 +166,15 @@ def _gone(log: Mapping, clock: Callable[[], float] = time.time) -> str | None:
     return "its worker's lease expired (the app restarted or the worker stopped)"
 
 
-def _fail_attempt(project_dir, reason: str) -> None:
+def _fail_attempt(project_dir, reason: str, run_id: str) -> None:
+    """Mark the planning attempt failed, only while ``run_id`` is still the log's run: a run started later owns the
+    attempt from then on (its own ``mark_attempt``), and a late worker never fails it."""
     from services import study_chain
     from services.study_chain import record as R
 
     try:
+        if (FS.read(project_dir) or {}).get("run_id") != run_id:
+            return
         state = study_chain.chain_state(project_dir)
         row = next((s for s in state["stages"] if s["stage"] == STAGE), {})
         if (row.get("attempt") or {}).get("status") == R.RUNNING:
@@ -192,7 +196,9 @@ def _settle(project_dir) -> dict | None:
         project_dir, log["run_id"], reason, when=lambda now: _gone(now) is not None
     )
     if got is not None:
-        _fail_attempt(project_dir, f"chain feedback interrupted: {reason}")
+        _fail_attempt(
+            project_dir, f"chain feedback interrupted: {reason}", log["run_id"]
+        )
     return FS.read(project_dir)
 
 
@@ -203,6 +209,12 @@ def settle(project_dir, *, wait: bool = True) -> tuple[dict | None, bool]:
         return FS.read(project_dir), False
     try:
         return _settle(project_dir), True
+    except TimeoutError:
+        if wait:
+            raise
+        return FS.read(
+            project_dir
+        ), False  # the meta lock stayed busy: unchecked, the next read settles
     finally:
         _LOCK.release()
 
@@ -391,7 +403,9 @@ def start(
                     "message": "the open project has changes that are not saved: save it first",
                 }
             )
-        _, inputs = (resolve or resolve_inputs)(row, sd, ctx.network, request, grid_code)
+        _, inputs = (resolve or resolve_inputs)(
+            row, sd, ctx.network, request, grid_code
+        )
         if inputs.get("availability_target") is None:
             raise FeedbackRunError(
                 {
@@ -456,14 +470,23 @@ def _row(project_uuid: str):
         return row
 
 
+def _sidecars(storage_dir) -> dict:
+    from services import solve_capture
+
+    return solve_capture.sidecar_hashes(storage_dir)
+
+
 def inputs_now(
-    name: str, project_key: str, bound: str, storage_dir: str, stamp0
+    name: str, project_key: str, bound: str, storage_dir: str, stamp0, sidecars0=None
 ) -> str | None:
     """None while the project's inputs are the bound ones, else the end status (K4): ``inputs_changed`` or
-    ``inputs_unverified``. Never waits on the project's writer lock (``network_probe``)."""
+    ``inputs_unverified``. Never waits on the project's writer lock (``network_probe``). A solve sidecar that
+    changed since the snapshot (an island save moves no edit counter) is a change too."""
     from services import ic_sensitivity as ics
     from services import study_chain
 
+    if sidecars0 is not None and _sidecars(storage_dir) != sidecars0:
+        return "inputs_changed"
     probe = study_chain.network_probe(name, project_key)
     if probe.fingerprint is not None:
         return None if probe.matching(bound) == bound else "inputs_changed"
@@ -484,6 +507,7 @@ def _budget_ended(out: Mapping, budget_s) -> bool:
     return (
         budget_s is not None
         and out.get("status") == F.NOT_CONVERGED
+        and float(out.get("seconds") or 0.0) >= float(budget_s)
         and "budget ended" in str(out.get("verdict") or "")
     )
 
@@ -528,10 +552,13 @@ def run_queued(
                     "message": "the project is gone",
                 }
             )
+        # The private snapshot first; the inputs are resolved from the project folder after it, and a sidecar that
+        # moved in between ends the run before any round (the inputs then match the snapshot every plan reads).
+        snap, sidecars0 = front_runner._snapshot_sidecars(sd)
         config, inputs = (resolve or resolve_inputs)(
             row, sd, ctx.network, spec["request"], spec.get("grid_code")
         )
-        snap = front_runner._snapshot_sidecars(sd)[0]
+        resolved_on_snapshot = _sidecars(sd) == (sidecars0 or {})
         template = FT.Template(
             ctx.network,
             config,
@@ -544,11 +571,19 @@ def run_queued(
         )
 
         def check_inputs() -> str | None:
-            return probe(job.project_id, job.project_key, bound, sd, stamp0)
+            try:
+                return probe(
+                    job.project_id, job.project_key, bound, sd, stamp0, sidecars0
+                )
+            except Exception:  # noqa: BLE001 - a probe that fails cannot vouch for the inputs
+                logger.warning(
+                    "chain feedback %s: inputs not checked", run_id, exc_info=True
+                )
+                return "inputs_unverified"
 
         def driver(on_round):
             nonlocal marked
-            if fp != bound:
+            if fp != bound or not resolved_on_snapshot:
                 ended["status"] = "inputs_changed"
                 return {
                     "status": "inputs_changed",
@@ -618,6 +653,11 @@ def run_queued(
             lease=lease,
         )
         ended["final"] = out["status"]
+        if out["status"] == F.CONVERGED and not _wrote_planning(sd, run_id):
+            # The end or the record was refused (a lost lease, a planning record replaced mid-run): not this
+            # run's plan, so its attempt is not left running.
+            ended["final"] = "converged_unwritten"
+            ended["reason"] = "its plan was not written as the planning record"
     except FeedbackRunError as exc:
         logger.warning(
             "chain feedback %s on %s: %s", run_id, job.project_id, exc.message
@@ -638,6 +678,7 @@ def run_queued(
                 sd,
                 f"chain feedback {final}"
                 + (f": {ended['reason']}" if ended.get("reason") else ""),
+                run_id,
             )
     final = ended.get("final")
     if final == "converged":
@@ -645,6 +686,16 @@ def run_queued(
     if final == F.ABORTED:
         return "aborted"
     return "failed" if final == "failed" else "completed"
+
+
+def _wrote_planning(sd, run_id: str) -> bool:
+    """Whether the log ended converged for ``run_id`` with its plan written as the planning record."""
+    log = FS.read(sd) or {}
+    return (
+        log.get("run_id") == run_id
+        and log.get("status") == "converged"
+        and bool(log.get("record"))
+    )
 
 
 def _heartbeat(

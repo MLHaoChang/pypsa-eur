@@ -4,6 +4,7 @@
 """DC 32 PR2: the chain feedback routes (GK B (110) F7, GK B (112) K3, K8). The queue is paused, so a started run
 stays queued and no LP runs; the inputs resolver is replaced where a test is not about it."""
 
+# ruff: noqa: F811 -- imported shared fixtures.
 from __future__ import annotations
 
 import pytest
@@ -15,6 +16,7 @@ from tests.test_asset_health_foreign_lock import (  # noqa: F401
     _is_lock_refusal,
     same_org_other_user,
 )
+from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: F401
 
 BODY = {"inputs": {}, "max_rounds": 3}
 
@@ -28,7 +30,11 @@ def paused(monkeypatch):
     q = solve_queue.solve_queue
     q.reset_for_tests()
     q.pause()
-    monkeypatch.setattr(FR, "resolve_inputs", lambda row, sd, n, req, gc: ({}, {"availability_target": 0.999}))
+    monkeypatch.setattr(
+        FR,
+        "resolve_inputs",
+        lambda row, sd, n, req, gc: ({}, {"availability_target": 0.999}),
+    )
     yield q
     q.reset_for_tests()
     q.resume()
@@ -43,41 +49,60 @@ def _jobs(q, kind=None):
     return [j for j in q.list_jobs() if kind is None or j["kind"] == kind]
 
 
-def test_a_start_queues_one_chain_feedback_job_and_the_get_shows_it(client, api_project, paused):
+def test_a_start_queues_one_chain_feedback_job_and_the_get_shows_it(
+    client, api_project, paused
+):
     name = api_project("cf-start")
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 202, r.text
-    assert r.json()["job"]["kind"] == "chain_feedback" and r.json()["job"]["status"] == "queued"
+    assert (
+        r.json()["job"]["kind"] == "chain_feedback"
+        and r.json()["job"]["status"] == "queued"
+    )
     got = client.get(_url(name)).json()
-    assert got["job"]["id"] == r.json()["job"]["id"] and got["run"] is None and got["checked"] is True
+    assert (
+        got["job"]["id"] == r.json()["job"]["id"]
+        and got["run"] is None
+        and got["checked"] is True
+    )
 
 
-def test_a_second_start_is_refused_by_the_queue_not_only_by_the_lock(client, api_project, paused, project_row):
+def test_a_second_start_is_refused_by_the_queue_not_only_by_the_lock(
+    client, api_project, paused, project_row
+):
     """K3: the first run is queued, its log not written yet, so only `enqueue_unique` can refuse the second."""
     from services import project_registry
 
     name = api_project("cf-twice")
     assert client.post(_url(name), json=BODY).status_code == 202
-    assert S.read(project_registry.project_dir(project_row(name))) is None  # no log: nothing but the queue refuses
+    assert (
+        S.read(project_registry.project_dir(project_row(name))) is None
+    )  # no log: nothing but the queue refuses
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
     assert "chain_feedback job queued" in r.json()["detail"]["message"]
     assert len(_jobs(paused, "chain_feedback")) == 1
 
 
-def test_another_job_on_the_project_refuses_the_start(client, api_project, paused, project_row):
+def test_another_job_on_the_project_refuses_the_start(
+    client, api_project, paused, project_row
+):
     from services import project_registry
 
     name = api_project("cf-busy")
     row = project_row(name)
-    paused.enqueue_unique(name, project_key=project_registry.registry_key(row), kind="solve")
+    paused.enqueue_unique(
+        name, project_key=project_registry.registry_key(row), kind="solve"
+    )
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
     assert "solve job queued" in r.json()["detail"]["message"]
     assert _jobs(paused, "chain_feedback") == []
 
 
-def test_a_running_sensitivity_chain_refuses_the_start(client, api_project, paused, monkeypatch):
+def test_a_running_sensitivity_chain_refuses_the_start(
+    client, api_project, paused, monkeypatch
+):
     """F7: the #3008 chain between its steps holds no job; its record is read."""
     name = api_project("cf-sens")
     monkeypatch.setattr(ic_sensitivity, "settle", lambda sd: {"status": "running"})
@@ -86,7 +111,9 @@ def test_a_running_sensitivity_chain_refuses_the_start(client, api_project, paus
     assert _jobs(paused, "chain_feedback") == []
 
 
-def test_a_queued_run_refuses_a_sensitivity_job_on_the_project(client, api_project, paused, project_row):
+def test_a_queued_run_refuses_a_sensitivity_job_on_the_project(
+    client, api_project, paused, project_row
+):
     """F7, the other order: the run's job holds the project's one queue slot."""
     from services import project_registry
 
@@ -97,10 +124,16 @@ def test_a_queued_run_refuses_a_sensitivity_job_on_the_project(client, api_proje
     assert not created and job.kind == "chain_feedback"
 
 
-def test_an_open_project_that_differs_from_its_save_is_refused(client, api_project, paused, monkeypatch):
+def test_an_open_project_that_differs_from_its_save_is_refused(
+    client, api_project, paused, monkeypatch
+):
     name = api_project("cf-unsaved")
     monkeypatch.setattr(
-        study_chain, "network_probe", lambda n, k: study_chain.NetworkProbe("fp-edited", None, frozenset({"fp-edited"}))
+        study_chain,
+        "network_probe",
+        lambda n, k: study_chain.NetworkProbe(
+            "fp-edited", None, frozenset({"fp-edited"})
+        ),
     )
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 409 and _kind(r) == "chain_feedback_unsaved"
@@ -109,7 +142,11 @@ def test_an_open_project_that_differs_from_its_save_is_refused(client, api_proje
 
 def test_an_edit_in_flight_is_refused_as_busy(client, api_project, paused, monkeypatch):
     name = api_project("cf-inflight")
-    monkeypatch.setattr(study_chain, "network_probe", lambda n, k: study_chain.NetworkProbe(None, study_chain.BUSY))
+    monkeypatch.setattr(
+        study_chain,
+        "network_probe",
+        lambda n, k: study_chain.NetworkProbe(None, study_chain.BUSY),
+    )
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 409 and _kind(r) == "chain_feedback_project_busy"
 
@@ -132,12 +169,16 @@ def test_refused_settings_are_422_and_queue_nothing(client, api_project, paused,
 
 def test_no_availability_target_is_refused(client, api_project, paused, monkeypatch):
     name = api_project("cf-target")
-    monkeypatch.setattr(FR, "resolve_inputs", lambda *a: ({}, {"availability_target": None}))
+    monkeypatch.setattr(
+        FR, "resolve_inputs", lambda *a: ({}, {"availability_target": None})
+    )
     r = client.post(_url(name), json=BODY)
     assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
 
 
-def test_abort_stops_a_queued_run_and_then_has_nothing_to_stop(client, api_project, paused):
+def test_abort_stops_a_queued_run_and_then_has_nothing_to_stop(
+    client, api_project, paused
+):
     name = api_project("cf-abort")
     job = client.post(_url(name), json=BODY).json()["job"]
     r = client.post(_url(name, "/abort"))
@@ -148,7 +189,9 @@ def test_abort_stops_a_queued_run_and_then_has_nothing_to_stop(client, api_proje
 
 
 @pytest.mark.parametrize("tail", ["", "/abort"])
-def test_each_write_is_refused_under_a_foreign_lock(client, api_project, paused, same_org_other_user, tail):  # noqa: F811
+def test_each_write_is_refused_under_a_foreign_lock(
+    client, api_project, paused, same_org_other_user, tail
+):  # noqa: F811
     """K8 (#2679): the edit lock, per write route; nothing is queued or stopped."""
     name = api_project(f"cf-lock{tail.replace('/', '-')}")
     if tail:
@@ -160,7 +203,9 @@ def test_each_write_is_refused_under_a_foreign_lock(client, api_project, paused,
     assert all(j["status"] == "queued" for j in _jobs(paused, "chain_feedback"))
 
 
-def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(client, api_project, project_row, monkeypatch):
+def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(
+    client, api_project, project_row, monkeypatch
+):
     """F5, K7: the real load, snapshot, private solving context and template, with the sizing loop faked. The
     resident project's network, revision and solver state are unchanged, and of the saved files only the
     metadata (the study chain's entry) changes."""
@@ -181,20 +226,38 @@ def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(client, a
     row = project_row(name)
     key, sd = project_registry.registry_key(row), str(project_registry.project_dir(row))
     resident = PyPSAService.get_context(key)
-    assert resident is not None and resident.loaded_project == name  # the run is checked against an open project
+    assert (
+        resident is not None and resident.loaded_project == name
+    )  # the run is checked against an open project
     before = {
         "network": id(resident.network),
         "revision": getattr(resident, "network_revision", None),
         "state": repr(sorted((resident.solver_state or {}).items())),
         "fp": study_chain.network_probe(name, key).fingerprint,
     }
-    files = {f: open(os.path.join(sd, f), "rb").read() for f in os.listdir(sd) if os.path.isfile(os.path.join(sd, f))}
+    files = {
+        f: open(os.path.join(sd, f), "rb").read()
+        for f in os.listdir(sd)
+        if os.path.isfile(os.path.join(sd, f))
+    }
     fp, _ = FR._fingerprint(FR._load(sd, name))
     inputs = {**dataclasses.asdict(M._inputs()), "availability_target": 0.99}
     job = SimpleNamespace(
-        id=uuid.uuid4(), storage_dir=sd, project_id=name, project_key=key,
-        solver_config_json=json.dumps({"run_id": "iso", "project_uuid": str(row.id), "request": {}, "grid_code": None,
-                                       "max_rounds": 2, "budget_s": None, "fingerprint": fp}),
+        id=uuid.uuid4(),
+        storage_dir=sd,
+        project_id=name,
+        project_key=key,
+        solver_config_json=json.dumps(
+            {
+                "run_id": "iso",
+                "project_uuid": str(row.id),
+                "request": {},
+                "grid_code": None,
+                "max_rounds": 2,
+                "budget_s": None,
+                "fingerprint": fp,
+            }
+        ),
     )
     monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
     seen = {}
@@ -207,7 +270,12 @@ def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(client, a
         return t
 
     monkeypatch.setattr(FT, "Template", template)
-    status = FR.run_queued(job, threading.Event(), resolve=lambda *a: (M.SolverConfig(), inputs), sizing=Sizing())
+    status = FR.run_queued(
+        job,
+        threading.Event(),
+        resolve=lambda *a: (M.SolverConfig(), inputs),
+        sizing=Sizing(),
+    )
     assert status in ("completed", "failed")
     log = S.read(sd)
     assert log["run_id"] == "iso" and log["status"] != "running"
@@ -218,7 +286,11 @@ def test_a_whole_run_leaves_the_open_project_and_its_saved_files_alone(client, a
     assert getattr(after_resident, "network_revision", None) == before["revision"]
     assert repr(sorted((after_resident.solver_state or {}).items())) == before["state"]
     assert study_chain.network_probe(name, key).fingerprint == before["fp"]
-    now = {f: open(os.path.join(sd, f), "rb").read() for f in os.listdir(sd) if os.path.isfile(os.path.join(sd, f))}
+    now = {
+        f: open(os.path.join(sd, f), "rb").read()
+        for f in os.listdir(sd)
+        if os.path.isfile(os.path.join(sd, f))
+    }
     changed = {f for f in set(files) | set(now) if files.get(f) != now.get(f)}
     assert changed <= {"metadata.json"}, changed
 
@@ -241,10 +313,16 @@ def _wait_terminal(q, job_id, timeout=60):
     [
         (lambda job, stop: "completed", "completed", None),
         (lambda job, stop: "aborted", "aborted", None),
-        (lambda job, stop: (_ for _ in ()).throw(RuntimeError("worker died")), "failed", "RuntimeError: worker died"),
+        (
+            lambda job, stop: (_ for _ in ()).throw(RuntimeError("worker died")),
+            "failed",
+            "RuntimeError: worker died",
+        ),
     ],
 )
-def test_the_queue_runs_a_chain_feedback_job_to_its_end(client, api_project, paused, monkeypatch, body, status, error):
+def test_the_queue_runs_a_chain_feedback_job_to_its_end(
+    client, api_project, paused, monkeypatch, body, status, error
+):
     name = api_project("cf-queue")
     job = client.post(_url(name), json=BODY).json()["job"]
     monkeypatch.setattr(FR, "run_queued", body)
@@ -253,14 +331,36 @@ def test_the_queue_runs_a_chain_feedback_job_to_its_end(client, api_project, pau
     assert got["status"] == status and got["error"] == error
 
 
-def test_a_run_cancelled_before_it_starts_writes_no_log(client, api_project, paused, project_row, monkeypatch):
+def test_a_run_cancelled_before_it_starts_writes_no_log(
+    client, api_project, paused, project_row, monkeypatch
+):
     from services import project_registry
 
     name = api_project("cf-cancel")
     job = client.post(_url(name), json=BODY).json()["job"]
     ran = []
-    monkeypatch.setattr(FR, "run_queued", lambda job, stop: ran.append(job) or "completed")
+    monkeypatch.setattr(
+        FR, "run_queued", lambda job, stop: ran.append(job) or "completed"
+    )
     assert client.post(_url(name, "/abort")).status_code == 200
     paused.resume()
     assert _wait_terminal(paused, job["id"])["status"] == "aborted"
     assert ran == [] and S.read(project_registry.project_dir(project_row(name))) is None
+
+
+def test_a_viewer_is_refused_both_writes_and_may_read_the_status(
+    world, as_user, paused
+):  # noqa: F811
+    """K8 / F7 viewer rows: start and abort are `project_view_only` and queue or stop nothing. The status read
+    stays open to a viewer (VIEWER-ROLE-1: a viewer reads everything in the project); it settles only a run whose
+    worker is gone, as the scenario bundle's GET does."""
+    from services.project_write_gate import KIND
+
+    viewer = as_user(world["viewer"])
+    assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+    for tail in ("", "/abort"):
+        r = viewer.post(_url(world["project"], tail), json=BODY)
+        assert r.status_code == 403 and _kind(r) == KIND, (tail, r.text)
+    assert _jobs(paused) == []
+    got = viewer.get(_url(world["project"]))
+    assert got.status_code == 200 and got.json()["run"] is None
