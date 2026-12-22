@@ -197,6 +197,16 @@ def _failed(row: dict, result: dict | None, cond: str) -> None:
         row["kind"] = kind
 
 
+def two_figures(a: float, b: float, decimals: int = 0) -> tuple[str, str]:
+    """`a` and `b` for one sentence, each rounded to `decimals` places, or to as many more as tell them apart."""
+    def text(v, d):
+        s = f"{v:,.{d}f}"
+        return s.rstrip("0").rstrip(".") if d else s
+
+    pairs = ((text(a, d), text(b, d)) for d in range(decimals, 10))
+    return next((p for p in pairs if p[0] != p[1]), (repr(a), repr(b)))
+
+
 def _flag_cost(row: dict, unfrozen: dict) -> None:
     """Mark a round whose LP sized the library assets continuously: its cost lacks their round-up (MVA sizes)."""
     first, *more = [f"“{a}” was set to {v:g} MVA" for a, v in unfrozen.items()]
@@ -267,8 +277,9 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
         rounds.append(row)
         # The LP cost alone: a filter cost may fall for its own reasons. Rounds with other frozen sizes are other plans.
         if prev is not None and row["frozen"] == prev["frozen"] and row["cost_eur"] < prev["cost_eur"] * (1 - 1e-9) - 1e-9:
-            warnings.append(f"Round {k}: the LP cost fell from {prev['cost_eur']:.6g} to {row['cost_eur']:.6g}; "
-                            "cuts only shrink the feasible set, so a cut was lost.")
+            before, after = two_figures(prev["cost_eur"], row["cost_eur"])
+            warnings.append(f"The cost fell from {before} to {after} EUR a year in round {k}, which should not happen: a "
+                            "limit may have been lost. Don't rely on this row.")
         _round_up(library, checks)
         # Freeze the library assets, once, at the end of round `freeze_after`, at their latest rounded-up size.
         if k == freeze_after:

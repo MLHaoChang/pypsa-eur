@@ -30,9 +30,11 @@ export interface IntentRow {
   checks: { name: string; state: CheckState; value: number | null; limit: number | null; note: string }[]
   basis_note: string
   warnings: string[]
-  /** The two parts of `warnings`: the grid code's, and the sizing loop's own notes (an existing transformer). */
+  /** The three parts of `warnings`: the grid code's, the sizing loop's (the user should act on them), and the loop's
+   *  notes, which state a fact (an existing transformer). */
   grid_code_warnings?: string[]
   loop_warnings?: string[]
+  loop_notes?: string[]
   backup_autonomy_h: number | null
   backup_energy_mwh: number | null
   /** The row's control-settings sheet: whether it passed and its flags; null when it has none (not converged). */

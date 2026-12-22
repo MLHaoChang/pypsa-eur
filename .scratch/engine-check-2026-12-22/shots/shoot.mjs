@@ -57,20 +57,26 @@ const existing = 'The transformer “poc” is an existing one (110 MVA, assumed
 const costNote = 'Not the cost of the final sizes: the last round was solved before “poc” was set to 125 MVA.'
 const refusal = "None of the transformer sizes (40, 63 MVA) fits the capacity limits of the link “poc” (80 to 125 MW). Enter a size within the limits, or change the link's limits."
 const check = (name, state, note = '') => ({ name, state, value: null, limit: null, note })
-const old = { transformer_mva: 110, loop_warnings: [existing] }
+const old = { transformer_mva: 110, loop_warnings: [], loop_notes: [existing] }
+const lost = "The cost fell from 80,590,177 to 68,090,177 EUR a year in round 3, which should not happen: a limit may have been lost. Don't rely on this row."
 const TABLES = {
   existing: [
     { ...row('B'), ...old, grid_code_warnings: [], checks: [check('transformer', 'ok', 'existing transformer, not resized (assumed rating)'), check('escr', 'ok')] },
-    { ...row('C'), ...old, grid_code_warnings: [], status: 'not_converged', outcome: 'failed', verdict: 'not converged after 6 rounds; failing: transformer',
-      checks: [check('transformer', 'fail', "the flow needs more than the existing transformer's rating (assumed rating)"), check('escr', 'ok')] },
+    { ...row('C'), ...old, grid_code_warnings: [], status: 'not_converged', outcome: 'not_converged', verdict: 'not converged after 6 rounds; failing: transformer',
+      checks: [check('transformer', 'fail', "The flow needs 124 MVA, more than the existing transformer's assumed rating of 110 MVA. If its real rating is higher, enter it under “Transformer rating (MVA)”."), check('escr', 'ok')] },
     { ...row('D'), ...old, grid_code_warnings: ['This grid code has no ride-through curve.'], checks: [check('transformer', 'ok'), check('escr', 'ok')] },
   ],
   cost: [
     { ...row('B'), transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], cost_note: costNote },
-    { ...row('C'), transformer_mva: 125, grid_code_warnings: [], loop_warnings: [] },
+    { ...row('C'), transformer_mva: 125, grid_code_warnings: [], loop_warnings: [], cost_note: costNote, status: 'aborted', outcome: 'aborted',
+      verdict: 'aborted before the full-year solve' },
+  ],
+  warning: [
+    { ...row('B'), cost_eur: 68090177, transformer_mva: 125, grid_code_warnings: [], loop_warnings: [lost] },
+    { ...row('C'), cost_eur: 80590177, transformer_mva: 125, grid_code_warnings: [], loop_warnings: [] },
   ],
 }
-for (const t of Object.values(TABLES)) for (const r of t) r.warnings = [...r.grid_code_warnings, ...r.loop_warnings]
+for (const t of Object.values(TABLES)) for (const r of t) r.warnings = [...r.grid_code_warnings, ...r.loop_warnings, ...(r.loop_notes ?? [])]
 const jobs = Object.fromEntries(Object.entries(TABLES).map(([k, t]) => [k, job('done', Object.fromEntries(t.map(r => [r.intent, 'done'])), t)]))
 
 let vite
@@ -88,12 +94,13 @@ try {
       if (u.endsWith('/bess-requirement')) return r.fulfill({ json: null })
       return r.fulfill({ json: u.endsWith('/links') ? [{ name: 'poc', eh_role: 'grid_import' }] : [] })
     })
-    p.setDefaultTimeout(15000)
+    p.setDefaultTimeout(90000)
     await p.goto(`http://127.0.0.1:${PORT}/src/harnesse8.tmp.html?${query}`)
     return p
   }
   for (const [name, table, mode, theme] of [['existing-expert-light', 'existing', 'expert', 'light'], ['existing-expert-dark', 'existing', 'expert', 'dark'],
-    ['existing-guided-light', 'existing', 'guided', 'light'], ['cost-note-expert-light', 'cost', 'expert', 'light']]) {
+    ['existing-guided-light', 'existing', 'guided', 'light'], ['cost-note-expert-light', 'cost', 'expert', 'light'],
+    ['cost-note-expert-dark', 'cost', 'expert', 'dark'], ['loop-warning-expert-light', 'warning', 'expert', 'light']]) {
     const p = await open(`mode=${mode}&theme=${theme}`, table)
     await p.getByTestId('intent-row-B').waitFor()
     await p.getByTestId('intent-table').screenshot({ path: path.join(OUT, `${name}.png`) })

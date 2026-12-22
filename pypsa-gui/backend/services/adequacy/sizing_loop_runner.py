@@ -838,6 +838,12 @@ def _assumed(inp: SizingInputs) -> str:
     return " (assumed rating)" if inp.rating_assumed else ""
 
 
+def _needs(need: float, limit: float, what: str) -> str:
+    """A failed transformer check's sentence for the user, `what` with the limit in place of ``{}``."""
+    a, b = sl.two_figures(need, limit, 1)
+    return f"The flow needs {a} MVA, more than {what.format(f'{b} MVA')}."
+
+
 def _transformer(n, inp, state, flow) -> tuple[dict, float]:
     pf = float(n.links.at[inp.link, "pq_pf"])
     s_need = float(np.abs(flow).max()) / pf
@@ -845,20 +851,23 @@ def _transformer(n, inp, state, flow) -> tuple[dict, float]:
     if frozen is not None:                                    # the plan holds, and pays for, this size
         if s_need > frozen + 1e-6:
             return _check("transformer", False, cut={"import_cap_mw": frozen * pf}, value=s_need, limit=frozen,
-                          note="the flow outgrows the frozen transformer"), frozen
+                          note=_needs(s_need, frozen, "the {} chosen for this transformer")), frozen
         return _check("transformer", True, value=s_need, limit=frozen, library={inp.link: frozen}), frozen
     built = _built_rating(n, inp)
     if built is not None:                                     # no `library` key, so the controller freezes nothing
         if s_need > built + 1e-6:
             return _check("transformer", False, cut={"import_cap_mw": built * pf}, value=s_need, limit=built,
-                          note="the flow needs more than the existing transformer's rating" + _assumed(inp)), built
+                          note=_needs(s_need, built, "the existing transformer's assumed rating of {}")
+                          + " If its real rating is higher, enter it under “Transformer rating (MVA)”."
+                          if inp.rating_assumed
+                          else _needs(s_need, built, "the existing transformer's rating of {}")), built
         return _check("transformer", True, value=s_need, limit=built,
                       note="existing transformer, not resized" + _assumed(inp)), built
     sizes = _allowed_sizes(n, inp)
     up = next((s for s in sizes if s >= s_need - 1e-6), None)
     if up is None:
         return _check("transformer", False, cut={"import_cap_mw": sizes[-1] * pf}, value=s_need, limit=sizes[-1],
-                      note="the flow needs more than the largest transformer size allowed"), sizes[-1]
+                      note=_needs(s_need, sizes[-1], "the largest transformer size allowed, {}")), sizes[-1]
     return _check("transformer", True, value=s_need, limit=up, library={inp.link: up}), up
 
 
@@ -1139,9 +1148,10 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                              closing_solve=(lambda s: run(s, False)) if _has_capex_budget(config) else None,
                              stop_event=stop_event, on_iteration=on_iteration, initial_cuts=initial_cuts)
     built = _built_rating(base, inp)
+    out["notes"] = []
     if built is not None:
         out["existing_transformer_mva"] = built
-        out["warnings"].append(
+        out["notes"].append(                                  # a fact, not a warning: the table shows it apart
             f"The transformer “{inp.link}” is an existing one ({built:g} MVA{', assumed rating' if inp.rating_assumed else ''}), "
             "so it was not resized."
             + (" The transformer sizes you entered were not used." if inp.transformer_library_mva else ""))

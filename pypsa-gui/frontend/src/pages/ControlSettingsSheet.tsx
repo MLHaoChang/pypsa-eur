@@ -148,7 +148,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
         {sheet.state === 'stale' && (
           <p data-testid="sheet-stale" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
             The control-settings sheet is out of date: {sheet.state_reason === 'transformer_cost'
-              ? 'an app update corrected the compared costs, which left out the transformer.'
+              ? 'an app update corrected how the comparison sizes the transformer and counts its cost.'
               : 'the network or grid code changed since the comparison.'}{' '}
             <button type="button" className={LINK} data-testid="sheet-rerun-link" onClick={showIntentComparison}>
               Run the comparison again ›

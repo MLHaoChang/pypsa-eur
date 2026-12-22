@@ -318,7 +318,7 @@ def test_the_final_cost_holds_the_frozen_transformer(reduce):
     assert out["final"]["cost_eur"] == pytest.approx(80_590_177, abs=1.0)
     costs = [r["cost_eur"] for r in [*out["rounds"], out["final"]]]
     assert costs == sorted(costs)
-    assert not [w for w in out["warnings"] if "a cut was lost" in w]
+    assert out["warnings"] == []
 
 
 def test_a_dearer_transformer_never_looks_cheaper_once_frozen():
@@ -414,8 +414,8 @@ def test_an_existing_transformer_is_never_resized(reduce):
     assert out["library"] == {} and out["frozen"] == {} and out["final"]["sizes"]["trafo"] == 110.0
     assert out["existing_transformer_mva"] == 110.0
     assert "The transformer “trafo” is an existing one (110 MVA), so it was not resized. The transformer sizes you " \
-           "entered were not used." in out["warnings"]
-    assert not [w for w in out["warnings"] if "Not the cost" in w]
+           "entered were not used." in out["notes"]
+    assert out["warnings"] == []
 
 
 def test_a_flow_above_an_existing_transformers_rating_cuts_the_import_at_that_rating():
@@ -445,17 +445,20 @@ def test_an_existing_transformers_check_says_when_its_rating_is_assumed(assumed,
     cut, _ = slr._transformer(n, inp, state, pd.Series(110.0, n.snapshots))
     in_warning = tail.replace(" (", ", ").rstrip(")")
     assert ok["ok"] and ok["note"] == "existing transformer, not resized" + tail
-    assert not cut["ok"] and cut["note"] == "the flow needs more than the existing transformer's rating" + tail
+    need = "The flow needs 112.2 MVA, more than the existing transformer's "
+    assert not cut["ok"] and cut["note"] == need + (
+        "assumed rating of 110 MVA. If its real rating is higher, enter it under “Transformer rating (MVA)”." if assumed
+        else "rating of 110 MVA.")
     out = run_sizing(n, _config(), inp)
     pq = next(c for c in out["final"]["checks"] if c["name"] == "pq")
     assert pq["note"] == tail.strip()
-    assert any(f"is an existing one (110 MVA{in_warning})" in w for w in out["warnings"])
+    assert any(f"is an existing one (110 MVA{in_warning})" in w for w in out["notes"])
 
 
 def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
     out = run_sizing(_campus_24h(), _config(), _inputs(rating_assumed=True), freeze_after=1)
     assert not [c for c in out["final"]["checks"] if "assumed rating" in c["note"]]
-    assert not [w for w in out["warnings"] if "assumed rating" in w]
+    assert out["notes"] == []
 
 
 def test_a_request_cannot_say_whether_the_rating_is_assumed(tmp_path):
@@ -480,7 +483,7 @@ def test_only_sizes_within_the_links_limits_are_chosen():
 @pytest.mark.parametrize("sizes, tail", [((63.0, 125.0), " The transformer sizes you entered were not used."), ((), "")])
 def test_the_note_on_an_existing_transformer_names_entered_sizes_only_when_there_are_some(sizes, tail):
     out = run_sizing(_built(), _config(), _inputs(transformer_library_mva=sizes))
-    assert out["warnings"][0] == "The transformer “trafo” is an existing one (110 MVA), so it was not resized." + tail
+    assert out["notes"][0] == "The transformer “trafo” is an existing one (110 MVA), so it was not resized." + tail
 
 
 def test_a_schedule_holds_in_every_hour_of_a_run_on_a_set_capacity():
@@ -514,6 +517,10 @@ def test_a_need_above_the_largest_allowed_size_cuts_the_import_there():
     n = _campus_24h(p_nom_max=110.0)
     check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, pd.Series(103.0, n.snapshots))
     assert not check["ok"] and s_n == 100.0 and check["cut"] == {"import_cap_mw": pytest.approx(98.0)}
+    assert check["note"] == "The flow needs 105.1 MVA, more than the largest transformer size allowed, 100 MVA."
+    held, _ = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {"trafo": 100.0}}, pd.Series(103.0, n.snapshots))
+    assert held["cut"] == {"import_cap_mw": pytest.approx(98.0)}
+    assert held["note"] == "The flow needs 105.1 MVA, more than the 100 MVA chosen for this transformer."
     out = run_sizing(n, _config(), _inputs())
     assert out["status"] == "converged", out["verdict"]
     assert out["library"] == {"trafo": 100.0}

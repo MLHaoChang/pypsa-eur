@@ -1722,6 +1722,7 @@ MASTER_CHOSEN = {
         # Added after master's literal, by the transformer-cost fix (E8-01).
         "cost_rule": "transformer_included",
         "loop_warnings": [],
+        "loop_notes": [],
         "grid_code_warnings": [],
         "cost_note": None,
         "unresolved": [],

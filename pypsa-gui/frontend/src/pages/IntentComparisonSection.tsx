@@ -416,10 +416,12 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
                         {' · '}{skipped} {skipped === 1 ? 'check' : 'checks'} not run
                       </span>)}
                     {gridWarnings(r).length > 0 && <div className="text-warn">Grid-code warning</div>}
-                    {(r.loop_warnings ?? []).map(w => (
-                      <div key={w} className="text-muted" data-testid={`intent-loop-note-${r.intent}`}>{w}</div>))}
                     {!isFinal(r) && <div className="text-muted">not final</div>}
                     {r.verdict && !isFinal(r) && <div className="text-muted">{r.verdict}</div>}
+                    {(r.loop_warnings ?? []).map(w => (
+                      <div key={w} className="text-warn" data-testid={`intent-loop-warning-${r.intent}`}>{w}</div>))}
+                    {(r.loop_notes ?? []).map(w => (
+                      <div key={w} className="text-muted" data-testid={`intent-loop-note-${r.intent}`}>{w}</div>))}
                     {r.backup_autonomy_h != null && (
                       <div className="text-muted">{fmt(r.backup_autonomy_h)} h autonomy · {fmt(r.backup_energy_mwh)} MWh</div>)}
                     {firmPowerLine(r.firm_power) && (

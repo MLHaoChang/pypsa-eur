@@ -80,10 +80,12 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "unresolved": list(result.get("unresolved") or []),
         "not_run": list(result.get("not_run") or []),
         "basis_note": result.get("basis_note", ""),
-        "warnings": grid_code + list(result.get("warnings") or []),
-        # The two parts of `warnings`, so the table can show each as what it is.
+        "warnings": grid_code + list(result.get("warnings") or []) + list(result.get("notes") or []),
+        # The three parts of `warnings`, so the table can show each as what it is: the loop's warnings ask the user
+        # to act, its notes state a fact (an existing transformer).
         "grid_code_warnings": grid_code,
         "loop_warnings": list(result.get("warnings") or []),
+        "loop_notes": list(result.get("notes") or []),
         "backup_autonomy_h": spec.backup_autonomy_h if spec.intent == "A" else None,
         "backup_energy_mwh": backup_energy_mwh(spec, critical_mw),
         # DC 10a: the AS-07 control-settings sheet of a converged run, kept for the user's pick
