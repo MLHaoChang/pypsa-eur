@@ -133,6 +133,18 @@ def test_switchgear_with_a_rating_is_judged_and_without_one_is_not_rated():
     assert report(short_circuit=sc.assign(adequate=["True", "False"])).loc["switchgear", "status_as_is"] == "fail"
 
 
+def test_switchgear_without_a_rating_names_its_buses():
+    """The buses as the app writes names; the verdict and the figures do not depend on the sentence."""
+    row = report().loc["switchgear"]
+    assert row["detail"] == "No rating for bus “MV1”"
+    assert row["status_as_is"] == row["status_with_measures"] == "not_rated"
+    sc = inputs()["short_circuit"]
+    assert row["value"] == sc["ikss_max_ka"].max() and row["unit"] == "kA"
+    both = report(short_circuit=sc.assign(rated_ka=float("nan"))).loc["switchgear"]
+    assert both["detail"] == "No rating for buses “MV1” and “PCC”" and both["status_as_is"] == "not_rated"
+    assert both["value"] == row["value"]
+
+
 def test_a_row_without_a_limit_never_reads_pass():
     sc = inputs()["short_circuit"].assign(rated_ka=[31.5, 25.0], adequate=[True, True], rating_source=["library", "library"])
     row = report(short_circuit=sc).loc["switchgear"]
