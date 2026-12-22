@@ -60,10 +60,10 @@ In `.scratch/walkthroughs/e2e-2026-12-22/dc-expert/shots/left-out/`, light and d
 - [x] Changes are tested locally and behave as expected.
 - [x] Code and workflow changes are documented.
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
-- [x] The description is AI-generated and marked as such below.
+- [x] The description is human-written and any AI-generated content is marked. (AI-generated, marked below.)
 
-Session: session_01G7qCukyiaRqDsbJsnGjHDM
+Session: session_01G7qCun9VjnuAnGsUbfdt8T
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCukyiaRqDsbJsnGjHDM
+https://claude.ai/code/session_01G7qCun9VjnuAnGsUbfdt8T
