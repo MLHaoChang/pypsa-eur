@@ -1,0 +1,46 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Before and after, measured 2026-12-22
+
+The app's own runs (template created, solved, investment case; then a grid study and the case again) on the base `8b8ba0cf` and on
+this branch at `928b805c`. NPV and IRR after tax, EUR.
+
+## Renewables IPP (`eh_ipp_hybrid`), no grid study
+
+| | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
+|---|---|---|---|---|
+| today | 12.89 m | 7.99 % | -11.19 m | 91.24 |
+| purchase costs converted | 0.30 m | 7.02 % | -23.69 m | 97.55 |
+| and upkeep (this PR) | -1.26 m | 6.91 % | -24.96 m | 98.20 |
+
+The base run gives the same figures as "today" (12,888,498.92).
+
+## The same plant after a grid study (EUR 2.75 m of switchgear in 2025 money)
+
+Today the case is refused (`campus_assets_money_year_mismatch`) and gives no figure. The first row is what it would give with the
+costs read as they are.
+
+| | project NPV | project IRR | equity NPV | LCOE nominal, EUR/MWh |
+|---|---|---|---|---|
+| costs as they are (no figure today) | 10.31 m | 7.77 % | -13.81 m | 92.56 |
+| purchase costs converted | -2.51 m | 6.83 % | -26.55 m | 99.00 |
+| and upkeep (this PR) | -4.11 m | 6.71 % | -27.86 m | 99.66 |
+
+The after-tax figures need a tax class for the switchgear, which the user picks; the test used 20 years straight-line. Without it the
+after-tax NPV is "not established", before and after this PR. One cable stays unresolved in this study: no library cable fits it.
+
+## The other eight templates
+
+Every field of the stored report is equal on both versions, the staleness key included.
+
+| template | project NPV, before = after |
+|---|---|
+| eh_datacenter | -17,784,674.58 |
+| eh_h2_hub | -1,837,032.51 |
+| eh_microgrid | 1,653,691.12 |
+| eh_ammonia_staged | 40,952,256.54 |
+| eh_concentrator_staged | 41,525,668.19 |
+| eh_datacenter_staged | -6,538,421.82 |
+| eh_h2_hub_staged | -7,278,710.58 |
+| eh_microgrid_staged | 25,200,745.85 |
