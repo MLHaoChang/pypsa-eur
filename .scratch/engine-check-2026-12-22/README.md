@@ -32,6 +32,18 @@ The GridSpine coherence review of the same day (`.scratch/gridspine-coherence-20
 
 One whole project per use case (independent power producer, data centre, microgrid) from inputs to report, in the order the app gives. For each hand-off: the quantity, who writes it, who reads it, unit and base on both sides, and the two numbers side by side. Then change one input at the start and check that every later step says it is out of date, and that running the steps again brings every figure into line. Then the order itself: can a step run before the one it needs, does the user have to type a result from one step into the next, does something found late (a reinforcement, a frequency limit, a reliability shortfall) reach the steps before it.
 
+## Nothing lost on the way (every area)
+
+Owner, 22 December: "ensure correctness of information produced and make sure that no data is lost during the exchange that would cause a false result."
+
+For every exchange (engine to engine, engine to file, file to engine, engine to screen, report, workbook, chat and export) keep a ledger in the area's file:
+
+1. **Count and sum on both sides.** Elements by type, MW, MWh, Mvar, cost and hours, sent against used. The difference is zero, or every missing item is named to the user with its reason.
+2. **Element by element, not only totals.** Two faults can cancel in a sum. Compare each name with its values, and look for renamed, merged, duplicated and re-ordered items, and for names that differ in case, spaces or accents.
+3. **Follow what goes missing.** NaN, None, empty and zero kept apart; defaults that fill a gap silently; `dropna`, inner joins, `reindex`, `fillna`, `get(..., 0)`, `errors="coerce"`, broad `except`, truncated lists and rounded values on the way. Each such place on a path that feeds a figure is listed with its verdict.
+4. **Send something the receiver cannot use** (an unknown carrier, a two-port link, a unit without a rating, a series with a gap, another time step, another currency) and check that the receiver names it and marks its own result as incomplete.
+5. **The verdict.** A pass, a cost or an availability computed from an incomplete exchange must read "not checked" or name what is missing. A pass on incomplete data is an A.
+
 ## Findings
 
 One file per finding in `issues/`, `<area>-<nn>-<slug>.md`, with a `Status:` line (`docs/agents/triage-labels.md`): what is wrong in one plain sentence; the smallest reproduction with the command; the engine's number and the right number with its source; who sees it; the line at fault; the fix and its test. Ranked:
