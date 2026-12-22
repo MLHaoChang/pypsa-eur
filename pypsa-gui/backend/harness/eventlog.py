@@ -278,12 +278,18 @@ def context(session: Any, kind: str, text: str) -> None:
 
 # ── reading ────────────────────────────────────────────────────────────────
 
+def jsonl_lines(text: str) -> list[str]:
+    """The records of a JSONL text. Not `str.splitlines`: it also splits at
+    U+2028, U+2029 and U+0085, which the logs keep unescaped inside a record."""
+    return text.removesuffix("\n").split("\n")
+
+
 def _read_lines(path: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     header: dict[str, Any] | None = None
     events: list[dict[str, Any]] = []
     if not path.exists():
         return None, []
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = jsonl_lines(path.read_text(encoding="utf-8"))
     for i, line in enumerate(lines):
         if not line.strip():
             continue
@@ -423,7 +429,7 @@ def _tail(path: Path, nbytes: int = 1 << 16) -> list[dict[str, Any]]:
         size = f.tell()
         f.seek(max(0, size - nbytes))
         data = f.read().decode("utf-8", errors="replace")
-    lines = data.splitlines()
+    lines = jsonl_lines(data)
     if size > nbytes and lines:
         lines = lines[1:]                     # the first may be cut
     out = []

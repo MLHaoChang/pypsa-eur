@@ -210,6 +210,7 @@ def load_job(job_id: uuid.UUID) -> dict | None:
                 "project_id": r.project_id,
                 "project_key": r.project_key,
                 "storage_dir": r.storage_dir,
+                "kind": r.kind,
                 "status": r.status,
                 "solver_config": r.solver_config,
                 "capture": json.loads(r.capture) if r.capture else None,
