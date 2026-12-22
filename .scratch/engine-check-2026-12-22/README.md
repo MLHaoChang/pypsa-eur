@@ -58,6 +58,19 @@ For every exchange (engine to engine, engine to file, file to engine, engine to 
 4. **Send something the receiver cannot use** (an unknown carrier, a two-port link, a unit without a rating, a series with a gap, another time step, another currency) and check that the receiver names it and marks its own result as incomplete.
 5. **The verdict.** A pass, a cost or an availability computed from an incomplete exchange must read "not checked" or name what is missing. A pass on incomplete data is an A.
 
+## Where each input comes from (every area)
+
+Owner, 22 December (SOURCE-FLAG-1): "if an engine uses data outside of the results of the previous engine ... flag them as default or flag them as calculated using reasonable assumptions or industry data or library or calculation or whatever makes sense ... but give the options so that they can be updated." The owner's example is reactive power, which can be set from the grid code and then calculated.
+
+Every input an engine uses that is **not** a result of the step before it gets a row in the area's file: name, value, unit, engine and `file:line`, and
+
+1. **Source**, one of: result of a step (named) · typed by the user · read from a file · grid code or standard (edition, clause) · library or datasheet · calculated (formula, and the source of each input) · research or industry figure (citation) · default without a source.
+2. **Shown?** Does the user see the source where the figure is used, in Guided, Expert, report, workbook and chat? A verdict or cost that rests on an assumed value says so beside it.
+3. **Can be changed?** Where the user changes it, which other choices are offered (for reactive power: the grid code's requirement, a power factor, a library value, a typed value), whether "back to the suggested value" exists, and whether the later steps then read out of date.
+4. **Survives?** Source and typed value stay through re-solve, copy, export and import; a typed value is never replaced silently.
+
+The label follows the weakest input: a value calculated from an assumed one is itself "calculated, from assumed values". An input that feeds a figure or a verdict without its source being shown is a B; one the user cannot change is a C; a constant in code with no source at all is a B with a proposed source.
+
 ## Findings
 
 One file per finding in `issues/`, `<area>-<nn>-<slug>.md`, with a `Status:` line (`docs/agents/triage-labels.md`): what is wrong in one plain sentence; the smallest reproduction with the command; the engine's number and the right number with its source; who sees it; the line at fault; the fix and its test. Ranked:
