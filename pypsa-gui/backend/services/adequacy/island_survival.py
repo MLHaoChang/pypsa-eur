@@ -148,7 +148,7 @@ def survival(n, island, *, solve=None) -> dict:
     condition}``, for the caller that charges a solve budget; the function
     opens no solver context and writes neither ``n`` nor ``n.meta``. ``solve(n, extra_functionality, **kw)`` returns
     ``(status, condition)``; HiGHS by default."""
-    from services.adequacy.energization import apply_energization
+    from services.adequacy.energization import apply_energization, wrap_lp
     from services.solver import island as rows
 
     req = island["requirements"]
@@ -190,7 +190,9 @@ def survival(n, island, *, solve=None) -> dict:
     try:
         with rows.linearised_uc(c, island) as kw:
             status, condition = (solve or _solve)(
-                c, rows.island_extra_functionality(island, check=True), **kw
+                c,
+                wrap_lp(c, rows.island_extra_functionality(island, check=True)),
+                **kw,
             )
     except rows.IslandRefusal as exc:
         short = getattr(exc, "short", None)

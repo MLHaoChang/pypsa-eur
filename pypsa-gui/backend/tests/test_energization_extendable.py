@@ -197,3 +197,131 @@ def test_the_template_check_solves_with_the_rows(monkeypatch):
     monkeypatch.setattr(en, "schedule_rows", lambda n, s: (seen.append(LINK), real(n, s)))
     _build._verify_feasible(network(), "test")
     assert seen == [LINK]
+
+
+def test_a_firm_agreement_with_a_connection_fee_keeps_the_schedule():
+    """The fee makes a fixed connection extendable for the solve, up to the contract's 80 MW: the row holds it, and
+    not 30/100 of whatever size it takes."""
+    from datetime import date
+
+    from models.commercial import ConnectionAgreement, TariffItem, TariffPeriod
+
+    fee = TariffItem(id="cap_fee", kind="capacity", unit="per_kw_year", periods=[TariffPeriod(name="all", rate=5.0)])
+    agreement = ConnectionAgreement(kind="firm", import_cap_mw=80.0, available_from=date(2030, 1, 1), capacity_fee=fee)
+    n = network(p_nom_extendable=False, p_nom=100.0, capital_cost=0.0)
+    flow = solve(n, commercial={"poc_link": LINK, "connection": agreement.model_dump(mode="json")})
+    assert flow.max() == pytest.approx(30.0)
+
+
+def test_a_security_constrained_run_holds_the_schedule():
+    """Two parallel lines from the import to the load, one of them out in each contingency."""
+    n = network(p_nom_min=100.0)
+    n.add("Bus", "hall")
+    n.loads.loc["load", "bus"] = "hall"
+    n.buses["v_nom"] = 110.0
+    for name in ("a", "b"):
+        n.add("Line", name, bus0="site", bus1="hall", s_nom=200.0, x=0.1, r=0.01)
+    assert solve(n, sclopf=True, sclopf_include_all_lines=True).max() == pytest.approx(30.0)
+
+
+@pytest.mark.parametrize("strategy", [{}, {"solve_strategy": "rolling", "rolling_horizon": 8, "rolling_overlap": 2}])
+def test_a_fixed_size_run_of_a_sized_link_holds_the_schedule(strategy):
+    """A fixed-size run holds the size by equal bounds and leaves the link extendable, so the row is what limits it,
+    in every window of an operational run too."""
+    n = network(np.tile([30.0, 45.0], 12), p_nom=100.0)
+    flow = solve(n, fixed_sizes="nameplate", **strategy)
+    assert np.allclose(flow, np.tile([30.0, 45.0], 12))
+
+
+def test_the_reliability_import_never_exceeds_the_schedule():
+    """The sampled import unit of a sized link: a 100 MW size and a 30 MW schedule give at most 30 MW an hour."""
+    from models.energy_hub import default_strong_grid_pack
+    from services.adequacy import eh_stages as ST
+
+    n = network(np.repeat([30.0, 200.0], 12), p_nom_min=100.0)
+    n.buses["carrier"] = "AC"
+    n.links["outage_rate_value"], n.links["outage_rate_basis"], n.links["mttr_hours"] = 0.02, "FOR", 24.0
+    solve(n)
+    assert n.links.at[LINK, "p_nom_opt"] == pytest.approx(100.0)
+    scope = ST.hub_fleet_scope(n, default_strong_grid_pack().import_overlay)
+    [unit] = [u for u in scope.import_units if u.name == f"link:{LINK}"]
+    assert np.allclose(unit.capacity_series, np.repeat([30.0, 100.0], 12))
+
+
+def test_the_binary_check_of_a_plan_holds_the_schedule_of_a_sized_link(monkeypatch):
+    """The check fixes every size on a copy, where the schedule is in neither p_max_pu nor a size."""
+    from services.solver import process_uc
+
+    n = network(p_nom_min=100.0)
+    solve(n)
+    m = process_uc.window_copy(n, None, 0)
+    assert not m.links.at[LINK, "p_nom_extendable"] and m.links.at[LINK, "p_nom"] == pytest.approx(100.0)
+    status, _, _ = process_uc._solve_window(m, m.snapshots[:12], False, SolverConfig(), {}, {})
+    assert status == "ok" and m.links_t.p0[LINK].iloc[:12].max() == pytest.approx(30.0)
+
+
+def _survival_peak(n, monkeypatch):
+    from services.adequacy import island_survival as S
+    from services.solver import island as I
+
+    peaks = []
+
+    def solve_copy(c, extra, **kw):
+        kw["multi_investment_periods"] = isinstance(c.snapshots, pd.MultiIndex)
+        out = c.optimize(solver_name="highs", extra_functionality=extra, **kw)
+        peaks.append(float(c.links_t.p0[LINK].max()))
+        return out
+
+    monkeypatch.setattr(I, "island_extra_functionality", lambda island, check=False: None)
+    S.survival(n, {"requirements": {"scenarios": [], "values": {"sustained_h": 4.0}}, "scenarios": []},
+               solve=solve_copy)
+    return peaks
+
+
+def test_the_island_check_of_a_plan_holds_the_schedule(monkeypatch):
+    n = network(p_nom_min=100.0)
+    solve(n)
+    assert _survival_peak(n, monkeypatch) == [pytest.approx(30.0)]
+
+
+def test_the_island_check_holds_the_schedule_of_a_link_built_in_steps(monkeypatch):
+    """After the solve the steps are one link again, with its bounds per period still stored."""
+    n = network(periods=[2030, 2040], lifetime=50.0, build_year=2030)
+    n.meta["vintage_bounds"] = {"Link": {LINK: {"2030": {"p_nom_min": 60.0, "p_nom_max": 60.0},
+                                                "2040": {"p_nom_min": 20.0, "p_nom_max": 20.0}}}}
+    solve(n, multi_investment_periods=True)
+    assert n.links.at[LINK, "p_nom_opt"] > 30.0
+    assert _survival_peak(n, monkeypatch) == [pytest.approx(30.0)]
+
+
+#: Every place the app calls PyPSA's solve, and how a connection schedule reaches it. A new call belongs here, with a
+#: test above: ``energization.apply_energization`` for a fixed link and ``energization.wrap_lp`` for a sized one.
+SOLVES = {
+    "services/solver_service.py": 3,  # build_lp_chain: full, SCLOPF, rolling
+    "services/solver/myopic.py": 4,  # the same extra_fn, one call per period and its operational steps
+    "services/solver/operational.py": 1,  # the same extra_fn, one call per window
+    "services/solver/operational_gap.py": 1,  # the same keywords as the windows
+    "services/solver/process_uc.py": 1,  # wrap_lp on the window's copy
+    "services/solver/island.py": 1,  # wrap_lp in island_study
+    "services/adequacy/island_survival.py": 1,  # wrap_lp in survival
+    "services/adequacy/sizing_loop_runner.py": 1,  # build_lp_chain in _prepare
+    "project_templates/_build.py": 1,  # wrap_lp in _verify_feasible
+}
+
+
+def test_every_solve_call_of_the_app_is_listed():
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    solves = {"optimize", "optimize_security_constrained", "optimize_with_rolling_horizon", "solve_model"}
+    found = {}
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root)
+        if rel.parts[0] == "tests" or "node_modules" in rel.parts:
+            continue
+        calls = [c for c in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                 if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr in solves]
+        if calls:
+            found[rel.as_posix()] = len(calls)
+    assert found == SOLVES

@@ -57,6 +57,7 @@ def _column(table, name, index):
 def source(ctx, entity):
     """Called under the network lock: raw arrays only; arithmetic in calculate."""
     from harness.calculations import _number, _series
+    from services.adequacy.energization import energization_mw
     from services.results.energy_flows import period_mask, read_dispatch
 
     n = ctx.network
@@ -97,8 +98,12 @@ def source(ctx, entity):
     if "eh_role" in links.columns:
         component = n.components["Link"]
         for name in links.index[links["eh_role"].astype(str) == "grid_import"]:
-            connection.append({"p_nom_opt": _number(links.at[name, "p_nom_opt"]),
-                               "p_max_pu": _series(component, "p_max_pu", name, index)})
+            link = {"p_nom_opt": _number(links.at[name, "p_nom_opt"]),
+                    "p_max_pu": _series(component, "p_max_pu", name, index)}
+            schedule = energization_mw(n, name)
+            if schedule is not None:  # MW; None in an hour without a value, which it does not limit
+                link["schedule_mw"] = [_number(v) for v in schedule]
+            connection.append(link)
     return {
         "version": 1,
         "profile": PROFILE,
@@ -167,13 +172,20 @@ def _limit(connection, T):
         cap, pu = link["p_nom_opt"], np.asarray(link["p_max_pu"], dtype=float)
         if cap is None or cap < 0 or len(pu) != T or not np.isfinite(pu).all():
             return None
-        total += cap * pu
+        mw = cap * pu
+        if (schedule := link.get("schedule_mw")) is not None:
+            if len(schedule) != T:
+                return None
+            mw = np.minimum(mw, [math.inf if v is None else max(v, 0.0) for v in schedule])
+        total += mw
     return total if (total > 0).any() else None
 
 
 def notes(raw):
     lines = ["The Load shape heatmaps, the week view and the monthly table are the tab's own and are not checked."]
     if raw["connection"]:
-        lines.append("The import limit is the optimised capacity times the maximum loading factor in each time step. "
+        lines.append("The import limit is the optimised capacity times the maximum loading factor in each time step"
+                     + (", or the connection schedule where that is lower. "
+                        if any("schedule_mw" in c for c in raw["connection"]) else ". ") +
                      "The tab's week view flags against the optimised capacity alone.")
     return lines

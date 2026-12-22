@@ -502,7 +502,10 @@ def _solve_window(m, sns, multi, cfg, solver_options, kw) -> tuple[str, str, flo
     # Multi-period: one period's snapshots with multi_investment_periods, so PyPSA applies
     # build_year and lifetime (an asset not active in the period has no capacity). No
     # single-period retry: it would make every asset active; a failure is "unverified".
-    status, cond = m.optimize(multi_investment_periods=multi, **common)
+    # A link the plan sized holds its connection schedule by a row, not in p_max_pu (E8-12): it needs it here too.
+    from services.adequacy.energization import wrap_lp
+
+    status, cond = m.optimize(multi_investment_periods=multi, extra_functionality=wrap_lp(m, None), **common)
     return status, cond, float(m.objective)
 
 
