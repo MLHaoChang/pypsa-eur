@@ -50,7 +50,7 @@ from gridspine.producers.pypsa_nodal import (
     to_loads_table,
     to_pypsa,
 )
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, SourceChanged
 
 HOURS = 3
 BUS = "BUS_16"
@@ -1117,6 +1117,30 @@ def test_a_project_saved_while_its_study_runs_is_not_the_one_studied(
         "stale",
         [PROJECT_NOTES["changed"]],
     )
+
+
+@pytest.mark.parametrize("judged_now", [True, False])
+def test_a_project_saved_during_the_load_is_not_the_one_judged(
+    plain_path, tmp_path, monkeypatch, judged_now
+):
+    """The judged file has to be there before the load and after it."""
+    project, out = tmp_path / "network.nc", tmp_path / "out"
+    judged = plain_path.read_bytes()
+    other = judged + b"saved again"
+    project.write_bytes(judged if judged_now else other)
+    load = year_study.load_solved_network
+
+    def saved_meanwhile(path):
+        network = load(path)
+        project.write_bytes(other if judged_now else judged)
+        return network
+
+    monkeypatch.setattr(year_study, "load_solved_network", saved_meanwhile)
+    with pytest.raises(SourceChanged):
+        year_study.dispatch_from_network(
+            project, out, network_sha256=hashlib.sha256(judged).hexdigest()
+        )
+    assert not (out / "dispatch.csv").exists()
 
 
 def test_a_reuse_says_when_the_project_behind_it_is_gone(chain):

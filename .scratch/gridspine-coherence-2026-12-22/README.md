@@ -30,7 +30,7 @@ Relayed by the coordinator.
 
 ## Ranked gaps
 
-Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23, 24 and 30 are new capability, so their place is not a ranking. 25 was added while 13 was built.
+Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23, 24 and 30 are new capability, so their place is not a ranking. 25 was added while 13 was built. 35 was added when 01 and 10 were merged.
 
 | # | Gap | Size | Status |
 |---|---|---|---|
@@ -60,6 +60,7 @@ Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for
 | 24 | [Grid findings return to the expansion plan](issues/24-grid-findings-return-to-the-expansion-plan.md) | L | needs-triage |
 | 25 | [An island solve before the first draft uses 50 Hz on a 60 Hz import](issues/25-island-solve-before-the-first-draft-uses-50-hz.md) | S | needs-triage |
 | 30 | [The planning study carries batteries and process links](issues/30-planning-study-carries-batteries-and-links.md) | L | needs-triage |
+| 35 | [Two ways to find the project behind a reused dispatch](issues/35-one-way-to-find-the-project-behind-a-reuse.md) | M | ready-for-agent |
 
 **Build order.** 01 first, since 08 and part of 16 depend on it. Then 02 with 03, 10 with 11, 09, 12 with 19, 13 and 15. 06, 07 and 14 wait for open PRs #3038 and #3039, which change the same packs. 04 is ready; its callers in DC 27 and DC 32 need coordinating. 05 is with another session.
 

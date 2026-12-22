@@ -78,7 +78,7 @@ The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).
 
 **2026-12-22 · Builder, faults the second pass and the security review found, fixed.**
 
-- A reuse did not notice that the project behind it was edited. The balance record now holds the digest of the project's file, and a reuse takes it over. The app finds the project through the stored `config.json` of the studies in the chain, and the status and the run compare the two. "Changed" reads `stale`; a project that cannot be found reads `unknown`. Both have a note.
+- A reuse did not notice that the project behind it was edited. The balance record now holds the digest of the project's file, and a reuse takes it over. The app finds the project through the stored `config.json` of the studies in the chain, and the status and the run compare the two. "Changed" reads `stale`; a project that cannot be found reads `unknown`. Both have a note. (What a new run of such a reuse does: see the last entry.)
 - Nothing that a manifest names is opened, because a project bundle brings its own manifest. So a reuse of a reuse made before the balance record is no longer followed to its first run: it says "Not checked".
 - A run made before the balance record says so itself. When the dispatch stage refuses, the tables of an earlier run of the same inputs go too.
 - `from_dispatch` is fingerprinted with the source's balance record. A run recorded before that reads as having seen no record: `stale` once its source has one, else unchanged.
@@ -86,3 +86,5 @@ The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).
 - The digest of the project is taken before its file is read. A save while the study runs then reads as a change of the project.
 - Text in a run's files that UTF-8 cannot hold is shown with `?`. Before, the status route answered 500.
 - A record of another shape, too large or too deep counts as no record. The lists name five elements and count the rest.
+
+**2026-12-22 · GridSpine gatekeeper, on the merge with issue 01 (PR 3081).** When the project behind a reused dispatch was saved again with another solve, the app refuses a new run of the reuse, as it does for a study of the project itself. The earlier run's files stay as they are, and its status says that the project changed. A run still writes that note in two cases: a reuse of a reuse from before `solve_check.json`, and a project saved again with the same solve. Issue 35 joins the two ways of finding the project.
