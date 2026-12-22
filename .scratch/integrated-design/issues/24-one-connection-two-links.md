@@ -3,7 +3,7 @@
 
 # 24 Hybrid plant: one connection drawn as two, and no checks without a load
 
-Status: in work on `claude/one-connection-checks`
+Status: in work on `claude/one-connection-checks`, two PRs, session_01G7qCujfujxKpm3zCBww1Jf; conditions 1 to 6 and 10 are built
 Size: S
 Review: GK GridSpine, second pass
 Blocked by: - (tell package G about the field)

@@ -112,10 +112,25 @@ Open, none blocks this PR:
 3. **Staged projects (issue 15)** rank by the discounted investment with base year, rate and money year named (issue 06, point 4). The records rank by the plain sum. For one period both are the same. Issue 15 adds optional fields.
 4. **Renewable share and hourly matching** are not in `INDICES`. A new index is a new row there, when an engine can judge it (issue 03, condition 5).
 
-### Question for the owner, not sent yet; GK A2 first
+### Question for the owner, not ready: the rule goes to GK A2 (12) first
 
-When may the page say "Validated"? Example: the data centre reaches 2.6 h/yr against 3, the load flow of the outages is run, every grid check passes. Breakers that fail to open are not counted, about 0.015 h/yr.
+When may the page say "Validated"? As the records are built, everything left out must be able to make the figure only better. The full run still leaves out things that can make it worse, or move it either way (one week repeated for a year).
 
-- **Known sizes count into the range (recommended):** what has a sourced size is added to the upper end (2.9 becomes 2.915, still within 3); what has none, such as voltage dips, stands in a fixed list beside "Validated". Reason: the word becomes reachable and hides nothing.
-- **Strict, as built:** anything that could make it worse blocks the word. Then no project gets it until voltage dips and shared causes are modelled.
-- **Four conditions only:** goal, load flow, checks, all steps. What is left out is listed, whatever its size.
+**The first draft's example was wrong.** It took one added generator, 2.6 h/yr. The full run counts switchgear faults (issue 07, condition 4), and with two shared switchgears that design has 3.2 (3.0 to 3.4) and does not reach 3 h/yr.
+
+**Hand case:** data centre, goal 3 h/yr, second transformer and two generators, two shared switchgears counted: 0.8 (0.7 to 0.9) h/yr. Assume that the load flow of the outages is run and every grid check passes.
+
+| Left out | Size | Checked by hand |
+|---|---|---|
+| Breaker that fails to open | about 0.015 h/yr for 19 branches; this site has fewer | 19 x 0.02 = 0.38 faults a year, so about 0.04 h per fault. The chance to stick and the hours behind that are not written down: to be sourced |
+| One event that takes both transformers | unknown | if 5 % of the failures did (made-up share): 0.05 x 18.1 = 0.9 h/yr |
+| Voltage dips | unknown | - |
+
+| Option | This case | Consequence |
+|---|---|---|
+| **A. Add the known sizes, list the rest (recommended)** | 0.9 + 0.015 = 0.915, within 3: "Validated", with the two unknown gaps listed and the room left, about 2.1 h/yr | The word can be reached. A gap larger than the room left would make it wrong |
+| **B. Every gap needs a size first,** from a source or entered by the user | "Not validated" until shared causes and dips have a number; with 0.9 and, say, 0.1 for dips 1.9, "Validated" | Safer word. The user has to enter numbers that are often unknown |
+| **C. As built** | "Not validated" | No project gets the word until all of it is modelled |
+| **D. Four conditions only,** gaps listed without adding them | "Validated" | Simplest. A design at 2.99 would pass with a known gap of 0.015 |
+
+For A: what can move the figure either way (library values, one week repeated) is listed the same way and does not block.

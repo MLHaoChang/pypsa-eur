@@ -18,11 +18,12 @@ Blocked by: E4-01 to E4-04
 2. Short and long interruptions apart; the boundary is a labelled setting (3 minutes, EN 50160, clause to be checked). At hourly steps the short ones are "not judged", never 0.
 3. One event per outage, also when a switch fails or load stays cut (N15 and condition 23 in `../../reliability-network/issues/03-switching.md`).
 4. Every index comes from the same draws.
-5. An outage already under way at the start of a week gives hours but no event: draw one lead-in step (GK A2, V9), or take the frequency from the rates. It matters most when the repair takes longer than the modelled week. Data centre transformer, one failure in 65 years and 1,178.5 h to repair (GK A2 (11), calculated): 0.108 weeks a year begin with it out, against 0.015 real failures a year, so counting them as events is about seven times too high. The hours are right either way.
+5. **An outage already running when a modelled week starts is no event** (GK A2's ruling, 22 December). Its hours count. Each week starts from the long-run share of time in outage, so the hours are right and a count of all outages seen is not. Either draw one step before the week, so that an outage beginning in the first hour is told apart from one already running (V9), or take the frequency from the rates. Example, data centre transformer, one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr; 0.108 weeks a year begin with it out against 0.0154 real failures, so counting them is about seven times too high (1,178.5 / 168).
+6. Until this is built, no goal by number of outages is offered (issue 03, condition 5), and a stored figure for it reads "not judged" with that reason.
 
 ## Tests, each with a mutant that fails it
 
-- One unit with known rate and repair time: frequency and hours against the formula. Once with a repair shorter than the week and once with the transformer's 1,178.5 h: 0.0154 events a year.
+- One unit with known rate and repair time: frequency and hours against the formula. Once with a repair shorter than the week and once with the transformer's 1,178.5 h: 0.0154 events a year. The mutant that counts outages running at the start gives about 0.12 and fails.
 - Weights of representative weeks and steps other than 1 h.
 
 ## Templates (ALL-TEMPLATES-1)

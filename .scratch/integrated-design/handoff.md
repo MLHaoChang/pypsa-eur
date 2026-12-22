@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the fifth's; the reader is the sixth)
+# Hand-off: planning lead, integrated design, 22 December 2026 (the fifth's, kept up to date by the sixth)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -35,8 +35,9 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **Answers to come:** GK A2 (12), "fields fixed" for P0's records (new point 19: each figure says how the battery was treated); pages (3) and G (2) on what they were sent, both wait for a place.
-1a. **When may the page say "Validated"?** As the records and the spec stand, never. Owner question drafted at the end of `p0-contracts-review.md`; ask GK A2 (12) first, its predecessor set the rule (K5).
+1. **GK A2 (12), asked on 22 December by the sixth lead:** point 19 of P0's records, and the rule for "Validated" (options A to D at the end of `p0-contracts-review.md`). Then the owner question goes to the coordinator.
+1b. **Outages running at a week's start are no events:** in issues 01 and 04; P0 told.
+1c. **Can start without waiting:** 31, 28, the transformers of 27, the table of 30, the island load flow fix, the notes of `../reliability-network/issues/01` (begun on `claude/reliability-network-wording`), and from 06 the sources only: prices per purchase year and transformers above 40 MVA.
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
 3. **Issue 07's plan** goes to GK A2 (12), GK GridSpine (9) and second pass (14) before any code.
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).

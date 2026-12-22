@@ -3,7 +3,7 @@
 
 # 30 Published failure data where the templates have none
 
-Status: ready-for-agent once OUTAGE-DATA-3 is in review, builder session_01G7qCujyvTzrBVgPRLwdq9q; data first, no product code
+Status: ready-for-agent: the table waits for nothing, values go into the templates after OUTAGE-DATA-3, builder session_01G7qCujyvTzrBVgPRLwdq9q; data first, no product code
 Size: M
 Review: GK A2; the owner chooses where published values differ
 Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)

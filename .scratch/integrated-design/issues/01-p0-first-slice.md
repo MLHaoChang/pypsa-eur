@@ -26,6 +26,7 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
 9. Named as not counted: busbar and switchgear faults, with the sentence that they can turn the choice near the goal.
+10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
 
 ## Tests, each with a mutant that fails it
 
