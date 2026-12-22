@@ -525,15 +525,17 @@ def _reactive_row(reactive, comp, requirement, unsolved):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, supply=None, trial=False) -> pd.DataFrame:
     """The rows of the module docstring. ``supply`` (:class:`Supply`) is given
     for a campus with switches, and only then is there a ``switch_loading`` row.
     A sizing table of such a campus without ``supply`` is refused: nothing would
-    say which hours have no result."""
+    say which hours have no result. ``trial``: a step of a search, which goes
+    on with rows that are not judged when no hour has a solution; else such a
+    study is refused (``require_solved``)."""
     if supply is None and SIZING_REASON in sizing:
         raise ContractError("campus_compliance: this campus has switches, so it needs supply")
     cut = tuple(c[:3] for c in supply.cut()) if supply else ()
-    if pcc is not None and "converged" in pcc:
+    if pcc is not None and "converged" in pcc and not trial:
         require_solved(pcc, cut)
     unsolved = unsolved_cases(reactive, pcc, cut)
     rows = []
