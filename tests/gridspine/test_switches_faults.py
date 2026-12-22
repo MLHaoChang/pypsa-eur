@@ -146,6 +146,8 @@ def test_the_highest_position_is_named_and_judged():
         None,
         False,
     )
+    # the text is that of the position named, not of the normal one, which is within the rating
+    assert "above the" in row["detail"] and "within" not in row["detail"]
     assert bus(levels(boards(rated=40.0)))["adequate"] == True  # noqa: E712
 
 
@@ -255,6 +257,9 @@ def test_all_positions_up_to_the_limit_and_one_operation_above_it(monkeypatch):
     row = bus(levels(many(2)))
     assert (row["positions"], row["positions_total"], row["adequate"]) == (4, 8, None)
     assert row["detail"] == "Not judged: 4 of 8 switch positions are not calculated"
+    spec = many(2)
+    spec["campus"]["buses"]["M1"].pop("ik_rated_ka")
+    assert bus(levels(spec))["detail"] == "no switchgear rating given"
     spec = many(2)
     spec["campus"]["buses"]["M1"]["ik_rated_ka"] = t(5.0)
     assert bus(levels(spec))["adequate"] == False  # over in one position stays over
