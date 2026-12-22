@@ -24,7 +24,7 @@ Branch `claude/staged-critical-load-availability`, no PR yet. Plan verdict (GO, 
 
 1. Run what is listed as not run or run earlier, above.
 2. Mutants on rbd, activity, ram_exchange, availability, record, mix, bundle_chain, feedback_template, option_ranking. S9 names five that must die: wrong period's snapshots, activity mask dropped for one class, best instead of worst, refused period skipped, schedule cap dropped.
-3. `mp-code-review`, prepush, PR (body: table below, S1-S10), GK A (67) session_01G7qCumrq8Vdvfb4TkqwbPW, UX 59, `review <pr>: second pass` to the coordinator, then `premerge ok <sha>` to the merge lead session_01G7qCumuWMef6M2NmvCC2mN.
+3. `mp-code-review`, prepush, PR (body: table below, S1-S10), GK A (68) session_01G7qCujgWwziEJA7eXPLJ1h (replaces 67; the plan GO stands), UX 59, `review <pr>: second pass` to the coordinator, then `premerge ok <sha>` to the merge lead session_01G7qCumuWMef6M2NmvCC2mN.
 
 ## Before and after (h/yr without supply), for the PR body (S10)
 
