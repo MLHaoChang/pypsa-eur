@@ -458,6 +458,12 @@ def test_x7_the_rerecording_moved_only_generator_and_load():
         / "asset_schema_payload_pre_catalogue.json"
     )
     recorded = json.loads(fixture.read_text("utf-8"))
+    # E6-03 added the harmonic screen's three inputs to the StorageUnit, and nothing else.
+    added = {"rated_mva", "harmonic_source", "harmonic_spectrum"}
+    groups = recorded["StorageUnit"]["groups"]
+    assert added <= {f["key"] for g in groups for f in g["fields"]}
+    for g in groups:
+        g["fields"] = [f for f in g["fields"] if f["key"] not in added]
     now = {
         c: hashlib.sha256(json.dumps(v, sort_keys=True).encode()).hexdigest()
         for c, v in recorded.items()
