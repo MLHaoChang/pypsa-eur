@@ -33,3 +33,5 @@ The gatekeeper's GO (22 December 2026), with conditions:
 3. Fixed links: results bit for bit as before. A link is limited once, never by the row and `p_max_pu` at different values.
 4. Each solve outside the chain has its own test; a guard or list shows no solve call is missing.
 5. `E` in the row is in the unit of the flow, also under objective or unit scaling.
+
+The gatekeeper on the steps (22 December 2026): agreed, the row limits the sum of the parent and its active steps. Conditions 1 to 8 apply to the sum too: a reader after the solve that takes parent and steps one by one holds them together to `E`, and `E` is counted once. A project without per-period bounds gives the same rows as without this addition. The PR goes to GK A2 (9).
