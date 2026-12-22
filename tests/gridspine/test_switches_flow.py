@@ -317,7 +317,7 @@ def report(campus, *hours, sc_ok=True, supply=True):
                     {**at, "case": case, **x}
                     for x in getattr(f, name).to_dict("records")
                 ]
-            tables["pcc"].append({**at, "case": case, "p_mw": f.pcc_p_mw})
+            tables["pcc"].append({**at, "case": case, "converged": f.converged, "p_mw": f.pcc_p_mw})
         q = ("converged", "q0_mvar", "q_final_mvar", "q_inverters_mvar")
         tables["q"].append(
             {
@@ -795,6 +795,63 @@ def test_two_closed_ways_beside_each_other_are_not_evaluated():
         "Not judged: switches “BC” and “BC2” have another closed way beside them, so "
         "their share of the current is not known. "
     )
+
+
+def shared(**ratings):
+    """The mill with the coupler closed, the pumps on board A, and each closed switch rated."""
+    spec = mill("A", **ratings)
+    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
+    return spec
+
+
+@pytest.mark.parametrize("rated, status", [(9.0, "unknown"), (0.2, "fail")])
+def test_a_case_without_a_solution_keeps_the_switches_from_passing(rated, status):
+    # with TA out, TB (5 MVA) is to carry 25 MW, and the load flow has no solution
+    spec = shared(i_rated_ka=rated)
+    c = spec["campus"]
+    c["transformers"]["TA"].update(sn_mva=t(63.0), vk_percent=t(12.0))
+    c["transformers"]["TB"].update(sn_mva=t(5.0))
+    c["units"]["PRESS"].update(p_mw=t(18.0), pf=t(0.99))
+    c["units"]["PUMPS"].update(pf=t(0.99))
+    campus = _campus(spec)
+    flows, _, _, rows = report(campus, hour(campus))
+    cases = flows[(2030, 0)]
+    assert {k: f.converged for k, f in cases.items()} == {
+        "intact": True,
+        "N-1:TA": False,
+        "N-1:TB": True,
+    }
+    assert not cases["N-1:TA"].no_supply
+    row = rows.loc["switch_loading"]
+    assert row["status_as_is"] == status
+    assert row["status_with_measures"] in (status, "not_rechecked")
+    assert (
+        "found no solution in 1 of 3 cases. First one: period 2030, hour 0, with “TA” out."
+        in row["detail"]
+    )
+    assert row["detail"].startswith("worst “BC” (") == (status == "fail")
+
+
+def test_an_overloaded_switch_fails_beside_one_that_is_not_judged():
+    spec = shared(i_rated_ka=0.2)
+    del spec["campus"]["switches"]["BC"]["i_rated_ka"]
+    campus = _campus(spec)
+    row = report(campus, hour(campus))[3].loc["switch_loading"]
+    assert row["status_as_is"] == row["status_with_measures"] == "fail"
+    assert row["detail"].startswith("Not judged: switch “BC” has no rated current.")
+    assert "worst “TS-PUMPS” (" in row["detail"]
+
+
+def test_a_switch_overloaded_only_with_a_transformer_out_fails():
+    spec = shared(i_rated_ka=0.24)
+    spec["campus"]["transformers"]["TB"]["vk_percent"] = t(8.0)
+    campus = _campus(spec)
+    flows, _, _, rows = report(campus, hour(campus))
+    intact = flows[(2030, 0)]["intact"].switch
+    row = rows.loc["switch_loading"]
+    assert intact["loading_pct"].max() < 100.0
+    assert (row["status_as_is"], row["worst_case"]) == ("fail", "N-1:TA")
+    assert row["value"] == pytest.approx(244.5, abs=0.1)
 
 
 def test_the_row_of_the_switches_passes_only_when_every_closed_one_is_judged():

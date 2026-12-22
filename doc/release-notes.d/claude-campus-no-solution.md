@@ -1,0 +1,1 @@
+* Fix(gridspine): When the load flow of a campus finds no solution, for example with a transformer out, the grid-code table and the transformer sizing say so. Before, such a case was skipped and the checks could read "pass" and the size "adequate". Stored results keep the old verdict until the campus study runs again; the page says when a run is that old.

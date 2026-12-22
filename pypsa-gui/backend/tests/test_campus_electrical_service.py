@@ -1685,3 +1685,20 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
     ce.save_campus(row, yaml.safe_dump(spec))
     out = ce.draft(row, overwrite=True)
     assert any("assumed" in s for s in out["skipped"])
+
+
+@pytest.mark.parametrize("case, solved, status, want", [
+    ("N-1:TR1", False, "unknown", {"cases": 1, "of": 2, "out": True, "older": False}),
+    ("N-1:TR1", False, "pass", {"cases": 1, "of": 2, "out": True, "older": True}),
+    ("intact", False, "unknown", {"cases": 1, "of": 2, "out": False, "older": False}),
+    ("N-1:TR1", True, "pass", None),
+])
+def test_a_run_says_which_cases_had_no_solution_and_whether_it_passed_beside_them(tmp_path, case, solved, status, want):
+    pcc = pd.DataFrame({"period": 2030, "hour": [0, 1], "case": ["intact", case], "converged": [True, solved]})
+    pcc.to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
+    # the fault level does not come from the load flow, so its pass says nothing about the age of the run
+    pd.DataFrame({"check": ["campus_voltage", "switchgear"], "status_as_is": [status, "pass"]}).to_csv(
+        tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
+    assert ce._unsolved(tmp_path) == want
+    (tmp_path / ce.cs.LF_PCC_CSV).unlink()
+    assert ce._unsolved(tmp_path) is None

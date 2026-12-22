@@ -1139,6 +1139,24 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _unsolved(run: Path) -> dict | None:
+    """The cases of the study's load flow without a solution: ``cases`` ``of``
+    how many, whether one has something ``out``, and ``older``: the run is
+    from before such a case kept its checks from passing, which its table
+    shows by a check that passes beside one. None when every case has one."""
+    from gridspine.static.campus_compliance import CASE_ROWS
+
+    if not (run / cs.LF_PCC_CSV).is_file():
+        return None
+    pcc = pd.read_csv(run / cs.LF_PCC_CSV)
+    lost = pcc[~pcc["converged"].astype(bool)]
+    if lost.empty:
+        return None
+    rows = pd.read_csv(run / cs.COMPLIANCE_CSV)
+    return {"cases": len(lost), "of": len(pcc), "out": bool((lost["case"] != "intact").any()),
+            "older": bool((rows["check"].isin(CASE_ROWS) & (rows["status_as_is"] == "pass")).any())}
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1152,6 +1170,7 @@ def _results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
+        "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.
