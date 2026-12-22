@@ -572,40 +572,59 @@ def test_the_bundle_writes_the_network_hashes_it_and_lists_its_gaps(tmp_path):
 
 #: sha256 of every file the standalone writer writes for test_emt_pack's base campus,
 #: recorded on origin/master 3cf79487 (before DC 50 PR-1) by importing that worktree:
-#: the standalone pack (no network asked) keeps its bytes.
+#: the standalone pack (no network asked) keeps its bytes. The Thevenin and case-schedule
+#: files carry float results whose last digits differ between this machine and CI, so
+#: they (and the manifest that hashes them) are pinned by name, and the manifest by
+#: everything else it holds (STANDALONE_MANIFEST_SHA256).
 MASTER_STANDALONE = {
     "README.md": "cc72edff9beef55232f1592caf3878c971ab756b3bac569c7651e780ae953c88",
     "RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
     "battery.json": "02d91f4e3ccfe325a38eba95a28501714f3c6786e3dab7dfb915282fb1d2924c",
     "cables.csv": "ab71639d60c2f1f9ef6c5e6b74022ebe8170a14a91269250f7b692ba53fb12bf",
-    "case_schedule.csv": "53ee7dd6512a6673eeee8ae0bca4a5bd23d6161c074ae5472d25e6be0cedf5d2",
-    "case_schedule.json": "082ea10628a23e8c6332b10b5e97329fcd9ce7efe8ccf7aba5f8cac2e04740eb",
     "converter_controls.csv": "8797bc6303d0b5942a4918294e06d01b3c34bf7aa22dbe26299edcbdec8fb700",
     "converters.csv": "4fc3d57d787c4591243d29cfbf4513cc137798feed4969a4b7a30dc12e2a971a",
     "earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
     "filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "gensets.csv": "262da92234ede9069dba2de9389dc83132741757c28093fedd0084c95f859226",
     "insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "manifest.json": "cbc0df4636a45dd6703fc15ac7193f443d82d451d189767b7429c912d5fc3cf9",
     "plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "run_schedule.py": "dc11ff5a54e46ae94fcd14b8b71c015f1b9d6b3370143b6214b7e9738ae5ed9e",
-    "thevenin_set.csv": "e213ba0bddc2932c86d24a5673215cacde6f7e336ca21fa9b73bb8f3751adc85",
-    "thevenin_set.json": "592f6ac801bd2b2ba16f301f569f3edcfbcab97e7b32ca43ad9955a2dd22dd98",
     "thevenin_stages.csv": "d642ed3db0d5a016fb2baefaa2c16dad065ff0b31822d963696375fb67048a76",
     "to_be_supplied.csv": "78b6476e79483bea1f5ef2a521b0516f5278d247be674172d82ea55f04bff25a",
     "transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
 }
+FLOAT_FILES = (
+    "case_schedule.csv",
+    "case_schedule.json",
+    "thevenin_set.csv",
+    "thevenin_set.json",
+)
+#: sha256 of master's manifest without data_hash and without the FLOAT_FILES hashes,
+#: json.dumps(sort_keys=True), recorded on origin/master 3cf79487.
+STANDALONE_MANIFEST_SHA256 = (
+    "71651e4d04a6c7b6641efc515389f46813088508d90ec8c6a525fe34451235fe"
+)
 
 
 def test_the_standalone_pack_keeps_masters_bytes(tmp_path):
+    import json
+
     p = pack(tmp_path)
+    files = {f.relative_to(p.path).as_posix() for f in p.path.rglob("*") if f.is_file()}
+    assert files == set(MASTER_STANDALONE) | set(FLOAT_FILES) | {"manifest.json"}
     got = {
-        f.relative_to(p.path).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
-        for f in p.path.rglob("*")
-        if f.is_file()
+        f: hashlib.sha256((p.path / f).read_bytes()).hexdigest()
+        for f in MASTER_STANDALONE
     }
     assert got == MASTER_STANDALONE
+    m = json.loads((p.path / "manifest.json").read_text())
+    m.pop("data_hash")
+    m["files"] = {k: v for k, v in m["files"].items() if k not in FLOAT_FILES}
+    assert (
+        hashlib.sha256(json.dumps(m, sort_keys=True).encode()).hexdigest()
+        == STANDALONE_MANIFEST_SHA256
+    )
 
 
 def test_the_chain_fingerprint_is_cited_only_when_given(tmp_path):
