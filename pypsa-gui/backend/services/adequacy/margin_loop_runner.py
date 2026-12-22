@@ -19,19 +19,18 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+from services.adequacy.coupling import SEARCH_VERSION, nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
-from services.adequacy.coupling_loop_runner import SEARCH_VERSION
 from services.adequacy.loop_words import (
     MARGIN,
     answer_copy,
+    budget_copy,
     hours,
     next_looser_copy,
     own_setting_copy,
     percent,
     proof_copy,
     undecided_copy,
-    untried_copy,
 )
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
@@ -647,8 +646,8 @@ def start_margin_loop(
         # (whole-branch review, B2). The two are different numbers whenever
         # the fleet is unbounded or reaches past the schema's own cap, and
         # the panel showed only the first: "ceiling unbounded" beside an
-        # `unreachable` verdict whose own sentence says "the search is
-        # bounded above by 500%". Both true, one about the fleet and one
+        # `unreachable` verdict whose own sentence says "the search goes up
+        # to 500%". Both true, one about the fleet and one
         # about the search, and read together in one panel they contradict.
         # The verdict copy below reads this same value, so the two cannot
         # drift.
@@ -671,6 +670,7 @@ def start_margin_loop(
         "probe_solves": 0,
         # Its row: the plan at the user's own margin, or without one.
         "start": None,
+        "own_margin": own_margin,
         "iterations": [],
         "final": None,
         "nearest": None,
@@ -847,12 +847,13 @@ def start_margin_loop(
                 f"{format_lever_value(m_star)} and re-solve."
                 + looser + _both_standards_clause())
         if status == "unreachable":
-            if proof == "none_feasible" and start_margin > m_ceiling:
+            if proof == "none_feasible" and own_margin is not None \
+                    and own_margin > m_ceiling:
                 return (
-                    f"Your own reserve margin, {percent(start_margin)}, is above "
+                    f"Your own reserve margin, {percent(own_margin)}, is above "
                     f"{percent(m_ceiling)}, {_ceiling_is}. No plan can hold it, so "
                     "the reliability target was not tested. Lower the margin, "
-                    "raise a p_nom_max or add candidate capacity.")
+                    "raise the largest size of a candidate, or add candidates.")
             solved_to = proof_copy(MARGIN, proof, bracket, rows, basis, own=own_margin)
             if proof == "none_feasible":
                 return solved_to
@@ -881,11 +882,7 @@ def start_margin_loop(
             unsolved = nothing_solved_copy(rows, max_solves + 1)
             if unsolved is not None:
                 return unsolved
-            return (
-                f"The solve budget ({max_solves}) was spent without verifying "
-                "a plan that meets the target. Nothing here says the target "
-                "is unreachable — only that this search did not reach it."
-                + untried_copy(MARGIN, bracket) + " Raise max_solves to go on.")
+            return budget_copy(MARGIN, max_solves, bracket)
         return ("The study did not complete. The iterates recorded below are "
                 "what it managed before it stopped.")
 
@@ -974,9 +971,8 @@ def start_margin_loop(
                 nearest=nearest_out,
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(None if status != "budget_exhausted"
-                          else "not_decided" if res["proof"] == "undecided"
-                          else unsolved_end(all_rows, max_solves + 1)),
+                unsolved=(unsolved_end(all_rows, max_solves + 1, res["proof"])
+                          if status == "budget_exhausted" else None),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

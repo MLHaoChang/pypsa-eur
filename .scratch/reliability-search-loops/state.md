@@ -5,7 +5,7 @@
 
 `handoff.md` has the plan and conditions A1 to A13; its "Still to do" items 1 to 3 are done here.
 
-## Verdicts from GK A2 (14), 2026-12-22 (its successor is GK A2 (15))
+## Verdicts from GK A2 (14), 2026-12-22
 
 - **A13 GO** as in `handoff.md`. The second solve keeps the time limit and counts in the budget; with no budget left the value did not finish. Tests asked for: `infeasible_or_unbounded` followed by "optimal", followed by "infeasible", and with the budget used up in between.
 - **A12 GO**, changed: `unreachable` with proof `tightest_missed` stands even if a looser value failed. The tightest ALLOWED value must have ended "optimal" with a clear miss, the whole LOLE range over the target. The text says that value was solved and misses, and names the values that did not finish. A bracket with a failed value inside stays `budget_exhausted`. Keep the E8-10 test, and add one where the tightest value itself did not finish.
@@ -45,6 +45,19 @@ Start row "Start: your own margin" / "Start: no margin", counted in the number o
 - `run_gates`: an `unreachable` record without `search_version` is "unproven", not evaluated, run it again; an old `met` keeps its pass with a note; `granted < wanted` still wins (A9). The gate's copies hold no rows, so A3's exception for rows never applies there: tell the gatekeeper.
 - A start that only its second solve settled counts as "no margin needed" too (`margin_loop_runner`, `res["final"]["binding"]`).
 - Panels: start row, note for a value solved again, one number of solves, the intro and restore texts. Pictures in `shots/`, made from real records (the unclear answer in `cap-again` is set by hand, its second solve is real).
+
+## Fixed after the two-part review (spec, standards)
+
+1. A slack plan's edge comes from its tightest cap row, period or zone (`slack_edge`), not from the totals; a pass or an infeasible value inside the range drops the edge. Before, one cap could be solved seven times.
+2. "The cap never bound" only after the strictest cap was solved and every row was slack.
+3. A pass at the loosest value is the answer; costs within 1e-6 are one cost.
+4. A start at the ceiling is solved once; no next step is announced after an infeasible start.
+5. New record field `own_margin` for the start's label; an infeasible 0.01% margin is named as that, not as "without a margin".
+6. An own cap below 0.01 permyriad is not loosened.
+7. After a value that did not finish and an infeasible one, the loosest value is tried.
+8. Verdicts no longer send the user to a log or a setting they cannot reach.
+
+For the gatekeeper: a looser value over the goal whose range still reaches it does not weaken `tightest_missed`.
 
 ## Still to do
 

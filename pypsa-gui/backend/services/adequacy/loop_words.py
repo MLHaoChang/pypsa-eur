@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from services.adequacy.coupling import SEARCH_TOLERANCE, unfinished
+from services.adequacy.coupling import MAX_LOOP_SOLVES, SEARCH_TOLERANCE, unfinished
 from services.adequacy.lever_text import format_lever_value
 from services.adequacy.private_study import FINAL_WITHHELD
 
@@ -121,12 +121,16 @@ def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
     """What an ``unreachable`` verdict rests on: the values solved. ``own`` is
     the value the user set, or None."""
     if proof == "none_feasible":
-        where = (f"at your own {lever.named}, {lever.value(own)}" if own is not None
-                 else f"without {'an' if lever is CAP else 'a'} {lever.named}")
+        if own is not None:
+            where = f"at your own {lever.named}, {lever.value(own)}"
+        elif lever is CAP:
+            where = "without an energy cap"
+        else:                          # a margin of 0 is no constraint to solve
+            where = (f"at a {lever.named} of {lever.value(rows[0][lever.key])}, the "
+                     "smallest this search tries")
         return (
             f"No feasible plan exists even {where}. The reliability goal is not what "
-            "stops it: check the infeasible solve's log for the constraint that "
-            "cannot hold.")
+            "stops it. Run a plain solve to see which constraint cannot hold.")
     if proof == "bracket_closed":
         return (
             f"At a {lever.noun} of {lever.value(bracket['loose'])} the plan misses the goal, "
@@ -142,6 +146,17 @@ def proof_copy(lever: Lever, proof, bracket, rows, basis, *, own) -> str:
     lost = [lever.value(r[lever.key]) for r in unfinished(rows)]
     if lost:
         text += f"The solve{'s' if len(lost) > 1 else ''} at {', '.join(lost)} did not finish. "
+    return text
+
+
+def budget_copy(lever: Lever, max_solves: int, bracket) -> str:
+    """The end of a search that ran out of solves."""
+    text = (
+        f"The solve budget ({max_solves}) was spent without verifying a plan that "
+        "meets the target. Nothing here says the target is unreachable, only that "
+        "this search did not reach it." + untried_copy(lever, bracket))
+    if max_solves < MAX_LOOP_SOLVES:
+        text += f" A run may take up to {MAX_LOOP_SOLVES} solves."
     return text
 
 
@@ -175,4 +190,4 @@ def own_setting_copy(lever: Lever, final, target: float, basis, *, own,
     if not base_restored:
         return text + (" The final re-solve failed, so your network does not hold that "
                        "plan yet. Re-solve to hold it.")
-    return text + " Your network was re-solved with your own settings."
+    return text + " Your network was re-solved and holds that plan."

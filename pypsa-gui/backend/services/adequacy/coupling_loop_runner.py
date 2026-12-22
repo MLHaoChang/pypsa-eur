@@ -19,19 +19,24 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+from services.adequacy.coupling import (
+    EPS_FLOOR_PERMYRIAD,
+    SEARCH_VERSION,
+    nothing_solved_copy,
+    unsolved_end,
+)
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lever_text import format_lever_value
 from services.adequacy.loop_words import (
     CAP,
     answer_copy,
+    budget_copy,
     hours,
     next_looser_copy,
     own_setting_copy,
     proof_copy,
     undecided_copy,
-    untried_copy,
 )
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.adequacy.private_study import FINAL_WITHHELD
@@ -145,11 +150,6 @@ RAM_FLOOR_HELD_COPY_V2 = (
 )
 
 
-#: Which rule of `coupling.run_coupling_loop` wrote a stored record. 2: both
-#: sides of the answer are searched, so ``unreachable`` states a proof.
-SEARCH_VERSION = 2
-
-
 def loosest_cap(own, zone_multiple) -> float:
     """The loosest cap the search may try. The project's own cap when it sets
     one: a standard the user chose is never loosened. Otherwise the cap that
@@ -158,6 +158,19 @@ def loosest_cap(own, zone_multiple) -> float:
         return float(own)
     multiple = float(zone_multiple or 0.0)
     return 10_000.0 / min(1.0, multiple if multiple > 0 else 1.0)
+
+
+def slack_edge(eps: float, target: dict) -> float:
+    """The strictest cap a plan solved at ``eps`` still satisfies: every cap
+    row scales with ε, so it is the tightest of them. ``eps`` itself when a cap
+    bound, or when the rows cannot say (a zone's row is a sum over periods)."""
+    periods, zones = target["system"].get("by_period") or [], target.get("zones") or []
+    if target["binding"] != "voll" or not periods or (zones and len(periods) > 1):
+        return eps
+    if any(r["cap_mwh"] <= 0 for r in [*periods, *zones]):
+        return eps
+    share = max(r["achieved_ens_mwh"] / r["cap_mwh"] for r in [*periods, *zones])
+    return min(eps, eps * max(share, 0.0))
 
 
 def ram_floor_copy(status: str, ram, *, unneeded: bool = False) -> str:
@@ -321,8 +334,8 @@ def start_coupling_loop(
     # reason and against the same defect. A non-finite value in one of the five
     # finite-default LP bounds is a blocking preflight error, so EVERY iterate
     # would come back `validation_failed`, the loop would spend its whole
-    # budget, and the verdict copy would advise "Raise max_solves, or start
-    # from a tighter eps0" — advice that can never work here.
+    # budget, and the verdict would send the user to a larger one — advice
+    # that can never work here.
     #
     # Guarded at BOTH loops deliberately: this codebase already learned that a
     # guard repeated at seven call sites is the one the eighth route forgets.
@@ -446,10 +459,8 @@ def start_coupling_loop(
             out["status"] = "no_report"
             out["condition"] = "the solve returned no adequacy report"
             return out
-        # Did a reserve margin shape this iterate? The controller's row keeps
-        # nine fixed keys and drops the report, and `coupling.py` is
-        # deliberately not touched (it is the regression oracle for the margin
-        # loop), so the answer is captured HERE, where the report is in hand.
+        # Did a reserve margin shape this iterate? The controller's row drops
+        # the report, so the answer is captured HERE, where it is in hand.
         # `binding` itself can never say this: it is computed purely from the
         # ENS caps and reads "voll" even when a margin is what bound.
         _rm = (rep.get("reserve_margin") or {}).get("by_period") or []
@@ -468,6 +479,7 @@ def start_coupling_loop(
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
+            same_plan_to=slack_edge(float(eps), rep["target"]),
         )
         return out
 
@@ -698,7 +710,10 @@ def start_coupling_loop(
             solved = [
                 r for r in (rows or []) if r.get("solve_status") in ("ok", "optimal")
             ]
-            if solved and not any(r.get("binding") == "system_cap" for r in solved):
+            # Only for a search that reached its strictest cap: a cap that is
+            # infeasible, or that bound in one zone, did have leverage.
+            if proof == "tightest_missed" and solved \
+                    and all(r.get("binding") == "voll" for r in solved):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
                 # is what actually shaped the plan. Prescribing a margin to a
@@ -772,13 +787,7 @@ def start_coupling_loop(
             unsolved = nothing_solved_copy(rows, max_solves)
             if unsolved is not None:
                 return unsolved
-            return (
-                f"The solve budget ({max_solves}) was spent without verifying "
-                "a plan that meets the target. Nothing here says the target is "
-                "unreachable — only that this search did not reach it."
-                + untried_copy(CAP, bracket)
-                + " Raise max_solves to go on."
-            )
+            return budget_copy(CAP, max_solves, bracket)
         return (
             "The study did not complete. The iterates recorded below are "
             "what it managed before it stopped."
@@ -798,6 +807,7 @@ def start_coupling_loop(
                     stop_event=stop_event,
                     on_iteration=on_iteration,
                     loosest=loosest,
+                    tightest=min(EPS_FLOOR_PERMYRIAD, loosest),
                 )
             except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
@@ -845,9 +855,8 @@ def start_coupling_loop(
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
                 # E8-10: the chip must not say the budget was spent.
-                unsolved=(None if status != "budget_exhausted"
-                          else "not_decided" if res["proof"] == "undecided"
-                          else unsolved_end(iterations, max_solves)),
+                unsolved=(unsolved_end(iterations, max_solves, res["proof"])
+                          if status == "budget_exhausted" else None),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

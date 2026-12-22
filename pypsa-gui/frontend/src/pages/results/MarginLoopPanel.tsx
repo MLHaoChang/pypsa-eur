@@ -25,8 +25,7 @@ import {
 // ── The margin-driven planning loop (Phase 9, margin-loop spec §3) ──────────
 //
 // The SAME search as LoopPanel's, on the OTHER lever. The backend substitutes
-// `x = 1/(1+m)` so `services/adequacy/coupling.py` — which must not be
-// modified, and is not — drives a planning RESERVE MARGIN instead of an energy
+// `x = 1/(1+m)` so `services/adequacy/coupling.py` drives a planning RESERVE MARGIN instead of an energy
 // cap, and translates every row back to a margin before storing it.
 //
 // ★ WHY THIS IS A SIBLING AND NOT A `lever` PROP ON LoopPanel.
@@ -113,7 +112,7 @@ export function leverPct(v: number, unit: string): string {
  * `search_ceiling` is where the search actually stops, `min(fleet, the
  * schema's cap)`, and is always a number. On an unbounded fleet the chip read
  * "ceiling unbounded" while the `unreachable` verdict two lines below said
- * "the search is bounded above by 500% — the largest margin the configuration
+ * "the search goes up to 500%, the largest margin the configuration
  * schema allows". Both true, about different numbers, and contradictory as a
  * pair.
  *
@@ -200,8 +199,8 @@ export function MarginLoopPanel() {
 
   const run = useMutation({
     mutationFn: () => {
-      // No `m0`: the starting margin is a MEASUREMENT the route takes with a
-      // probing solve (spec §2.3), and the request schema refuses to take one.
+      // No `m0`: the search starts at the project's own margin, or without
+      // one, and the request schema refuses to take a start.
       const body: MarginLoopRequestBody = {
         restore,
       }
@@ -497,7 +496,7 @@ export function MarginLoopPanel() {
                       <td className="py-0.5 font-sans text-muted"
                           title={r.presolve_off ? SOLVED_AGAIN_HINT : undefined}>
                         {r === start && (
-                          <div>Start: {r.lever_value === 0 ? 'no margin' : 'your own margin'}</div>
+                          <div>Start: {payload.own_margin == null ? 'no margin' : 'your own margin'}</div>
                         )}
                         {rowNote(r)}
                       </td>

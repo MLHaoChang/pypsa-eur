@@ -71,6 +71,6 @@ describe('rowNote', () => {
     expect(rowNote({ plateau: false })).toBe('')
     expect(rowNote({ plateau: true })).toBe('plateau (metrics reused)')
     expect(rowNote({ plateau: false, presolve_off: true })).toBe(second)
-    expect(rowNote({ plateau: true, presolve_off: true })).toBe(`${second}; plateau (metrics reused)`)
+    expect(rowNote({ plateau: true, presolve_off: true })).toBe(`${second}. plateau (metrics reused)`)
   })
 })

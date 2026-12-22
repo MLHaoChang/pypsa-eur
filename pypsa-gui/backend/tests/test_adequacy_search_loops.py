@@ -313,3 +313,73 @@ def test_the_second_solve_turns_presolve_off_and_keeps_every_other_option(solver
         return
     assert (second.solver_options, second.presolve_enabled, second.voll) == (off, False, 5.0)
     assert config.solver_options == options and config.presolve_enabled is enabled
+
+
+# ── what a review of the loops found ────────────────────────────────────────
+
+def _target(binding="voll", periods=((100.0, 20.0),), zones=()):
+    row = lambda cap, ens: {"cap_mwh": cap, "achieved_ens_mwh": ens}  # noqa: E731
+    return {"binding": binding, "system": {"by_period": [row(*p) for p in periods]},
+            "zones": [row(*z) for z in zones]}
+
+
+@pytest.mark.parametrize("target, edge", [
+    (_target(), 20.0),
+    (_target(binding="system_cap", periods=((100.0, 100.0),)), 100.0),
+    (_target(binding="zone_cap", zones=((50.0, 50.0),)), 100.0),
+    (_target(periods=((100.0, 80.0), (100.0, 0.0))), 80.0),     # the fuller period, not the sum
+    (_target(zones=((50.0, 45.0), (50.0, 0.0))), 90.0),         # the fuller zone
+    (_target(periods=((100.0, 20.0),) * 2, zones=((50.0, 5.0),)), 100.0),  # a zone's row sums the periods
+    (_target(periods=()), 100.0),
+    (_target(periods=((0.0, 0.0),)), 100.0),
+    (_target(periods=((100.0, 0.0),)), 0.0),
+])
+def test_a_slack_plan_holds_down_to_the_tightest_of_its_caps(target, edge):
+    from services.adequacy.coupling_loop_runner import slack_edge
+
+    assert slack_edge(100.0, target) == pytest.approx(edge)
+
+
+def test_a_zone_that_sheds_alone_does_not_make_the_loop_solve_a_cap_twice(loop):
+    """Zone BB covers itself, so the system's shed says too little about AA's cap."""
+    n = _network()
+    n.add("Bus", "b2", carrier="AC", country="BB")
+    n.add("Load", "l2", bus="b2", p_set=pd.Series(100.0, n.snapshots))
+    n.add("Generator", "firm_b", bus="b2", carrier="gas", p_nom=300.0, marginal_cost=10.0,
+          outage_rate_value=0.0001, outage_rate_basis="EFORd", mttr_hours=4.0)
+    out = loop(n, COUPLING, target_lole_h=2.0, config={"ens_zone_cap_multiple": 1.0})
+    caps = [r["eps_permyriad"] for r in out["iterations"]]
+    assert len(set(caps)) == len(caps), caps
+    assert out["status"] == "met", out["verdict"]
+    assert out["final"]["mc"]["lole_hours"] <= 2.0
+
+
+def test_a_network_with_no_plan_at_the_smallest_margin_names_that_margin(loop, monkeypatch):
+    """A5: a margin of 0 was never solved, so the verdict must not claim it."""
+    from services.adequacy import sweep
+
+    monkeypatch.setattr(sweep, "_solve_once", lambda cfg, n, lock, q, sink: sink.update(
+        _status="warning", _condition="infeasible"))
+    out = loop(_firm_network(), MARGIN, target_lole_h=2.0)
+    assert (out["status"], out["proof"], out["own_margin"]) == ("unreachable", "none_feasible", None)
+    assert "even at a reserve margin of 0.01%, the smallest this search tries" in out["verdict"]
+    assert "own" not in out["verdict"]
+    assert out["margin0"] is None and out["solves_used"] == 0
+
+
+def test_a_cap_that_no_plan_can_hold_is_not_called_a_cap_without_effect(loop):
+    """A fixed fleet always sheds the same: the cap is slack, then infeasible."""
+    out = loop(_network(firm=(125.0,), candidates=0), COUPLING, target_lole_h=0.02)
+    assert (out["status"], out["proof"]) == ("unreachable", "bracket_closed"), out["verdict"]
+    assert {r["binding"] for r in out["iterations"] if r["mc"]} == {"voll"}
+    assert "never bound" not in out["verdict"]
+
+
+@pytest.mark.parametrize("solves, more", [(3, True), (8, False)])
+def test_a_spent_budget_offers_more_solves_only_when_there_are_more(solves, more):
+    from services.adequacy.loop_words import CAP, budget_copy
+
+    text = budget_copy(CAP, solves, {"tight": 25.0, "loose": 50.0})
+    assert "Caps between 25‱ and 50‱ were not all tried." in text
+    assert ("A run may take up to 8 solves." in text) is more
+    assert "max_solves" not in text

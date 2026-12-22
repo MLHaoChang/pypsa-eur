@@ -43,6 +43,7 @@ class World:
             "cost_eur": self.scale * (2000.0 - held),
             "ens_mwh": self.scale * held * 0.24, "cap_mwh": self.scale * eps * 0.24,
             "binding": "voll" if eps > self.slack else "system_cap",
+            "same_plan_to": held,
         }
 
     def evaluate(self):
@@ -379,3 +380,92 @@ class Wide(World):
 def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
     res = search(Wide([(math.inf, 4.0)], wall=wall), tightest=tightest)
     assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
+
+
+# ── what a review of the search found ───────────────────────────────────────
+
+
+def test_a_slack_plans_edge_never_hides_a_miss_above_a_pass():
+    """The plan without a cap misses and states an edge below 100, but 100 has
+    another plan and passes: the answer, 180, is between the two."""
+    world = World([(180.0, 1.33), (math.inf, 4.04)])
+    solve = world.solve_at
+
+    def stated(eps):
+        return {**solve(eps), **({"same_plan_to": 50.0} if eps > 180.0 else {})}
+
+    res = run_coupling_loop(stated, world.evaluate, target_lole_h=2.0, eps0=100.0,
+                            max_solves=8, loosest=10_000.0)
+    assert len(set(world.asked)) == len(world.asked), world.asked
+    assert res["status"] == "met" and 150.0 < res["eps_star"] <= 180.0
+
+
+def test_an_edge_is_not_trusted_below_an_infeasible_value():
+    """The plan at 100 claims to hold down to 10, but 25 has no plan."""
+    world = World(STEP, wall=40.0)
+    solve = world.solve_at
+
+    def stated(eps):
+        return {**solve(eps), **({"same_plan_to": 10.0} if eps == 100.0 else {})}
+
+    res = run_coupling_loop(stated, world.evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8)
+    assert res["status"] == "met" and 55.0 < res["eps_star"] <= 60.0
+
+
+def _priced(cost):
+    """Every cap passes, each with a plan of its own."""
+    world = World([(math.inf, 1.0)])
+
+    def evaluate():
+        return f"plan-{world.at!r}", world.evaluate()[1]
+
+    return world, lambda eps: {**world.solve_at(eps), "cost_eur": cost(eps)}, evaluate
+
+
+@pytest.mark.parametrize("extra", [1e-7, 50.0])
+def test_a_pass_at_the_loosest_value_is_the_answer_whatever_the_solver_says_it_costs(extra):
+    """A6: the plan without a standard passes, so none is needed."""
+    _, solve, evaluate = _priced(lambda eps: 1000.0 + (extra if eps > 100.0 else 0.0))
+    res = run_coupling_loop(solve, evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8, loosest=10_000.0)
+    assert res["eps_star"] == 10_000.0 and res["bracket"]["tight"] == 10_000.0
+
+
+@pytest.mark.parametrize("extra, loosest_wins", [(5e-4, True), (50.0, False)])
+def test_costs_that_differ_by_the_solvers_rounding_are_one_cost(extra, loosest_wins):
+    world, _, evaluate = _priced(None)
+    world.lole = [(300.0, 1.0), (math.inf, 4.04)]
+
+    def solve(eps):
+        return {**world.solve_at(eps), "cost_eur": 1000.0 + (extra if eps > 100.0 else 0.0)}
+
+    res = run_coupling_loop(solve, evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8, loosest=10_000.0)
+    passed = [e for e in world.asked if e <= 300.0]
+    assert res["eps_star"] == (max(passed) if loosest_wins else 100.0)
+
+
+def test_a_start_at_the_tightest_value_is_solved_once():
+    """A11: the user's own margin is the ceiling, and it misses."""
+    world = World(NEVER)
+    res = search(world, start=50.0, tightest=50.0, after_start=lambda: 50.0)
+    assert (res["status"], res["proof"], world.asked) == ("unreachable", "tightest_missed", [50.0])
+
+
+def test_no_step_is_asked_for_after_an_infeasible_start():
+    asked = []
+    res = search(World(NEVER, wall=1e9), start=100.0, after_start=lambda: asked.append(1) or 70.0)
+    assert (res["proof"], asked) == ("none_feasible", [])
+
+
+def test_a_users_cap_below_the_searchs_own_floor_is_not_loosened():
+    """A1."""
+    world = World(NEVER)
+    res = search(world, eps0=0.005, tightest=0.005, loosest=0.005)
+    assert (res["status"], world.asked) == ("unreachable", [0.005])
+    assert search(World([(math.inf, 1.0)]), eps0=0.005, tightest=0.005, loosest=0.005)["eps_star"] == 0.005
+
+
+def test_a_first_value_that_did_not_finish_does_not_hide_the_loosest_one():
+    """10 never finishes, nothing below it has a plan, everything above passes."""
+    world = Failing([(math.inf, 1.0)], wall=9.9, low=9.0, high=10.5)
+    res = search(world, eps0=10.0, loosest=10_000.0)
+    assert (res["status"], res["eps_star"]) == ("met", 10_000.0)

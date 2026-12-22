@@ -492,7 +492,8 @@ export interface CouplingIteration {
 export type CouplingLoopStatus =
   | 'running' | 'met' | 'not_confident' | 'unreachable' | 'budget_exhausted' | 'aborted' | 'failed'
 
-/** `budget_exhausted` only: solves that did not finish ended the search (E8-10). */
+/** `budget_exhausted` only: what ended the search other than its budget. Solves
+ *  that did not finish, or a last miss that only more draws can settle. */
 export type LoopUnsolved = 'no_result' | 'not_decided' | null
 
 export type LoopProof = 'tightest_missed' | 'bracket_closed' | 'none_feasible' | 'undecided' | null
@@ -632,7 +633,7 @@ export interface MarginLoopPayload {
   draws: number
   seed: number
   /** The first margin tried after the start, just past the one the starting
-   *  plan already holds. Null until the start has missed the goal. */
+   *  plan already holds. Null when the search never went past its start. */
   margin0: number | null
   /** The smallest margin at which the incumbent plan is already tight. */
   margin_tight: number | null
@@ -642,7 +643,7 @@ export interface MarginLoopPayload {
   // the schema's own cap)`. Distinct from `margin_ceiling`, which is the
   // FLEET's reach and is null when every extendable is unbounded — the
   // panel used to show only that one and read "ceiling unbounded" beside
-  // a verdict saying the search is bounded above by 500%.
+  // a verdict saying the search goes up to 500%.
   search_ceiling?: number | null
   max_solves: number
   restore: 'base' | 'final'
@@ -670,6 +671,8 @@ export interface MarginLoopPayload {
   /** Its row: the plan at the user's own margin, or without one (`lever_value`
    *  0). Null until it lands; missing on an older record. */
   start?: MarginIteration | null
+  /** The user's own margin when the study started; null when they set none. */
+  own_margin?: number | null
   /** REBOUND by the worker between iterates — the list GROWS mid-run. */
   iterations: MarginIteration[]
   final: MarginIteration | null

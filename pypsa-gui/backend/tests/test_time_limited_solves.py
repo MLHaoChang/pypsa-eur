@@ -905,7 +905,7 @@ def test_an_infeasible_value_after_an_unsolved_one_proves_nothing():
     assert out["status"] == "budget_exhausted"
 
 
-def test_a_miss_after_an_unsolved_value_restores_the_proof():
+def test_a_miss_after_an_unsolved_value_restores_the_proof(monkeypatch):
     from services.adequacy.coupling import run_coupling_loop
 
     def solve_at(eps):
@@ -930,8 +930,9 @@ def test_a_miss_after_an_unsolved_value_restores_the_proof():
         "n_samples": 500,
         "event_h": 0.1,
     }
+    monkeypatch.setattr("services.adequacy.coupling.SEARCH_TOLERANCE", 0.1)
     out = run_coupling_loop(
-        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8, tolerance=0.1
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8
     )
     assert out["status"] == "unreachable" and out["proof"] == "bracket_closed"
 
@@ -955,7 +956,7 @@ def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
     assert not restore_is_clean(condition)
 
 
-def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
+def test_a_search_that_stops_early_does_not_say_its_budget_was_spent(monkeypatch):
     """The range closes between a miss and values that did not solve."""
     from services.adequacy.coupling import (
         nothing_solved_copy,
@@ -985,8 +986,9 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
         "n_samples": 500,
         "event_h": 0.1,
     }
+    monkeypatch.setattr("services.adequacy.coupling.SEARCH_TOLERANCE", 0.2)
     out = run_coupling_loop(
-        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8, tolerance=0.2
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8
     )
     assert out["status"] == "budget_exhausted" and out["solves_used"] == 5
     text = nothing_solved_copy(out["iterations"], 8)

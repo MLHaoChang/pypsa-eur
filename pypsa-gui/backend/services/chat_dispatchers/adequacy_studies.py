@@ -261,8 +261,8 @@ def run_margin_loop(
     `target_lole_h` — the firm-capacity lever, where run_coupling_loop turns
     the energy lever.
 
-    There is deliberately no starting-margin parameter: the start is a
-    MEASUREMENT taken by a probing solve, and a user-supplied one is the
+    There is deliberately no starting-margin parameter: the loop starts at the
+    project's own margin, or at none, and a user-supplied one is the
     single number here that can silently make the study worthless.
     An omitted `target_lole_h` or `draws` is the project's reliability goal
     (W3b-R), named in the result's `goal_sources`.

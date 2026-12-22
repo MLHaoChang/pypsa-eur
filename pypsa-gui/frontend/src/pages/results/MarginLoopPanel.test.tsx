@@ -547,10 +547,10 @@ describe('MarginLoopPanel verdict', () => {
     expect((await screen.findByTestId('margin-loop-solves-used')).textContent).toBe('5 solves')
   })
 
-  it.each([[0, 'Start: no margin'], [0.15, 'Start: your own margin']])(
-    'shows the starting plan at %s as the first row', async (own, words) => {
+  it.each([[0, null, 'Start: no margin'], [0.0001, null, 'Start: no margin'], [0.15, 0.15, 'Start: your own margin']])(
+    'shows the starting plan at %s as the first row', async (own, set, words) => {
       const start = iterate(own, { binding: 'voll' })
-      vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, start })
+      vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({ ...MET, start, own_margin: set })
       await openPanel()
       const first = (await screen.findByTestId('margin-loop-iter-0')).textContent ?? ''
       expect(first).toContain(words)

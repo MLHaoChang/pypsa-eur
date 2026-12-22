@@ -53,7 +53,7 @@ export function rowNote(row: { presolve_off?: boolean; plateau: boolean }): stri
   return [
     row.presolve_off ? 'Solved again, because the first answer did not say whether a plan exists' : '',
     row.plateau ? 'plateau (metrics reused)' : '',
-  ].filter(Boolean).join('; ')
+  ].filter(Boolean).join('. ')
 }
 
 /** The tooltip of a value solved twice: what the second solve did differently. */

@@ -45,15 +45,17 @@ step and costs nothing when the cap is binding (the ÷4 still floors it).
 
 THE SEARCH. Every value tried is a pass, a miss, infeasible, or unfinished,
 and the answer lies between two of them: a tight end (the loosest pass, or
-while nothing passed the tightest infeasible or unfinished value) and a loose
+while nothing passed the loosest infeasible or unfinished value) and a loose
 end (the nearest value above it that is no pass). While no miss has a tight
 end the cap is tightened, down to ``tightest``. Without a loose end the
 ``loosest`` value is solved, which says whether any standard is needed at all.
 Between the two ends the search halves the log-distance and stops when they are
 within ``SEARCH_TOLERANCE`` of each other. Both ends are kept whatever order
 the values came in, so neither side of the answer is left untried in silence.
-A miss counts down to its edge, the strictest value the same plan satisfies:
-nothing between the two is untried.
+A miss counts down to its edge, the strictest value the same plan satisfies
+(``same_plan_to``): nothing between the two is untried. An edge that a pass or
+an infeasible value contradicts is dropped, and the miss counts where it was
+solved.
 
 WHAT EACH ENDING PROVES. The ε-feasible sets are nested — F(ε′) ⊆ F(ε) for
 ε′ < ε — so an infeasible ε proves every tighter one infeasible. A time limit
@@ -146,6 +148,14 @@ EPS_FLOOR_PERMYRIAD = 0.01
 # ratio loose/tight - 1). A ratio, so it needs no scale of its own.
 SEARCH_TOLERANCE = 0.025
 
+# Two plans whose costs differ by less than this share cost the same: solvers
+# round.
+COST_TOLERANCE = 1e-6
+
+# Which rule wrote a loop's record. 2: both sides of the answer are searched,
+# so ``unreachable`` states a proof.
+SEARCH_VERSION = 2
+
 _OPTIMAL = ("ok", "optimal")
 
 _ROW_KEYS = ("eps_permyriad", "solve_status", "condition", "cost_eur",
@@ -173,10 +183,13 @@ def unfinished(rows) -> list[dict]:
             and not after.get("presolve_off")]
 
 
-def unsolved_end(rows, max_solves: int | None = None) -> str | None:
-    """How a search without an answer ended because of solves that did not
-    finish: "no_result" when none of them gave a plan, "not_decided" when it
-    stopped with solves left. None when neither holds."""
+def unsolved_end(rows, max_solves: int | None = None, proof=None) -> str | None:
+    """How a search without an answer ended for another reason than its budget:
+    "no_result" when no solve gave a plan, "not_decided" when unfinished solves
+    stopped it with solves left, or when only more draws can settle its last
+    miss (``proof``). None when neither holds."""
+    if proof == "undecided":
+        return "not_decided"
     rows = list(rows or [])
     if not unfinished(rows):
         return None
@@ -206,8 +219,8 @@ def nothing_solved_copy(rows, max_solves: int | None = None) -> str | None:
         return (
             f"{lead}, so nothing here says whether the target can be met. The first one "
             "could not be judged: the solver reports it as infeasible or unbounded "
-            "without saying which. Check that solve's log, and run the study again; a "
-            "larger solve budget does not help.")
+            "without saying which. Run a plain solve to see what stops it. A larger "
+            "solve budget does not help.")
     return (
         f"{lead}, so nothing here says whether the target can be met. "
         + (f"The first one that did not finish {limit}. Raise or remove that limit in "
@@ -250,18 +263,6 @@ def _tighten(eps: float, ens: float | None, cap: float | None) -> float:
         if math.isfinite(informed):
             step = min(step, informed)
     return max(step, EPS_FLOOR_PERMYRIAD)
-
-
-def _same_plan_edge(eps, binding, ens, cap, stated) -> float:
-    """The strictest value at which the plan just solved is still the optimum:
-    it satisfies every standard down to there, and was the cheapest of a wider
-    set. The caller states it (``same_plan_to``), or it follows from an energy
-    cap no part of which bound; ``eps`` itself otherwise."""
-    if stated is not None:
-        return min(float(stated), eps)
-    if binding == "voll" and ens is not None and cap is not None and cap > 0.0:
-        return min(eps * max(ens, 0.0) / cap, eps)
-    return eps
 
 
 def _mc_block(metrics: dict) -> dict:
@@ -324,7 +325,6 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                       max_solves: int, stop_event=None, on_iteration=None,
                       tightest: float | None = None,
                       loosest: float | None = None,
-                      tolerance: float = SEARCH_TOLERANCE,
                       start: float | None = None, on_start=None,
                       after_start=None) -> dict:
     """
@@ -355,7 +355,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     budget = max(1, min(int(max_solves), MAX_LOOP_SOLVES))
     # The ≤ 0 sentinel can arrive from the REQUEST too (an unset
     # `ens_cap_permyriad` reaches the loop as 0), not only from the step.
-    tightest = max(tightest or 0.0, EPS_FLOOR_PERMYRIAD)
+    # A user's own cap may lie below the search's floor, and stays there.
+    tightest = tightest if tightest and tightest > 0 else EPS_FLOOR_PERMYRIAD
     eps = max(_f(eps0) or 0.0, tightest)
     loosest = max(loosest if loosest is not None
                   else start if start is not None else eps, tightest)
@@ -501,8 +502,11 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]
-        return row, kind, _same_plan_edge(e, binding, ens, cap,
-                                          res.get("same_plan_to"))
+        # The strictest value at which this plan is still the optimum: it
+        # satisfies every standard down to there, and was the cheapest of a
+        # wider set.
+        edge = res.get("same_plan_to")
+        return row, kind, e if edge is None else min(float(edge), e)
 
     def _aborted() -> bool:
         try:
@@ -511,10 +515,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             return False
 
     # ── the search ────────────────────────────────────────────────────────
-    # What each value tried turned out to be. `misses` holds edges: a slack
+    # What each value tried turned out to be. A miss is ``(edge, e)``: a slack
     # plan stays the plan down to its edge, so nothing between is untried.
     hits: list[float] = []
-    misses: list[float] = []
+    misses: list[tuple[float, float]] = []
     walls: list[float] = []
     failures: list[float] = []
     last: tuple | None = None          # the strictest value tried: (e, row)
@@ -523,12 +527,16 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     def _bracket():
         """``(tight, tight_outcome, loose, loose_outcome)``: the two values
         the answer lies between; a side nothing is known about is None."""
+        # A pass or an infeasible value inside a miss's range contradicts its
+        # edge: the miss then counts where it was solved.
+        missed = [e if any(edge <= k < e for k in hits + walls) else edge
+                  for edge, e in misses]
         if hits:
             hit = max(hits)
-            above = [(e, "miss") for e in misses if e > hit]
+            above = [(e, "miss") for e in missed if e > hit]
             above += [(e, "failed") for e in failures + walls if e > hit]
             return (hit, "met", *min(above, default=(None, None)))
-        solved = min(misses, default=None)
+        solved = min(missed, default=None)
         # An infeasible value looser than a solved one contradicts nested
         # feasibility: a numerical failure, not a bound.
         wall = max((e for e in walls if solved is None or e < solved),
@@ -546,9 +554,13 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
 
     def _next() -> float | None:
         """The next value to solve, or None when nothing is left to try."""
-        tight, _, loose, loose_is = _bracket()
+        tight, _, loose, _ = _bracket()
+        if not hits and not misses and walls and loosest not in walls + failures:
+            # Nothing gave a plan yet, so a value that did not finish must not
+            # hide the loosest one.
+            return loosest
         if tight is not None and loose is not None:
-            if loose <= tight * (1.0 + tolerance):
+            if loose <= tight * (1.0 + SEARCH_TOLERANCE):
                 return None
             return math.sqrt(tight * loose)
         if tight is not None:
@@ -557,9 +569,9 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             return loosest if tight < loosest else None
         if last is None:
             return eps
-        if first_step is not None:
-            return first_step
         e, row = last
+        if first_step is not None and first_step < e:
+            return first_step
         nxt = max(_tighten(e, row["ens_mwh"], row["cap_mwh"]), tightest)
         return nxt if nxt < e else None
 
@@ -580,7 +592,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if bucket is misses:
             # At the tightest value or below, the edge would stand in for the
             # one solve that proves the target out of reach.
-            bucket.append(edge if edge > tightest else e)
+            bucket.append((edge if edge > tightest else e, e))
         elif bucket is not None:
             bucket.append(e)
         if last is None or e < last[0]:
@@ -592,7 +604,8 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         starting = True
         if _take(start) == "error":
             verdict = "failed"
-        if verdict is None and not hits and after_start is not None:
+        if verdict is None and not hits and not walls and start > tightest \
+                and after_start is not None:
             first_step = min(max(float(after_start()), tightest), loosest)
 
     while verdict is None:
@@ -616,18 +629,24 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                 if r["mc"] is not None and r["mc"]["goal"]["verdict"] == word]
 
     def _cheapest(among: list[dict]) -> dict | None:
-        best = min(among, default=None, key=lambda r: (
-            r["cost_eur"] if r["cost_eur"] is not None else math.inf,
-            -r["eps_permyriad"]))
-        plan = hash_of.get(id(best)) if best is not None else None
-        if plan is None:
-            return best
-        # One plan is one cost, whatever the solver's rounding: its loosest
-        # row names it.
-        return max((r for r in among if hash_of.get(id(r)) == plan),
+        def cost(r):
+            return r["cost_eur"] if r["cost_eur"] is not None else math.inf
+
+        best = min(among, default=None, key=lambda r: (cost(r), -r["eps_permyriad"]))
+        if best is None:
+            return None
+        # One plan is one cost, whatever the solver's rounding, and so are two
+        # plans within it: the loosest row names them.
+        plan = hash_of.get(id(best))
+        return max((r for r in among if r is best
+                    or (plan is not None and hash_of.get(id(r)) == plan)
+                    or abs(cost(r) - cost(best)) <= COST_TOLERANCE * abs(cost(best))),
                    key=lambda r: r["eps_permyriad"])
 
-    final = _cheapest(_rows("pass"))
+    # A pass at the loosest value says no stricter standard is needed, whatever
+    # a solver's gap makes it cost.
+    final = _cheapest([r for r in _rows("pass") if r["eps_permyriad"] >= loosest]
+                      or _rows("pass"))
     # Adequacy loops 04 (D4): the cheapest not-confident iterate is reported
     # as `nearest`, never as `final`: it is not the met plan.
     unsure = _cheapest(_rows("not_confident"))
@@ -642,7 +661,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if strictest is not None and strictest["eps_permyriad"] <= tightest:
             proof = "tightest_missed"
         elif loose_is == "miss" and tight_is == "infeasible" \
-                and loose <= tight * (1.0 + tolerance):
+                and loose <= tight * (1.0 + SEARCH_TOLERANCE):
             proof = "bracket_closed"
         elif loose is None and tight_is == "infeasible" and tight >= loosest:
             proof = "none_feasible"
