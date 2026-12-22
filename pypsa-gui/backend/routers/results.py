@@ -1404,7 +1404,7 @@ def get_common_cause():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(rbd.template_rbd(n))
+            return member_candidates(rbd.naming_models(n))
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
@@ -1450,13 +1450,13 @@ def put_common_cause(body: CommonCausePut):
         def read(n):
             with PyPSAService.get_lock():
                 try:
-                    tree = rbd.template_rbd(n)
+                    models = rbd.naming_models(n)
                 except ValueError as exc:
                     # The network has no RBD to name members in. Only this
                     # call's refusal is cc_no_diagram (GK B (98)).
                     raise RamInputError("cc_no_diagram", str(exc)) from exc
                 try:
-                    common_cause.split_tree(tree, groups)
+                    common_cause.check_groups(groups, models)
                 except common_cause.CommonCauseError:
                     raise
                 except ValueError as exc:
@@ -1512,7 +1512,7 @@ def get_maintenance():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(rbd.template_rbd(n), for_windows=True)
+            return member_candidates(rbd.naming_models(n), for_windows=True)
 
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)
@@ -1557,6 +1557,7 @@ def put_maintenance(body: MaintenancePut):
         missing_components,
         save_windows,
         window_dicts,
+        windows_in_service,
         windows_map,
     )
     from services.network_read import ctx_read
@@ -1574,15 +1575,19 @@ def put_maintenance(body: MaintenancePut):
         def read(n):
             with PyPSAService.get_lock():
                 try:
-                    model = rbd.template_rbd(n)
+                    models = rbd.naming_models(n)
                 except ValueError as exc:
                     raise RamInputError("mw_no_diagram", str(exc)) from exc
                 try:
-                    known = {c.name for c in rbd.components(model.root)}
-                    missing_components(windows, known)
-                    maintenance.calendar_availability(
-                        model, windows_map(windows), groups, hours=YEAR_H, support={}
-                    )
+                    missing_components(windows, common_cause.check_groups(groups, models))
+                    for m in models:
+                        maintenance.calendar_availability(
+                            m,
+                            windows_map(windows_in_service(windows, m)[0]),
+                            common_cause.in_service(groups, m)[0],
+                            hours=YEAR_H,
+                            support={},
+                        )
                 except (maintenance.MaintenanceError, common_cause.CommonCauseError):
                     # Both are ValueErrors with their own kind: pass them on
                     # before the catch-all below renames them.

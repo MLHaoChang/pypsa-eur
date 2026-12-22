@@ -104,6 +104,23 @@ def get_fmeca(top: int | None = None) -> dict:
         "spof_total": len(spofs),
         "truncation": truncation,
         "workbook_url": WORKBOOK_URL,
+        # A staged project's periods, each list under the same cap and counted.
+        **(
+            {
+                "periods": [
+                    r
+                    if r["spofs"] is None
+                    else {
+                        **r,
+                        "spofs": r["spofs"][:FMECA_SPOF_CAP],
+                        "spof_total": len(r["spofs"]),
+                    }
+                    for r in out["periods"]
+                ]
+            }
+            if "periods" in out
+            else {}
+        ),
     }
 
 

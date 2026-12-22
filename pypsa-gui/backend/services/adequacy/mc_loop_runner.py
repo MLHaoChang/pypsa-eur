@@ -522,7 +522,7 @@ def _diagram_names(n) -> set:
     from services.adequacy import rbd
 
     try:
-        return {c.name for c in rbd.components(rbd.template_rbd(n).root)}
+        return {c.name for m in rbd.naming_models(n) for c in rbd.components(m.root)}
     except ValueError:
         return set()
 

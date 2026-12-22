@@ -166,17 +166,23 @@ def group_dicts(groups) -> list:
 
 
 def member_candidates(model, *, for_windows: bool = False) -> list:
-    """The elements of ``model`` (an ``rbd.RBDModel``) a group may name, in
-    diagram order, as ``{name, why}``: ``why`` None for an element the engine
+    """The elements of ``model`` (an ``rbd.RBDModel``, or the several of
+    ``rbd.naming_models``) a group may name, each once, in diagram order, as ``{name, why}``: ``why`` None for an element the engine
     admits, else the engine's own reason it is refused (standby, unknown
     reliability). Not-credited elements are not in the diagram at all.
     ``for_windows``: the same elements, with the reasons in a window's words
     (DC chain 72 2b, GK B (100)); the groups' words are unchanged."""
     from services.adequacy import common_cause, rbd
 
-    refused = common_cause.standby_members(model.root)
+    models = model if isinstance(model, list) else [model]
+    refused: dict = {}
+    elements: dict = {}
+    for m in models:
+        refused.update(common_cause.standby_members(m.root))
+        for c in rbd.components(m.root):
+            elements.setdefault(c.name, c)
     out = []
-    for c in rbd.components(model.root):
+    for c in elements.values():
         why = refused.get(c.name)
         if why is not None and for_windows:
             why = WINDOW_STANDBY
@@ -734,6 +740,19 @@ def missing_components(windows, known) -> None:
             + (" is" if len(missing) == 1 else " are")
             + " no longer in the network; its maintenance windows cannot be read.",
         )
+
+
+def windows_in_service(windows, model) -> tuple:
+    """``(windows, components)``: the ``windows`` on a component ``model``,
+    one period's diagram, holds, and the components of the others, which are
+    not applied."""
+    from services.adequacy import rbd
+
+    here = {c.name for c in rbd.components(model.root)}
+    return (
+        tuple(w for w in windows if w.component in here),
+        sorted({w.component for w in windows} - here),
+    )
 
 
 def hour_of_year(snapshots):

@@ -1349,6 +1349,17 @@ def _ram_identity(src: dict) -> dict:
     return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
 
 
+#: What every RAM chapter keeps of a staged project's worksheet; a flat one's has none of them.
+_RAM_PERIOD_KEYS = ("period", "periods", "availability_basis", "max_cut_order")
+
+
+def _ram_periods(figs: dict) -> dict:
+    out = {k: figs[k] for k in _RAM_PERIOD_KEYS if k in figs} if "period" in figs else {}
+    if "common_cause_not_applied" in figs:
+        out["common_cause_not_applied"] = figs["common_cause_not_applied"]
+    return out
+
+
 def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
     rows = figs.get(key)
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -1362,7 +1373,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
     if not isinstance(src, dict) or src.get("state") != "current" or not isinstance(src.get("figures"), dict):
         return None
     figs = src["figures"]
-    ident = _ram_identity(src)
+    ident = {**_ram_identity(src), **_ram_periods(figs)}
     if kind == STUDY_RAM_RBD:
         rows = _ram_rows(figs, "rbd_rows", kind)
         nc = figs.get("not_credited")
@@ -1452,7 +1463,8 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
             "Recommendation"]
     if swept:
         cols += ["Sweep criticality", "Sweep basis"]
-    head = [["Critical bus", F.fmt_text(payload["critical_bus"])],
+    head = [*([["Investment period", _stored(payload["period"])]] if "period" in payload else []),
+            ["Critical bus", F.fmt_text(payload["critical_bus"])],
             ["Critical peak", _stored(payload["critical_peak_mw"], "MW")],
             ["Value of lost load", _stored(payload["voll_eur_per_mwh"], "EUR/MWh")],
             ["System availability", _stored(payload["system_availability"])],
@@ -1483,6 +1495,7 @@ def study_ram_disclosures(payload: dict) -> list[str]:
            f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
            "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
            "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    out += _ram_period_lines(payload)
     if "criticality_basis_text" in payload:
         out.append(F.fmt_text(payload["criticality_basis_text"]))
         out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")
@@ -1495,7 +1508,8 @@ def study_ram_disclosures(payload: dict) -> list[str]:
         if isinstance(m, dict):
             out.append("Maintenance calendar, shown as stored and separate from the rows above: "
                        f"availability {_stored(m.get('availability'))}, overlap {_stored(m.get('overlap_h'), 'h')}, "
-                       f"maintenance {_stored(m.get('maintenance_h'), 'h')}, windows {_stored(m.get('windows'))}. "
+                       f"maintenance {_stored(m.get('maintenance_h'), 'h')}, windows {_stored(m.get('windows'))}"
+                       + (f", investment period {_stored(m['period'])}" if "period" in m else "") + ". "
                        + F.fmt_text(m.get("text")))
     if "spofs" in payload:
         out.append("Flagged by the worksheet as single points of failure: "
@@ -1506,6 +1520,16 @@ def study_ram_disclosures(payload: dict) -> list[str]:
         out.append("Not credited in the diagram: " + "; ".join(
             f"{F.fmt_text(nc.get('name'))} ({F.fmt_text(nc.get('note'))})" for nc in payload["not_credited"]))
     return out
+
+
+def _ram_period_lines(payload: dict) -> list[str]:
+    """A staged project's investment periods, or what a flat one's worksheet did not apply."""
+    from services.adequacy.fmea_sweep_runner import not_applied_lines, period_lines, period_words
+
+    words = period_words(payload)
+    lines = [words, payload["availability_basis"], *period_lines(payload, _stored)] if words \
+        else not_applied_lines(payload)
+    return [F.fmt_text(line) for line in lines]
 
 
 def _ram_sweep_words(payload: dict) -> str:

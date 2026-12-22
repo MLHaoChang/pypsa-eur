@@ -1003,6 +1003,29 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
     return out
 
 
+def naming_models(n) -> list:
+    """The diagrams whose elements a common-cause group or a maintenance
+    window may name, in service now or not: the whole asset table's, then each
+    period's. One that cannot be built is left out; with none, the refusal of
+    ``period_rbds``."""
+    models: list = []
+    try:
+        models.append(template_rbd(n))
+    except ValueError:
+        pass  # the periods may still have one each
+    try:
+        periods = period_rbds(n)
+    except PeriodDiagramError as exc:
+        periods = exc.models
+        if not models and not any(periods.values()):
+            raise
+    except ValueError:
+        periods = {}
+        if not models:
+            raise
+    return models + [m for m in periods.values() if m is not None]
+
+
 def undrawn_generators(n, models: dict) -> list[str]:
     """The firm generators in service only in periods ``models`` (a
     ``period_rbds``) has no diagram for, so no diagram can derate them. One

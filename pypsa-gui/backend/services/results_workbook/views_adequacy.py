@@ -333,7 +333,8 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
-    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.adequacy.fmea_sweep_runner import (
+        FmecaRefusal, build_fmeca_payload, not_applied_lines, period_lines, period_words)
     from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
     # reads them; a groups file or group the network refuses is a named note.
@@ -353,12 +354,14 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
+    words = period_words(p)
+    per = " ".join([words, *period_lines(p)] if words else not_applied_lines(p))
     return (Table("FMECA", "", frame, labels=6),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + "." + mw_tail)
+                            if p["truncated"] else "") + "." + (f" {per}" if per else "") + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

@@ -1,0 +1,448 @@
+"""The FMECA per investment period (gridspine-coherence 04, slice 2).
+
+Owner decision STAGED-OUTAGE-1: the worst period is the headline, every period
+is listed. GK A (67) ruling B: each has its own single points of failure,
+``truncated`` and ``capped``. S8: a common-cause group with fewer than two
+members in service in a period, or a maintenance window on an element out of
+service, is named and not applied, never refused.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import pathlib
+import warnings
+from types import SimpleNamespace
+
+import pytest
+from openpyxl import load_workbook
+
+from services.adequacy import common_cause as CC
+from services.adequacy import fmea_sweep_runner as F
+from services.adequacy import ram_inputs as RI
+from services.adequacy import rbd
+from services.adequacy.maintenance import MaintenanceError
+from services.study_chain import mix as M
+from services.study_chain.availability import NO_LOAD_REASON, eue_mwh, lole_hours
+from tests.test_adequacy_rbd_periods import (
+    PERIODS,
+    _unsupplied,
+    _without_load,
+    exchange,
+    flat,
+    only,
+    staged,
+    varied,
+)
+
+GENSETS = ("genset_1", "genset_2")
+
+
+def group(name, *members, beta=0.1):
+    return CC.CommonCauseGroup(name, CC.KINDS[0], members, beta)
+
+
+def window(component, start=100, end=148):
+    return RI.Window(component, start, end)
+
+
+def payload(n, groups=(), windows=()):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return F.build_fmeca_payload(
+            n,
+            SimpleNamespace(voll=10000.0),
+            sweep_record=None,
+            groups=groups,
+            windows=windows,
+        )
+
+
+def by_period(p) -> dict:
+    return {r["period"]: r for r in p["periods"]}
+
+
+# ── each period is its own network ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("build", [staged, varied])
+def test_each_period_reads_as_a_network_holding_only_that_period(build):
+    in_2027 = (group("Gensets", *GENSETS, beta=0.5),)
+    got = by_period(payload(build(), in_2027, (window("genset_1"),)))
+    assert list(got) == list(PERIODS)
+    for period in PERIODS:
+        here = period == 2027
+        want = payload(
+            only(build(), period),
+            in_2027 if here else (),
+            (window("genset_1"),) if here else (),
+        )
+        row = got[period]
+        a = want["system_availability"]
+        assert row["availability"] == pytest.approx(a, rel=1e-12)
+        assert row["lole_hours_per_year"] == pytest.approx(lole_hours(a), rel=1e-9)
+        peak = want["critical_peak_mw"]
+        assert row["critical_peak_mw"] == peak
+        assert row["eue_mwh_per_year"] == pytest.approx(eue_mwh(a, peak), rel=1e-9)
+        assert sorted(row["spofs"]) == sorted(want["spofs"]) and row["spofs"]
+        assert (row["truncated"], row["capped"]) == (want["truncated"], want["capped"])
+        if here:
+            assert row["maintenance"] == pytest.approx(want["maintenance"])
+    # The three lists differ, so one period's list cannot stand for another's.
+    assert len({tuple(sorted(r["spofs"])) for r in got.values()}) == 3
+
+
+def test_the_headline_is_the_worst_periods_whole_worksheet():
+    p = payload(staged())
+    want = payload(only(staged(), 2035))
+    assert p["period"] == 2035
+    assert p["system_availability"] == pytest.approx(0.962848, abs=1e-6)
+    assert p["critical_peak_mw"] == want["critical_peak_mw"]
+    assert [r["name"] for r in p["rows"]] == [r["name"] for r in want["rows"]]
+    assert [r["path"] for r in p["rbd_rows"]] == [r["path"] for r in want["rbd_rows"]]
+    assert p["spofs"] == by_period(p)[2035]["spofs"]
+    assert "genset_1" not in {r["name"] for r in p["rows"]}
+
+
+def _close_call():
+    """2030 is the worst period of the mix; a strong common cause on the
+    gensets makes 2027 the worst of the FMECA."""
+    n = _without_load(staged(), 2035)
+    n.links_t["eh_energization_mw"].loc[2027, "grid_import"] = 10.0
+    return n
+
+
+def test_the_worst_period_counts_the_common_cause_and_says_so():
+    strong = (group("Gensets", *(f"genset_{k}" for k in range(1, 5)), beta=0.9),)
+    assert M._availability(_close_call(), 0.98)["period"] == 2030
+    assert payload(_close_call())["period"] == 2030
+    p = payload(_close_call(), strong)
+    assert p["period"] == 2027
+    assert "Gensets" in "".join(p["spofs"])
+    assert p["availability_basis"] == F.PERIOD_BASIS_TEXT
+    assert "common-cause groups included" in F.PERIOD_BASIS_TEXT
+
+
+def test_the_calendar_headline_is_the_lowest_calendar_availability():
+    n = _close_call()
+    p = payload(n, windows=(window("genset_1", 0, 4000), window("genset_2", 0, 4000)))
+    rows = by_period(p)
+    assert p["period"] == 2030 and p["maintenance"]["period"] == 2027
+    assert p["maintenance"] == {**rows[2027]["maintenance"], "period": 2027}
+    assert rows[2027]["maintenance"]["availability"] < rows[2030]["availability"]
+    assert rows[2027]["maintenance"]["windows"] == 2
+
+
+def test_a_period_without_critical_load_is_listed_with_its_reason():
+    rows = by_period(
+        payload(_without_load(staged(), 2030), windows=(window("genset_1"),))
+    )
+    assert rows[2030].pop("reason") == NO_LOAD_REASON
+    assert rows[2030].pop("period") == 2030
+    # Never an empty list, which would read as no single point of failure.
+    assert set(rows[2030].values()) == {None}
+
+
+def test_a_period_with_load_and_no_diagram_refuses_the_worksheet_by_name():
+    with pytest.raises(F.FmecaRefusal, match="in 2030, nothing supplies"):
+        payload(_unsupplied(staged(), 2030))
+
+
+# ── S8: groups and windows as they stand in a period ──────────────────────
+
+
+def test_a_group_with_fewer_than_two_members_in_service_is_named_not_applied():
+    n = staged()
+    p = payload(n, (group("Across years", "genset_1", "genset_new_2035"),))
+    plain = by_period(payload(n))
+    for period, row in by_period(p).items():
+        assert row["common_cause_not_applied"] == ["Across years"]
+        assert row["availability"] == plain[period]["availability"]
+    assert p["common_cause_not_applied"] == ["Across years"]
+
+
+def test_a_group_counts_its_members_in_service_and_no_other():
+    n = varied()
+    three = by_period(payload(n, (group("G", *GENSETS, "genset_new_2035"),)))
+    two = by_period(payload(n, (group("G", *GENSETS),)))
+    assert three == two
+    assert "common_cause_not_applied" not in three[2027]
+    assert three[2030]["common_cause_not_applied"] == ["G"]
+    assert three[2027]["availability"] < by_period(payload(n))[2027]["availability"]
+
+
+def test_a_window_on_an_element_out_of_service_is_named_not_applied():
+    rows = by_period(
+        payload(staged(), windows=(window("genset_1"), window("genset_new_2035")))
+    )
+    assert rows[2027]["maintenance"]["not_applied"] == ["genset_new_2035"]
+    assert rows[2035]["maintenance"]["not_applied"] == ["genset_1"]
+    assert rows[2035]["maintenance"]["windows"] == 1
+    idle = rows[2030]["maintenance"]
+    assert idle["not_applied"] == ["genset_1", "genset_new_2035"]
+    assert idle["windows"] == 0
+    assert idle["availability"] == pytest.approx(rows[2030]["availability"], rel=1e-12)
+
+
+def test_a_member_or_component_no_longer_in_the_network_still_refuses():
+    with pytest.raises(CC.CommonCauseError, match="gone") as cc:
+        payload(staged(), (group("G", "genset_1", "gone"),))
+    assert cc.value.kind == "cc_member_not_in_diagram"
+    with pytest.raises(MaintenanceError, match="gone") as mw:
+        payload(staged(), windows=(window("gone"),))
+    assert mw.value.kind == "mw_component_not_in_diagram"
+
+
+def test_an_uncredited_member_still_refuses_with_the_reason():
+    battery = staged().storage_units.index[0]
+    with pytest.raises(CC.CommonCauseError, match="not credited") as exc:
+        payload(staged(), (group("G", "genset_1", battery),))
+    assert exc.value.kind == "cc_member_refused"
+
+
+# ── a flat network ────────────────────────────────────────────────────────
+
+
+def test_a_flat_worksheet_keeps_every_byte():
+    pins = json.loads(
+        (pathlib.Path(__file__).parent / "fixtures/flat_fmeca_pins.json").read_text()
+    )
+    n = flat()
+    assert json.loads(json.dumps(payload(n))) == pins["plain"]
+    got = payload(n, (group("Gensets", *GENSETS),), (window("genset_1"),))
+    # A product over an unordered set: its last digit moves with the hash seed.
+    overlap = pins["with_inputs"]["maintenance"].pop("overlap_h")
+    assert got["maintenance"].pop("overlap_h") == pytest.approx(overlap, rel=1e-12)
+    assert json.loads(json.dumps(got)) == pins["with_inputs"]
+
+
+@pytest.mark.parametrize(
+    ("unit", "availability"), [("grid_supply", 0.8798), ("genset_1", 0.9928)]
+)
+def test_mix_ram_and_fmeca_count_the_same_assets(unit, availability):
+    n = flat()
+    n.generators.loc[unit, "active"] = False
+    a = payload(n)["system_availability"]
+    assert a == pytest.approx(availability, abs=5e-5)
+    assert M._availability(n, 0.99)["value"] == a
+    assert exchange(n)["check"]["availability"] == a
+    assert unit not in {r["name"] for r in payload(n)["rows"]}
+
+
+def test_stored_inputs_naming_an_inactive_unit_are_named_not_refused():
+    n = flat()
+    n.generators.loc["genset_1", "active"] = False
+    p = payload(n, (group("Gensets", *GENSETS),), (window("genset_1"),))
+    assert p["common_cause_not_applied"] == ["Gensets"]
+    assert p["maintenance"]["not_applied"] == ["genset_1"]
+    assert p["system_availability"] == payload(n)["system_availability"]
+    assert not {"period", "periods", "availability_basis"} & set(p)
+    assert F.not_applied_lines(p) == [
+        "Common-cause groups not applied, with fewer than two members in service: Gensets.",
+        "Maintenance windows not applied, on elements not in service: genset_1.",
+    ]
+
+
+def test_an_element_is_known_when_only_the_periods_have_a_diagram():
+    # A second source bus whose feeder is inactive: the whole table has no
+    # diagram, the network in service has one.
+    n = flat()
+    crit = n.buses.index[n.buses["eh_critical"].astype(bool)][0]
+    n.add("Bus", "old_bus")
+    n.add("Link", "old_feed", bus0="old_bus", bus1=crit, p_nom=10.0, active=False)
+    with pytest.raises(ValueError):
+        rbd.template_rbd(n)
+    p = payload(n, (group("Gensets", *GENSETS),))
+    assert p["system_availability"] > 0.9
+    # Neither has one: the refusal is the periods' own.
+    n.links.loc["old_feed", "active"] = True
+    with pytest.raises(ValueError):
+        rbd.naming_models(n)
+    # Staged, with one period refused: the others still name theirs.
+    names = {
+        c.name
+        for m in rbd.naming_models(_unsupplied(staged(), 2030))
+        for c in rbd.components(m.root)
+    }
+    assert {"genset_1", "grid_import"} <= names
+
+
+# ── the editors' routes ───────────────────────────────────────────────────
+
+
+@pytest.fixture
+def ram_dir(tmp_path, monkeypatch):
+    import routers.results as rr
+
+    monkeypatch.setattr(rr, "_ram_project_dir", lambda: tmp_path)
+    return tmp_path
+
+
+CC_URL, MW_URL = "/api/results/fmeca/common_cause", "/api/results/fmeca/maintenance"
+
+
+def test_the_editors_offer_and_save_elements_of_every_period(
+    client, install_network, ram_dir
+):
+    install_network(staged())
+    for url in (CC_URL, MW_URL):
+        names = [c["name"] for c in client.get(url).json()["candidates"]]
+        assert {"genset_1", "genset_new_2035", "grid_import"} <= set(names)
+        assert len(names) == len(set(names))
+    across = RI.group_dicts((group("Across", "genset_1", "genset_new_2035"),))
+    r = client.put(CC_URL, json={"expected_version": 0, "groups": across})
+    assert r.status_code == 200, r.text
+    windows = RI.window_dicts((window("genset_1"), window("genset_new_2035")))
+    r = client.put(MW_URL, json={"expected_version": 0, "windows": windows})
+    assert r.status_code == 200, r.text
+    assert client.get(CC_URL).json()["unknown_members"] == {}
+    assert client.get(MW_URL).json()["unknown_components"] == []
+    body = client.get("/api/results/fmeca").json()
+    assert body["period"] == 2035 and len(body["periods"]) == 3
+    assert body["common_cause_not_applied"] == ["Across"]
+    gone = RI.group_dicts((group("Gone", "genset_1", "gone"),))
+    r = client.put(CC_URL, json={"expected_version": 1, "groups": gone})
+    assert r.json()["detail"]["error_kind"] == "cc_member_not_in_diagram"
+    windows = RI.window_dicts((window("gone"),))
+    r = client.put(MW_URL, json={"expected_version": 1, "windows": windows})
+    assert r.json()["detail"]["error_kind"] == "mw_component_not_in_diagram"
+
+
+def test_the_window_check_runs_on_every_period(client, install_network, ram_dir):
+    from services.adequacy import maintenance
+
+    install_network(staged())
+    seen = []
+    real = maintenance.calendar_availability
+
+    def spy(b, windows, *a, **kw):
+        seen.append(sorted(windows))
+        return real(b, windows, *a, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(maintenance, "calendar_availability", spy)
+        windows = RI.window_dicts((window("genset_1"),))
+        r = client.put(MW_URL, json={"expected_version": 0, "windows": windows})
+    assert r.status_code == 200, r.text
+    # The whole table, then 2027, 2030 and 2035.
+    assert seen == [["genset_1"], ["genset_1"], [], []]
+
+
+# ── the readers ───────────────────────────────────────────────────────────
+
+
+def _cells(blob, sheet) -> list:
+    ws = load_workbook(io.BytesIO(blob))[sheet]
+    return [str(c) for r in ws.iter_rows(values_only=True) for c in r if c is not None]
+
+
+def test_the_lines_give_every_periods_figure_and_points_of_failure():
+    p = payload(_without_load(staged(), 2030), windows=(window("genset_1"),))
+    lines = F.period_lines(p)
+    assert [line[:4] for line in lines] == ["2027", "2030", "2035"]
+    assert "46.274 h per year without supply" in lines[0]
+    assert all(s in lines[0] for s in by_period(p)[2027]["spofs"])
+    assert "Cut sets above order 3 were left out." in lines[0]
+    assert "Calendar availability" in lines[0]
+    assert lines[1] == f"2030: {NO_LOAD_REASON}."
+    assert "on elements not in service: genset_1." in lines[2]
+    assert "investment period 2035" in F.period_words(p)
+
+
+@pytest.mark.parametrize(
+    ("capped", "words"),
+    [(False, "no single point of failure."), (True, "not established")],
+)
+def test_a_capped_search_never_claims_there_are_none(capped, words):
+    row = {
+        **by_period(payload(staged()))[2030],
+        "spofs": [],
+        "capped": capped,
+    }
+    (line,) = F.period_lines({"periods": [row], "max_cut_order": 3})
+    assert words in line
+    assert ("no single point of failure" in line) is not capped
+    assert ("too wide to search in full" in line) is capped
+
+
+def test_the_xlsx_names_the_period_and_lists_every_one():
+    p = payload(staged(), (group("Across", "genset_1", "genset_new_2035"),))
+    blob = F.fmeca_workbook(p)
+    assert F.period_words(p) in _cells(blob, "FMECA")[0]
+    about = _cells(blob, "About")
+    assert F.PERIOD_BASIS_TEXT in about
+    assert all(line in about for line in F.period_lines(p))
+    n = flat()
+    n.generators.loc["genset_1", "active"] = False
+    p = payload(n, (group("Gensets", *GENSETS),), (window("genset_2"),))
+    about = _cells(F.fmeca_workbook(p), "About")
+    assert F.not_applied_lines(p)[0] in about
+    assert "Calendar period" not in about and "Investment periods" not in about
+
+
+def test_the_results_workbook_note_lists_every_period(monkeypatch):
+    import contextlib
+
+    from services.results_workbook import views_adequacy as V
+    from services.solver_service import SolverConfig
+
+    monkeypatch.setattr(V, "_run_project_dir", lambda run: None)
+    n = staged()
+    run = SimpleNamespace(network=n, cfg=SolverConfig(voll=10000.0))
+    table, note = V._fmeca(run, {}, contextlib.nullcontext)
+    p = payload(n)
+    assert len(table.frame) == len(p["rows"])
+    assert F.period_words(p) in note
+    assert all(line in note for line in F.period_lines(p))
+    run.network = flat()
+    assert "nvestment period" not in V._fmeca(run, {}, contextlib.nullcontext)[1]
+
+
+def test_the_report_chapters_name_the_period_and_list_every_one():
+    from services.reports import chapters as C
+
+    p = payload(staged(), (group("Across", "genset_1", "genset_new_2035"),))
+    src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
+    for kind in C.RAM_CHAPTERS:
+        got = C.study_ram_payload(kind, src)
+        assert got["period"] == 2035 and got["periods"] == p["periods"]
+        text = "\n".join(C.study_ram_disclosures(got))
+        assert "investment period 2035" in text
+        for row in p["periods"]:
+            # A report prints a figure as stored, never rounded again.
+            assert f"{row['period']}: availability {row['availability']}" in text
+            assert all(s in text for s in row["spofs"])
+        assert "Across" in text
+    table = C.study_ram_fmeca_table(C.study_ram_payload(C.STUDY_RAM_FMECA, src), "x")
+    assert table.rows[0][:2] == ["Investment period", "2035"]
+    flat_src = {**src, "figures": payload(flat())}
+    for kind in C.RAM_CHAPTERS:
+        got = C.study_ram_payload(kind, flat_src)
+        assert not {"period", "periods", "availability_basis"} & set(got)
+
+
+def test_chat_gets_every_period_with_its_list_capped_and_counted(monkeypatch):
+    from services import chat_tools
+    from services.chat_dispatchers import study_chain_reads as D
+    from services.study_chain import chat_scope
+
+    p = payload(_without_load(staged(), 2030))
+    monkeypatch.setattr(chat_scope, "active_project", lambda: None)
+    monkeypatch.setattr(chat_tools, "_route", lambda _h: p)
+    monkeypatch.setattr(D, "FMECA_SPOF_CAP", 2)
+    got = D.get_fmeca()
+    assert got["period"] == 2035
+    assert [len(r["spofs"] or []) for r in got["periods"]] == [2, 0, 2]
+    assert [r.get("spof_total") for r in got["periods"]] == [4, None, 9]
+    assert got["periods"][1]["spofs"] is None
+    monkeypatch.setattr(chat_tools, "_route", lambda _h: payload(flat()))
+    assert "periods" not in D.get_fmeca()
+
+
+def test_a_monte_carlo_knows_the_elements_of_every_period():
+    from services.adequacy.mc_loop_runner import _diagram_names
+
+    assert {"genset_1", "genset_new_2035", "site_transformer"} <= _diagram_names(
+        staged()
+    )

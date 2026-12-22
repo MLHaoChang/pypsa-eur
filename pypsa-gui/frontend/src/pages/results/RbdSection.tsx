@@ -12,6 +12,7 @@ import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
+import { periodRefusal } from './FmecaPeriods'
 import { ccRefusal, ccFixAction } from './CommonCauseSection'
 import { failedReadState } from '../../components/ResultState'
 
@@ -98,6 +99,7 @@ export default function RbdSection() {
   const rows = data?.rows ?? []
   const tree = rows.filter(r => r.kind !== 'not credited')
   const nc = data?.not_credited ?? []
+  const refusedPeriod = periodRefusal(error)
   const shownNc = all ? nc : nc.slice(0, FOLD_AFTER)
 
   let body
@@ -106,13 +108,16 @@ export default function RbdSection() {
     body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (refused) {
     body = <ResultState state="not_applicable"
-      reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
+      reason={refusedPeriod
+        ? `Every investment period with critical load needs a diagram: ${refusedPeriod}.`
+        : 'The diagram needs exactly one bus marked as the critical load, and this network has none or several.'} />
   } else if (error) {
     body = <ResultState state={failedReadState(error)} reason="The diagram could not be read. Try again in a moment." />
   } else {
     body = (
       <>
         <p className="mb-1 text-[10.5px] text-muted" data-testid="rbd-follows">
+          {q.data?.period != null && `The diagram is that of investment period ${q.data.period}. `}
           Blocks follow the network. Change them in{' '}
           <button type="button" data-testid="rbd-assets-link"
             onClick={() => withReturnFrom(() => openSectionInExpert('assets'), 'FMEA')}

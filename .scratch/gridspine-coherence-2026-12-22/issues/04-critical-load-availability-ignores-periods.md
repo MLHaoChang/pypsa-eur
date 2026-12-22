@@ -56,6 +56,8 @@ The PR needs a second pass, because it changes a headline figure. It needs no se
 
 **2026-12-22 · Slice 1 is #3080; left for slice 2** (ruling B, S8, the FMECA part of S3, GK A2 (2) F1 on #3080).
 
-- [ ] The FMECA and the RBD panels still read `template_rbd(n)`. On a staged project they show the all-periods figure.
-- [ ] On a flat project with an inactive asset they still count that asset, while the mix and the RAM stage leave it out: 0.9945 against 0.8798 with `grid_supply` inactive on the flat data centre. On a flat network every availability figure must come from the same assets. Check that a stored common-cause group or maintenance window naming an inactive unit is still handled.
-- [ ] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.
+- [x] The FMECA and the RBD panels still read `template_rbd(n)`. On a staged project they show the all-periods figure.
+- [x] On a flat project with an inactive asset they still count that asset, while the mix and the RAM stage leave it out: 0.9945 against 0.8798 with `grid_supply` inactive on the flat data centre. On a flat network every availability figure must come from the same assets. Check that a stored common-cause group or maintenance window naming an inactive unit is still handled.
+- [x] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.
+
+**2026-12-22 · Slice 2** (`claude/staged-fmeca-per-period`). A stored group or window that names an inactive or out-of-period unit is named in the payload and not applied; one that names a unit no longer in the network still refuses. The maintenance block of a staged project is that of the lowest calendar availability, which can be another period than the worksheet's; it names its own. `contingency_dispatch.py` (DC 27) still reads `template_rbd(n)`, for names and rates only.

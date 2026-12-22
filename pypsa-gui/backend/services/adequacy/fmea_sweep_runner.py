@@ -200,8 +200,8 @@ def fmeca_roles(n, model) -> dict:
 
 
 class FmecaRefusal(ValueError):
-    """The network has no RBD to analyse (no critical bus, or not one): the
-    route's 422. Any other error is a bug, never a 422."""
+    """The network has no RBD to analyse (no critical bus, or not one, in some
+    period with critical load): the route's 422. Any other error is a bug, never a 422."""
 
 
 # What the About sheet says about the sweep cross-reference.
@@ -248,6 +248,13 @@ def build_fmeca_payload(
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
     with its SPOF flag and, for a SPOF, the redundancy step.
 
+    A staged network has one diagram per investment period (``rbd.
+    period_rbds``). The payload is the worst period's, read with the common
+    causes (owner decision STAGED-OUTAGE-1; ``availability_basis`` says so),
+    ``period`` names it, and ``periods`` lists every one with its own single
+    points of failure, ``truncated`` and ``capped``. A flat network has none
+    of the three keys.
+
     A finished (or aborted) contingency sweep's measured class-B criticality
     is attached to the row of the branch it outaged, on its own basis, as a
     cross-check that is never merged with the RBD's figure, and only while
@@ -257,7 +264,10 @@ def build_fmeca_payload(
     load_groups``, DC chain 72): every row and the system availability are
     computed with them, and a group the network no longer admits raises
     ``common_cause.CommonCauseError`` with its kind (the route's 422), never
-    dropped in silence.
+    dropped in silence. In a period, a group holds its members in service;
+    one with fewer than two is not applied and is named in
+    ``common_cause_not_applied``. An inactive unit on a flat network counts
+    the same way.
 
     ``windows`` are the project's maintenance windows (``ram_inputs.
     load_windows``, DC chain 72 PR 2a). With any, the payload carries a
@@ -265,31 +275,47 @@ def build_fmeca_payload(
     calendar_availability``); the rows and ``system_availability`` stay the
     stationary figures (GK A (55) M5). With none, the payload is exactly as
     before. A window on a component the network no longer has raises
-    ``maintenance.MaintenanceError`` naming it, never dropped.
+    ``maintenance.MaintenanceError`` naming it, never dropped; one on a
+    component out of service is named in the block's ``not_applied``. On a
+    staged network the block is that of the lowest calendar availability, its
+    ``period`` beside it, and each of ``periods`` has its own.
 
     ``n`` is read as given: the route reads it through ``ctx_read``.
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
     from services.adequacy import common_cause, fmeca, rbd
+    from services.adequacy.ram_inputs import missing_components
     from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+    from services.study_chain.availability import worst_period
 
     try:
-        model = rbd.template_rbd(n)
+        models = rbd.period_rbds(n)
     except ValueError as exc:
         raise FmecaRefusal(str(exc)) from exc
-    roles = fmeca_roles(n, model)
+    if groups or windows:
+        # Validated once, on the models (not their roots), so a not-credited
+        # member is refused by name before any row is built (GK A (54) 2).
+        known = common_cause.check_groups(groups, rbd.naming_models(n))
+        missing_components(windows, known)
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
-    peak = float(model.assumptions["critical_peak_mw"])
-    # Validated once, on the model (not its root), so a not-credited member is
-    # refused by name before any row is built (GK A (54) 2).
-    availability = common_cause.availability(model, groups)
-    table = fmeca.fmeca_table(
-        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles,
-        groups=groups,
+    views = {
+        p: None if m is None else _period_view(n, m, voll, groups, windows)
+        for p, m in models.items()
+    }
+    staged = list(views) != ["ALL"]
+    period = worst_period(
+        {p: None if v is None else v["availability"] for p, v in views.items()}
     )
+    model, view = models[period], views[period]
+    table, calendar = view["table"], view["maintenance"]
+    if staged and windows:
+        out = worst_period({
+            p: None if v is None else v["maintenance"]["availability"]
+            for p, v in views.items()
+        })
+        calendar = {**views[out]["maintenance"], "period": out}
     rows = table["rows"]
-    calendar = _maintenance_block(model, groups, windows) if windows else None
     sweep_state, swept = _sweep_reference(sweep_record)
     for r in rows:
         fm = swept.get(r["name"]) or {}
@@ -305,9 +331,9 @@ def build_fmeca_payload(
         "rows": rows,
         "spofs": [r["name"] for r in rows if r["spof"]],
         "critical_bus": model.assumptions.get("critical_bus"),
-        "critical_peak_mw": peak,
+        "critical_peak_mw": view["critical_peak_mw"],
         "voll_eur_per_mwh": voll,
-        "system_availability": availability,
+        "system_availability": view["availability"],
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
         "max_cut_order": table["max_order"],
@@ -318,7 +344,75 @@ def build_fmeca_payload(
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
         "assumptions": [] if priced else [voll_missing_row()],
+        **_not_applied(view),
         **({"maintenance": calendar} if calendar is not None else {}),
+        **({"period": period, "availability_basis": PERIOD_BASIS_TEXT,
+            "periods": [_period_row(p, v) for p, v in views.items()]}
+           if staged else {}),
+    }
+
+
+#: Which availability a staged FMECA ranks its periods by (GK A (67) S8): the
+#: design mix's has no common causes, so its worst period can be another.
+PERIOD_BASIS_TEXT = (
+    "Availability with the saved common-cause groups included. The lowest of "
+    "all investment periods is the headline."
+)
+
+
+def _period_view(n, model, voll, groups, windows) -> dict:
+    """What the FMECA reads from one period's diagram, with the ``groups`` and
+    ``windows`` as they stand in it."""
+    from services.adequacy import common_cause, fmeca
+    from services.adequacy.ram_inputs import windows_in_service
+
+    peak = float(model.assumptions["critical_peak_mw"])
+    groups, idle_groups = common_cause.in_service(groups, model)
+    calendar = None
+    if windows:
+        held, idle = windows_in_service(windows, model)
+        calendar = _maintenance_block(model, groups, held)
+        if idle:
+            calendar["not_applied"] = idle
+    return {
+        "availability": common_cause.availability(model, groups),
+        "critical_peak_mw": peak,
+        "table": fmeca.fmeca_table(
+            model, critical_peak_mw=peak, voll_eur_per_mwh=voll,
+            roles=fmeca_roles(n, model), groups=groups,
+        ),
+        "not_applied": idle_groups,
+        "maintenance": calendar,
+    }
+
+
+def _not_applied(view: dict) -> dict:
+    return {"common_cause_not_applied": view["not_applied"]} if view["not_applied"] else {}
+
+
+def _period_row(period, view: dict | None) -> dict:
+    """One of a staged payload's ``periods``; a period without critical load
+    has its reason and no figure."""
+    from services.study_chain.availability import NO_LOAD_REASON, eue_mwh, lole_hours
+
+    if view is None:
+        return {
+            "period": period, "availability": None, "lole_hours_per_year": None,
+            "eue_mwh_per_year": None, "critical_peak_mw": None, "spofs": None,
+            "truncated": None, "capped": None, "reason": NO_LOAD_REASON,
+        }
+    a, table = view["availability"], view["table"]
+    return {
+        "period": period,
+        "availability": a,
+        "lole_hours_per_year": lole_hours(a),
+        "eue_mwh_per_year": eue_mwh(a, view["critical_peak_mw"]),
+        "critical_peak_mw": view["critical_peak_mw"],
+        "spofs": [r["name"] for r in table["rows"] if r["spof"]],
+        "truncated": table["truncated"],
+        "capped": table["capped"],
+        **_not_applied(view),
+        **({"maintenance": view["maintenance"]} if view["maintenance"] else {}),
     }
 
 
@@ -336,10 +430,9 @@ def _maintenance_block(model, groups, windows) -> dict:
     availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
     on ``model``. ``support={}``: the app keeps no planned hours per year,
     so the both-given refusal cannot fire from here (GK A (55) M6)."""
-    from services.adequacy import maintenance, rbd
-    from services.adequacy.ram_inputs import YEAR_H, missing_components, windows_map
+    from services.adequacy import maintenance
+    from services.adequacy.ram_inputs import YEAR_H, windows_map
 
-    missing_components(windows, {c.name for c in rbd.components(model.root)})
     availability, overlap_h = maintenance.calendar_availability(
         model, windows_map(windows), groups, hours=YEAR_H, support={}
     )
@@ -350,6 +443,62 @@ def _maintenance_block(model, groups, windows) -> dict:
         "windows": len(windows),
         "text": MAINTENANCE_TEXT,
     }
+
+
+def _six(value) -> str:
+    return f"{value:.6g}"
+
+
+def period_words(payload: dict) -> str | None:
+    """Which investment period a staged payload's rows are; None on a flat one."""
+    if "period" not in payload:
+        return None
+    return (
+        f"The rows are those of investment period {payload['period']}, the one with the "
+        "lowest availability when the saved common-cause groups are counted."
+    )
+
+
+def period_lines(payload: dict, num=_six) -> list[str]:
+    """One line per investment period of a staged payload, for the readers that
+    write it out (the xlsx, the results workbook, the report); none on a flat
+    one. ``num`` writes a figure."""
+    out = []
+    for r in payload.get("periods") or []:
+        if r["availability"] is None:
+            out.append(f"{r['period']}: {r['reason']}.")
+            continue
+        if r["spofs"]:
+            spofs = "single points of failure: " + ", ".join(r["spofs"])
+        elif r["capped"]:
+            spofs = "single points of failure not established: the search was stopped"
+        else:
+            spofs = "no single point of failure"
+        words = [
+            f"{r['period']}: availability {num(r['availability'])}, "
+            f"{num(r['lole_hours_per_year'])} h per year without supply, {spofs}."
+        ]
+        if r["truncated"]:
+            words.append(f"Cut sets above order {payload['max_cut_order']} were left out.")
+        if r["capped"]:
+            words.append("One block was too wide to search in full.")
+        if calendar := r.get("maintenance"):
+            words.append(f"Calendar availability {num(calendar['availability'])}.")
+        out.append(" ".join(words + not_applied_lines(r)))
+    return out
+
+
+def not_applied_lines(view: dict) -> list[str]:
+    """What a payload, or one of its ``periods``, says of the saved groups and
+    windows it did not apply."""
+    out = []
+    if groups := view.get("common_cause_not_applied"):
+        out.append("Common-cause groups not applied, with fewer than two members in service: "
+                   + ", ".join(groups) + ".")
+    if idle := (view.get("maintenance") or {}).get("not_applied"):
+        out.append("Maintenance windows not applied, on elements not in service: "
+                   + ", ".join(idle) + ".")
+    return out
 
 
 HEADER_ROW = 2
@@ -371,7 +520,8 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
     put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
-                  f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
+                  f"{fmeca.CRITICALITY_FORMULA_TEXT}."
+                  + (f" {words}" if (words := period_words(payload)) else ""))
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):
         for j, v in enumerate(fmeca.worksheet_cells(r), start=1):
@@ -406,6 +556,12 @@ def fmeca_workbook(payload: dict) -> bytes:
                       f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
+    if words:
+        lines += [("Investment periods", words),
+                  ("Availability basis", payload["availability_basis"]),
+                  *(("Period", line) for line in period_lines(payload))]
+    else:
+        lines += [("Not applied", line) for line in not_applied_lines(payload)]
     calendar = payload.get("maintenance")
     if calendar:
         # GK A (55) M5: the calendar view, said to be one, beside the
@@ -415,6 +571,7 @@ def fmeca_workbook(payload: dict) -> bytes:
                                     f"{calendar['maintenance_h']} h out per year"),
             ("Calendar availability", calendar["availability"]),
             ("Overlap hours", calendar["overlap_h"]),
+            *([("Calendar period", calendar["period"])] if "period" in calendar else []),
             ("Calendar note", calendar["text"]),
         ]
     for i, (k, v) in enumerate(lines, start=1):

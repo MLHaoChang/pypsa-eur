@@ -10,7 +10,8 @@ import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData
 export const spofCountWords = (n: number) =>
   n === 0 ? 'No single points of failure' : n === 1 ? '1 single point of failure' : `${n} single points of failure`
 
-export function RamSummary({ spofCount }: { spofCount: number | null }) {
+/** ``period``: the investment period the count is of, on a project that has them. */
+export function RamSummary({ spofCount, period }: { spofCount: number | null; period?: number }) {
   const { study, running } = useHubStudy()
   const { review } = useHubReview(studyHasResults(study))
   const report = useHubReport(study, running)
@@ -36,7 +37,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
       )}
       {spofCount != null && (
         <p data-testid="ram-summary-spof" className="text-[11px] text-text">
-          {spofCountWords(spofCount)}
+          {spofCountWords(spofCount)}{period != null && ` in ${period}`}
         </p>
       )}
     </div>

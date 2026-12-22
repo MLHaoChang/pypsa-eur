@@ -247,6 +247,37 @@ def split_tree(b, groups) -> tuple:
     return with_q(root, scaled), events
 
 
+def check_groups(groups, models) -> set:
+    """Validate ``groups`` against the elements of ``models`` (an
+    ``rbd.naming_models``) taken together, and return those elements' names.
+    An element one of them credits is not refused for being uncredited in
+    another."""
+    comps: dict = {}
+    not_credited: dict = {}
+    standby: dict = {}
+    for m in models:
+        root, refused = diagram_root(m)
+        rbd.validate(root)
+        comps.update({c.name: c for c in rbd.components(root)})
+        not_credited.update(refused)
+        standby.update(standby_members(root))
+    uncredited = {k: v for k, v in not_credited.items() if k not in comps}
+    _check_groups(groups, comps, {**uncredited, **standby})
+    return set(comps)
+
+
+def in_service(groups, b) -> tuple:
+    """``(groups, names)``: ``check_groups``ed ``groups`` with only the
+    members ``b``, one period's diagram, holds, and the names of those with
+    fewer than two there, which are not applied."""
+    here = {c.name for c in rbd.components(diagram_root(b)[0])}
+    held = [replace(g, members=tuple(m for m in g.members if m in here)) for g in groups]
+    return (
+        tuple(g for g in held if len(g.members) >= 2),
+        [g.name for g in held if len(g.members) < 2],
+    )
+
+
 def event_states(events):
     """``(probability, names held down)`` for each of the 2^g event states."""
     for state in itertools.product((True, False), repeat=len(events)):
