@@ -83,7 +83,7 @@ function layout(c: OneLineCampus) {
   if (left < 8) for (const p of all) { const dx = 8 - left; p.x += dx; p.feed += dx; p.items.forEach(i => { i.x += dx }) }
   const y = Math.max(...all.map(p => p.y))
   const around = plainSwitches.some(s => at[s.a].y === y && at[s.b].y === y && between(at, s.a, s.b))
-  return { at, width: Math.max(...all.map(p => p.x + p.w)) + 8, height: y + (around ? 190 : 118) }
+  return { at, width: Math.max(...all.map(p => p.x + p.w), ...c.branches.map(b => at[b.to].feed + 17 + Math.max(b.name.length, 12) * 6.6)) + 8, height: y + (around ? 190 : 118) }
 }
 /** Another board stands between these two in the same row, so their switch goes around it. */
 const between = (at: Record<string, Placed>, a: string, b: string) => {

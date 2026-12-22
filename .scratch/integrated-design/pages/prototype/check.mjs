@@ -1,52 +1,109 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-// PROTOTYPE walk-through: every click path that joins the screens. node check.mjs <prototype.html>
+// PROTOTYPE walk-through: every click path that joins the screens, then every site, version and state at three widths.
+//   node check.mjs <prototype.html>
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 const { chromium } = createRequire(import.meta.url)('playwright')
-const browser = await chromium.launch(); const p = await browser.newPage({ viewport: { width: 1360, height: 1000 } })
-const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()))
-p.setDefaultTimeout(4000)
-await p.goto(`file://${path.resolve(process.argv[2])}`)
-const has = async t => assert.ok(await p.getByText(t).first().isVisible(), String(t))
-await p.getByRole('button', { name: 'Look at this design' }).click(); await has(/You are looking at 3 generators/)
-await p.getByRole('button', { name: 'Back to the proposed design' }).click()
-await p.getByRole('button', { name: 'Show as table' }).click(); await p.getByRole('button', { name: 'Show 1 generator, € 4.1 m', exact: true }).click(); await has(/looking at 1 generator for/)
-await p.getByRole('button', { name: 'Change the goal ›' }).click(); await p.getByRole('button', { name: /Reliability/ }).first().click()
-await p.getByLabel('Allowed shortfall, hours per year').fill(''); await has('A ticked goal has no valid value yet.')
-await p.getByLabel('Allowed shortfall, hours per year').fill('2'); await has('Lowest investment with at most 2 h of shortfall a year and a grid connection of 60 MW.')
-await p.getByRole('button', { name: 'Expert' }).click(); assert.equal(await p.getByLabel('Allowed shortfall, hours per year').inputValue(), '2')
-await p.getByRole('button', { name: 'Keep all proposed values' }).click(); await has('You have looked at every value.')
-await p.getByRole('button', { name: 'Save goal' }).click(); await p.getByRole('button', { name: /Results & reports/ }).click(); await has('Out of date')
-await p.getByRole('button', { name: 'Go to Readiness and run ›' }).click(); await p.getByRole('button', { name: 'Run integrated design' }).click(); await has('Step 2 of 3: upgrades')
-await p.getByRole('button', { name: 'Cancel the run' }).click(); await has('Run again starts from the beginning.')
-await p.getByLabel('Version', { exact: true }).selectOption('full'); await p.getByRole('button', { name: 'Resume' }).click(); await has('Step 3 of 4: full outage simulation')
+const file = `file://${path.resolve(process.argv[2])}`, browser = await chromium.launch(), errs = []
+const open = async (width = 1360) => {
+  const p = await browser.newPage({ viewport: { width, height: 1000 } }); p.setDefaultTimeout(6000)
+  p.on('pageerror', e => errs.push(`${p.url().split('#')[1]}: ${e.message}`)); p.on('console', m => m.type() === 'error' && errs.push(`${p.url().split('#')[1]}: ${m.text()}`))
+  return p
+}
+const view = async (p, hash) => { await p.goto('about:blank'); await p.goto(`${file}#bar=0&${hash}`); await p.locator('main').waitFor() }
+const marks = p => p.locator('[data-marks] > span').allInnerTexts()
+const part = (p, i) => p.locator('ol[aria-label="Parts of the goal"] button').nth(i).click()
 
-// The choice of baseline: named, one without a figure says why, and the proposed design stays.
-const view = async (h, b = p) => { await b.goto('about:blank'); await b.goto(`file://${path.resolve(process.argv[2])}#bar=0&screen=result&${h}`); await b.locator('main').waitFor() }
-const answer = () => p.locator('[data-block=verdict] h2').innerText()
-await view('site=microgrid&version=full'); const before = await answer()
-await p.getByLabel('Compared with').selectOption('bare'); await has(/Not calculated: Without its own units/); assert.equal(await answer(), before)
-await view('site=dc'); await has('not judged: the simulation works in steps of one hour'); await has('Goal not decided yet')
-await view('site=dc&version=full'); await has('Goal reached'); await view('site=dc&version=full&state=undecided'); await has('Goal not decided yet')
-await p.getByRole('button', { name: 'Before switching over' }).click(); assert.ok(await p.locator('[data-block=outage] li', { hasText: 'Main board B: no supply' }).isVisible())
-// Every site type, in both versions and in the closest design: the causes add up and none grows with the upgrades.
-const num = t => Number(t.replace(/[^0-9.]/g, '')), sites = ['dc', 'dc_staged', 'microgrid', 'hydrogen', 'hybrid', 'ammonia', 'concentrator']
-await Promise.all(sites.map(async s => {
-  const b = await browser.newPage({ viewport: { width: 1360, height: 1000 } }); b.on('pageerror', e => errs.push(`${s}: ${e.message}`)); b.setDefaultTimeout(8000)
-  for (const [version, state] of [['first', 'reached'], ['first', 'not_reached'], ['full', 'reached'], ['full', 'not_reached'], ['full', 'validated']]) {
-    await view(`site=${s}&version=${version}&state=${state}`, b); const at = `${s} ${version} ${state}`
-    const pill = await b.locator('[data-block=verdict] span').first().innerText()
-    assert.equal(pill, state === 'not_reached' ? 'Goal not reached' : version === 'first' ? 'Goal not decided yet' : 'Goal reached', at)
-    const ys = await b.locator('[data-curve] .recharts-yAxis .recharts-cartesian-axis-tick-value').allTextContents()
-    assert.ok(ys.length >= 4 && ys.every(t => Number(t) >= 0), `${at}: cost axis ${ys}`)
-    if (version === 'first') continue
-    const cells = await b.locator('[data-block=causes] tbody tr').evaluateAll(rows => rows.map(r => [...r.querySelectorAll('td:not([aria-hidden])')].slice(-2).map(c => c.innerText)))
+async function walk() {
+  const p = await open(); await p.goto(file)
+  const has = async t => assert.ok(await p.getByText(t).first().isVisible(), String(t))
+  const button = (name, o = {}) => p.getByRole('button', { name, ...o }).first().click()
+  // Look at another set and come back.
+  await button('Show as table'); await button(/^Show 1 generator \+ second transformer/); await has(/You are looking at 1 generator \+ second transformer for € 5\.8 m/)
+  assert.match(await p.locator('[data-block=verdict] h2').innerText(), /^€ 23\.3 m/, 'the headline stays on the proposed design'); await button('Back to the proposed design')
+  // The Summary line, and the links between the screens.
+  await p.getByRole('tab', { name: 'Summary' }).click(); await button(/Integrated design: reliability goal reached, not validated/); await has('What to add')
+  await button('Look at them ›'); await has('Values the calculation still needs'); assert.equal(await p.getByRole('button', { name: 'Save goal' }).isDisabled(), true); await has(/Nothing new to save/)
+  await button('Confirm all proposed values'); await has(/No proposed value is left to confirm\. 1 has no value yet/); await has(/Saving makes the last result out of date/)
+  assert.equal(await p.getByRole('button', { name: 'Save goal' }).isEnabled(), true, 'a value still missing never blocks')
+  // A wrong value blocks Save and says why; both modes hold the same goal.
+  const field = p.getByLabel('Expected shortfall, h per year', { exact: true })
+  await part(p, 1); await field.fill(''); await has('Cannot be saved: “Expected shortfall” has no value yet.'); await field.fill('2'); await has('Lowest investment with at most 2 h of shortfall a year and a grid connection of 40 MW.')
+  await button('Expert'); assert.equal(await field.inputValue(), '2'); await button('Go to Readiness and run ›'); await has(/changes that are not saved/)
+  await button('Change the goal ›'); await button('Save goal'); await button(/Results & reports/); await has(/The goal changed after this run/); await has(/at most 3 h of shortfall/)
+  await button('Go to Readiness and run ›'); await has(/at most 2 h of shortfall/); await button('Run integrated design'); await has('Step 2 of 3: upgrades'); await has(/The figures below are from the run of/)
+  await button('Cancel the run'); await has('A new run starts from the beginning.')
+  await p.getByLabel('Version', { exact: true }).selectOption('full'); await button('Resume'); await has('Step 3 of 4: full outage simulation'); await button('Show the finished run'); assert.deepEqual(await marks(p), ['Reliability goal reached', 'Not validated'])
+  // Another baseline changes that table only.
+  const answer = () => p.locator('[data-block=verdict]').innerText()
+  for (const s of ['dc', 'microgrid']) { await view(p, `screen=result&site=${s}&version=full`); const before = await answer(); await p.getByLabel('Compared with').selectOption('bare'); await has(/Only this table changes\./); assert.equal(await answer(), before) }
+  await has(/Not calculated: Without its own units/)
+  await view(p, 'screen=result'); await has('not judged: the simulation works in steps of one hour')
+  // A part of the site with the same limit asks for nothing more; with a stricter one it does.
+  await view(p, 'screen=goal&site=microgrid&mode=expert'); await has(/Asks for nothing more/); await p.getByLabel('Expected shortfall, hospital, h per year').fill('1'); assert.equal(await p.getByText(/Asks for nothing more/).count(), 0)
+  // The make-up period and the product goal are inputs.
+  await view(p, 'screen=goal&site=hydrogen&mode=expert'); await p.getByLabel(/A missed delivery still counts/).fill('10'); await has(/made up within 10 days/); await p.getByRole('spinbutton', { name: /^Hydrogen delivered/ }).fill('101'); await has(/cannot be more than 100 %/)
+  await p.close()
+}
+
+const SITES = ['dc', 'dc_staged', 'microgrid', 'microgrid_staged', 'hydrogen', 'hydrogen_staged', 'hybrid', 'ammonia', 'concentrator'], HELD = ['hybrid', 'concentrator'], STAGED = ['dc_staged', 'microgrid_staged', 'hydrogen_staged', 'ammonia', 'concentrator']
+const num = t => Number(t.replace(/[^0-9.]/g, ''))
+/** The two marks, from the owner's rules and not from the page's code. */
+function expected(site, version, state) {
+  const no = version === 'first' ? 'Not validated: no load flow of the outage states' : 'Not validated'
+  if (state === 'quick') return ['Quick estimate', 'Not validated: no load flow of the outage states']
+  const goal = ['not_reached', 'rule_only'].includes(state) ? 'not reached' : state === 'undecided' || HELD.includes(site) ? 'not decided' : 'reached'
+  return [`Reliability goal ${goal}`, ...(state === 'check_fails' ? ['1 grid check fails'] : []), state === 'validated' && goal === 'reached' ? 'Validated' : no]
+}
+/** Measured once the charts have settled: they take their width a moment after the page. */
+const sideways = async p => { let x = 1; for (let i = 0; i < 10 && x > 0; i++) { if (i) await p.waitForTimeout(100); x = await over(p) } return x }
+const over = p => p.evaluate(() => { const m = document.querySelector('main'); return Math.max(m.scrollWidth - m.clientWidth, document.documentElement.scrollWidth - innerWidth) })
+async function states(p, site, version) {
+  const all = ['reached', 'undecided', 'not_needed', 'check_fails', 'not_reached', 'running', 'running_old', 'stopped', 'failed', 'stale', 'empty', 'no_goal', ...(version === 'full' ? ['validated', 'quick'] : []), ...(site === 'dc' ? ['rule_only'] : [])]
+  for (const state of all) {
+    const at = `${site} ${version} ${state}`; await view(p, `screen=result&site=${site}&version=${version}&state=${state}`)
+    if (version === 'first' && STAGED.includes(site)) { assert.equal((await p.locator('main > div').last().innerText()).trim(), 'The integrated design does not cover projects with investment periods yet.', at); continue }
+    if (['empty', 'no_goal', 'running'].includes(state)) { assert.equal(await p.locator('[data-block=verdict]').count(), 0, at); continue }
+    assert.deepEqual(await marks(p), expected(site, version, state), at)
+    const ys = await p.locator('[data-curve] .recharts-yAxis .recharts-cartesian-axis-tick-value').allTextContents(); assert.ok(ys.length >= 3 && ys.every(t => Number(t) >= 0), `${at}: cost axis ${ys}`)
+    if (!await p.locator('[data-block=causes]').count()) continue
+    const cells = await p.locator('[data-block=causes] tbody tr').evaluateAll(rows => rows.map(r => [...r.querySelectorAll('td:not([aria-hidden])')].map(c => c.innerText)))
     const lines = cells.slice(0, -1), sum = cells.at(-1).map(num)
-    for (const k of [0, 1]) assert.ok(Math.abs(lines.reduce((a, l) => a + (l[k].startsWith('<') ? 0 : num(l[k])), 0) - sum[k]) < 1e-6, `${at}: causes do not add up`)
-    for (const l of lines) assert.ok(num(l[1]) <= num(l[0]), `${at}: a cause grows from ${l[0]} to ${l[1]}`)
+    sum.forEach((x, k) => assert.ok(Math.abs(lines.reduce((a, l) => a + (l[k].startsWith('<') ? 0 : num(l[k])), 0) - x) < 1e-6, `${at}: causes do not add up`))
+    if (sum.length === 2) for (const l of lines) assert.ok(num(l[1]) <= num(l[0]), `${at}: a cause grows from ${l[0]} to ${l[1]}`)
   }
-  await b.close()
-}))
-assert.deepEqual(errs, []); console.log('walk-through ok'); await browser.close()
+}
+/** No line and no other text runs through a label of the diagram. “UPS” stands on a box of its own that covers the line. */
+async function diagram(p, site) {
+  await view(p, `screen=result&site=${site}&version=full`); const outages = await p.getByLabel('Outage', { exact: true }).locator('option').evaluateAll(o => o.map(x => x.value))
+  for (const o of outages) {
+    await p.getByLabel('Outage', { exact: true }).selectOption(o)
+    for (const when of await p.getByRole('button', { name: /switching over$/ }).all()) { await when.click(); await clash(p, `${site} ${o} ${await when.innerText()}`) }
+    await clash(p, `${site} ${o}`)
+  }
+}
+const clash = async (p, at) => assert.deepEqual(await p.locator('[data-block=outage] svg[role=img]').evaluate(svg => {
+  const boxes = [...svg.querySelectorAll('text')].filter(t => t.textContent !== 'UPS').map(t => ({ t: t.textContent, b: t.getBBox() })), out = [], view = svg.viewBox.baseVal
+  const inside = (b, x, y) => x > b.x + 0.5 && x < b.x + b.width - 0.5 && y > b.y + 2 && y < b.y + b.height - 2
+  boxes.forEach(({ t, b }, i) => { if (b.x < 0 || b.x + b.width > view.width || b.y < 0 || b.y + b.height > view.height) out.push(`${t} is cut off`)
+    boxes.slice(i + 1).forEach(q => { if (b.x < q.b.x + q.b.width && q.b.x < b.x + b.width && b.y + 2 < q.b.y + q.b.height - 2 && q.b.y + 2 < b.y + b.height - 2) out.push(`${t} / ${q.t}`) }) })
+  for (const s of svg.querySelectorAll('path, circle')) { if (s.closest('[transform]')) continue
+    for (let l = 0, n = s.getTotalLength(); l <= n; l += 2) { const q = s.getPointAtLength(l), hit = boxes.find(x => inside(x.b, q.x, q.y)); if (hit) { out.push(`a line runs through ${hit.t}`); break } } }
+  return [...new Set(out)]
+}), [], at)
+async function widths(width) {
+  const p = await open(width)
+  for (const site of SITES) for (const q of ['screen=result&version=full', 'screen=result&version=full&mode=expert&state=not_reached', 'screen=result&version=full&state=running_old', 'screen=goal&version=full&mode=expert', 'screen=goal&version=full', 'screen=run&version=full']) {
+    await view(p, `${q}&site=${site}`); assert.ok(await sideways(p) <= 0, `${width} px, ${site}, ${q}: scrolls sideways`)
+    if (q === 'screen=goal&version=full') for (const i of [1, 2, 3, 4]) { await part(p, i); assert.ok(await sideways(p) <= 0, `${width} px, ${site}, goal part ${i + 1}: scrolls sideways`) }
+  }
+  await p.close()
+}
+const jobs = [['walk', walk], ...[390, 1024, 1360].map(w => [`${w} px`, () => widths(w)]), ...SITES.flatMap(s => [[s, async () => { const p = await open(); await states(p, s, 'first'); await diagram(p, s); await p.close() }], [`${s} full`, async () => { const p = await open(); await states(p, s, 'full'); await p.close() }]])]
+const bad = []; let next = 0
+await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) { const [name, run] = jobs[next++]; await run().catch(e => bad.push(`${name}: ${e.message}`)) } }))
+await browser.close()
+for (const b of [...bad, ...errs]) console.log(b)
+console.log(bad.length + errs.length ? 'walk-through FAILED' : 'walk-through ok'); process.exitCode = bad.length + errs.length ? 1 : 0

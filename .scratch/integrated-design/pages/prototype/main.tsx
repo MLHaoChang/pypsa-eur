@@ -7,14 +7,14 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import './style.css'
-import { STATES, initialGoal, type Goal, type RunState, type Version } from './data'
+import { STATES, covered, initialGoal, withGoal, type Goal, type RunState, type Version } from './data'
 import { SITES, siteById } from './sites'
-import { ResultPage, type Mode } from './result'
+import { ResultPage, SummaryLine, btn, type Mode } from './result'
 import { GoalPage, RunPage } from './goal'
 
 type Screen = 'goal' | 'run' | 'result'
-interface View { screen: Screen; site: string; state: RunState; mode: Mode; theme: 'light' | 'dark'; version: Version; bar: string }
-const START: View = { screen: 'result', site: 'dc', state: 'reached', mode: 'guided', theme: 'light', version: 'first', bar: '1' }
+interface View { screen: Screen; site: string; state: RunState; mode: Mode; theme: 'light' | 'dark'; version: Version; bar: string; part: string }
+const START: View = { screen: 'result', site: 'dc', state: 'reached', mode: 'guided', theme: 'light', version: 'first', bar: '1', part: '' }
 const fromHash = (): View => ({ ...START, ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) }) as View
 
 const RAIL = ['Project & site', 'Carriers & processes', 'Connection & grid', 'Loads & demand', 'Assets & sizing', 'Time series & profiles', 'Commercial & parties', 'Scenarios & optimisation', 'Readiness and run', 'Results & reports']
@@ -23,16 +23,21 @@ const TABS: Record<Mode, string[]> = {
   expert: ['Summary', 'Integrated design', 'Capacity expansion', 'AC power flow & grid', 'Control', 'Reliability', 'Commercial & finance', 'Hand-off'],
 }
 
+const statesOf = (v: View) => STATES.filter(s => (!s.only || s.only === v.version) && (!s.rule || siteById(v.site).rule))
+
 function App() {
   const [v, setV] = useState<View>(fromHash)
   const site = siteById(v.site)
-  const [goals, setGoals] = useState<Record<string, Goal>>({})
-  const goal = goals[site.id] ?? initialGoal(site)
-  const [saved, setSaved] = useState(true)
+  // Per site: the goal being typed, the saved one, and the one the last run used.
+  const [goals, setGoals] = useState<Record<string, { typed?: Goal; saved: Goal; ran: Goal }>>({})
+  const start = initialGoal(site), mine = goals[site.id] ?? { saved: start, ran: start }
+  const setMine = (c: Partial<typeof mine>) => setGoals(o => ({ ...o, [site.id]: { ...mine, ...c } }))
+  const [tab, setTab] = useState('Integrated design')
   const [note, setNote] = useState('')
   const set = (c: Partial<View>) => setV(o => {
     const n = { ...o, ...c }
-    if (STATES.find(s => s.id === n.state)?.only === 'full' && n.version === 'first') n.state = 'reached'
+    if (!statesOf(n).some(s => s.id === n.state)) n.state = 'reached'
+    if (c.screen && c.part === undefined) n.part = ''
     return n
   })
   useEffect(() => {
@@ -41,23 +46,28 @@ function App() {
   }, [v])
   useEffect(() => { const f = () => setV(fromHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f) }, [])
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 5000); return () => clearTimeout(t) }, [note])
-  const go = (screen: Screen) => set({ screen })
+  const go = (to: Screen | 'missing') => { setTab('Integrated design'); set(to === 'missing' ? { screen: 'goal', part: 'missing' } : { screen: to }) }
   const active = v.screen === 'result' ? 9 : v.screen === 'run' ? 8 : 7
-  const states = STATES.filter(s => !s.only || s.only === v.version)
+  const states = statesOf(v)
   const step = (d: number) => set({ screen: 'result', state: states[(states.findIndex(s => s.id === v.state) + d + states.length) % states.length].id })
-  const hasResult = ['reached', 'validated', 'undecided', 'check_fails', 'not_reached', 'quick'].includes(v.state)
+  const hasResult = covered(site, v.version) && !['running', 'empty', 'no_goal'].includes(v.state), goalChanged = mine.saved !== mine.ran
+  const run = withGoal(site, mine.ran), going = v.state === 'running' || v.state === 'running_old'
+  const example = v.state === 'not_reached' && site.targets.some(t => t.tight !== t.limit) ? ' This state uses a stricter goal than the default, as an example.' : ''
+  const strip = v.screen === 'result' ? site.figures + example : 'Proposed values on this page are examples; their sources are not checked.'
   const sel = 'rounded border border-white/30 bg-[#222] px-1.5 py-1 text-[11px] text-white'
   return (
     <div className="flex h-full flex-col bg-bg text-text">
       <header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4 text-[12px]" style={{ background: 'var(--band-gradient)' }}>
-        <span className="text-muted">Projects /</span><span className="font-semibold">Example campus</span><span className="text-muted">· {site.label}</span>
-        <span className="hidden rounded-control border border-border-2 bg-bg px-2 py-0.5 text-[11px] text-muted sm:inline">Prototype · every figure is invented</span>
-        <div role="group" aria-label="Mode" className="ml-auto flex overflow-hidden rounded-control border border-border-2 bg-bg">
+        <span className="min-w-0 truncate"><span className="hidden text-muted sm:inline">Projects / </span><span className="font-semibold">Example campus</span><span className="text-muted"> · {site.label}</span></span>
+        <div role="group" aria-label="Mode" className="ml-auto flex shrink-0 overflow-hidden rounded-control border border-border-2 bg-bg">
           {(['guided', 'expert'] as const).map(m => <button key={m} type="button" aria-pressed={v.mode === m} onClick={() => set({ mode: m })}
             className={`px-3 py-1 text-[11px] font-semibold ${v.mode === m ? 'bg-accent text-white' : 'text-text'}`}>{m === 'guided' ? 'Guided' : 'Expert'}</button>)}
         </div>
-        <button type="button" onClick={() => set({ theme: v.theme === 'dark' ? 'light' : 'dark' })} className="rounded-control border border-border-2 bg-bg px-2 py-1 text-[11px]">{v.theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
+        <button type="button" onClick={() => set({ theme: v.theme === 'dark' ? 'light' : 'dark' })} className="shrink-0 whitespace-nowrap rounded-control border border-border-2 bg-bg px-2 py-1 text-[11px]">{v.theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
       </header>
+      <p data-strip className="shrink-0 border-b border-border bg-panel-2 px-4 py-1.5 text-[11px] text-text"><span className="font-semibold">Prototype.</span> {strip}</p>
+      <nav aria-label="Project sections, small screen" className="flex shrink-0 border-b border-border bg-nav text-[12px] md:hidden">{([['goal', 'Goal'], ['run', 'Run'], ['result', 'Result']] as const).map(([id, name]) => (
+        <button key={id} type="button" aria-current={v.screen === id ? 'page' : undefined} onClick={() => go(id)} className={`flex-1 border-b-2 py-2 ${v.screen === id ? 'border-accent font-semibold text-text' : 'border-transparent text-muted'}`}>{name}</button>))}</nav>
       <div className="flex min-h-0 flex-1">
         <nav aria-label="Project sections" className="hidden w-[212px] shrink-0 overflow-y-auto border-r border-border bg-nav py-3 md:block">
           <ol className="flex flex-col text-[12px]">{RAIL.map((r, i) => {
@@ -70,21 +80,25 @@ function App() {
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="border-b border-border px-4 py-2.5" style={{ background: 'var(--panel-header-bg)' }}>
             <p className="text-[9px] font-semibold uppercase tracking-wider text-muted">{RAIL[active]}</p>
-            <h1 className="text-h2 font-semibold">{v.screen === 'result' ? 'Integrated design' : v.screen === 'run' ? 'Readiness and run' : 'Goal'}</h1>
+            <h1 className="text-h2 font-semibold">{v.screen === 'result' ? tab : v.screen === 'run' ? 'Readiness and run' : 'Goal'}</h1>
           </div>
           {v.screen === 'result' && <div className="flex overflow-x-auto border-b border-border px-2 text-[12px]" role="tablist" aria-label="Results">
-            {TABS[v.mode].map(t => <button key={t} type="button" role="tab" aria-selected={t === 'Integrated design'} onClick={() => t !== 'Integrated design' && setNote(`${t} is as it is today; not part of this prototype.`)}
-              className={`whitespace-nowrap border-b-2 px-3 py-2 ${t === 'Integrated design' ? 'border-accent font-semibold text-text' : 'border-transparent text-muted'}`}>{t}</button>)}
+            {TABS[v.mode].map(t => <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => (t === 'Integrated design' || t === 'Summary' ? setTab(t) : setNote(`${t} is as it is today; not part of this prototype.`))}
+              className={`whitespace-nowrap border-b-2 px-3 py-2 ${t === tab ? 'border-accent font-semibold text-text' : 'border-transparent text-muted'}`}>{t}</button>)}
           </div>}
-          {v.screen === 'result' && <ResultPage key={`${site.id}${v.state}${v.version}${v.mode}`} {...v} site={site} goal={goal} go={go} setState={state => set({ state })} say={setNote} />}
-          {v.screen === 'goal' && <GoalPage key={site.id} {...v} site={site} goal={goal} saved={saved} setGoal={g => { setGoals(o => ({ ...o, [site.id]: g })); setSaved(false) }} go={go} say={setNote}
-            save={() => { setSaved(true); if (hasResult) { set({ state: 'stale' }); setNote('Goal saved. The last result is now out of date.') } }} />}
-          {v.screen === 'run' && <RunPage {...v} site={site} goal={goal} go={go} start={k => set({ screen: 'result', state: k === 'quick' ? 'quick' : 'running' })} />}
+          {v.screen === 'result' && going && covered(site, v.version) && <p className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2 text-[11.5px] text-muted">In this prototype a run does not finish by itself.
+            <button type="button" className={btn} onClick={() => set({ state: 'reached' })}>Show the finished run</button></p>}
+          {v.screen === 'result' && tab === 'Summary' && <div className="flex flex-col gap-3 px-4 py-4"><SummaryLine site={run} version={v.version} state={v.state} open={() => setTab('Integrated design')} />
+            <p className="text-[12px] text-muted">The rest of the Summary stays as it is today.</p></div>}
+          {v.screen === 'result' && tab !== 'Summary' && <ResultPage key={`${site.id}${v.state}${v.version}${v.mode}`} {...v} site={run} goal={mine.ran} goalChanged={goalChanged} go={go} setState={state => set({ state })} say={setNote} />}
+          {v.screen === 'goal' && <GoalPage key={`${site.id}${v.part}`} {...v} site={site} goal={mine.typed ?? mine.saved} saved={!mine.typed} hasResult={hasResult} start={v.part === 'missing' ? 'missing' : undefined} setGoal={typed => setMine({ typed })} go={go} say={setNote}
+            save={() => { setMine({ saved: mine.typed ?? mine.saved, typed: undefined }); if (hasResult) { set({ state: 'stale' }); setNote('Goal saved. The last result is now out of date.') } else setNote('Goal saved.') }} />}
+          {v.screen === 'run' && <RunPage {...v} site={site} goal={mine.saved} unsaved={!!mine.typed} go={go} start={k => { setMine({ ran: mine.saved }); set({ screen: 'result', state: k === 'quick' ? 'quick' : hasResult ? 'running_old' : 'running' }) }} />}
         </main>
       </div>
       <div role="status" className="pointer-events-none fixed inset-x-0 bottom-16 z-20 flex justify-center">{note && <span className="rounded-control border border-border-2 bg-bg px-3 py-2 text-[12px] shadow-lg">{note}</span>}</div>
       {v.bar === '1' && (
-        <div aria-label="Prototype controls" role="group" className="fixed bottom-3 left-1/2 z-30 flex max-w-[96vw] -translate-x-1/2 items-center gap-2 overflow-x-auto rounded-full bg-[#222] px-4 py-2 text-[11px] text-white shadow-lg">
+        <div aria-label="Prototype controls" role="group" className="fixed bottom-3 left-1/2 z-30 flex w-max max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl bg-[#222] px-4 py-2 text-[11px] text-white shadow-lg">
           <span className="whitespace-nowrap font-semibold">Prototype</span>
           <button type="button" aria-label="Previous state" onClick={() => step(-1)}><ChevronLeft size={16} /></button>
           <select aria-label="Result state" className={sel} value={v.state} onChange={e => set({ screen: 'result', state: e.target.value as RunState })}>{states.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select>

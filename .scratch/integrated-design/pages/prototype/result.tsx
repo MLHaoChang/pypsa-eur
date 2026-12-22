@@ -10,7 +10,7 @@ import ResultState, { StatePill } from '@app/components/ResultState'
 import { ChartFrame, ChartSourceProvider, CHART_TICK } from '@app/components/charts/chartTheme'
 import { money } from '@app/utils/money'
 import {
-  MEANINGS, NOT_COVERED, OUTCOME, STEPS, assumedCount, baseFigs, bought, covered, figText, goalRows, goalSentence, have, limitWord, loss, plain, rangeText, runOf, show, split, unitCount, unitsText,
+  MARK, MEANINGS, NOT_COVERED, OUTCOME, STEPS, assumedCount, baseFigs, bought, causeWeights, contained, covered, figText, frontOf, goalRows, goalSentence, have, limitWord, loss, plain, rangeText, runOf, show, split, unitCount, unitsText, worstPeriod,
   type Check, type Fig, type Goal, type Meaning, type Outcome, type Point, type Run, type RunState, type Site, type TableRow, type Target, type Version,
 } from './data'
 import { CampusOneLine, OneLineKey, changes } from './oneline'
@@ -22,7 +22,7 @@ const card = 'rounded-card border border-border bg-bg-2'
 export const btn = 'rounded-control border border-border-2 bg-bg px-2.5 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:opacity-50'
 export const primary = 'rounded-control bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50'
 export const link = 'text-[11px] text-link underline underline-offset-2'
-const small = 'block text-[10.5px] font-normal text-muted'
+const small = 'block whitespace-normal font-sans text-[10.5px] font-normal text-muted'
 
 const TONE = { good: 'text-success bg-success/12', warn: 'text-warn bg-warn/12', bad: 'text-danger bg-danger/12', info: 'text-info bg-info/12', plain: 'text-muted bg-muted/12' }
 export function Pill({ tone, children }: { tone: keyof typeof TONE; children: ReactNode }) {
@@ -50,7 +50,7 @@ const PILL_TONE: Record<Outcome, keyof typeof TONE> = { reached: 'good', not_rea
 const select = 'rounded-control border border-border-2 bg-bg px-2 py-1 text-[12px] text-text'
 const yearOf = (run: Run, i: number) => (run.staged ? ` · ${run.site.periods[i].year}` : '')
 const NO_PRICE = 'no price yet'
-const lower = (t: string) => t[0].toLowerCase() + t.slice(1)
+const lower = (t: string) => t[0].toLowerCase() + t.slice(1), capital = (t: string) => t[0].toUpperCase() + t.slice(1)
 const article = (p: Point) => p.unpriced.map(u => `a ${u.one}`).join(' and ')
 /** "€ 5.8 m of upgrades and a second transformer" */
 const upgradesText = (p: Point) => [p.capex > 0 || !p.unpriced.length ? `${eur(p.capex)} of upgrades` : '', article(p)].filter(Boolean).join(' and ')
@@ -65,8 +65,8 @@ const opens = (say: (s: string) => void, place: string) => () => say(`Opens ${pl
 export function SummaryLine({ site, version, state, open }: { site: Site; version: Version; state: RunState; open: () => void }) {
   if (!covered(site, version) || ['empty', 'no_goal', 'running'].includes(state)) return null
   const run = runOf(site, version, state)
-  const words = state === 'quick' ? 'quick estimate only' : `reliability goal ${OUTCOME[run.result]}, ${state === 'validated' && run.result === 'reached' ? 'validated' : 'not validated'}${state === 'stale' ? ', out of date' : ''}`
-  return <button type="button" className={`${link} text-[12px]`} onClick={open}>Integrated design: {words} ›</button>
+  const words = state === 'quick' ? 'quick estimate only' : `reliability goal ${OUTCOME[run.result]}, ${state === 'validated' && run.result === 'reached' ? MARK.yes.toLowerCase() : MARK.no.toLowerCase()}${state === 'stale' ? ', out of date' : ''}`
+  return <button type="button" className={`${link} self-start text-[12px]`} onClick={open}>Integrated design: {words} ›</button>
 }
 
 export function ResultPage(props: ResultProps) {
@@ -169,6 +169,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
       : result === 'not_decided' ? `The simulation cannot decide yet whether ${none ? 'the site reaches the goal without upgrades' : `${upgradesText(shown)} reach the goal`}${failText}`
         : onlyRule ? 'No set of units within the project’s rules reaches the goal'
           : many ? 'No set of the offered units reaches every goal' : `No set of the offered units reaches ${plain(limit)} ${c.long}`
+  const includes = (q: Target) => site.targets.find(w => w.id === q.within && contained(limits[w.id], limits[q.id]))
   const goes = c.better === 'lower' ? 'falls' : 'rises'
   const text = (f: Fig) => `${figText(c, f)} ${c.long}`
   const sub = none ? `${c.label}: ${text(now)}${year}, range ${rangeText(c, now)}. The goal is ${limitWord(c)} ${plain(limit)}.`
@@ -180,7 +181,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
         : 'The goal counts as reached when the whole likely range is within it.'
   const dim = site.dimensioning, notMade = checked.filter(k => k.state === 'not_checked'), assumed = assumedCount(goal)
   const missing: { text: string; fix?: string; to?: 'run' }[] = quick
-    ? [{ text: 'This is a quick estimate. Only a full run can validate a design.', fix: 'Go to Readiness and run', to: 'run' }]
+    ? [{ text: 'This is a quick estimate. Only a full run can end as “' + MARK.word + '”.', fix: 'Go to Readiness and run', to: 'run' }]
     : [
       ...(version === 'first' ? [{ text: LOAD_FLOW }] : []),
       ...(fails ? [{ text: 'One grid check fails: the fault level at the main switchgear.' }] : []),
@@ -192,17 +193,16 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
       <div className="flex flex-wrap items-center gap-2" data-marks>
         {quick ? <Pill tone="info">Quick estimate</Pill> : <Pill tone={PILL_TONE[result]}>Reliability goal {OUTCOME[result]}</Pill>}
         {fails && <Pill tone="bad">1 grid check fails</Pill>}
-        <Pill tone={validated ? 'good' : 'warn'}>{validated ? 'Validated' : 'Not validated'}</Pill>
-        {!validated && !run.judged && <span className="text-[11.5px] text-muted">no load flow of the outage states</span>}
+        <Pill tone={validated ? 'good' : 'warn'}>{validated ? MARK.yes : run.judged ? MARK.no : `${MARK.no}: no load flow of the outage states`}</Pill>
       </div>
       <h2 className="mt-2 text-[20px] font-semibold leading-tight text-text">{head}</h2>
       {many ? (
-        <table className="mt-2 text-[13px] text-text" data-goals><thead><tr className="text-[11px] text-muted"><th scope="col" className="text-left font-medium">Goal{year && <span className="font-normal"> · {site.periods[period].year}</span>}</th>
+        <div className="relative overflow-x-auto"><table className="mt-2 text-[13px] text-text" data-goals><thead><tr className="text-[11px] text-muted"><th scope="col" className="text-left font-medium">Goal{year && <span className="font-normal"> · {site.periods[period].year}</span>}</th>
           <th scope="col" className="pl-5 text-right font-medium">Before</th><th scope="col" className="pl-5 text-right font-medium">{missed ? 'Closest design' : 'With upgrades'}</th><th scope="col" className="pl-5 text-left font-medium">Limit</th><th scope="col" className="pl-5 text-left font-medium">Result{run.staged && ', every period'}</th></tr></thead>
           <tbody>{site.targets.map(q => { const o = run.outcomeOf(shown, q); return (
-            <tr key={q.id}><th scope="row" className="py-0.5 text-left font-semibold">{q.name}</th><td className="pl-5 text-right font-mono">{figText(q.counted, base.figs[q.id][period])}</td>
-              <td className="pl-5 text-right font-mono font-semibold">{figText(q.counted, shown.figs[q.id][period])}</td><td className="pl-5">{limitWord(q.counted)} {plain(limits[q.id])} {q.counted.unit}</td>
-              <td className={`pl-5 font-semibold ${OUTCOME_TONE[o]}`}>{OUTCOME[o]}</td></tr>) })}</tbody></table>
+            <tr key={q.id}><th scope="row" className="py-0.5 text-left font-semibold">{q.name}{includes(q) && <span className="block max-w-[340px] text-[11px] font-normal text-muted">asks for nothing more: these hours are part of “{includes(q)?.name}”</span>}</th><td className="pl-5 text-right font-mono">{figText(q.counted, base.figs[q.id][period])}</td>
+              <td className="pl-5 text-right font-mono font-semibold">{figText(q.counted, shown.figs[q.id][period])}</td><td className="whitespace-nowrap pl-5">{limitWord(q.counted)} {plain(limits[q.id])} {q.counted.unit}</td>
+              <td className={`pl-5 font-semibold ${OUTCOME_TONE[o]}`}>{OUTCOME[o]}</td></tr>) })}</tbody></table></div>
       ) : <p className="mt-1 text-[13px] text-text">{sub}</p>}
       {many && missed && <p className="mt-1 text-[13px] text-text">The closest design is {unitsText(site, shown)}, for {eur(shown.capex)}.</p>}
       {why && <p className="mt-1 text-[12px] text-text">{why}</p>}
@@ -213,7 +213,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
           <button type="button" className={link} onClick={opens(say, site.rule?.where ?? '')}>{site.rule?.where} ›</button></p>
       )}
       {run.open.length > 0 && !missed && <p className="mt-1 text-[12px] text-muted">Not settled: {run.open.slice(0, 2).map(p => `${unitsText(site, p)} for ${eur(p.capex)}`).join(' and ')} {run.open.length > 1 ? 'are' : 'is'} cheaper, and the range still crosses the goal.</p>}
-      {site.restsOn && !missed && !none && <p className="mt-1 text-[12px] text-muted">{site.restsOn} <button type="button" className={link} onClick={() => go('missing')}>Change the length ›</button></p>}
+      {site.restsOn && !missed && !none && !have(shown)[site.restsOn.unless] && <p className="mt-1 text-[12px] text-muted">{site.restsOn.text} <button type="button" className={link} onClick={() => go('missing')}>Change the length ›</button></p>}
       {missed && !onlyRule && <p className="mt-1 text-[12px] text-muted">{site.leftOver}</p>}
       {missed && (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -225,7 +225,7 @@ function Verdict({ run, state, version, goal, go, say }: ResultProps & { run: Ru
         <p className="mt-2 text-[12px] text-muted">The outage simulation with load flow, the grid checks and the control strategy all ran on this design, and all of them pass.</p>
       ) : (
         <div className="mt-3 border-t border-border pt-2">
-          <h3 className="text-[12px] font-semibold text-text">Missing for “validated”</h3>
+          <h3 className="text-[12px] font-semibold text-text">Missing for “{MARK.word}”</h3>
           <ul className="mt-1 flex flex-col gap-1 text-[12px] leading-snug text-muted">
             {missing.map(m => (
               <li key={m.text} className="flex gap-2"><span aria-hidden>·</span><span>{m.text}{' '}
@@ -259,7 +259,7 @@ function Periods({ run, view, at, setAt }: { run: Run; view: Point; at: number; 
   const buys = bought(run, view), h = 'py-1 pl-4 font-medium'
   return (
     <Block id="periods" title="Period by period" note="Every goal has to hold in every period. There is no average over the years. “Before” is the site as first dimensioned.">
-      <div className="overflow-x-auto"><table className="w-full text-[12px] text-text">
+      <div className="relative overflow-x-auto"><table className="w-full text-[12px] text-text">
         <thead><tr className="border-b border-border text-[11px] text-muted">
           <th scope="col" className="py-1 text-left font-medium">From</th><th scope="col" className={`${h} text-left`}>Site in that period</th><th scope="col" className={`${h} text-left`}>Bought</th>
           {site.targets.map(t => <Fragment key={t.id}><th scope="col" className={`${h} text-right`}>{one ? '' : `${t.name}: `}{one ? 'Before' : 'before'} ({t.counted.unit})</th>
@@ -291,7 +291,7 @@ function Compare({ run, mode, view, at, goal, meaning, setMeaning, picked }: {
   const chosen = site.baselines[meaning], why = 'why' in chosen ? chosen.why : null
   const pending = 'not finished yet', judged = run.judged
   const goalOf = (id: string) => (r => (r ? `${r.word ?? 'at most'} ${Number(r.value).toLocaleString('en')} ${r.unit}` : ''))(goalRows(goal).find(r => r.id === id && r.on && r.value))
-  const num = 'py-1.5 pl-4 text-right font-mono tabular-nums whitespace-nowrap'
+  const num = 'py-1.5 pl-2 text-right font-mono tabular-nums sm:pl-4'
   const cols = expert ? 5 : 4
   const before = Object.fromEntries(site.targets.map(t => [t.id, baseFigs(run, meaning, t)?.[at]])), after = Object.fromEntries(site.targets.map(t => [t.id, view?.figs[t.id][at]]))
   const lossOf = (f?: Fig) => f && loss(first.counted, f.v)
@@ -300,8 +300,8 @@ function Compare({ run, mode, view, at, goal, meaning, setMeaning, picked }: {
     const cell = (f: Record<string, Fig | undefined>, main: boolean) => {
       const x = lossOf(f[first.id]), g = t && f[t.id]
       if (x === undefined) return null
-      return <><span className={t ? (main ? 'text-[20px] font-semibold' : 'text-[15px]') : r.sub ? 'text-[11.5px]' : main ? 'font-semibold' : ''}>{t && g ? `${figText(t.counted, g)} ${t.counted.better === 'higher' ? '%' : t.counted.unit}` : r.cell?.(x, judged, at)}</span>
-        {expert && t && g && <span className={small}>{rangeText(t.counted, g)}</span>}</>
+      return <><span className={t ? (main ? 'whitespace-nowrap text-[15px] font-semibold sm:text-[20px]' : 'whitespace-nowrap text-[13px] sm:text-[15px]') : r.sub ? 'text-[11.5px]' : main ? 'font-semibold' : ''}>{t && g ? `${figText(t.counted, g)} ${t.counted.better === 'higher' ? '%' : t.counted.unit}` : r.cell?.(x, judged, at).split(' · ').map((w, i) => <span key={w}>{i > 0 && ' · '}<span className="whitespace-nowrap">{w}</span></span>)}</span>
+        {expert && t && g && <span className="block font-mono text-[10.5px] font-normal text-muted">{rangeText(t.counted, g)}</span>}</>
     }
     return (
       <tr className="border-b border-border/60 align-baseline last:border-0">
@@ -310,7 +310,7 @@ function Compare({ run, mode, view, at, goal, meaning, setMeaning, picked }: {
         {r.firstWhy && !judged ? <td colSpan={2} className="py-1.5 pl-4 text-right text-[11.5px] text-muted">{r.firstWhy}</td> : <>
           <td className={num}>{cell(before, false) ?? <span className="font-sans text-[11.5px] text-muted">not calculated</span>}</td>
           <td className={num}>{cell(after, true) ?? <span className="font-sans text-[11.5px] text-muted">{pending}</span>}</td></>}
-        <td className="whitespace-nowrap py-1.5 pl-4 text-[11.5px]">{r.sub ? '' : t ? `${limitWord(t.counted)} ${plain(limits[t.id])}` : goalOf(r.id) || <span className="text-muted">no goal</span>}
+        <td className="whitespace-nowrap py-1.5 pl-2 text-[11.5px] sm:pl-4">{r.sub ? '' : t ? `${limitWord(t.counted)} ${plain(limits[t.id])}` : goalOf(r.id) || <span className="text-muted">no goal</span>}
           {o && <span className={`block font-semibold ${OUTCOME_TONE[o]}`}>{run.state === 'quick' ? 'estimate only' : OUTCOME[o]}</span>}</td>
         {expert && <td className="py-1.5 pl-4 text-[11px] text-muted">{r.engine}</td>}
       </tr>)
@@ -331,7 +331,7 @@ function Compare({ run, mode, view, at, goal, meaning, setMeaning, picked }: {
         <p role="status" className="text-[11.5px] leading-snug text-muted">{MEANINGS[meaning].text}{meaning === 'dimensioned' && ` ${dim.text}`}{why && <span className="text-text"> Not calculated: {why}</span>}
           {meaning !== 'dimensioned' && <span className="block text-text">Only this table changes. The proposed design stays the same, and “before” everywhere else is still the site as first dimensioned.</span>}</p>
       </div>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-[12px] text-text">
           <thead><tr className="border-b border-border text-[11px] text-muted">
             <th scope="col" className="py-1 text-left font-medium"><span className="sr-only">Figure</span></th>
@@ -376,7 +376,7 @@ function Upgrades({ run, mode, view, picked, say }: { run: Run; mode: Mode; view
             <li key={`${r.stage}${r.unit.id}`} className="border-b border-border/60 py-2 text-[12px]">
               {staged && rows[i - 1]?.stage !== r.stage && <p className="mb-1 text-[11px] font-semibold text-muted">Buy for {site.periods[r.stage].year}</p>}
               <div className="grid grid-cols-[1fr_auto] gap-x-4">
-                <span><span className="font-semibold text-text">{unitCount(r)[0].toUpperCase() + unitCount(r).slice(1)}</span> <span className="text-muted">· {r.unit.size}</span></span>
+                <span><span className="font-semibold text-text">{capital(unitCount(r))}</span> <span className="text-muted">· {r.unit.size}</span></span>
                 <span className={`text-right ${r.cost === null ? 'text-muted' : 'font-mono tabular-nums'}`}>{r.cost === null ? NO_PRICE : eur(r.cost)}</span>
                 {r.without && <span className="col-span-2 mt-0.5 text-[11.5px] text-muted">{r.n > 1 ? 'With one fewer' : 'Without it'}: <span className="font-mono text-text">{figText(c, r.without.figs[t.id][period])} {c.unit}</span> instead of {figText(c, view.figs[t.id][period])}{r.without.breaks && !view.breaks && r.without !== run.base ? '. That breaks a project rule' : ''}</span>}
               </div>
@@ -399,17 +399,21 @@ const steps = (span: number) => { const p = 10 ** Math.floor(Math.log10(span / 4
 const axis = (x: number) => { const step = steps(x); return Array.from({ length: Math.ceil(x / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100) }
 type Dotted = Point & { x: number; y: number; err: [number, number]; tag: string }
 function Curve({ run, mode, picked, setPicked, say }: { run: Run; mode: Mode; picked: string | null; setPicked: (id: string | null) => void; say: (s: string) => void }) {
-  const { site, points: all, shown: chosen, name, limits, staged, period } = run
+  const { site, points: all, shown: chosen, name, limits, staged } = run
   const [table, setTable] = useState(mode === 'expert')
   const [goalId, setGoalId] = useState(run.target.id)
   const t = site.targets.find(x => x.id === goalId) ?? run.target, c = t.counted, low = c.better === 'lower', limit = limits[t.id]
-  const fig = (p: Point) => p.figs[t.id][period], where = staged ? ` in ${site.periods[period].year}` : ''
-  const Name = name[0].toUpperCase() + name.slice(1)
+  // Every goal has to hold in every period, so each set stands at its own worst one.
+  const worstAt = (p: Point) => worstPeriod(t, p), fig = (p: Point) => p.figs[t.id][worstAt(p)], yearText = (p: Point) => (staged ? ` in ${site.periods[worstAt(p)].year}` : '')
+  const front = frontOf(all, t)
+  const Name = capital(name)
+  // Sets with a unit that has no price yet are a line of their own: their cost cannot be compared with the others.
+  const lines = [...new Set(all.map(article))].map(k => all.filter(q => front.has(q.id) && article(q) === k))
   const data: Dotted[] = all.map(q => ({ ...q, x: fig(q).v, y: q.capex, err: [fig(q).v - fig(q).lo, fig(q).hi - fig(q).v],
-    tag: q === chosen ? (q === all[0] ? 'As first dimensioned: enough' : `${Name}: ${unitsText(site, q)}`) : q === all[0] ? 'As first dimensioned' : '' }))
+    tag: q === chosen ? (q === all[0] ? 'As first dimensioned: enough' : `${Name}: ${unitsText(site, q, true)}`) : q === all[0] ? 'As first dimensioned' : q === lines[1]?.[0] ? `With a ${article(q).slice(2)}` : '' }))
   const worst = low ? Math.max(...all.map(q => fig(q).hi), limit) : Math.max(...all.map(q => 100 - fig(q).lo), 100 - limit)
   const xs = low ? axis(worst) : axis(worst * 1.1).map(x => Math.round((100 - x) * 100) / 100).reverse()
-  const ys = axis(Math.max(...all.map(q => q.capex), 1) * 1.12), dom: [number, number] = low ? [xs[0], xs[xs.length - 1]] : [xs[0], 100 + (100 - xs[0]) * 0.04]
+  const ys = axis(Math.max(...all.map(q => q.capex), 1) * 1.12), dom: [number, number] = low ? [-0.02 * xs[xs.length - 1], xs[xs.length - 1]] : [xs[0], 100 + (100 - xs[0]) * 0.04]
   const current = picked ?? chosen.id, missing = [...new Set(all.flatMap(q => q.unpriced.map(u => u.one)))], breaks = all.some(q => q.breaks)
   const next = all.find(q => q.capex > chosen.capex && !q.breaks && q.unpriced.length === chosen.unpriced.length && !fig(q).none && (low ? fig(q).hi < fig(chosen).v : fig(q).lo > fig(chosen).v))
   // The labels are drawn last, so that no other point covers them.
@@ -417,12 +421,12 @@ function Curve({ run, mode, picked, setPicked, say }: { run: Run; mode: Mode; pi
     const { cx = 0, cy = 0, payload: q } = props
     if (!q?.tag) return <g />
     const right = (q.x - dom[0]) / (dom[1] - dom[0]) > 0.6
-    return <text x={cx + (right ? 6 : -4)} y={cy - 14} textAnchor={right ? 'end' : 'start'} style={{ pointerEvents: 'none', fontSize: 11, fontWeight: 600, fill: 'var(--color-text)', stroke: 'var(--color-bg)', strokeWidth: 4, paintOrder: 'stroke' }}>{q.tag}</text>
+    return <text x={cx + (right ? 6 : -4)} y={cy - (q === data[0] || q.id === chosen.id ? 14 : 28)} textAnchor={right ? 'end' : 'start'} style={{ pointerEvents: 'none', fontSize: 11, fontWeight: 600, fill: 'var(--color-text)', stroke: 'var(--color-bg)', strokeWidth: 4, paintOrder: 'stroke' }}>{q.tag}</text>
   }
   const dot = (props: { cx?: number; cy?: number; payload?: Dotted }) => {
     const { cx = 0, cy = 0, payload: q } = props
     if (!q) return <g />
-    const key = q.id === chosen.id, colour = key ? 'var(--color-chart-key)' : 'var(--color-chart-2)', fill = q.front ? colour : 'var(--color-bg)'
+    const key = q.id === chosen.id, colour = key ? 'var(--color-chart-key)' : 'var(--color-chart-2)', fill = front.has(q.id) ? colour : 'var(--color-bg)'
     return (
       <g style={{ cursor: 'pointer' }} data-point={q.breaks ? 'breaks' : 'keeps'} onClick={() => setPicked(key ? null : q.id)}>
         <circle cx={cx} cy={cy} r={13} fill="transparent" />
@@ -432,26 +436,25 @@ function Curve({ run, mode, picked, setPicked, say }: { run: Run; mode: Mode; pi
       </g>
     )
   }
-  const front = data.filter(q => q.front).sort((a, b) => a.x - b.x)
   return (
-    <ChartFrame title={`Cost against reliability${staged ? ` · ${site.periods[period].year}, the period furthest from the goal` : ''}`} hint={`${all.length} sets of units simulated`} className="min-w-0"
+    <ChartFrame title={`Cost against reliability${staged ? ' · each set in its worst period' : ''}`} hint={`${all.length} sets of units simulated`} className="min-w-0"
       right={<button type="button" aria-expanded={table} className={btn} onClick={() => setTable(x => !x)}>{table ? 'Hide table' : 'Show as table'}</button>}>
       {site.targets.length > 1 && (
         <div role="group" aria-label="Goal on the chart" className="mb-2 flex flex-wrap items-center gap-2 text-[12px] text-text">Goal on the chart
           <span className="flex overflow-hidden rounded-control border border-border-2 bg-bg">{site.targets.map(q => <button key={q.id} type="button" aria-pressed={q === t} onClick={() => setGoalId(q.id)} className={`px-3 py-1 text-[11.5px] ${q === t ? 'bg-panel-2 font-semibold underline underline-offset-4' : 'text-muted hover:text-text'}`}>{q.name}: {OUTCOME[run.outcomeOf(chosen, q)]}</button>)}</span></div>
       )}
-      <div className="h-[260px]" data-curve role="img" aria-label={`Investment against ${c.noun}${where} for ${all.length} sets of units. The ${name} set costs ${eur(chosen.capex)} and gives ${figText(c, fig(chosen))} ${c.long}. The table lists every set.`}>
+      <div className="h-[260px]" data-curve role="img" aria-label={`Investment against ${c.noun}${staged ? ' in the worst period of each set' : ''} for ${all.length} sets of units. The ${name} set costs ${eur(chosen.capex)} and gives ${figText(c, fig(chosen))} ${c.long}${yearText(chosen)}. The table lists every set.`}>
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 18, right: 24, bottom: 24, left: 4 }}>
             <CartesianGrid stroke="var(--color-grid)" strokeDasharray="2 4" vertical={false} />
             {/* allowDataOverflow: the chart library otherwise widens the cost axis by the whiskers of the other axis.
                 It also clips, so the cost axis starts just below 0 to keep the point without upgrades whole. */}
             <XAxis type="number" allowDataOverflow dataKey="x" domain={dom} ticks={xs} tickFormatter={v => Number(v).toLocaleString('en')} tick={CHART_TICK} tickLine={false} stroke="var(--color-grid)"
-              label={{ value: `${c.label} (${c.unit})${where}, ${low ? 'lower' : 'higher'} is more reliable`, position: 'insideBottom', offset: -14, style: { fontSize: 10.5, fill: 'var(--color-muted)' } }} />
+              label={{ value: `${c.label} (${c.unit})${staged ? ', worst period' : ''}, ${low ? 'lower' : 'higher'} is more reliable`, position: 'insideBottom', offset: -14, style: { fontSize: 10.5, fill: 'var(--color-muted)' } }} />
             <YAxis type="number" allowDataOverflow dataKey="y" domain={[-0.06 * ys[ys.length - 1], ys[ys.length - 1]]} ticks={ys} tick={CHART_TICK} tickLine={false} stroke="var(--color-grid)" width={48}
               label={{ value: 'Investment (€ m)', angle: -90, position: 'insideLeft', offset: 12, style: { fontSize: 10.5, fill: 'var(--color-muted)', textAnchor: 'middle' } }} />
             <ReferenceLine x={limit} stroke="var(--color-text)" strokeDasharray="4 3" label={{ value: `Goal ${plain(limit)} ${low ? c.unit : '%'}`, position: 'top', style: { fontSize: 10.5, fill: 'var(--color-text)' } }} />
-            <Scatter data={front} line={{ stroke: 'var(--color-chart-4)', strokeWidth: 1.25 }} shape={() => <g />} isAnimationActive={false} />
+            {lines.map((l, i) => <Scatter key={i} data={data.filter(q => l.some(p => p.id === q.id)).sort((a, b) => a.x - b.x)} line={{ stroke: 'var(--color-chart-4)', strokeWidth: 1.25 }} shape={() => <g />} isAnimationActive={false} />)}
             <Scatter data={data} shape={dot} isAnimationActive={false}>
               <ErrorBar dataKey="err" direction="x" width={4} stroke="var(--color-muted)" strokeWidth={1} />
             </Scatter>
@@ -462,24 +465,24 @@ function Curve({ run, mode, picked, setPicked, say }: { run: Run; mode: Mode; pi
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] text-muted">
         <span><Dot fill="var(--color-chart-key)" /> {name}</span><span><Dot fill="var(--color-chart-2)" /> other sets</span>
         {breaks && <span data-key-breaks><Dot fill="var(--color-chart-2)" breaks /> breaks a project rule</span>}
-        {all.some(q => !q.front) && <span><Dot hollow /> hollow: a set that costs no more is more reliable</span>}<span>ring: shown on this page</span><span>whiskers: 95 % range</span>
+        {all.some(q => !front.has(q.id)) && <span><Dot hollow /> hollow: another set costs no more and is at least as reliable</span>}<span>ring: shown on this page</span><span>whiskers: 95 % range</span>
       </p>
       {missing.length > 0 && <p className="mt-1 text-[11.5px] text-text">Costs are without the {missing.join(' and the ')}: {NO_PRICE}.</p>}
       {name === 'proposed' && next && (
-        <p className="mt-2 text-[12px] text-text">For {eur(next.capex - chosen.capex)} more, {unitsText(site, next)} would give {figText(c, fig(next))} {c.long}{where} instead of {figText(c, fig(chosen))}.{' '}
+        <p className="mt-2 text-[12px] text-text">For {eur(next.capex - chosen.capex)} more, {unitsText(site, next)} would give {figText(c, fig(next))} {c.long}{yearText(next)} instead of {figText(c, fig(chosen))}{yearText(next) === yearText(chosen) ? '' : yearText(chosen)}.{' '}
           <button type="button" className={link} onClick={() => setPicked(next.id)}>Look at this design</button></p>
       )}
       {table && (
-        <div className="mt-2 overflow-x-auto"><table className="w-full text-[11.5px]">
+        <div className="relative mt-2 overflow-x-auto"><table className="w-full text-[11.5px]">
           <thead><tr className="text-[11px] text-muted"><th scope="col" className="py-1 text-left font-medium">Units added</th><th scope="col" className="py-1 text-right font-medium">Investment (€ m)</th>
-            <th scope="col" className="py-1 pl-4 text-right font-medium">{c.label} ({c.unit})</th><th scope="col" className="py-1 pl-4 text-right font-medium">95 % range</th><th scope="col" className="py-1 pl-4 text-left font-medium">{site.targets.length > 1 ? 'Every goal' : 'Goal'}{staged && ', every period'}</th>{breaks && <th scope="col" className="py-1 pl-4 text-left font-medium">Project rules</th>}<th scope="col"><span className="sr-only">Show</span></th></tr></thead>
+            <th scope="col" className="py-1 pl-4 text-right font-medium">{c.label} ({c.unit})</th>{staged && <th scope="col" className="py-1 pl-4 text-left font-medium">Worst in</th>}<th scope="col" className="py-1 pl-4 text-right font-medium">95 % range</th><th scope="col" className="py-1 pl-4 text-left font-medium">{site.targets.length > 1 ? 'Every goal' : 'Goal'}{staged && ', every period'}</th>{breaks && <th scope="col" className="py-1 pl-4 text-left font-medium">Rule “{site.rule?.words}”</th>}<th scope="col"><span className="sr-only">Show</span></th></tr></thead>
           <tbody>{all.map(q => (
             <tr key={q.id} aria-current={q.id === current || undefined} className={`border-t border-border/60 ${q.id === current ? 'bg-panel-2 font-semibold' : ''}`}>
-              <td className="py-1">{q === all[0] ? 'As first dimensioned' : unitsText(site, q)}{q === chosen && <span className="ml-2 font-normal text-muted">{name}</span>}</td>
+              <td className="py-1">{q === all[0] ? 'As first dimensioned' : capital(unitsText(site, q))}{q === chosen && <span className="ml-2 font-normal text-muted">{name}</span>}</td>
               <td className="py-1 text-right font-mono">{q.capex.toFixed(1)}</td><td className="py-1 pl-4 text-right font-mono">{figText(c, fig(q))}</td>
-              <td className="whitespace-nowrap py-1 pl-4 text-right font-mono text-muted">{rangeText(c, fig(q))}</td>
+              {staged && <td className="py-1 pl-4 font-mono">{site.periods[worstAt(q)].year}</td>}<td className="whitespace-nowrap py-1 pl-4 text-right font-mono text-muted">{rangeText(c, fig(q))}</td>
               <td className="py-1 pl-4">{OUTCOME[run.outcomeOf(q)]}</td>
-              {breaks && <td className="py-1 pl-4 font-normal">{q.breaks ? `breaks “${site.rule?.words}”` : <span className="text-muted">{q === all[0] ? 'do not apply' : 'kept'}</span>}</td>}
+              {breaks && <td className="py-1 pl-4 font-normal">{q.breaks ? 'breaks it' : <span className="text-muted">{q === all[0] ? 'does not apply' : 'kept'}</span>}</td>}
               <td className="py-1 pl-3 text-right">{q.id === current ? <span className="font-normal text-muted">shown</span> : <button type="button" className={link} onClick={() => setPicked(q === chosen ? null : q.id)} aria-label={`Show ${unitsText(site, q)}, ${eur(q.capex)}`}>Show</button>}</td>
             </tr>))}</tbody>
         </table></div>
@@ -501,7 +504,7 @@ function Causes({ run, known, at }: { run: Run; known: boolean; at: number }) {
   const digits = t.of ? 0 : t.counted.digits, unit = t.of ? `${t.of.unit}/yr` : t.counted.unit
   const lost = (p: Point) => { const x = loss(t.counted, p.figs[t.id][at].v); return t.of ? x / 100 * t.of.amount[at] : x }
   const before = lost(base), after = lost(shown), fig = (v: number) => (v === 0 ? `< ${10 ** -digits}` : v.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits }))
-  const b = split(digits, before, site.causes.map(x => x.base)), a = split(digits, after, site.causes.map(x => x.after)), max = Math.max(...b)
+  const b = split(digits, before, causeWeights(site.causes, have(base), before, 'base')), a = split(digits, after, same ? causeWeights(site.causes, have(base), after, 'base') : causeWeights(site.causes, have(shown), after, 'after')), max = Math.max(...b)
   return (
     <Block id="causes" title={`${site.causesTitle}${yearOf(run, at)}`} note={`${unit === 'h/yr' ? 'Hours per year' : `In ${unit}`}. Each hour counts once, under the outages present when the shortfall began. Outages that were present together have a line of their own.`} source="outage simulation with AC load flow">
       {!known ? <p className="text-[12px] text-muted">Only calculated for the {run.name} design and the site as first dimensioned.</p> : (<>
@@ -564,10 +567,10 @@ function GridChecks({ run, at, mode, picked, say }: { run: Run; at: number; mode
         <ul className="flex flex-col">
           {rows.map(r => { const c = CHECK[r.state], [value, limit] = mode === 'guided' && r.guided ? r.guided : [r.value, r.limit]; return (
             <li key={r.name} className="border-b border-border/60 py-1.5 text-[12px] last:border-0">
-              <div className="grid grid-cols-[96px_1fr_auto] items-baseline gap-x-3">
+              <div className="grid grid-cols-[92px_1fr] items-baseline gap-x-3 sm:grid-cols-[96px_1fr_auto]">
                 <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${c.tone}`}><c.Icon size={12} aria-hidden />{c.word}</span>
                 <span className="text-text">{r.name}{mode === 'expert' && <span className="block text-[10.5px] text-muted">{r.engine}</span>}</span>
-                <span className="text-right"><span className="font-mono font-semibold">{value}</span><span className="block text-[11px] text-muted">{limit}</span></span>
+                <span className="col-start-2 sm:col-start-auto sm:text-right"><span className="font-mono font-semibold">{value}</span><span className="block text-[11px] text-muted">{limit}</span></span>
               </div>
               {r.why && <p className="mt-0.5 pl-[108px] text-[11.5px] text-muted">{r.why} <button type="button" className={link} onClick={opens(say, r.fix ?? '')}>{r.fix} ›</button></p>}
             </li>) })}

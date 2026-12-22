@@ -8,9 +8,11 @@ export type Version = 'first' | 'full'
 export type RunState =
   | 'reached' | 'validated' | 'undecided' | 'not_needed' | 'rule_only' | 'check_fails' | 'not_reached' | 'quick'
   | 'running' | 'running_old' | 'stopped' | 'failed' | 'stale' | 'empty' | 'no_goal'
+/** The second mark, in one place: the owner may still change the word. */
+export const MARK = { yes: 'Validated', no: 'Not validated', word: 'validated' }
 export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean }[] = [
   { id: 'reached', label: 'Finished' },
-  { id: 'validated', label: 'Validated', only: 'full' },
+  { id: 'validated', label: MARK.yes, only: 'full' },
   { id: 'undecided', label: 'Not decided' },
   { id: 'not_needed', label: 'No upgrade needed' },
   { id: 'rule_only', label: 'Only sets that break a rule', rule: true },
@@ -45,6 +47,8 @@ export interface Target {
   of?: { unit: string; amount: number[]; text: string }
   /** Nothing can be decided while this data is missing. */
   held?: { why: string; fix: string }
+  /** Its short hours are part of this other goal's hours, so it asks for more only with a stricter limit. */
+  within?: string
 }
 /** One offered unit. `price` per purchase period, in € m each; none = no price yet. `single`: "a second transformer". */
 export interface Unit { id: string; one: string; many: string; size: string; price?: number[]; factor?: number; single?: boolean }
@@ -53,7 +57,7 @@ export interface Period { year: number; weight: number; note: string; grow: numb
 export interface Fig { v: number; lo: number; hi: number; none?: boolean }
 export type Buy = Record<string, number>
 /** One simulated set of units: what is bought and what is left, per period. */
-export interface Point { id: string; buy: Buy[]; figs: Record<string, Fig[]>; capex: number; unpriced: Unit[]; yearly: number; breaks: boolean; front: boolean }
+export interface Point { id: string; buy: Buy[]; figs: Record<string, Fig[]>; capex: number; unpriced: Unit[]; yearly: number; breaks: boolean }
 
 export type Meaning = 'dimensioned' | 'today' | 'bare'
 export const MEANINGS: Record<Meaning, { label: string; text: string }> = {
@@ -72,7 +76,8 @@ export interface TableRow {
   firstWhy?: string
   firstLabel?: string
 }
-export interface Cause { label: string; base: number; after: number }
+/** Shares of the loss, or `fixed`: an amount that no other unit changes, while the set does not replace it. */
+export interface Cause { label: string; base: number; after: number; fixed?: (have: Buy) => number | null }
 
 export type CheckState = 'pass' | 'fail' | 'not_checked'
 export interface Check { name: string; value: string; guided?: [string, string]; limit: string; state: CheckState; engine: string; why?: string; fix?: string }
@@ -84,6 +89,8 @@ export interface GoalRow {
   say?: (v: string) => string
   /** Not available yet, with the reason. */
   missingWhy?: string
+  /** Another goal of the same page whose hours contain this one's. */
+  within?: string
   /** The value is edited elsewhere: shown here, with a link. */
   home?: string
 }
@@ -115,7 +122,7 @@ export interface Site {
   /** Hours with the grid out that nobody can judge without island data. */
   unjudged?: number
   /** An assumption the answer rests on. */
-  restsOn?: string
+  restsOn?: { text: string; unless: string }
   leftOver: string
   dimensioning: { text: string; capex: number }
   baselines: Record<Meaning, Baseline>
@@ -192,6 +199,14 @@ export const outcome = (t: Target, f: Fig, limit: number): Outcome => {
 }
 const join = (all: Outcome[]): Outcome => (all.includes('not_reached') ? 'not_reached' : all.includes('not_decided') ? 'not_decided' : 'reached')
 
+/** The period in which a set is furthest from this goal. Sets can differ in it. */
+export const worstPeriod = (t: Target, p: Point) => p.figs[t.id].reduce((w, f, i, all) => (beats(t.counted, all[w].v, f.v) ? i : w), 0)
+/** The sets no other one beats: none costs no more, needs no more unpriced units and is at least as reliable, and better in one of the two. */
+export const frontOf = (points: Point[], t: Target): Set<string> => {
+  const v = (p: Point) => p.figs[t.id][worstPeriod(t, p)].v, c = t.counted
+  return new Set(points.filter(p => !points.some(q => q !== p && q.capex <= p.capex && q.unpriced.length <= p.unpriced.length && !beats(c, v(p), v(q)) && (beats(c, v(q), v(p)) || q.capex < p.capex))).map(p => p.id))
+}
+
 /** Everything the result page needs of one run. */
 export interface Run {
   site: Site; version: Version; state: RunState; staged: boolean; judged: boolean
@@ -214,13 +229,13 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
     const h = total(buy)
     const capex = r(buy.reduce((sum, b, i) => sum + s.units.reduce((a, u) => a + (b[u.id] ?? 0) * (u.price?.[Math.min(i, u.price.length - 1)] ?? 0), 0), 0), 1)
     return {
-      id: JSON.stringify(buy), buy, capex, yearly: r(capex * 0.102, 1), front: true,
+      id: JSON.stringify(buy), buy, capex, yearly: r(capex * 0.102, 1),
       unpriced: s.units.filter(u => !u.price && h[u.id]), breaks: !!s.rule && Object.values(h).some(n => n > 0) && !s.rule.keeps(h),
       figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map(f => add(t.counted, f, net))])),
     }
   }).sort((a, b) => a.capex - b.capex || a.unpriced.length - b.unpriced.length)
   const base = points[0], first = s.targets[0]
-  const far = (t: Target, p: Point) => p.figs[t.id].reduce((w, f, i, all) => (beats(t.counted, all[w].v, f.v) ? i : w), 0)
+  const far = worstPeriod
   const limits = Object.fromEntries(s.targets.map(t => {
     const f = base.figs[t.id][far(t, base)]
     return [t.id, state === 'not_reached' ? t.tight : state === 'not_needed' ? (t.counted.better === 'lower' ? Math.ceil(f.hi) : Math.floor(f.lo)) : t.limit]
@@ -236,7 +251,6 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
     if (s.unjudged) for (const p of points) for (const t of s.targets) p.figs[t.id] = p.figs[t.id].map(q => (t.counted.better === 'lower' ? { ...q, hi: q.hi + (s.unjudged as number) } : { ...q, lo: q.lo - (s.unjudged as number) }))
     else limits[first.id] = r(f.v, 1)
   }
-  for (const p of points) p.front = !points.some(q => q !== p && q.capex <= p.capex && q.unpriced.length <= p.unpriced.length && beats(first.counted, q.figs[first.id][far(first, shown)].v, p.figs[first.id][far(first, shown)].v))
   const result = all(shown), target = s.targets.find(t => join(s.periods.map((_, i) => at(t, shown, i))) === result) ?? first
   const breaker = fine.find(p => p.breaks)
   return {
@@ -255,7 +269,10 @@ export const baseFigs = (run: Run, m: Meaning, t: Target): Fig[] | null => {
 }
 
 const count = (n: number, u: Unit) => (u.single ? u.one : `${n} ${n === 1 ? u.one : u.many}`)
-export const unitsText = (s: Site, p: Point) => { const h = have(p); return s.units.filter(u => h[u.id]).map(u => count(h[u.id], u)).join(' + ') || 'No upgrade' }
+const setText = (s: Site, h: Buy) => s.units.filter(u => h[u.id]).map(u => count(h[u.id], u)).join(' + ')
+/** "2 batteries in 2027 + 1 battery in 2035"; `short` leaves the years out. */
+export const unitsText = (s: Site, p: Point, short = false) => (short || s.periods.length === 1 ? setText(s, have(p))
+  : p.buy.map((b, i) => [setText(s, b), s.periods[i].year] as const).filter(([x]) => x).map(([x, y]) => `${x} in ${y}`).join(' + ')) || 'No upgrade'
 export interface Bought { unit: Unit; n: number; stage: number; cost: number | null; without?: Point }
 /** One line per unit and purchase period, with the simulated set that has one fewer. */
 export const bought = (run: Run, p: Point): Bought[] => p.buy.flatMap((b, i) => run.site.units.filter(u => b[u.id]).map(u => {
@@ -264,6 +281,13 @@ export const bought = (run: Run, p: Point): Bought[] => p.buy.flatMap((b, i) => 
   return { unit: u, n: b[u.id], stage: i, cost: u.price ? r(b[u.id] * u.price[Math.min(i, u.price.length - 1)], 1) : null, without: run.points.find(same) }
 }))
 export const unitCount = (b: Bought) => count(b.n, b.unit)
+
+/** The weight of each cause in a loss of `v`; a fixed amount first, the others share the rest. */
+export const causeWeights = (causes: Cause[], h: Buy, v: number, key: 'base' | 'after'): number[] => {
+  const sure = causes.map(c => c.fixed?.(h) ?? null), left = Math.max(v - sure.reduce<number>((a, x) => a + (x ?? 0), 0), 0)
+  const rest = causes.reduce((a, c, i) => a + (sure[i] === null ? c[key] : 0), 0)
+  return causes.map((c, i) => sure[i] ?? (left * c[key]) / rest)
+}
 
 /** Shares of `v` that add up to it exactly at the shown digits. */
 export function split(digits: number, v: number, weights: number[]): number[] {
@@ -295,6 +319,8 @@ export const NOT_COVERED = 'The integrated design does not cover projects with i
 
 // ── The goal ──
 export interface Goal { minimise: 'capex' | 'lifetime'; reliability: GoalGroup[]; sustain: GoalRow[]; limits: GoalRow[]; missing: GoalRow[] }
+/** A part of the site with the same or a looser limit asks for nothing more than the whole site's goal. */
+export const contained = (whole: number, part: number) => part >= whole
 export const NO_PROPOSAL = 'No proposal: no source for this site type. Type your own value.'
 export const initialGoal = (s: Site): Goal => ({
   minimise: 'capex', reliability: s.goalGroups(),
@@ -309,6 +335,15 @@ export const initialGoal = (s: Site): Goal => ({
 })
 export const goalRows = (g: Goal) => [...g.reliability.flatMap(x => x.rows), ...g.sustain, ...g.limits]
 export const assumedCount = (g: Goal) => [...g.reliability.flatMap(x => [...x.rows.filter(q => q.on), ...(x.makeUp ? [x.makeUp] : [])]), ...g.missing].filter(q => q.source && !q.typed && !q.kept).length
+
+/** The site with the limits the user typed. A goal that is not ticked is left out; the first one carries the tables and stays. */
+export const withGoal = (s: Site, g: Goal): Site => {
+  const rows = new Map(goalRows(g).map(q => [q.id, q]))
+  return { ...s, targets: s.targets.filter((t, i) => i === 0 || rows.get(t.id)?.on !== false).map(t => {
+    const q = rows.get(t.id), v = Number(q?.value)
+    return q?.on && q.value.trim() !== '' && Number.isFinite(v) ? { ...t, limit: v } : t
+  }) }
+}
 
 /** The goal in one sentence: the same words on the goal screen, at the run and on the result. */
 export function goalSentence(s: Site, g: Goal, v: Version, limits?: Record<string, number>): string {

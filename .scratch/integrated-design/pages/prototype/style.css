@@ -8,6 +8,8 @@
 @font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; src: url('@fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations'); }
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--color-bg); color: var(--color-text); overflow: hidden; }
-/* Out of date: the figures dim, the words around them stay readable. */
-.is-stale :is(td, h2, .font-mono) { opacity: .6; }
-.is-stale td .font-mono, .is-stale [data-chart-frame] :is(td, .font-mono) { opacity: 1; }
+/* Out of date: no green, red or accent. The words stay, the figures go muted (not faded: they stay readable). */
+.is-stale { --color-success: var(--color-text); --color-danger: var(--color-text); --color-warn: var(--color-text); --color-info: var(--color-text); --color-chart-key: var(--color-chart-2); }
+.is-stale :is(td, h2, .font-mono) { color: var(--color-muted); }
+/* The app's chart frame fades its whole body when it is out of date. Small text in the table would fall below 4.5 : 1. */
+.is-stale .opacity-60 { opacity: 1; }

@@ -7,7 +7,7 @@ import type { OneLineCampus, OneLineState } from './oneline'
 import type { Buy, Check, Counted, Fig, GoalGroup, GoalRow, RunState, Site, TableRow, Target } from './data'
 
 const n1 = (x: number) => x.toFixed(1)
-const n0 = (x: number) => Math.round(x).toLocaleString('en')
+const n0 = (x: number) => (x > 0 && x < 0.5 ? '< 1' : Math.round(x).toLocaleString('en'))
 const small = (x: number) => (x < 0.005 ? '< 0.01' : x.toFixed(2))
 const h1 = (x: number) => (x > 0 && x < 0.1 ? '< 0.1' : n1(x))
 const CALC = 'Shortfall of each set: calculated on 22 December, without load flow. Everything else on this page is invented.'
@@ -17,7 +17,7 @@ const FAKE = 'Every figure on this page is invented.'
 const HOURS: Counted = { label: 'Expected shortfall', noun: 'the shortfall', unit: 'h/yr', long: 'h a year', digits: 1, better: 'lower' }
 const share = (what: string, of = 'the contract'): Counted => ({ label: `${what} delivered`, noun: `the ${what.toLowerCase()} delivered`, unit: `% of ${of}`, long: `% of ${of}`, digits: 1, better: 'higher' })
 const allLoad = (o: Partial<Target> = {}): Target => ({ id: 'lole', name: 'All load', counted: HOURS, limit: 3, tight: 0.2, ...o })
-const hospital = (tight: number): Target => ({ id: 'crit', name: 'Hospital', counted: { ...HOURS, label: 'Expected shortfall, hospital', noun: 'the hospital’s shortfall' }, limit: 3, tight })
+const hospital = (tight: number): Target => ({ id: 'crit', name: 'Hospital', counted: { ...HOURS, label: 'Expected shortfall, hospital', noun: 'the hospital’s shortfall' }, limit: 3, tight, within: 'lole' })
 const contract = (what: string, unit: string, amount: number[], tight: number): Target => ({ id: 'share', name: what, counted: share(what), limit: 99, tight, of: { unit, amount, text: 'the contracted yearly amount' } })
 
 // ── Rows of "Before and after" ──
@@ -48,7 +48,7 @@ const row = (id: string, label: string, unit: string, hint: string, say: (v: str
 const GB3: Partial<GoalRow> = { value: '3', on: true, source: 'Great Britain’s standard for the national grid, 3 h/yr' }
 const loadGoals = (o: { lole?: Partial<GoalRow>; hospital?: boolean; critical?: boolean } = {}): GoalRow[] => [
   row('lole', 'Expected shortfall', 'h per year', 'Hours in which some of the load is not served, on average per year. Long and short interruptions both count.', x => `at most ${x} h of shortfall a year`, o.lole),
-  ...(o.hospital ? [row('crit', 'Expected shortfall, hospital', 'h per year', 'Only the hospital counts. Its cable is part of it.', x => `at most ${x} h for the hospital`, { value: '3', on: true, source: 'Same value as for all load' })] : []),
+  ...(o.hospital ? [row('crit', 'Expected shortfall, hospital', 'h per year', 'Only the hospital counts. Its cable is part of it.', x => `at most ${x} h for the hospital`, { value: '3', on: true, source: 'Same value as for all load', within: 'lole' })] : []),
   row('ens', 'Energy not supplied', '% of demand', 'How much energy is missing, not only for how long. A strict value is 0.01 %.', x => `at most ${x} % of the energy not supplied`),
   row('freq', 'Interruptions', 'per year', 'How often the supply is interrupted. Interruptions up to 3 min and longer ones are counted apart.', x => `at most ${x} interruptions a year`, { missingWhy: 'The outage simulation does not count single outages yet.' }),
   ...(o.critical ? [row('critical', 'Outage hours, critical load', 'h per year', 'Only the load marked critical counts, after UPS and batteries.', x => `at most ${x} outage hours a year for the critical load`, { missingWhy: 'The outage simulation does not report the critical load on its own yet.' })] : []),
@@ -100,17 +100,17 @@ const NOTHING_MORE = 'Nothing had to be added for that.'
 // ── Campus diagrams ──
 const dcCampus: OneLineCampus = {
   buses: [{ id: 'P', name: 'Grid connection', kv: 33 }, { id: 'A', name: 'Main board A', kv: 11 }, { id: 'B', name: 'Main board B', kv: 11 }, { id: 'I', name: 'IT board', kv: 11 }],
-  sources: [{ id: 'grid', name: 'Grid', bus: 'P', glyph: 'grid', rating: '40 MW' }, { id: 'g', name: 'Generators', bus: 'A', glyph: 'thermal', rating: '8 × 10 MW' }, { id: 'b', name: 'Battery', bus: 'B', glyph: 'battery', rating: '5 MW' }],
+  sources: [{ id: 'grid', name: 'Grid', bus: 'P', glyph: 'grid', rating: '40 MW' }, { id: 'g', name: 'Generators', bus: 'A', glyph: 'thermal', rating: '10 MW each' }, { id: 'b', name: 'Battery', bus: 'B', glyph: 'battery', rating: '5 MW' }],
   loads: [{ id: 'aux', name: 'Offices', bus: 'A', rating: '2 MW' }, { id: 'cool', name: 'Cooling', bus: 'B', rating: '10 MW' }, { id: 'it', name: 'IT load', bus: 'I', rating: '28 MW', ups: true }],
-  branches: [{ id: 'T1', name: 'T1', kind: 'transformer', from: 'P', to: 'A', rating: '40 MVA' }, { id: 'T2', name: 'T2', kind: 'transformer', from: 'P', to: 'B', rating: '40 MVA' }],
+  branches: [{ id: 'T1', name: 'T1', kind: 'transformer', from: 'P', to: 'A', rating: '50 MVA' }, { id: 'T2', name: 'T2', kind: 'transformer', from: 'P', to: 'B', rating: '50 MVA' }],
   switches: [{ id: 'BC', name: 'Coupler A–B', a: 'A', b: 'B', normal: 'open', control: 'remote' }, { id: 'TS', name: 'Transfer switch', a: 'A', b: 'B', to: 'I', normal: 'B', control: 'remote' }],
 }
 const UPS: OneLineState['elements'][string] = { status: 'in_service', word: 'UPS carries it' }
 const dcOutages: Site['outages'] = [
   { id: 't2', label: 'Transformer T2 out',
     before: { elements: { T2: { status: 'out' }, B: { status: 'no_supply' }, I: { status: 'no_supply' }, it: UPS, cool: { status: 'not_served' }, b: { status: 'no_supply', word: 'waits' } } },
-    after: { elements: { T2: { status: 'out' }, T1: { status: 'in_service', word: '98 %' }, it: UPS, cool: { status: 'interrupted', word: 'off for 0.1 s' } }, positions: { BC: 'closed', TS: 'A' } } },
-  { id: 't2b', label: 'Transformer T2 + generators out', note: 'Switched over, T1 would carry more than its rating. This position does not hold, so it gives no relief: cooling counts as not served.',
+    after: { elements: { T2: { status: 'out' }, T1: { status: 'in_service', word: '82 %' }, it: UPS, cool: { status: 'interrupted', word: 'off for 0.1 s' } }, positions: { BC: 'closed', TS: 'A' } } },
+  { id: 't2b', label: 'T2, fans of T1 and generators out', note: 'Switched over, T1 would carry 41 MVA. Without its fans it may carry only 36 MVA, so this position does not hold and gives no relief: cooling counts as not served.',
     before: { elements: { T2: { status: 'out' }, g: { status: 'out' }, B: { status: 'no_supply' }, I: { status: 'no_supply' }, it: UPS, cool: { status: 'not_served' }, b: { status: 'no_supply', word: 'waits' } } },
     after: { elements: { T2: { status: 'out' }, g: { status: 'out' }, T1: { status: 'overloaded', word: '112 %, overloaded' }, it: UPS, cool: { status: 'not_served' } }, positions: { BC: 'closed', TS: 'A' }, noRelief: true } },
   { id: 'grid', label: 'Grid connection out',
@@ -119,7 +119,7 @@ const dcOutages: Site['outages'] = [
 ]
 const islandCampus: OneLineCampus = {
   buses: [{ id: 'M', name: 'Power station', kv: 11 }, { id: 'H', name: 'Hospital board', kv: 11 }, { id: 'V', name: 'Village board', kv: 11 }],
-  sources: [{ id: 'sea', name: 'Sea cable', bus: 'M', glyph: 'grid', rating: 'not used' }, { id: 'd', name: 'Diesel sets', bus: 'M', glyph: 'thermal', rating: '4 × 3 MW' }, { id: 'w', name: 'Wind', bus: 'M', glyph: 'renewable', rating: '6 MW' }, { id: 'pv', name: 'Solar', bus: 'V', glyph: 'sun', rating: '12 MW' }],
+  sources: [{ id: 'sea', name: 'Sea cable', bus: 'M', glyph: 'grid', rating: 'not used' }, { id: 'd', name: 'Diesel sets', bus: 'M', glyph: 'thermal', rating: '3 MW each' }, { id: 'w', name: 'Wind', bus: 'M', glyph: 'renewable', rating: '6 MW' }, { id: 'pv', name: 'Solar', bus: 'V', glyph: 'sun', rating: '12 MW' }],
   loads: [{ id: 'hosp', name: 'Hospital', bus: 'H', rating: '2 MW' }, { id: 'home', name: 'Homes', bus: 'V', rating: '6 MW' }],
   branches: [{ id: 'C1', name: 'Hospital cable', kind: 'cable', from: 'M', to: 'H', rating: '1 km' }, { id: 'C2', name: 'Village cable', kind: 'cable', from: 'M', to: 'V', rating: '3 km' }],
   switches: [],
@@ -166,7 +166,7 @@ const dcSets = ([[0, 0, f(35.4, 34.6, 36.3), f(17.4, 16.6, 18.3)], [1, 0, f(20.6
 const dc: Site = {
   id: 'dc', label: 'Data centre', siteType: 'Weak grid', figures: CALC, targets: [allLoad({ tight: 3 })], grid: 'connected', gridText: 'a grid connection of 40 MW',
   periods: [{ year: 2027, weight: 1, note: '', grow: 1 }],
-  units: [{ id: 'gen', one: 'generator', many: 'generators', size: '10 MW each', price: [5.815] }, { id: 'bat', one: 'battery', many: 'batteries', size: '5 MW / 20 MWh each', price: [4.867] }, { id: 'tr', one: 'second transformer', many: 'transformers', size: '80 MVA', single: true }],
+  units: [{ id: 'gen', one: 'generator', many: 'generators', size: '10 MW each', price: [5.815] }, { id: 'bat', one: 'battery', many: 'batteries', size: '5 MW / 20 MWh each', price: [4.867] }, { id: 'tr', one: 'second transformer', many: 'transformers', size: '50 MVA', single: true }],
   sets: dcSets, net: 0.5, unjudged: 17.5,
   rule: { words: 'Island limits in the optimisation', where: 'Solver settings', keeps: h => (h.gen ?? 0) >= 4 },
   offer: { not_reached: h => !h.tr, rule_only: h => (h.gen ?? 0) <= 3 },
@@ -174,13 +174,13 @@ const dc: Site = {
   dimensioning: { text: NOTHING_MORE, capex: 0 },
   baselines: { dimensioned: { times: 1 }, today: { times: 1 }, bare: { times: 2.4 } },
   tables: [{ title: 'Electric load', rows: loadRows({ mw: 6.4, short: 1.1, shortHours: 0.006, critical: 'critical load' }) }],
-  co2: 41200, has: 'Grid connection 40 MW · 1 transformer of 80 MVA · 4 generators of 10 MW · UPS 40 MW for 10 min', causesTitle: 'Which outages cause the shortfall',
-  causes: [{ label: 'Transformer', base: 50, after: 12 }, { label: 'Grid connection', base: 28, after: 20 }, { label: 'Grid connection + generator', base: 15, after: 20 }, { label: 'Common cause: all generators', base: 3, after: 20 }, { label: 'Planned maintenance + grid connection', base: 2, after: 8 }, { label: 'Generators do not start in time', base: 1, after: 10 }, { label: 'Switching over', base: 1, after: 10 }],
+  co2: 41200, has: 'Grid connection 40 MW · 1 transformer of 50 MVA · 4 generators of 10 MW · UPS 40 MW for 10 min', causesTitle: 'Which outages cause the shortfall',
+  causes: [{ label: 'Transformer', base: 50, after: 12, fixed: h => (h.tr ? null : 18.1) }, { label: 'Grid connection', base: 28, after: 20 }, { label: 'Grid connection + generator', base: 15, after: 20 }, { label: 'Common cause: all generators', base: 3, after: 20 }, { label: 'Planned maintenance + grid connection', base: 2, after: 8 }, { label: 'Generators do not start in time', base: 1, after: 10 }, { label: 'Switching over', base: 1, after: 10 }],
   open: [{ label: 'Not judged', text: '0.1 h/yr: faults of the coupler itself' }, { label: 'Not checked', text: '0.2 h/yr: 38 rare outage states' }],
   checks: checks({ grid: true, ka: '22.4', kaHigh: '26.1', adds: 'The new generators add 3.7 kA.' }),
   control: [{ unit: 'Battery', does: 'Grid-forming (droop): it holds voltage and frequency when the grid is lost.' }, { unit: 'UPS', does: 'Grid-following with voltage control: it carries the critical load until the generators run.' }, { unit: 'Generators', does: 'Start when the grid is lost and share the load in proportion to their size.' }],
   goalGroups: () => [{ title: 'Electric load', rows: loadGoals({ lole: GB3, critical: true }) }],
-  missing: missing([SHORT, ['mttf', 'Generator: failures', 'per year', '4'], ['mttr', 'Generator: repair time', 'hours', '48'], GRID_OUT, ['gen', 'Generator, 10 MW: price', '€ m each', '5.8'], ['tr', 'Second transformer, 80 MVA: price', '€ m', '']]),
+  missing: missing([SHORT, ['mttf', 'Generator: failures', 'per year', '4'], ['mttr', 'Generator: repair time', 'hours', '48'], GRID_OUT, ['gen', 'Generator, 10 MW: price', '€ m each', '5.8'], ['tr', 'Second transformer, 50 MVA: price', '€ m', '']]),
   staleText: 'The critical load changed from 38 to 42 MW after this run. These figures are for 38 MW.', campus: dcCampus, outages: dcOutages,
 }
 const dcStaged: Site = {
@@ -192,7 +192,8 @@ const dcStaged: Site = {
   dimensioning: { text: 'Added for that: 1 generator of 10 MW in 2027: the grid connection is still too small for the load.', capex: 5.8 },
   baselines: { dimensioned: { times: 1 }, today: { times: 1.9 }, bare: { times: 3.4 } },
   checks: checks({ grid: true, ka: '22.4', kaHigh: '26.1', adds: 'The new generators add 3.7 kA.', last: 2 }),
-  has: 'Grid connection 55 MW from 2030 · 2 transformers of 80 MVA · 4 generators of 10 MW · UPS 40 MW for 10 min',
+  causes: dc.causes.map(c => ({ ...c, fixed: undefined })), campus: { ...dcCampus, sources: dcCampus.sources.map(x => (x.id === 'grid' ? { ...x, rating: '55 MW' } : x)), loads: dcCampus.loads.map(x => (x.id === 'it' ? { ...x, rating: '36 MW' } : x)) },
+  has: 'Grid connection 55 MW from 2030 · 2 transformers of 50 MVA · 4 generators of 10 MW · UPS 40 MW for 10 min',
 }
 
 // ── Microgrid ──
@@ -207,12 +208,12 @@ const microgrid: Site = {
   targets: [allLoad({ tight: 3 }), hospital(1)], rule: undefined, unjudged: undefined, net: 0.2,
   units: [{ id: 'gen', one: 'diesel set', many: 'diesel sets', size: '3 MW each', price: [1.4] }, { id: 'bat', one: 'battery', many: 'batteries', size: '3 MW / 12 MWh each', price: [2.9] }, { id: 'feed', one: 'second hospital cable', many: 'cables', size: '1 km', single: true }],
   sets: mgSets, offer: { not_reached: h => !h.feed },
-  restsOn: 'This rests on an assumed cable of 1 km to the hospital. At 2 km the cable alone gives 3.9 h/yr, and only a second one helps.',
+  restsOn: { text: 'This rests on an assumed cable of 1 km to the hospital. At 2 km the cable alone gives 3.9 h/yr, and only a second one helps.', unless: 'feed' },
   leftOver: 'What is left for the hospital comes from its one cable: 1.95 h/yr. More diesel sets or batteries do not help there, a second cable does.',
   baselines: { dimensioned: { times: 1 }, today: { times: 1 }, bare: { why: 'Without its own units nothing supplies this site, so every hour would be a shortfall.' } },
   tables: [{ title: 'Electric load', rows: loadRows({ mw: 1.7, short: 2.3, shortHours: 0.013, crit: true }) }],
   co2: 18600, has: '3 diesel sets of 3 MW · wind 6 MW · solar 12 MW. The sea cable is taken as not delivering.',
-  causes: [{ label: 'Hospital cable', base: 26, after: 78 }, { label: 'Diesel set', base: 30, after: 4 }, { label: 'Diesel set + diesel set', base: 16, after: 4 }, { label: 'No wind and no sun + diesel set', base: 16, after: 4 }, { label: 'Common cause: all diesel sets', base: 8, after: 6 }, { label: 'Diesel sets do not start in time', base: 4, after: 4 }],
+  causes: [{ label: 'Hospital cable', base: 26, after: 10, fixed: h => (h.feed ? null : 1.95) }, { label: 'Diesel set', base: 30, after: 4 }, { label: 'Diesel set + diesel set', base: 16, after: 4 }, { label: 'No wind and no sun + diesel set', base: 16, after: 4 }, { label: 'Common cause: all diesel sets', base: 8, after: 6 }, { label: 'Diesel sets do not start in time', base: 4, after: 4 }],
   open: [{ label: 'Not judged', text: 'none' }, { label: 'Not checked', text: '0.1 h/yr: 12 rare outage states' }],
   checks: checks({ grid: false, carries: 'Cable', ka: '9.8', kaHigh: '26.4', adds: 'The new diesel set adds 2.1 kA.' }),
   notApplicable: { names: 'Reactive power and voltage unbalance at the grid connection', why: 'this site has no grid connection' },
@@ -303,7 +304,7 @@ const hybrid: Site = {
 const nh3 = [18250, 36500, 54750]
 const ammonia: Site = {
   ...hydrogen, id: 'ammonia', label: 'Ammonia, staged', figures: FAKE, targets: [contract('Ammonia', 't', nh3, 99.8)], sets: undefined, offer: undefined, net: 0,
-  periods: [{ year: 2027, weight: 3, note: 'contract 50 t a day', grow: 0.5 }, { year: 2030, weight: 5, note: 'contract 100 t a day', grow: 0.8 }, { year: 2035, weight: 10, note: 'contract 150 t a day', grow: 1 }],
+  periods: [{ year: 2027, weight: 3, note: 'contract 50 t a day', grow: 0.4 }, { year: 2030, weight: 5, note: 'contract 100 t a day', grow: 0.8 }, { year: 2035, weight: 10, note: 'contract 150 t a day', grow: 1 }],
   units: [{ id: 'ely', one: 'electrolyser', many: 'electrolysers', size: '10 MW each', price: [9.5, 8.6, 7.7], factor: 0.5 }, { id: 'tank', one: 'ammonia tank', many: 'ammonia tanks', size: '2,000 t each', price: [4, 4, 4], factor: 0.5 }],
   model: { base: 3, floor: 0.2, plans: [[{}, {}, {}], [{ tank: 1 }, {}, {}], [{ tank: 1 }, {}, { tank: 1 }], [{ tank: 1 }, { ely: 1 }, {}], [{ tank: 1 }, { ely: 1 }, { tank: 1 }], [{ tank: 1 }, { ely: 1 }, { ely: 1 }], [{ tank: 1 }, { ely: 1 }, { ely: 1, tank: 1 }], [{ ely: 1 }, { ely: 1 }, {}]] },
   leftOver: 'What is left comes mostly from the only synthesis unit. More electrolysers or tanks do not help there.',
