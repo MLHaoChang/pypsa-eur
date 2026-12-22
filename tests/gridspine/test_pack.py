@@ -506,6 +506,7 @@ def test_a_ups_is_not_generation_of_the_site():
     assert "(15 MW)" in _capacity_not_rated({"pcc": {}, "units": units}, 20.0)
     units["UPS1"]["kind"] = "bess"
     assert _capacity_not_rated({"pcc": {}, "units": units}, 20.0) == ""
+    assert "(0 MW)" in _capacity_not_rated({"pcc": {}}, 20.0)
 
 
 def _droop_case(tmp_path, spec, p_mw_change):

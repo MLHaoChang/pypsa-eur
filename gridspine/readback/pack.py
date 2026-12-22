@@ -493,7 +493,7 @@ def _judge_one(
     result["kind"] = case.kind
     result["judge_kind"] = jc["kind"]
     result["detail"] = ""
-    if jc["kind"] == "lvrt" and ratings.mw_missing:
+    if ratings.mw_missing:
         for row in result["rows"]:
             if row["check"] == "active_power_recovery":
                 row["detail"] = f"{row['detail']}; {ratings.mw_missing}"
