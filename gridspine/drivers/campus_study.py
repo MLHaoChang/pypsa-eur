@@ -431,7 +431,7 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
         return compliance
     trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
     out, why = compliance.copy(), unstated_reason(unstated)
-    judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(trafos))
+    judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(map(str, trafos)))
     both = ["status_as_is", "status_with_measures"]
     # The table as is has one detail for both statuses; the invested one has a detail for each.
     details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}
