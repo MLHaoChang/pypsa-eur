@@ -273,6 +273,103 @@ def test_the_project_capex_budget_binds_inside_the_loop():
     assert out["status"] == "failed", out["verdict"]
 
 
+# ── the frozen transformer stays in the cost and in the budget (E8-01, E8-02, E8-03) ──
+
+TRAFO_EUR_PER_MVA = 100_000.0
+
+
+def _campus_24h(**link):
+    """The first day of the weak-flat campus, weighted to a year, with a dear transformer."""
+    n = _weak_flat_d()
+    n.set_snapshots(n.snapshots[:24])
+    n.snapshot_weightings.loc[:, "objective"] = 365.0
+    n.links.at["trafo", "capital_cost"] = TRAFO_EUR_PER_MVA
+    for col, value in link.items():
+        n.links.at["trafo", col] = value
+    return n
+
+
+def _pinned_cost(n, size, cuts) -> float:
+    """The LP cost of `n` under `cuts` with its transformer sized by the user's own equal bounds, nothing frozen."""
+    m = n.copy()
+    m.links.loc["trafo", ["p_nom_extendable", "p_nom_min", "p_nom_max", "pq_s_n_mva", "pq_p_cap_mw"]] = \
+        [True, size, size, size, 0.98 * size]
+    res = slr.solve_once(m, _config(), _inputs(), {"cuts": cuts, "frozen": {}}, reduce=False)
+    assert res["status"] == "ok", res["condition"]
+    return res["cost_eur"]
+
+
+@pytest.mark.parametrize("reduce", [False, True], ids=["frozen in round 1", "frozen for the full year"])
+def test_the_final_cost_holds_the_frozen_transformer(reduce):
+    """E8-01: the converged cost is that of the same plan with the transformer in the objective."""
+    if reduce:
+        pytest.importorskip("tsam")
+    n = _campus_24h()
+    out = run_sizing(n, _config(), _inputs(reduce=reduce), freeze_after=2 if reduce else 1)
+    assert out["status"] == "converged", out["verdict"]
+    assert out["final"]["frozen"] == {"trafo": 125.0} and out["final"]["sizes"]["trafo"] == pytest.approx(125.0)
+    assert out["final"]["cost_eur"] == pytest.approx(_pinned_cost(n, 125.0, out["final"]["cuts"]), rel=1e-9)
+    assert out["final"]["cost_eur"] == pytest.approx(80_590_177, abs=1.0)
+    costs = [r["cost_eur"] for r in [*out["rounds"], out["final"]]]
+    assert costs == sorted(costs)
+    assert not [w for w in out["warnings"] if "a cut was lost" in w]
+
+
+def test_a_dearer_transformer_never_looks_cheaper_once_frozen():
+    """E8-01: 100 MVA is the cheaper plan here, and reads cheaper; without the transformer the ranking reversed."""
+    n, cuts = _campus_24h(), run_sizing(_campus_24h(), _config(), _inputs(), freeze_after=1)["final"]["cuts"]
+    cost = {s: slr.solve_once(n, _config(), _inputs(), {"cuts": cuts, "frozen": {"trafo": s}}, reduce=False)["cost_eur"]
+            for s in (100.0, 125.0)}
+    assert cost[100.0] < cost[125.0]
+
+
+def test_a_plan_over_the_capex_budget_fails_after_the_transformer_is_frozen():
+    """E8-02: the budget row counts the frozen transformer; before, this plan converged at 123 % of its budget."""
+    n = _tiny()
+    n.links.at["trafo", "capital_cost"] = TRAFO_EUR_PER_MVA
+    cfg = _config(capex_budget_per_period={"0": 198_271_073.0})
+    out = run_sizing(n, cfg, _inputs(), freeze_after=1)
+    assert out["rounds"][0]["status"] == "ok"
+    assert out["status"] == "failed", out["verdict"]
+
+
+def test_converging_in_the_freeze_round_says_the_rounded_size_is_not_in_the_cost():
+    """E8-03: round 2 solved 103.36 MVA and names 125 MVA."""
+    out = run_sizing(_campus_24h(), _config(), _inputs(), freeze_after=2)
+    assert out["status"] == "converged" and len(out["rounds"]) == 2
+    assert out["final"]["sizes"]["trafo"] < 104.0 and out["library"] == {"trafo": 125.0}
+    assert out["final"]["library_in_cost"] is False
+    assert [w for w in out["warnings"] if "library sizes not yet in the cost" in w and "trafo 125" in w]
+
+
+def test_a_transformer_with_a_module_size_can_be_frozen_at_a_library_size():
+    # 40 MVA modules: 125 MVA is not a multiple, so a frozen link still held to them has no feasible size.
+    out = run_sizing(_campus_24h(p_nom_mod=40.0, p_nom_max=160.0, pq_p_cap_mw=156.8), _config(), _inputs(),
+                     freeze_after=1)
+    assert out["status"] == "converged", out["verdict"]
+    assert out["final"]["sizes"]["trafo"] == pytest.approx(125.0)
+
+
+def test_a_connection_schedule_binds_on_the_frozen_transformer():
+    from services.adequacy import energization as en
+
+    n = _campus_24h()
+    n.links_t[en.ATTR] = pd.DataFrame({"trafo": 90.0}, index=n.snapshots)
+    res = slr.solve_once(n, _config(), _inputs(), {"cuts": {}, "frozen": {"trafo": 125.0}}, reduce=False)
+    assert res["status"] == "ok", res["condition"]
+    assert res["network"].links_t.p0["trafo"].max() <= 90.0 + 1e-6
+
+
+def test_a_frozen_transformer_keeps_its_size_as_the_library_size():
+    # The flow later fits a smaller size; the plan still holds, and pays for, the frozen one.
+    n = _campus_24h()
+    flow = pd.Series(70.0, n.snapshots)
+    check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {"trafo": 125.0}}, flow)
+    assert check["ok"] and s_n == 125.0 and check["library"] == {"trafo": 125.0}
+    check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, flow)
+    assert check["ok"] and s_n == 80.0 and check["library"] == {"trafo": 80.0}
+
+
 @pytest.mark.parametrize("setting, value, named", [
     ("commercial", {"poc_link": "grid_import", "connection": {"id": "agreement"}}, "commercial bindings are set on this project and are not applied to the loop"),
     ("fixed_sizes", "nameplate", "Capacity > sizing is off"),

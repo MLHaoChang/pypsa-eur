@@ -87,3 +87,14 @@ def test_intent_a_autonomy_and_intent_d_warning():
     assert b["backup_autonomy_h"] is None and b["warnings"] == []
     d = it.build_row(DesignIntentSpec(intent="D"), _result(), 80.0, {})
     assert d["warnings"] and "ride-through" in d["warnings"][0]
+
+
+def test_the_transformer_size_shows_whatever_the_link_is_called():
+    """E8-04: the loop files the size under the grid link's own name."""
+    from types import SimpleNamespace
+
+    result = _result() | {"library": {"trafo": 125.0}}
+    out = it.compare_intents(lambda spec: (None, None, SimpleNamespace(link="trafo")),
+                             [DesignIntentSpec(intent="A"), DesignIntentSpec(intent="B")], critical_mw=80.0,
+                             profile={}, runner=lambda *a, **kw: result)
+    assert [r["transformer_mva"] for r in out["rows"]] == [125.0, 125.0]
