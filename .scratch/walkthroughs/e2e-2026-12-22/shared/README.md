@@ -46,7 +46,7 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 
 Shots of steps 21 to 33 are in `shots/`. Not walked: opening a project while its holder's solve runs (`unsaved_edits_not_saved`), which a test covers.
 
-`propose_template_plan` was checked for the fault of step 17: it reads only the stored report and its template, never the session's evidence. A test pins it.
+`propose_template_plan` takes no figures from the open project, but it writes its run record into it (security ask 4 on #3055, open).
 
 ## Recheck of the 2026-12-09 issues
 
