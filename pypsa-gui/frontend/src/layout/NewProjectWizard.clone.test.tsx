@@ -93,7 +93,7 @@ describe('CloneTab onError — solver_in_flight refusal', () => {
     expect(shown).not.toContain('Request failed with status code')
     // ...and the refusal happens before anything is mutated, so there is
     // nothing to "reopen and recover" — that instruction must be absent.
-    expect(shown).not.toContain('reopen your original project to recover')
+    expect(shown).not.toContain('Reopen your original project to recover')
   })
 
   it('other clone failures keep the message AND the recovery instruction', async () => {
@@ -112,7 +112,7 @@ describe('CloneTab onError — solver_in_flight refusal', () => {
     const shown = String(vi.mocked(toast.error).mock.calls[0][0])
 
     expect(shown).toContain('disk full')
-    expect(shown).toContain("reopen your original project to recover")
+    expect(shown).toContain("Reopen your original project to recover")
   })
 })
 
@@ -151,7 +151,7 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
   })
 
   it.each([
-    ['an edit the user was not warned about', 'has unsaved edits'],
+    ['an edit the user was not warned about', 'has unsaved changes'],
     ['a failed check', 'Could not check'],
   ])('changes nothing on %s in another open project', async (what, says) => {
     useUIStore.setState({ currentProject: 'open-one' })
@@ -164,7 +164,7 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
     await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
     const shown = String(vi.mocked(toast.error).mock.calls[0][0])
     expect(shown).toContain(says)
-    expect(shown).not.toContain('reopen your original project')
+    expect(shown).not.toContain('Reopen your original project')
     expect(projectsApi.load).not.toHaveBeenCalled()
     expect(projectsApi.save).not.toHaveBeenCalled()
   })
@@ -193,10 +193,10 @@ describe('CloneTab — duplicating the open project with unsaved edits', () => {
     renderWizard()
     const source = await screen.findByRole('button', { name: /^source/ })
     await waitFor(() => expect(networkApi.undoInfo).toHaveBeenCalled())
-    expect(screen.queryByText(/unsaved edits/)).toBeNull()
+    expect(screen.queryByText(/unsaved changes/)).toBeNull()
     await userEvent.click(source)
     expect(await screen.findByText(
-      'source has unsaved edits: they are saved to source first, so both copies keep them.')).toBeTruthy()
+      'source has unsaved changes: they are saved to source first, so both copies keep them.')).toBeTruthy()
   })
 
   it('warns of discarded edits only once another source is picked', async () => {

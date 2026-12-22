@@ -604,13 +604,13 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         try {
           fresh = await networkApi.undoInfo()
         } catch {
-          throw new Error(`Could not check “${currentProject}” for unsaved edits. Nothing was changed. Try again.`)
+          throw new Error(`Could not check “${currentProject}” for unsaved changes. Nothing was changed. Try again.`)
         }
         qc.setQueryData(nk(currentProject, 'undoInfo'), fresh)
         if (hasUnsaved(fresh)) {
           if (src !== currentProject && !dirty) {
             // The user has not seen the warning that these would be discarded.
-            throw new Error(`“${currentProject}” has unsaved edits. Nothing was changed. Save them first, or duplicate again to discard them.`)
+            throw new Error(`“${currentProject}” has unsaved changes. Nothing was changed. Save them first, or duplicate again to discard them.`)
           }
           if (src === currentProject && !readOnly) await projectsApi.save(src, false, true, src)
         }
@@ -660,7 +660,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // because we can't reliably distinguish "save failed" from "saved
       // partially". Tell the user explicitly.
       toast.error(
-        `Clone failed: ${msg.replace(/\.$/, '')}. The in-memory network may now be “${sourceId}” — reopen your original project to recover.`,
+        `Clone failed: ${msg.replace(/\.$/, '')}. The in-memory network may now be “${sourceId}”. Reopen your original project to recover.`,
         { duration: 8000 },
       )
       appLog('ERROR', `Clone failed: ${msg}`)
@@ -709,7 +709,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         </div>
         {willSaveSource && (
           <p className="mt-1.5 text-xs text-muted">
-            {sourceId} has unsaved edits: they are saved to {sourceId} first, so both copies keep them.
+            {sourceId} has unsaved changes: they are saved to {sourceId} first, so both copies keep them.
           </p>
         )}
       </div>
@@ -745,7 +745,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
         <div className="flex items-start gap-2 px-3 py-2 bg-warn/10 border border-warn/30 rounded text-xs text-warn">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" />
           <span>
-            <strong>{currentProject}</strong> has unsaved edits
+            <strong>{currentProject}</strong> has unsaved changes
             {(undoInfo?.depth ?? 0) > 0 && ` (${undoInfo!.depth} undo step${undoInfo!.depth === 1 ? '' : 's'})`} that will be <strong>discarded</strong> when the source project is loaded.
             Cancel and save first if you want to keep them.
           </span>
