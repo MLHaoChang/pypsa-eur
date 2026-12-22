@@ -576,3 +576,18 @@ it.each(['typed', 'card'])('keeps a refused %s message when checks have become r
   expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('A draft')
   expect(createChatStream).toHaveBeenCalledTimes(1)
 })
+
+it('sends a refused checked follow-up again with its source and scope', async () => {
+  mount(); await screen.findByRole('checkbox', { name: 'Check answers' })
+  act(() => useChatStore.getState().setSourceGapDraft(preparedGap()))
+  fireEvent.click(await screen.findByRole('button', { name: 'Send checked follow-up' }))
+  await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(1))
+  refuse()
+  fireEvent.click(screen.getByTestId('chat-error-retry'))
+  await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(2))
+  const [[first], [again]] = vi.mocked(createChatStream).mock.calls
+  expect([again.message, again.checked_scope, again.source_gap_ref, again.assurance])
+    .toEqual([first.message, first.checked_scope, first.source_gap_ref, first.assurance])
+  expect(first.source_gap_ref).toBeTruthy()
+  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual([first.message])
+})

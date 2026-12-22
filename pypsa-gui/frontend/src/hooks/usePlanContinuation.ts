@@ -78,7 +78,6 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   /** The server refused this one before it started: it is still due. */
   const refused = useCallback((item: PlanContinuation) => {
     byHandRef.current.add(item.job_id)
-    waitingRef.current = new Set(waitingRef.current).add(item.job_id)
     setHandled((h) => { const next = new Map(h); next.delete(item.job_id); return next })
     setDue(item)
   }, [])
