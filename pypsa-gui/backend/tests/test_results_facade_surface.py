@@ -63,7 +63,7 @@ _HANDLER_PARAMS: dict[str, list[str]] = {
     "get_load_results": ["source", "from_", "to_"],
     "get_asset_economics": [],
     "get_billing": [],          # P2 WP2.5
-    "get_cfe_score": [],        # P2 WP2.5
+    "get_cfe_score": ["hourly"],  # P2 WP2.5; DC 27 PR1 opt-in hourly rows
     "get_value_flows": [],      # P3 WP3.4
     "get_investment_case": [],          # IC P4 WP4.6b
     "get_investment_case_report": ["detail"],   # IC P4 WP4.6b; detail=full WP4.7b
