@@ -808,7 +808,8 @@ def select_preset(raw, preset, ratings=None) -> tuple[dict, list[str]]:
 #: ``p_ups_it_mw`` is the IT load a UPS protects, empty on other units; a
 #: UPS row has no headroom. ``energy_out_mwh`` and ``energy_in_mwh`` are what a
 #: battery can still deliver to its bus above its floor and take from it until
-#: full, at e(t−1) and its own efficiencies (E3-02); empty on other units, and
+#: full, at its own efficiencies and the less of the hour's start and end
+#: (E3-02); empty on other units, and
 #: on every unit of a table written before them (``ISLAND_ENERGY_COLUMNS``).
 ISLAND_ENERGY_COLUMNS = ("energy_out_mwh", "energy_in_mwh")
 ISLAND_UNIT_HOURLY_COLUMNS = ("period", "hour", "unit_id", "soc_start_mwh", "online",

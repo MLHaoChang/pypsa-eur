@@ -488,6 +488,8 @@ ENERGY_TOL = 1e-3
 
 #: The stored energy is the hour's: what a battery lasts is told up to its end.
 HOUR_S = 3600.0
+#: Said beside a result that a battery's energy decided.
+ENERGY_MOMENT = "energy counted at the start or the end of the hour, whichever is less"
 #: What an event's ``note`` says when a battery does not last the hour.
 SHORT_BATTERY = "a battery is empty or full before the hour is over, at the power it settles on"
 
@@ -1249,10 +1251,10 @@ LEDGER += (
     f"most {EVENT_T_MAX:g} s; one that has not settled by then is not checked, unless it broke a limit",
     "frequency: a UPS carries its rating at most. An event fails when a UPS on its battery is rated below its IT load "
     "or runs out of energy",
-    f"frequency: a battery gives and takes what it has stored at the start of the hour (within {ENERGY_TOL:.1%} of its "
+    f"frequency: a battery gives and takes what it has stored at the start or the end of the hour, whichever is less (within {ENERGY_TOL:.1%} of its "
     f"capacity it counts as empty or full). An empty one gives no power, a full one takes none, in the events and in the "
     f"island dispatch they start from; its scheduled power counts as well. Where the solve does not record its "
-    f"efficiency and floor, {BATTERY_ETA:g} each way and no floor are assumed",
+    f"efficiency and floor, {BATTERY_ETA:g} each way and no floor are assumed, and the energy at the start of the hour counts",
     "frequency: the loss of a whole genset of several units at once is a separate, harder case: it is shown and "
     "decides nothing",
 )
@@ -1410,9 +1412,11 @@ def cold_gensets(campus, rows, unit_rows=None):
 
 
 def _battery_words(trace):
-    """The batteries that ran out in the event, as text."""
-    return [f"battery {name} {'is' if t <= 0.0 else 'runs'} {state}" + ("" if t <= 0.0 else f" after {t:.0f} s")
-            for name, (t, state) in sorted(trace.batteries.items())]
+    """The batteries that ran out in the event, as text, and which moment of
+    the hour their energy is counted at."""
+    words = [f"battery {name} {'is' if t <= 0.0 else 'runs'} {state}" + ("" if t <= 0.0 else f" after {t:.0f} s")
+             for name, (t, state) in sorted(trace.batteries.items())]
+    return [*words, ENERGY_MOMENT] if words else []
 
 
 def _judged(trace, m, limits, f0, eq):

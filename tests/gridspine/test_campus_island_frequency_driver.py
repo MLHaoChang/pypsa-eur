@@ -60,6 +60,7 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
         unit = [{"period": 2030, "hour": h, "unit_id": u, "soc_start_mwh": soc, "online": on,
                  "headroom_up_mw": hr, "headroom_down_mw": hr, "p_ups_it_mw": it}
                 for h in HOURS for u, soc, on, hr, it in (("GEN1", math.nan, genset_online, 5.0, math.nan),
+                                                         ("BESS1", 10.0, 1.0, 5.0, math.nan),   # half full
                                                          ("UPS1", 1.0, math.nan, math.nan, 20.0))]
         pd.DataFrame(unit).to_csv(run / ISLAND_UNIT_HOURLY_CSV, index=False)
     pd.DataFrame([{"period": 2030, "hour": h, "reasons": r} for h, r in selected]).to_csv(

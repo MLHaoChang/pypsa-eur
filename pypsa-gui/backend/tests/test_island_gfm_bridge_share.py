@@ -225,8 +225,8 @@ def _screen_bridge_ok(e_b, e_a=10.0, unit="b"):
     from gridspine.static import frequency as F
 
     units = [
-        F.Unit("a", "gfm_droop", 0.0, 6.0, s_n=6.0 / 0.95, r=0.04, tau_f=0.1),
-        F.Unit("b", "gfm_droop", 0.0, 4.0, s_n=4.0 / 0.95, r=0.02, tau_f=0.1),
+        F.Unit("a", "gfm_droop", 0.0, 6.0, s_n=6.0 / 0.95, r=0.04, tau_f=0.1, e_out=e_a),
+        F.Unit("b", "gfm_droop", 0.0, 4.0, s_n=4.0 / 0.95, r=0.02, tau_f=0.1, e_out=e_b),
         F.Unit(
             "g",
             "genset",
@@ -244,7 +244,7 @@ def _screen_bridge_ok(e_b, e_a=10.0, unit="b"):
     rows = {
         r["unit"]: r
         for r in F._gfm_bridge(
-            {"period": 0, "hour": 0}, units, tr, {"a": e_a, "b": e_b}
+            {"period": 0, "hour": 0}, units, tr
         )
     }
     return rows[unit]["ok"]

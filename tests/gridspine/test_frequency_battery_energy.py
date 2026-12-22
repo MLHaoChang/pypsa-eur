@@ -51,7 +51,7 @@ def test_an_empty_battery_still_takes_power():
 
 def test_an_empty_battery_alone_loses_the_island_and_the_row_says_why():
     _, r = event([held(out=0.0)], 3.0)
-    assert r["ok"] is False and r["binding"] == f"{F.COLLAPSE}; battery B is empty"
+    assert r["ok"] is False and r["binding"] == f"{F.COLLAPSE}; battery B is empty; {F.ENERGY_MOMENT}"
     assert event([held()], 3.0)[1]["ok"] is True
 
 

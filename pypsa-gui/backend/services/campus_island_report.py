@@ -201,7 +201,7 @@ def _event_rule_text(rule) -> str:
 
     return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
             "settled, and fails when a UPS on its battery is rated below its load or runs out of energy. A battery gives and "
-            "takes only what it has stored at the start of the hour." if rule == EVENT_RULE else
+            "takes only what it has stored at the start or the end of the hour, whichever is less." if rule == EVENT_RULE else
             "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 

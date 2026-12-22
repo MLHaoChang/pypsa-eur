@@ -660,10 +660,11 @@ def island_tables(dp_up=(10.0, 0.0), dp_down=(-10.0, 3.0), online=(1.0, 0.0)):
     ih = pd.DataFrame({"period": [2030, 2030], "hour": [0, 1], "scenario": ["seamless"] * 2,
                        "dp_up_mw": list(dp_up), "dp_down_mw": list(dp_down), "inertia_mws": [1.0, 1.0],
                        "k_mw_per_hz": [1.0, 1.0], "critical_load_mw": [1.0, 1.0]})
-    iu = pd.DataFrame({"period": [2030] * 4, "hour": [0, 0, 1, 1], "unit_id": ["GEN1", "UPS1"] * 2,
-                       "soc_start_mwh": [math.nan, 1.5, math.nan, 0.5], "online": [online[0], math.nan, online[1], math.nan],
-                       "headroom_up_mw": [5.0, math.nan, 5.0, math.nan],
-                       "headroom_down_mw": [5.0, math.nan, 5.0, math.nan], "p_ups_it_mw": [math.nan, 20.0, math.nan, 20.0]})
+    nan = math.nan                                                                    # the battery is half full
+    iu = pd.DataFrame({"period": [2030] * 6, "hour": [0, 0, 0, 1, 1, 1], "unit_id": ["GEN1", "UPS1", "BESS1"] * 2,
+                       "soc_start_mwh": [nan, 1.5, 10.0, nan, 0.5, 10.0], "online": [online[0], nan, 1.0, online[1], nan, 1.0],
+                       "headroom_up_mw": [5.0, nan, 5.0] * 2, "headroom_down_mw": [5.0, nan, 5.0] * 2,
+                       "p_ups_it_mw": [nan, 20.0, nan] * 2})
     return ih, iu
 
 
@@ -762,18 +763,28 @@ def test_the_study_runs_each_scenario_s_events():
 def test_the_study_reports_the_gfm_energy_until_the_cold_genset_joins():
     camp = ups_campus(transfers=False, scenarios=("seamless",))
     _, iu = island_tables(online=(0.0, 0.0))
-    iu = pd.concat([iu, pd.DataFrame({"period": [2030], "hour": [0], "unit_id": ["BESS1"], "soc_start_mwh": [0.01],
-                                      "online": [1.0], "headroom_up_mw": [20.0], "headroom_down_mw": [20.0],
-                                      "p_ups_it_mw": [math.nan]})], ignore_index=True)
     st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
     b = st.bridge.set_index("unit").loc["BESS1"]
     units = F.units_from_campus(camp, ups_rows(gen=0.0), cold={"GEN1"})
-    tr = F.e1_islanding(units, st.losses["dp_ac_mw"].iloc[0], t_end=20.0)
+    dp = st.losses["dp_ac_mw"].iloc[0]
+    tr = F.settled_run(units, lambda t, h: F.e1_islanding(units, dp, t_end=t, dt=h), 20.0)
     sel = tr.t <= 15.0 + 1e-12
     p = 0.0 + tr.dp["BESS1"][sel]
     assert b["join_s"] == 15.0 and b["until_s"] == 15.0
     assert b["energy_mwh"] == pytest.approx(np.trapezoid(p, tr.t[sel]) / 3600.0, rel=1e-12)
-    assert b["energy_mwh"] > 10.0 * 15.0 / 3600 * 0.9 and b["e_mwh"] == 0.01 and not b["ok"]
+    # 10 MWh at the assumed 95 %
+    assert b["energy_mwh"] > 10.0 * 15.0 / 3600 * 0.9 and b["e_mwh"] == pytest.approx(9.5) and b["ok"]
+
+
+def test_a_gfm_that_runs_empty_before_the_genset_joins_fails_its_bridge_row():
+    """0.01 MWh at 95 % lasts about 3.4 s at 10 MW; the genset joins at 15 s."""
+    camp = ups_campus(transfers=False, scenarios=("seamless",))
+    _, iu = island_tables(online=(0.0, 0.0))
+    iu.loc[iu["unit_id"] == "BESS1", "soc_start_mwh"] = 0.01
+    st = F.campus_frequency_study(camp, hourly(gen=(0.0, 0.0)), [(2030, 0)], island_unit_hourly=iu, t_end=20.0)
+    b, e1 = st.bridge.set_index("unit").loc["BESS1"], st.events[st.events["event"] == "E1"].iloc[0]
+    assert not b["ok"] and b["energy_mwh"] == pytest.approx(b["e_mwh"], rel=0.01) and b["e_mwh"] == pytest.approx(0.0095)
+    assert b["until_s"] == pytest.approx(3.4, abs=0.3) and F.failed(e1["ok"]) and "BESS1 runs empty" in e1["binding"]
 
 
 def test_the_study_needs_the_island_requirements():

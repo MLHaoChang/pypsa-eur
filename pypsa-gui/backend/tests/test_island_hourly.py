@@ -343,15 +343,25 @@ def test_the_data_center_template_gives_complete_tables():
 
 def test_a_batterys_energy_above_its_floor_and_until_full():
     """20 MW x 2 h = 40 MWh, 90 % out and 80 % in, floor 10 % = 4 MWh. Hour 1
-    starts at 30 MWh: (30 − 4)·0.9 = 23.4 out and 10 / 0.8 = 12.5 in."""
+    charges from 30 to 32 MWh: (30 − 4)·0.9 = 23.4 out, 8 / 0.8 = 10 in."""
     n = _solved()
     n.storage_units.loc["bess", ["efficiency_dispatch", "efficiency_store"]] = [0.9, 0.8]
     n.storage_units["e_min_pu"] = [0.1, 0.0]
     unit, _ = island_hourly(n, _sidecar())
     r = _row(unit, "bess", 1)
     assert r["soc_start_mwh"] == pytest.approx(30.0)
-    assert (r["energy_out_mwh"], r["energy_in_mwh"]) == (pytest.approx(23.4), pytest.approx(12.5))
+    assert (r["energy_out_mwh"], r["energy_in_mwh"]) == (pytest.approx(23.4), pytest.approx(10.0))
     assert unit[unit["unit_id"] != "bess"][["energy_out_mwh", "energy_in_mwh"]].isna().all().all()
+
+
+def test_a_battery_that_empties_during_the_hour_counts_as_empty_from_its_start():
+    """An outage can start at any moment of the hour, so the less of its start and its end counts (E3-02)."""
+    n = _solved()
+    n.storage_units_t.p["bess"] = [2.0, 30.0]
+    n.storage_units_t.state_of_charge["bess"] = [30.0, 0.0]
+    r = _row(island_hourly(n, _sidecar())[0], "bess", 1)
+    assert r["soc_start_mwh"] == pytest.approx(30.0) and r["energy_out_mwh"] == 0.0
+    assert r["energy_in_mwh"] == pytest.approx(10.0 / n.storage_units.at["bess", "efficiency_store"])
 
 
 def test_a_battery_below_its_floor_gives_nothing_and_an_unreadable_floor_is_left_empty():

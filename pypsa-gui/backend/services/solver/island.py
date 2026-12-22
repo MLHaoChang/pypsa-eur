@@ -1916,10 +1916,11 @@ UNIT_COLUMN_SPLIT = {
 }
 
 
-def _battery_room(n, s, nom, soc) -> dict:
+def _battery_room(n, s, nom, soc, end) -> dict:
     """What battery ``s`` can deliver to its bus above its floor and take from
-    it until full, MWh, at e(t−1) ``soc`` and its own efficiencies (the terms
-    of the grid-forming bridge rows). A floor those rows refuse leaves both
+    it until full, MWh, at its own efficiencies (the terms of the
+    grid-forming bridge rows): the less of e(t−1) ``soc`` and e(t) ``end``
+    either way, as an outage can start at any moment of the hour. A floor those rows refuse leaves both
     empty: gridspine then assumes them and says so."""
     su, size = n.storage_units.loc[s], nom * float(n.storage_units.at[s, "max_hours"])
     try:
@@ -1927,8 +1928,8 @@ def _battery_room(n, s, nom, soc) -> dict:
     except IslandRefusal:
         return dict.fromkeys(("energy_out_mwh", "energy_in_mwh"), np.full(len(soc), np.nan))
     store = float(su["efficiency_store"])
-    return {"energy_out_mwh": np.clip(soc - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
-            "energy_in_mwh": np.clip(size - soc, 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
+    return {"energy_out_mwh": np.clip(np.minimum(soc, end) - floor * size, 0.0, None) * float(su["efficiency_dispatch"]),
+            "energy_in_mwh": np.clip(size - np.maximum(soc, end), 0.0, None) / store if store > 0.0 else np.zeros(len(soc))}
 
 
 def island_hourly(n, island, unit_ids=None):
@@ -2101,7 +2102,8 @@ def island_hourly(n, island, unit_ids=None):
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
                        "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan,
-                       **_battery_room(n, s, nom, soc)}
+                       **_battery_room(n, s, nom, soc, _series(n.storage_units_t.state_of_charge, s, sns, 0.0)
+                                        .loc[sns_p].to_numpy(dtype=float))}
             unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))
