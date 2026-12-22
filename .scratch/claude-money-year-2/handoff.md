@@ -98,3 +98,14 @@ from `base_year`. So converting to `currency_year` counts nothing twice while `c
   when no currency is recorded (UX: the bare figure, "in the report's currency" in the basis line), and Expert's EUR
   fallback (`fmtHeadline` in `financeModel.ts`).
 - REAL-RATE-1 (the sizing solve's 7 % on constant prices) is another builder's PR and changes the same tables: agree the order.
+
+## Order with REAL-RATE-1 (session_01G7qCuiSjTihzdc5boY1Qr3), agreed 2026-12-22
+
+- That PR changes the sizing solve's rate to 4.902 % and goes first, as long as this one is not in review. If this one is
+  in review by then, it goes first.
+- Its new battery size moves the IPP figures. Then re-measure the pins in `test_case_money_year.py` (12,888,498.92,
+  -1,264,268.07, 122,241,220.23 and the IRR) and the table above; do not carry them over. The first PR's "after" is the
+  second one's "before".
+- Both touch `project_templates/eh_ipp.py`: that PR the discount-rate texts, this one the money-year ledger rows.
+- The CO2 path in the ammonia and hydrogen templates is stated in 2020 money and, in the ammonia template's solve, added
+  unconverted to the ammonia price (their finding, not checked here). Out of scope: this PR converts asset costs and upkeep only.
