@@ -117,7 +117,7 @@ def _state(project) -> dict:
                 "reason": f"The campus run changed since these settings were recommended; {again}"}
     if ce._stale(project, ce.campus_dir(project)):
         return {"state": "stale", "recommendation": rec,
-                "reason": "The campus file, the network or the library changed since the campus run "
+                "reason": "The campus file, the island settings, the network or the library changed since the campus run "
                           f"these settings come from; run the campus study, then {again}"}
     return {"state": "ready", "reason": "", "recommendation": rec}
 

@@ -371,3 +371,39 @@ def test_the_edit_card_names_the_campus_file_and_the_run(project):
     (run / ce.cs.COMPLIANCE_CSV).unlink()
     _hand_unit(project, "droop_pct", 7.0)
     assert notes(change) == []
+
+
+def _templates():
+    from project_templates import eh_templates as T
+
+    return sorted(T.ISLAND_CONFIG)
+
+
+@pytest.mark.parametrize("tid", _templates())
+def test_unchanged_settings_name_nothing_in_any_template(tid):
+    """What a template's own settings draw is never called a hand edit, and a merge changes nothing."""
+    from project_templates import eh_templates as T
+    from services.adequacy.island_config import validate
+
+    n = T.BUILDERS[tid]()
+    campus, refused = sync.draw(n, validate(T.ISLAND_CONFIG[tid]), None)
+    assert refused == {}
+    again, _ = sync.draw(n, validate(T.ISLAND_CONFIG[tid]), None)
+    assert sync.merge_campus(again, again, campus) == (campus, [])
+    assert sync.campus_differences(again, campus) == []
+
+
+def test_a_change_of_a_unit_outside_the_campus_file_makes_the_run_out_of_date(project):
+    """The hourly island steps read every unit of the settings, drawn in the campus file or not."""
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    config = _settings()
+    config["units"]["gone"] = copy.deepcopy(config["units"]["bess"])
+    ce.save_island(project, config)
+    _run(project)
+    assert ce.get_state(project)["stale"] is False
+    before = path.read_bytes()
+    config["units"]["gone"]["droop_pct"] = _a(5.0)
+    ce.save_island(project, config)
+    assert path.read_bytes() == before
+    state = ce.get_state(project)
+    assert (state["stale"], state["island_out_of_date"]) == (True, sync.CHANGED)
