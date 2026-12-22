@@ -8,6 +8,7 @@ import itertools
 import json
 import random
 import typing
+from types import SimpleNamespace
 
 import pytest
 
@@ -429,6 +430,7 @@ def test_the_answer_is_the_confirmation_on_fresh_draws():
     exact = index(*HIT, draws=None, proof="same as in the search")
     with refused("fresh draws"):
         result(up=R(up, confirmed=row(G, exact)))
+    result(up=R(up, confirmed=row(G, not_judged()), outcome=C.UNDECIDED))
     with refused("of the chosen set"):
         result(up=R(up, confirmed=upgrade(sets, C.PROVEN, 3).confirmed))
     unsure = R(up, confirmed=row(G, index(*UNSURE, draws=FRESH)))
@@ -623,26 +625,57 @@ def test_a_cut_result_keeps_what_the_answer_rests_on_and_the_true_numbers():
     assert [r.units for r in again.simulated] == [NOTHING, B, G, GB, GG]
 
 
-def test_a_cut_result_keeps_the_sets_with_one_unit_fewer():
-    offer = (
-        candidate("a", capex_eur=1.0),
-        candidate("b", capex_eur=1.5),
-        candidate("c", capex_eur=1.7),
+def _many(prices, chosen, figures, outcome):
+    """27 sets of up to two units of a, b and c: ``figures(place, units, chosen place)`` has the range of each."""
+    offer = tuple(
+        candidate(k, capex_eur=p, annual_cost_eur=None if p is None else 1.0)
+        for k, p in prices.items()
     )
-    price = {"a": 1.0, "b": 1.5, "c": 1.7}
     units = [
         C.UnitSet(dict(zip("abc", k))) for k in itertools.product(range(3), repeat=3)
     ]
-    units.sort(key=lambda u: C._capex_key(u, price))
-    mine = C.UnitSet({"b": 1, "c": 1})
-    place = units.index(mine)
+    units.sort(key=lambda u: C._capex_key(u, prices))
+    place = units.index(C.UnitSet(chosen))
     sets = [
-        row(u, index(*(HIT if k >= place else MISS)), capex=C._capex(u, price))
+        row(
+            u,
+            index(*figures(k, dict(u.counts), place)),
+            capex=C._capex(u, prices),
+            unpriced=tuple(C._missing(u, prices)),
+        )
         for k, u in enumerate(units)
     ]
-    r = result(up=upgrade(sets, C.PROVEN, place, of=27), candidates=offer)
-    kept = {x.units for x in C.cut(r, 4).upgrade.simulated}
-    assert kept == {NOTHING, B, C.UnitSet({"c": 1}), mine}
+    r = C.cut(result(up=upgrade(sets, outcome, place, of=27), candidates=offer), 4)
+    return [dict(x.units.counts) for x in r.upgrade.simulated]
+
+
+def test_a_cut_result_keeps_the_sets_with_one_unit_fewer():
+    kept = _many(
+        {"a": 1.0, "b": 1.5, "c": 1.7},
+        {"b": 2, "c": 1},
+        lambda k, u, chosen: HIT if k >= chosen else MISS,
+        C.PROVEN,
+    )
+    assert kept == [{}, {"b": 2}, {"b": 1, "c": 1}, {"b": 2, "c": 1}]
+
+
+def test_a_cut_result_keeps_the_set_that_leaves_it_undecided():
+    late = {"a": 2, "c": 1}
+    kept = _many(
+        {"a": None, "b": 1.5, "c": 1.7},
+        {"b": 1, "c": 1},
+        lambda k, u, chosen: HIT if k == chosen or u == late else MISS,
+        C.UNDECIDED,
+    )
+    assert late in kept
+    late = {"a": 1, "b": 2, "c": 1}
+    kept = _many(
+        {"a": 1.0, "b": 1.5, "c": 1.7},
+        {},
+        lambda k, u, chosen: (5.0, 2.0, 8.0) if u == late else (4.0, 3.5, 5.0),
+        C.UNDECIDED,
+    )
+    assert late in kept
 
 
 def test_a_cut_result_keeps_the_undecided_set_and_the_one_without_limits():
@@ -954,6 +987,12 @@ def test_the_states_not_judged_are_inside_the_range():
     index(0.9, 0.65, 0.95, unjudged=_unjudged(0.2), **share)
     index(0.9, 0.0, 0.95, unjudged=_unjudged(1.0), **share)
     index(8000.0, 7000.0, 8760.0, unjudged=_unjudged(900.0))
+    # Rounding: 0.3 - 0.1 is just below 0.2, and 0.9 - 0.7 just above.
+    exact = dict(unjudged=_unjudged(0.2), draws=None, proof="formula", **share)
+    index(0.3, 0.1, 0.4, **exact)
+    with refused("beyond what was not judged"):
+        index(0.9, 0.7, 0.95, unjudged=_unjudged(0.2), **share)
+    index(0.0, 0.0, 1e-7)
     with refused("must hold what was not judged"):
         index(0.9, 0.8, 1.0, unjudged=_unjudged(0.2), **share)
 
@@ -1656,9 +1695,7 @@ def _bad():
         (C.Cut(5, 4), dict(simulated=(0, *count), cheaper=count)),
         (
             r.upgrade,
-            dict(
-                outcome=("x",), of=(0, *count), chosen=(-1, 6), without_limits=(-1, 6)
-            ),
+            dict(outcome=("x",), chosen=(-1, 6), without_limits=(-1, 6)),
         ),
         (r.compliance, dict(status=("x",))),
         (
@@ -1695,6 +1732,25 @@ def test_every_field_refuses_what_makes_no_sense():
                 continue
             accepted.append((type(record).__name__, name, bad))
     assert not accepted
+    # Where another rule would refuse the first try as well.
+    for build in (
+        lambda: C.design_version(R(VERSION), "x", G),
+        lambda: C.design_version(VERSION, C.AS_IS, G, " "),
+        lambda: design(G, SimpleNamespace(id=" ")),
+        lambda: index(*HIT, covered=-0.5),
+        lambda: candidate(unavailability=-0.5),
+        lambda: R(REFERENCE, value=1e15),
+        lambda: C.Unjudged("x", 1e15),
+        lambda: not_judged(state="x"),
+        lambda: C.LimitCheck("island", "x", "why"),
+        lambda: row(G, index(*HIT), dispatch="x", dispatch_reason="why"),
+        lambda: C.Baseline("x", "x", None, reason="why"),
+        lambda: C.Verdict("x", ()),
+        lambda: check(C.FAIL, value=float("nan")),
+        lambda: check(C.FAIL, low_limit=float("nan")),
+    ):
+        with pytest.raises(C.ContractError):
+            build()
     with refused("a candidate id"):
         C.UnitSet({" ": 1})
     for wrong in ({" ": "x"}, {"more": " "}):

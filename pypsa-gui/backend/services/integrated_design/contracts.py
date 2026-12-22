@@ -577,7 +577,6 @@ class Draws:
     def __post_init__(self):
         _whole(self.count, "the number of draws", 1)
         _whole(self.seed, "a seed")
-        _number(self.confidence, "a confidence level")
         _need(0 < self.confidence < 1, "a confidence level is between 0 and 1")
         _whole(self.looks, "the number of looks", 1)
 
@@ -774,7 +773,8 @@ class Index:
             room >= adds or _same(room, adds), "the range must hold what was not judged"
         )
         _need(
-            self.draws is None or (room > adds and not _same(room, adds)),
+            # More than rounding above it.
+            self.draws is None or room > adds * (1 + 1e-9),
             "the range of a figure from draws goes beyond its value on the bad side, and beyond what was not judged",
         )
 
@@ -1046,7 +1046,6 @@ class Upgrade:
 
     def __post_init__(self):
         _one_of(self.outcome, OUTCOMES, "an upgrade's outcome")
-        _whole(self.of, "the number of sets on offer", 1)
         for k in (self.chosen, self.without_limits):
             if k is not None:
                 _whole(k, "a place among the simulated sets")

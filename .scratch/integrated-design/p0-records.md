@@ -1,21 +1,37 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# P0, PR 1 (records, store, readers): state, 22 December 2026
+# P0, PR 1a (records) and the plan for PR 1b (store, readers), 22 December 2026
 
-Branch `claude/integrated-design-records`, from master 05ac647b. No PR yet. The plan, the reviewers' conditions and the unreviewed search code stay on `claude/integrated-design-p0` @e8eef065; `reliability.py`, `candidates.py` and `search.py` there still use the old names.
+Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, the reviewers' conditions and the unreviewed search code stay on `claude/integrated-design-p0` @e8eef065; `reliability.py`, `candidates.py` and `search.py` there still use the old names.
 
-## Done
+## Done in PR 1a
 
-`services/integrated_design/contracts.py` and `tests/test_integrated_design_contracts.py`: all pass, 75 s. Not reviewed, no mutants run, no mp-code-review. The code and its tests were written together, so "a failing test first" is still to be shown, by mutants.
+`services/integrated_design/contracts.py` and `tests/test_integrated_design_contracts.py`, changed to GK A2's 18 points (`p0-verdict-engine-2.md`):
 
-Rules and where they are:
+| Point | In `contracts.py` | Test (starts with `test_`) |
+|---|---|---|
+| 1 | `DesignVersion.sizes`, `sizes_id` | `the_sizes_of_the_baseline_are_in_the_row_and_not_in_the_site` |
+| 2 | `search_outcome`, `_offered_before`, `_closer` | `the_outcome_is_what_every_value_of_the_missing_prices_shows`, `a_baseline_that_only_breaks_a_limit_…`, `the_chosen_set_breaks_a_limit_only_when_every_set_does`, `without_an_answer_the_chosen_set_is_the_closest` |
+| 3 | `Index._check_coverage`, `_at_worst` | `a_drawn_range_goes_beyond_its_value_on_the_bad_side` |
+| 4 | `Result._check_steps`, `STEP_STATUSES` | `a_stored_result_has_its_steps_done`, `only_a_site_without_an_electrical_model_…` |
+| 6 | `target_state`, `Index.held_back` (`LeftOut`), `Result._check_together` | `a_figure_held_back_decides_a_goal_only_where_it_cannot_change`, `a_share_judged_needs_the_load_flow_and_the_answer_has_it` |
+| 7 | `NOT_SPLIT` | `causes_add_up_…` |
+| 9 | `Result._check_row` | `a_unit_without_outage_data_is_not_one_that_never_fails` |
+| 10 | `Evaluated.annual_parts`, `COST_PARTS` | `a_yearly_cost_says_what_it_contains_…` |
+| 11 | `search_outcome`, `Result._check_confirmed` | `only_an_answer_needs_a_confirmation`, `the_confirmation_differs_…` |
+| 18 | `Reference`, `Index.reference` | `a_share_of_a_contract_is_at_most_1_…`, `a_share_names_its_reference_…` |
+| Lead: hours not judged | `Unjudged` | `what_was_not_judged_has_its_reason_and_what_it_adds` |
+| Lead: no price | `Candidate.capex_eur`, `Evaluated.unpriced`, `_may_cost_less` | `a_sum_with_a_missing_price_says_so`, `proven_needs_every_set_that_may_cost_less` |
+| BATTERY-RELIEF-1 | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
+
+Earlier rules and where they are:
 
 | Condition | In `contracts.py` | Test (starts with `test_`) |
 |---|---|---|
 | K1, K2, R2, e | `search_outcome`, `_offered_before`, `Result._check_upgrade` | `the_outcome_is_the_one_the_rows_show`, `proven_needs_every_cheaper_set_simulated`, `sets_are_left_out_only_above_a_named_limit` |
 | K3, D13 | `cost_key` (cost to the cent, fewer units, names) | `the_sets_come_cheapest_first_and_once`, `equal_cost_…`, `a_set_costs_the_sum_of_its_units` |
-| K4, R5 | `STEPS`, `Result.__post_init__` | `a_result_has_every_step_in_order`, `an_outcome_needs_…` |
+| K4, R5 | `STEPS`, `Result.__post_init__` | `a_result_has_every_step_in_order`, `a_stored_result_has_its_steps_done` |
 | K5, d | `_check_validated`, `LeftOut.effect` | `validated_needs_…` |
 | K6, R3 | `Index`: `draws` and a width, or `proof` | `no_shortfall_seen_is_not_zero` |
 | K7, D3 | `Draws`, `Upgrade.confirmed`, `Upgrade.answer` | `the_answer_is_the_confirmation_on_fresh_draws` |
@@ -26,7 +42,7 @@ Rules and where they are:
 | K12, K13, R1 | `SITE_INPUTS`, `SiteVersion`, `DesignVersion` | `a_site_version_names_every_input`, `a_row_has_its_own_design_id_…` |
 | K14, R9, c | `Candidate` | `every_figure_of_a_candidate_has_its_source`, `a_failure_rate_says_what_it_is` |
 | K15, a, b, R8 | `_build`, `_scalar`, `_finite` | `reading_fails_only_with_a_contract_error` (junk in one place per field) |
-| R6, D6 | `Index.held_back` | `a_figure_held_back_…` |
+| R6, D6 | `Index.held_back` | `a_figure_held_back_decides_…` |
 | R7, D7, D8 | `LimitCheck`, `Evaluated.fits`, `Upgrade.without_limits`, `Evaluated.dispatch` | `a_set_that_breaks_a_project_limit_…`, `a_set_that_cannot_serve_…` |
 | R10, R11, C12, C14 | `KINDS`, `MINIMISE`, `currency`, `money_year`, `Pinned` | several |
 | R13 | `MakeUp`, `Target.make_up` | `a_product_target_names_its_product_…` |
@@ -35,15 +51,15 @@ Rules and where they are:
 | App 2c | `cut`, `Cut` | `a_cut_result_keeps_…` |
 
 **Choices the reviewers should see**
-- K4 and R5 differ: K4 allows a stopped step with the outcome "undecided", R5 wants baseline, upgrade and compliance done in every stored result. The record follows K4, the store is to refuse by R5.
-- A figure from draws needs `confirmed` for every outcome but "undecided" and "no goal", also for "unreachable".
+- `confirmed` exists only for an answer. Without one, the goal state is the search row's.
+- A set with a unit without a price comes after all sets without one. The curve compares only sets that lack the same prices.
 - With a share below 1 judged and no `unjudged`, a target reads "not decided" even when the whole range misses (K8 word for word).
 - A lifetime-cost goal is "proven" only with every set simulated: the cost of a set left out is not known.
 - `chosen` and `without_limits` are places in `simulated`, not copies of a row.
 - The baseline row must equal the simulated set without upgrades, so it also carries the limit checks.
 - `cut` trusts its count of cheaper sets; a reader can only check that count against the sets on offer.
 
-**To do here:** the junk test takes most of the 75 s (one place per field, 11 values each; one read of a result is 7 ms). A row takes about 1.2 kB in `metadata.json` (indented), so choose the cap from that. Not yet checked: a candidate's `stage` against the site's periods.
+**For PR 1b:** a row takes about 1.2 kB in `metadata.json` (indented), so choose the cap from that. Not yet checked: a candidate's `stage` against the site's periods.
 
 ## Next: store and readers, decided but not written
 
@@ -58,7 +74,7 @@ Rules and where they are:
 
 Then: check whether today's `ram` stage has the same gap (failure rate and repair time not in the fingerprint); if so file an issue, do not fix it here. Mutants, mp-code-review, release note, `prepush.sh`, PR.
 
-**Size:** the contract and its tests are about 2,850 lines, above PR-SIZE-1 (1,500) before the store is added.
+**Size:** the contract and its tests are about 3,800 lines; the store is a PR of its own.
 
 ## Table for the PR body (ALL-TEMPLATES-1)
 
