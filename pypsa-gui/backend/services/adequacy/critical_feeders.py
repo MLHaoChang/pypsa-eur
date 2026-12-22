@@ -955,14 +955,19 @@ def certification_note(rows: list[dict]) -> str | None:
     return "Must-stay-on feeders: " + "; ".join(parts) + "."
 
 
-def loop_note(rows: list[dict]) -> str | None:
-    """The caveat for the views that keep the copper plate (the coupling and
-    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
-    names = [
+def uncounted_feeders(rows: list[dict]) -> list[str]:
+    """The feeders a view of the fleet alone leaves out and certification adds."""
+    return [
         str(r["name"])
         for r in rows
         if r["model"] in (COMPOSED, UNSAMPLED, SAMPLED)
         or r.get("upper_bound")
         or r.get("chained")
     ]
+
+
+def loop_note(rows: list[dict]) -> str | None:
+    """The caveat for the views that keep the copper plate (the coupling and
+    margin loops, Expert's Monte Carlo), naming the Links; None with none."""
+    names = uncounted_feeders(rows)
     return LOOP_CAVEAT.format(names=", ".join(names)) if names else None

@@ -122,7 +122,7 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     else None."""
     split = scope.mode == "hub_side"
     unmarked = _unmarked_grid_links(n, set(scope.import_links))
-    out = _named(unmarked, _unmarked)
+    out = _feeders(scope) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
     out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
@@ -162,6 +162,32 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     return out
 
 
+def quoted(names) -> str:
+    """“a”, “b” and “c”; past ``_LINKS_NAMED`` names, how many more there are."""
+    parts = [f"“{x}”" for x in names[:_LINKS_NAMED]]
+    if (k := len(names) - _LINKS_NAMED) > 0:
+        parts.append(f"{k} more")
+    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+
+
+def _feeders(scope) -> list[dict]:
+    """The only ways to a load that must stay on: the study adds their outages."""
+    from services.adequacy.critical_feeders import uncounted_feeders
+
+    names = uncounted_feeders(scope.critical_feeders)
+    if not names:
+        return []
+    return [
+        _statement(
+            "feeder_not_counted",
+            f"The outages of {quoted(names)} on the way to loads that must stay on are "
+            "not counted here, so the shortfall can be far too low. The energy hub "
+            "study counts them.",
+            *names[:_LINKS_NAMED],
+        )
+    ]
+
+
 def _left_out_events(zonal) -> list[dict]:
     """The grid connections whose shared outages the ranking leaves out."""
     from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
@@ -171,17 +197,12 @@ def _left_out_events(zonal) -> list[dict]:
     links = [c.link for a in areas[MAX_SCREENED_CM_AREAS:] for c in a.common_mode]
     if not links:
         return []
-    names = links[:_LINKS_NAMED]
-    parts = [f"“{lk}”" for lk in names]
-    if (k := len(links) - _LINKS_NAMED) > 0:
-        parts.append(f"{k} more")
-    listed = " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
     return [
         _statement(
             "ranking_events",
             "The ranking covers the shared outages of six grid "
-            f"connections; those of {listed} are left out.",
-            *names,
+            f"connections; those of {quoted(links)} are left out.",
+            *links[:_LINKS_NAMED],
         )
     ]
 

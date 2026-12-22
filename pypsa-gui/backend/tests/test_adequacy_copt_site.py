@@ -128,7 +128,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
 
 #: Warnings, how the grid counts, storage, rounding, Monte Carlo, ranking (UX).
 ORDER = [
-    "link_unmarked", "link_bypassed", "link_counted", "link_never_fails", "link_open",
+    "feeder_not_counted", "link_unmarked", "link_bypassed", "link_counted", "link_never_fails", "link_open",
     "link_more", "no_limits", "storage", "import_rounded", "mc_differs", "ranking",
     "ranking_events"]  # fmt: skip
 
@@ -448,3 +448,18 @@ def test_each_stage_says_how_many_years_it_stands_for():
         assert sum(s[key] for s in stages.values()) == pytest.approx(m[key])
     assert stages[2035]["lole_hours"] / 10 > stages[2030]["lole_hours"] / 5
     assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
+def test_a_feeder_that_only_the_study_counts_is_named(tid):
+    """The data centre's transformer is 43.8 of the study's 44.4 h."""
+    from project_templates import eh_templates as T
+
+    n = T.BUILDERS[tid]()
+    feeder = {"eh_datacenter": "site_transformer", "eh_microgrid": "hospital_feeder"}
+    first = _copt(n)["scope"]["statements"][0]
+    assert (first["id"], first["names"]) == ("feeder_not_counted", [feeder[tid]])
+    assert "The energy hub study counts them." in first["text"]
+    assert "feeder_not_counted" not in {
+        s["id"] for s in _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["statements"]
+    }

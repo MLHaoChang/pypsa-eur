@@ -379,11 +379,14 @@ export function worstPeriod(m: CoptPayload['metrics']): string | null {
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'feeder_not_counted' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
 }
+
+/** The sentences the user has to act on. */
+const WARNINGS = new Set<ScopeStatement['id']>(['feeder_not_counted', 'link_unmarked', 'link_bypassed'])
 
 /** COPT screening's limits, for the hover texts. */
 export const coptLimits = (mode?: string) =>
@@ -404,7 +407,7 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
     : s.text
   // The warnings lead, with how many more there are: the user acts on them, the rest only explains.
-  const rest = shown.findIndex((s, i) => s.id !== 'link_unmarked' && s.id !== 'link_bypassed' && !(i && s.id === 'link_more'))
+  const rest = shown.findIndex((s, i) => !WARNINGS.has(s.id) && !(i && s.id === 'link_more'))
   const warnings = rest < 0 ? shown : shown.slice(0, rest)
   const paragraphs = [[warnings, 'text-warn'], [shown.slice(warnings.length), 'text-muted']] as const
   return (
