@@ -368,9 +368,7 @@ withdrawn because the conversation's scope changed ends at once with
 ## How many chats can run at once
 
 A running turn takes one place, from its start until its last step has ended.
-Waiting for the model, a tool or an approval card counts. Turns have their own
-places, so they do not slow down pages, Stop or approval cards. While a turn
-waits it holds no database connection.
+Waiting for the model, a tool or an approval card counts.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

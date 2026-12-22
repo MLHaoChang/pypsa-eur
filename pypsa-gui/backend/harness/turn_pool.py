@@ -1,14 +1,13 @@
 """
-Places for running chat turns, apart from the server's shared worker threads.
+Places for running chat turns.
 
 A turn is a sync generator that spends nearly all its time waiting: for the
 model, a retry, a tool or an approval card. Here a turn takes one place for its
-whole life and steps on a limiter of its own, so a waiting turn holds none of
-the worker threads the server's routes share.
+whole life and steps on a limiter of its own.
 
 The places are a plain set because one process can run more than one event
-loop, and an anyio limiter belongs to a single loop. The
-per-turn limiter is therefore made inside the response, on its own loop.
+loop, and an anyio limiter belongs to a single loop. The per-turn limiter is
+therefore made inside the response, on its own loop.
 """
 
 from __future__ import annotations

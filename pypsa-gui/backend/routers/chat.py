@@ -1890,9 +1890,8 @@ def _acting_session_id(request: Request, db: DBSession = Depends(get_db)) -> Any
     """
     The acting session's id, after which the request holds no DB connection.
 
-    FastAPI ends a `yield` dependency only once the response has been sent, so
-    without the close below a turn would keep the request's connection for as
-    long as it streams. `Depends(get_db, scope="function")` here would not be
+    The close is explicit because FastAPI ends a `yield` dependency only once
+    the response has been sent. `Depends(get_db, scope="function")` here would not be
     enough: `bind_active_project` and the other app-level dependencies share
     this same `db` and keep theirs for the whole request. They have finished
     by now, because FastAPI resolves them before a route's own dependencies.
@@ -1983,8 +1982,7 @@ async def _start_turn(
     # event-loop task instead mutates the context those per-item copies descend
     # from, so it survives all of them. Corollary: nothing blocking may be added
     # to this handler body — it runs on the event loop now. `_gen()` itself is
-    # still sync and still runs off-loop, in a worker thread that does not count
-    # against the shared threadpool.
+    # still sync and still runs off-loop, in the turn's own worker thread.
     from harness import assurance
     strict_assurance = assurance.admission(body.assurance)
     if body.source_gap_ref is not None:

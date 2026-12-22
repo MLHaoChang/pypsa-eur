@@ -1,6 +1,5 @@
 """
-Waiting chat turns do not take the server's shared worker threads or its
-database connections (SERVER-GROW-1, step 1).
+Running chat turns have places of their own (SERVER-GROW-1, step 1).
 
 Everything here goes through the real `main.app`. `TestClient` as a context
 manager runs one event loop, so requests sent from several threads share the
@@ -119,7 +118,7 @@ def send(client, name: str, **body):
 # ── The point of it ─────────────────────────────────────────────────────────
 
 
-def test_a_page_read_is_served_while_every_place_waits(
+def test_a_page_read_while_every_place_is_taken(
     client, blocked, many_per_user, senders
 ):
     count = turn_pool.MAX_TURNS
@@ -137,7 +136,7 @@ def test_a_page_read_is_served_while_every_place_waits(
 
 
 @pytest.mark.parametrize("waits_for", ["model", "card"])
-def test_a_waiting_turn_holds_no_database_connection(
+def test_connections_in_use_while_turns_wait(
     client,
     _auth_db,
     waiting_for_model,
