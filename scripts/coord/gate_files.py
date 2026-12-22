@@ -4,19 +4,22 @@
 # SPDX-License-Identifier: MIT
 
 """
-List the files changed between two commits that decide what a merge needs.
+Say which reviews the files changed between two commits need.
 
     python3 scripts/coord/gate_files.py <from> <to>
-    python3 scripts/coord/gate_files.py --code <from> <to>  # changed non-test code
 
-Gate files are the workflows, the coordination scripts, the agent settings and hooks,
-the template copies of all these, and the parts of the test setup that could make a test
-run pass without running the tests. A PR that changes one needs a GK
-OK and a SECURITY OK on its exact head (owner decision GATE-FILES-1). A PR that changes
-non-test code needs a second pass. premerge.sh asks for all of them, and gates.py shows
-them. A deleted file counts, and a renamed one counts under both names.
+Prints "<reviewer><TAB><a file that asks for it>", and "GATE<TAB><file>" for the first
+gate file. premerge.sh asks for these reviews and gates.py shows them.
+
+Non-test code needs GK and a SECOND PASS, and a screen UX as well. Gate files are the
+workflows, the coordination scripts, the agent settings and hooks, the template copies
+of all these, and the parts of the test setup that could make a test run pass without
+running the tests. A PR that changes one needs a GK OK and a SECURITY OK on its exact
+head (owner decision GATE-FILES-1). A deleted file counts, and a renamed one counts
+under both names.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -24,17 +27,25 @@ import tomllib
 from pathlib import PurePosixPath
 
 TEMPLATE = "templates/agent-coordination/files/"  # its dot-github/ is a .github/
-FOLDERS = (".github/", ".claude/hooks/", "scripts/coord/")
-NAMES = (".gitattributes", "pytest.ini", "conftest.py")  # in any folder
+PREFIXES = (
+    ".github/",
+    ".claude/hooks/",
+    "scripts/coord/",
+    "pypsa-gui/frontend/scripts/template-journeys",
+)
 FILES = (
     ".claude/settings.json",
     "pypsa-gui/backend/tests/_shard.py",
     "pypsa-gui/backend/tests/run_qa_drivers.py",
     "pypsa-gui/backend/tools/check_shards.py",
-    "pypsa-gui/frontend/scripts/template-journeys.mjs",
 )
-
+# In any folder: what decides which tests run.
+NAME = re.compile(
+    r"\.gitattributes|\.?pytest\.(ini|toml)|tox\.ini|setup\.cfg|conftest\.py"
+    r"|(vite|vitest)\.config\.\w+"
+)
 CODE = re.compile(r"(gridspine|pypsa-gui|scripts)/")
+SCREEN = re.compile(r"pypsa-gui/frontend/src/")
 TEST = re.compile(
     r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$|\.test\.tsx?$"
 )
@@ -47,9 +58,26 @@ def is_code(path):
 def is_gate_file(path):
     if path.startswith(TEMPLATE):
         path = re.sub(r"^dot-", ".", path.removeprefix(TEMPLATE))
-    return (
-        path.startswith(FOLDERS) or PurePosixPath(path).name in NAMES or path in FILES
-    )
+    name = PurePosixPath(path).name
+    return path.startswith(PREFIXES) or path in FILES or bool(NAME.fullmatch(name))
+
+
+def is_partly_gate(path):
+    """Whether only some tables of the file count: the ones ``gate_part`` reads."""
+    return path == "pixi.toml" or PurePosixPath(path).name == "pyproject.toml"
+
+
+def required(files, gate=None):
+    """
+    ``{reviewer: a file that asks for it}`` for the changed ``files``.
+
+    ``gate`` is the first gate file, for a caller that has compared the contents.
+    """
+    gate = gate or next(filter(is_gate_file, files), None)
+    code = next(filter(is_code, files), None)
+    screen = next((f for f in files if is_code(f) and SCREEN.match(f)), None)
+    need = {"GK": gate or code, "SECOND PASS": code, "SECURITY": gate, "UX": screen}
+    return {who: file for who, file in need.items() if file}
 
 
 def git(*args):
@@ -58,14 +86,22 @@ def git(*args):
     ).stdout
 
 
-def tasks(commit):
-    """Every pixi task at ``commit``; the test commands CI runs are among them."""
-    if not git("ls-tree", commit, "--", "pixi.toml"):
-        return None
-    config = tomllib.loads(git("show", f"{commit}:pixi.toml"))
+def gate_part(commit, path):
+    """What counts of ``path`` at ``commit``: its git entry, or the tables CI tests use."""
+    entry = git("ls-tree", "--full-tree", commit, "--", path)
+    if not entry or not is_partly_gate(path):
+        return entry
+    try:
+        config = tomllib.loads(git("show", f"{commit}:{path}"))
+    except tomllib.TOMLDecodeError:
+        return entry
+    if path != "pixi.toml":
+        return json.dumps(config.get("tool", {}).get("pytest"), default=str)
+    # Tasks are the commands CI runs; activation sets the environment they run in.
     parts = [config, *config.get("feature", {}).values()]
     parts += [t for part in parts for t in part.get("target", {}).values()]
-    return [part.get("tasks") for part in parts if part.get("tasks")]
+    keep = [{k: p[k] for k in ("tasks", "activation") if p.get(k)} for p in parts]
+    return json.dumps([k for k in keep if k], default=str)
 
 
 def changed_files(old, new):
@@ -74,21 +110,25 @@ def changed_files(old, new):
 
 
 def gate_files(old, new):
-    names = changed_files(old, new)
-    found = [n for n in names if is_gate_file(n)]
-    if "pixi.toml" in names and tasks(old) != tasks(new):
-        found.append("pixi.toml")
-    return found
+    return [
+        n
+        for n in changed_files(old, new)
+        if is_gate_file(n)
+        or (is_partly_gate(n) and gate_part(old, n) != gate_part(new, n))
+    ]
 
 
 def main():
-    args = sys.argv[1:]
-    code = args[:1] == ["--code"]
-    if len(args) != 2 + code:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    found = filter(is_code, changed_files(*args[1:])) if code else gate_files(*args)
-    for name in found:
-        print(name if name.isprintable() else repr(name))
+    old, new = sys.argv[1:]
+    gate = next(iter(gate_files(old, new)), None)
+    rows = {
+        **({"GATE": gate} if gate else {}),
+        **required(changed_files(old, new), gate),
+    }
+    for who, name in rows.items():
+        print(f"{who}\t{name if name.isprintable() else repr(name)}")
 
 
 if __name__ == "__main__":

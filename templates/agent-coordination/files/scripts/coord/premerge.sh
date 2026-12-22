@@ -317,26 +317,24 @@ echo "== reviewer verdicts"
 # Once a reviewer has posted a verdict, the PR is blocked until that reviewer's OK is
 # newer than their last NOT OK and holds for the head. No verdict at all is reported,
 # not blocking: premerge cannot know whether this PR needs that review. With
-# batches_only=1 it blocks when the PR changes a file that reviewer gates, unless
-# PREMERGE_WAIVE waives it; a PR with non-test code (gate_files.py --code) then also
-# needs a SECOND PASS OK. Gate files (the list is in gate_files.py) then need a GK and a
+# batches_only=1 it blocks when the PR's files need it, unless PREMERGE_WAIVE waives it;
+# gate_files.py holds the rules. Gate files then need a GK and a
 # SECURITY OK on the exact head, with no carrying over, and only the UX OK can be waived
 # on a PR that changes one. A batch PR needs no OK of its own: batch_check.py checks that
 # all its files come from fully reviewed member PRs.
 #
-# Paths each reviewer gates: PREMERGE_GK_RE / PREMERGE_UX_RE, extended regexes
-# over changed file names. Empty means every file is gated. PREMERGE_GK_RE also names
-# the PRs whose body must list mutant survivors (below).
+# PREMERGE_GK_RE: extended regex over changed file names; the PRs whose body must list
+# mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
-ux_gated() { if [[ -n ${PREMERGE_UX_RE:-} ]]; then grep -E "$PREMERGE_UX_RE" || true; else cat; fi; }
-gate=
-declare -A need=() # the reviewers this PR must have -> a file that asks for them
-if ((batches_only)) && [[ $kind != batch ]]; then
-  gate=$(python3 "$script_dir/gate_files.py" "$mbase" "$head" | sed -n 1p)
-  need=([GK]=${gate:-$(gk_gated <<<"$changed" | sed -n 1p)}
-    [UX]=$(ux_gated <<<"$changed" | sed -n 1p) [SECURITY]=$gate
-    ["SECOND PASS"]=$(python3 "$script_dir/gate_files.py" --code "$mbase" "$head" | sed -n 1p))
+need_rows=
+if ((batches_only)) && [[ $kind != batch ]] && ! need_rows=$(python3 "$script_dir/gate_files.py" "$mbase" "$head"); then
+  echo "required reviews: not read"
+  fail=1
+  reasons+=("required reviews: not read")
 fi
+declare -A need=() # the reviewers this PR must have -> a file that asks for them
+while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<"$need_rows"
+gate=${need[GATE]:-}
 waive=
 if ((batches_only)) && [[ $kind != batch ]]; then waive=${PREMERGE_WAIVE:-}; fi
 declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)

@@ -55,3 +55,16 @@ Tests: a fork PR with a `claude/batch-` branch name; a direct commit in a batch;
 ## Settled by the coordinator
 
 For gate files (the list in S6) the GK and SECURITY OKs count only on the member's exact head. For everything else an OK carries across a clean master merge.
+
+## Comments
+
+**2026-12-22, gatekeeper, plan GO with conditions.** B1 to B10 and S1 to S8 still apply.
+
+1. Every gate file a member changes must land exactly as it was on that member's reviewed head (`git merge-tree` of current master and the batch head); for `pixi.toml` the tasks are compared. Otherwise block, naming file and member.
+2. A batch commit has exactly two parents. The member PR is open, against master, not a batch, and the only such PR with that head. Read at check time and again right before the merge.
+3. Only a clean master merge carries an OK (OK-FRESH-1). A tests-only or docs-only commit after the OK makes it stale.
+4. A newer NOT OK of any of the four kinds blocks, on a member and on the batch PR. No waiver lifts it.
+5. The gate list also covers the template copies of the scripts and the template journeys' helper files. `gates.py` shows SECURITY as required for a gate file, and says that reviews may be needed when only the contents can tell. An unreadable list blocks.
+6. `gates.py` and premerge share one rule for which files need which review, tested on the same file lists.
+
+**Security, early review.** S1 to S8 hold. The list covers more test configuration files. S9: a file moved out of a reviewed folder still needs its reviews, and one that master edits and the PR moves away is an overlap; a test for each.

@@ -19,19 +19,17 @@ code PR with no security verdict says "security: settle", never "ready".
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from ci_required import missing
-from gate_files import is_code, is_gate_file
+from gate_files import is_code, is_partly_gate, required
 from verdicts import verdicts
 
 REPO = "{{REPO}}"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
-SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
 GOOD = ("success", "skipped")  # as premerge.sh
 
 
@@ -58,14 +56,7 @@ def ci_state(runs):
 
 def needs(files, states, ci):
     """What still stands between this head and premerge, as short phrases."""
-    code = [f for f in files if is_code(f)]
-    required = {"GK", "SECOND PASS"} if code else set()
-    # The list is in gate_files.py; premerge.sh also asks for these two when a task in
-    # pixi.toml changes, which the file names alone cannot show.
-    if any(is_gate_file(f) for f in files):
-        required |= {"GK", "SECURITY"}
-    if any(SCREEN.match(f) for f in code):
-        required.add("UX")
+    need = required(files)  # as premerge.sh
     out = []
     for who in REVIEWS:
         state = states[who]
@@ -73,10 +64,14 @@ def needs(files, states, ci):
             out.append(f"{who}: builder fixes")
         elif state.startswith("old"):
             out.append(f"{who}: re-check this head")
-        elif state == "-" and who in required:
+        elif state == "-" and who in need:
             out.append(f"{who}: first review")
-    if code and "SECURITY" not in required and states["SECURITY"] == "-":
-        out.append("SECURITY: settle whether it is needed")
+    if any(is_code(f) for f in files) and "SECURITY" not in need:
+        if states["SECURITY"] == "-":
+            out.append("SECURITY: settle whether it is needed")
+    if "SECURITY" not in need and any(is_partly_gate(f) for f in files):
+        # premerge.sh compares the contents; the names alone cannot show it.
+        out.append("GK, SECURITY: needed if test settings in a .toml file changed")
     if ci != "ok":
         out.append(f"CI {ci}")
     return out

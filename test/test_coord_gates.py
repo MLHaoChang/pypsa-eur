@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 
+import pytest
 from gates import ci_state, names, needs, review_states  # noqa: E402
 from verdicts import verdicts  # noqa: E402
 
@@ -69,26 +70,6 @@ def test_a_not_ok_blocks_a_docs_pr_too():
     assert needs(["docs/a.md"], states, "ok") == ["GK: builder fixes"]
 
 
-def test_merge_rule_files_need_a_gatekeeper_even_when_only_tests_change():
-    none = review_states([], HEAD)
-    for path in (
-        "scripts/coord/premerge.sh",
-        "scripts/coord/test_x.py",
-        ".github/workflows/test.yaml",
-        "templates/agent-coordination/files/scripts/coord/premerge.sh",
-        "templates/agent-coordination/files/dot-github/workflows/a.yaml",
-        ".claude/settings.json",
-        "templates/agent-coordination/files/dot-claude/hooks/a.sh",
-        "pypsa-gui/backend/tests/_shard.py",
-    ):
-        left = needs([path], none, "ok")
-        assert "GK: first review" in left and "SECURITY: first review" in left
-        assert "SECURITY: settle whether it is needed" not in left
-        assert ("SECOND PASS: first review" in left) is (
-            path == "scripts/coord/premerge.sh"
-        )
-
-
 def test_a_renamed_file_counts_under_both_names():
     rows = [
         {"filename": "docs/a.sh", "previous_filename": "scripts/coord/a.sh"},
@@ -132,3 +113,38 @@ def test_a_not_ok_that_does_not_parse_puts_the_reviewer_up():
     comments = [json.dumps({"login": "x", "body": "## SECURITY NOT OK"})]
     states = review_states(verdicts(comments, ["x"]), HEAD)
     assert states["SECURITY"] == "old NOT OK"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/workflows/test.yaml",
+        ".github/scripts/doc_size_guard.py",
+        "scripts/coord/premerge.sh",
+        "scripts/coord/test_x.py",
+        ".claude/settings.json",
+        ".claude/hooks/pre-compact.sh",
+        "templates/agent-coordination/files/scripts/coord/premerge.sh",
+        "templates/agent-coordination/files/dot-github/workflows/a.yaml",
+        "templates/agent-coordination/files/dot-claude/settings.json",
+        "templates/agent-coordination/files/dot-github/scripts/x.py",
+    ],
+)
+def test_a_gate_file_needs_the_gatekeeper_and_security(path):
+    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
+    left = ["GK: first review", "SECURITY: first review"]
+    if path == "scripts/coord/premerge.sh":  # the only one that is code outside tests
+        left.insert(1, "SECOND PASS: first review")
+    assert needs([path], states, "ok") == left
+
+
+@pytest.mark.parametrize("path", ["pixi.toml", "pyproject.toml"])
+def test_a_file_whose_contents_decide_is_never_silent(path):
+    none = review_states([], HEAD)
+    want = ["GK, SECURITY: needed if test settings in a .toml file changed"]
+    assert needs([path], none, "ok") == want
+
+
+def test_a_skill_text_is_no_gate_file():
+    states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
+    assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []

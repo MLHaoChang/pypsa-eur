@@ -16,6 +16,8 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   of its two parents, so nothing was added by hand;
 - what each one merges is already in master, or is the current head of exactly one open
   PR against master (a member) that premerge.sh finds fully reviewed;
+- every gate file a member changes lands exactly as it was on that member's reviewed
+  head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
   both browser journeys, and all passed. A manual run does not count.
 
@@ -38,6 +40,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
+from gate_files import gate_files, gate_part  # noqa: E402
 
 REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
@@ -150,6 +153,24 @@ def read_history(head, master):
     return members, problems
 
 
+def unreviewed_gate_files(members, head, master):
+    """Gate files that would land in another version than the member's reviewed one."""
+    landed = git("merge-tree", "--write-tree", master, head, check=False)
+    if landed.returncode:
+        return [f"the batch does not merge cleanly with {BASE}"]
+    tree = landed.stdout.split("\n")[0]
+    problems = []
+    for pr in members:
+        sha = pr["head"]["sha"]
+        base = git("merge-base", master, sha).stdout.strip()
+        problems += [
+            f"#{pr['number']}: {name} would land in a version nobody reviewed"
+            for name in gate_files(base, sha)
+            if gate_part(tree, name) != gate_part(sha, name)
+        ]
+    return problems
+
+
 def read_waivers(text, members):
     """``({member number: its waivers}, problems)``"""
     out, problems = {}, []
@@ -221,6 +242,7 @@ def check(number):
 
     print("== batch members")
     members, problems = read_history(head, master)
+    problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
     waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)
     problems += wrong

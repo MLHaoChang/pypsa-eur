@@ -424,11 +424,9 @@ echo "== reviewer verdicts"
 # tree merged with the current $base_branch equals the head tree; any other commit
 # needs a fresh OK.
 #
-# Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
-# when the PR's own files need that reviewer. GK is needed for non-test code
-# under gridspine/, pypsa-gui/backend/ or scripts/, and for the browser journeys
-# (pypsa-gui/frontend/scripts/smoke-*); UX for non-test files under
-# pypsa-gui/frontend/src/; SECOND PASS for any non-test code (gate_files.py --code).
+# Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
+# gates.py shows the same): a missing or stale OK blocks when the PR's own files need
+# that reviewer. Non-test code needs GK and SECOND PASS, a screen UX as well.
 # Anything else (docs, .scratch, tests only) needs none. A reviewer of any of the four
 # kinds that has posted a verdict must have a current or carried OK, whatever the files.
 # PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
@@ -440,19 +438,17 @@ echo "== reviewer verdicts"
 #
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
-gk_gated() { # file names on stdin -> those that need the GK
-  grep -E '^"?(gridspine/|pypsa-gui/backend/|scripts/|pypsa-gui/frontend/scripts/smoke-)' \
-    | grep -vE '(^|/)tests?/|(^|/)test_[^/]*$|_test\.py"?$|conftest\.py"?$' || true
-}
-ux_gated() { # file names on stdin -> those that need the UX reviewer
-  grep -E '^"?pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
-}
-gate=$(python3 "$script_dir/gate_files.py" "$mbase" "$head" | sed -n 1p)
-declare -A need=([GK]=${gate:-$(gk_gated <<<"$changed" | sed -n 1p)}
-  [UX]=$(ux_gated <<<"$changed" | sed -n 1p) [SECURITY]=$gate
-  ["SECOND PASS"]=$(python3 "$script_dir/gate_files.py" --code "$mbase" "$head" | sed -n 1p))
+need_rows=
+if [[ $kind != batch ]] && ! need_rows=$(python3 "$script_dir/gate_files.py" "$mbase" "$head"); then
+  echo "required reviews: not read"
+  fail=1
+  reasons+=("required reviews: not read")
+fi
+declare -A need=() # the reviewers this PR must have -> a file that asks for them
+while IFS=$'\t' read -r who file; do [[ -z $who ]] || need[$who]=$file; done <<<"$need_rows"
+gate=${need[GATE]:-}
 waive=${PREMERGE_WAIVE:-}
-if [[ $kind == batch ]]; then need=(); gate=; waive=; fi
+[[ $kind != batch ]] || waive=
 declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
 # Every page of a list: `gh api --paginate` can stop silently after the first one.

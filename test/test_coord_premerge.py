@@ -886,6 +886,16 @@ GATE_FILES = [
     "pypsa-gui/backend/tests/run_qa_drivers.py",
     "pypsa-gui/backend/tools/check_shards.py",
     "pypsa-gui/frontend/scripts/template-journeys.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-lib.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-skips.mjs",
+    "pypsa-gui/frontend/scripts/template-journeys-risk.mjs",
+    "pytest.toml",
+    "test/.pytest.toml",
+    "test/.pytest.ini",
+    "tox.ini",
+    "tests/gridspine/setup.cfg",
+    "pypsa-gui/frontend/vite.config.ts",
+    "pypsa-gui/frontend/vitest.config.mts",
     "scripts/coord/umlaut-\u00e4.py",
 ]
 
@@ -954,7 +964,13 @@ def test_tests_and_docs_need_no_second_pass(repos, path):
 
 @pytest.mark.parametrize("change", ["delete", "move"])
 @pytest.mark.parametrize(
-    "gate", ["scripts/coord/premerge.sh", ".github/workflows/x.yaml", "pixi.toml"]
+    "gate",
+    [
+        "scripts/coord/premerge.sh",
+        ".github/workflows/x.yaml",
+        ".claude/hooks/x.sh",
+        "pixi.toml",
+    ],
 )
 def test_a_gate_file_that_goes_away_needs_gk_and_security(repos, gate, change):
     remote, clone = repos
@@ -1077,3 +1093,106 @@ def test_ungated_pr_prints_no_mutants_line(repos):
     publish_pr(remote, {"docs/x.md": "x\n"})
     res = run(clone)
     assert "mutants:" not in res.stdout
+
+
+@pytest.mark.parametrize(
+    "path, old, new, gated",
+    [
+        ("pixi.toml", "", "[activation.env]\nPYTEST_ADDOPTS = '--co'\n", True),
+        ("pixi.toml", "", "[feature.test.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[target.linux-64.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[feature.t.target.osx.activation.env]\nA = '1'\n", True),
+        ("pixi.toml", "", "[dependencies]\na = '1'\n", False),
+        ("pixi.toml", "", "not toml", True),
+        ("pyproject.toml", "", "[tool.pytest.ini_options]\naddopts = '--co'\n", True),
+        ("gridspine/pyproject.toml", "", "[tool.pytest]\naddopts = ['--co']\n", True),
+        ("pyproject.toml", "", "[tool.ruff]\nline-length = 9\n", False),
+    ],
+)
+def test_test_settings_in_a_toml_file_are_gate_content(repos, path, old, new, gated):
+    remote, clone = repos
+    commit(remote, {path: "# a comment\n" + old}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    publish_pr(remote, {path: new})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert "RESULT:" in res.stdout, res.stderr
+    assert ("SECURITY OK missing" in res.stdout) is gated
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_a_gate_list_that_cannot_be_read_blocks(
+    repos, tmp_path, template_script, template
+):
+    remote, clone = repos
+    publish_pr(remote, {"docs/x.md": "x\n"})
+    folder = template_script.parent
+    if not template:
+        folder = tmp_path / "live"
+        shutil.copytree(SCRIPT.parent, folder)
+    else:
+        script = folder / SCRIPT.name
+        text = script.read_text().replace("batches_only=0", "batches_only=1")
+        script.write_text(text)
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": folder / SCRIPT.name}
+    assert run(clone, comments=[], **kw).returncode == READY
+    (folder / "gate_files.py").write_text("raise SystemExit(1)\n")
+    res = run(clone, comments=[], **kw)
+    assert res.returncode == 1
+    assert "required reviews: not read" in res.stdout.split("RESULT: blocked")[1]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ["gridspine/x.py"],
+        ["gridspine/tests/x.py"],
+        ["pypsa-gui/backend/m.py", "docs/a.md"],
+        ["pypsa-gui/frontend/src/A.tsx"],
+        ["pypsa-gui/frontend/src/A.test.tsx"],
+        ["pypsa-gui/frontend/scripts/smoke-guided.mjs"],
+        ["scripts/coord/x.py"],
+        [".github/workflows/x.yaml", "gridspine/x.py"],
+        ["docs/a.md"],
+    ],
+)
+def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from gates import needs, review_states
+
+    remote, clone = repos
+    publish_pr(remote, dict.fromkeys(files, "x\n"))
+    env = {"PREMERGE_WAIVE": "", "PREMERGE_TEMPLATE_SYNC": "skip"}
+    res = run(clone, comments=[], **env)
+    left = needs(files, review_states([], "a" * 40), "ok")
+    for who in ("GK", "SECOND PASS", "SECURITY", "UX"):
+        assert (f"{who}: first review" in left) is (f"{who} OK missing" in res.stdout)
+
+
+@pytest.mark.parametrize("old", ["gridspine/a.py", "pypsa-gui/backend/a.py"])
+def test_code_moved_out_of_a_reviewed_folder_needs_its_reviews(repos, old):
+    remote, clone = repos
+    commit(remote, {old: "line\n" * 20}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", old, "docs/a.py")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert f"GK required (e.g. {old}): no current" in res.stdout, res.stdout
+
+
+def test_a_file_master_edits_and_the_pr_moves_away_is_an_overlap(repos):
+    remote, clone = repos
+    text = "".join(f"line {i}\n" for i in range(20))
+    commit(remote, {"gridspine/a.py": text}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    (remote / "docs").mkdir(exist_ok=True)
+    git(remote, "mv", "gridspine/a.py", "docs/a.py")
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
+    git(remote, "checkout", "-q", "master")
+    commit(remote, {"gridspine/a.py": text + "more\n"}, "master edits it")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "gridspine/a.py" in section, res.stdout

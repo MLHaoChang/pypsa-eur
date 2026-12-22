@@ -116,6 +116,15 @@ class Hub:
         notes = [f"{who} OK @{sha}: checked" for who in ok]
         return self.pull(number, f"claude/pr-{number}", sha, comments=notes, **kwargs)
 
+    def push_member(self, number, files, reviewed):
+        """A further commit on a member whose OKs are on ``reviewed``."""
+        branch = f"claude/pr-{number}"
+        git(self.remote, "checkout", "-q", branch)
+        sha = self.commit(files)
+        git(self.remote, "checkout", "-q", "master")
+        notes = [f"{who} OK @{reviewed}: checked" for who in ("GK", "SECOND PASS")]
+        return self.pull(number, branch, sha, comments=notes)
+
     def batch(self, *merge, branch="claude/batch-x", repo=REPO):
         """Merge the commits into the batch branch and open its PR, fully tested."""
         git(self.remote, "checkout", "-q", "-B", branch, "master")
@@ -332,23 +341,75 @@ def test_a_member_with_code_needs_a_second_pass(hub):
 
 def test_an_ok_on_an_older_head_of_the_member_blocks(hub):
     old = hub.member(1, {"gridspine/x.py": "x\n"})
-    git(hub.remote, "checkout", "-q", "claude/pr-1")
-    new = hub.commit({"gridspine/x.py": "y\n"})
-    git(hub.remote, "checkout", "-q", "master")
-    hub.pull(
-        1,
-        "claude/pr-1",
-        new,
-        comments=[f"GK OK @{old}: a", f"SECOND PASS OK @{old}: b"],
-    )
+    hub.batch(hub.push_member(1, {"gridspine/x.py": "y\n"}, old))
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+
+
+@pytest.mark.parametrize("who", ["GK", "UX", "SECOND PASS", "SECURITY"])
+def test_a_not_ok_blocks_on_the_batch_and_on_a_member(hub, who):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    head = hub.batch(one)
+    waive = f"#1 {who}: no"
+    hub.comments(BATCH, f"{who} NOT OK @{head}: no")
+    hub.blocked(f"{who} NOT OK")
+    hub.blocked(f"{who} NOT OK", PREMERGE_WAIVE=waive)
+    hub.comments(BATCH)
+    held = [f"GK OK @{one}: a", f"SECOND PASS OK @{one}: b"]
+    hub.comments(1, *held, f"{who} NOT OK @{one}: no")
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.blocked("BLOCKS: #1 is not fully reviewed", PREMERGE_WAIVE=waive)
+
+
+@pytest.mark.parametrize("path", ["docs/x.md", "gridspine/tests/x.py"])
+def test_a_commit_after_the_ok_of_a_member_blocks(hub, path):
+    old = hub.member(1, {"gridspine/x.py": "x\n"})
+    new = hub.push_member(1, {path: "y\n"}, old)
     hub.batch(new)
     hub.blocked("BLOCKS: #1 is not fully reviewed")
 
 
-def test_a_not_ok_on_the_batch_pr_blocks(hub):
-    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
-    hub.comments(BATCH, f"GK NOT OK @{head}: no")
-    hub.blocked("GK NOT OK")
+WORKFLOW_FILE = "".join(f"line {i}\n" for i in range(20))
+GATE_OK = ("GK", "SECURITY")
+
+
+def test_two_members_that_change_one_gate_file_block(hub):
+    gate = ".github/workflows/x.yaml"
+    hub.commit({gate: WORKFLOW_FILE})
+    one = hub.member(1, {gate: "first\n" + WORKFLOW_FILE}, ok=GATE_OK)
+    two = hub.member(2, {gate: WORKFLOW_FILE + "last\n"}, ok=GATE_OK)
+    hub.batch(one, two)
+    hub.blocked(f"#1: {gate} would land in a version nobody reviewed")
+    hub.blocked(f"#2: {gate} would land in a version nobody reviewed")
+    hub.batch(one)
+    assert hub.premerge().returncode == 0
+
+
+def test_a_gate_file_master_changed_after_the_review_blocks(hub):
+    gate = ".github/workflows/x.yaml"
+    hub.commit({gate: WORKFLOW_FILE})
+    one = hub.member(1, {gate: "first\n" + WORKFLOW_FILE}, ok=GATE_OK)
+    hub.commit({gate: WORKFLOW_FILE + "last\n"})
+    hub.batch(one)
+    hub.blocked(f"#1: {gate} would land in a version nobody reviewed")
+
+
+def test_only_the_test_settings_of_pixi_toml_must_land_as_reviewed(hub):
+    task, dep = "[tasks]\na = 'b'\n", "[dependencies]\nx = '1'\n"
+    gap = "# gap\n" * 10
+    hub.commit({"pixi.toml": task + gap + dep})
+    one = hub.member(1, {"pixi.toml": "[tasks]\na = 'c'\n" + gap + dep}, ok=GATE_OK)
+    two = hub.member(2, {"pixi.toml": task + gap + dep.replace("1", "2")}, ok=())
+    hub.batch(one, two)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_members_with_different_gate_files_pass(hub):
+    one = hub.member(1, {".github/workflows/x.yaml": "x\n"}, ok=GATE_OK)
+    two = hub.member(2, {".github/workflows/y.yaml": "y\n"}, ok=GATE_OK)
+    hub.batch(one, two)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
 
 
 def test_a_waiver_names_its_member(hub):
@@ -442,7 +503,6 @@ def template(tmp_path, monkeypatch):
     """``template(batches_only)``: a Hub that runs the template's scripts."""
     monkeypatch.setenv("PREMERGE_REVIEWER_LOGINS", "MLHaoChang")
     monkeypatch.setenv("PREMERGE_GK_RE", "^gridspine/")
-    monkeypatch.setenv("PREMERGE_UX_RE", "^pypsa-gui/frontend/")
 
     def make(batches_only):
         scripts = tmp_path / "scripts"
