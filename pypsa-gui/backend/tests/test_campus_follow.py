@@ -8,6 +8,7 @@ fresh draft's.
 """
 
 import json
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -57,7 +58,7 @@ def texts(p, kind):
 
 def test_a_draft_records_what_it_wrote_and_an_edit_does_not(ext_hub):  # noqa: F811
     drafted = _campus(ext_hub)
-    record = {"campus": drafted, "left_out": {}}
+    record = {"campus": drafted, "left_out": {}, "restored": {}}
     assert cf.read_record(ext_hub) == (record, False)
     edit(ext_hub, size(12.0))
     assert cf.read_record(ext_hub) == (record, False)
@@ -72,7 +73,7 @@ DEEP = "[" * 20 + "]" * 20
     '{"campus": {"pcc": {}, "units": {"A": {"pypsa_name": ["x"]}}}}',
     '{"campus": {"pcc": {}, "units": {"A": {"island": 3}}}}',
     '{"campus": {"pcc": {}}, "left_out": []}', '{"campus": {"pcc": {}}, "left_out": {"units": "gen"}}',
-    '{"campus": {"pcc": {}}, "left_out": {"units": [["gen"]]}}', '{"campus": {"pcc": {}, "x": %s}}' % DEEP, "[" * 200_000,
+    '{"campus": {"pcc": {}}, "restored": {"units": [["gen"]]}}', '{"campus": {"pcc": {}, "x": %s}}' % DEEP, "[" * 200_000,
 ])  # fmt: skip
 def test_a_record_that_is_no_campus_counts_as_none_and_the_run_says_so(ext_hub, text):  # noqa: F811
     record_of(ext_hub).write_text(text)
@@ -249,19 +250,65 @@ def test_a_project_without_a_record_names_what_its_draft_got_and_what_it_goes_wi
     assert not texts(plan(ext_hub), "left_out")
 
 
-def out_of_file(*names):
-    return [{"what": "left_out", "section": "units", "id": x, "name": x, "field": "p_mw", "from": None, "to": 3.0}
-            for x in names]  # fmt: skip
+def test_a_unit_an_older_project_was_given_is_left_out_once_the_user_removes_it(ext_hub):  # noqa: F811
+    record_of(ext_hub).unlink()
+    hub_with(ext_hub, ("genset_new", 30.0))
+    assert cf.write(ext_hub, plan(ext_hub))
+    edit(ext_hub, lambda c: c["units"].pop("GENSET_NEW"))
+    for _ in range(2):
+        p = plan(ext_hub)
+        assert p.text == p.old and "leave out “genset_new” (30 MW), because it is" in texts(p, "left_out")[0]
+        assert cf.write(ext_hub, p)
 
 
-def test_the_line_of_what_is_left_out_names_five_and_adds_up_a_split_unit():
-    assert cf._left_out(out_of_file("g")) == (
+def out_of_file(**sizes):
+    return [{"what": "left_out", "section": "units", "id": x, "name": x, "field": "p_mw", "from": None, "to": mw}
+            for x, mw in sizes.items()]  # fmt: skip
+
+
+def test_the_line_of_what_is_left_out_names_the_five_largest_and_adds_up_a_split_unit():
+    one = cf._left_out(out_of_file(g=3.0))
+    assert one == {"all": ["“g” (3 MW)"], "text": (
         "The grid checks leave out “g” (3 MW), because it is not in the campus file. To include it, add it in the "
         "Text view, or draft the file again, which replaces your edits."
+    )}  # fmt: skip
+    split = cf._left_out([*out_of_file(b=4.0, a=3.0), *out_of_file(a=3.0)])
+    assert "leave out “a” (6 MW) and “b” (4 MW), because they are" in split["text"]
+    five = cf._left_out(out_of_file(a=1.0, b=2.0, c=3.0, d=4.0, e=5.0))
+    assert "“b” (2 MW) and “a” (1 MW), because" in five["text"]
+    bus = {"what": "left_out", "section": "buses", "id": "B2", "name": "b2", "field": None, "from": None, "to": None}
+    six = cf._left_out([bus, *out_of_file(a=1.0, b=2.0, c=3.0, d=4.0, e=50.0)])
+    assert "leave out “e” (50 MW), " in six["text"]
+    assert "“a” (1 MW) and 1 more (6 in all, 60 MW of units together), because they are" in six["text"]
+    assert len(six["all"]) == 6 and six["all"][-1] == "the bus “b2”"
+    buses = cf._left_out([{**bus, "name": f"b{i}"} for i in range(6)])
+    assert "and 1 more (6 in all), because" in buses["text"]
+
+
+def test_a_document_lists_every_name_a_sentence_only_counts(ext_hub):  # noqa: F811
+    run = ce.campus_dir(ext_hub) / "run"
+    run.mkdir()
+    few, many = (cf._left_out(out_of_file(**{x: 3.0 for x in names})) for names in ("abcde", "abcdef"))
+    lines = [{"kind": "left_out", "check": True, **x} for x in (few, many)]
+    cf.write_lines(run, lines)
+    assert cf.read_lines(run) == lines
+    each = [f"Left out of the grid checks: “{x}” (3 MW)." for x in "abcdef"]
+    assert cf.run_texts(ext_hub) == [few["text"], many["text"], *each]
+
+
+def test_loads_a_ups_does_not_protect_are_named():
+    note = {"what": "unprotected", "section": "units", "id": "UPS", "name": "ups", "field": "it_load", "from": None}
+
+    def told(*loads):
+        done = SimpleNamespace(notes=[{**note, "to": list(loads)}], above=[], balance=[])
+        (line,) = cf._lines(done, no_record=False, unreadable=False, spec={})
+        assert line["kind"] == "unprotected" and line["check"]
+        return line["text"]
+
+    assert told("it2") == (
+        "The UPS “ups” does not protect “it2” in the grid checks, because that load is not in the campus file."
     )
-    assert "“a” (6 MW) and “b” (3 MW), because" in cf._left_out(out_of_file("a", "a", "b"))
-    assert "“d” (3 MW) and “e” (3 MW), because" in cf._left_out(out_of_file(*"abcde"))
-    assert "“d” (3 MW), “e” (3 MW) and 1 more, because they are" in cf._left_out(out_of_file(*"abcdef"))
+    assert "“a” and “b” in the grid checks, because those loads are not" in told("a", "b")
 
 
 def test_a_tie_that_needs_no_action_comes_after_the_other_lines_to_check():
@@ -350,8 +397,6 @@ def ran(ext_hub):  # noqa: F811
 
 def test_the_lines_are_in_the_workbook_the_pack_and_the_report(ran):
     import pathlib
-    from types import SimpleNamespace
-
     from models.report import Table
     from routers import reports
     from services.grid_compliance import sources

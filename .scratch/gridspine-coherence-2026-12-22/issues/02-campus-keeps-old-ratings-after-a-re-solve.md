@@ -88,8 +88,15 @@ R1-R10, T1-T7 and L1-L2 stand. The verdict on the PRs of 02 and 03 comes from GK
 
 - M1. "Recognisably the app's draft" needs at least one unit that `legacy_record` recognises by its whole rated group and its assumed tags. A standard transformer or a typical tie alone doesn't count: a hand-written file can hold one. Test exactly that file: it falls under 4 and nothing is added.
 - M2. The line for a unit added under 3 says that the file had no record, so the app can't tell whether it was removed on purpose.
-- M3. A refusal under 1 names both ways on: put the unit back, or draft the file again. Someone who removed a unit before the record existed gets it back once (3), removes it again, and then every run is refused (1). GK A2 recommends to leave such a unit out and name it; that departs from CAMPUS-NEW-UNIT-1, so the question went to the owner on 2026-12-22. Until the answer: the refusal.
+- M3. A refusal under 1 names both ways on: put the unit back, or draft the file again. Someone who removed a unit before the record existed gets it back once (3), removes it again, and then every run is refused (1). GK A2 recommends to leave such a unit out and name it; that departs from CAMPUS-NEW-UNIT-1, so the question went to the owner. Owner, same day, CAMPUS-NEW-UNIT-2: in a project from before the app kept a record, a unit the user removes again is left out and named at every run, in the report and in the compliance pack. Projects with a record keep the rule: refused by name.
 - M4. A name goes out of `left_out` when the file has the element or the project no longer does. A branch or unit that hangs on a left-out bus is in the list by its own name.
 - M5. The run names each left-out unit with its solved size, and the line is shown wherever the run's verdicts are (as R4: panel, chat, report, compliance pack).
 - M6. `left_out` comes from a file in the project, so a misshapen one counts as no record (R7d). A name in it that matches nothing is ignored.
 - Tests: each of 1 to 5; a second run writes nothing and says the same; under 4, a unit that a later solve adds follows 2.
+
+GK A2 (6), same day, on three cases the rules do not cover (GK A2 (7) reviews the PR):
+
+- a. No record, the file is a draft, and a branch between two of its buses is missing: added like a unit, with M2 and its assumed rating; beside a branch the project does not know: left out and named. A normally open one follows T1.
+- b. A new UPS whose loads are all left out: without a record left out too, with a record refused. When some of its loads are in the file, the line names those it does not protect.
+- c. A bus that only a left-out branch still reaches: refused, with a record and for a draft. Under rule 4 nothing is added or removed, so a file that runs today is never refused; a test shows it.
+- M5. Five names and "and N more" on the panel and in the chat's sentence, units by size, with the total number and the total MW. The report and the compliance pack list every element; the full list is stored with the run and is in the chat tool's data.

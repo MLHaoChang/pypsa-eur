@@ -721,7 +721,8 @@ export interface CampusMilp {
 
 /** One sentence on what the campus file took from the latest solve or kept
  *  (GridSpine coherence 02); `check`: the user should look at it. */
-export interface CampusFollowLine { kind: string; check: boolean; text: string }
+/** `all`: every name of a sentence that names five and counts the rest. */
+export interface CampusFollowLine { kind: string; check: boolean; text: string; all?: string[] }
 
 export interface CampusState {
   campus_yaml: string | null

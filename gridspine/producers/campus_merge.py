@@ -22,10 +22,14 @@ Rules beyond that:
   the file does not have, one the user deleted, and a branch beside one of
   the file that the project does not know (the path would count twice).
 * Without a record nothing says what is new. A file that holds a rating of the
-  app gets the units and branches whose buses it has; what it cannot take, and
-  everything a file without such a rating lacks, is left out and named at
-  every run. ``left_out`` keeps those names beside the record, until the file
-  has the element or the project no longer does.
+  app gets the units and branches whose buses it has, and what it cannot take
+  is left out and named at every run. A file without such a rating was written
+  by hand: nothing is added to it or removed from it, and it is never refused;
+  what it lacks is left out and named.
+* ``names`` go with the record. ``left_out``: what the file goes without, until
+  it has the element or the project no longer does. ``restored``: what a file
+  without a record was given. It may have been removed on purpose, so it is
+  left out, not refused, when the user removes it (CAMPUS-NEW-UNIT-2).
 * The file cannot say that a branch is open, except for the whole connection
   (``pcc.tie_normally_open``). A new branch that never conducts is left out,
   of the record too, so it is added once it conducts; one of the file that
@@ -109,13 +113,14 @@ class CampusMerge:
     """``campus``: the merged mapping; ``record``: what to keep as the next
     record; ``notes``: ``{what, section, id, name, field, from, to}`` dicts.
     ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``check`` (typed
-    data on an MVA that moved), ``left_out``. ``left_out``: ``{section:
-    names}`` of the project's elements the file goes without."""
+    data on an MVA that moved), ``left_out``, ``left_open``, ``counted_closed``,
+    ``unprotected`` (``to``: the loads of a UPS that the file does not have).
+    ``names``: ``{left_out, restored}``, each ``{section: names}``."""
 
     campus: dict
     record: dict
     notes: list
-    left_out: dict
+    names: dict
 
 
 class SplitMoved(ContractError):
@@ -321,16 +326,18 @@ def _rated(el) -> bool:
     return "s_mva" in el and "p_mw" in el
 
 
-def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset(), left_out=None) -> CampusMerge:
+def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset(), names=None) -> CampusMerge:
     """See the module docstring. ``open_ties`` are the project's branches that
-    never conduct (``campus._never_conducts``); ``left_out`` is the last merge's,
-    which goes with ``record``. The inputs are not changed. Raises
+    never conduct (``campus._never_conducts``); ``names`` are the last merge's,
+    which go with ``record``. The inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way."""
     out = copy.deepcopy(mine)
     new = _relabel(new, mine)
     base = (
         legacy_record(mine, new) if record is None else _relabel(record, mine)
     )
+    by_hand = record is None and not any("p_mw" in u for u in _elements(base, "units").values())
+    names = names or {}
     drafted = {(owner, f): block[f] for owner, block, f in _unit_lists(new)}
     notes, refusals = [], []
     added, removed, left_open = set(), set(), []
@@ -360,7 +367,7 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
     for section in reversed(SECTIONS):
         news, bases = _elements(new, section), _elements(base, section)
         for eid, el in list(_elements(out, section).items()):
-            if eid in news or eid not in bases:
+            if eid in news or eid not in bases or by_hand:
                 continue  # still there, or the user's own element
             if _untouched(el, bases[eid]):
                 del out[section][eid]
@@ -372,9 +379,9 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                     "for it in the campus file. Remove it there."
                 )
     if record is None:
-        leave = _unrecorded(new, base, out, known, open_ties)
+        leave = _unrecorded(new, by_hand, out, known, open_ties)
     else:
-        leave = _still_left_out(new, base, out, left_out or {})
+        leave = _still_left_out(new, base, out, names)
     for section in SECTIONS:
         news, bases = _elements(new, section), _elements(base, section)
         shared = {
@@ -405,7 +412,7 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 note("kept", None, _MISSING, _MISSING)
                 continue
             was = bases.get(eid, {})
-            if section == "units" and not _same(target.get("kind"), el.get("kind")):
+            if section == "units" and not by_hand and not _same(target.get("kind"), el.get("kind")):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
                         f"“{_name(eid, el)}” is a {target.get('kind')} in the campus file and a {el.get('kind')} in "
@@ -442,6 +449,11 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                     f"The latest solve built the UPS “{eid}”, which protects only loads that are not in the campus "
                     "file. Add them there."
                 )
+    for (owner, f), ids in drafted.items():
+        ups = _elements(out, "units").get(owner)
+        if f == "it_load" and ups is not None and (lacks := gone & set(ids)):
+            loads = sorted(_name(i, new["units"][i]) for i in lacks)
+            noter("units", owner, _name(owner, ups))("unprotected", f, now=loads)
     units = [{eid for s, eid in ids if s == "units"} for ids in (added, removed)]
     _follow_lists(out, drafted, *units, refusals)
     _put(new, "island", _get(base, "island"))
@@ -464,7 +476,11 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 "the rest of the campus. The campus file cannot state an open branch, so the checks cannot cover "
                 f"{buses}. Remove it from the campus file with everything on it."
             )
-    names = {s: sorted({_name(eid, _elements(new, s)[eid]) for x, eid in leave if x == s}) for s in SECTIONS}
+    given = {(s, i) for s in SECTIONS for i, el in _elements(new, s).items() if _name(i, el) in _names(names, "restored", s)}
+    kept = {
+        what: {s: sorted({_name(i, new[s][i]) for x, i in ids if x == s}) for s in SECTIONS if any(x == s for x, _ in ids)}
+        for what, ids in (("left_out", leave), ("restored", given | (added if record is None else set())))
+    }
     for section, eid in [*left_open, *leave]:
         del new[section][eid]
     if refusals:
@@ -474,7 +490,7 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
             out.pop(section, None)
     for f in ("f_hz", "name"):
         _put(new, f, _get(mine, f))
-    return CampusMerge(campus=out, record=new, notes=notes, left_out={s: x for s, x in names.items() if x})
+    return CampusMerge(campus=out, record=new, notes=notes, names=kept)
 
 
 def _missing_ends(el, out) -> list:
@@ -492,18 +508,15 @@ def _beside(el, out, known):
     return None
 
 
-def _unrecorded(new, base, out, known, open_ties) -> set:
-    """``(section, id)`` of what a file without a record goes without.
-    ``base`` is its ``legacy_record``: the file is the app's draft when a unit
-    in it holds the app's rating (a standard transformer may be typed)."""
-    drafted = any("p_mw" in u for u in _elements(base, "units").values())
+def _unrecorded(new, by_hand, out, known, open_ties) -> set:
+    """``(section, id)`` of what a file without a record goes without."""
     lacks = {(s, i): el for s in SECTIONS for i, el in _elements(new, s).items() if i not in _elements(out, s)}
     leave = set()
     for (s, i), el in lacks.items():
         if s == "buses" or _missing_ends(el, out):
             leave.add((s, i))
         elif not _counts_as_closed(s, el, out, open_ties):  # an open tie comes once it conducts
-            if not drafted or (s != "units" and _beside(el, out, known)):
+            if by_hand or (s != "units" and _beside(el, out, known)):
                 leave.add((s, i))
     for (s, i), el in lacks.items():
         loads = (el.get("island") or {}).get("it_load")
@@ -512,14 +525,22 @@ def _unrecorded(new, base, out, known, open_ties) -> set:
     return leave
 
 
-def _still_left_out(new, base, out, left_out) -> set:
-    """What was left out before, unless the file has it now or had it since."""
-    return {
-        (s, i)
-        for s in SECTIONS
-        for i, el in _elements(new, s).items()
-        if _name(i, el) in left_out.get(s, ()) and i not in _elements(out, s) and i not in _elements(base, s)
-    }
+def _names(names, what, section):
+    return names.get(what, {}).get(section, ())
+
+
+def _still_left_out(new, base, out, names) -> set:
+    """What was left out before, unless the file has it now or had it since,
+    and what the app gave a file without a record and the user removed."""
+    leave = set()
+    for s in SECTIONS:
+        for i, el in _elements(new, s).items():
+            if i in _elements(out, s):
+                continue
+            before = "restored" if i in _elements(base, s) else "left_out"
+            if _name(i, el) in _names(names, before, s):
+                leave.add((s, i))
+    return leave
 
 
 def _counts_as_closed(section, el, out, open_ties) -> bool:
@@ -688,21 +709,21 @@ class Followed(CampusMerge):
     balance: list
 
 
-def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None, left_out=None) -> Followed:
+def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None, names=None) -> Followed:
     """``mine`` (the mapping under ``campus``) merged with the draft of ``n``
-    at the file's own frequency; ``record``, ``left_out`` and the rest as in
+    at the file's own frequency; ``record``, ``names`` and the rest as in
     ``merge_campus`` and ``draft_campus``."""
     new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec["campus"]
     _check_splits(mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
-    merge = merge_campus(record, mine, new, open_ties=ties, left_out=left_out)
+    merge = merge_campus(record, mine, new, open_ties=ties, names=names)
     spec = {"campus": merge.campus}
     build_campus(spec)
     return Followed(
         merge.campus,
         merge.record,
         merge.notes,
-        merge.left_out,
+        merge.names,
         above=_above(n, spec, merge.notes),
         balance=balance_note(n, spec),
     )

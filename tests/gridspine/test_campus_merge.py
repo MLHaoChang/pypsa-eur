@@ -338,7 +338,7 @@ def typed_units(c):
 
 
 def again(out, second):
-    return merge_campus(out.record, out.campus, draft(**second), left_out=out.left_out)
+    return merge_campus(out.record, out.campus, draft(**second), names=out.names)
 
 
 def left(out):
@@ -350,11 +350,11 @@ def test_a_draft_without_a_record_gets_the_new_unit_and_leaves_out_what_hangs_on
     out = follow({}, second, record=False)
     assert what(out, "added") == {("gen2", "p_mw")}
     assert left(out) == {("buses", "new", None), ("cables", "feeder2", None), ("units", "gen3", 7.0)}
-    assert out.left_out == {"buses": ["new"], "cables": ["feeder2"], "units": ["gen3"]}
+    assert out.names["left_out"] == {"buses": ["new"], "cables": ["feeder2"], "units": ["gen3"]}
     assert out.campus == draft(extra=[GEN2])
     assert "GEN3" not in out.record["units"] and "NEW" not in out.record["buses"]
     same = again(out, second)
-    assert (same.campus, same.record, same.left_out) == (out.campus, out.record, out.left_out)
+    assert (same.campus, same.record, same.names) == (out.campus, out.record, out.names)
     assert left(same) == left(out) and len(same.notes) == 3
 
 
@@ -364,11 +364,11 @@ def test_a_file_that_is_not_a_draft_gets_nothing_until_a_later_solve():
     typed_units(old)
     out = merge_campus(None, old, draft(**first))
     assert out.campus == old and not what(out, "added")
-    assert out.left_out == {"transformers": ["tie2"], "units": ["gen2"]}
+    assert out.names["left_out"] == {"transformers": ["tie2"], "units": ["gen2"]}
     assert left(out) == {("transformers", "tie2", None), ("units", "gen2", 30.0)}
     later = {"extra": [*first["extra"], ("Generator", "gen4", dict(bus="mv", carrier="diesel", p_nom=6.0))]}
     out = again(out, later)
-    assert what(out, "added") == {("gen4", "p_mw")} and out.left_out["units"] == ["gen2"]
+    assert what(out, "added") == {("gen4", "p_mw")} and out.names["left_out"]["units"] == ["gen2"]
     with pytest.raises(CampusMergeRefused, match="gen3.*its bus"):
         again(out, {"extra": [*later["extra"], *NEW_BUS[:2], NEW_BUS[2]]})
 
@@ -379,10 +379,10 @@ def test_a_name_leaves_the_list_once_the_file_has_it_or_the_project_does_not():
     typed_units(old)
     out = merge_campus(None, old, draft(**second))
     gone = again(out, {"extra": TIE2})
-    assert gone.left_out == {"transformers": ["tie2"]}
+    assert gone.names["left_out"] == {"transformers": ["tie2"]}
     out.campus["units"]["GEN2"] = draft(**second)["units"]["GEN2"]
     put = again(out, second)
-    assert put.left_out == {"transformers": ["tie2"]} and "GEN2" in put.record["units"]
+    assert put.names["left_out"] == {"transformers": ["tie2"]} and "GEN2" in put.record["units"]
     del put.campus["units"]["GEN2"]
     with pytest.raises(CampusMergeRefused, match="“gen2”.*was removed from the campus file"):
         again(put, second)
@@ -393,9 +393,9 @@ def test_a_removed_unit_is_refused_also_when_the_list_names_it():
     mine = copy.deepcopy(old)
     second = draft(pv=8.0)
     with pytest.raises(CampusMergeRefused, match="“pv”.*was removed"):
-        merge_campus(draft(pv=3.0), mine, second, left_out={"units": ["pv", "nothing"]})
-    out = merge_campus(old, mine, second, left_out={"units": ["pv", "nothing"]})
-    assert out.left_out == {"units": ["pv"]} and out.campus == mine
+        merge_campus(draft(pv=3.0), mine, second, names={"left_out": {"units": ["pv", "nothing"]}})
+    out = merge_campus(old, mine, second, names={"left_out": {"units": ["pv", "nothing"]}})
+    assert out.names["left_out"] == {"units": ["pv"]} and out.campus == mine
 
 
 def test_a_branch_beside_an_unknown_one_is_left_out_without_a_record():
@@ -405,7 +405,7 @@ def test_a_branch_beside_an_unknown_one_is_left_out_without_a_record():
         del c["transformers"]["SPARE"]["pypsa_name"]
 
     out = follow({}, {"extra": TIE2}, edit, record=False)
-    assert out.left_out == {"transformers": ["tie2"]} and "TIE2" not in out.campus["transformers"]
+    assert out.names["left_out"] == {"transformers": ["tie2"]} and "TIE2" not in out.campus["transformers"]
 
 
 @pytest.mark.parametrize("edit", [lambda c: None, typed_units], ids=["a draft", "not a draft"])
@@ -413,25 +413,65 @@ def test_an_open_tie_is_not_in_the_list_and_comes_once_it_conducts(edit):
     old = draft()
     edit(old)
     out = follow_solve(opened({"extra": TIE2}, "tie2"), None, old)
-    assert out.left_out == {} and what(out, "left_open") == {("tie2", None)}
-    shut = follow_solve(hub(extra=TIE2), out.record, out.campus, left_out=out.left_out)
+    assert out.names["left_out"] == {} and what(out, "left_open") == {("tie2", None)}
+    shut = follow_solve(hub(extra=TIE2), out.record, out.campus, names=out.names)
     assert what(shut, "added") == {("tie2", None)}
 
 
 def test_an_open_tie_on_a_missing_bus_is_in_the_list_under_its_own_name():
     out = follow_solve(opened({"extra": OPEN_COUPLER}, "coupler"), None, draft())
-    assert out.left_out == {"buses": ["mv2"], "transformers": ["tie_b"], "cables": ["coupler"]}
-    shut = follow_solve(hub(extra=OPEN_COUPLER), out.record, out.campus, left_out=out.left_out)
-    assert shut.campus == out.campus and shut.left_out == out.left_out
+    assert out.names["left_out"] == {"buses": ["mv2"], "transformers": ["tie_b"], "cables": ["coupler"]}
+    shut = follow_solve(hub(extra=OPEN_COUPLER), out.record, out.campus, names=out.names)
+    assert shut.campus == out.campus and shut.names["left_out"] == out.names["left_out"]
 
 
-def test_a_bus_that_only_a_left_out_branch_reaches_is_refused_by_name():
+VIA_NEW = [
+    ("Bus", "new", dict(v_nom=20.0, carrier="AC", eh_poc=False)),
+    ("Link", "in", dict(bus0="poc", bus1="new", p_nom=40.0)),
+    ("Line", "on", dict(bus0="new", bus1="mv", s_nom=50.0, r=0.1, x=0.2, length=2.0)),
+]
+
+
+def test_a_bus_that_only_a_left_out_branch_still_reaches_is_refused_unless_the_file_was_written_by_hand():
+    second = draft(extra=VIA_NEW)
+    del second["transformers"]["TIE"]
+    with pytest.raises(CampusMergeRefused, match="only “on”, which is not in the campus file, joins “far” and “mv”"):
+        merge_campus(None, draft(), second)
     old = draft()
     typed_units(old)
-    second = draft(extra=TIE2)
-    del second["transformers"]["TIE"]
-    with pytest.raises(CampusMergeRefused, match="only “tie2”, which is not in the campus file, joins “far” and “mv”"):
-        merge_campus(None, old, second)
+    second["units"]["GEN"]["kind"] = "bess"
+    del second["units"]["BESS"]
+    out = merge_campus(None, old, second)  # nothing added, nothing removed
+    assert out.campus == old and set(out.names["left_out"]) == {"buses", "transformers", "cables"}
+    assert what(out, "kept") == {("gen", "kind")}
+
+
+@pytest.mark.parametrize("section, eid, name, extra", [("units", "GEN2", "gen2", GEN2), ("transformers", "TIE2", "tie2", TIE2[0])])
+def test_what_a_file_without_a_record_was_given_is_left_out_once_the_user_removes_it(section, eid, name, extra):
+    second = {"extra": [extra]}
+    out = follow({}, second, record=False)
+    assert out.names == {"left_out": {}, "restored": {section: [name]}}
+    out = again(out, second)
+    assert out.names["restored"] == {section: [name]}
+    given = out.campus[section].pop(eid)
+    for _ in range(2):
+        out = again(out, second)
+        assert eid not in out.campus[section] and eid not in out.record[section]
+        assert out.names == {"left_out": {section: [name]}, "restored": {section: [name]}}
+        assert {x[:2] for x in left(out)} == {(section, name)} and len(out.notes) == 1
+    out.campus[section][eid] = given  # back again, and removed again
+    out = again(out, second)
+    assert out.names["left_out"] == {} and eid in out.record[section]
+    del out.campus[section][eid]
+    assert again(out, second).names["left_out"] == {section: [name]}
+    assert again(out, {}).names == {"left_out": {}, "restored": {}}
+
+
+def test_a_unit_of_the_old_file_the_user_removes_later_is_refused():
+    out = follow({}, {"extra": [GEN2]}, record=False)
+    del out.campus["units"]["GEN"]
+    with pytest.raises(CampusMergeRefused, match="“gen”.*was removed"):
+        again(out, {"extra": [GEN2]})
 
 
 def with_ups(campus, *loads):
@@ -446,11 +486,15 @@ def test_a_new_ups_protects_only_the_loads_of_the_file():
     out = merge_campus(None, draft(), with_ups(draft(**second), "IT", "IT2"))
     assert out.campus["units"]["UPS"]["island"]["it_load"] == ["IT"]
     assert out.record["units"]["UPS"]["island"]["it_load"] == ["IT"]
+    (note,) = [x for x in out.notes if x["what"] == "unprotected"]
+    assert (note["name"], note["to"]) == ("ups", ["it2"])
+    next_run = merge_campus(out.record, out.campus, with_ups(draft(**second), "IT", "IT2"), names=out.names)
+    assert note in next_run.notes and next_run.campus == out.campus
     alone = merge_campus(None, draft(), with_ups(draft(**second), "IT2"))
-    assert alone.campus == draft() and alone.left_out["units"] == ["gen3", "it2", "ups"]
+    assert alone.campus == draft() and alone.names["left_out"]["units"] == ["gen3", "it2", "ups"]
     new = with_ups(draft(**second), "IT2")
     with pytest.raises(CampusMergeRefused, match="UPS “UPS”, which protects only loads that are not"):
-        merge_campus(draft(), draft(), new, left_out={**alone.left_out, "units": ["gen3", "it2"]})
+        merge_campus(draft(), draft(), new, names={"left_out": {**alone.names["left_out"], "units": ["gen3", "it2"]}})
 
 
 def test_an_element_the_user_added_stays():

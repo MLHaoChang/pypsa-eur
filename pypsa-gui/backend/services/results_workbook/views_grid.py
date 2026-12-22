@@ -213,6 +213,11 @@ def _campus_results(project) -> tuple[dict, dict] | None:
     return None if state.get("results") is None else (state, state["results"])
 
 
+def _campus_file_notes(state) -> list:
+    from services import campus_follow
+    return campus_follow.document_texts(state.get("campus_follow") or [])
+
+
 def _study_grid_code(project) -> ViewData | None:
     from services import gridspine_service as gs
     try:
@@ -267,7 +272,7 @@ def _grid_code(run, project) -> ViewData | None:
                         "hours, not a compliance certificate.", NO_PERIODS])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus changed since this study ran.")
-    d.notes += [x["text"] for x in state.get("campus_follow") or []]
+    d.notes += _campus_file_notes(state)
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -314,7 +319,7 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus changed since this study ran.")
-    d.notes += [x["text"] for x in state.get("campus_follow") or []]
+    d.notes += _campus_file_notes(state)
     cost = res.get("cost") or []
     if cost:
         periods = {str(p) for p in _periods(n)}

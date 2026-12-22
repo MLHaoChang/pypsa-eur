@@ -9,12 +9,13 @@ campus_merge``): a value the app wrote follows, a value the user typed stays
 and is named (owner decisions CAMPUS-NEW-UNIT-1, CAMPUS-RATING-1).
 
 - ``campus_electrical/campus_drafted.json`` (``RECORD_FILE``) is what the app
-  last wrote: ``{"campus": <mapping>, "left_out": {section: names}}``. A file
-  that equals the mapping was not typed; ``left_out`` names what the project
-  has and the file goes without.
+  last wrote: ``{"campus": <mapping>, "left_out": …, "restored": …}``. A file
+  that equals the mapping was not typed; the other two are the merge's
+  ``names``, ``{section: names}`` each.
 - ``run/campus_follow.json`` (``NOTES_FILE``) holds the sentences of the run:
-  ``{"lines": [{kind, check, text}]}``. They are written once, here; the panel,
-  the reports, the compliance pack and the assistant print them.
+  ``{"lines": [{kind, check, text, all}]}``. They are written once, here; the
+  panel, the reports, the compliance pack and the assistant print them.
+  ``all`` is every name, for a sentence that counts some of them.
 - ``campus_electrical/campus_input_before_update.yaml`` (``BACKUP_FILE``) is
   the campus file as it was before its first update without a record. It is
   never overwritten.
@@ -44,6 +45,7 @@ BACKUP_FILE = "campus_input_before_update.yaml"
 MAX_RECORD_BYTES = 4 * ce.MAX_CAMPUS_BYTES
 MAX_DEPTH = 12
 SECTIONS = ("buses", "transformers", "cables", "units")
+NAMES = ("left_out", "restored")
 
 #: The names one sentence lists before it counts the rest.
 MOST_NAMED = 5
@@ -61,7 +63,7 @@ class FollowRefused(ce.ContractError):
 @dataclass
 class Plan:
     """``old``: the campus file's text as read; ``text``: what it becomes
-    (``old`` itself when nothing changes); ``record`` and ``left_out``: the next record;
+    (``old`` itself when nothing changes); ``record`` and ``names``: the next record;
     ``lines``: the sentences; ``changes``: the cuts loop's list
     (``{unit, field, from, to}``, ``{unit, added: True}``)."""
 
@@ -69,7 +71,7 @@ class Plan:
     text: str
     spec: dict
     record: dict
-    left_out: dict
+    names: dict
     lines: list
     changes: list
     first: bool
@@ -108,14 +110,12 @@ def _well_formed(campus) -> bool:
     return True
 
 
-def _well_named(left_out) -> bool:
-    return isinstance(left_out, dict) and all(
-        isinstance(names, list) and all(isinstance(x, str) for x in names) for names in left_out.values()
-    )
+def _names(v) -> bool:
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
 
 def read_record(project) -> tuple[dict | None, bool]:
-    """``(record, unreadable)``, the record as ``{campus, left_out}``. The file
+    """``(record, unreadable)``, the record as ``{campus, left_out, restored}``. The file
     may come from an imported bundle, so one that holds anything else is no
     record at all."""
     path = ce.campus_dir(project) / RECORD_FILE
@@ -129,13 +129,14 @@ def read_record(project) -> tuple[dict | None, bool]:
         return None, True
     if not isinstance(data, dict):
         return None, True
-    record = {"campus": data.get("campus"), "left_out": data.get("left_out", {})}
-    return (record, False) if _well_formed(record["campus"]) and _well_named(record["left_out"]) else (None, True)
+    record = {"campus": data.get("campus"), **{k: data.get(k, {}) for k in NAMES}}
+    named = all(isinstance(record[k], dict) and all(map(_names, record[k].values())) for k in NAMES)
+    return (record, False) if named and _well_formed(record["campus"]) else (None, True)
 
 
-def write_record(project, campus: dict, left_out: dict | None = None) -> None:
+def write_record(project, campus: dict, names: dict | None = None) -> None:
     """The caller holds ``campus_lock``."""
-    text = json.dumps({"campus": campus, "left_out": left_out or {}})
+    text = json.dumps({"campus": campus, **dict.fromkeys(NAMES, {}), **(names or {})})
     atomic_write_text(ce.campus_dir(project) / RECORD_FILE, text)
 
 
@@ -177,7 +178,7 @@ def plan(project, nc) -> Plan:
                 spec,
                 island=island,
                 layout=layout,
-                left_out=record and record["left_out"],
+                names=record and {k: record[k] for k in NAMES},
             )
         except ce.cs.CampusMergeRefused as exc:
             raise FollowRefused(f"{exc} {REDRAFT}") from exc
@@ -192,7 +193,7 @@ def plan(project, nc) -> Plan:
         )
     lines = _lines(done, no_record=record is None, unreadable=unreadable, spec=merged)
     return Plan(
-        old, text, merged, done.record, done.left_out, lines, _changes(done.notes), first=record is None and changed
+        old, text, merged, done.record, done.names, lines, _changes(done.notes), first=record is None and changed
     )
 
 
@@ -208,7 +209,7 @@ def write(project, p: Plan) -> bool:
             atomic_write_text(d / BACKUP_FILE, p.old)
         if p.text != p.old:
             ce._write_campus(project, p.text)
-        write_record(project, p.record, p.left_out)
+        write_record(project, p.record, p.names)
     return True
 
 
@@ -382,32 +383,37 @@ def _tie(x) -> str | None:
     return None
 
 
-def _listed(names) -> str:
-    """The names in a sentence: five at most, then how many more."""
+def _listed(names, rest="") -> str:
+    """The names in a sentence: five at most, then how many more and ``rest``."""
     more = len(names) - MOST_NAMED
-    names = [*names[:MOST_NAMED], *([f"{more} more"] if more > 0 else [])]
+    names = [*names[:MOST_NAMED], *([f"{more} more{rest}"] if more > 0 else [])]
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
-def _left_out(notes) -> str | None:
-    """What the project has and the campus file goes without: units first, a
-    unit that the layout splits once."""
+def _left_out(notes) -> dict | None:
+    """What the project has and the campus file goes without, as ``{text,
+    all}``: units first, the largest first, a unit that the layout splits once."""
     sizes = {}
-    for x in sorted((x for x in notes if x["what"] == "left_out"), key=lambda x: _LEFT_ORDER.index(x["section"])):
-        key = x["section"], x["name"]
-        sizes[key] = sizes.get(key, 0.0) + (x["to"] or 0.0)
+    for x in notes:
+        if x["what"] == "left_out":
+            key = x["section"], x["name"]
+            sizes[key] = sizes.get(key, 0.0) + (x["to"] or 0.0)
     if not sizes:
         return None
+    ordered = sorted(sizes.items(), key=lambda x: (_LEFT_ORDER.index(x[0][0]), -x[1]))
     names = [
         f"“{name}” ({_value(mw, 'MW')})" if section == "units" else f"the {WORD[section]} “{name}”"
-        for (section, name), mw in sizes.items()
+        for (section, name), mw in ordered
     ]
+    units = [mw for (section, _), mw in ordered if section == "units"]
+    of_units = f", {_value(sum(units), 'MW')} of units together" if units else ""
     one = len(names) == 1
-    return (
-        f"The grid checks leave out {_listed(names)}, because {'it is' if one else 'they are'} not in the campus file. "
-        f"To include {'it, add it' if one else 'them, add them'} in the Text view, or draft the file again, which "
-        "replaces your edits."
+    text = (
+        f"The grid checks leave out {_listed(names, f' ({len(names)} in all{of_units})')}, because "
+        f"{'it is' if one else 'they are'} not in the campus file. To include {'it, add it' if one else 'them, add them'}"
+        " in the Text view, or draft the file again, which replaces your edits."
     )
+    return {"text": text, "all": names}
 
 
 def kept_ratings(changes) -> str | None:
@@ -433,8 +439,8 @@ def kept_ratings(changes) -> str | None:
 def _lines(done, *, no_record, unreadable, spec) -> list:
     out = []
 
-    def line(kind, text, check=False):
-        out.append({"kind": kind, "check": check, "text": text})
+    def line(kind, text, check=False, **more):
+        out.append({"kind": kind, "check": check, "text": text, **more})
 
     updated = _of_element(done.notes, "updated")
     removed = [x for x in done.notes if x["what"] == "removed"]
@@ -470,8 +476,18 @@ def _lines(done, *, no_record, unreadable, spec) -> list:
     for what, text in ties:
         if what == "counted_closed":
             line(what, text, True)
-    if text := _left_out(done.notes):
-        line("left_out", text, True)
+    if left := _left_out(done.notes):
+        line("left_out", check=True, **left)
+    for x in done.notes:
+        if x["what"] == "unprotected":
+            one = len(x["to"]) == 1
+            loads = _listed([f"“{load}”" for load in x["to"]])
+            line(
+                "unprotected",
+                f"The UPS “{x['name']}” does not protect {loads} in the grid checks, because "
+                f"{'that load is' if one else 'those loads are'} not in the campus file.",
+                True,
+            )
     for text in done.balance:
         line("balance", f"{text[0].upper()}{text[1:]}.", True)
     for what, text in ties:
@@ -506,10 +522,21 @@ def write_lines(run_dir, lines) -> None:
     (run_dir / NOTES_FILE).write_text(json.dumps({"lines": lines}, ensure_ascii=False))
 
 
+def document_texts(lines) -> list:
+    """The sentences for a document. Its reader cannot open the panel, so one
+    that counts some names is followed by all of them, one each."""
+    out = []
+    for x in lines:
+        out.append(x["text"])
+        if len(x.get("all", ())) > MOST_NAMED:
+            out += [f"Left out of the grid checks: {name}." for name in x["all"]]
+    return out
+
+
 def run_texts(project) -> list:
-    """The sentences of the project's last run, for every reader that prints
+    """The sentences of the project's last run, for every document that prints
     its verdicts."""
-    return [x["text"] for x in read_lines(ce.campus_dir(project) / "run")]
+    return document_texts(read_lines(ce.campus_dir(project) / "run"))
 
 
 def read_lines(run_dir) -> list:
@@ -525,6 +552,7 @@ def read_lines(run_dir) -> list:
     lines = data.get("lines") if isinstance(data, dict) else None
     return [
         {"kind": str(x.get("kind")), "check": x.get("check") is True, "text": x["text"]}
+        | ({"all": x["all"]} if _names(x.get("all")) else {})
         for x in (lines if isinstance(lines, list) else [])
         if isinstance(x, dict) and isinstance(x.get("text"), str)
     ]
