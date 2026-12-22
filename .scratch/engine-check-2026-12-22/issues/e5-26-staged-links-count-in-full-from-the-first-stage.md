@@ -1,0 +1,14 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# E5-26 · A link built in stages counts at its full size from the first stage
+
+Status: ready-for-agent
+
+Rank A. Found while building E8-15, confirmed by the engine review.
+
+**What happened.** `activity.vintage_breakdown` read the sizes per period of generators and storage units only. A link (grid connection, converter, heat pump, electrolyser, cable, the two links of a split battery) or a store with sizes per period counted at the sum of its stages in every period. A link of 10 MW from 2030 plus 20 MW from 2040 read [30, 30] instead of [10, 30], so the hours of unserved load in the first stage came out too low.
+
+**Fix.** The same reader now covers links and stores. A split battery carries its own MWh per period, so cells added later behind the same converters count from their own year.
+
+**Templates.** None has sizes per period (their stages are separate assets with a build year), before or after the solve.

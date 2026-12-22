@@ -285,6 +285,9 @@ def network_fingerprint(n) -> str:
         import json
         h.update(b"\x1dvintage_results")
         h.update(json.dumps(vr, sort_keys=True, default=str).encode())
+        # A block from before Links and Stores were read per period is out of date.
+        if vr.get("Link") or vr.get("Store"):
+            h.update(b"\x1dlinks_and_stores_by_period")
     return f"{FINGERPRINT_VERSION}:{h.hexdigest()}"
 
 

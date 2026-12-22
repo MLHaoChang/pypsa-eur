@@ -67,7 +67,9 @@ import math
 import numpy as np
 import pandas as pd
 
-_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit"}
+_CLASS_OF_COMP = {"generators": "Generator", "storage_units": "StorageUnit", "links": "Link", "stores": "Store"}
+#: The restore writes a vintage's size as ``p_nom_opt`` for every class; a Store's own total is its ``e_nom_opt``.
+_SIZE_OPT = {"stores": "e_nom_opt"}
 _REL = 1e-9
 _ABS = 1e-6
 #: a series is "constant" when every block is within this of the maximum
@@ -151,7 +153,7 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
-    the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
+    the row's ``p_nom_opt`` (a Store's ``e_nom_opt``). ``lifetime`` falls back to the parent's finite
     positive lifetime, else ``inf`` (module docstring)."""
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
@@ -187,8 +189,8 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
             lt = fallback_lt
         vintages.append((by, max(opt, 0.0), lt))
     total = initial + sum(v[1] for v in vintages)
-    p_nom_opt = _row_value(row, "p_nom_opt")
-    if p_nom_opt is None or not math.isclose(total, p_nom_opt, rel_tol=_REL, abs_tol=_ABS):
+    solved = _row_value(row, _SIZE_OPT.get(comp, "p_nom_opt"))
+    if solved is None or not math.isclose(total, solved, rel_tol=_REL, abs_tol=_ABS):
         return None
     return {"initial": initial, "vintages": vintages}
 
@@ -221,10 +223,11 @@ class ActivityContext:
         """§1's rule, one value per block label. A non-integer label (the
         flat axis's ``"ALL"``) takes the plain rule: there is no period to
         compare a build year against, so the vintage line does not apply and
-        the static ``active`` column decides alone."""
+        the static ``active`` column decides alone. MW; a Store's MWh."""
         from services.adequacy.copt import solved_capacity
+        from services.solver.storage_inventory import energy_capacity
 
-        base = float(solved_capacity(row))
+        base = energy_capacity(row) if self.comp == "stores" else float(solved_capacity(row))
         bd = vintage_breakdown(self.n, self.comp, name, row)
         out: list[float] = []
         for P in self.labels:
