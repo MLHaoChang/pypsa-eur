@@ -819,12 +819,14 @@ def test_the_completed_payload_carries_the_studys_own_shape(
         "solve_status",
         "condition",
         "cost_eur",
+        "cost_reason",
         "ens_mwh",
         "cap_mwh",
         "binding",
         "plateau",
         "mc",
     }
+    assert row["cost_reason"] is None
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
     assert set(row["mc"]["by_period"]) == {"ALL"}

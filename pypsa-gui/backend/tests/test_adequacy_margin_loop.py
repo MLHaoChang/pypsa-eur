@@ -1046,8 +1046,8 @@ def test_no_payload_field_anywhere_carries_an_x_value(
         stubs.m_tight * (1.0 + STEP_OVERSHOOT))
     assert body["final"]["lever_value"] == pytest.approx(body["lever_star"])
     assert set(body["iterations"][0]) == {
-        "lever_value", "solve_status", "condition", "cost_eur", "ens_mwh",
-        "cap_mwh", "binding", "plateau", "mc"}
+        "lever_value", "solve_status", "condition", "cost_eur", "cost_reason",
+        "ens_mwh", "cap_mwh", "binding", "plateau", "mc"}
 
     forbidden_keys = {"eps_permyriad", "eps_star", "eps0", "x", "x0",
                       "x_star", "ens_cap_permyriad"}
