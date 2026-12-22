@@ -273,43 +273,46 @@
   "by_period": {
    "P1": {
     "eue_ci": [
-     128.31066361410154,
-     236.30902661657495
+     132.35623488967997,
+     182.30984511533825
     ],
     "eue_mwh": 182.30984511533825,
     "lole_ci": [
-     9.651965944815398,
-     16.223034055184602
+     9.86231610654604,
+     12.9375
     ],
     "lole_hours": 12.9375
    },
    "P2": {
     "eue_ci": [
-     71.74567728436617,
-     155.95256344434125
+     75.70601518846483,
+     166.85439407271477
     ],
     "eue_mwh": 113.84912036435371,
     "lole_ci": [
-     5.835722162315417,
-     11.039277837684583
+     6.038840283211999,
+     12.665769317380482
     ],
     "lole_hours": 8.4375
    }
   },
   "converged": true,
   "eue_ci": [
-   232.89691311675568,
-   359.42101784262826
+   236.2927134093062,
+   299.8299688831024
   ],
   "eue_mwh": 296.158965479692,
   "event_h": 0.9609375,
   "horizon_years": 0.01643835616438356,
   "lole_ci": [
-   17.437538889080933,
-   25.312461110919067
+   17.619370839991856,
+   22.623226049939646
   ],
   "lole_hours": 21.375,
   "n_samples": 64,
+  "range_basis": {
+   "form": "table"
+  },
   "resolution_floor_h": 0.015625,
   "time_basis": "hours_per_horizon",
   "warning": "Sequential MC results rest on ONE weather realisation (the modelled horizon's profiles \u2014 no inter-annual variability); unit outages are drawn INDEPENDENT of one another (no common-mode or cold-snap-correlated derating); and demand response is EXCLUDED as a resource (DSR slacks are excluded as slacks here, but in the LP they serve demand \u2014 so part of any MC-vs-LP-proxy gap is a missing resource, not foresight)."

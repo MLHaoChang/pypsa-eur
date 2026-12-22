@@ -162,7 +162,11 @@ def test_each_mutation_moves_eue_by_the_hand_delta(seam, mutation, kw, delta):
     assert zonal_oracle(n, cap)['eue'] == pytest.approx(256230.0 + delta, abs=1e-6), mutation
     cert = certify(seam, n, cap)
     assert cert['eue_mwh'] == pytest.approx(256230.0 + delta, rel=EUE_REL), mutation
-    assert cert['eue_ci'][0] == cert['eue_ci'][1] == cert['eue_mwh']
+    # E4-04: the upper end reads the import in whole MW, rounded down: 22 of
+    # Z1's 22.5 MW in its two Link-bound hours.
+    rounded = 2 * 1095 * 0.5 if mutation == 'Z1' else 0.0
+    assert cert['eue_ci'][0] == cert['eue_mwh']
+    assert cert['eue_ci'][1] == pytest.approx(cert['eue_mwh'] + rounded, rel=EUE_REL)
 
 
 # The engine layer: GK A's per-draw and per-hour checks, which the chat

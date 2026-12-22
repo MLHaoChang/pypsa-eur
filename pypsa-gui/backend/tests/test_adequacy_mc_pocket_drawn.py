@@ -82,7 +82,8 @@ def test_a_pocket_needs_every_feeder_out_to_count():
 
 
 def test_a_result_without_pockets_has_no_new_key():
-    # GK A C4: a pocket-free result has exactly master's keys.
+    # GK A C4: a pocket-free result has exactly master's keys, and since E4-04
+    # where its range comes from.
     assert sorted(mc_adequacy(_inputs(), draws=DRAWS, seed=4)) == [
         "by_period",
         "converged",
@@ -93,6 +94,7 @@ def test_a_result_without_pockets_has_no_new_key():
         "lole_ci",
         "lole_hours",
         "n_samples",
+        "range_basis",
         "resolution_floor_h",
         "time_basis",
         "warning",
@@ -105,9 +107,11 @@ def test_a_block_function_stand_in_gets_no_sink_and_no_key():
     inputs = _inputs(pockets=(_pocket(qs=(0.3,)),))
     seen = []
 
-    def stand_in(inp, *, draws, seed):
+    def stand_in(inp, *, draws, seed, storage_enabled=True):
         seen.append(draws)
-        return _simulate_blocks(inp, draws=draws, seed=seed)
+        return _simulate_blocks(
+            inp, draws=draws, seed=seed, storage_enabled=storage_enabled
+        )
 
     res = mc_adequacy(inputs, draws=DRAWS, seed=5, cov_target=1.0, blocks_fn=stand_in)
     assert seen and "pocket_cut_cells_drawn" not in res
@@ -119,7 +123,9 @@ def test_the_draws_are_masters_bit_for_bit():
         _inputs(pockets=(_pocket(qs=(0.3,)),)), draws=50, seed=5, cov_target=1.0
     )
     assert res["lole_hours"] == 185.7
-    assert list(res["lole_ci"]) == [172.28040298667653, 199.11959701332344]
+    # E4-04: the range is its own (test_adequacy_mc_range.py), around the mean.
+    lo, hi = res["lole_ci"]
+    assert 0.0 < lo < res["lole_hours"] <= hi
     assert res["eue_mwh"] == 928.5
     assert res["pocket_cut_cells_drawn"]["it"] > 0
 

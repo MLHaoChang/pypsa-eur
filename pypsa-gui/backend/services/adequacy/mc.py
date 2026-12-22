@@ -1621,9 +1621,7 @@ def _mean_ci(values: np.ndarray) -> tuple:
 
 
 def _cov(mean: float, sem: float) -> float:
-    """CoV of the MEAN. A mean of exactly zero with zero spread is not
-    "unconverged": every draw agreed, and the honest statement about it is the
-    resolution floor, not another thousand draws."""
+    """CoV of the MEAN."""
     if mean > 0.0:
         return sem / mean
     return 0.0 if sem == 0.0 else float("inf")
@@ -1665,7 +1663,7 @@ def clock_field(inputs: MCInputs, extra=()) -> dict:
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
-                **sim_kwargs) -> dict:
+                zonal=None, ranged: bool = True, **sim_kwargs) -> dict:
     """
     Batch until ``CoV(mean LOLE) ≤ cov_target`` or ``max_draws`` (spec §2.5).
 
@@ -1694,7 +1692,13 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     aggregation above in ONE place. Only the EH zonal path
     (``mc_zonal.zonal_mc_adequacy``) passes it; it must return the
     ``_simulate_blocks`` shape for ``inputs.periods``. Every existing call
-    site omits it and is unchanged bit for bit.
+    site omits it and is unchanged bit for bit. ``zonal`` is its
+    ``ZonalInputs``, for the range.
+
+    The 95 % ranges are ``mc_range``'s (E4-04): they count outages no draw
+    contained. That needs every draw a second time without storage, so ELCC's
+    probes, which read only the mean, pass ``ranged=False`` and get None for
+    each range. A run without any shortfall is not converged.
     """
     simulate_blocks = _simulate_blocks if blocks_fn is None else blocks_fn
     seq = seed if isinstance(seed, np.random.SeedSequence) \
@@ -1709,7 +1713,19 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     n_total = 0
     converged = False
     lole_all = np.zeros(0)
-    eue_all = np.zeros(0)
+    bare: dict = {lab: ([], []) for lab in labels}
+    sides = (inputs, *(a.grid for a in getattr(zonal, "areas", ())
+                       if a.grid is not None))
+    stores = (sim_kwargs.get("storage_enabled", True)
+              and any(s.storage for s in sides))
+    bare_kw = {**sim_kwargs, "storage_enabled": False,
+               **({"grid_storage_enabled": False} if zonal is not None else {})}
+    from services.adequacy import mc_range
+
+    table = mc_range.storeless_table(inputs, zonal) if ranged else None
+    # No outage of this fleet leaves a load short, with or without storage.
+    never = table is not None and all(
+        hi <= 0.0 for (_lo, hi), _mwh in table.ends.values())
 
     # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
     # passed only with pockets, so every other block function is unchanged.
@@ -1720,8 +1736,17 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     if drawn is not None:
         sim_kwargs = {**sim_kwargs, "pocket_drawn": drawn}
     while True:
-        blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
-                                 **sim_kwargs)
+        child = seq.spawn(1)[0]
+        again = np.random.SeedSequence(
+            entropy=child.entropy, spawn_key=child.spawn_key,
+            pool_size=child.pool_size)
+        blocks = simulate_blocks(inputs, draws=size, seed=child, **sim_kwargs)
+        if ranged:
+            z_blocks = (simulate_blocks(inputs, draws=size, seed=again, **bare_kw)
+                        if stores else blocks)
+            for lab in labels:
+                for keep, values in zip(bare[lab], z_blocks[lab]):
+                    keep.append(values)
         batch_lole = np.zeros(size, dtype=np.float64)
         batch_eue = np.zeros(size, dtype=np.float64)
         for lab in labels:
@@ -1735,9 +1760,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         n_total += size
 
         lole_all = np.concatenate(lole_parts)
-        eue_all = np.concatenate(eue_parts)
         mean_l, _ci_l, sem_l = _mean_ci(lole_all)
-        if _cov(mean_l, sem_l) <= cov_target:
+        # E4-04: no shortfall seen says nothing about a rare one yet.
+        if never or (mean_l > 0.0 and _cov(mean_l, sem_l) <= cov_target):
             converged = True
             break
         if n_total >= cap:
@@ -1764,20 +1789,30 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         if size <= 0:
             break
 
-    lole_mean, lole_ci, _ = _mean_ci(lole_all)
-    eue_mean, eue_ci, _ = _mean_ci(eue_all)
+    per_draw = {lab: tuple(np.concatenate(v) for v in parts[lab]) for lab in labels}
+    if ranged:
+        rng = mc_range.ranges(
+            inputs, table, zonal, per_draw,
+            {lab: tuple(np.concatenate(v) for v in bare[lab]) for lab in labels},
+            lambda count, child: simulate_blocks(
+                inputs, draws=count, seed=child, **bare_kw), seq)
+    else:
+        nothing = ((None, None), (None, None))
+        rng = {"total": nothing, "periods": {lab: nothing for lab in labels}}
+    lole_ci, eue_ci = rng["total"]
+    lole_mean = float(lole_all.mean())
+    eue_mean = float(np.concatenate(eue_parts).mean())
     by_period = {}
     for lab in labels:
-        p_lole = np.concatenate(parts[lab][0])
-        p_eue = np.concatenate(parts[lab][1])
+        p_lole, p_eue = per_draw[lab]
         # Phase 12c: the period's own interval, from the same per-draw
         # arrays — a per-period ELCC row must not carry the horizon's CI
         # beside a period LOLE that lies outside it (shipped-code review,
         # finding 4).
         by_period[lab] = {"lole_hours": float(p_lole.mean()),
                           "eue_mwh": float(p_eue.mean()),
-                          "lole_ci": _mean_ci(p_lole)[1],
-                          "eue_ci": _mean_ci(p_eue)[1]}
+                          "lole_ci": rng["periods"][lab][0],
+                          "eue_ci": rng["periods"][lab][1]}
 
     from services.adequacy.metrics import resolve_time_basis
 
@@ -1805,6 +1840,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # snapshot — on the weights LOLE was accumulated with and the very
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
+        # E4-04: where the range's upper end comes from (``mc_range.ranges``).
+        **({"range_basis": rng["basis"]} if ranged else {}),
         "warning": MC_WARNING_V1,
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).

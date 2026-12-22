@@ -496,6 +496,7 @@ def elcc_of_removal(inputs, *, nameplate_mw, seed, draws, reduced=None,
                            cov_target=_NEVER_CONVERGE, max_draws=n_fixed,
                            batch=batch, exclude=exclude,
                            exclude_storage=exclude_storage, stop_event=None,
+                           ranged=False,
                            extra_firm_mw=float(delta_mw), **sim_kwargs)
 
     def lole_at(delta_mw: float) -> float:

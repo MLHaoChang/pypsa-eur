@@ -846,7 +846,8 @@ def test_a_fleet_that_exactly_covers_the_load_is_not_short(caps, q, load, draws)
     res = M.mc_adequacy(sampled_fleet(_fleet_net(caps, q, load)), draws=300,
                         max_draws=draws, cov_target=0.0, seed=1)  # fmt: skip
     lo, hi = res["lole_ci"]
-    assert lo <= _enumerated_lole(caps, q, load) <= hi
+    # Without storage the upper end is the table's own sum.
+    assert lo <= _enumerated_lole(caps, q, load) <= hi * (1 + 1e-12)
 
 
 def test_a_profile_and_a_series_add_up_exactly_too():

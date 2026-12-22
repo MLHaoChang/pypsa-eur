@@ -390,4 +390,5 @@ def test_a_perfect_units_elcc_is_the_capacity_that_restores_the_lole(seam, load)
     tol = elcc.default_tol_mw(30.0)
     assert hand <= row['elcc_mw'] <= hand + tol, (row, tol)
     lo, hi = row['baseline_lole_ci']
-    assert lo <= 48 * 0.1 <= hi                  # baseline COPT: G1 out, 30 MW < load
+    # baseline COPT: G1 out, 30 MW < load; E4-04: the upper end can be the table's own sum
+    assert lo <= 48 * 0.1 <= hi * (1 + 1e-12)

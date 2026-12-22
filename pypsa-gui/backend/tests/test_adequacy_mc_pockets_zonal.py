@@ -410,7 +410,8 @@ def test_b3_a_reliable_pocket_under_the_resolution_floor_reads_below_floor():
     )
     z = _zonal((), 50.0, link_mw=500.0, pockets=(pocket,), h=168, weights=8760.0 / 168)
     res = zonal_mc_adequacy(z, draws=64, seed=2, batch=32, cov_target=1.0, max_draws=64)
-    assert res["lole_hours"] == 0.0 and tuple(res["lole_ci"]) == (0.0, 0.0)
+    # E4-04: no shortfall seen, yet one is possible.
+    assert res["lole_hours"] == 0.0 and res["lole_ci"][0] == 0.0 < res["lole_ci"][1]
     floor = res["resolution_floor_h"]
     target_h = 1e-3 * res["horizon_years"]
     assert below_floor(target_h, floor)
@@ -502,7 +503,8 @@ def _golden_zonal():
 def test_b5_the_zonal_result_without_pockets_is_masters_whole_dict():
     # GK A B5: blocks, trace and the mc_adequacy payload, pinned from master
     # 298c73bf (the generator ran this fixture there). E4-02 pinned the file
-    # again: float64 sums move EUE figures by under 1e-4 MWh and no hour.
+    # again: float64 sums move EUE figures by under 1e-4 MWh and no hour. E4-04
+    # changed the ranges in it and named their source, nothing else.
     golden = json.loads(
         (
             Path(__file__).parent / "fixtures" / "dc_coh_28_zonal_no_pocket.json"

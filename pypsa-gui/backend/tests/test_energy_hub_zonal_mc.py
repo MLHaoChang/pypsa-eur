@@ -88,7 +88,12 @@ def test_grid_with_surplus_above_the_cap_every_hour_reproduces_v1_exactly():
     for lab in v1:
         np.testing.assert_array_equal(v1[lab][0], zb[lab][0])
         np.testing.assert_array_equal(v1[lab][1], zb[lab][1])
-    assert _zonal(frozen) == _v1(frozen)
+    # E4-04: the two upper ends come from two tables, equal to their last digits.
+    two, one = _zonal(frozen), _v1(frozen)
+    for a, b in ((two, one), (two["by_period"]["ALL"], one["by_period"]["ALL"])):
+        for key in ("lole_ci", "eue_ci"):
+            assert a.pop(key) == pytest.approx(b.pop(key), rel=1e-12)
+    assert two == one
 
 
 def test_a_grid_whose_own_load_eats_its_supply_raises_lole_over_v1():

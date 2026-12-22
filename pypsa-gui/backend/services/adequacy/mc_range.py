@@ -32,11 +32,21 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import chi2
 
-__all__ = ["Storeless", "gamma_lower", "gamma_upper", "split_floor", "split_upper",
+__all__ = ["Storeless", "SPLIT_DRAWS", "largest_deficit", "ranges", "gamma_lower", "gamma_upper", "split_floor", "split_upper",
            "storeless_table", "table_mismatch", "table_upper"]
 
 #: Each end of the 95 % range may be wrong this often.
 SIDE = 0.025
+
+#: Further draws without storage for the split form: at least this many, and
+#: this many for each draw of the run, so more draws do lower its floor.
+SPLIT_DRAWS = 100_000
+SPLIT_DRAWS_PER_DRAW = 200
+#: And this many to choose its limit on, at most this many in one go.
+SPLIT_CHOICE = 20_000
+SPLIT_BATCH = 2_000
+#: Their substreams' keys, far above any batch number the run itself spawns.
+_SPLIT_KEY = 2**32 - 101
 
 
 def _gamma(mean: float, var: float, p: float) -> float:
@@ -47,12 +57,14 @@ def _gamma(mean: float, var: float, p: float) -> float:
 
 
 def gamma_lower(values, alpha: float = SIDE) -> float:
-    """Lower end of the mean of non-negative ``values``."""
+    """Lower end of the mean of non-negative ``values``, on their own spread:
+    the same as Fay and Feuer's where few draws have any, and no wider than the
+    draws are apart where most do."""
     v = np.asarray(values, dtype=np.float64)
-    if not v.size:
+    if v.size < 2:
         return 0.0
-    return min(_gamma(float(v.mean()), float((v * v).sum()) / v.size**2, alpha),
-               float(v.mean()))
+    mean = float(v.mean())
+    return min(_gamma(mean, float(v.var(ddof=1)) / v.size, alpha), mean)
 
 
 def gamma_upper(total: float, squares: float, n: int, event: float,
@@ -118,8 +130,11 @@ def storeless_table(inputs, zonal=None) -> Storeless | None:
 
     areas = [] if zonal is None else list(zonal.areas)
     sides = [inputs, *(a.grid for a in areas if a.grid is not None)]
-    if any(getattr(s, k, ()) for s in sides
-           for k in ("pockets", "common_cause", "planned_out")):
+    if any(getattr(s, k, ()) for s in sides for k in ("common_cause", "planned_out")):
+        return None
+    # A pocket is only cut off while every feeder is out.
+    if any(all(float(q) > 0.0 for _n, q, _m in p.feeders)
+           for s in sides for p in s.pockets):
         return None
     load = np.asarray(inputs.residual, dtype=np.float64)
     netted: list = []
@@ -208,3 +223,76 @@ def split_upper(x, zx, z, z_choose, period: float, alpha: float = SIDE) -> float
     limits = np.unique(np.concatenate([[0.0], np.quantile(pick, shares)]))
     c = min(limits, key=lambda c: bound(pick * (pick <= c), pick * (pick > c), c))
     return bound(x * (zx <= c), z * (z > c), c)
+
+
+def _more_draws(simulate_bare, labels, count: int, seq) -> dict:
+    """``{label: (hours, MWh)}`` of ``count`` more draws without storage."""
+    parts: dict = {lab: ([], []) for lab in labels}
+    while count > 0:
+        size = min(count, SPLIT_BATCH)
+        blocks = simulate_bare(size, seq.spawn(1)[0])
+        for lab in labels:
+            for keep, values in zip(parts[lab], blocks[lab]):
+                keep.append(values)
+        count -= size
+    return {lab: tuple(np.concatenate(v) for v in p) for lab, p in parts.items()}
+
+
+def ranges(inputs, table, zonal, x: dict, z: dict, simulate_bare, seed) -> dict:
+    """The ranges of a run. ``x`` and ``z``: ``{label: (hours, MWh)}`` per draw
+    with and without storage; ``table``: ``storeless_table``'s answer;
+    ``simulate_bare(draws, seed)`` draws more without storage.
+
+    An upper end is never below the draws' own mean, so no figure lies outside
+    its range. ``{"total": ((lo, hi), (lo, hi)), "periods": {label: …}, "basis": …}``.
+    ``basis``: ``form`` ("table" / "split"), and for the split ``draws`` and
+    ``floor`` (hours, MWh). Where the draws and the table disagree every upper
+    end is None and ``mismatch`` holds the two figures without storage."""
+    labels = [b[0] for b in inputs.periods]
+    n = len(next(iter(x.values()))[0])
+
+    def total(parts):
+        return tuple(np.sum([parts[lab][m] for lab in labels], axis=0) for m in (0, 1))
+
+    x = {**x, None: total(x)}
+    z = {**z, None: total(z)}
+    lower = {k: tuple(gamma_lower(v) for v in pair) for k, pair in x.items()}
+    if table is not None:
+        ends = {**table.ends, None: tuple(
+            tuple(sum(table.ends[lab][m][e] for lab in labels) for e in (0, 1))
+            for m in (0, 1))}
+        # Standard deviations of parts of one draw add up at most.
+        sd = {**table.sd, None: tuple(
+            sum(table.sd[lab][m] for lab in labels) for m in (0, 1))}
+        basis: dict = {"form": "table"}
+        if any(table_mismatch(ends[k][m], sd[k][m], z[k][m])
+               for k in z for m in (0, 1)):
+            basis["mismatch"] = {
+                "draws_lole_h": float(z[None][0].mean()), "table_lole_h": ends[None][0][1],
+                "draws_eue_mwh": float(z[None][1].mean()), "table_eue_mwh": ends[None][1][1]}
+            upper = {k: (None, None) for k in x}
+        else:
+            upper = {k: tuple(table_upper(ends[k][m][1], x[k][m], z[k][m])
+                              for m in (0, 1)) for k in x}
+    else:
+        many = max(SPLIT_DRAWS, SPLIT_DRAWS_PER_DRAW * n)
+        own, pick = (np.random.SeedSequence(entropy=seed.entropy,
+                                            spawn_key=(*seed.spawn_key, key))
+                     for key in (_SPLIT_KEY, _SPLIT_KEY - 1))
+        more = _more_draws(simulate_bare, labels, many, own)
+        choose = _more_draws(simulate_bare, labels, SPLIT_CHOICE, pick)
+        more[None], choose[None] = total(more), total(choose)
+        w = np.asarray(inputs.weights, dtype=np.float64)
+        w = np.where(w > 0.0, w, 0.0)
+        most = (w, w * largest_deficit(inputs, zonal))
+        top = {lab: tuple(float(v[a:b].sum()) for v in most)
+               for lab, a, b in inputs.periods}
+        top[None] = tuple(sum(top[lab][m] for lab in labels) for m in (0, 1))
+        upper = {k: tuple(split_upper(x[k][m], z[k][m], more[k][m], choose[k][m], top[k][m])
+                          for m in (0, 1)) for k in x}
+        basis = {"form": "split", "draws": many,
+                 "floor": [split_floor(top[None][m], many) for m in (0, 1)]}
+    out = {k: tuple(
+        (lo, None if hi is None else max(hi, float(v.mean())))
+        for lo, hi, v in zip(lower[k], upper[k], x[k])) for k in x}
+    return {"total": out.pop(None), "periods": out, "basis": basis}

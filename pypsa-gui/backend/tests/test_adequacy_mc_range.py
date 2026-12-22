@@ -216,3 +216,70 @@ def test_storage_only_ever_takes_shortfall_away(step):
             for label in ("P1", "P2"):
                 for a, b in zip(x[label], zz[label]):
                     assert (a <= b + 1e-6).all()
+
+
+def _goal(res, target):
+    from services.adequacy.lole_verdict import lole_verdict
+
+    n = res["n_samples"]
+    return lole_verdict(res["lole_hours"], res["lole_ci"], target, None, n, 2000)
+
+
+@pytest.mark.parametrize("case, seed, true", [(_case_a, 2, 0.48), (_case_b, 3, 0.2846)])
+def test_a_run_that_saw_nothing_does_not_confirm_a_goal(case, seed, true):
+    # The rare-outages builder's cases: both gave 0 to 0 and "pass".
+    res = M.mc_adequacy(case(), draws=500, max_draws=500, seed=seed)
+    assert res["lole_hours"] == 0.0 and not res["converged"]
+    assert res["lole_ci"][0] == 0.0
+    assert res["lole_ci"][1] == pytest.approx(true, rel=1e-3)
+    assert res["range_basis"] == {"form": "table"}
+    assert not _goal(res, 0.1)["confident"]
+
+
+def test_the_ranges_leave_the_draws_as_they_were():
+    z = _two_areas(5)
+    kw = dict(draws=100, max_draws=300, batch=100, cov_target=1e-9, seed=4)
+    for run in (lambda **k: M.mc_adequacy(z.hub, **kw, **k),
+                lambda **k: Z.zonal_mc_adequacy(z, **kw, **k)):  # fmt: skip
+        with_, without = run(), run(ranged=False)
+        for key in ("lole_hours", "eue_mwh", "n_samples", "event_h"):
+            assert with_[key] == without[key]
+        assert without["lole_ci"] == (None, None) and "range_basis" not in without
+        for lab, row in with_["by_period"].items():
+            assert row["lole_hours"] == without["by_period"][lab]["lole_hours"]
+            lo, hi = row["lole_ci"]
+            assert lo <= row["lole_hours"] <= hi
+        assert with_["range_basis"] == {"form": "table"}
+
+
+def test_without_a_table_the_split_draws_more(monkeypatch):
+    monkeypatch.setattr(RG, "SPLIT_DRAWS", 1000)
+    monkeypatch.setattr(RG, "SPLIT_DRAWS_PER_DRAW", 20)
+    monkeypatch.setattr(RG, "SPLIT_CHOICE", 500)
+    event = types.SimpleNamespace(name="ev", q=0.05, mttr_hours=5.0, members=(0,))
+    inp = _inputs([("u", 5.0, 0.1, 20.0)], [5.0] * 100, common_cause=(event,))
+    res = M.mc_adequacy(inp, draws=100, max_draws=100, seed=1)
+    assert res["range_basis"]["form"] == "split"
+    assert res["range_basis"]["draws"] == 2000
+    assert res["range_basis"]["floor"][0] == pytest.approx(4.382 * 100 / 2000, rel=1e-3)
+    assert res["range_basis"]["floor"][1] == pytest.approx(4.382 * 500 / 2000, rel=1e-3)
+    assert res["lole_ci"][0] < res["lole_hours"] < res["lole_ci"][1]
+
+
+def test_another_fleet_than_the_tables_gives_no_upper_end(monkeypatch):
+    inp = _inputs([("u", 5.0, 0.1, 20.0)], [5.0] * 100)
+    other = RG.storeless_table(_inputs([("u", 5.0, 0.4, 20.0)], [5.0] * 100))
+    monkeypatch.setattr(RG, "storeless_table", lambda *_a: other)
+    res = M.mc_adequacy(inp, draws=500, max_draws=500, seed=1)
+    assert res["lole_ci"][1] is None and res["eue_ci"][1] is None
+    assert res["by_period"]["ALL"]["lole_ci"][1] is None
+    gap = res["range_basis"]["mismatch"]
+    assert gap["table_lole_h"] == pytest.approx(40.0)
+    assert gap["draws_lole_h"] == res["lole_hours"]
+
+
+def test_a_fleet_that_cannot_fall_short_is_done_at_once():
+    inp = _inputs([("a", 5.0, 0.1, 20.0), ("sure", 5.0, 0.0, 20.0)], [5.0] * 100)
+    res = M.mc_adequacy(inp, draws=50, max_draws=500, seed=1)
+    assert res["converged"] and res["n_samples"] == 50
+    assert res["lole_ci"] == (0.0, 0.0)

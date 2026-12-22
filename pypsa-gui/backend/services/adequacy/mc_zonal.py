@@ -540,7 +540,7 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
     _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
 
     res = mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
-                      batch=batch, stop_event=stop_event, blocks_fn=_blocks,
+                      batch=batch, stop_event=stop_event, blocks_fn=_blocks, zonal=z,
                       **kw, **sim_kwargs)
     # E4-03: the step note names the grid side's fast repairs too.
     res.update(clock_field(z.hub, [

@@ -390,7 +390,7 @@ def elcc_of_portfolio(inputs, members, *, seed, draws, cov_target: float = 0.05,
     zero_probe = mc_adequacy(
         reduced, draws=draws, seed=seed, cov_target=_NEVER_CONVERGE,
         max_draws=n_fixed, batch=batch, exclude=frozenset(exclude),
-        extra_firm_mw=0.0, stop_event=None, **sim_kwargs)
+        extra_firm_mw=0.0, stop_event=None, ranged=False, **sim_kwargs)
 
     rows: list[dict] = []
     for label, start, end in inputs.periods:
