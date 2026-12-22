@@ -565,9 +565,9 @@ def bundle_figures(forks: list[dict]) -> list[dict]:
                 cost = _finite((result.get("lifecycle_cost") or {}).get("total"))
                 if cost is None:
                     reason = "no lifecycle cost: the planning table has no total"
-                elif (state.get("network") or {}).get(
+                elif (state.get("network") or {}).get("start_costs") and not result.get(
                     "start_costs"
-                ) and not result.get("start_costs"):
+                ):
                     cost, reason = None, START_COSTS_REASON
         skipped = _skipped_before_planning(f.get("state"))
         out.append(
