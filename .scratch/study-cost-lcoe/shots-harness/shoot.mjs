@@ -20,6 +20,8 @@ function noCost(rep){ if(!rep?.sections) return rep
   return rep }
 const H='Hydrogen hub 2',D='Data centre 2'
 const J=[
+ // First, on the project seeded last: opening another drops the study's solve, and Summary then shows only the verdict.
+ ['3-summary-cost-not-established',D,'summary','light',true,null],
  ['4-guided-results-product-short',H,'results','light',false,'hub-results-headline'],
  ['4-guided-results-product-short-dark',H,'results','dark',false,'hub-results-headline'],
  ['4-review-delivery-not-met',H,'improve','light',false,null],
@@ -29,7 +31,6 @@ const J=[
  ['3-expert-frontier-cost-not-established',D,'eh','light',true,'eh-frontier'],
  ['3-frontier-cost-not-established',D,'frontier','light',true,null],
  ['3-front-cost-not-established',D,'front','light',true,null],
- ['3-summary-cost-not-established',D,'summary','light',true,null],
  ['5-guided-old-project',D,'results','light',false,'hub-results-headline'],
  ['5-expert-old-project',D,'eh','light',false,null],
 ]
