@@ -594,6 +594,21 @@ def test_the_step_is_the_records_own(tmp_path):
         assert judge_pack(pack, PROFILE, RATINGS)["cases"][0]["status"] == status
 
 
+def test_a_hole_in_the_record_does_not_widen_its_step(tmp_path):
+    """2 ms short on 1 ms steps is cut, though the mean and the longest step are over 2 ms."""
+    pack = _pack2(tmp_path, [FAULT])
+    keep = (T <= 0.4) | ((T >= 1.2) & (T <= 1.498 + 1e-9))
+    ch = {**_recovering(0.03), "connected": ("status", np.ones_like(T))}
+    _csv(
+        pack / "results" / f"{FAULT_ID}.csv",
+        {k: (u, v[keep]) for k, (u, v) in ch.items()},
+        T[keep],
+    )
+    steps = np.diff(T[keep])
+    assert np.median(steps) < 0.002 < np.mean(steps)
+    assert judge_pack(pack, PROFILE, RATINGS)["cases"][0]["status"] == "unknown"
+
+
 @pytest.mark.parametrize("samples", [0, 1])
 @pytest.mark.parametrize("case", [FAULT, P_STEP, F_STEP], ids=lambda c: c.kind)
 def test_a_record_without_a_step_is_unknown_by_name(tmp_path, case, samples):

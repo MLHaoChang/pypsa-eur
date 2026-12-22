@@ -53,7 +53,7 @@ def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> None:
 
 def check_pf_buses(pf: pd.DataFrame, label: str) -> None:
     """``check_pf_rows`` for a bus export, which also lists each bus once and
-    gives none a voltage of 0. Buses are named as the file names them."""
+    gives none a voltage of 0 or so near it that the relative error overflows. Buses are named as the file names them."""
     check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
     if "bus_name" not in pf.columns:
         return
@@ -62,9 +62,10 @@ def check_pf_buses(pf: pd.DataFrame, label: str) -> None:
         raise ContractError(f"{label}: bus_name {', '.join(map(str, twice))} is listed more than once")
     if "vm_pu" not in pf.columns:
         return
-    zero = pf["bus_name"][pf["vm_pu"] == 0]
-    if len(zero):  # the relative error has no value there
-        raise ContractError(f"{label}: vm_pu at {zero.iloc[0]} is 0: a de-energised bus cannot be compared")
+    zero = np.flatnonzero(pd.to_numeric(pf["vm_pu"]).abs() < np.finfo(float).tiny)
+    if zero.size:  # the relative error has no finite value there
+        raise ContractError(f"{label}: vm_pu at {pf['bus_name'].iloc[zero[0]]} is {pf['vm_pu'].iloc[zero[0]]:g}: "
+                            "a de-energised bus cannot be compared")
 
 
 def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:

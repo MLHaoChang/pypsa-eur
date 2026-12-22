@@ -150,13 +150,14 @@ GOOD_BRANCH = BRANCH_HEADER + "BUS_01,BUS_02,1,120.5,11.0,40.2\nBUS_02,BUS_03,1,
     (GOOD_BUS.replace("1.0098", ""), ("vm_pu", "BUS_03", "blank")),
     (GOOD_BUS.replace("3.3", ""), ("va_degree", "BUS_03", "blank")),
     (GOOD_BUS.replace("0.9846", "0"), ("vm_pu", "BUS_02", "0")),
+    (GOOD_BUS.replace("0.9846", "-1e-320"), ("vm_pu", "BUS_02", "de-energised")),
     (GOOD_BUS + "BUS_02,0.9846,-5.15\n", ("BUS_02", "more than once")),
     (GOOD_BUS.replace("BUS_02,", ","), ("bus_name", "row 2", "blank")),
     ("", ("empty",)),
     (GOOD_BUS + "BUS_04,1.0,0.0,9\n", ("not a readable CSV",)),
     (GOOD_BUS.encode("utf-16"), ("UTF-8",)),
     (GOOD_BUS.replace("BUS_02", "B\u00dcS").encode("latin-1"), ("UTF-8",)),
-], ids=["dashes", "text", "inf", "blank-vm", "blank-va", "zero-vm", "duplicate", "blank-name", "empty", "ragged",
+], ids=["dashes", "text", "inf", "blank-vm", "blank-va", "zero-vm", "near-zero-vm", "duplicate", "blank-name", "empty", "ragged",
         "utf-16", "latin-1"])
 def test_an_imperfect_bus_export_is_refused_by_file_bus_and_column(run_dir, tmp_path, content, words):
     b = run_dir / "bundle_h19"
@@ -212,6 +213,16 @@ def test_the_worst_bus_is_the_one_that_cannot_be_judged(run_dir, tmp_path):
     summary = read_back(b, pf_bus(tmp_path / "bus.csv"))
     assert summary["pass"] is False and summary["bus"]["n_ok"] == 2
     assert summary["bus"]["worst"] == "BUS_03"
+
+
+def test_the_worst_branch_is_the_one_that_cannot_be_judged(run_dir, tmp_path):
+    b = run_dir / "bundle_h19"
+    flow = pd.read_csv(b / "lf_branch_flow.csv", dtype={"ckt": str})
+    flow.loc[flow["from_bus"] == "BUS_02", "p_from_mw"] = float("nan")
+    flow.to_csv(b / "lf_branch_flow.csv", index=False)
+    summary = read_back(b, pf_bus(tmp_path / "bus.csv"), pf_branches(tmp_path / "br.csv"))
+    assert summary["pass"] is False and summary["branches"]["n_ok"] == 1
+    assert summary["branches"]["worst"] == ["BUS_02", "BUS_03", "1"]
 
 
 def test_a_figure_of_a_read_back_stored_with_a_blank_is_refused_by_name(run_dir, tmp_path):

@@ -149,6 +149,7 @@ def test_an_imperfect_export_is_a_named_422_over_http_and_the_figure_still_answe
     for bus, words in (
         (BUS_OK.replace(b"0.9846", b"----"), ("vm_pu", "BUS_02", "----")),
         (BUS_OK.replace(b"0.9846", b""), ("vm_pu", "BUS_02", "blank")),
+        (BUS_OK.replace(b"0.9846", b"1e-320"), ("vm_pu", "BUS_02", "de-energised")),  # its relative error is infinite
         (BUS_OK + b"BUS_02,0.9846,-5.15\n", ("BUS_02", "more than once")),
         (BUS_OK.decode().encode("utf-16"), ("UTF-8",)),
         (b"", ("empty",)),
@@ -159,6 +160,8 @@ def test_an_imperfect_export_is_a_named_422_over_http_and_the_figure_still_answe
             assert word in got.json()["detail"]
     got = client.post(f"{base}/readback/19", files={**good, "branches": ("br.csv", BRANCH_OK.replace(b"120.5", b"----"))})
     assert got.status_code == 422 and "br.csv" in got.json()["detail"] and "p_from_mw" in got.json()["detail"]
+    assert client.get(f"{base}/readback").status_code == 200
+    assert client.get(f"{base}/status").status_code == 200
     assert client.get(f"{base}/figures/19/vm").json()["available"] is True       # the good read-back is still there
 
     stored = pd.read_csv(bundle / "readback_bus.csv")                            # one recorded before blanks were refused
