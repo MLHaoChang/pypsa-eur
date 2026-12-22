@@ -5,7 +5,7 @@
 ## What the table shows
 
 - With the app's default grid code, the reactive power check of the drafted site goes from pass to fail on three templates at 0.95 (data centre, data centre staged, ammonia staged). With the study's measures all nine pass at both values.
-- With the default grid code nothing more is bought at 0.95: same transformers, no Mvar, same cost. The site's own inverters give the missing Mvar.
+- With the default grid code nothing more is bought at 0.95: same transformers, no Mvar, same cost. The site's own inverters give the missing Mvar; on the staged data centre the new transformers are enough.
 - The value costs money only when the limit is tighter. Then 0.95 buys 5 to 15 Mvar more than 0.98 on two or three templates, for at most €0.14 million each.
 - At 0.95 with the assumed generic range, both data centre templates also fail the voltage inside the campus, even with the measures. That band (0.95 to 1.05) is itself an assumption.
 - The hydrogen hub fails as drafted at both values, under every limit.
