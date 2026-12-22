@@ -1,0 +1,4 @@
+# affected-tests 2026-12-22 15:49:31 179 files, 4 jobs
+tests/test_adequacy_abort.py  PASS  28p 0f  92s
+tests/test_adequacy_benchmarks.py  PASS  4p 0f  138s
+tests/test_adequacy_activity.py  PASS  26p 0f  149s

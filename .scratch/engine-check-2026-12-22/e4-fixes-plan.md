@@ -112,3 +112,24 @@ Passed on this code: test_adequacy_mc_step_and_rounding, test_reliability_engine
 - F6: `repro/e4/highs_sizes.py`, 58 random solves: worst shortfall 0.0 MW, no run with LOLE. `SHORTFALL_TOL` stays.
 - F7: other readers of the chains: `rbd.py`, `common_cause.py` (own 1 h clock), `eh_stages.py`, `eh_study.py`, `mc_loop_runner.py` (refusal check only). `dc_backup.py` none. `reduce_year`'s network is not sampled by any MC caller found.
 - F8: only `eh_study_record` is kept on disk, with `eh_reference_design_report` and `eh_front` beside it. Not checked: saved report documents, workbook files, decision studies, run evidence, project snapshots beyond the same pickle.
+
+## PR 3, second plan (22 December; to GK A2 (14), words to UX before building)
+
+**Is the certificate's range too narrow (H6)? Yes.** `repro/e4/upper_end_coverage.py`: 300 runs of 500 draws, one week of weight 52.14, repairs of 50 h. Share of runs whose upper end lies below the true LOLE (2.5 % allowed):
+
+| Fleet | True h/yr | Draws with a shortfall | Today | Gamma | Gamma, one event at least h* |
+|---|---|---|---|---|---|
+| 1 of 2, q 1.85 % | 2.79 | 1.3 | 41 % | 36 % | 0 % |
+| 2 of 3, q 1.07 % | 2.94 | 1.2 | 42 % | 38 % | 0 % |
+| 1 of 2, q 5 %, battery 8 h | 15.7 | 6.8 | 16 % | 7 % | 0 % |
+| 1 of 2, q 5 %, battery 40 h | 3.8 | 1.7 | 35 % | 26 % | 0 % |
+| 2 of 3 by day, battery 12 h | 18.6 | 7.6 | 14 % | 5 % | 0 % |
+| 1 of 2, q 0.5 %, shared event | 8.8 | 2.2 | 28 % | 21 % | 0 % |
+
+1. **Upper end.** Fay and Feuer (1997) for weighted sums, with one more event of `w = max(heaviest draw, h*) / n`. No draw with a shortfall gives `3.69 h* / n`, never 0.
+2. **h\* (H3, an upper bound and not a mean).** A store can only take shortfall away, so a draw loses at most its hours without the stores. h* is the mean of those hours over the worst `3.69/n` share of draws that have any. It comes from draws without the stores, which need no dispatch, and holds for common causes, pockets and two areas alike, since it uses the same sampler.
+3. **Proof by the table (H1, H2).** Independent units, one area, no pocket, no netted unit, no planned outage: the outage table's LOLE without stores is an upper bound of the true one. If its higher end (past the table's cap) is within the goal, the result is proven, with no draws needed. Refused in every other case, each with a test.
+4. **Convergence.** A run without a shortfall is not converged; it draws on to the limit.
+5. **Verdicts.** `certification_verdict` keeps its rule on the new upper end. `lole_verdict` has a second way to pass, "one more draw like the heaviest would still meet the goal". It passes on less than 95 % certainty, so it would go.
+6. **Price.** The range gets wider. At 500 draws the mean upper end of the first fleet moves from 7.7 to 16 h/yr. A goal of 3 h/yr with h* = 900 h needs about 1,100 draws without any shortfall; the limit is 2,000.
+7. **Test.** The table above, 300 seeds each: at most 5 % wrong certificates.
