@@ -172,8 +172,7 @@ def search(sets: list[Offer], judge: Judge, limit: float, max_batches: int) -> F
 
 def _shortcut(run: _Run, order: list[C.UnitSet]) -> C.UnitSet | None:
     """The cheapest set that reaches the goal, trying as few as the rule "fewer units are never better" allows:
-    of the sets that could still be the answer, always the one that rules out the most when it misses. Ends early
-    once a larger set came out worse (``worse_seen``)."""
+    of the sets that could still be the answer, always the one that rules out the most either way. Ends early once a larger set came out worse (``worse_seen``)."""
     limit = run.limit
     if run.look(order[0]).mean <= limit:
         return order[0]
@@ -182,7 +181,13 @@ def _shortcut(run: _Run, order: list[C.UnitSet]) -> C.UnitSet | None:
         return None
     best, left = largest, order[1 : order.index(largest)]
     while left and not run.worse_seen:
-        units = max(left, key=lambda u: sum(u.covers(v) for v in left))
+        # A miss drops what the set covers, a hit drops every dearer set: the one whose worse case drops the most.
+        units = max(
+            left,
+            key=lambda u: min(
+                sum(u.covers(v) for v in left), len(left) - left.index(u)
+            ),
+        )
         if run.look(units).mean <= limit:
             best, left = units, left[: left.index(units)]
         else:
