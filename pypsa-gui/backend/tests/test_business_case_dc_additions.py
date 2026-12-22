@@ -309,7 +309,9 @@ def test_c4_single_period_runs_to_a_finite_npv():
 # Computed on master (1d2b790d) in a fresh worktree, by this file's own fixtures.
 _HASH_LINKED = "44e72846f4412bcf7464c035e7f201bd"
 _HASH_STAGED = "851844c1b4b8dacb5c24bfb12ed9551c"
-_NPV_STAGED = -244852.76169279276  # -244885.775 before E5-24 (2000 paid a year early: / 1.02)
+_NPV_STAGED = (
+    -244852.76169279276
+)  # -244885.775 before E5-24 (2000 paid a year early: / 1.02)
 
 
 def _staged():

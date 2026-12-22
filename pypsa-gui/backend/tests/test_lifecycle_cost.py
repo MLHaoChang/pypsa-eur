@@ -1504,6 +1504,8 @@ def test_eh_h2_hub_lifecycle_cost_is_pinned():
     # The first investment, 54_477_573.17 of the 57_083_216.96 before, is paid a year before the
     # case's year: / 1.02 (E5-24).
     assert got.total == pytest.approx(67_731_671.72524147, rel=1e-9)
-    assert lines["capital"] == pytest.approx(57_083_216.96 - 54_477_573.17 * (1 - 1 / 1.02), abs=0.02)
+    assert lines["capital"] == pytest.approx(
+        57_083_216.96 - 54_477_573.17 * (1 - 1 / 1.02), abs=0.02
+    )
     assert lines["operation"] == pytest.approx(11_716_642.48, abs=0.01)
     assert lines["fuel"] == lines["unserved_energy"] == 0.0
