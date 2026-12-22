@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+# ruff: noqa: F811 - pytest fixtures are imported, then named as parameters
+"""Duplicating a project never changes the source.
+
+The wizard's Duplicate is `load(source)` then `save(copy, rebind=true)`. That
+save used to MOVE `chat.jsonl` out of the source, so anyone who could open a
+shared project, a viewer included, took its chat history away from everyone.
+"""
+
+import json
+
+import pytest
+
+from db.models import Project
+from services import project_registry
+from tests.test_viewer_role_gate import (  # noqa: F401 - fixtures
+    _disk,
+    as_user,
+    baseline,
+    helpers_state,
+    world,
+)
+
+CHAT = {
+    "chat.jsonl": json.dumps({"user": "newer", "assistant": "b"}) + "\n",
+    "chat.jsonl.1": json.dumps({"user": "older", "assistant": "a"}) + "\n",
+}
+
+
+def _folder(world, name):
+    with world["session_local"]() as db:
+        row = db.query(Project).filter_by(name=name).one()
+        return project_registry.project_dir(row)
+
+
+@pytest.mark.parametrize("who", ["viewer", "editor", "owner"])
+def test_duplicating_leaves_every_source_file_unchanged(world, client, as_user, who):
+    source = world["path"]
+    for name, text in CHAT.items():
+        (source / name).write_text(text, encoding="utf-8")
+    (source / "uploads" / "u1").mkdir(parents=True)
+    (source / "uploads" / "u1" / "note.txt").write_text("reference")
+    before = _disk(source)
+
+    http = client if who == "owner" else as_user(world[who])
+    loaded = http.get(f"/api/projects/{world['project']}")
+    assert loaded.status_code == 200, loaded.text
+    saved = http.post(f"/api/projects/{who}_copy", params={"rebind": True})
+    assert saved.status_code == 200, saved.text
+
+    assert _disk(source) == before
+    copy = _folder(world, f"{who}_copy")
+    assert copy != source
+    # The copy carries the conversation, as CHATBOT.md's lineage table says.
+    for name, text in CHAT.items():
+        assert (copy / name).read_text(encoding="utf-8") == text
+    assert (copy / "uploads" / "u1" / "note.txt").read_text() == "reference"
