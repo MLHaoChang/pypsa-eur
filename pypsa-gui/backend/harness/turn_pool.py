@@ -2,10 +2,9 @@
 Places for running chat turns, apart from the server's shared worker threads.
 
 A turn is a sync generator that spends nearly all its time waiting: for the
-model, a retry, a tool or an approval card. Starlette steps such a generator
-on anyio's shared limiter (40 threads for the whole process), the same threads
-every sync route needs. Here a turn takes one place for its whole life and
-steps on a limiter of its own, so waiting turns never take a shared thread.
+model, a retry, a tool or an approval card. Here a turn takes one place for its
+whole life and steps on a limiter of its own, so a waiting turn holds none of
+the worker threads the server's routes share.
 
 The counts are plain integers under a lock because one process can run more
 than one event loop, and an anyio limiter belongs to a single loop. The

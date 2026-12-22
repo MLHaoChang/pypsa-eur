@@ -2,7 +2,7 @@
 import sys, time, threading, json, httpx, pathlib, statistics as st
 import os
 
-TPL = os.environ.get("TPL", "three_bus")
+TPL = os.environ.get("TPL", "3bus")
 port, D, N = int(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3])
 
 
@@ -32,7 +32,7 @@ r = c.put(
         "label": "Stub",
         "preset": "custom",
         "wire": "openai",
-        "base_url": "http://127.0.0.1:11999/v1",
+        "base_url": f"http://127.0.0.1:{os.environ.get('STUB_PORT', 11999)}/v1",
         "model": "stub-model",
         "tools": True,
         "vision": False,
@@ -57,8 +57,12 @@ res = []
 kinds = {}
 
 
+SPREAD = float(os.environ.get("SPREAD", 0))  # seconds over which the turns start
+
+
 def turn(i):
     d = sub()
+    time.sleep(SPREAD * i / N)
     t = time.time()
     first = None
     last = ""

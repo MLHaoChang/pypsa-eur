@@ -417,3 +417,26 @@ it('rejects a second initialization instead of replacing checked publication sta
   expect(useChatStore.getState().error?.error_kind).toBe('assurance_publication_failed')
   expect(JSON.stringify(useChatStore.getState().messages)).not.toContain(unsafe)
 })
+
+it('sends a checked message the server had no place for again as a checked one', async () => {
+  mount(); const toggle = await optIn(); send()
+  await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(1))
+  emit('error', { error_kind: 'chat_server_busy', message: 'The assistant is busy.' })
+  emit('session_done', { reason: 'chat_server_busy' })
+
+  expect(screen.getByText('Your message was not sent')).toBeTruthy()
+  expect(useChatStore.getState().streaming).toBe(false)
+  expect(useChatStore.getState().messages.map((m) => m.role)).toEqual(['user'])
+
+  // Turning checks off is for the next message, not for the one that was refused.
+  if (toggle.checked) fireEvent.click(toggle)
+  await waitFor(() => expect(toggle.checked).toBe(false))
+  fireEvent.click(screen.getByTestId('chat-error-retry'))
+  await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(2))
+  const again = vi.mocked(createChatStream).mock.calls[1][0]
+  expect([again.message, again.assurance]).toEqual(['Give me the key results.', { version: 1, mode: 'strict' }])
+  expect(postChatRewind).not.toHaveBeenCalled()
+  init()
+  const answer = finish()
+  await waitFor(() => expect(screen.getByText(answer)).toBeTruthy())
+})

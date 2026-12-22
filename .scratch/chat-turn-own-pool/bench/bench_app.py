@@ -1,5 +1,5 @@
 # ruff: noqa
-"""main:app plus a limiter sampler; LIMIT env raises the shared thread limit."""
+"""main:app plus a sampler of threads and connections; LIMIT env sets the thread limit."""
 
 import asyncio, json, os, time
 import anyio.to_thread

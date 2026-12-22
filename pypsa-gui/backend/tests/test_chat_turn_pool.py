@@ -119,12 +119,13 @@ def send(client, name: str, **body):
 # ── The point of it ─────────────────────────────────────────────────────────
 
 
-def test_a_page_read_is_served_while_sixty_turns_wait(
+def test_a_page_read_is_served_while_every_place_waits(
     client, blocked, many_per_user, senders
 ):
-    turns = [senders.submit(send, client, f"many-{i}") for i in range(60)]
+    count = turn_pool.MAX_TURNS
+    turns = [senders.submit(send, client, f"many-{i}") for i in range(count)]
     try:
-        until(lambda: blocked.waiting == 60, "60 turns to wait at the same time")
+        until(lambda: blocked.waiting == count, "every turn to wait at the same time")
         read = senders.submit(client.get, "/api/simulation/status").result(
             timeout=PATIENCE
         )

@@ -3101,8 +3101,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
         }
         if (frame.event === 'error' && frame.data.error_kind === 'chat_server_busy') {
           // Refused before it started: the server knows nothing of this turn.
-          refusedSendRef.current = { text, attachIds, opts, messageId: opts?.continuation ? undefined
-            : useChatStore.getState().messages.filter((m) => m.role === 'user').at(-1)?.id }
+          // A checked message stays checked, whatever the switch says by then.
+          refusedSendRef.current = { text, attachIds, opts: requestedChecks ? { ...opts, requiresChecked: true } : opts,
+            messageId: opts?.continuation ? undefined : useChatStore.getState().messages.filter((m) => m.role === 'user').at(-1)?.id }
           // Nothing a card queued behind it may run ahead of it.
           useChatStore.setState({ requestQueue: [] })
           if (opts?.continuation) {
