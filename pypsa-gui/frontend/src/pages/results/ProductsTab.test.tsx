@@ -157,8 +157,8 @@ it('A5.2 S6b: an unreadable ammonia cost says it could not be read, never "no co
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-NH3 bus-cost').textContent)
     .toContain('The cost of ammonia could not be read. Try again in a moment.'))
-  // UX (57): a cost that could not be read is "unavailable", never "Not modelled".
-  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('unavailable')
+  // UX (57): a cost that could not be read is "Read failed", never "Not modelled".
+  expect(screen.getByTestId('products-NH3 bus-cost').getAttribute('data-state')).toBe('read_failed')
   expect(screen.queryByTestId('products-NH3 bus-no-cost')).toBeNull()
 })
 
@@ -238,12 +238,12 @@ it('a failed process view says "not available", never a blank or a zero', async 
   expect((await screen.findByTestId('products-unavailable')).textContent).toBe('The process view could not be read. Try again in a moment.')
 })
 
-it('a failed LCOH read shows the hydrogen cost as not available with the reason, never 0', async () => {
+it('a failed LCOH read shows the hydrogen cost as a failed read with the reason, never 0', async () => {
   vi.mocked(resultsApi.getProcessView).mockResolvedValue(H2_VIEW)
   vi.mocked(resultsApi.getLcoh).mockRejectedValue(new Error('404'))
   mount()
   await vi.waitFor(() => expect(screen.getByTestId('products-H2 bus-cost').textContent).toContain('The hydrogen cost (LCOH) could not be read. Try again in a moment.'))
-  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('unavailable')
+  expect(screen.getByTestId('products-H2 bus-cost').getAttribute('data-state')).toBe('read_failed')
   expect(screen.getByTestId('products-H2 bus-cost').textContent).not.toMatch(/\b0(\.0+)?\s*€\/kg/)
   expect(screen.getByTestId('products-H2 bus-made').textContent).toContain('240')
 })

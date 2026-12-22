@@ -324,7 +324,7 @@ class SizingInputs:
     #: solve (`coupling.with_ram_k`), never lowers it. Empty: the config's own k alone.
     ram_rows: tuple = ()
     #: DC study-chain 08: the campus's torsional bands against the current smoothing run
-    #: (`load_smoothing_store.project_torsional`); None: the campus gives no bands, and no ``torsional`` check runs.
+    #: (`load_smoothing_store.project_smoothing`); None: the campus gives no bands, and no ``torsional`` check runs.
     torsional: dict | None = None
 
     def __post_init__(self):
