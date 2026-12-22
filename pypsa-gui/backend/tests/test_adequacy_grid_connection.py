@@ -619,3 +619,19 @@ def test_the_stored_list_is_sorted_and_names_each_once():
     from services.adequacy.grid_connection import protected_text
 
     assert protected_text(["b", "a", "b"]) == '["a", "b"]' and protected_text([]) == ""
+
+
+def test_one_connection_with_two_outage_rates_is_refused():
+    n = _site()
+    n.links["physical_connection"] = "cable 1"
+    n.links["outage_rate_value"] = [0.05, 0.01]
+    with pytest.raises(
+        OutageRateError, match="“a” and “b” .* their outage data differ"
+    ):
+        _fleet(n)
+
+
+@pytest.mark.parametrize("first, second", [(2.0, 2.9), (2.9, 2.0)])
+def test_a_goal_is_judged_on_the_worse_of_two_results(first, second):
+    got = lole_verdict(first, [1.8, 3.4], 3.0, 0.5, 2000, 2000, second)
+    assert got["verdict"] == "not_confident"

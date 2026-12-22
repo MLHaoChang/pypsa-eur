@@ -245,7 +245,9 @@ def test_a_period_starts_new(states):
         TWO, 80.0, [_bat(control=_control(0.5))], periods=((1, 0, 12), (2, 12, H))
     )
     lole, _ = _run(inp, MANY)
-    assert _share(lole, 4.0) == pytest.approx(0.5, abs=0.032)
+    # One draw per period: an overload that carried over would lose 0 h or 8 h in half of the draws each.
+    for value, share in ((0.0, 0.25), (4.0, 0.5), (8.0, 0.25)):
+        assert _share(lole, value) == pytest.approx(share, abs=0.032)
 
 
 def test_a_second_control_leaves_the_first_ones_starts_alone(states):
@@ -470,3 +472,16 @@ def test_the_key_of_a_run_holds_the_rule_only_where_it_applies():
         M.relief_key(_inputs(TWO, 80.0, [_bat(control=_control())])),
     ]
     assert all(keys) and len(set(keys)) == 4
+
+
+def test_a_firm_block_is_a_lower_load_for_a_held_battery(states):
+    """The capacity credit's block lowers what is planned as well."""
+    states(a=range(4), b=range(3, 6))
+    load = np.where(np.arange(H) < 5, 130.0, 100.0)
+    small = [_bat(mw=25.0, mwh=100.0)]
+    for control in (None, _control()):
+        stores = [dataclasses.replace(small[0], control=control)]
+        block = _run(_inputs(TWO, load, stores), extra_firm_mw=20.0)
+        lower = _run(_inputs(TWO, load - 20.0, stores))
+        assert np.array_equal(block[0], lower[0]) and np.array_equal(block[1], lower[1])
+        assert lower[1].min() > 0.0
