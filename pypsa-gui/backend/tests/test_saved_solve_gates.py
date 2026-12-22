@@ -13,13 +13,14 @@ import json
 import time
 import uuid
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import pandas as pd
 import pypsa
 import pytest
 from fastapi import HTTPException
 
-from db.models import Project
+from db.models import Organization, Project
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
 from services import gridspine_service as gs
@@ -517,6 +518,64 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
         monkeypatch.setattr(gs, "_read_run_record", lambda src, r=record: (r, None))
         found = gs.check_dispatch_source(gs.read_config(other))
         assert (found is not None) == judged_too
+
+
+def test_a_check_that_names_another_organizations_network_never_opens_it(
+    _auth_db, user_and_db, study, tmp_path, monkeypatch
+):
+    """A check file can come in a bundle: naming another organization's network must not say whether it matches."""
+    db, user = user_and_db
+    now = datetime.now(timezone.utc)
+    other = Organization(id=uuid.uuid4(), name="Other Org", created_at=now)
+    db.add(other)
+    db.flush()
+    folder = tmp_path / "other-org" / "Theirs"
+    folder.mkdir(parents=True)
+    theirs = Project(
+        id=uuid.uuid4(),
+        org_id=other.id,
+        name="Theirs",
+        created_by=user.id,
+        storage_path=str(folder),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(theirs)
+    db.commit()
+    nc = folder / "network.nc"
+    nc.write_bytes(b"another organization's network")
+    run_dir = gs.run_dir(study)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    judged = runs.SavedRun("current", None, runs.file_sha256(nc), ("a", "b"))
+    saved_solve.write_check(run_dir, judged, nc)
+    taken = replace(gs.read_config(study), from_dispatch=str(run_dir))
+
+    opened, real = [], runs.file_sha256
+    monkeypatch.setattr(
+        runs, "file_sha256", lambda path: opened.append(str(path)) or real(path)
+    )
+    found, _ = gs.check_dispatch_source(taken)
+    assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
+    assert not opened
+
+    # The same check answers once the project is the study's own organization's.
+    theirs.org_id = study.org_id
+    db.commit()
+    assert gs.check_dispatch_source(taken)[0].state == "current"
+    assert opened == [str(nc)]
+
+
+@pytest.mark.parametrize("state", ["none", "current", "out_of_date"])
+def test_a_check_whose_network_is_gone_is_not_verified_whatever_it_recorded(
+    user_and_db, study, tmp_path, state
+):
+    run_dir = gs.run_dir(study)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    recorded = runs.SavedRun(state, None, "0" * 64, None)
+    saved_solve.write_check(run_dir, recorded, tmp_path / "gone" / "network.nc")
+    taken = replace(gs.read_config(study), from_dispatch=str(run_dir))
+    found, _ = gs.check_dispatch_source(taken)
+    assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
 
 
 @pytest.mark.parametrize("queued", [True, False])

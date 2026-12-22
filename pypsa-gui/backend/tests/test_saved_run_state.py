@@ -12,6 +12,7 @@ between two windows), each through the real solver.
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pandas as pd
 import pypsa
@@ -850,6 +851,45 @@ def test_what_the_failed_solve_added_is_dropped():
     assert set(tables) == before
     assert "new_record" not in n.meta
     assert n.generators["p_nom_opt"].to_dict() == {"grid_supply": 7.0, "pv": 7.0}
+
+
+def test_a_solve_that_succeeds_or_wrote_keeps_what_it_left():
+    """Only a solve that wrote nothing is put back: neither a complete one nor a partly written one is."""
+    n = hub_network(solved=False)
+    for wrote, complete in ((False, True), (True, True), (True, False)):
+        n.generators["p_nom_opt"] = 7.0
+        with partial_dispatch.Watch(n) as watch:
+            n.generators["p_nom_opt"] = 9.0
+            if wrote:
+                watch.note()
+            if complete:
+                watch.complete()
+        assert (n.generators["p_nom_opt"] == 9.0).all(), (wrote, complete)
+        assert partial_dispatch.is_partial(n) is not complete
+
+
+def test_a_solve_that_wrote_nothing_undoes_a_change_in_place_but_not_the_topology():
+    n = hub_network(solved=False)
+    n.determine_network_topology()
+    n.generators["p_nom_opt"] = 7.0
+    n.add("Bus", "island")
+    before = n.buses["sub_network"].copy()
+    with partial_dispatch.Watch(n):
+        n.determine_network_topology()
+        derived = n.buses["sub_network"].copy()
+        n.generators["p_nom_opt"].array[:] = 9.0
+        assert (n.generators["p_nom_opt"] == 9.0).all()
+    assert derived["island"] != before["island"]
+    assert n.buses["sub_network"].to_dict() == derived.to_dict()
+    assert (n.generators["p_nom_opt"] == 7.0).all()
+
+
+def test_the_mark_without_a_dispatch_leaves_no_kept_run():
+    """A write that fails before any dispatch is stored: there is no run to call out of date."""
+    for solved in (False, True):
+        n = hub_network(solved=solved)
+        partial_dispatch.note_write(n)
+        assert runs.kept_run_stale(SimpleNamespace(network=n)) is solved
 
 
 def test_clearing_the_dispatch_clears_the_mark():

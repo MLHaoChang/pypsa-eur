@@ -706,16 +706,20 @@ def test_an_untagged_network_gains_no_result_columns():
     assert not set(ps.RESULT_STORE_COLUMNS) & set(n.stores.columns)
 
 
-def test_a_failed_re_solve_leaves_no_stale_sizes():
+def test_a_re_solve_that_wrote_nothing_leaves_the_last_runs_sizes():
+    """The last run's dispatch stays, so its sizes and their cost stay too (GridSpine coherence 01)."""
     n = _campus([105.0], [105.0 * TAN_LOAD])
     _bess(n, "small", 10.0)
     _run(n)
-    assert ps.cost_terms(n)
+    stores, links = n.stores[list(ps.RESULT_STORE_COLUMNS)].copy(), n.links[list(ps.RESULT_LINK_COLUMNS)].copy()
+    costs = ps.cost_terms(n)
+    assert stores.at["small", "pcs_s_x_opt"] > 0 and links.at["trafo", "statcom_q_ss_opt"] > 0
+    assert set(costs) == {"PCS oversize", "STATCOM"} and min(costs.values()) > 0
     n.loads_t.p_set.loc[:, "dc"] = 1_000.0                 # beyond the transformer: infeasible
     _run(n, expect="fail")
-    assert n.stores["pcs_s_x_opt"].isna().all()
-    assert n.links[list(ps.RESULT_LINK_COLUMNS)].isna().all().all()
-    assert ps.cost_terms(n) == {}
+    pd.testing.assert_frame_equal(n.stores[list(ps.RESULT_STORE_COLUMNS)], stores, check_exact=True)
+    pd.testing.assert_frame_equal(n.links[list(ps.RESULT_LINK_COLUMNS)], links, check_exact=True)
+    assert ps.cost_terms(n) == costs
 
 
 @pytest.mark.parametrize("weight, years, scale", [(8760.0, 1.0, 1.0), (1.0, 1 / 8760, 1.0), (8760.0, 1.0, 1e-3)])
