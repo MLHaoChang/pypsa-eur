@@ -40,6 +40,7 @@ from datetime import date
 import numpy as np
 
 from models.finance import Incentive
+from services.finance.money_year import first_investment_factor
 from services.finance.case import AssetFinance, FinanceCase
 from services.finance.cashflow import Operating
 from services.finance.packs.base import JurisdictionPack
@@ -93,10 +94,11 @@ def _share_by_date(schedule: list[tuple[date, float]], when: date) -> float:
     return share
 
 
-def _basis(assets: list[AssetFinance], contingency: float) -> float | None:
+def _basis(assets: list[AssetFinance], contingency: float, paid: float) -> float | None:
+    """The money paid for the assets: their cost × contingency × `first_investment_factor`."""
     if any(a.overnight_cost is None for a in assets):
         return None
-    return sum(a.overnight_cost for a in assets) * (1.0 + contingency)
+    return sum(a.overnight_cost for a in assets) * (1.0 + contingency) * paid
 
 
 def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
@@ -110,6 +112,10 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
     if not fin.incentives:
         return out
     reasons, flags = out.reasons, out.flags
+    paid = first_investment_factor(fin, tl)
+    if paid is None:
+        reasons.append("escalation_missing:capex")
+        return out
     # Extra (campus) assets carry no carrier and are not incentive assets (IC G2
     # plan G-5, review B2): excluded before the carrier checks (they would read
     # `asset_carrier_missing`, or enter an ITC / grant basis with no
@@ -302,7 +308,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
             if fin.contingency_share is None:
                 reasons.append("contingency_share_missing")
                 continue
-            base = _basis(assets, fin.contingency_share)
+            base = _basis(assets, fin.contingency_share, paid)
             if base is None:
                 reasons.append(f"overnight_cost_missing:{tag}")
                 continue
@@ -400,7 +406,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                 if fin.contingency_share is None:
                     reasons.append("contingency_share_missing")
                     continue
-                base = _basis(assets, fin.contingency_share)
+                base = _basis(assets, fin.contingency_share, paid)
                 if base is None:
                     reasons.append(f"overnight_cost_missing:{tag}")
                     continue
@@ -415,7 +421,7 @@ def build_incentives(case: FinanceCase, tl: Timeline, op: Operating,
                     continue
                 bases = {a.name: a.overnight_cost for a in assets}
                 tot = sum(bases.values())
-                cont = 1.0 + (fin.contingency_share or 0.0)
+                cont = (1.0 + (fin.contingency_share or 0.0)) * paid
                 # The running total per asset never exceeds its cost (review r3-2).
                 new = {a: grant_on.get(a, 0.0) + (amount * b / tot if tot else amount)
                        for a, b in bases.items()}

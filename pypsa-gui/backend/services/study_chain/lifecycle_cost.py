@@ -643,6 +643,7 @@ def from_finance_result(result) -> LifecycleCost:
     import numpy as np
 
     from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
+    from services.finance.money_year import first_investment_factor
     from services.finance.replacements import PART_LIFETIMES
 
     case, op, tl = result.case, result.op, result.tl
@@ -694,7 +695,8 @@ def from_finance_result(result) -> LifecycleCost:
     if cont is None:  # the cash refused above already; kept for a hand-built op
         raise LifecycleCostRefused("contingency_share_missing")
     # A later stage's capex is escalated by `capex` to the year it is paid, as
-    # the cash books it (`Operating.stage_items`); stage 1 is not escalated.
+    # the cash books it (`Operating.stage_items`); stage 1 to its instalments' years.
+    paid = first_investment_factor(fin, tl)
     stage_factor = {
         name: v / (a.overnight_cost * (1.0 + cont))
         for name, _cod, _year, v in op.stage_items
@@ -703,7 +705,7 @@ def from_finance_result(result) -> LifecycleCost:
     }
     for a in case.assets:
         cod = cod_year_of(case, a.name, tl.cod_year)
-        esc = stage_factor.get(a.name, 1.0)
+        esc = stage_factor.get(a.name, paid)
         for p in effective_parts(a):
             lives[(a.name, p.name)] = p.lifetime_years
             if p.overnight_cost is None:
