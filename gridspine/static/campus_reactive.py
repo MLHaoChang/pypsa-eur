@@ -70,6 +70,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import SizingCriteria, apply_hour
+from gridspine.static.switches import dead_buses, joined
 from gridspine.templates.grid_codes import q_band_at
 
 _SUPPLIERS = frozenset({"bess", "pv", "wind", "fuel_cell", "genset"})
@@ -328,10 +329,12 @@ def ibr_q_curve(campus, profile: dict):
 
 def compensation_bus(campus) -> str:
     """Where compensation goes: the low-voltage side of the transformers
-    connected to the PCC, else the PCC bus itself."""
+    connected to the PCC, else the PCC bus itself. Never a bus without supply."""
     net = campus.net
     pcc = int(net.ext_grid["bus"].iloc[0])
-    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index if int(net.trafo.at[i, "hv_bus"]) == pcc]
+    node, dead = joined(net), dead_buses(net)
+    lv = [int(net.trafo.at[i, "lv_bus"]) for i in net.trafo.index
+          if node[int(net.trafo.at[i, "hv_bus"])] == node[pcc] and int(net.trafo.at[i, "lv_bus"]) not in dead]
     return str(net.bus.at[lv[0] if lv else pcc, "name"])
 
 

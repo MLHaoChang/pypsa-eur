@@ -82,6 +82,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.schema.transformer import ratio as tap_ratio
 from gridspine.static.campus_flow import apply_hour, apply_setpoints, trafo_groups
 from gridspine.static.campus_reactive import reactive_need
+from gridspine.static.switches import dead_buses, joined
 from gridspine.templates.grid_codes import band_for
 
 #: The most tap changes per hour before the dispatch is called hunting.
@@ -96,15 +97,17 @@ TAP_COLUMNS = ["period", "hour", "case", "transformer", "group", "tap_pos", "rat
 
 
 def voltage_bands(campus, profile) -> dict:
-    """``{bus: (v_min, v_max)}`` for every campus bus but the PCC: the
+    """``{bus: (v_min, v_max)}`` for every campus bus but the PCC and the
+    buses a closed switch joins to it: the
     profile's ``campus_voltage`` band, else the code band for the bus's
     voltage (as the compliance report judges them)."""
     net = campus.net
-    pcc = int(net.ext_grid["bus"].iloc[0])
+    node = joined(net)
+    pcc = node[int(net.ext_grid["bus"].iloc[0])]
     own = profile.get("campus_voltage")
     out = {}
     for i in net.bus.index:
-        if i == pcc:
+        if node[int(i)] == pcc:
             continue
         band = own or band_for(profile, float(net.bus.at[i, "vn_kv"]))
         out[str(net.bus.at[i, "name"])] = (float(band["v_min"]), float(band["v_max"]))
@@ -113,11 +116,17 @@ def voltage_bands(campus, profile) -> dict:
 
 def excursion(vm: dict, bands: dict, buses=None) -> float:
     """The worst distance outside its band (pu, 0 when every bus is in
-    band) of ``buses`` (default every banded bus), from ``{bus: vm_pu}``."""
+    band) of ``buses`` (default every banded bus), from ``{bus: vm_pu}``.
+    A bus without supply has None and is left out; a voltage that is NaN
+    counts as infinite."""
     worst = 0.0
     for b in (bands if buses is None else buses):
         lo, hi = bands[b]
         v = vm[b]
+        if v is None:
+            continue
+        if math.isnan(v):
+            return math.inf
         worst = max(worst, v - hi, lo - v)
     return worst
 
@@ -146,6 +155,11 @@ def _graph(net):
             x, y = int(net[tbl].at[i, a]), int(net[tbl].at[i, b])
             adj[x].add((y, tbl, i))
             adj[y].add((x, tbl, i))
+    node = joined(net)
+    for b, one in node.items():         # a closed switch: its buses are one
+        if b != one:
+            adj[b].add((one, "switch", b))
+            adj[one].add((b, "switch", b))
     return adj
 
 
@@ -165,6 +179,11 @@ def _depths(adj, root):
     depth, frontier = {root: 0}, [root]
     while frontier:
         nxt = []
+        for x in frontier:                                  # grows by the buses a closed switch joins to it
+            for y, tbl, _ in adj[x]:
+                if tbl == "switch" and y not in depth:
+                    depth[y] = depth[x]
+                    frontier.append(y)
         for x in frontier:
             for y, _, _ in adj[x]:
                 if y not in depth:
@@ -187,7 +206,8 @@ class Taps:
         self.data = dict(getattr(campus, "taps", {}) or {})
         self.idx = dict(zip(net.trafo["name"].astype(str), net.trafo.index))
         name_of = dict(zip(net.bus.index, net.bus["name"].astype(str)))
-        pcc = int(net.ext_grid["bus"].iloc[0])
+        node = joined(net)
+        pcc = node[int(net.ext_grid["bus"].iloc[0])]
         adj = _graph(net)
         depth = _depths(adj, pcc)
         groups = []
@@ -195,10 +215,10 @@ class Taps:
             rows = [self.idx[m] for m in members]
             hv = int(net.trafo.at[rows[0], "hv_bus"])
             lv = int(net.trafo.at[rows[0], "lv_bus"])
-            fed = {name_of[b] for b in _reach(adj, lv, {("trafo", i) for i in rows}) if b != pcc}
+            fed = {name_of[b] for b in _reach(adj, lv, {("trafo", i) for i in rows}) if node[b] != pcc}
             taps = [self.data.get(m) for m in members]
             oltc = all(tp is not None and tp["changer"] == "on_load" for tp in taps)
-            is_pcc = hv == pcc
+            is_pcc = node[hv] == pcc
             lo = max((tp["min"] - tp["neutral"] for tp in taps), default=0) if oltc else 0
             hi = min((tp["max"] - tp["neutral"] for tp in taps), default=0) if oltc else 0
             groups.append(Group(
@@ -251,7 +271,9 @@ class Taps:
             pp.runpp(net)
         except pp.LoadflowNotConverged:
             return None
-        return dict(zip(net.bus["name"].astype(str), net.res_bus["vm_pu"].astype(float)))
+        dead = dead_buses(net)
+        return {str(net.bus.at[b, "name"]): None if b in dead else float(net.res_bus.at[b, "vm_pu"])
+                for b in net.bus.index}
 
     def out_of_band(self, net) -> float:
         """Solve ``net`` and return the campus's worst excursion (inf when

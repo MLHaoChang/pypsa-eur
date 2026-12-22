@@ -4,8 +4,29 @@ The switches of a built campus (``schema/switches.py``) on its pandapower net.
 
 import copy
 
+import pandapower.topology as top
+
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import OPEN, contacts, interlocks_hold
+from gridspine.static import series_caps as SC
+
+
+def joined(net) -> dict:
+    """
+    ``{bus: one bus of its group}`` for every bus of ``net``: the buses that
+    closed bus-bus switches join are one group, with one voltage.
+    """
+    shorts = [("", *sorted(pair), None) for pair in SC._switched(net)]
+    rep = SC.fused(shorts)
+    return {int(b): rep.get(int(b), int(b)) for b in net.bus.index}
+
+
+def dead_buses(net) -> set:
+    """
+    The buses of ``net`` without supply: no path to the grid through elements
+    in service and closed switches. From the topology, never from a voltage.
+    """
+    return {int(b) for b in top.unsupplied_buses(net)}
 
 
 def with_position(campus, position, out=()):

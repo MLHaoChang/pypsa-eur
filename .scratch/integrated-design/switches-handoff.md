@@ -37,6 +37,35 @@ For 2b:
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
 - `campus_compliance._voltage` passes a bus with voltage NaN, and a NaN that comes first hides a later 0.5 pu. Reproduced on master 05ac647b only with both transformers taken out by hand: I found no campus that reaches it today.
 
+## State on 22 December, 15:12 (CET), for the next session
+
+- **#3094** (slice 1) @c512bdcc: in batch 6, nothing to do.
+- **#3100** (slice 2a) @06090a5da69d8718dc77ba6a6cedeeb926e2bc3e: GK OK and UX OK on that head. Asked and open: Security (15), session_01G7qCujAQDSLirD9kF13t6G (its OK is on 154366eb; gated files changed since); second pass (18), session_01G7qCuo2Nt1LAKgWndJ6jns. CI had just started. Then `ready for batch <full sha>` to Merge lead (6), session_01G7qCukWLJoRyh4nHLDzqTs.
+- **#3105** @28cde6680b37d1d6b386ade76d844c486a49b2c9: `run_ratings` reads the campus file in the right place, with a test. GK GridSpine (11), session_01G7qCumvtCyjPtUgEFCyGuu, is asked; no second pass asked yet. It files issue 26 (a campus without units: KeyError), which no open PR fixes.
+- Small fixes (5), session_01G7qCunhfVJssgNSWeBDojd, is asked whether it takes issue 26 and the uncaught errors of "Draft again" (`campus: !!bool x`, `!!int ''`, `!!timestamp x`, 20,000 nested brackets: catch KeyError, IndexError, AttributeError, TypeError, RecursionError beside ValueError). If it does not, the second one belongs in 2b.
+
+## Slice 2b: `claude/campus-switches-2b`, on top of 06090a5d, no PR yet
+
+GK (11) has the plan with seven points and has not answered. **Points 1, 3 and 5 are decisions.** In short:
+
+1. The save and every study stay refused in 2b; slice 3 opens the save and `size_campus` together, with the fault levels and the ranking.
+2. `refuse_built(campus)`: every function that takes a built campus and does not know switches refuses one; a guard test lists them all.
+3. Unit with power on a bus without supply: the hour and case give no figures (`converged` False), `no_supply` names buses, units and open switches. `campus_voltage` fails; other checks that would pass read "unknown"; sizing `adequate` False. Without power: "not evaluated", its transformers carry 0. A NaN voltage is a fail wherever it stands.
+4. Joined buses count as one in groups, held groups, compensation bus and taps.
+5. Loading of a switch from the current balance; in a loop or without a rating "not evaluated"; compliance row `switch_loading` only with switches. Its own PR if the slice passes 1,500 lines.
+6. `solve_cases(control=...)` refuses switches until slice 3.
+7. Security's condition: `unfed_buses` joins buses first.
+
+Written (the code came before the tests, so none was seen failing first), with tests in `tests/gridspine/test_switches_flow.py`: point 4, point 7, the NaN rule and the buses without supply in the tap search (`joined`, `dead_buses` in `static/switches.py`). Not started: 2, 3 in `campus_flow`, `campus_reactive` and `campus_compliance`, 5, 6, the S10 table, mutation checks, the release note.
+
+Seen while reading, for point 3:
+
+- `campus_compliance` drops hours that did not converge from the reactive rows; with none left `idxmax` raises. An empty `bus` table reads "pass", "no bus of this kind"; an empty `trafo` table adds the "no transformer" note. All three are reached once an hour can have no supply.
+- pandapower gives a transformer without supply 0 MW and loading NaN, and a closed switch current NaN. `unsupplied_buses` took 1.3 ms, a load flow 36 ms.
+- The names of contacts (`TS~1`) can be cut at "~": that sign is not allowed in a name.
+
+Practical: `prepush.sh` needs `node_modules` in a worktree (link the one of the main checkout, take the link out before the commit). Its mapped backend tests are always cut off at 600 s for these files. `PYTHONPATH` needs the root before `pypsa-gui/backend`, or `tests.gridspine` is not found outside pytest.
+
 ## Settled
 
 - Planning lead (3), session_01G7qCujLQEB3Fe12NXfvBLA: the three load and battery fields are in slice 2, no default. Text to follow: `03-switching.md` @1365fa52f83fd35e0ed100077e77d6b6f5ea1ea5. A bus in `out` stays refused; the normal position is in the list with 0 operations.

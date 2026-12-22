@@ -70,6 +70,7 @@ import pandas as pd
 from gridspine.schema.campus import STANDARD_MVA
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.switches import joined
 
 #: Q of an idle load, and the tolerance for "a load does not inject".
 P_TOL_MW = 1e-6
@@ -112,11 +113,13 @@ class HourFlow:
 
 
 def trafo_groups(campus) -> dict:
-    """``{"A+B": ["A", "B"]}``: transformers between the same two buses."""
+    """``{"A+B": ["A", "B"]}``: transformers between the same two buses.
+    Buses that a closed switch joins count as one."""
     net = campus.net
+    node = joined(net)
     groups = {}
     for i in net.trafo.index:
-        key = frozenset((int(net.trafo.at[i, "hv_bus"]), int(net.trafo.at[i, "lv_bus"])))
+        key = frozenset((node[int(net.trafo.at[i, "hv_bus"])], node[int(net.trafo.at[i, "lv_bus"])]))
         groups.setdefault(key, []).append(str(net.trafo.at[i, "name"]))
     return {"+".join(sorted(names)): sorted(names) for names in groups.values()}
 
@@ -128,9 +131,10 @@ def held_groups(campus) -> set:
     if not getattr(campus, "tie_normally_open", False):
         return set()
     net = campus.net
-    pcc = int(net.ext_grid["bus"].iloc[0])
+    node = joined(net)
+    pcc = node[int(net.ext_grid["bus"].iloc[0])]
     at_pcc = {str(net.trafo.at[i, "name"]) for i in net.trafo.index
-              if pcc in (int(net.trafo.at[i, "hv_bus"]), int(net.trafo.at[i, "lv_bus"]))}
+              if pcc in (node[int(net.trafo.at[i, "hv_bus"])], node[int(net.trafo.at[i, "lv_bus"])])}
     return {g for g, members in trafo_groups(campus).items() if at_pcc & set(members)}
 
 
