@@ -37,3 +37,34 @@ tests/test_dc_genset_co2.py  FAIL  34p 1f  45s
 tests/test_dc_grid_supply_outage.py  PASS  12p 0f  21s
 tests/test_dc_layout_readers.py  PASS  31p 0f  26s
 tests/test_dc_layout.py  PASS  80p 0f  41s
+tests/test_dc_load_form_defaults.py  PASS  18p 0f  82s
+# stopped; continued one file per process, exit code 0 = PASS (some of these are not in affected-tests.py's list)
+tests/test_bess_roles.py  PASS
+tests/test_dc_co2_cap.py  PASS
+tests/test_dc_genset_co2.py  FAIL
+tests/test_dc_layout_readers.py  PASS
+tests/test_dc_layout.py  PASS
+tests/test_dc_fuel_cell_candidate.py  PASS
+tests/test_dc_rack_breakdown.py  PASS
+tests/test_dc_study_chain_gates.py  PASS
+tests/test_dc_workload_wiring.py  PASS
+tests/test_eh_concentrator_window.py  PASS
+tests/test_energization_per_period.py  PASS
+tests/test_grid_readiness_gc03.py  PASS
+tests/test_dc_ccgt_candidate.py  PASS
+tests/test_energy_hub_template_staged.py  PASS
+tests/test_adequacy_maintenance_store.py  PASS
+tests/test_adequacy_ram_inputs.py  PASS
+tests/test_ic_no_plant_counterfactual.py  PASS
+tests/test_lg15_ammonia_process_balance.py  PASS
+tests/test_input_fingerprint_one_walk.py  PASS
+tests/test_market_packs.py  PASS
+tests/test_dc_load_rederive.py  PASS
+tests/test_provenance_graph_runs.py  PASS
+tests/test_report_no_verdict.py  PASS
+tests/test_report_template_ledger.py  PASS
+tests/test_reserve_attestation.py  PASS
+tests/test_homer_renewable_fraction.py  PASS
+tests/test_scenario_bundle.py  PASS
+tests/test_user_ts_copy_not_in_solve_fingerprint.py  PASS
+# fixed since, the failing test passes alone: test_adequacy_maintenance_store, test_adequacy_ram_inputs, test_dc_ccgt_candidate, test_dc_genset_co2

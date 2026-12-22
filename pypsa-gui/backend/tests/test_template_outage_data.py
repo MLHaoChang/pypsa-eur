@@ -215,6 +215,21 @@ def test_an_outage_rate_shows_three_figures_and_binds_them_all(tid, item, text):
     assert table["shown"] == text
 
 
+def test_an_outage_rate_that_is_no_number_shows_as_it_is():
+    from services import flow_service
+
+    row = {
+        **_rows("eh_datacenter")["grid_import_outage_rate"],
+        "value": "to be measured",
+    }
+    [flow] = [
+        i
+        for i in flow_service._assumed_items({"ledger": [row]})
+        if i["code"] == "assumed_grid_import_outage_rate"
+    ]
+    assert "to be measured p.u. (FOR)" in flow["message"]
+
+
 def test_other_rows_keep_their_digits():
     from services.study_chain import data_gaps
 
