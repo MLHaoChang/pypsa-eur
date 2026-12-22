@@ -526,6 +526,8 @@ describe('elccSize', () => {
   it('says a sizable unit no solve built is not built, and drops a size it cannot read (GK A 30 A6)', () => {
     expect(elccSize({ kind: 'vre', nameplate_mw: 0 }, { mw: 0, basis: 'not_built' }))
       .toBe('not built by the solve · 0 MW peak')
+    expect(elccSize({ kind: 'vre', nameplate_mw: 0 }, { mw: 0, basis: 'not_sized' }))
+      .toBe('no solved size yet · 0 MW peak')
     expect(elccSize({ kind: 'vre', nameplate_mw: 4.85 }, { mw: null, basis: 'p_nom' })).toBe('4.85 MW peak')
     expect(elccShareBase('vre')).toBe('of peak')
     expect(elccShareBase('storage_unit')).toBe('of nameplate')

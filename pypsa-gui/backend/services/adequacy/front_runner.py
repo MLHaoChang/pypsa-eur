@@ -380,13 +380,15 @@ def _apply_rows(
 def _snapshot_rows(n, rows: dict) -> list:
     """The current nominal and extendable values of every row the apply
     writes, to put back if a later class's bulk edit refuses."""
+    from services.dispatch_status import NOM_OF_CLASS
     from services.network_bulk import _COMPONENT_ATTRS
 
     saved = []
     for cls, cls_rows in rows.items():
         df = getattr(n, _COMPONENT_ATTRS[cls])
         for r in cls_rows:
-            for col in r["updates"]:
+            # The bulk edit clears the solved size too (E8-28).
+            for col in [*r["updates"], f"{NOM_OF_CLASS[cls]}_opt"]:
                 saved.append((df, r["name"], col, df.at[r["name"], col]))
     return saved
 

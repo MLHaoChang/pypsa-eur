@@ -297,7 +297,7 @@ export interface McGoalVerdict {
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
-export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
+export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' | 'not_sized' }
 
 export interface McResult {
   engine: string

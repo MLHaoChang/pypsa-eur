@@ -294,6 +294,28 @@ def edit_kept(n) -> bool:
     return bool((getattr(n, "meta", None) or {}).get(EDIT_KEPT_KEY))
 
 
+SIZES_CLEARED_KEY = "sizes_cleared"
+# The size column of each class a solve can size.
+NOM_OF_CLASS = {"Generator": "p_nom", "StorageUnit": "p_nom", "Store": "e_nom",
+                "Link": "p_nom", "Line": "s_nom", "Transformer": "s_nom"}
+
+
+def note_size_cleared(n, component_class: str, name: str, solved, extendable) -> None:
+    """An edit reset this asset's solved size ``solved`` to PyPSA's 0 (E8-28). Where a solve is to size the
+    asset, that 0 is no size the solve chose, so a reader must not fix the asset at it. Lives in `n.meta`;
+    a solve (`_record_solve_inputs`) drops it."""
+    if getattr(n, "is_solved", False) and bool(extendable) and pd.notna(solved) and float(solved) > 0:
+        n.meta.setdefault(SIZES_CLEARED_KEY, {})[f"{component_class}/{name}"] = True
+
+
+def size_cleared(n, component_class: str, name: str) -> bool:
+    """Whether an edit since the last solve took this asset's solved size away (`note_size_cleared`).
+    ``component_class`` or its table ("Generator" or "generators")."""
+    component_class = _AXIS_CLASS.get(component_class, component_class)
+    cleared = (getattr(n, "meta", None) or {}).get(SIZES_CLEARED_KEY) or {}
+    return f"{component_class}/{name}" in cleared
+
+
 def clear_dispatch(n: pypsa.Network) -> bool:
     """
     Empty every solver-output `_t` DataFrame on ``n``. Returns True iff

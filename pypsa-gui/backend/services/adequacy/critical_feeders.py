@@ -109,20 +109,31 @@ def _cap(df, name: str, col: str) -> float:
     return v if math.isfinite(v) else 0.0
 
 
+def _has_size(df, name: str, nom: str) -> bool:
+    """A capacity above 0: a fixed asset's own (E8-28), either column of an
+    extendable one."""
+    from services.adequacy.copt import _is_extendable, solved_capacity
+
+    row = df.loc[name]
+    return solved_capacity(row, nom) > 0 or (
+        _is_extendable(row, nom) and _cap(df, name, nom) > 0
+    )
+
+
 def _supplied_buses(n) -> set[str]:
     """Buses holding a generator, storage unit or store with any capacity."""
     out: set[str] = set()
-    for comp, attrs in (
-        ("generators", ("p_nom", "p_nom_opt")),
-        ("storage_units", ("p_nom", "p_nom_opt")),
-        ("stores", ("e_nom", "e_nom_opt")),
+    for comp, nom in (
+        ("generators", "p_nom"),
+        ("storage_units", "p_nom"),
+        ("stores", "e_nom"),
     ):
         df = getattr(n, comp, None)
         if df is None or df.empty or "bus" not in df.columns:
             continue
-        ext = f"{attrs[0]}_extendable"
+        ext = f"{nom}_extendable"
         for u in df.index:
-            if any(_cap(df, str(u), a) > 0 for a in attrs if a in df.columns) or (
+            if _has_size(df, str(u), nom) or (
                 ext in df.columns and bool(df.at[u, ext])
             ):
                 out.add(str(df.at[u, "bus"]))
@@ -448,10 +459,10 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     units: list[str] = []
     stores: list[str] = []
     missing: list[str] = []
-    for comp, attrs, carried, out in (
-        ("generators", ("p_nom", "p_nom_opt"), unit_names, units),
-        ("storage_units", ("p_nom", "p_nom_opt"), store_names, stores),
-        ("stores", ("e_nom", "e_nom_opt"), store_names, stores),
+    for comp, nom, carried, out in (
+        ("generators", "p_nom", unit_names, units),
+        ("storage_units", "p_nom", store_names, stores),
+        ("stores", "e_nom", store_names, stores),
     ):
         df = getattr(n, comp, None)
         if df is None or df.empty or "bus" not in df.columns:
@@ -468,7 +479,7 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
                 else bess_roles.role_of(df, str(x))
             ):
                 continue
-            elif any(_cap(df, str(x), a) > 0 for a in attrs if a in df.columns):
+            elif _has_size(df, str(x), nom):
                 missing.append(str(x))
     ldf = getattr(n, "links", None)
     if ldf is not None and not ldf.empty:
@@ -482,7 +493,7 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
                 continue
             if f"link:{lk}" in unit_names:
                 units.append(f"link:{lk}")
-            elif max(_cap(ldf, str(lk), "p_nom"), _cap(ldf, str(lk), "p_nom_opt")) > 0:
+            elif _has_size(ldf, str(lk), "p_nom"):
                 missing.append(str(lk))
     return units, stores, missing
 

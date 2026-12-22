@@ -1206,6 +1206,8 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
     """A path the call named: a cell write its cell, a create/delete its rows,
     and the new carriers its rows name (`_new_carriers`)."""
     cls = note["cls"]
+    from services.dispatch_status import NOM_OF_CLASS, SIZES_CLEARED_KEY
+
     if path == f"/meta/{_EDIT_KEPT_KEY}" and all(
         i["kind"] == "cell" for i in note["items"]
     ):
@@ -1231,6 +1233,13 @@ def _allowed(note: dict, path: str, carriers: set[str] = frozenset()) -> bool:
             return True  # the row's own uid, minted or dropped with it
         if item["kind"] == "cell":
             if path == f"/{cls}/{item['name']}/{item['attr']}":
+                return True
+            # A size write ends that row's solved size (E8-28, `network_bulk`).
+            nom = NOM_OF_CLASS.get(cls)
+            if nom and item["attr"] in (nom, f"{nom}_min", f"{nom}_max", f"{nom}_extendable") and path in (
+                f"/{cls}/{item['name']}/{nom}_opt",
+                f"/meta/{SIZES_CLEARED_KEY}/{cls}/{item['name']}",
+            ):
                 return True
             # A rating write owns that row's own marker cell (psse-import 05): entering
             # s_nom / p_nom marks it stated. Only that cell, only on the row written.

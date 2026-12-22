@@ -1125,12 +1125,18 @@ def _headroom_mwh(sizing: dict[str, Any], backup: BackupSpec) -> float | None:
 
 
 def fleet_mw(n, island: dict | None) -> float:
-    """The sidecar gensets' MW as the re-dispatch freezes them: ``p_nom_opt``
-    on a solved network, the nameplate otherwise (``dtc.freeze_capacities``)."""
-    col = (
-        "p_nom_opt" if n.is_solved and "p_nom_opt" in n.generators.columns else "p_nom"
+    """The sidecar gensets' MW as the re-dispatch freezes them: on a solved
+    network ``copt.solved_capacity``, the nameplate otherwise
+    (``dtc.freeze_capacities``)."""
+    from services.adequacy.copt import solved_capacity
+
+    gen = n.generators
+    return float(
+        sum(
+            solved_capacity(gen.loc[u]) if n.is_solved else float(gen.at[u, "p_nom"])
+            for u in genset_units(n, island)
+        )
     )
-    return float(sum(float(n.generators.at[u, col]) for u in genset_units(n, island)))
 
 
 def genset_fleets(

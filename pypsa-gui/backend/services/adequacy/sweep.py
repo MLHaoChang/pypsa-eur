@@ -52,6 +52,11 @@ logger = logging.getLogger(__name__)
 MAX_CONTINGENCIES = 20
 
 
+class SizeClearedError(ValueError):
+    """An asset a solve sizes was edited after the solve, so it has no size to
+    hold it at (E8-28)."""
+
+
 class SweepBudgetError(ValueError):
     pass
 
@@ -182,7 +187,8 @@ def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None =
     current ``*_nom``), KEEPING extendability on. NOTE: PyPSA holds
     ``*_nom_opt = 0`` (finite) before any solve, so on an unsolved network
     this pins at 0 — callers that may see one must set ``*_nom_opt`` first
-    (see ``dtc._plan_is_nameplate``).
+    (see ``dtc._plan_is_nameplate``). An asset whose solved size an edit took
+    away raises ``SizeClearedError`` instead (E8-28).
 
     Why bounds rather than flipping ``*_nom_extendable`` off: preflight
     rightly rejects a fixed asset with zero capacity
@@ -206,6 +212,8 @@ def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None =
     repeated runs never drift by the +1e-6), else ``*_nom`` for
     ``source="nom"`` (the nameplate). ``*_nom_opt`` is never written here, so a
     failed solve keeps the previous sizes."""
+    from services.dispatch_status import size_cleared
+
     undo_ops: list[Callable[[], None]] = []
     pinned: dict[str, float] = {}
     try:
@@ -247,6 +255,16 @@ def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None =
                     key = f"{attr}/{name}"
                     if sizes.get(key) is not None:
                         size[name] = float(sizes[key])
+            if source == "opt":
+                # Holding it at PyPSA's 0 would study a design without the asset.
+                gone = [str(x) for x in idx if size_cleared(n, attr, str(x))
+                        and (sizes or {}).get(f"{attr}/{x}") is None]
+                if gone:
+                    raise SizeClearedError(
+                        f"{', '.join(gone[:5])}{' and others' if len(gone) > 5 else ''} "
+                        f"changed after the last solve and {'have' if len(gone) > 1 else 'has'} "
+                        "no solved size yet. "
+                        "Solve again first.")
             size = size.fillna(0.0).clip(lower=0.0)
             pinned.update({f"{attr}/{name}": float(v) for name, v in size.items()})
             df.loc[idx, min_col] = size

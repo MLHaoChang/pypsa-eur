@@ -402,12 +402,11 @@ def _finite_at(row, col) -> float | None:
     return v if math.isfinite(v) else None
 
 
-def _is_extendable(row) -> bool:
-    """``p_nom_extendable`` on a component row (the column name is the same on
-    ``generators`` and on ``storage_units``). Missing/NaN is NOT extendable —
+def _is_extendable(row, nom: str = "p_nom") -> bool:
+    """``<nom>_extendable`` on a component row. Missing/NaN is NOT extendable —
     ``bool(nan)`` is True, which is exactly the wrong default here."""
     try:
-        v = row["p_nom_extendable"]
+        v = row[f"{nom}_extendable"]
     except (KeyError, IndexError, TypeError, ValueError):
         return False
     if v is None:
@@ -417,43 +416,30 @@ def _is_extendable(row) -> bool:
     return bool(v)
 
 
-def solved_capacity(row) -> float:
+def solved_capacity(row, nom: str = "p_nom") -> float:
     """
     THE capacity of one component row for the adequacy engines, in ONE place
-    (coupling-loop spec §1.1; plan finding [B2]). Generators and storage share
-    it because they shared the bug.
+    (coupling-loop spec §1.1; plan finding [B2]). ``nom``: the size column,
+    ``e_nom`` for a Store's energy. Generators and storage share it because
+    they shared the bug.
 
-    For an **extendable** row whose frame carries a **finite** ``p_nom_opt``,
-    that value is AUTHORITATIVE — **including 0.0**. An extendable asset the
-    LP declined to build has zero capacity; the previous rule took the first
-    finite value ``> 0`` from ``("p_nom_opt", "p_nom")``, so a declined asset
-    fell through to its pre-solve NAMEPLATE and the COPT/MC scored a plan
-    containing capacity that does not exist. The bias is optimistic and worst
-    for an extendable battery, which was simulated at full power AND full
-    energy.
+    An **extendable** row counts at its solved size ``<nom>_opt`` — **0.0
+    included**: an asset the LP declined to build has zero capacity, and so
+    has one no solve has sized (PyPSA's default is 0.0). These engines score a
+    solved PLAN; its pre-solve nameplate is not capacity anyone can count on.
 
-    ``p_nom`` remains the fallback for NON-extendable rows, for frames with no
-    ``p_nom_opt`` column, and for non-finite values. On that path the historic
-    ``first finite value > 0`` chain is kept VERBATIM: PyPSA writes
-    ``p_nom_opt = p_nom`` for a non-extendable row after a solve and leaves it
-    at its 0.0 default before one, so the chain and ``p_nom`` already agree
-    wherever the data is sane — and keeping it agreeing bit-for-bit is what
-    leaves the pinned RTS-79/RBTS anchors untouched.
+    A **fixed** row counts at its own size ``<nom>`` — 0.0 included. PyPSA
+    copies that size into ``<nom>_opt`` at a solve, so an edit made after the
+    solve leaves an old copy there, which is never read (E8-28).
 
-    Note the consequence, which is intended: on an UNSOLVED network PyPSA's
-    ``p_nom_opt`` default is 0.0, so an extendable row reads as 0 MW until a
-    solve writes a size. These engines score a solved PLAN; an extendable
-    asset that no solve has sized is not capacity anyone can count on.
+    The other column stands in only where the first is absent or not a number.
     """
-    if _is_extendable(row):
-        v = _finite_at(row, "p_nom_opt")
-        if v is not None:
-            # Clamp: a negative solved size is data noise, not a claim.
-            return max(v, 0.0)
-    for col in ("p_nom_opt", "p_nom"):
+    columns = (f"{nom}_opt", nom) if _is_extendable(row, nom) else (nom, f"{nom}_opt")
+    for col in columns:
         v = _finite_at(row, col)
-        if v is not None and v > 0:
-            return v
+        if v is not None:
+            # Clamp: a negative size is data noise, not a claim.
+            return max(v, 0.0)
     return 0.0
 
 

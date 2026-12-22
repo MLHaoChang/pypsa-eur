@@ -665,6 +665,8 @@ def apply_bulk_update(body: dict) -> dict:
         for col in new_part_cols:
             df[col] = float("nan")
 
+        from services.dispatch_status import NOM_OF_CLASS, note_size_cleared
+
         for _targets, coerced in pending:
             # If the batch sets `carrier`, ensure the carrier row exists with
             # catalog metadata first — same auto-add behaviour as PUT.
@@ -675,11 +677,22 @@ def apply_bulk_update(body: dict) -> dict:
 
             typed = _typed_schema_fields(component_class, coerced)
             before = {(t, c): df.at[t, c] for t in _targets for c in typed}
+            nom = NOM_OF_CLASS.get(component_class)
+            sizes = [c for c in coerced if nom and c in (nom, f"{nom}_min", f"{nom}_max", f"{nom}_extendable")]
+            old_sizes = df.loc[_targets, sizes].copy()
             for col, value in coerced.items():
                 # pandas keeps an int64 column int64 when the written value is
                 # integral and upcasts only on NaN, so `build_year` cleared to
                 # its default 0 stays int64 with no help (measured, Phase 12g).
                 df.loc[_targets, col] = value
+            # E8-28: a size edit ends the solved size, as the single edit's remove and add does.
+            if sizes and f"{nom}_opt" in df.columns:
+                for t in _targets:
+                    if all(_same_value(old_sizes.at[t, c], df.at[t, c]) for c in sizes):
+                        continue
+                    note_size_cleared(n, component_class, t, df.at[t, f"{nom}_opt"],
+                                      df.at[t, f"{nom}_extendable"])
+                    df.at[t, f"{nom}_opt"] = 0.0
             # Same as the single edit (S1a): a typed field whose value changed is the person's own now, so an
             # approval stamp (an applied reference, a value accepted from memory) ends with the old value.
             for t in _targets:

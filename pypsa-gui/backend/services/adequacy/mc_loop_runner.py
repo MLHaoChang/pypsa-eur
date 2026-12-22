@@ -574,14 +574,16 @@ def _installed(n, name: str) -> dict | None:
     ``copt.solved_capacity`` (the one capacity rule, never a second copy) and
     ``basis`` names the figure it is (GK A 30 A6, GK B3 1):
 
-    - ``p_nom_opt``: the solved size (or PyPSA's copy of a fixed p_nom);
-    - ``not_built``: an extendable unit the solve declined, or one no solve
-      has sized (PyPSA's 0.0 default): 0 MW, never its p_nom;
-    - ``p_nom``: the nameplate, when there is no solved size.
+    - ``p_nom_opt``: the size a solve chose;
+    - ``not_built``: an extendable unit the solve declined: 0 MW;
+    - ``not_sized``: an extendable unit no solve has sized, or one edited
+      since (E8-28): 0 MW until the next solve, never its p_nom;
+    - ``p_nom``: a fixed unit's own size.
 
     ``mw`` is None when the unit has no finite size at all; the result is
     None when the network has no such generator."""
     from services.adequacy.copt import _finite_at, _is_extendable, solved_capacity
+    from services.adequacy.scr_gate import _solved_assets
 
     gens = n.generators
     if name not in gens.index:
@@ -589,9 +591,7 @@ def _installed(n, name: str) -> dict | None:
     row = gens.loc[name]
     mw = solved_capacity(row)
     if _is_extendable(row) and _finite_at(row, "p_nom_opt") is not None:
-        return {"mw": mw, "basis": "p_nom_opt" if mw > 0 else "not_built"}
-    for col in ("p_nom_opt", "p_nom"):
-        v = _finite_at(row, col)
-        if v is not None and v > 0:
-            return {"mw": mw, "basis": col}
+        if mw > 0:
+            return {"mw": mw, "basis": "p_nom_opt"}
+        return {"mw": mw, "basis": "not_built" if name in _solved_assets(n, "generators") else "not_sized"}
     return {"mw": mw if _finite_at(row, "p_nom") is not None else None, "basis": "p_nom"}

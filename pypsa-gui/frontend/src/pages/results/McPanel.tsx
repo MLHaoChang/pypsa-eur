@@ -139,6 +139,8 @@ export function elccSize(r: { kind: string; nameplate_mw: number }, installed?: 
   const peak = `${trim(r.nameplate_mw)} MW peak`
   // GK A 30 A6: the MC's own capacity; a sizable unit no solve built is 0 MW.
   if (installed?.basis === 'not_built') return `not built by the solve · ${peak}`
+  // No solve chose that 0 MW: none has run, or the asset was edited since (E8-28).
+  if (installed?.basis === 'not_sized') return `no solved size yet · ${peak}`
   if (installed?.mw == null) return peak
   // A solve's size is what the solve chose, not something installed (GK B3 (3)).
   const how = installed.basis === 'p_nom_opt' ? 'sized by the last solve' : 'installed'

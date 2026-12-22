@@ -151,7 +151,8 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
     """The CONSISTENT persisted breakdown for ``(comp, name)`` as
     ``{"initial": float, "vintages": [(build_year, p_nom_opt, lifetime), …]}``
     or None: none persisted, malformed, or ``initial + Σ opt`` does not equal
-    the row's ``p_nom_opt``. ``lifetime`` falls back to the parent's finite
+    the size the row counts at (``copt.solved_capacity``), so an edited size
+    ends the breakdown (E8-28). ``lifetime`` falls back to the parent's finite
     positive lifetime, else ``inf`` (module docstring)."""
     meta = getattr(n, "meta", None)
     root = meta.get("vintage_results") if isinstance(meta, dict) else None
@@ -187,8 +188,9 @@ def vintage_breakdown(n, comp: str, name: str, row) -> dict | None:
             lt = fallback_lt
         vintages.append((by, max(opt, 0.0), lt))
     total = initial + sum(v[1] for v in vintages)
-    p_nom_opt = _row_value(row, "p_nom_opt")
-    if p_nom_opt is None or not math.isclose(total, p_nom_opt, rel_tol=_REL, abs_tol=_ABS):
+    from services.adequacy.copt import solved_capacity
+
+    if not math.isclose(total, solved_capacity(row), rel_tol=_REL, abs_tol=_ABS):
         return None
     return {"initial": initial, "vintages": vintages}
 

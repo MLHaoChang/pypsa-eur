@@ -883,6 +883,8 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
         saved_series = _detach_component_series(n, attr, name, keep_results=new_name == name)
         # An edit keeps the instance: the remove drops its uid (D06), put back after the add.
         held_uid = component_identity.get(n, component_class, name)
+        from services.dispatch_status import NOM_OF_CLASS, note_size_cleared, size_cleared
+
         n.remove(component_class, name)
         # Re-add under the OLD name and rename separately. A rename by
         # remove+add does NOT re-point the components that REFER to this one:
@@ -905,6 +907,11 @@ def _update_component(component_class: str, attr: str, name: str, kwargs: dict,
             from services.dispatch_status import note_edit_kept
 
             note_edit_kept(n)
+        if nom := NOM_OF_CLASS.get(component_class):
+            # The add left PyPSA's 0 as the solved size (E8-28); a size an earlier edit cleared stays cleared.
+            note_size_cleared(n, component_class, new_name,
+                              1.0 if size_cleared(n, component_class, name) else stored.get(f"{nom}_opt"),
+                              merged.get(f"{nom}_extendable", False))
         # Re-key any saved per-period bounds so the modal data follows the
         # rename instead of stranding under the old key.
         if new_name != name:

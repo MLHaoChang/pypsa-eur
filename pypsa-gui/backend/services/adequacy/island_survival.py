@@ -63,12 +63,15 @@ def fix_design(n) -> list[str]:
     storage units, stores, links, lines and transformers. Returns the
     ``"<table>/<name>"`` of each asset fixed. ``NotSolved`` when a solved
     size is missing or not a number, or the asset is not in the solved
-    dispatch (added since the solve: PyPSA holds ``*_nom_opt`` 0 for it), so
+    dispatch (added since the solve: PyPSA holds ``*_nom_opt`` 0 for it), or
+    an edit took its solved size away (E8-28), so
     it is never fixed at 0 instead.
 
     Not ``sweep.freeze_capacities`` (it keeps extendability on and lets the
     LP build a micro-MW) nor ``process_uc._fix_capacities`` (it fixes a
     missing size at 0): the check needs every size off the LP and no guess."""
+    from services.dispatch_status import size_cleared
+
     fixed = []
     for table, nom in _CAPACITY_ATTRS:
         df = getattr(n, table)
@@ -82,6 +85,7 @@ def fix_design(n) -> list[str]:
                 or pd.isna(opt)
                 or not math.isfinite(float(opt))
                 or name not in getattr(n, f"{table}_t")[_DISPATCH[table]].columns
+                or size_cleared(n, table, str(name))
             ):
                 raise NotSolved(f"{name} is extendable and has no solved size")
             df.at[name, nom] = float(opt)

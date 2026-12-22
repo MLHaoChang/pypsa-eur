@@ -109,14 +109,17 @@ def _solved_assets(n, frame: str) -> frozenset[str]:
     """The ``frame`` assets the last solve covered: the columns of its solved
     output (``<frame>_t.p``); empty on a never-solved network. An asset added
     after the solve has no column, so its ``p_nom_opt`` of 0 is PyPSA's
-    default, not a size the solve chose (GK A 31)."""
+    default, not a size the solve chose (GK A 31); nor is it on one whose
+    solved size an edit took away (E8-28)."""
     if not _solved(n):
         return frozenset()
     dynamic = getattr(n, f"{frame}_t", None)
     p = dynamic.get("p") if dynamic is not None else None
     if p is None:
         return frozenset()
-    return frozenset(str(c) for c in p.columns)
+    from services.dispatch_status import size_cleared
+
+    return frozenset(str(c) for c in p.columns if not size_cleared(n, frame, str(c)))
 
 
 def _rating(row, solved: bool = False) -> tuple[float, bool]:

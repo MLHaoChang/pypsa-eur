@@ -95,9 +95,11 @@ def _picked_by_carrier(n) -> bool:
 
 
 def _p_nom(row) -> float:
-    """A generator's installed size: its ``p_nom_opt`` when that is finite and
-    above zero (a solve's), else ``p_nom``."""
-    opt = _finite(row.get("p_nom_opt"))
+    """A generator's installed size: a fixed one's own ``p_nom`` (E8-28), an
+    extendable one's solved size where a solve built it, else ``p_nom``."""
+    from services.adequacy.copt import _is_extendable
+
+    opt = _finite(row.get("p_nom_opt")) if _is_extendable(row) else None
     if opt is not None and opt > 0:
         return opt
     return _finite(row.get("p_nom")) or 0.0
@@ -362,6 +364,8 @@ def sized_assets(n) -> list[dict[str, Any]]:
     built (``solved``) (walkthrough asset-investment 03, GK A 30 A5)."""
     from services.flow_service import _size_unit
 
+    from services.dispatch_status import size_cleared
+
     solved = bool(getattr(n, "is_solved", False))
     staged = len(getattr(n, "investment_periods", ())) > 0
     rows: list[dict[str, Any]] = []
@@ -379,7 +383,8 @@ def sized_assets(n) -> list[dict[str, Any]]:
             unit = "mw" if stem == "p" else "mwh"
             out: dict[str, Any] = {
                 "component": component, "name": str(name), "carrier": carrier,
-                f"built_{unit}": _finite(row.get(f"{stem}_nom_opt")) if solved else None,
+                f"built_{unit}": (_finite(row.get(f"{stem}_nom_opt"))
+                                  if solved and not size_cleared(n, component, str(name)) else None),
                 f"min_{unit}": _finite(row.get(f"{stem}_nom_min")),
                 f"max_{unit}": _finite(row.get(f"{stem}_nom_max")),
             }

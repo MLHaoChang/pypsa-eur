@@ -166,10 +166,13 @@ def select_redundancy_option(table: dict[str, Any]) -> dict[str, Any]:
 def _finite_base_mw(row, *, fallback: float = 0.0) -> float:
     """Finite MW base for headroom bumps — never ``inf``.
 
-    Prefer a positive ``p_nom_opt`` (post-solve); otherwise positive ``p_nom``.
-    Skip zeros so an unsolved ``p_nom_opt=0`` does not erase nameplate.
+    An extendable row prefers a positive ``p_nom_opt`` (post-solve), then a
+    positive ``p_nom``; zeros are skipped so an unsolved ``p_nom_opt=0`` does
+    not erase nameplate. A fixed row reads its own ``p_nom`` (E8-28).
     """
-    for col in ("p_nom_opt", "p_nom"):
+    from services.adequacy.copt import _is_extendable
+
+    for col in ("p_nom_opt", "p_nom") if _is_extendable(row) else ("p_nom",):
         if col not in row.index:
             continue
         try:

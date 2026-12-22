@@ -1311,5 +1311,6 @@ def _record_solve_inputs(network, config):
         plain_digest = _network_input_fingerprint(ctx)
         exact_digest = _network_input_fingerprint(ctx, exact=True)
     network.meta.pop("assistant_edit_kept_run", None)  # this solve's dispatch matches its inputs again
+    network.meta.pop("sizes_cleared", None)  # and it sized every asset again (dispatch_status)
     network.meta["assistant_solve_input_fingerprint"] = plain_digest
     network.meta["assistant_solve_exact_input_fingerprint"] = exact_digest
