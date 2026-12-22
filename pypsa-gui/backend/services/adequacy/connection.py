@@ -108,18 +108,35 @@ def connections(n) -> tuple[dict[str, Connection], dict[str, str]]:
                 dict.fromkeys(members, Connection(tuple(members), stated=True))
             )
 
+    # A Link that says nothing beside a stated connection: named, not guessed.
+    for together in dict.fromkeys(found.values()):
+        here = frozenset(ends[together.links[0]])
+        for x in names:
+            if x in notes or text[x] or frozenset(ends[x]) != here:
+                continue
+            if not any(y in imports for y in (x, *together.links)):
+                continue
+            notes.update(
+                dict.fromkeys(
+                    (x, *together.links),
+                    f"The project does not say whether {x} belongs to the same connection as "
+                    f"{_and(together.links)}: {x} has no “Physical connection”. The ranking does "
+                    "not take it out with them.",
+                )
+            )
+
     for name in imports:
         if name in found or name in notes:
             continue
         here = ends[name]
-        beside = [
+        beside = [x for x in names if x != name and ends[x] in (here, here[::-1])]
+        exports = [
             x
-            for x in names
-            if x != name
-            and ends[x] in (here, here[::-1])
+            for x in beside
+            if ends[x] == here[::-1]
+            and x not in imports
             and not (text[name] and text[x])  # two texts are two connections
         ]
-        exports = [x for x in beside if ends[x] == here[::-1] and x not in imports]
         if not exports:
             continue
         members = (name, *exports)
@@ -149,7 +166,7 @@ def row_fields(
     if connection is None:
         return {"connection_notes": [note]} if note else {}
     together = _and(connection.links)
-    notes = []
+    notes = [note] if note else []
     if data_differ and len(connection.links) == 2:
         notes.append(
             f"{together} are one connection, but their outage data differ. Each row takes both links "

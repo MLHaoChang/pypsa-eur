@@ -586,10 +586,12 @@ def _grid_kv(p: dict) -> float:
 
 
 def _longest_battery_h(p: dict) -> float:
-    """The hours the site's longest battery runs at rated power: its own, or the 4 h candidate."""
-    battery = p["existing"]["battery"]
-    own = battery["mwh"] / battery["mw"] if battery["mw"] > 0 else 0.0
-    return max(own, 4.0 if p["candidates"]["bess"]["enabled"] else 0.0, p["existing"]["ups"]["minutes"] / 60.0)
+    """The hours the site's longest battery runs at rated power: its own, its UPS, or the 4 h
+    candidate. 0 without any."""
+    battery, ups = p["existing"]["battery"], p["existing"]["ups"]
+    return max(battery["mwh"] / battery["mw"] if battery["mw"] > 0 else 0.0,
+               ups["minutes"] / 60.0 if ups["mw"] > 0 else 0.0,
+               4.0 if p["candidates"]["bess"]["enabled"] else 0.0)
 
 
 def build_eh_site(params: dict | None = None) -> pypsa.Network:

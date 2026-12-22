@@ -277,7 +277,7 @@ def test_the_site_form_uses_the_published_values_at_110_kv_only(mw, sourced):
 def test_the_grid_supply_says_its_table_is_one_country():
     for item in ("grid_supply_outage_rate", "grid_supply_mttr"):
         note = _rows("eh_datacenter")[item]["note"]
-        assert "Table 2-18, p. 79: Slovenia's transmission grid only" in note
+        assert "Table 2-18, p. 79, which is Slovenia's transmission grid only" in note
 
 
 def test_no_template_marks_a_link_it_does_not_have():

@@ -695,7 +695,8 @@ def class_b_rule_moved(n, rule=None) -> bool:
     from services.adequacy.copt import _is_extendable
 
     joined, _notes = connections(n)
-    if any(str(name) in joined for name, _row, _reason in _links_with_outage_data(n)):
+    if any(str(name) in joined for name, _row, reason in _links_with_outage_data(n)
+           if reason is None):
         return True
     if rule == CLASS_B_RULE_SIZE:
         return False
@@ -769,9 +770,11 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
                 **row_fields(str(name), connection, notes.get(str(name)), data_differ=differ),
             },
         })
-    if len(out) > MAX_CLASS_B_LINKS:
+    # A connection with a row per outage data set counts once.
+    failures = len({tuple(c["meta"].get("connection", {}).get("links") or [c["id"]]) for c in out})
+    if failures > MAX_CLASS_B_LINKS:
         raise SweepBudgetError(
-            f"{len(out)} occurrence-bearing links exceed the class-B budget "
+            f"{failures} occurrence-bearing links exceed the class-B budget "
             f"of {MAX_CLASS_B_LINKS} — clear outage data on minor links or "
             "run per region"
         )

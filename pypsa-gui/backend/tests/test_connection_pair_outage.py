@@ -157,6 +157,34 @@ def test_no_answer_is_the_same_with_and_without_the_column():
     assert C.connections(n)[0] == {}
 
 
+def test_a_blank_link_beside_two_connections_joins_neither():
+    n = _state_connection(_site(exp=(0.002, 12.0)), exp=None)
+    _parallel_import(n)
+    n.links.at["imp2", "physical_connection"] = "B"
+    found, notes = C.connections(n)
+    assert found == {}
+    assert "there are more than two links between their buses" in notes["exp"]
+
+
+def test_a_blank_link_beside_a_stated_connection_is_named():
+    said = (
+        "The project does not say whether {} belongs to the same connection as {}: {} has "
+        "no “Physical connection”. The ranking does not take it out with them."
+    )
+    n = _state_connection(_site(), imp=None)
+    _parallel_export(n)
+    n.links.at["exp2", "physical_connection"] = "A"
+    found, notes = C.connections(n)
+    assert found["exp"].links == ("exp", "exp2") and "imp" not in found
+    assert notes["imp"] == notes["exp"] == said.format("imp", "exp and exp2", "imp")
+    n = _state_connection(_site(), exp=None)
+    _parallel_import(n)
+    n.links.at["imp2", "physical_connection"] = "A"
+    [c] = S.class_b_scan(n)[0]
+    assert _closed(n, c) == ["imp", "imp2"]
+    assert c["meta"]["connection_notes"] == [said.format("exp", "imp and imp2", "exp")]
+
+
 def test_every_link_with_the_same_text_goes_out_together():
     n = _state_connection(_site(exp=(0.01, 20.0)))
     _parallel_export(n)
@@ -264,7 +292,7 @@ PARALLEL = "there are more than two links between their buses"
         (_export_runs_both_ways_in_its_series, "exp can carry power both ways"),
     ],
 )
-def test_any_other_layout_is_not_paired_and_the_the_row_says_so(change, cause):
+def test_any_other_layout_is_not_paired_and_the_row_says_so(change, cause):
     n = _site()
     change(n)
     cons, _ = S.class_b_scan(n)
@@ -340,8 +368,14 @@ def test_an_error_between_the_two_links_leaves_nothing_closed():
 def test_a_pair_counts_once_towards_the_link_budget(monkeypatch):
     monkeypatch.setattr(S, "MAX_CLASS_B_LINKS", 1)
     assert len(S.class_b_contingencies(_site(exp=(0.002, 12.0)))) == 1
+    # Also with a row for each data set: it is still one connection.
+    n = _site(exp=(0.01, 20.0))
+    assert len(S.class_b_contingencies(n)) == 2
+    n.add("Link", "tie", bus0="grid", bus1="site", carrier="AC", p_nom=9.0)
+    n.links.loc["tie", ["outage_rate_value", "mttr_hours"]] = (0.01, 20.0)
+    n.links.at["tie", "outage_rate_basis"] = "FOR"
     with pytest.raises(S.SweepBudgetError):
-        S.class_b_contingencies(_site(exp=(0.01, 20.0)))
+        S.class_b_contingencies(n)
 
 
 def test_the_ranking_prices_the_pair_once_and_names_the_other_link():

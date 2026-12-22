@@ -12,7 +12,7 @@ export const isLinkSweepRule = (cause: string | null | undefined): boolean =>
 
 const changed = (run: 'study' | 'sweep') =>
   `The app's link-outage check has changed since this ${run}: it now also covers links sized by the solver, `
-  + `and takes both links of one grid connection out together. `
+  + `and takes the links of one connection out together. `
   + `The risks shown may be incomplete. Run the ${run} again to refresh them.`
 export const STUDY_RULE_TEXT = changed('study')
 export const SWEEP_RULE_TEXT = changed('sweep')

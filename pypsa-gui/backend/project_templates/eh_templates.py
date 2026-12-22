@@ -132,7 +132,7 @@ GRID_SUPPLY_FOR = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * 8760.0), 9)
 GRID_SUPPLY_MTTR_H = round(GRID_SUPPLY_SAIDI_MIN / (60.0 * GRID_SUPPLY_SAIFI), 4)
 _GRID_SUPPLY_SOURCE = (
     "CEER-ECRB 7th Benchmarking Report on the Quality of Electricity and Gas "
-    "Supply (2022), Table 2-18, p. 79: Slovenia's transmission grid only "
+    "Supply (2022), Table 2-18, p. 79, which is Slovenia's transmission grid only "
     "(110 kV and above), SAIDI and SAIFI excluding exceptional events, "
     "2011-2018, median year")
 
@@ -236,9 +236,9 @@ def _reads_low_by(bridged_h: float) -> str:
     """By how many percent the connection's one mean repair time understates the hours short once a store has
     bridged ``bridged_h`` of every outage: each kind of repair is exponential, so its hours beyond that shrink by
     exp(-bridged / repair). One figure after the point below 1 %, whole percent above."""
-    from services.adequacy.bop import BOP_LIBRARY, grid_connection
+    from services.adequacy.bop import BOP_LIBRARY, GRID_CONNECTION_PARTS, grid_connection
 
-    parts = [BOP_LIBRARY[k] for k in ("hv_circuit_breaker_110kv", "power_transformer_above_10mva")]
+    parts = [BOP_LIBRARY[k] for k in GRID_CONNECTION_PARTS]
     true = sum(c.failure_rate_per_year * c.mttr_hours * math.exp(-bridged_h / c.mttr_hours) for c in parts)
     rate, repair = grid_connection(transformer=True)
     low = 100 * (1 - rate * repair * math.exp(-bridged_h / repair) / true)
@@ -247,7 +247,7 @@ def _reads_low_by(bridged_h: float) -> str:
 
 def grid_connection_ledger(kv: float, transformer: bool, battery_h: float = 4.0, export: bool = False) -> list[dict]:
     """The rows of a grid connection at ``kv`` whose failure data are survey averages. ``battery_h``: the hours
-    the site's longest battery runs at rated power. ``export``: the site also exports through a link of its own,
+    the site's longest battery runs at rated power, 0 without one. ``export``: the site also exports through a link of its own,
     which is the same connection."""
     rate, repair = outage = grid_connection_outage(transformer)
     hours = f"{rate * 8760:.1f}" if transformer else f"{rate * 8760:.2f}"
@@ -256,8 +256,10 @@ def grid_connection_ledger(kv: float, transformer: bool, battery_h: float = 4.0,
     if transformer:
         note += (" and one transformer with no spare (one failure in 65 years, 1,178.5 h), together "
                  f"{hours} h/yr. The repair time shown is the average over both kinds of failure, so a store that "
-                 "bridges part of an outage makes the hours short read too low. The batteries here run up to "
-                 f"{battery_h:.3g} h at rated power: {_reads_low_by(battery_h)} too low. A battery built much larger "
+                 "bridges part of an outage makes the hours short read too low. "
+                 + (f"The batteries here run up to {battery_h:.3g} h at rated power: {_reads_low_by(battery_h)} too "
+                    "low. " if battery_h else "")
+                 + "A battery built much larger "
                  f"than the load it serves bridges longer: {_reads_low_by(24)} for 24 h, {_reads_low_by(100)} for "
                  "100 h. The 1,178.5 h are the survey's estimate for work around the clock, "
                  "not a measured time.")
@@ -274,8 +276,8 @@ def grid_connection_ledger(kv: float, transformer: bool, battery_h: float = 4.0,
                  "if the network operator holds a spare, 0.35 h/yr with two transformers.")
     note += (" Ask the network operator for the connection's outage record. Sources, as reported in M.H.J. Bollen, "
              "TU Eindhoven report 93-E-276 (1993): Kloeppel et al. 1990 for the breaker, p. 21")
-    note += ("; 1979 IEEE survey for the transformer, Table 3, p. 7; Kloeppel et al. for the German "
-             "transformers, p. 5." if transformer else ".")
+    note += (". The transformer is from the 1979 IEEE survey, Table 3, p. 7, and the German transformers from "
+             "Kloeppel et al., p. 5." if transformer else ".")
     return _link_outage_rows(
         "grid_import", "Grid connection",
         "survey average, one transformer, no spare" if transformer else "survey average, circuit breaker only",

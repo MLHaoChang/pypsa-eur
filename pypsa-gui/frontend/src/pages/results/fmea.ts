@@ -103,10 +103,10 @@ export interface WorksheetRow {
   editable: boolean
 }
 
-/** A grid connection metered by two links: one failure takes both out
+/** Links that are one connection, such as an import and an export link: one failure takes them all out
  *  (backend `services/adequacy/connection.py`). */
 export interface Connection {
-  /** The import link, then the export link. */
+  /** The import link first. */
   links: string[]
   /** Whether the project says they are one connection. */
   stated: boolean

@@ -13,7 +13,6 @@ Status: started 22 December 2026. Only figures read in the document itself are i
 | same | same | same | VTT, Finland 2000-2004, 92 turbines | 1.5 | 158 | 2.71 % |
 | same | same | same | Elforsk, Sweden 1997-2004, 723 turbines | 0.8 | 73 | 0.66 % |
 | Ammonia plant, whole plant, plant-related causes only | Goswami and Nand, "Analysis of Production Loss in Ammonia and Urea Plants", Indian Journal of Fertilisers 17 (3), March 2021 | Table 2, PDF p. 2 | Indian plants, forced shutdowns 2017-20, planned turnaround apart | 2.69 | 53.5 (6.0 days / 2.69) | 1.64 % |
-
 | Diesel generator set, 600 to 1,800 kW, continuous duty | Smith et al. 1990, as reported in Bollen, TU Eindhoven report 93-E-276 | section 7.2.10, p. 75 | 22 plants, 708 unit-years with the other types of the survey, calendar time | 4.40 (one in 83 days) | 6.4 | 0.32 % |
 | same, standby duty | same | same | same | 0.96 (one in 380 days) | 3.9 | 0.04 % |
 | Gas turbine, 600 to 1,800 kW, continuous duty | same | same | same | 4.56 (one in 80 days) | 7.2 | 0.37 % |

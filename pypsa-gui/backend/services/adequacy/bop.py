@@ -268,15 +268,17 @@ def cable_feeder(length_km: float) -> tuple[float, float]:
     )
 
 
+#: What a grid connection is made of: its breaker and, where the voltage
+#: changes, its transformer.
+GRID_CONNECTION_PARTS = ("hv_circuit_breaker_110kv", "power_transformer_above_10mva")
+
+
 def grid_connection(transformer: bool) -> tuple[float, float]:
     """``(λ, r)`` of a site's connection to the grid, from the library: one
     110 kV circuit breaker and, with ``transformer``, one transformer above
     10 MVA repaired with no spare. ``r`` is the mean over both kinds of
     failure. The line or cable to the site is not counted."""
-    kinds = ["hv_circuit_breaker_110kv"]
-    if transformer:
-        kinds.append("power_transformer_above_10mva")
-    rows = [_row(k) for k in kinds]
+    rows = [_row(k) for k in GRID_CONNECTION_PARTS[: 2 if transformer else 1]]
     return series_rate_and_repair(
         [(row.failure_rate_per_year, row.mttr_hours) for row in rows]
     )
