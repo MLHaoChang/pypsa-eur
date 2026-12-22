@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# E4-24 — The cost, reliability and CO₂ front leaves out the feeders
+# E4-25 — The cost, reliability and CO₂ front leaves out the feeders
 
 Status: ready-for-agent
 Rank: B (proposed)
