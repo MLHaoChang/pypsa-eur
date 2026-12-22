@@ -65,7 +65,7 @@ No row of the grid-code table changes, no transformer becomes too small that was
 
 **For the owner.** What should a load without a reactive value be?
 
-1. (Recommended) Power factor 0.98, as in the campus study, tagged "assumed" on the page and changeable for the project and for each load. Reason: one project then has one load. Existing AC results change and need a new run.
+1. (Recommended) The same default as in the campus study, by load kind (IT 0.98, all others 0.95), also for electrolysers and mills, tagged "assumed" on the page and changeable for the project and for each load. Reason: one project then has one load. Existing AC results change and need a new run.
 2. Keep power factor 1, and say on the page and before the run how many loads have no reactive value.
 3. Refuse the AC power flow until a power factor is chosen.
 
