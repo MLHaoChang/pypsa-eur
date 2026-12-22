@@ -26,9 +26,9 @@ CO2 price (L6), one solve per template with a cap at 80 % of its own emissions, 
 | eh_h2_hub_staged | 2.24 | 3.24 |
 | eh_site | 326.45 | 500.00 |
 | eh_microgrid_staged | 3,461.95 | 3,461.95 (the dearest period is 2027, factor 1) |
-| eh_ammonia_staged | 9.93 | 17.06 (from the plain builder, without the study's pack; re-run) |
-| eh_datacenter_staged | not measured: no plan under a cap at 80 to 99 % of its average emissions. Try 1.0 to 1.5 times | |
-| eh_concentrator_staged | not measured on three periods | |
+| eh_ammonia_staged | 9.93 | 17.06 (re-run with the study's own pack: the same) |
+| eh_concentrator_staged | 3,453.40 | 3,453.40 (the dearest period is 2027, factor 1) |
+| eh_datacenter_staged | none | none: no plan at 1.773 times its average emissions, and at 1.781 times the cap does not bind |
 
 The yearly cost divides by 12.90 years, not 18.
 
