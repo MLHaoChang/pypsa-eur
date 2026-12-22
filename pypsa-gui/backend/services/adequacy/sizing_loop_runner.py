@@ -59,7 +59,7 @@ import pandas as pd
 
 from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
-from services.adequacy.demand import loads_in_service
+from services.adequacy.demand import loads_in_service, loads_off, loads_off_note
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
 from services.solver.envelope_floors import _flagged, floors_from_envelope
@@ -1187,6 +1187,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     if built is not None:
         out["fixed_transformer_mva"] = built
     out["notes"] = _size_notes(base, inp, out["final"] or {})   # facts, not warnings: the table shows them apart
+    if off := loads_off(base):
+        out["notes"].append(f"{(note := loads_off_note(off))[0].upper()}{note[1:]}.")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]
     if inp.reduce and linked:

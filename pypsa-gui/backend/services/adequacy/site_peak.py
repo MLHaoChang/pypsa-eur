@@ -458,7 +458,9 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     (``unset_periods``) has ``headroom_mw`` None: unknown. ``load_mw``/``cap_mw``/``energized_mw``
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
-    network has no import Link (an island-only site has no connection to check)."""
+    network has no import Link (an island-only site has no connection to check).
+    ``loads_off`` names the loads that are switched off; with ``all_off`` no
+    electric load is on, so the headroom is no verdict."""
     from services.adequacy.energization import energization_mw, energized_links
 
     links = import_links(n)
@@ -474,8 +476,10 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
-    not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
+    on, others = load_split(n)
+    not_electric = [f"{l} on {b} ({c})" for l, b, c in others]
     off = loads_off(n)
+    all_off = not on and any(electric_bus(n, n.loads.at[x, "bus"]) for x in off)
     snaps = list(n.snapshots)
     multi = len(_periods(n)) > 1
     out = []
@@ -524,7 +528,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
                     "peak_mw": float(load[idx].max()),
                     "energized_max_mw": float(total_e[idx].max()), "firm": firm,
                     "firm_mw": firm_mw + float(shave[j]), "import_links": list(links),
-                    "not_electric": not_electric, "loads_off": off,
+                    "not_electric": not_electric, "loads_off": off, "all_off": all_off,
                     "scheduled": bool(scheduled), "unset": missing})
     return out
 

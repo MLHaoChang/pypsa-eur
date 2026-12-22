@@ -870,6 +870,12 @@ def _peak(n, island, facility, critical, unset, peak_check) -> dict[str, Any]:
             "note": f"the peak check could not be read ({exc})",
             "rows": [],
         }
+    if any(r["all_off"] for r in rows):
+        return {
+            "verdict": "unknown",
+            "note": "not evaluated: every load is switched off",
+            "rows": [],
+        }
     heads = [r["headroom_mw"] for r in rows if r.get("headroom_mw") is not None]
     note = None
     if not heads:

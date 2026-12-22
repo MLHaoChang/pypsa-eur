@@ -25,6 +25,7 @@ A load with `active = False` is out of PyPSA's balance, but its `p_set` stays an
 
 ## Changes a solve
 
+- `services/solver/pcs_statcom.py` (reactive demand, `q_set`; the sizing loop's own check leaves the switched-off loads out, so the two can differ)
 - `services/solver/renewable_fraction.py`, `services/solver/cfe_constraint.py` (a share of demand)
 - `services/solver/island.py`, `services/solver/contingency_dispatch.py` (critical load to ride through)
 - `services/solver/lost_production.py`, `services/solver/dc_curtailment.py`, `services/solver/process_uc.py`
@@ -40,3 +41,5 @@ A load with `active = False` is out of PyPSA's balance, but its `p_set` stays an
 ## What to build
 
 Each reader that adds up load takes its names from `loads_in_service`. An editor or a list that shows one load keeps showing it. Same test as the reliability readers: a network with one load off equals the network without it.
+
+Separate and smaller: PyPSA masks a Load by `build_year` and `lifetime` when a network adds those columns itself. No reliability reader looks at them.

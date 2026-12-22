@@ -36,8 +36,9 @@ def loads_in_service(n) -> pd.Index:
     """The Loads PyPSA counts in the balance: every one whose ``active`` is
     not False. A load that is off draws nothing, but its ``p_set`` stays and a
     solve still writes its ``loads_t.p``, so whoever adds up load takes the
-    names from here. A Load has no build year and no lifetime: the answer is
-    the same in every period."""
+    names from here. PyPSA's Load has no build year and no lifetime, so the
+    answer is the same in every period (a network that adds those columns to
+    its loads itself is read by ``active`` alone, as before)."""
     loads = getattr(n, "loads", None)
     if loads is None:
         return pd.Index([])
@@ -83,13 +84,17 @@ def with_loads_off(warning: str | None, names) -> str | None:
 
 
 def refuse_no_load(n, names=None, what: str = "load") -> None:
-    """Raise ``NoLoadInService`` when there are loads (``names``, or the
-    network's electrical ones) and every one of them is switched off."""
+    """Raise ``NoLoadInService`` when there are loads (``names``, or those the
+    engines count: every one on an electrical bus, whatever its own carrier,
+    as ``copt.fleet_and_residual`` adds them up) and every one is switched off."""
     from services.adequacy.metrics import electrical_columns
 
     if names is None:
         loads = getattr(n, "loads", None)
-        names = [] if loads is None else electrical_columns(n, [str(i) for i in loads.index])
+        if loads is None or loads.empty or "bus" not in loads.columns:
+            return
+        buses = set(electrical_columns(n, list(n.buses.index)))
+        names = [i for i, b in loads["bus"].items() if str(b) in buses]
     off = set(loads_off(n))
     names = [str(x) for x in names]
     if names and all(x in off for x in names):

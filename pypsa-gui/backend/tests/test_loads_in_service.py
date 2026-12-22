@@ -463,3 +463,178 @@ def test_firm_power_with_every_load_off_is_refused_not_met():
     )
     with pytest.raises(FirmPowerRefusal, match="no load in service"):
         facts(_all_off(network()), cfg)
+
+
+# ── the refusal follows the engine's own choice of loads ──────────────────
+
+
+def test_a_load_on_an_electric_bus_counts_whatever_its_own_carrier():
+    n = network()
+    n.loads["carrier"] = ["cooling", "AC", "heat"]
+    n.loads.loc["static", "active"] = False
+    fleet = _loop_fleet(n)  # two loads are on: no refusal
+    assert fleet.loads_off == ("static",) and _residual(n).max() == 45.0
+
+
+@pytest.mark.parametrize("carrier", ["cooling", "H2", "AC"])
+def test_every_load_off_is_refused_whatever_the_loads_carrier(carrier):
+    from services.adequacy.demand import NoLoadInService
+
+    n = _all_off(network())
+    n.loads["carrier"] = carrier
+    with pytest.raises(NoLoadInService):
+        _loop_fleet(n)
+
+
+def test_a_network_without_electric_loads_is_not_refused():
+    from services.adequacy.demand import refuse_no_load
+
+    n = network()
+    n.remove("Load", ["hourly", "static", "far"])
+    refuse_no_load(n)
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "h2 offtake", bus="h2", carrier="H2", p_set=1.0, active=False)
+    refuse_no_load(n)
+
+
+def test_the_portfolio_fingerprint_sees_a_load_switched_off():
+    from services.adequacy.portfolio import network_fingerprint
+
+    plain = network()
+    explicit = network()
+    explicit.loads["active"] = True
+    assert network_fingerprint(plain) == network_fingerprint(explicit)
+    assert len({network_fingerprint(x) for x in (plain, off("hourly"), off("static"))}) == 3
+
+
+def test_the_frontier_refuses_before_its_first_solve(monkeypatch):
+    import threading
+
+    from fastapi import HTTPException
+
+    from services.adequacy import frontier_loop_runner as f
+
+    n = _all_off(network())
+    monkeypatch.setattr(f.PyPSAService, "get_network", lambda *a, **k: n)
+    lock = threading.RLock()
+    monkeypatch.setattr(f.PyPSAService, "get_lock", lambda *a, **k: lock)
+    with pytest.raises(HTTPException) as exc:
+        f.start_frontier(
+            f.FrontierRequest(),
+            solver_state={"solver_config": SimpleNamespace(voll=5000.0)},
+            state_update=None,
+            publish_study=None,
+        )
+    assert exc.value.status_code == 422
+    assert exc.value.detail.startswith("not evaluated: every load is switched off")
+
+
+# ── a check with nothing to compare is not a pass ─────────────────────────
+
+
+def test_the_site_peak_with_every_load_off_is_unknown(tmp_path):
+    from services.adequacy import grid_readiness as G
+    from tests.test_grid_readiness import PROFILE
+    from tests.test_grid_readiness_motor_start import _site
+
+    def peak(n):
+        n.links["eh_role"] = ["import", ""]
+        rows = G.grid_readiness(tmp_path, n, PROFILE)["rows"]
+        (row,) = [r for r in rows if r["id"].startswith("energization_peak")]
+        return row
+
+    n = _site()
+    n.add("Load", "a", bus="mv", p_set=5.0)
+    n.add("Load", "b", bus="mv", p_set=5.0)
+    assert peak(n)["verdict"] == "pass" and "switched-off" not in peak(n)["note"]
+    n.loads.loc["a", "active"] = False
+    assert peak(n)["verdict"] == "pass"
+    assert "switched-off loads are not counted: a" in peak(n)["note"]
+    n.loads["active"] = False
+    assert peak(n)["verdict"] == "unknown"
+    assert peak(n)["note"] == "Not evaluated: every load is switched off (a, b)."
+
+
+def test_a_site_whose_only_electric_load_is_off_has_no_peak():
+    from services.adequacy.site_peak import peak_check
+
+    n = network()
+    n.links["eh_role"] = "import"
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "offtake", bus="h2", p_set=1.0)
+    assert not peak_check(n, None)[0]["all_off"]
+    n.loads.loc[["hourly", "static", "far"], "active"] = False
+    assert peak_check(n, None)[0]["all_off"]
+    # Only a product offtake is off, and there is no electric load at all.
+    n.remove("Load", ["hourly", "static", "far"])
+    n.loads["active"] = False
+    assert not peak_check(n, None)[0]["all_off"]
+
+
+def test_a_cooling_screen_with_every_load_off_gives_no_verdict():
+    from services.dc_architecture import _peak
+
+    def check(m, island, unset):
+        return [{"all_off": True, "headroom_mw": 9.0}]
+
+    n = network()
+    n.add("Load", ["it_load", "cooling"], bus="site")
+    n.loads_t.p_set[["it_load", "cooling"]] = 0.0
+    out = _peak(n, None, pd.Series(1.0, n.snapshots), 0.75, None, check)
+    assert out["verdict"] == "unknown"
+    assert out["note"] == "not evaluated: every load is switched off"
+
+
+@pytest.mark.parametrize("on, floors", [(True, ["ups"]), (False, [])])
+def test_the_ride_through_floor_is_unknown_never_zero(tmp_path, on, floors):
+    from services.solver import reserve_products as RP
+    from tests.test_reserve_products import _ups_site
+
+    n = _ups_site(tmp_path, 5.0)
+    n.loads["active"] = on
+    assert list(RP.derive_backup(n, tmp_path)[0]) == floors
+
+
+# ── the studies that had no line for it ───────────────────────────────────
+
+
+def test_the_outage_tables_name_them():
+    import queue
+    import threading
+
+    from models.energy_hub import DtcConfig
+    from services.adequacy.dtc import run_dtc_planning, run_dtc_stress
+    from services.solver_service import SolverConfig
+
+    dtc = DtcConfig(critical_bus_ids=["site"], islanding_contingencies=["imp"])
+
+    def tables(n):
+        kw = dict(
+            lock=threading.RLock(),
+            stop_event=threading.Event(),
+            log_queue=queue.SimpleQueue(),
+            dtc=dtc,
+            max_solves=0,
+        )
+        return (
+            run_dtc_stress(n, SolverConfig(voll=500.0), **kw),
+            run_dtc_planning(n, SolverConfig(ens_cap_permyriad=1.0), **kw),
+        )
+
+    for table in tables(off("hourly")):
+        assert table["loads_off"] == ["hourly"]
+        assert "switched_off_loads_not_counted" in table["honesty_notes"]
+    for table in tables(network()):
+        assert "loads_off" not in table
+        assert "switched_off_loads_not_counted" not in table["honesty_notes"]
+
+
+def test_the_sizing_loop_names_them():
+    from services.adequacy.sizing_loop_runner import run_sizing
+    from tests.test_sizing_loop_runner import _config, _inputs, _tiny
+
+    n = _tiny()
+    n.add("Load", "spare", bus=n.loads["bus"].iloc[0], p_set=1.0, active=False)
+    said = "Switched-off loads are not counted: spare."
+    assert said in run_sizing(n, _config(), _inputs())["notes"]
+    assert not any("witched-off" in x for x in run_sizing(_tiny(), _config(), _inputs())["notes"])

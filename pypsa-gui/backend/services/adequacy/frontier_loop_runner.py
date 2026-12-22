@@ -94,13 +94,13 @@ def start_frontier(
     n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
 
-    from services.adequacy.demand import loads_off, refuse_no_load, with_loads_off
+    from services.adequacy.demand import NoLoadInService, loads_off, refuse_no_load, with_loads_off
 
     with lock:
         off = loads_off(n)
         try:
             refuse_no_load(n)
-        except ValueError as exc:
+        except NoLoadInService as exc:
             raise HTTPException(422, str(exc)) from exc
 
     stop_event = _threading.Event()
