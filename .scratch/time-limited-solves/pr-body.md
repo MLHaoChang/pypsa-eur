@@ -34,7 +34,7 @@ A solve that a time or iteration limit stopped was shown as a completed result. 
 | `gridspine/producers/pypsa_nodal.py` (2) | needs "optimal" | right already |
 | `gridspine/static/campus_milp.py` | reads the status only, but sets no limit | right already |
 
-**Not in this PR.** The baseline, the sensitivity steps and the bundle steps still accept a stopped unit-commitment plan: `.scratch/time-limited-solves/issues/01` to `03`, each with its line and wrong figure.
+**Not in this PR.** Both reliability loops still read `infeasible_or_unbounded` as infeasible, as on master, so they can end "unreachable" without a proof; that changes with the search loops (E8-06 to E8-09). The baseline, the sensitivity steps and the bundle steps still accept a stopped unit-commitment plan: `.scratch/time-limited-solves/issues/01` to `03`, each with its line and wrong figure.
 
 **Changed tests**
 - `test_lc06_d05_foresight::test_a_limit_stop_with_an_incumbent_completes_but_never_reads_as_optimal` now uses a unit-commitment network. Its former LP case is the new test `test_a_limit_stop_of_an_lp_with_a_finite_objective_is_a_failed_run`.

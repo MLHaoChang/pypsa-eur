@@ -47,7 +47,7 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 
 All review findings of the third session are fixed (lost load and CO2 price of a stopped LP, T3 tests, the myopic period in the condition, a search that stops early, `infeasible_or_unbounded` in the cost curve, `optimum_only` refuses `suboptimal`, stopped windows in the operational gap, plain words). New: the sizing loop's relaxed rounds (`solve_once`). `test_time_limited_solves.py` and `test_lc06_d05_foresight.py`: 116 passed on cca30bf0. The PR text is `pr-body.md` here.
 
-Engine reviewer now: GK A2 (11), session_01G7qCunw3AE2GpG72JCmPyv (named T1 to T12; asked what T11 and T12 are). GK A2 (8) agreed that `optimum_only` refuses `suboptimal`; each caller has its test. For the gatekeeper: the loops still read `infeasible_or_unbounded` as infeasible, as on master.
+Engine reviewer now: GK A2 (11), session_01G7qCunw3AE2GpG72JCmPyv. GK A2 (8) agreed that `optimum_only` refuses `suboptimal`; each caller has its test. The loops still read `infeasible_or_unbounded` as infeasible, as on master: GK A2 (11) wants that changed in E8-06 to E8-09 (its hand-off has the condition).
 
 ## Next
 
