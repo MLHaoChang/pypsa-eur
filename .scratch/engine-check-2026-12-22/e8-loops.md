@@ -159,9 +159,9 @@ Not covered in loops 1 to 3:
 
 Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `harness/e8_exact_lole.py`. The sizing-loop figures of E8-01 to E8-05 come from the network in `tests/test_sizing_loop_runner.py`; the scripts are `harness/e8_sizing_*.py`.
 
-### Asked by the coordinator after loops 1 to 3 were checked; none of it is done
+### Asked by the coordinator after loops 1 to 3 were checked
 
-- **Inputs of each loop** (README, "Where each input comes from"): tolerances, round limits, step sizes, targets, starting designs and values a round fills in, each with its source and whether the user sees it and can change it. Check that a typed value survives every round.
+- **Inputs of each loop**: done from the code, see "Inputs of each loop" at the end. Not checked: that a typed value survives every round.
 - **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. Start with `front_runner._apply_rows` and `sweep.freeze_capacities`.
 - **ELCC**: run at least one case against a direct sweep of firm MW.
 - **Small network**: one 100 kW case through every loop. Done so far for the coupling loop only (E8-07).
@@ -220,3 +220,24 @@ The power factor of the loads (least cost only):
 | eh_datacenter_staged | 0.98 | 665,739, 10 Mvar | 671,082, 20 Mvar |
 
 eh_microgrid, eh_microgrid_staged, eh_h2_hub and eh_ammonia_staged have no IT load. With all loads at 0.95 they buy the same as today, at both limits.
+
+## Inputs of each loop
+
+Read from the code. "Fixed" means a constant that the user can neither see as a setting nor change.
+
+| Loop | User sets | Fixed in the code | Remark |
+|---|---|---|---|
+| Sizing loop | link, swing, ramp, X/R, limits, transformer list | 5 rounds, sizes held after round 2, cost within 0.5 %, capacity within 2 % | **E8-33** |
+| Chain feedback | rounds 1 to 8 (4), the availability target | cost drop of one millionth | E8-25 |
+| Unserved-energy loop | target hours, draws, seed, start, solves up to 8 | lowest cap 0.01 per 10,000 and 1 MWh | 1 MWh stops small networks: E8-07 |
+| Margin loop | target hours, draws, seed, solves up to 8 | start 5 % above the plan's margin, margin up to 500 % | E8-09, E8-32 |
+| Monte Carlo | draws (the goal's value), seed, spread | at most 2,000 draws | the page states the stopping rule |
+| Trade-off study | levels, CO2 caps, lever, draws (500) | 16 solves, seed 0, spread 5 %, base margin 10 % | |
+| Frequency cuts | limits and scenarios in the island settings | 3 trials | the page states the trials |
+| Grid-forming tuning | whether the current limit may rise | 1,500 simulations, 8 halvings | |
+| Islanded load flow | none | 60 rounds, 0.00001 MW | E8-26 |
+| Least-cost purchase | margin, N-1, grid code, library | 25 rounds, 3 units per type | 3 units is named in the reason |
+| Joint optimisation | as above | 20 rounds, 1 EUR, 8-sided limit for apparent power | |
+| Tap positions | who controls the tap at the connection | 3 rounds | flagged when not settled |
+| Voltage collapse | none | step 20 %, 0.1 MW, 5 outages | |
+| Debt | tranches, rates, target cover | 50 rounds, one millionth | |
