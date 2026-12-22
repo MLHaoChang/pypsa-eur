@@ -143,7 +143,9 @@ def test_the_result_is_the_same_on_two_processes(tmp_path):
     feeders(one, 9.0, 0.3)
     feeders(two, 9.0, 0.3)
     cs.size_campus(two, workers=2)
-    assert [(one / n).read_bytes() for n in names] == [(two / n).read_bytes() for n in names]
+    assert [(one / n).read_bytes() for n in names] == [
+        (two / n).read_bytes() for n in names
+    ]
     assert len(pd.read_csv(one / cs.LF_PCC_CSV).query("case == 'intact'")) == 12
 
 
@@ -165,9 +167,14 @@ def test_each_row_says_how_many_hours_were_judged_and_how_many_fail(tmp_path):
     assert counts.loc["pcc_reactive"].tolist() == [12, 1]
     assert counts.loc["pcc_voltage"].tolist() == [12, 0]
     assert counts.loc["transformer_loading"].tolist() == [12, 0]
-    assert counts.loc["switchgear"].isna().all()  # judged per period, with every installed unit in
+    assert (
+        counts.loc["switchgear"].isna().all()
+    )  # judged per period, with every installed unit in
     low = feeders(tmp_path / "low", 16.0, 0.6)
-    assert row(low, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [12, 1]
+    assert row(low, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [
+        12,
+        1,
+    ]
 
 
 def test_the_hours_are_counted_as_they_are_done(tmp_path):
@@ -207,7 +214,21 @@ def test_the_worst_hours_have_both_ends_and_an_unsolved_hour_of_each_case():
                   (1, 15, "N-1:X", False), (1, 16, "N-1:X", False), (1, 17, "intact", True)),
     )  # fmt: skip
     # not hours 2, 5, 7, 16 and 17: no end of anything, or a case an earlier hour stands for
-    assert [h for p, h in found if p == 1] == [0, 1, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    assert [h for p, h in found if p == 1] == [
+        0,
+        1,
+        3,
+        4,
+        6,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+    ]
     assert found[(2, 0)] == ["lowest voltage", "highest voltage"]
 
 
@@ -219,12 +240,19 @@ def test_the_tables_leave_rows_out_and_say_how_many(tmp_path, monkeypatch):
     prepared(run, campus(units, ("MV", "FB"), {"CB": cable("MV", "FB", 16.0, 0.6)}),
              {"PLANT_A": [0.0] * 20, "PLANT_B": [1.0] * 12 + [12.0 - i / 100 for i in range(8)]})  # fmt: skip
     out = cs.size_campus(run)
-    assert row(out, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [20, 8]
+    assert row(out, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [
+        20,
+        8,
+    ]
     said = json.loads((run / cs.HOURS_JSON).read_text())
     bus = pd.read_csv(run / cs.LF_BUS_CSV)
     site = set(bus.loc[bus["bus"] == "FB", "hour"])
     assert set(cs.study_hours(run)["hour"]) <= site and len(site) < 20
-    assert said["failing_hours_left_out"]["campus_voltage"] == len(set(range(12, 20)) - site) > 0
+    assert (
+        said["failing_hours_left_out"]["campus_voltage"]
+        == len(set(range(12, 20)) - site)
+        > 0
+    )
     assert said["hours_per_period"] == {"2030": 20} and said["rows"][cs.LF_BUS_CSV] == {"written": len(bus), "left_out": 2 * (20 - len(site))}  # fmt: skip
     # the connection point's voltage is there at every hour, for the voltage-stability screen
     assert bus.loc[bus["bus"] == "PCC", "hour"].tolist() == list(range(20))
@@ -238,14 +266,24 @@ def unsolved_in_hour_7(run):
     return cs.size_campus(run)
 
 
-def test_an_unsolved_hour_nobody_chose_is_counted_and_never_passed_by_the_investment(tmp_path):
+def test_an_unsolved_hour_nobody_chose_is_counted_and_never_passed_by_the_investment(
+    tmp_path,
+):
     run = tmp_path / "run"
     voltage = row(unsolved_in_hour_7(run), "campus_voltage")
     assert voltage["status_as_is"] == "unknown" and voltage["hours_unsolved"] == 1
-    assert "no load-flow solution" in cs.study_hours(run).set_index("hour").at[7, "reasons"]
+    said = json.loads((run / cs.HOURS_JSON).read_text())
+    assert (said["hours_total"], said["hours_judged"]) == (12, 11)
+    assert (
+        "no load-flow solution"
+        in cs.study_hours(run).set_index("hour").at[7, "reasons"]
+    )
     table = cs.invest_campus(run)["compliance"].set_index("check")
     for check in ("campus_voltage", "transformer_loading", "pcc_reactive"):
-        assert "pass" not in table.loc[check, ["status_as_is", "status_with_measures"]].tolist()
+        assert (
+            "pass"
+            not in table.loc[check, ["status_as_is", "status_with_measures"]].tolist()
+        )
 
 
 def test_the_investment_says_that_it_judged_the_chosen_hours_only(tmp_path):
@@ -254,7 +292,12 @@ def test_the_investment_says_that_it_judged_the_chosen_hours_only(tmp_path):
     table = cs.invest_campus(run)["compliance"].set_index("check")
     n = len(cs.study_hours(run))
     words = f"Judged at the chosen hours only, {n} of 12."
-    for check in ("pcc_voltage", "campus_voltage", "pcc_reactive", "transformer_loading"):
+    for check in (
+        "pcc_voltage",
+        "campus_voltage",
+        "pcc_reactive",
+        "transformer_loading",
+    ):
         assert table.at[check, "detail_with_measures"].endswith(words)
         assert table.at[check, "hours_judged_with_measures"] == n < 12
     assert words not in table.at["switchgear", "detail_with_measures"]
@@ -267,8 +310,16 @@ def test_an_hour_without_a_reading_withdraws_the_pass(tmp_path):
     hours = [(2030, 1), (2030, 2)]
     assert set(cs.campus_compliance(**given, hours=hours)["status_as_is"]) == {"pass"}
     table = cs.campus_compliance(**given, hours=[*hours, (2030, 3)]).set_index("check")
-    for check in ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"):
-        assert table.loc[check, ["status_as_is", "status_with_measures"]].tolist() == ["unknown"] * 2
+    for check in (
+        "pcc_reactive",
+        "pcc_voltage",
+        "campus_voltage",
+        "transformer_loading",
+    ):
+        assert (
+            table.loc[check, ["status_as_is", "status_with_measures"]].tolist()
+            == ["unknown"] * 2
+        )
         assert table.at[check, "detail"].endswith("Not judged in 1 hour of 3.")
 
 
@@ -284,22 +335,37 @@ def test_a_failure_names_its_hour_and_writes_nothing(tmp_path, monkeypatch):
         return real(campus, rows, **kw)
 
     monkeypatch.setattr(cs, "solve_cases", broken)
-    with pytest.raises(ContractError, match="period 2030 hour 7 failed: a broken table"):
+    with pytest.raises(
+        ContractError, match="period 2030 hour 7 failed: a broken table"
+    ):
         cs.size_campus(run)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
 
 @pytest.mark.parametrize(
-    "change, solved", [({}, 6), ({"p_mw": -5.0000001}, 7), ({"status": 0, "p_mw": 0.0}, 7)]
+    "motors_mw, status, ely_mw, solved",
+    [
+        (4.0, 1, 0.0, 6),
+        (4.0000001, 1, 0.0, 7),
+        (0.0, 1, 4.0, 7),
+        (4.0, 1, 0.0000001, 7),
+        (0.0, 0, 0.0, 7),
+    ],
+    ids=["alike", "p_mw", "unit_id", "p_mw of the other", "status"],
 )
-def test_hours_that_differ_in_anything_are_solved_each(tmp_path, change, solved):
-    """Hour 3 is moved to a standing motor, still in service; whatever else changes in hour 4, it is solved on its own."""
+def test_hours_that_differ_in_anything_are_solved_each(
+    tmp_path, motors_mw, status, ely_mw, solved
+):
+    """An hour is its units, their MW and whether each is in service: whatever differs from hour 3, hour 4 is solved."""
     run, said = tmp_path / "run", []
     motors(run)
     hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    assert list(hourly.columns) == ["unit_id", "period", "hour", "p_mw", "status"]
     of = hourly["unit_id"] == "MOTORS"
-    hourly.loc[of & (hourly["hour"] == 3), "p_mw"] = 0.0
-    hourly.loc[of & (hourly["hour"] == 4), list(change)] = list(change.values())
+    hourly.loc[of & (hourly["hour"] == 3), "p_mw"] = -4.0
+    hourly.loc[~of & (hourly["hour"] == 3), "p_mw"] = 0.0
+    hourly.loc[of & (hourly["hour"] == 4), ["p_mw", "status"]] = [-motors_mw, status]
+    hourly.loc[~of & (hourly["hour"] == 4), "p_mw"] = 0.0 - ely_mw
     hourly.to_csv(run / cs.HOURLY_CSV, index=False)
     cs.size_campus(run, progress=lambda *at: said.append(at))
     assert said[-1] == (solved, solved)
@@ -316,11 +382,16 @@ def _dies(context, at):
 _SIZE_HOUR = cs._size_hour
 
 
-def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(tmp_path, monkeypatch):
+def test_a_process_that_dies_is_named_and_leaves_the_earlier_result(
+    tmp_path, monkeypatch
+):
     run = tmp_path / "run"
     motors(run)
     before = {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()}
     monkeypatch.setattr(cs, "_size_hour", _dies)
-    with pytest.raises(ContractError, match=r"process of the load flow ended .* of \d+ hours.*GRIDSPINE_WORKERS=1"):
+    with pytest.raises(
+        ContractError,
+        match=r"process of the load flow ended .* of \d+ hours.*GRIDSPINE_WORKERS=1",
+    ):
         cs.size_campus(run, workers=2)
     assert {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()} == before

@@ -994,8 +994,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
         </p>
         {r.hours && (
           <p data-testid="compliance-hours" className="text-[11px] text-muted mt-1">
-            The checks as is cover all {r.hours.hours} hours of the run.
-            {invested && r.hours.studied_further < r.hours.hours
+            {r.hours.hours_judged < r.hours.hours_total
+              ? `The checks as is cover the ${r.hours.hours_total} hours of the run; ${r.hours.hours_total - r.hours.hours_judged} of them have no load-flow solution.`
+              : `The checks as is cover all ${r.hours.hours_total} hours of the run.`}
+            {invested && r.hours.studied_further < r.hours.hours_total
               && ` The re-check with the assets judged ${r.hours.studied_further} chosen hours, the worst ones of the sizing among them.`}
           </p>
         )}

@@ -1425,12 +1425,12 @@ def _grid_code_changed(project, d: Path) -> bool:
 
 def _judged_chosen_hours_only(d: Path) -> bool:
     """The study's run is from before the sizing judged every hour (E9-01)."""
-    from gridspine.static.every_hour import judged_every_hour
+    from gridspine.static.every_hour import out_of_date
 
     run = d / "run"
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return False
-    return not (run / cs.HOURS_JSON).is_file() or not judged_every_hour(json.loads((run / cs.HOURS_JSON).read_text()))
+    return not (run / cs.HOURS_JSON).is_file() or out_of_date(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
 def _stale(project, d: Path) -> bool:

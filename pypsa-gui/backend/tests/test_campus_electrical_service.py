@@ -183,7 +183,7 @@ def test_the_sizing_judges_every_hour_and_reports_each_one(hub):
     ce.draft(hub)
     done = []
     res = ce.run(hub, {"k": 1, "invest": False}, hour_progress=lambda *of: done.append(of))["results"]
-    assert res["hours"]["hours"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
+    assert res["hours"]["hours_total"] == res["hours"]["hours_judged"] == H and done[-1][0] == done[-1][1] and 1 < len(done) <= H
     row = next(r for r in res["compliance"] if r["check"] == "transformer_loading")
     assert (row["hours_judged"], row["hours_failing"], row["hours_unsolved"]) == (H, 0, 0)
     # the reactive table lists the studied hours, not all of them

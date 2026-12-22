@@ -908,7 +908,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     ``profile_dirs``; its unconfirmed limits reach the report as
     ``extracted``."""
     from gridspine.static import campus_hours, parallel
-    from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
+    from gridspine.static.every_hour import alike_hours, judge_hours, mark, summarise
 
     run_dir = Path(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
@@ -917,10 +917,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     req, p_ref, p_ref_from = _requirement(code, campus, pcc, pf)
     hours = sorted({(int(p), int(h)) for p, h in zip(pcc["period"], pcc["hour"])})
     alike = alike_hours(hours, [hourly])
-    solved = [0, len(set(alike.values()))]
+    ran = [0, len(set(alike.values()))]
 
     def count(done, total):
-        solved[:] = done, total
+        ran[:] = done, total
         if progress is not None:
             progress(done, total)
 
@@ -930,7 +930,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                             alike=alike, n_workers=workers, should_stop=should_stop, progress=count)
     except BrokenProcessPool as exc:                  # its hour is lost with the process
         raise ContractError(
-            f"A process of the load flow ended before its result, after {solved[0]} of {solved[1]} hours. The machine "
+            f"A process of the load flow ended before its result, after {ran[0]} of {ran[1]} hours. The machine "
             f"may be out of memory. Nothing was written. Set {parallel.WORKERS_ENV}=1 to solve the hours one after "
             "another in one process; an hour that fails is then named.") from exc
     flows = {at: part["flows"] for at, part in parts.items()}
@@ -939,7 +939,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         [{"period": p, "hour": h, **r} for (p, h), part in parts.items() for r in part[k]]
         for k in ("trafo", "bus", "pcc", "q", "line", "cap"))
     require_solved(pd.DataFrame(pcc_rows))  # before anything is written
-    _record_workers(run_dir, "size", parallel.used(workers, solved[1]))
+    _record_workers(run_dir, "size", parallel.used(workers, ran[1]))
     sizing = size_transformers(flows, campus, criteria)
     comp = size_compensation(reactive, criteria)
     sc_frames = []
@@ -968,7 +968,10 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     tables = {LF_TRAFO_CSV: (trafo, campus_hours.trimmed(trafo, keep)),
               LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus))}
     per_period = pd.Series([p for p, _ in hours]).value_counts().sort_index()
-    record = {"hours_rule": HOURS_RULE, "hours": len(hours), "hours_per_period": {str(p): int(n) for p, n in per_period.items()},
+    solved = pd.DataFrame(pcc_rows).groupby(["period", "hour"])["converged"].all()
+    # an hour without a load flow solution has no verdict here; each check counts its own hours in the compliance table
+    found = summarise(solved.to_dict(), hours, value=lambda ok: 0.0, failed=lambda ok: False if ok else None)
+    record = {**mark(found), "hours_per_period": {str(p): int(n) for p, n in per_period.items()},
               "ranked": int(study["ranked"].sum()), "studied_further": len(study), "rows_kept_of_hours": len(keep),
               "failing_hours_left_out": left_out,
               "rows": {name: {"written": len(kept), "left_out": len(full) - len(kept)}

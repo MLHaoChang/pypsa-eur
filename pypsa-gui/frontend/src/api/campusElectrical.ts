@@ -184,7 +184,9 @@ export interface InvestedComplianceRow extends ComplianceRow {
 
 /** What the sizing judged and what the run's per-hour tables keep of it. */
 export interface CampusHours {
-  hours: number
+  hours_total: number
+  /** Those with a load-flow solution. */
+  hours_judged: number
   hours_per_period: Record<string, number>
   ranked: number
   studied_further: number

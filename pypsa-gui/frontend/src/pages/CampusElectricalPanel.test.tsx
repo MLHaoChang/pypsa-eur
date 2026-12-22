@@ -580,7 +580,7 @@ describe('CampusElectricalPanel', () => {
     const results = sized().results!
     const counted = results.compliance.map(c => (
       { ...c, hours_judged: 168, hours_failing: c.check === 'pcc_reactive' ? 41 : 0, hours_unsolved: 0 }))
-    const hours = { hours: 168, hours_per_period: { 2030: 168 }, ranked: 9, studied_further: 12, rows_kept_of_hours: 50, failing_hours_left_out: {} }
+    const hours = { hours_total: 168, hours_judged: 168, hours_per_period: { 2030: 168 }, ranked: 9, studied_further: 12, rows_kept_of_hours: 50, failing_hours_left_out: {} }
     api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, hours } })
     renderPanel()
     const cell = (check: string, n: number) => screen.getByTestId(`compliance-${check}`).querySelectorAll('td')[n].textContent
@@ -592,12 +592,13 @@ describe('CampusElectricalPanel', () => {
     // the investment's own table read the chosen hours: 2 of 12 as is, and one of them without a solution after
     const invested = counted.map(c => ({ ...c, status_as_is: 'pass' as const, hours_judged: 12, hours_failing: 0, value_with_measures: 1,
       detail_with_measures: '', hours_judged_with_measures: 11, hours_failing_with_measures: 0, hours_unsolved_with_measures: 1 }))
-    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, compliance_invested: invested, hours } })
+    api.state.mockResolvedValue({ ...sized(), results: { ...results, compliance: counted, compliance_invested: invested, hours: { ...hours, hours_judged: 165 } } })
     renderPanel()
     await screen.findByTestId('compliance-pcc_reactive')
     expect(cell('pcc_reactive', 1)).toMatch(/fail.*Fails in 41 of 168 hours/i)
     expect(cell('pcc_reactive', 2)).toContain('11 hours judged, 1 without a solution')
-    expect(screen.getByTestId('compliance-hours').textContent).toContain('judged 12 chosen hours')
+    expect(screen.getByTestId('compliance-hours').textContent).toMatch(
+      /cover the 168 hours of the run; 3 of them have no load-flow solution\. .*judged 12 chosen hours/)
   })
 
   it('says the grid code changed since the run in the results banner, once', async () => {
