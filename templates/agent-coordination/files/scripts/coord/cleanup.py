@@ -23,7 +23,7 @@ Never listed:
 - a session that is not this project's (no ``team:`` tag and no "<Team> ·" title);
 - the coordinator;
 - a session that is not idle, or that is blocked on a question;
-- a session with a live board row (any row that does not say "to archive").
+- a session with a live board row (any row that does not end in "to archive").
 """
 
 import argparse
@@ -32,7 +32,7 @@ import re
 import sys
 from pathlib import Path
 
-from sessions import live, load, sessions_from, strip_prefix
+from sessions import TO_ARCHIVE, live, load, sessions_from, strip_prefix
 
 PROJECT_TITLE = re.compile(r"^(Lead|Review|Assurance|Build) · ")
 COORDINATOR_TITLE = "★"
@@ -59,7 +59,8 @@ def live_rows(board):
     return {
         r.get("session")
         for r in board.get("rows", [])
-        if r.get("board") == "sessions" and "to archive" not in str(r.get("doing", ""))
+        if r.get("board") == "sessions"
+        and not TO_ARCHIVE.search(str(r.get("doing", "")))
     }
 
 
@@ -112,7 +113,9 @@ def main(argv=None):
     rows = {s["id"]: s for page in read(args.list) for s in sessions_from(page)}
     board = json.loads(args.board.read_text())
     kept = live_rows(board)
-    on_board = {r.get("session") for r in board.get("rows", [])}
+    on_board = {
+        r.get("session") for r in board.get("rows", []) if r.get("board") == "sessions"
+    }
     details = {}
     for d in read(args.details) if args.details else []:
         d = d.get("ccr", d)

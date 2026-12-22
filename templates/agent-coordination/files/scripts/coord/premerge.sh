@@ -269,15 +269,27 @@ echo
 echo "== reviewer verdicts"
 # The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
 # (and UX) as PR comments; the second pass (SECOND PASS) and the security reviewer
-# (SECURITY) do the same. A missing or stale OK is reported, not blocking: premerge
-# cannot know whether this PR needs that review. A NOT OK newer than that reviewer's
-# last OK blocks, for all four. An OK carries to the head only when every commit after
+# (SECURITY) do the same. No verdict at all is reported, not blocking: premerge cannot
+# know whether this PR needs that review. Once a reviewer has posted one, the PR is
+# blocked until that reviewer's OK is newer than their last NOT OK and holds for the head. An OK carries to the head only when every commit after
 # it is a clean merge of $base_branch, or when its tree merged with the current
 # $base_branch equals the head tree; any other commit needs a fresh OK.
 # PREMERGE_GK_RE: extended regex over changed file names; the PRs whose body must list
 # mutant survivors (below). Empty means every PR.
 gk_gated() { if [[ -n ${PREMERGE_GK_RE:-} ]]; then grep -E "$PREMERGE_GK_RE" || true; else cat; fi; }
 carry_why=
+# Every page of a list: `gh api --paginate` can stop silently after the first one.
+gh_pages() { # gh_pages <path> <jq that prints one line per item>
+  local p=1 out n
+  while :; do
+    out=$(gh api "$1?per_page=100&page=$p" --jq "$2") || return 1
+    n=$(grep -c . <<<"$out" || true)
+    ((n)) && printf '%s\n' "$out"
+    ((n < 100)) && return 0
+    p=$((p + 1))
+  done
+}
+
 verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
   local x=$1 c p1 p2 extra mt ok=1
   git merge-base --is-ancestor "$x" "$head" || return 1
@@ -286,25 +298,25 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
     # A clean master merge: two parents, the second already in master, and a
     # tree equal to merge-tree of the two parents. Any other commit needs a
     # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
-    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
+    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$base_sha" \
       || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
       || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
       ok=0; break
     fi
   done < <(git rev-list --first-parent --reverse --parents "$x..$head")
   ((ok)) && return 0
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
+  mt=$(git merge-tree --write-tree "$x" "$base_sha" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
 }
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
-    --jq '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (not blocking: premerge cannot tell whether this PR needs it)"
       continue
     fi
+    held=0
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
     last_no=$(awk -F'\t' '$2 == "NOT OK" { n = NR } END { print n + 0 }' <<<"$mine")
     if ((last_no > last_ok)); then
@@ -312,20 +324,23 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who NOT OK @$sha is newer than the last $who OK: blocks"
       fail=1
       reasons+=("$who NOT OK")
+      continue
     fi
-    ((last_ok)) || continue
     x=$(sed -n "${last_ok}p" <<<"$mine" | cut -f3)
     full=$(git rev-parse -q --verify "$x^{commit}" 2>/dev/null || true)
     if [[ -z $full ]]; then
       echo "$who OK @$x: unknown commit (not fetched), cannot compare to the head"
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
+      held=1
     elif verdict_carries "$full"; then
       echo "$who OK @$full: carries ($carry_why)"
+      held=1
     else
       files=$(git diff --name-only "$full" "$head" 2>/dev/null | sed -n 1,15p | paste -sd' ')
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
     fi
+    ((held)) || { fail=1; reasons+=("$who OK not on this head"); }
   done
 else
   echo "verdicts: not read"
@@ -347,8 +362,8 @@ echo "== checks"
 # Every check run on the head must be success or skipped. Anything else,
 # including a run still in progress, blocks; so does failing to read them.
 if runs=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/commits/$head/check-runs" --paginate \
-    --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
+  gh_pages "repos/$gh_repo/commits/$head/check-runs" \
+    '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
   total=$(grep -c . <<<"$runs" || true)
   bad=$(awk -F'\t' 'NF && !($1 == "completed" && ($2 == "success" || $2 == "skipped"))' <<<"$runs")
   # An Integration (macos) job cancelled without ever getting a runner (no

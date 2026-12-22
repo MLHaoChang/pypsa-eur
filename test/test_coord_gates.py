@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts" / "coord"))
 
-from gates import ci_state, needs, review_states  # noqa: E402
+from gates import ci_state, names, needs, review_states  # noqa: E402
 from verdicts import verdicts  # noqa: E402
 
 HEAD = "a" * 40
@@ -76,9 +76,18 @@ def test_merge_rule_files_need_a_gatekeeper_even_when_only_tests_change():
         "scripts/coord/test_x.py",
         ".github/workflows/test.yaml",
         "templates/agent-coordination/files/scripts/coord/premerge.sh",
+        "templates/agent-coordination/files/dot-github/workflows/a.yaml",
     ):
         left = needs([path], none, "ok")
         assert left == ["GK: first review", "SECURITY: settle whether it is needed"]
+
+
+def test_a_renamed_file_counts_under_both_names():
+    rows = [
+        {"filename": "docs/a.sh", "previous_filename": "scripts/coord/a.sh"},
+        {"filename": "docs/b.md"},
+    ]
+    assert names(rows) == ["docs/a.sh", "scripts/coord/a.sh", "docs/b.md"]
 
 
 def test_ci():

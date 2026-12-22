@@ -84,6 +84,7 @@ def run(
     comments=None,
     login="mlhaochang",
     workflows=WORKFLOWS_DONE,
+    script=SCRIPT,
     **env,
 ):
     """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
@@ -107,9 +108,11 @@ def run(
             f"#!{sys.executable}\n"
             "import sys\n"
             f"notes = {notes!r}\n"
-            "comments = notes is not None and any(a.endswith('/comments') for a in sys.argv)\n"
+            "comments = notes is not None and any('/comments?' in a for a in sys.argv)\n"
             "wf = any('/actions/runs' in a for a in sys.argv)\n"
-            f"sys.stdout.write({wf_rows!r} if wf else notes if comments else {rows!r})\n"
+            f"out = {wf_rows!r} if wf else notes if comments else {rows!r}\n"
+            "page = int(next((a.split('&page=')[1] for a in sys.argv if '&page=' in a), 1))\n"
+            "sys.stdout.write(''.join(out.splitlines(True)[page * 100 - 100 : page * 100]))\n"
             f"sys.exit({gh_exit})\n"
         )
         gh.chmod(0o755)
@@ -130,7 +133,7 @@ def run(
             (bin_dir / tool).symlink_to(shutil.which(tool))
         path = str(bin_dir)
     return subprocess.run(
-        ["bash", str(SCRIPT), "7"],
+        ["bash", str(script), "7"],
         cwd=clone,
         capture_output=True,
         text=True,
@@ -611,6 +614,35 @@ def test_a_not_ok_from_the_other_two_reviewers_blocks(repos, who):
     assert res.returncode == 0, res.stdout + res.stderr
 
 
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+@pytest.mark.parametrize("who", ["SECOND PASS", "SECURITY"])
+def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
+    repos, template_script, who, template
+):
+    remote, clone = repos
+    old = publish_pr(remote, {"docs/x.md": "x\n"})
+    head = publish_pr(remote, {"docs/x.md": "y\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    stale, no = f"{who} OK @{old}: fine", f"{who} NOT OK @{head}: fix it"
+    # A later OK on an older commit does not clear a NOT OK on the head.
+    for comments in ([stale], [no, stale]):
+        res = run(clone, comments=comments, **kw)
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert f"{who} OK" in res.stdout.split("RESULT: blocked")[1]
+    res = run(clone, comments=[no, f"{who} OK @{head}: fine"], **kw)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    notes = ["chat"] * 100 + [f"SECURITY NOT OK @{head}: fix it"]
+    res = run(clone, comments=notes)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "SECURITY NOT OK" in res.stdout.split("RESULT: blocked")[1]
+
+
 def test_a_waiver_is_printed_and_passes(repos):
     remote, clone = repos
     publish_pr(remote, {"pypsa-gui/backend/services/x.py": "x\n"})
@@ -643,6 +675,84 @@ def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
     for who in ("GK", "UX"):
         res = run(clone, comments=[f"{who} OK @{old}: checked"])
         assert f"{who} OK @{old}: stale" in res.stdout, res.stdout
+
+
+def merge_into_pr(remote, ref, resolve=None):
+    """Merge ``ref`` into the PR; ``resolve`` (files) changes the merge's own tree."""
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "merge", "-q", "--no-ff", "--no-commit", ref)
+    for name, text in (resolve or {}).items():
+        (remote / name).write_text(text)
+    git(remote, "add", "-A")
+    git(remote, "commit", "-q", "-m", f"merge {ref}")
+    sha = git(remote, "rev-parse", "HEAD")
+    git(remote, "update-ref", "refs/pull/7/head", sha)
+    git(remote, "checkout", "-q", "master")
+    return sha
+
+
+@pytest.fixture
+def template_script(tmp_path):
+    """The template's premerge.sh with its placeholders filled in, as a new project has it."""
+    source = SCRIPT.parents[2] / "templates/agent-coordination/files/scripts/coord"
+    folder = tmp_path / "template"
+    shutil.copytree(source, folder)
+    path = folder / "premerge.sh"
+    text = path.read_text().replace("{{BASE_BRANCH}}", "master")
+    path.write_text(text.replace("{{REPO}}", "mlhaochang/x"))
+    return path
+
+
+def ok_line(clone, sha, **kw):
+    res = run(clone, comments=[f"GK OK @{sha}: checked"], **kw)
+    assert "RESULT:" in res.stdout, res.stdout + res.stderr
+    return next(x for x in res.stdout.splitlines() if x.startswith(f"GK OK @{sha}"))
+
+
+# Master moves on after each merge, so the head never equals the OK's tree merged with
+# the current master: the walk over the commits decides, not the fallback.
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_an_ok_carries_over_clean_master_merges(repos, template_script, template):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    for name in ("m1.py", "m2.py"):
+        commit(remote, {name: "m\n"}, name)
+        merge_into_pr(remote, "master")
+    commit(remote, {"m3.py": "m\n"}, "m3")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    line = ok_line(clone, old, **(kw if template else {}))
+    assert "carries (clean master merge)" in line
+
+
+def test_an_ok_is_stale_after_a_master_merge_changed_by_hand(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    commit(remote, {"m1.py": "m\n"}, "m1")
+    merge_into_pr(remote, "master", {"gridspine/x.py": "slipped in\n"})
+    commit(remote, {"m2.py": "m\n"}, "m2")
+    assert "stale" in ok_line(clone, old)
+
+
+def test_an_ok_is_stale_after_a_merge_of_another_branch(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "-b", "other")
+    commit(remote, {"other.py": "o\n"}, "other")
+    merge_into_pr(remote, "other")
+    assert "stale" in ok_line(clone, old)
+
+
+def test_an_ok_on_a_commit_outside_the_head_s_history_is_stale(repos):
+    """Rewritten history: only clean master merges follow, yet the OK's commit is gone."""
+    remote, clone = repos
+    base = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    gone = publish_pr(remote, {"gridspine/x.py": "reviewed\n"})
+    git(clone, "fetch", "-q", "origin", "refs/pull/7/head")
+    git(remote, "branch", "-f", "pr", base)
+    commit(remote, {"m1.py": "m\n"}, "m1")
+    merge_into_pr(remote, "master")
+    commit(remote, {"m2.py": "m\n"}, "m2")
+    assert "stale" in ok_line(clone, gone)
 
 
 def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):

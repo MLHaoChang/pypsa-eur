@@ -26,4 +26,4 @@ Second-pass reviewer (posts `SECOND PASS OK @<sha>` on code PRs after the gateke
 
 Merge lead (Merge lead (3), from 2026-12-22; merges PRs in batches, takes `ready for batch <sha>`): `session_01G7qCuiejXLJ1vjkHp5zzjq`
 
-Send every coordinator message to this id. A rotating coordinator (`.claude/skills/coordinator/SKILL.md`, "Rotation") replaces its line in a tiny PR (and does the same when a gatekeeper or UX reviewer rotates), and tells each live session the new id.
+Send every coordinator message to this id. A replaced coordinator (`.claude/skills/coordinator/RECOVERY.md`) changes its line in a tiny PR (and does the same when a reviewer or the merge lead changes), and tells each live session the new id.

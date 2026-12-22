@@ -396,7 +396,8 @@ echo "== reviewer verdicts"
 # when the PR's own files need that reviewer. GK is needed for non-test code
 # under gridspine/, pypsa-gui/backend/ or scripts/ (other than scripts/coord/);
 # UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
-# .scratch, tests only) needs neither. PREMERGE_WAIVE="GK: <reason>" (or UX,
+# .scratch, tests only) needs neither. A reviewer of any of the four kinds that has
+# posted a verdict must have a current or carried OK, whatever the files. PREMERGE_WAIVE="GK: <reason>" (or UX,
 # or "GK: ...; UX: ...") waives one, and the waiver is printed.
 gk_gated() { # file names on stdin -> those that need the GK
   grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
@@ -408,8 +409,20 @@ ux_gated() { # file names on stdin -> those that need the UX reviewer
 needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
 needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
 waive=${PREMERGE_WAIVE:-}
-declare -A ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
+declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
+# Every page of a list: `gh api --paginate` can stop silently after the first one.
+gh_pages() { # gh_pages <path> <jq that prints one line per item>
+  local p=1 out n
+  while :; do
+    out=$(gh api "$1?per_page=100&page=$p" --jq "$2") || return 1
+    n=$(grep -c . <<<"$out" || true)
+    ((n)) && printf '%s\n' "$out"
+    ((n < 100)) && return 0
+    p=$((p + 1))
+  done
+}
+
 verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
   local x=$1 c p1 p2 extra mt ok=1
   git merge-base --is-ancestor "$x" "$head" || return 1
@@ -429,8 +442,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 }
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
-    --jq '.[] | {login: .user.login, body: .body}' \
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
@@ -438,6 +450,7 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who: no verdict posted (blocks only when required below)"
       continue
     fi
+    posted[$who]=1
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
     last_no=$(awk -F'\t' '$2 == "NOT OK" { n = NR } END { print n + 0 }' <<<"$mine")
     if ((last_no > last_ok)); then
@@ -462,15 +475,17 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
     fi
   done
-  for who in GK UX; do
-    if [[ $who == GK ]]; then need=$needs_gk; else need=$needs_ux; fi
+  for who in GK UX "SECOND PASS" SECURITY; do
+    case $who in GK) need=$needs_gk ;; UX) need=$needs_ux ;; *) need= ;; esac
+    # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).
+    if [[ -n $need ]]; then need="e.g. $need"; elif [[ -n ${posted[$who]:-} ]]; then need="it posted a verdict"; fi
     [[ -n $need ]] || continue
     if ((ok_held[$who])); then
-      echo "$who required (e.g. $need): held"
+      echo "$who required ($need): held"
     elif [[ $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
-      echo "$who required (e.g. $need): WAIVED: ${BASH_REMATCH[2]}"
+      echo "$who required ($need): WAIVED: ${BASH_REMATCH[2]}"
     else
-      echo "$who required (e.g. $need): no current or carried $who OK: blocks"
+      echo "$who required ($need): no current or carried $who OK: blocks"
       fail=1
       reasons+=("$who OK missing")
     fi
@@ -495,8 +510,8 @@ echo "== checks"
 # Every check run on the head must be success or skipped. Anything else,
 # including a run still in progress, blocks; so does failing to read them.
 if runs=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/commits/$head/check-runs" --paginate \
-    --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
+  gh_pages "repos/$gh_repo/commits/$head/check-runs" \
+    '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
   total=$(grep -c . <<<"$runs" || true)
   bad=$(awk -F'\t' 'NF && !($1 == "completed" && ($2 == "success" || $2 == "skipped"))' <<<"$runs")
   # An Integration (macos) job cancelled without ever getting a runner (no

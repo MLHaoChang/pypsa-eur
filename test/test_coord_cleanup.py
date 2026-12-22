@@ -64,6 +64,14 @@ def test_a_live_board_row_keeps_a_session_and_an_archive_row_does_not():
 
 
 @pytest.mark.parametrize(
+    "doing", ["waits for new head, not to archive", "to archive once #30 merges"]
+)
+def test_only_a_closing_to_archive_ends_a_row(doing):
+    row = {"board": "sessions", "session": "s1", "doing": doing}
+    assert cleanup.live_rows({"rows": [row]}) == {"s1"}
+
+
+@pytest.mark.parametrize(
     "record, why",
     [
         (None, "no get_session record yet"),
@@ -91,6 +99,9 @@ def test_main_prints_check_until_the_details_are_saved(tmp_path, capsys):
     cleanup.main([*args, "--details", str(tmp_path / "d")])
     out = capsys.readouterr().out
     assert out.startswith("CHECK\ts1") and "no board row" in out
+    board.write_text(json.dumps({"rows": [{"board": "prs", "session": "s1"}]}))
+    cleanup.main([*args, "--details", str(tmp_path / "d")])
+    assert "no board row" in capsys.readouterr().out
     row = {"board": "sessions", "session": "s1", "doing": "Build · DC 1; to archive"}
     board.write_text(json.dumps({"rows": [row]}))
     cleanup.main([*args, "--details", str(tmp_path / "d")])

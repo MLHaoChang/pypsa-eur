@@ -31,9 +31,9 @@ from verdicts import verdicts
 REPO = "{{REPO}}"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
 CODE = re.compile(r"^(gridspine/|pypsa-gui/|scripts/(?!coord/))")
-# Merge-rule files, their tests included, always need a GK OK (owner decision GATE-FILES-1).
+# Every file in the merge-rule folders, a test too, always need a GK OK (owner decision GATE-FILES-1).
 GATE = re.compile(
-    r"^(templates/agent-coordination/files/)?(\.github/workflows/|scripts/coord/)"
+    r"^(templates/agent-coordination/files/)?((\.|dot-)github/workflows/|scripts/coord/)"
 )
 SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
 TEST = re.compile(
@@ -107,12 +107,17 @@ def pages(path, key=None):
         page += 1
 
 
+def names(files):
+    """Changed paths, a renamed file under both its names."""
+    return [f[k] for f in files for k in ("filename", "previous_filename") if f.get(k)]
+
+
 def read(pr):
     number, head = pr["number"], pr["head"]["sha"]
     base = f"repos/{REPO}"
-    files = [f["filename"] for f in pages(f"{base}/pulls/{number}/files")]
+    files = names(pages(f"{base}/pulls/{number}/files"))
     comments = [
-        json.dumps({"login": c["user"]["login"], "body": c["body"] or ""})
+        json.dumps({"login": (c["user"] or {}).get("login"), "body": c["body"] or ""})
         for c in pages(f"{base}/issues/{number}/comments")
     ]
     runs = pages(f"{base}/commits/{head}/check-runs", "check_runs")

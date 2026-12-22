@@ -39,14 +39,13 @@ You and your reviewers message each other directly: you send plan messages and r
 
 ## Merge gate
 
-The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. The script is the whole gate and the one source for what it checks:
+The merge lead merges a PR, alone or in a batch (owner decision BATCH-TEST-1), when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. The script is the whole gate and the one source for what it checks:
 
 - every check run on the head SHA is success or skipped (in progress, unreadable or none yet blocks);
 - no file **overlaps** what master changed since the PR's merge-base. Docs-only overlap (`docs/superpowers/OPEN-ITEMS.md`, `docs/superpowers/plans/*`, release notes) is fine when the merge is clean, and so is a file identical on both sides (a cherry-pick master already has);
 - a **code** overlap is waived when the trial merge is clean, the semantic tests pass and the tests that exercise each overlapping file pass (`scripts/coord/overlap_tests.py` maps file to tests). A file with no test, a conflict or a failing test still blocks;
 - a PR that touches a path in its `semantic_re` passes the `semantic_tests` it lists on a trial merge with current master, plus the assistant inventory check when it touches `harness/catalogue*`. One that changes the tool list (`tool_list_re`) or the error-kind manifest also passes the ChatPanel tests that read them (`tool_list_vitests`), and a kind change the manifest tests (`kinds_tests`).
-
-- the latest `GK NOT OK` or `UX NOT OK` verdict comment is not newer than that reviewer's last OK. Missing and stale OKs are printed, not blocking: premerge cannot know whether the PR needs that review.
+- every reviewer (GK, SECOND PASS, SECURITY, UX) that has posted a verdict has an OK newer than their last NOT OK, on the head or carried over a clean master merge, and so have the GK and UX reviews that the changed files require. Whether a PR needs a second pass or security review nobody has posted yet is checked by hand before the merge, and so is the GK OK on the exact head that `.github/workflows/**` and `scripts/coord/**` always need (owner decision GATE-FILES-1).
 
 It prints the head SHA, merge-base and how far behind the PR is, then one section per check, and exits non-zero when the PR is blocked.
 
