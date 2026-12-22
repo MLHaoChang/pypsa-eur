@@ -37,17 +37,45 @@ def _network(uc: bool = False) -> pypsa.Network:
     load[3:7] = 40.0
     n.add("Load", "l", bus="b", p_set=pd.Series(load, n.snapshots))
     outages = dict(outage_rate_basis="EFORd", mttr_hours=4.0)
-    commit = dict(committable=True, p_min_pu=0.8, start_up_cost=500.0, up_time_before=0, min_up_time=3)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=60.0, marginal_cost=10.0,
-          outage_rate_value=0.001, **outages, **(commit if uc else {}))
+    commit = dict(
+        committable=True,
+        p_min_pu=0.8,
+        start_up_cost=500.0,
+        up_time_before=0,
+        min_up_time=3,
+    )
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=60.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.001,
+        **outages,
+        **(commit if uc else {}),
+    )
     for i in range(6):
-        n.add("Generator", f"pk{i}", bus="b", carrier="gas", p_nom_extendable=True, p_nom_max=15.0,
-              capital_cost=7.3e6 * (1 + i * 0.005), marginal_cost=250.0, outage_rate_value=0.05, **outages)
+        n.add(
+            "Generator",
+            f"pk{i}",
+            bus="b",
+            carrier="gas",
+            p_nom_extendable=True,
+            p_nom_max=15.0,
+            capital_cost=7.3e6 * (1 + i * 0.005),
+            marginal_cost=250.0,
+            outage_rate_value=0.05,
+            **outages,
+        )
     return n
 
 
 def _config(client, **cfg) -> None:
-    r = client.put("/api/simulation/solver_config", json={"solver_name": "highs", "voll": 3000.0, **cfg})
+    r = client.put(
+        "/api/simulation/solver_config",
+        json={"solver_name": "highs", "voll": 3000.0, **cfg},
+    )
     assert r.status_code == 200, r.text
 
 
@@ -71,11 +99,17 @@ def _run(client) -> dict:
 
 
 @pytest.mark.parametrize("options, word", STOPS)
-def test_a_stopped_lp_is_a_failed_run_with_no_cost(client, install_network, options, word):
+def test_a_stopped_lp_is_a_failed_run_with_no_cost(
+    client, install_network, options, word
+):
     install_network(_network())
     _config(client, solver_options=options)
     state = _run(client)
-    assert (state["status"], state["condition"], state["objective"]) == ("failed", word, None), state
+    assert (state["status"], state["condition"], state["objective"]) == (
+        "failed",
+        word,
+        None,
+    ), state
 
 
 @pytest.mark.parametrize("options, word", STOPS)
@@ -86,7 +120,9 @@ def test_a_stopped_lp_in_the_queue_fails_and_is_not_saved(
     r = client.post("/api/projects/stopped", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     _config(client, solver_options=options)
-    assert client.post("/api/projects/stopped", params={"force": True}).status_code == 200
+    assert (
+        client.post("/api/projects/stopped", params={"force": True}).status_code == 200
+    )
     r = client.post("/api/simulation/queue", json={"project_id": "stopped"})
     assert r.status_code in (200, 201, 202), r.text
     jid = r.json().get("id") or r.json()["job"]["id"]
@@ -97,7 +133,11 @@ def test_a_stopped_lp_in_the_queue_fails_and_is_not_saved(
         return next((j for j in rows if j["id"] == jid), None)
 
     done = _wait(job)
-    assert (done["status"], done["condition"], done.get("objective")) == ("failed", word, None), done
+    assert (done["status"], done["condition"], done.get("objective")) == (
+        "failed",
+        word,
+        None,
+    ), done
     saved = pypsa.Network(project_storage_dir("stopped") / "network.nc")
     assert not np.isfinite(getattr(saved, "_objective", None) or np.nan)
 
@@ -111,9 +151,22 @@ def _many_units() -> pypsa.Network:
     n = _network(uc=True)
     n.generators.loc["firm", "p_nom"] = 12.0
     for i in range(4):
-        n.add("Generator", f"unit{i}", bus="b", carrier="gas", p_nom=12.0, marginal_cost=11.0 + 3 * i,
-              committable=True, p_min_pu=0.7, start_up_cost=400.0 + 150 * i, up_time_before=0,
-              min_up_time=3 + i, outage_rate_value=0.001, outage_rate_basis="EFORd", mttr_hours=4.0)
+        n.add(
+            "Generator",
+            f"unit{i}",
+            bus="b",
+            carrier="gas",
+            p_nom=12.0,
+            marginal_cost=11.0 + 3 * i,
+            committable=True,
+            p_min_pu=0.7,
+            start_up_cost=400.0 + 150 * i,
+            up_time_before=0,
+            min_up_time=3 + i,
+            outage_rate_value=0.001,
+            outage_rate_basis="EFORd",
+            mttr_hours=4.0,
+        )
     return n
 
 
@@ -123,18 +176,25 @@ def _study(client, url: str, body: dict) -> dict:
     return _wait(lambda: client.get(url).json(), busy=("running",))
 
 
-@pytest.mark.parametrize("uc, options, word", [
-    (False, NO_TIME, "time_limit"),
-    (False, FEW_STEPS, "iteration_limit"),
-    (True, FIRST_PLAN, "terminated_by_limit"),
-])
-def test_a_stopped_frontier_point_has_no_numbers(client, install_network, uc, options, word):
+@pytest.mark.parametrize(
+    "uc, options, word",
+    [
+        (False, NO_TIME, "time_limit"),
+        (False, FEW_STEPS, "iteration_limit"),
+        (True, FIRST_PLAN, "terminated_by_limit"),
+    ],
+)
+def test_a_stopped_frontier_point_has_no_numbers(
+    client, install_network, uc, options, word
+):
     install_network(_many_units() if uc else _network())
     _config(client, solver_options=options)
     out = _study(client, "/api/results/frontier", {"targets_permyriad": [100.0, 50.0]})
     assert [p["point"] for p in out["points"]] == [None] * 2, out["points"]
     # A MIP's row also names the gap it stopped at.
-    assert [p["status"].split(" (gap ")[0] for p in out["points"]] == [word] * 2, out["points"]
+    assert [p["status"].split(" (gap ")[0] for p in out["points"]] == [word] * 2, out[
+        "points"
+    ]
     assert all((" (gap " in p["status"]) == uc for p in out["points"]), out["points"]
 
 
@@ -142,16 +202,21 @@ LOOPS = ["/api/results/coupling_loop", "/api/results/margin_loop"]
 
 
 @pytest.mark.parametrize("url", LOOPS)
-@pytest.mark.parametrize("uc, options, word", [
-    (False, NO_TIME, "time_limit"),
-    (True, FIRST_PLAN, "terminated_by_limit"),
-])
+@pytest.mark.parametrize(
+    "uc, options, word",
+    [
+        (False, NO_TIME, "time_limit"),
+        (True, FIRST_PLAN, "terminated_by_limit"),
+    ],
+)
 def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     client, install_network, url, uc, options, word
 ):
     install_network(_many_units() if uc else _network())
     _config(client, solver_options=options)
-    out = _study(client, url, {"target_lole_h": 5.0, "draws": 500, "seed": 5, "max_solves": 3})
+    out = _study(
+        client, url, {"target_lole_h": 5.0, "draws": 500, "seed": 5, "max_solves": 3}
+    )
     assert out["status"] not in ("met", "unreachable"), out
     assert out["iterations"], out
     for row in out["iterations"]:
@@ -159,7 +224,10 @@ def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     assert word in str(out["iterations"][0]), out["iterations"]
     # A larger budget can't help when no solve finished: the verdict names the limit in plain words.
     assert "No solve in this search gave a plan" in out["verdict"], out["verdict"]
-    says = {"time_limit": "hit the time limit", "terminated_by_limit": "stopped at a solver limit"}[word]
+    says = {
+        "time_limit": "hit the time limit",
+        "terminated_by_limit": "stopped at a solver limit",
+    }[word]
     assert says in out["verdict"] and word not in out["verdict"], out["verdict"]
     assert "Raise max_solves" not in out["verdict"], out["verdict"]
     assert "limit in the solver settings" in out["verdict"], out["verdict"]
@@ -176,11 +244,33 @@ def _flat(uc: bool = False, sized: bool = False) -> pypsa.Network:
     n.add("Bus", ["a", "b"], carrier="AC", v_nom=110.0)
     for name in ("l1", "l2"):
         n.add("Line", name, bus0="a", bus1="b", x=0.1, r=0.01, s_nom=500.0)
-    n.add("Load", "l", bus="b", p_set=pd.Series(np.linspace(40.0, 110.0, 8), n.snapshots))
-    n.add("Generator", "cheap", bus="a", carrier="gas", p_nom=60.0, marginal_cost=10.0,
-          **(dict(committable=True, p_min_pu=0.5, start_up_cost=100.0, up_time_before=0) if uc else {}))
-    n.add("Generator", "dear", bus="b", carrier="gas", p_nom=120.0, marginal_cost=50.0,
-          p_nom_extendable=sized, p_nom_max=200.0, capital_cost=1000.0 if sized else 0.0)
+    n.add(
+        "Load", "l", bus="b", p_set=pd.Series(np.linspace(40.0, 110.0, 8), n.snapshots)
+    )
+    n.add(
+        "Generator",
+        "cheap",
+        bus="a",
+        carrier="gas",
+        p_nom=60.0,
+        marginal_cost=10.0,
+        **(
+            dict(committable=True, p_min_pu=0.5, start_up_cost=100.0, up_time_before=0)
+            if uc
+            else {}
+        ),
+    )
+    n.add(
+        "Generator",
+        "dear",
+        bus="b",
+        carrier="gas",
+        p_nom=120.0,
+        marginal_cost=50.0,
+        p_nom_extendable=sized,
+        p_nom_max=200.0,
+        capital_cost=1000.0 if sized else 0.0,
+    )
     return n
 
 
@@ -188,7 +278,9 @@ def _periods(sized: bool, uc: bool = False) -> pypsa.Network:
     n = _flat(uc, sized)
     hours = n.snapshots
     load = n.loads_t.p_set["l"].to_numpy()
-    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], hours], names=["period", "timestep"]))
+    n.set_snapshots(
+        pd.MultiIndex.from_product([[2030, 2040], hours], names=["period", "timestep"])
+    )
     n.investment_periods = [2030, 2040]
     n.loads_t.p_set["l"] = np.tile(load, 2)
     for c in ("generators", "lines"):
@@ -197,7 +289,12 @@ def _periods(sized: bool, uc: bool = False) -> pypsa.Network:
     return n
 
 
-MULTI = dict(multi_investment_periods=True, investment_periods=[2030, 2040], solve_strategy="myopic", voll=0.0)
+MULTI = dict(
+    multi_investment_periods=True,
+    investment_periods=[2030, 2040],
+    solve_strategy="myopic",
+    voll=0.0,
+)
 ROLLING = dict(solve_strategy="rolling", rolling_horizon=2, rolling_overlap=0)
 PATHS = {
     "full": (_flat, {}),
@@ -254,20 +351,28 @@ def test_each_path_finishes_without_a_stop(reset_backend, path):
 @pytest.mark.parametrize("path", PATHS)
 def test_a_really_stopped_lp_fails_on_each_path(reset_backend, path):
     _, status, condition, state, lines = _solve_path(
-        reset_backend, path, solver_options={"simplex_iteration_limit": 1, "presolve": "off"})
+        reset_backend,
+        path,
+        solver_options={"simplex_iteration_limit": 1, "presolve": "off"},
+    )
     assert status == "warning", (status, condition)
     assert "iteration_limit" in condition
     _nothing_published(state)
 
 
 # The operational run first solves its full-horizon reference, then the windows.
-@pytest.mark.parametrize("path, which, named", [
-    ("rolling", 2, "window 2"),
-    ("operational", 3, "window 2"),
-    ("myopic_sized", 2, "period 2040"),
-    ("myopic_fixed", 2, "period 2040"),
-])
-def test_one_stopped_lp_solve_fails_the_run_and_is_named(reset_backend, stop_solve, path, which, named):
+@pytest.mark.parametrize(
+    "path, which, named",
+    [
+        ("rolling", 2, "window 2"),
+        ("operational", 3, "window 2"),
+        ("myopic_sized", 2, "period 2040"),
+        ("myopic_fixed", 2, "period 2040"),
+    ],
+)
+def test_one_stopped_lp_solve_fails_the_run_and_is_named(
+    reset_backend, stop_solve, path, which, named
+):
     stop_solve(which)
     _, status, condition, state, lines = _solve_path(reset_backend, path)
     assert status == "warning" and "time_limit" in condition, (status, condition)
@@ -285,15 +390,21 @@ def _short() -> pypsa.Network:
 
 
 @pytest.mark.parametrize("stops", [False, True])
-def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(reset_backend, stop_solve, stops):
+def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(
+    reset_backend, stop_solve, stops
+):
     """The solve is real, so the slack generators and the CO2 row carry values:
     the control publishes them, the stopped twin may not."""
     from tests.test_fixed_sizes import _install, _solve
 
     if stops:
         stop_solve(1)
-    status, condition, state, _ = _solve(_install(_short()), voll=3000.0, co2_limit_t_per_yr=1.0)
-    assert (status, condition) == (("warning", "time_limit") if stops else ("ok", "optimal"))
+    status, condition, state, _ = _solve(
+        _install(_short()), voll=3000.0, co2_limit_t_per_yr=1.0
+    )
+    assert (status, condition) == (
+        ("warning", "time_limit") if stops else ("ok", "optimal")
+    )
     row = state["last_co2_cap"]["rows"][0]
     if stops:
         _nothing_published(state)
@@ -303,20 +414,27 @@ def test_a_stopped_lp_publishes_no_shedding_and_no_co2_price(reset_backend, stop
         assert row["mu"] and row["shadow_price_eur_per_t"] > 0
 
 
-@pytest.mark.parametrize("path, method", [("full", "__call__"), ("sclopf", "optimize_security_constrained")])
-def test_one_stopped_lp_solve_fails_a_single_solve(reset_backend, stop_solve, path, method):
+@pytest.mark.parametrize(
+    "path, method", [("full", "__call__"), ("sclopf", "optimize_security_constrained")]
+)
+def test_one_stopped_lp_solve_fails_a_single_solve(
+    reset_backend, stop_solve, path, method
+):
     stop_solve(1, method)
     _, status, condition, state, _ = _solve_path(reset_backend, path)
     assert (status, condition) == ("warning", "time_limit")
     _nothing_published(state)
 
 
-@pytest.mark.parametrize("path, total, unit", [
-    ("rolling", 4, "window"),
-    ("operational", 4, "window"),
-    ("myopic_sized", 2, "period"),
-    ("myopic_fixed", 2, "period"),
-])
+@pytest.mark.parametrize(
+    "path, total, unit",
+    [
+        ("rolling", 4, "window"),
+        ("operational", 4, "window"),
+        ("myopic_sized", 2, "period"),
+        ("myopic_fixed", 2, "period"),
+    ],
+)
 def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
     reset_backend, stop_solve, path, total, unit
 ):
@@ -324,21 +442,31 @@ def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
     calls = stop_solve(2 + reference)
     _, status, condition, state, _ = _solve_path(reset_backend, path, uc=True)
     assert len(calls) == total + reference
-    assert (status, condition) == ("ok", f"time_limit: 1 of {total} {unit}s stopped before the optimum")
+    assert (status, condition) == (
+        "ok",
+        f"time_limit: 1 of {total} {unit}s stopped before the optimum",
+    )
     assert state["last_solve_settings"], state
 
 
 @pytest.mark.parametrize("stops", [False, True])
-def test_the_operational_gap_counts_the_windows_a_limit_stopped(reset_backend, stop_solve, stops):
+def test_the_operational_gap_counts_the_windows_a_limit_stopped(
+    reset_backend, stop_solve, stops
+):
     from services.solver.operational_gap import GAP_KEY, well_formed
 
     if stops:
-        stop_solve(3)       # the reference, then the second window
+        stop_solve(3)  # the reference, then the second window
     n, *_ = _solve_path(reset_backend, "operational", uc=True)
     record = n.meta[GAP_KEY]
     assert well_formed(record)
-    assert record["windows"] == {"total": 4, "solved": 4, "failed": 0, "failed_index": None,
-                                 **({"stopped": 1} if stops else {})}
+    assert record["windows"] == {
+        "total": 4,
+        "solved": 4,
+        "failed": 0,
+        "failed_index": None,
+        **({"stopped": 1} if stops else {}),
+    }
 
 
 def test_a_stopped_full_horizon_reference_gives_no_gap(reset_backend, stop_solve):
@@ -347,14 +475,20 @@ def test_a_stopped_full_horizon_reference_gives_no_gap(reset_backend, stop_solve
     stop_solve(1)
     n, status, condition, _, _ = _solve_path(reset_backend, "operational", uc=True)
     assert (status, condition) == ("ok", "optimal")
-    assert n.meta[GAP_KEY]["reference"] == {"status": "warning", "condition": "time_limit"}
+    assert n.meta[GAP_KEY]["reference"] == {
+        "status": "warning",
+        "condition": "time_limit",
+    }
 
 
 def test_a_stopped_mip_completes_in_the_main_run(client, install_network):
     install_network(_network(uc=True))
     _config(client, solver_options=FIRST_PLAN)
     state = _run(client)
-    assert (state["status"], state["condition"]) == ("completed", "terminated_by_limit"), state
+    assert (state["status"], state["condition"]) == (
+        "completed",
+        "terminated_by_limit",
+    ), state
     assert state["objective"] > 0
 
 
@@ -369,8 +503,16 @@ def test_a_generous_limit_changes_nothing(reset_backend, uc):
     for options in ({}, {"time_limit": 600.0}):
         n = _install(_network(uc))
         status, condition, state, _ = _solve(n, voll=3000.0, solver_options=options)
-        seen.append((status, condition, bool(state["last_solve_settings"]), float(n.objective), n.generators_t.p.copy(),
-                     n.generators.p_nom_opt.copy()))
+        seen.append(
+            (
+                status,
+                condition,
+                bool(state["last_solve_settings"]),
+                float(n.objective),
+                n.generators_t.p.copy(),
+                n.generators.p_nom_opt.copy(),
+            )
+        )
     a, b = seen
     assert a[:3] == b[:3] == ("ok", "optimal", True)
     assert a[3] == pytest.approx(b[3])
@@ -391,8 +533,10 @@ class _Mip:
                 return type("Info", (), {"mip_gap": 0.314159})
 
 
-@pytest.mark.parametrize("condition", [
-    "optimal", "ok", "lopf+ac_pf_ok", "optimal; ac_pf_failed: did not converge", None])
+@pytest.mark.parametrize(
+    "condition",
+    ["optimal", "ok", "lopf+ac_pf_ok", "optimal; ac_pf_failed: did not converge", None],
+)
 def test_a_finished_solve_is_kept_by_the_studies(condition):
     from services.adequacy.sweep import refuse_stopped
 
@@ -401,13 +545,18 @@ def test_a_finished_solve_is_kept_by_the_studies(condition):
     assert sink == {"objective": 1.0}
 
 
-@pytest.mark.parametrize("condition", [
-    "time_limit", "iteration_limit", "terminated_by_limit", "suboptimal", "imprecise"])
+@pytest.mark.parametrize(
+    "condition",
+    ["time_limit", "iteration_limit", "terminated_by_limit", "suboptimal", "imprecise"],
+)
 def test_an_unfinished_solve_is_refused_with_its_gap_and_no_figures(condition):
     from services.adequacy.sweep import refuse_stopped
 
     sink = {"objective": 1.0, "adequacy_report": {"cost": {}}}
-    assert refuse_stopped(_Mip(), "ok", condition, sink) == ("warning", f"{condition} (gap 0.314)")
+    assert refuse_stopped(_Mip(), "ok", condition, sink) == (
+        "warning",
+        f"{condition} (gap 0.314)",
+    )
     assert sink == {}
 
 
@@ -423,7 +572,10 @@ def test_a_failed_solve_passes_through_the_check():
     from services.adequacy.sweep import refuse_stopped
 
     sink = {"validation_report": []}
-    assert refuse_stopped(_Mip(), "warning", "infeasible", sink) == ("warning", "infeasible")
+    assert refuse_stopped(_Mip(), "warning", "infeasible", sink) == (
+        "warning",
+        "infeasible",
+    )
     assert sink == {"validation_report": []}
 
 
@@ -452,12 +604,20 @@ def _call(study, n, cfg, **kw):
     from services.pypsa_service import PyPSAService
 
     PyPSAService.set_network(n)
-    return study(n, cfg, lock=PyPSAService.get_lock(), stop_event=threading.Event(),
-                 log_queue=queue.SimpleQueue(), **kw)
+    return study(
+        n,
+        cfg,
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        **kw,
+    )
 
 
 def _refused(row, *figures):
-    assert row["status"] == "warning" and row["condition"].startswith("terminated_by_limit"), row
+    assert row["status"] == "warning" and row["condition"].startswith(
+        "terminated_by_limit"
+    ), row
     assert {f: row[f] for f in figures} == dict.fromkeys(figures), row
 
 
@@ -467,10 +627,17 @@ def test_the_lever_table_refuses_a_stopped_plan(reset_backend, studies_stop):
     from services.solver_service import SolverConfig
     from tests.test_energy_hub_levers import _off_grid_network
 
-    table = _call(levers.compare_lever_scenarios, _off_grid_network(),
-                  SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0), kind="storage_duration",
-                  values=(4.0,), availability=AvailabilityTarget(ens_cap_permyriad=1000.0))
-    _refused(table["options"][0], "cost_at_target_eur", "achieved_ens_mwh", "meets_target")
+    table = _call(
+        levers.compare_lever_scenarios,
+        _off_grid_network(),
+        SolverConfig(voll=1000.0, ens_cap_permyriad=1000.0),
+        kind="storage_duration",
+        values=(4.0,),
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0),
+    )
+    _refused(
+        table["options"][0], "cost_at_target_eur", "achieved_ens_mwh", "meets_target"
+    )
     assert table["comparable_solved"] == 0
 
 
@@ -480,26 +647,41 @@ def test_the_redundancy_table_refuses_a_stopped_plan(reset_backend, studies_stop
     from services.solver_service import SolverConfig
     from tests.test_energy_hub_redundancy import _network as hub
 
-    table = _call(redundancy.compare_redundancy_scenarios, hub(),
-                  SolverConfig(voll=150.0, ens_cap_permyriad=1000.0), scenarios=("base",),
-                  availability=AvailabilityTarget(ens_cap_permyriad=1000.0))
-    _refused(table["options"][0], "cost_at_target_eur", "achieved_ens_mwh", "meets_target")
+    table = _call(
+        redundancy.compare_redundancy_scenarios,
+        hub(),
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        scenarios=("base",),
+        availability=AvailabilityTarget(ens_cap_permyriad=1000.0),
+    )
+    _refused(
+        table["options"][0], "cost_at_target_eur", "achieved_ens_mwh", "meets_target"
+    )
 
 
 def _island():
     from models.energy_hub import DtcConfig
 
-    return DtcConfig(critical_bus_ids=["crit"], critical_load_ids=["critical"],
-                     islanding_contingencies=["import_poc"])
+    return DtcConfig(
+        critical_bus_ids=["crit"],
+        critical_load_ids=["critical"],
+        islanding_contingencies=["import_poc"],
+    )
 
 
-def test_the_island_stress_table_refuses_a_stopped_dispatch(reset_backend, studies_stop):
+def test_the_island_stress_table_refuses_a_stopped_dispatch(
+    reset_backend, studies_stop
+):
     from services.adequacy import dtc
     from services.solver_service import SolverConfig
     from tests.test_energy_hub_dtc import _weak_network
 
-    table = _call(dtc.run_dtc_stress, _weak_network(), SolverConfig(voll=500.0), dtc=_island())
-    _refused(table["contingencies"][0], "critical_unserved_mwh", "noncritical_unserved_mwh")
+    table = _call(
+        dtc.run_dtc_stress, _weak_network(), SolverConfig(voll=500.0), dtc=_island()
+    )
+    _refused(
+        table["contingencies"][0], "critical_unserved_mwh", "noncritical_unserved_mwh"
+    )
     assert table["comparable_solved"] == 0
 
 
@@ -508,9 +690,18 @@ def test_the_island_planning_table_refuses_a_stopped_plan(reset_backend, studies
     from services.solver_service import SolverConfig
     from tests.test_energy_hub_dtc_planning import _planning_network
 
-    table = _call(dtc.run_dtc_planning, _planning_network(),
-                  SolverConfig(voll=500.0, ens_cap_permyriad=500.0), dtc=_island())
-    _refused(table["contingencies"][0], "cost_at_target_eur", "achieved_ens_mwh", "built_p_nom_mw")
+    table = _call(
+        dtc.run_dtc_planning,
+        _planning_network(),
+        SolverConfig(voll=500.0, ens_cap_permyriad=500.0),
+        dtc=_island(),
+    )
+    _refused(
+        table["contingencies"][0],
+        "cost_at_target_eur",
+        "achieved_ens_mwh",
+        "built_p_nom_mw",
+    )
 
 
 def test_the_energy_hub_study_fails_on_a_stopped_plan(reset_backend, studies_stop):
@@ -524,12 +715,19 @@ def test_the_energy_hub_study_fails_on_a_stopped_plan(reset_backend, studies_sto
     from tests.test_energy_hub_study import _ens_bind_network
 
     n = _ens_bind_network()
-    pack = default_strong_grid_pack().model_copy(update={
-        "availability": AvailabilityTarget(ens_cap_permyriad=1000.0)})
+    pack = default_strong_grid_pack().model_copy(
+        update={"availability": AvailabilityTarget(ens_cap_permyriad=1000.0)}
+    )
     PyPSAService.set_network(n)
     report = eh_study.run_eh_study(
-        n, pack, SolverConfig(voll=150.0, ens_cap_permyriad=1000.0), lock=PyPSAService.get_lock(),
-        stop_event=threading.Event(), log_queue=queue.SimpleQueue(), stages=("apply_pack", "ens_solve", "assemble"))
+        n,
+        pack,
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=("apply_pack", "ens_solve", "assemble"),
+    )
     assert report.completeness["cost"] == "not_established"
     assert "terminated_by_limit" in str(report.model_dump())
     assert report.achieved_ens_permyriad is None
@@ -541,8 +739,12 @@ def test_the_outage_sweep_refuses_a_stopped_base(reset_backend, studies_stop):
     from services.adequacy.sweep import run_contingency_sweep
     from services.solver_service import SolverConfig
 
-    with pytest.raises(RuntimeError, match="base operational solve failed: terminated_by_limit"):
-        run_contingency_sweep(_flat(), threading.Lock(), SolverConfig(voll=3000.0), [], restore_base=False)
+    with pytest.raises(
+        RuntimeError, match="base operational solve failed: terminated_by_limit"
+    ):
+        run_contingency_sweep(
+            _flat(), threading.Lock(), SolverConfig(voll=3000.0), [], restore_base=False
+        )
 
 
 def test_a_stopped_outage_row_has_no_severity(reset_backend, monkeypatch):
@@ -560,10 +762,37 @@ def test_a_stopped_outage_row_has_no_severity(reset_backend, monkeypatch):
 
     monkeypatch.setattr(solver_service, "run_simulation", stopped)
     out = run_contingency_sweep(
-        _flat(), threading.Lock(), SolverConfig(voll=3000.0),
-        [{"id": "none", "mutate": lambda n: lambda: None}], restore_base=False)
+        _flat(),
+        threading.Lock(),
+        SolverConfig(voll=3000.0),
+        [{"id": "none", "mutate": lambda n: lambda: None}],
+        restore_base=False,
+    )
     row = out["contingencies"]["none"]
-    assert (row["status"], row["eue_mwh"], row["delta_eue_mwh"]) == ("warning", None, None)
+    assert (row["status"], row["eue_mwh"], row["delta_eue_mwh"]) == (
+        "warning",
+        None,
+        None,
+    )
+
+
+def test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round():
+    """The project's MIP time limit also reaches the relaxed inner rounds, which are LPs."""
+    from services.adequacy.sizing_loop_runner import run_sizing
+    from tests.test_sizing_loop_uc import _config, _inputs, _uc_net
+
+    out = run_sizing(
+        _uc_net(),
+        _config(mip_time_limit_s=1e-6),
+        _inputs(reduce=True, uc_inner="relaxed"),
+    )
+    assert out["status"] == "failed", out
+    assert (out["final"]["status"], out["final"]["condition"]) == (
+        "warning",
+        "time_limit",
+    )
+    assert out["final"].get("cost_eur") is None and out["sheet"] is None
+    assert "hit the time limit" in out["verdict"], out["verdict"]
 
 
 # ── the search controller and its words ─────────────────────────────────────
@@ -581,40 +810,70 @@ def _loop(outcomes, **kw):
     def evaluate():
         raise AssertionError("a plan that did not solve was sampled")
 
-    return run_coupling_loop(solve_at, evaluate, target_lole_h=3.0, eps0=10.0, max_solves=4, **kw)
+    return run_coupling_loop(
+        solve_at, evaluate, target_lole_h=3.0, eps0=10.0, max_solves=4, **kw
+    )
 
 
 def test_an_infeasible_value_after_an_unsolved_one_proves_nothing():
     """The margin loop's case: two stopped solves, then a value past the lever's
     range. The looser two were never solved, so "unreachable" is not known."""
-    out = _loop([("warning", "time_limit"), ("warning", "time_limit"), ("error", "infeasible: out of lever")])
+    out = _loop(
+        [
+            ("warning", "time_limit"),
+            ("warning", "time_limit"),
+            ("error", "infeasible: out of lever"),
+        ]
+    )
     assert out["status"] == "budget_exhausted" and len(out["iterations"]) == 3
 
 
 def test_a_miss_after_an_unsolved_value_restores_the_proof():
     from services.adequacy.coupling import run_coupling_loop
 
-    seen = iter([("warning", "time_limit"), ("ok", "optimal"), ("warning", "infeasible")])
+    seen = iter(
+        [("warning", "time_limit"), ("ok", "optimal"), ("warning", "infeasible")]
+    )
 
     def solve_at(_eps):
         status, condition = next(seen)
-        return {"status": status, "condition": condition, "cost_eur": 1.0, "ens_mwh": 5.0,
-                "cap_mwh": 5.0, "binding": "system_cap"}
+        return {
+            "status": status,
+            "condition": condition,
+            "cost_eur": 1.0,
+            "ens_mwh": 5.0,
+            "cap_mwh": 5.0,
+            "binding": "system_cap",
+        }
 
-    metrics = {"lole_hours": 50.0, "lole_ci": (45.0, 55.0), "eue_mwh": 9.0, "n_samples": 500, "event_h": 0.1}
-    out = run_coupling_loop(solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=4)
+    metrics = {
+        "lole_hours": 50.0,
+        "lole_ci": (45.0, 55.0),
+        "eue_mwh": 9.0,
+        "n_samples": 500,
+        "event_h": 0.1,
+    }
+    out = run_coupling_loop(
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=4
+    )
     assert out["status"] == "unreachable"
 
 
-def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(reset_backend, stop_solve, monkeypatch):
+def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
+    reset_backend, stop_solve, monkeypatch
+):
     from services import ac_pf_service
     from services.adequacy.sweep import restore_is_clean
 
     monkeypatch.setattr(ac_pf_service, "run_ac_pf_stage", lambda *_: {})
-    _, status, condition, _, _ = _solve_path(reset_backend, "full", uc=True, run_ac_pf_after_lopf=True)
+    _, status, condition, _, _ = _solve_path(
+        reset_backend, "full", uc=True, run_ac_pf_after_lopf=True
+    )
     assert (status, condition) == ("ok", "lopf+ac_pf_ok")
     stop_solve(1)
-    _, status, condition, _, _ = _solve_path(reset_backend, "full", uc=True, run_ac_pf_after_lopf=True)
+    _, status, condition, _, _ = _solve_path(
+        reset_backend, "full", uc=True, run_ac_pf_after_lopf=True
+    )
     assert (status, condition) == ("ok", "time_limit; ac_pf_ok")
     assert not restore_is_clean(condition)
 
@@ -623,15 +882,31 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
     """A miss, a tighter value that did not solve, then an infeasible one."""
     from services.adequacy.coupling import nothing_solved_copy, run_coupling_loop
 
-    seen = iter([("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")])
+    seen = iter(
+        [("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")]
+    )
 
     def solve_at(_eps):
         status, condition = next(seen)
-        return {"status": status, "condition": condition, "cost_eur": 1.0, "ens_mwh": 5.0,
-                "cap_mwh": 5.0, "binding": "system_cap"}
+        return {
+            "status": status,
+            "condition": condition,
+            "cost_eur": 1.0,
+            "ens_mwh": 5.0,
+            "cap_mwh": 5.0,
+            "binding": "system_cap",
+        }
 
-    metrics = {"lole_hours": 50.0, "lole_ci": (45.0, 55.0), "eue_mwh": 9.0, "n_samples": 500, "event_h": 0.1}
-    out = run_coupling_loop(solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8)
+    metrics = {
+        "lole_hours": 50.0,
+        "lole_ci": (45.0, 55.0),
+        "eue_mwh": 9.0,
+        "n_samples": 500,
+        "event_h": 0.1,
+    }
+    out = run_coupling_loop(
+        solve_at, lambda: ("h", metrics), target_lole_h=3.0, eps0=10.0, max_solves=8
+    )
     assert out["status"] == "budget_exhausted" and out["solves_used"] == 3
     text = nothing_solved_copy(out["iterations"], 8)
     assert "stopped after 3 of 8 solves" in text and "1 of them did not finish" in text
@@ -644,14 +919,20 @@ def test_an_infeasible_first_value_is_still_unreachable():
     assert _loop([("warning", "infeasible")])["status"] == "unreachable"
 
 
-@pytest.mark.parametrize("rows, says", [
-    ([], None),
-    ([("ok", "optimal"), ("warning", "time_limit")], None),
-    ([("warning", "infeasible")], None),
-    ([("warning", "time_limit"), ("error", "infeasible: x")], "1 of 2 did not finish"),
-    ([("warning", "validation_failed")], "Fix that first"),
-    ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
-])
+@pytest.mark.parametrize(
+    "rows, says",
+    [
+        ([], None),
+        ([("ok", "optimal"), ("warning", "time_limit")], None),
+        ([("warning", "infeasible")], None),
+        (
+            [("warning", "time_limit"), ("error", "infeasible: x")],
+            "1 of 2 did not finish",
+        ),
+        ([("warning", "validation_failed")], "Fix that first"),
+        ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
+    ],
+)
 def test_the_words_when_no_solve_gave_a_plan(rows, says):
     from services.adequacy.coupling import nothing_solved_copy
 
@@ -673,15 +954,20 @@ def _model(objective, *, kind=None):
     return types.SimpleNamespace(model=m, objective=objective)
 
 
-@pytest.mark.parametrize("kind, objective, status", [
-    ("binary", 1.0, "ok"),
-    ("integer", 1.0, "ok"),
-    ("semi_continuous", 1.0, "ok"),
-    (None, 1.0, "warning"),
-    ("integer", float("nan"), "warning"),
-    ("integer", None, "warning"),
-])
-@pytest.mark.parametrize("limit", ["time_limit", "iteration_limit", "terminated_by_limit"])
+@pytest.mark.parametrize(
+    "kind, objective, status",
+    [
+        ("binary", 1.0, "ok"),
+        ("integer", 1.0, "ok"),
+        ("semi_continuous", 1.0, "ok"),
+        (None, 1.0, "warning"),
+        ("integer", float("nan"), "warning"),
+        ("integer", None, "warning"),
+    ],
+)
+@pytest.mark.parametrize(
+    "limit", ["time_limit", "iteration_limit", "terminated_by_limit"]
+)
 def test_only_a_mip_with_a_plan_survives_a_stop(kind, objective, status, limit):
     from services.solver import stopped
 
@@ -703,24 +989,46 @@ def test_a_stop_without_a_readable_model_is_a_failure():
 
     from services.solver import stopped
 
-    assert stopped.judge(types.SimpleNamespace(objective=1.0), "ok", "time_limit") == ("warning", "time_limit")
-    assert stopped.judge(types.SimpleNamespace(objective=1.0, model=None), "ok", "time_limit")[0] == "warning"
+    assert stopped.judge(types.SimpleNamespace(objective=1.0), "ok", "time_limit") == (
+        "warning",
+        "time_limit",
+    )
+    assert (
+        stopped.judge(
+            types.SimpleNamespace(objective=1.0, model=None), "ok", "time_limit"
+        )[0]
+        == "warning"
+    )
 
 
 # ── the solvers that compare two optima ─────────────────────────────────────
 
 
-@pytest.mark.parametrize("condition, status", [
-    ("time_limit", "warning"), ("terminated_by_limit", "warning"), ("optimal", "ok"), ("ok", "ok"), ("suboptimal", "warning"),
-    ("imprecise", "warning")])
+@pytest.mark.parametrize(
+    "condition, status",
+    [
+        ("time_limit", "warning"),
+        ("terminated_by_limit", "warning"),
+        ("optimal", "ok"),
+        ("ok", "ok"),
+        ("suboptimal", "warning"),
+        ("imprecise", "warning"),
+    ],
+)
 def test_a_solve_compared_with_another_must_be_an_optimum(condition, status):
     from services.solver import stopped
 
     assert stopped.optimum_only("ok", condition) == (status, condition)
 
 
-@pytest.mark.parametrize("word, category", [
-    ("time_limit", "time_limit"), ("iteration_limit", "iteration_limit"), ("terminated_by_limit", "solver_limit")])
+@pytest.mark.parametrize(
+    "word, category",
+    [
+        ("time_limit", "time_limit"),
+        ("iteration_limit", "iteration_limit"),
+        ("terminated_by_limit", "solver_limit"),
+    ],
+)
 def test_each_limit_has_its_own_failure_words(word, category):
     from services.failure_taxonomy import classify_failure
 
