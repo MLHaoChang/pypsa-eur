@@ -41,7 +41,7 @@ import Link and no firm-backup candidate gets ``snapshot_inputs``' result
 unchanged (AL-5).
 
 ``assemble_fleet`` is the one builder of units, residual and notes;
-``sampled_fleet`` (the loops) and ``eh_stages.freeze_fixed_plan`` both call
+``site_shortfall`` (the Monte Carlo run, the loops, the screening) and ``eh_stages.freeze_fixed_plan`` both call
 it, each with its own ``hub_fleet_scope``.
 
 ``nothing_to_sample`` is the refusal every loop site shares (AL-7).

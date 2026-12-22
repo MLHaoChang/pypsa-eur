@@ -879,7 +879,10 @@ def start_engine(path, ctx, step, *, instance):
         if carded:
             runner._update(path, lambda t: run_envelope.settle_carded(
                 t, next(s for s in t["steps"] if s["id"] == step["id"]), 0))
-        _engine_stop(path, step["id"], "engine_refused", str(exc.detail))
+        detail = exc.detail
+        if isinstance(detail, dict) and {"error_kind", "message"} <= detail.keys():
+            detail = f"{detail['error_kind']}: {detail['message']}"
+        _engine_stop(path, step["id"], "engine_refused", str(detail))
         _gate_on_refusal(path, ctx)
         return "engine_refused"
     except BaseException:

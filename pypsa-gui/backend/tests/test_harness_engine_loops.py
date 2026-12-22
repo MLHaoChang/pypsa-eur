@@ -25,7 +25,6 @@ import pytest
 from fastapi import HTTPException
 from harness import continuation, job_adapters, runner as harness_runner
 from services import dirty_state, run_envelope, run_gates, run_profiles
-from services.adequacy.scope_statements import OUT_OF_REACH_LEAD
 from services.adequacy import coupling, coupling_loop_runner, margin_loop_runner
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
@@ -829,10 +828,20 @@ def test_a_kept_met_from_before_the_feeders_counted_is_no_evidence(monkeypatch):
     assert read(status="unreachable").value is False
 
 
-def test_a_goal_no_plant_size_can_reach_is_not_met(monkeypatch):
-    why = f"{OUT_OF_REACH_LEAD} the goal of 1 h/yr met: …"
-    got = _reading({"status": "failed", "result": None, "error": why}, monkeypatch)
-    assert got == run_gates.Looped(False, {"status": "unreachable", "error": why})
+def test_a_goal_no_plant_size_can_reach_is_not_met(granted, ok, loops, monkeypatch):
+    from services.adequacy.site_shortfall import OUT_OF_REACH
+
+    with_rules(monkeypatch, engine_rule())
+    why = "No plant size can show the goal of 1 h/yr met: …"
+    loops.raise_on_start = HTTPException(422, {"error_kind": OUT_OF_REACH, "message": why})  # fmt: skip
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    [step] = [s for s in record["steps"] if s.get("engine")]
+    assert step["error"] == f"engine_refused: goal_out_of_reach: {why}"
+    env = run_gates.Env(task=record, ctx=ctx(), project=None, project_dir=None)
+    got = run_gates._loop_converged(env, {"id": "res.adequacy.margin"})
+    loop = {"status": "unreachable", "error": step["error"]}
+    assert got == run_gates.Looped(False, loop)
 
 
 def test_a_withheld_pass_says_what_is_not_counted(monkeypatch):

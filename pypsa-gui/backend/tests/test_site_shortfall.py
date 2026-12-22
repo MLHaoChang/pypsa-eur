@@ -244,7 +244,9 @@ def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(client, install_netw
     r = client.post(f"/api/results/{loop}", json={"target_lole_h": 1.0, "draws": 2000})
     assert r.status_code == 422
     # 1 h over the week's 8,760 weighted hours is 1 h/yr.
-    assert r.json()["detail"] == (
+    detail = r.json()["detail"]
+    assert detail["error_kind"] == "goal_out_of_reach"
+    assert detail["message"] == (
         "No plant size can show the goal of 1 h/yr met: outages of “crit_feeder” "
         "(87.6 h/yr) cut off loads that must stay on. Add a second feeder, lower the "
         "feeder's outage rate or allow more shortfall."
@@ -268,7 +270,7 @@ def test_which_goals_a_feeder_keeps_out_of_reach():
     chained.links.at["crit_feeder", "bus1"] = "mid"
     chained.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
                 outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
-    assert "“f2” (hours not known here)" in reach(_read(chained), 1e6)
+    assert "“f2” (hours not known here)" in reach(_read(chained), 1e6)["message"]
 
 
 def test_what_a_loops_verdict_adds():

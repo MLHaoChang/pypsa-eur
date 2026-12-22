@@ -301,9 +301,10 @@ export const CERTIFICATION_NEXT = {
   // GK A F6': a must-stay-on bus behind one feeder holds the pass back; the
   // interval may sit under the goal, so more draws would not settle it.
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
+  // E4-13: a load's only feed that no figure counts.
+  onlyFeed: 'Next: add a second feed to the load; more simulation draws would not settle this verdict.',
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
-  onlyFeed: 'Next: add a second feed to the load; more simulation draws would not settle this verdict.',
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
 } as const
 

@@ -909,6 +909,10 @@ def test_a_loads_only_feed_left_out_withholds_the_scorecards_pass(tmp_path):
     feed = {"name": "t1", "component": "lines", "loads": ["b"], "has_rate": True}
     got = row(_held(_study(1.0, [0.0, 2.0]), fleet_scope={"uncounted_feeds": [feed]}))
     assert got["verdict"] == "warn" and got["note"].count(said) == 1
+    # A real study carries both, and it is said once.
+    got = row(_held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=held,
+                    fleet_scope={"uncounted_feeds": [feed]}))
+    assert got["verdict"] == "warn" and got["note"].count(said) == 1
     note = "Not counted: “t1” is the only supply of a load and has no outage data."
     got = row(_held(_study(1.0, [0.0, 2.0]), fleet_scope={"uncounted_feeds": [{**feed, "has_rate": False}]},
                     feeds_without_rate_note=note))

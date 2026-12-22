@@ -58,6 +58,6 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 | Hydrogen hub | 2.55, missed | the same | unreachable | the same | refused, no outage data | the same |
 | Hydrogen hub, staged | 2.73, missed | the same | unreachable | the same | refused, no outage data | the same |
 | Ammonia, staged | 0.46, met | the same | met | the same | refused, no outage data | the same |
-| Concentrator, staged | 1.54, missed | the same | CONCOUP | | CONMAR | |
+| Concentrator, staged | 1.54, missed | the same | unreachable | the same | refused, no outage data | the same |
 
 The data centre's loops solve one or two plans first: a battery the loop may build stands behind the transformer, so its hours are sampled, not known beforehand.

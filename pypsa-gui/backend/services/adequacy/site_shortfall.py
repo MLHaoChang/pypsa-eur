@@ -28,7 +28,7 @@ from services.adequacy.scope_statements import (
 
 
 @dataclass
-class Site:
+class SampledSite:
     """What the sampler reads of a network, taken under the PyPSAService lock.
 
     ``zonal`` is None when nothing on the grid's side can fail. ``feeders``:
@@ -49,7 +49,10 @@ class Site:
         return float(getattr(self.inputs, "nyears", 0.0) or 0.0)
 
 
-#: ``Site.one_sided`` for a project with common-cause groups.
+#: ``out_of_reach``'s ``error_kind``; ``run_gates`` reads it from the stored refusal.
+OUT_OF_REACH = "goal_out_of_reach"
+
+#: ``SampledSite.one_sided`` for a project with common-cause groups.
 GROUPS = "common_cause"
 ONE_SIDED_TEXT = (
     "The outages of the grid's own units are not counted, because this project "
@@ -57,7 +60,7 @@ ONE_SIDED_TEXT = (
 )
 
 
-def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> Site:
+def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> SampledSite:
     """``network`` as ``scope`` sees it. ``fleet``: ``assemble_fleet``'s options."""
     from services.adequacy.eh_stages import _critical_pockets, scope_fleet
 
@@ -66,7 +69,7 @@ def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> Site
     )
     pockets = _critical_pockets(network, scope, inputs, cfg=cfg)
     mc_pockets = cf.mc_pocket_specs(network, scope.critical_feeders, pockets, inputs)
-    return Site(
+    return SampledSite(
         inputs,
         zonal,
         pockets,
@@ -76,7 +79,7 @@ def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> Site
     )
 
 
-def loop_site(network, cfg) -> Site:
+def loop_site(network, cfg) -> SampledSite:
     """What both sizing loops sample. Units without capacity are kept, so every
     plan of a search has the same units and draws. Call under the lock."""
     from services.adequacy.link_supply import loop_scope
@@ -89,7 +92,7 @@ def loop_site(network, cfg) -> Site:
     )
 
 
-def with_fleet(site: Site, inputs) -> Site:
+def with_fleet(site: SampledSite, inputs) -> SampledSite:
     """``site`` with its own fleet replaced by ``inputs`` (the same units, with
     the project's common-cause groups or maintenance on them). The two-area
     sampler has no shared events, so groups keep the run to the site's side."""
@@ -102,7 +105,7 @@ def with_fleet(site: Site, inputs) -> Site:
     return dataclasses.replace(site, inputs=inputs, zonal=zonal, one_sided=why)
 
 
-def sampled_rates(site: Site) -> list[tuple[str, float, float]]:
+def sampled_rates(site: SampledSite) -> list[tuple[str, float, float]]:
     """``(name, q, mttr)`` of everything whose outages a run draws."""
     units = list(site.inputs.units)
     for area in getattr(site.zonal, "areas", None) or ():
@@ -115,9 +118,9 @@ def sampled_rates(site: Site) -> list[tuple[str, float, float]]:
     ]
 
 
-def fingerprint(site: Site) -> str:
-    """sha256 over everything ``sample`` reads of ``site``, so an equal one
-    gives the same result for the same seed and draws."""
+def fingerprint(site: SampledSite) -> str:
+    """sha256 over what a plan's sizes change in ``site``: within one loop, an
+    equal one gives the same ``sample`` for the same seed and draws."""
     from services.adequacy.coupling import snapshot_hash
 
     out = hashlib.sha256(snapshot_hash(site.inputs).encode())
@@ -134,7 +137,7 @@ def fingerprint(site: Site) -> str:
     return out.hexdigest()
 
 
-def sample(site: Site, **sampling) -> dict:
+def sample(site: SampledSite, **sampling) -> dict:
     """``mc.mc_adequacy``'s result for ``site``, with the feeders in it.
     ``sampling``: draws, seed, cov_target, max_draws, stop_event."""
     from services.adequacy import mc, mc_zonal
@@ -151,7 +154,7 @@ def sample(site: Site, **sampling) -> dict:
     return add_feeders(site, res)
 
 
-def add_feeders(site: Site, res: dict) -> dict:
+def add_feeders(site: SampledSite, res: dict) -> dict:
     """``res`` with the outages of the feeders the draws do not hold. A must-stay-on
     bus whose only feeder is out loses supply whatever the fleet does. Raises
     ``critical_feeders.PeriodMismatch``."""
@@ -162,7 +165,7 @@ def add_feeders(site: Site, res: dict) -> dict:
     return cf.bound_undrawn(res, site.pockets, site.feeders, years=site.years, **shape)
 
 
-def screened(site: Site, metrics: dict) -> dict:
+def screened(site: SampledSite, metrics: dict) -> dict:
     """The screening's ``metrics`` with the closed-form feeders added by the
     study's own rule (``critical_feeders.compose``)."""
     exact = [p for p in site.pockets if not p.bound and not p.sampled]
@@ -188,9 +191,9 @@ def screened(site: Site, metrics: dict) -> dict:
     return res
 
 
-def out_of_reach(site: Site, target_h: float | None) -> str | None:
-    """Why no size of any plant can show a goal of ``target_h`` (over the
-    horizon) met: the feeders alone are above it, or one of them has no bound.
+def out_of_reach(site: SampledSite, target_h: float | None) -> dict | None:
+    """The typed refusal (``OUT_OF_REACH``) when no size of any plant can show a goal of ``target_h``
+    (over the horizon) met: the feeders alone are above it, or one of them has no bound.
     None when nothing stands in the way."""
     if target_h is None:
         return None
@@ -200,10 +203,13 @@ def out_of_reach(site: Site, target_h: float | None) -> str | None:
     if not chained and hours <= target_h:
         return None
     entries = cf.left_out_feeders(chained, [] if chained else fixed, site.inputs)
-    return feeders_bar_text(entries, target_h / site.years)
+    return {
+        "error_kind": OUT_OF_REACH,
+        "message": feeders_bar_text(entries, target_h / site.years),
+    }
 
 
-def loop_note(site: Site, status: str, target_h: float) -> str:
+def loop_note(site: SampledSite, status: str, target_h: float) -> str:
     """What a loop's verdict adds about the feeds, with a leading space, or "":
     behind ``met`` those without outage data, behind a goal not reached the
     feeders whose own hours are above it."""
@@ -221,7 +227,7 @@ def loop_note(site: Site, status: str, target_h: float) -> str:
     return f" {note}" if note else ""
 
 
-def withheld(site: Site, metrics: dict, target_h: float | None) -> dict | None:
+def withheld(site: SampledSite, metrics: dict, target_h: float | None) -> dict | None:
     """Why ``metrics`` of ``site`` cannot show the goal met, whatever they read:
     ``{"reason", "names", "text"}``, or None. Reason ``common_cause``: the
     grid's units, which can fail, are not sampled. ``feeder``: the study's own

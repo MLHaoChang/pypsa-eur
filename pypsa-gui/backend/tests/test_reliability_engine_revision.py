@@ -390,3 +390,14 @@ def test_an_older_loops_met_behind_a_feeder_or_a_grid_that_can_fail_does_not_cou
     tie = dict(link=(12.0, 1.0, 0.02), grid_load=5.0)
     assert R.loop_outdated(met, _site(DIESELS, supply=[(30.0, 0.04)], **tie)) is True
     assert R.loop_outdated(met, _site(DIESELS, supply=[(500.0, None)], **tie)) is False
+
+
+def test_the_reports_certification_table_says_what_is_not_counted():
+    from services.reports import evidence
+
+    def cells(**payload):
+        return str(evidence._t_certification({"verdict": "pass", **payload}))
+
+    assert "Not counted" not in cells(feeder_bound={"pockets": [], "chained": []})
+    assert "no outage data" in cells(feeds_without_rate_note="“t1” has no outage data.")
+    assert "“t1” out" in cells(feeder_bound={"uncounted_text": "“t1” out"})

@@ -612,7 +612,7 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies of the rows, so ``bound_undrawn`` never writes into the
     # cached frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    site = site_shortfall.Site(
+    site = site_shortfall.SampledSite(
         inputs, zonal, list(frozen.critical_pockets or []),
         tuple(getattr(frozen, "mc_pockets", ()) or ()), feeders,
         scope.get("uncounted_feeds") or [])

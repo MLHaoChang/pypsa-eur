@@ -524,6 +524,11 @@ def _t_certification(payload: dict) -> EvidenceTable:
         ("Engine / fidelity",
          f"{F.fmt_text(payload.get('engine'))} / {F.fmt_text(payload.get('fidelity'))}"),
     ]
+    bound = payload.get("feeder_bound")
+    held = bound.get("uncounted_text") if isinstance(bound, dict) else None
+    # E4-13: a load's only feed that is in no figure, beside the verdict.
+    rows += [("Not counted", F.fmt_text(said))
+             for said in (held, payload.get("feeds_without_rate_note")) if said]
     clock = payload.get("clock")
     if isinstance(clock, dict):  # E4-03: only when a step is not one hour
         rows.append(("Time steps", F.fmt_text(" ".join(clock.get("notes") or []))))

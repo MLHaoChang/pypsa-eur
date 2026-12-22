@@ -324,7 +324,7 @@ def engine_step(task, rule_id):
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
     from services.adequacy.engine_revision import loop_outdated
-    from services.adequacy.scope_statements import OUT_OF_REACH_LEAD
+    from services.adequacy.site_shortfall import OUT_OF_REACH
     step = engine_step(env.task, rule["id"])
     if step is None:
         return NoEvidence("not_started", "the engine loop for this rule has not run")
@@ -333,7 +333,7 @@ def _loop_converged(env, rule):
     loop = (step.get("result") or {}).get("loop")
     if not isinstance(loop, dict):
         reason = step.get("error") or "the engine loop left no record"
-        if str(reason).startswith(OUT_OF_REACH_LEAD):  # no plan size meets the goal, so the loop had nothing to search
+        if OUT_OF_REACH in str(reason):  # no plan size meets the goal, so the loop had nothing to search
             return Looped(False, {"status": "unreachable", "error": str(reason)})
         if NOTHING_TO_SAMPLE in str(reason):
             # GK A (19) SH11-L1: the runner's own refusal, typed (F1: cause-neutral).

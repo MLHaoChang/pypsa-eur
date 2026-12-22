@@ -2540,7 +2540,8 @@ def _lole_row(inp: _Inputs) -> dict:
         if out and verdict == "pass":
             from services.adequacy.scope_statements import withheld_text
             verdict = "warn"
-            why += f"; {withheld_text(out).rstrip('.')}"
+            if not (held and payload["feeder_bound"].get("uncounted_text")):  # said below
+                why += f"; {withheld_text(out).rstrip('.')}"
         if payload.get("feeds_without_rate_note"):
             why += f"; {payload['feeds_without_rate_note'].rstrip('.')}"
         if payload.get("verdict") in ("inconclusive", "fail") and verdict == "pass":
