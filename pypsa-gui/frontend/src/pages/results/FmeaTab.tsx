@@ -357,7 +357,11 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             : 'The computed failure modes could not be read. Try again in a moment.'}
         </p>
       )}
-      {rows.length === 0 ? (fmeaUnreadable ? null : guided ? (
+      {rows.length === 0 ? (fmeaUnreadable ? null : notChecked ? (
+        <p data-testid="fmea-none-ranked" className="text-[11px] text-muted">
+          No link outage was ranked. You can add your own rows below.
+        </p>
+      ) : guided ? (
         <p className="text-[11px] text-muted">
           Nothing to show yet. Rows appear once the site's equipment has outage
           data; you can add your own rows below.
@@ -368,7 +372,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="shrink-0 overflow-x-auto">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -434,7 +438,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="shrink-0 overflow-x-auto">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">

@@ -842,3 +842,34 @@ def test_a_sweep_that_failed_sends_neither_flag_nor_cause(install):
     modes = R.get_fmea_modes()
     assert modes.get("edited_since_sweep") is None
     assert "edited_since_sweep_cause" not in modes
+
+
+@pytest.mark.parametrize("status", ["running", "done", "failed"])
+def test_a_sweep_without_rows_is_still_served(install, monkeypatch, status):
+    """The tab polls while it runs and names the links when none was checked."""
+    import routers.results as R
+    from routers.simulation import _state
+
+    monkeypatch.setattr(
+        "services.adequacy.copt_endpoint.build_copt_payload", lambda *_a, **_k: None
+    )
+    record = install("fmea_sweep", False, False)
+    record |= {"status": status, "rows": [], "left_out": OFF, "error": "why"}
+    modes = R.get_fmea_modes()
+    assert modes["per_mode"] == [] and modes["sweep_status"] == status
+    assert modes["sweep_error"] == "why"
+    assert modes.get("sweep_left_out") == (OFF if status == "done" else None)
+    del _state["fmea_sweep"]
+    assert R.get_fmea_modes().status_code == 204
+
+
+def test_the_workbook_has_no_failure_mode_sheet_for_a_sweep_without_rows(monkeypatch):
+    from services.adequacy import copt_endpoint as CE
+    from services.results_workbook import views_adequacy as VA
+
+    empty = {"per_mode": [], "source": "live", "sweep_status": "done"}
+    monkeypatch.setattr(CE, "build_fmea_modes_payload", lambda *_a, **_k: empty)
+    monkeypatch.setattr(VA, "_state", lambda _run: {})
+    monkeypatch.setattr(VA, "_fmeca", lambda *_a: (None, ""))
+    run = types.SimpleNamespace(context=None, network=None, cfg=None)
+    assert VA._fmea(run) is None

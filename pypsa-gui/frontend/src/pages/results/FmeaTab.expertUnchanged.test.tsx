@@ -3,6 +3,8 @@
 // was recorded on `e7f139b84` before any P29 edit (the P23 method). B2 (the
 // Guided variant) must leave it byte-identical; B3's severity-cell `title`
 // on a €0 row is the one justified update (plan, P29 phase note).
+// Coherence 25: `shrink-0` on the table's scroll box, which had shrunk to height 0
+// on a full page, so the whole table was invisible.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

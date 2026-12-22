@@ -266,7 +266,7 @@ def _fmea(run) -> ViewData | None:
     p = build_fmea_modes_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                  get_lock=get_lock, **study_fmea_args(state))
     fmeca_table, fmeca_note = _fmeca(run, state, get_lock)
-    if p is None:  # the route's 204: no failure mode from any source
+    if not (p and p.get("per_mode")):  # no failure mode from any source
         # DC chain 16: the FMECA reads the RBD, not the failure modes, so a
         # network with a diagram still gets its table.
         if fmeca_table is None:

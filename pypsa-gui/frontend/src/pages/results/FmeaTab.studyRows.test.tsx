@@ -136,6 +136,22 @@ describe('links the sweep did not check (coherence issue 25)', () => {
     expect(screen.getByTestId('fmea-not-checked').textContent).toBe(LEFT_TEXT.replace('grid_import', 'Grid import'))
   })
 
+  it.each([true, false])('the table keeps its height on a full page (Guided %s)', async (guided) => {
+    if (guided) useUIStore.setState({ uiMode: 'guided' })
+    await renderTab({ per_mode: STUDY, source: 'live', voll_eur_per_mwh: 3000 })
+    // A scroll box in a flex column shrinks to nothing unless it may not shrink.
+    expect(screen.getByTestId('fmea-table').parentElement?.className).toContain('shrink-0')
+  })
+
+  it('names them when no link could be checked at all, and does not say that outage data is missing', async () => {
+    vi.mocked(resultsApi.getFmeaModes).mockReset().mockResolvedValue({ per_mode: [], source: 'live',
+      sweep_status: 'done', voll_eur_per_mwh: 3000, sweep_left_out: LEFT })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><FmeaTab /></QueryClientProvider>)
+    expect((await screen.findByTestId('fmea-not-checked')).textContent).toBe(LEFT_TEXT)
+    expect(screen.getByTestId('fmea-none-ranked').textContent).toBe('No link outage was ranked. You can add your own rows below.')
+    expect(screen.queryByText(/No failure modes yet/)).toBeNull()
+  })
+
   it.each([{}, { study_left_out: [], study_basis_refused: [] }])('shows nothing when every link was checked (%o)', async (over) => {
     await renderTab({ per_mode: STUDY, source: 'eh_study', voll_eur_per_mwh: 3000, ...over })
     expect(screen.queryByTestId('fmea-not-checked')).toBeNull()

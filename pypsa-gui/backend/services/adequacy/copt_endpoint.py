@@ -251,7 +251,9 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
-    if not per_mode:
+    # A sweep without rows is still served: the worksheet polls while it runs,
+    # and names the Links it left out when it could check none (coherence 25).
+    if not per_mode and not sweep:
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,
     # which is what the spec claimed and the code did not do. Sorting on

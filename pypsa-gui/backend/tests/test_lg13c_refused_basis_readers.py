@@ -469,13 +469,12 @@ def test_the_worksheet_carries_the_refused_links(monkeypatch):
     assert "sweep_basis_refused" not in CE._live_fmea_modes(
         n, cfg, _record(), lambda: lock
     )
-    # No row at all keeps master's "nothing to show" (204): the sweep record
-    # (GET /fmea_sweep) still names the Link.
+    # No row at all: the worksheet still names the Link (coherence 25), and
+    # only a project without a sweep has "nothing to show" (204).
     monkeypatch.setattr(CE, "build_copt_payload", lambda *_a, **_k: None)
-    assert (
-        CE._live_fmea_modes(n, cfg, _record(basis_refused=refused), lambda: lock)
-        is None
-    )
+    out = CE._live_fmea_modes(n, cfg, _record(basis_refused=refused), lambda: lock)
+    assert out["per_mode"] == [] and out["sweep_basis_refused"] == refused
+    assert CE._live_fmea_modes(n, cfg, None, lambda: lock) is None
 
 
 class _FakeStudy:
