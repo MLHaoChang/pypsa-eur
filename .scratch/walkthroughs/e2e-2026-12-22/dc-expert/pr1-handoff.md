@@ -8,6 +8,12 @@ Built and pushed: see `pr1-body-draft.md`. Reviewer answers are verbatim under `
 
 The Monte Carlo part is built and committed with its pictures. No PR is open and no review has been asked for.
 
+0. **UX (59)'s answer on the Monte Carlo notice, before anything else (it changes code).** GO, with these points:
+   - Open: the "no record" sentence becomes "The last Monte Carlo run does not record which state of this network it was made on, so its figures cannot be compared with the COPT screening's. Run it again to compare them." (`SOLVE_NOTES["mc"]["unknown"]` in `study_solve.py`).
+   - Open: show either sentence only when a Monte Carlo result and a COPT result are both on screen; with no COPT result, keep the existing "edited" line if it applies. `McPanel.tsx` does not check for the COPT yet.
+   - Open: pictures of both notices, light and dark, each with the comparison table in the same view (`mcShots` in `shoot.mjs` takes them apart today); the "no record" ones need the new sentence.
+   - Built: no sentence while a run is going (`solve_match` answers None); the alignment tooltip dropped from both headers and every metric cell (the test checks both headers and the COPT cell: add the other two rows); the amber sentence and the row names; the same sentence in the chat and the report.
+   - UX wants the PR's number and full head sha when it is open.
 1. **Mutants on the Monte Carlo part** (`scripts/coord/mutants.py <src> pypsa-gui/backend/tests/test_mc_reads_study_solve.py --base d21e7938`). `mc_loop_runner.py` is complete: 8 mutants, 6 killed, 2 survivors on the location gate. `study_solve.py`: 14 of 16 seen, 2 survivors. `study_state.py`: 6 of 9 seen, none survived. All four survivors were applied by hand and fail in the test files the body names. Still to run: the rest of those two, then `adequacy/campaign.py`, `reports/evidence.py`, `adequacy/study_report.py`, `adequacy/portfolio.py`, `routers/results.py`. The run needs a clean tree, so use a separate worktree. Then replace `MUTANTS_MC` in the body.
 2. **`scripts/coord/prepush.sh` in full on the final head.** Not run on this head, nor finished on any earlier one. Don't edit while it runs. Run by hand on this part so far, all passing: `test_mc_reads_study_solve`, `test_adequacy_reads_study_solve` (the real study test included), the MC endpoint, abort, sampled-fleet, portfolio, link-supply, revision-capture, RAM-input, maintenance-store and `test_*evidence*` files, `tsc`, and the McPanel and LeftOutLine vitest files. The `test_*campaign*`, `test_*study_report*` and `test_studies_off_shared_lock` files pass too.
 3. **Open the PR** from `pr1-body-draft.md`: set the `Session:` line to your own id, check the line numbers. Then ask GK A, the app gatekeeper, UX (with the pictures) and the coordinator (`review <pr>: second pass`).
@@ -18,7 +24,7 @@ Trial merge with master (P5, 2026-12-22, `be6b0141`): merged clean; `tsc`, `Chat
 
 - GK A: every solve of the user's own is named "live", so a Monte Carlo run or a sweep made before Run LOPF, with no edit and no study, still reads as the same solve. It is so on master too; it is in the body's known limits. M4 may read as asking for more, so ask.
 - GK A: M4's "never a match" and P5's "stays current" pull apart for a run from before the stamp. The sentence is shown, but the report's hash leaves it out.
-- UX (59) was told the plan for the Monte Carlo notice and had not answered. The sentence replaces the "edited" line in the panel's notice slot; it does not repeat above the table, where only the row's name changes.
+- UX (59): the sentence replaces the "edited" line in the panel's notice slot; it does not repeat above the table, where only the row's name changes.
 - mp-code-review ran on this part: the context is now read inside the lock, the report's Monte Carlo section gets the sentence, and the fleet test compares both ways. Left: `snapshot` answers a 15-value tuple.
 
 ### Done since the first hand-off
@@ -31,7 +37,7 @@ Trial merge with master (P5, 2026-12-22, `be6b0141`): merged clean; `tsc`, `Chat
 
 ### Reviewers and ids now
 
-GK A (68) session_01G7qCujgWwziEJA7eXPLJ1h; app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. No OK has been given on any head yet.
+GK A (69) session_01G7qCumcsyvQK4kVA28TtBb (replaces 68; the GO with M1-M6 and V1-V7 stands, as one PR; send it the full sha); app gatekeeper session_01G7qCuj58xxitCv2Lmqf1Hd; UX (59) session_01G7qCunjy9oL7wbeRWj5SV8 (replaces 58; its 8 plan points stand, and it wants the pictures); Merge lead (2) session_01G7qCuixbp3yC9TzrepRJZs. No OK has been given on any head yet.
 
 ### Settled
 
