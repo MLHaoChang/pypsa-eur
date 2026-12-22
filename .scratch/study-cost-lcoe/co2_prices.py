@@ -12,9 +12,19 @@ def test_it(client,tmp_projects_dir,session_state,monkeypatch):
         lock=threading.RLock(); q=queue.SimpleQueue(); n=st.network.copy(); cfg=st.cfg
         lvl=float(cfg.ens_cap_permyriad or 100.0)
         r0,_=F._solve_point(n,cfg,lock,q,'ens_cap',lvl,None); print('FREE',lvl,r0['condition']); e=r0['point']['co2_t_per_yr']
-        for k in (.8,.9,.95,.99):
-            r,w=F._solve_point(n,cfg,lock,q,'ens_cap',lvl,k*e); print('CAP',k,r['condition'])
+        # the first cap with a plan; when it does not bind, halve the gap below it until one does
+        ks=list(map(float, os.environ.get('KS','.8,.9,.95,.99').split(','))); lo=ks[0]; w=None
+        for k in ks:
+            r,w=F._solve_point(n,cfg,lock,q,'ens_cap',lvl,k*e); print('CAP',k,r['condition'],flush=True)
             if w is not None: break
+            lo=k
+        assert w is not None, 'no plan under any cap'
+        hi=k
+        for _ in range(6):
+            if r['point']['co2_shadow_eur_per_t'] or hi==lo: break
+            m=(lo+hi)/2; r2,w2=F._solve_point(n,cfg,lock,q,'ens_cap',lvl,m*e); print('CAP',m,r2['condition'],flush=True)
+            if w2 is None: lo=m
+            else: hi=k=m; r,w=r2,w2
         ipw=w.investment_period_weightings
         def old(n_,gc,name):
             p=gc.at[name,'investment_period']; return float(ipw.at[p,'years'])/float(ipw.at[p,'objective'])
