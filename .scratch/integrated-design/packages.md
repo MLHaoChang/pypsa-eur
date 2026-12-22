@@ -22,7 +22,7 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 | Goal 3 h/yr | 2 generators of 5 MW | EUR 0.60 million | 2.6 ± 1.8 h/yr |
 | Goal 1 h/yr | 4 generators of 5 MW | EUR 1.20 million | 0.6 ± 0.6 h/yr |
 
-These are method figures, not results: the unit size of 5 MW is mine, and the ranges show that 4,000 draws do not yet settle either goal.
+**These leave out the site transformer** in front of the critical load. With it, generators and batteries alone never get below 44 h/yr (P0's finding, `state.md`). These are method figures, not results: the unit size of 5 MW is mine, and the ranges show that 4,000 draws do not yet settle either goal.
 
 **Limits of this test:** two kinds of units, one week of hours, no network. More units never made the shortfall worse in these 98 cases. That is a test, not a proof: the search checks it as it runs and tries every set if it fails.
 

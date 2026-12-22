@@ -42,6 +42,31 @@ Every step has an engine. No path runs all five steps on one design.
 | Concentrator, staged | 3 h/yr proposed | not run here: my plain solve did not finish in 85 s | PV, battery, ore stockpile | not run here | no chain |
 | Heat | **no template** has a heat network | `multi_energy.py` reports heat not served, without outages | - | - | - |
 
+## Grid checks and finance per template
+
+Run on 22 December: own solve, draft with the shipped island data, transformer sizing and the first compliance table with the assumed placeholder grid code (`generic_assumed`). No fault, harmonic, island or control-strategy study.
+
+| Template | Reactive power, voltages, transformer loading | Switchgear | Reactive band and power factor at the connection |
+|---|---|---|---|
+| Data centre | pass (loading 86 %, lowest voltage 0.951 pu) | not rated | unknown: no limit in the code |
+| Microgrid | pass (loading 5 %) | not rated | unknown |
+| Microgrid, staged | pass (loading 8 %) | not rated | unknown |
+| Hydrogen hub | reactive power 25.7 of 48.7 Mvar, loading 42 %, lowest voltage 0.987 pu; status column not printed | value 14.0, no limit | no value |
+| Hybrid plant | the draft refused my solved file as "not solved"; cause not found | - | - |
+| Ammonia, staged | my run stopped at 110 s with no output | - | - |
+| Concentrator, staged | plain solve not finished after about 2 minutes, stopped | - | - |
+| Data centre staged, hydrogen staged | not run | - | - |
+
+- The checks at the grid connection also run and pass on the microgrid, which has no delivering grid. The compliance step must say "does not apply" there.
+- Four grid codes ship: EU RfG and DCC, IEEE 2800 with NERC, the Saudi code (assumed) and the placeholder.
+- **Finance (read, not run):** every template has a business-case preset. Data centre and microgrid share one preset between single and staged. All use the defaults pack of 2026-11-10, the data centre that of 2026-12-13. Concentrator and hybrid plant offer no extra revenue lines.
+
+## Wrong or unsourced figures found on the way
+
+- **The data centre's transformer.** The template gives `site_transformer` an unavailability of 0.005 and 72 h (43.8 h/yr). The library row, from IEEE 493, gives 0.0062 failures a year and 336 h (2.1 h/yr), 21 times less. I found no source for the template's value in its ledger. It decides the whole result: with it P0 finds 62 h/yr today and never less than 44 h/yr with generators and batteries.
+- So the 16.4 h/yr above, and the upgrade table in `packages.md`, leave out the transformer. They are figures for the supply only.
+- `gridspine/handoff/campus_bundle.py` writes the IT load model for every load of every campus (`generic.md`, G2).
+
 ## Not checked
 
-The hourly market side of the hybrid plant, finance per template, and what the chat tools show. The chain check (E7) has been asked for its findings; they will be added here.
+The hourly market side of the hybrid plant and what the chat tools show. The chain check (E7) has been asked twice for its findings; they will be added here.
