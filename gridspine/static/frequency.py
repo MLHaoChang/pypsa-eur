@@ -2112,6 +2112,12 @@ def _settled_allowed(m, limits, f0, equipment_):
     return min([st["qss_band_hz"], *sides])
 
 
+def _at_the_end(trace) -> bool:
+    """Whether ``settled_run`` already took this run to its longest: asking
+    for a longer horizon would only repeat it."""
+    return trace.t[-1] >= EVENT_T_MAX - 1e-9
+
+
 def _settle_run(run, units, t_end, tries=5):
     """``run(units, t)`` from the caller's horizon, doubled until the trace
     has settled (Δf moved less than 0.5 % + 1 mHz over its second half) or
@@ -2121,7 +2127,7 @@ def _settle_run(run, units, t_end, tries=5):
         if i:
             t *= 2.0
         trace = run(units, t)
-        if trace.collapse is not None or trace.t[-1] >= EVENT_T_MAX - 1e-9:      # ``settled_run`` went to its end
+        if trace.collapse is not None or _at_the_end(trace):
             break
         half = trace.df[int(np.searchsorted(trace.t, 0.5 * trace.t[-1]))]
         if abs(trace.df[-1] - half) <= 0.005 * abs(trace.df[-1]) + 1e-3:
@@ -2244,7 +2250,7 @@ def _response_cuts(units, run, trace, m, v, t_end, limits, f0, equipment_, windo
                 trace = run([*units, extra], t)
                 if trace.collapse is not None:
                     return False
-                if abs(trace.df[-1] - qss) <= 0.02 * abs(qss) + 1e-3:
+                if _at_the_end(trace) or abs(trace.df[-1] - qss) <= 0.02 * abs(qss) + 1e-3:
                     break
                 t *= 2.0
             vv = judge(metrics(trace, window_ms), limits, f0, equipment_)
