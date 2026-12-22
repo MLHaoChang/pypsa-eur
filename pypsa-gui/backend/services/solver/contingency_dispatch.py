@@ -543,7 +543,11 @@ def snapshot_labels(sns) -> list[str]:
 
 def carrier_label(x) -> str:
     """A unit's carrier as a series label: blank, None, NaN or anything but text reads ``unspecified``."""
-    return (x.strip() or UNSPECIFIED_CARRIER) if isinstance(x, str) else UNSPECIFIED_CARRIER
+    return (
+        (x.strip() or UNSPECIFIED_CARRIER)
+        if isinstance(x, str)
+        else UNSPECIFIED_CARRIER
+    )
 
 
 def worst_window(shed, cost, k: int, groups=None) -> int:
@@ -572,14 +576,18 @@ def _by_carrier(n, comp: str, sol, sns) -> list[tuple[str, np.ndarray]]:
     carriers = n.components[comp].static["carrier"]
     labels = [carrier_label(carriers.get(c)) for c in sol.columns]
     grouped = sol.reindex(sns).astype(float).T.groupby(np.asarray(labels)).sum()
-    return [(str(c), grouped.loc[c].to_numpy(dtype=float)) for c in sorted(grouped.index)]
+    return [
+        (str(c), grouped.loc[c].to_numpy(dtype=float)) for c in sorted(grouped.index)
+    ]
 
 
 def _dispatch(n, sns, w, cost, p, d, i, shed, budget: int) -> dict[str, Any]:
     series = [("generator", c, x) for c, x in _by_carrier(n, "Generator", p, sns)]
     series += [("storage", c, x) for c, x in _by_carrier(n, "StorageUnit", d, sns)]
     if i is not None and len(i.columns):
-        series.append(("import", "import", i.reindex(sns).astype(float).sum(axis=1).to_numpy()))
+        series.append(
+            ("import", "import", i.reindex(sns).astype(float).sum(axis=1).to_numpy())
+        )
     series.append(("shed", "shed", shed.to_numpy(dtype=float)))
     total = len(sns)
     periods = sns.get_level_values(0) if isinstance(sns, pd.MultiIndex) else None
@@ -594,7 +602,8 @@ def _dispatch(n, sns, w, cost, p, d, i, shed, budget: int) -> dict[str, Any]:
     return {
         "snapshots": snapshot_labels(sns)[cut],
         "series": [
-            {"kind": kind, "carrier": c, "mw": [float(v) for v in x[cut]]} for kind, c, x in series
+            {"kind": kind, "carrier": c, "mw": [float(v) for v in x[cut]]}
+            for kind, c, x in series
         ],
         "total": total,
         "shown": k,

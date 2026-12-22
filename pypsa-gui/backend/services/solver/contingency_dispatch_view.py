@@ -27,7 +27,11 @@ import math
 from typing import Any
 
 from services.solver import contingency_dispatch as _cd
-from services.solver.contingency_dispatch import DISPATCH_KINDS, HOURS_PER_YEAR, META_KEY
+from services.solver.contingency_dispatch import (
+    DISPATCH_KINDS,
+    HOURS_PER_YEAR,
+    META_KEY,
+)
 
 TITLE = "Normal and emergency events"
 OFF = (
@@ -36,8 +40,12 @@ OFF = (
 )
 UNREADABLE = "This run's event record cannot be read. Run again to rebuild it."
 # Per event, when there is no dispatch to chart (DC 27 PR1). A run stored before the series were recorded has none.
-DISPATCH_NOT_RECORDED = "The event's dispatch was not recorded for this run. Run again to record it."
-DISPATCH_UNREADABLE = "The event's dispatch record cannot be read. Run again to rebuild it."
+DISPATCH_NOT_RECORDED = (
+    "The event's dispatch was not recorded for this run. Run again to record it."
+)
+DISPATCH_UNREADABLE = (
+    "The event's dispatch record cannot be read. Run again to rebuild it."
+)
 # One plain label per event kind; any other kind reads as a plain "Event" and kind None, never its code.
 KIND = {
     "grid_loss": "Grid loss",

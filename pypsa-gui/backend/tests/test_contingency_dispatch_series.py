@@ -43,7 +43,14 @@ def _site():
         capital_cost=100.0,
         marginal_cost=200.0,
     )
-    n.add("Generator", "diesel2", bus="site", carrier="diesel", p_nom=1.0, marginal_cost=300.0)
+    n.add(
+        "Generator",
+        "diesel2",
+        bus="site",
+        carrier="diesel",
+        p_nom=1.0,
+        marginal_cost=300.0,
+    )
     return n
 
 
@@ -71,7 +78,11 @@ def test_series_are_the_solved_dispatch_by_carrier(solved):
     assert (disp["total"], disp["shown"], disp["truncated"]) == (4, 4, False)
     got = _series(disp)
     # The lost import has no series; the two diesels sum into one carrier; ordered generator → shed.
-    assert [k for k in got] == [("generator", "diesel"), ("generator", "solar"), ("shed", "shed")]
+    assert [k for k in got] == [
+        ("generator", "diesel"),
+        ("generator", "solar"),
+        ("shed", "shed"),
+    ]
     assert got[("generator", "solar")] == pytest.approx([2.0, 1.0, 0.0, 0.0], abs=1e-6)
     assert got[("generator", "diesel")] == pytest.approx([7.0] * 4, abs=1e-6)
     assert got[("shed", "shed")] == pytest.approx([1.0, 2.0, 3.0, 3.0], abs=1e-6)
@@ -91,14 +102,20 @@ def test_series_reproduce_the_stored_cost(solved):
     got = _series(s["dispatch"])
     # One marginal cost per carrier here, except diesel: 6 MW at 200 and 1 MW at 300.
     per_t = np.asarray(got[("shed", "shed")]) * VOLL + 6 * 200 + 1 * 300
-    assert s["cost"] == pytest.approx(s["weight"] * float((H / 4 * per_t).sum()), rel=1e-9)
+    assert s["cost"] == pytest.approx(
+        s["weight"] * float((H / 4 * per_t).sum()), rel=1e-9
+    )
 
 
 def test_a_lost_units_carrier_drops_out_and_the_import_appears(solved):
     _, out = solved
     got = _series(out["scenarios"]["solar trip"]["dispatch"])
     assert ("generator", "solar") not in got
-    assert list(got) == [("generator", "diesel"), ("import", "import"), ("shed", "shed")]
+    assert list(got) == [
+        ("generator", "diesel"),
+        ("import", "import"),
+        ("shed", "shed"),
+    ]
     # The import covers the load alone at 50 against the diesel at 200.
     assert got[("import", "import")] == pytest.approx([10.0] * 4, abs=1e-6)
 
@@ -106,8 +123,14 @@ def test_a_lost_units_carrier_drops_out_and_the_import_appears(solved):
 def test_storage_is_its_own_kind_and_a_blank_carrier_reads_unspecified():
     n = _site()
     n.add(
-        "StorageUnit", "bess", bus="site", p_nom=1.0, max_hours=40.0, marginal_cost=1.0,
-        state_of_charge_initial=40.0, cyclic_state_of_charge=False,
+        "StorageUnit",
+        "bess",
+        bus="site",
+        p_nom=1.0,
+        max_hours=40.0,
+        marginal_cost=1.0,
+        state_of_charge_initial=40.0,
+        cyclic_state_of_charge=False,
     )
     n.generators.loc["diesel2", "carrier"] = ""
     out = _solve(n, [GRID_LOSS])
@@ -124,14 +147,18 @@ def test_storage_is_its_own_kind_and_a_blank_carrier_reads_unspecified():
 def test_at_the_cap_the_whole_year_is_kept(solved, monkeypatch):
     n, _ = solved
     monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 3 * 4)
-    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
+    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"][
+        "grid loss"
+    ]["dispatch"]
     assert (disp["total"], disp["shown"], disp["truncated"]) == (4, 4, False)
 
 
 def test_above_the_cap_the_worst_shed_window_is_kept(solved, monkeypatch):
     n, _ = solved
     monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 3 * 4 - 1)
-    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
+    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"][
+        "grid loss"
+    ]["dispatch"]
     # Three snapshots fit; shed 1, 2, 3, 3 makes 1..3 the worst window.
     assert (disp["total"], disp["shown"], disp["truncated"]) == (4, 3, True)
     assert disp["snapshots"] == ["1", "2", "3"]
@@ -145,15 +172,24 @@ def test_a_budget_below_the_series_count_keeps_no_snapshot(solved, monkeypatch, 
     # Three series: even one snapshot of each is over the budget, so none is kept and the bound holds.
     n, _ = solved
     monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", cap)
-    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
-    assert (disp["total"], disp["shown"], disp["truncated"], disp["snapshots"]) == (4, 0, True, [])
+    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"][
+        "grid loss"
+    ]["dispatch"]
+    assert (disp["total"], disp["shown"], disp["truncated"], disp["snapshots"]) == (
+        4,
+        0,
+        True,
+        [],
+    )
     assert [s["mw"] for s in disp["series"]] == [[], [], []]
 
 
 def test_three_series_at_a_budget_of_three_keep_one_snapshot(solved, monkeypatch):
     n, _ = solved
     monkeypatch.setattr(cd, "MAX_DISPATCH_POINTS", 3)
-    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"]["grid loss"]["dispatch"]
+    disp = cd.result(n, [GRID_LOSS], critical_loads=["dc"], voll=VOLL)["scenarios"][
+        "grid loss"
+    ]["dispatch"]
     assert (disp["shown"], disp["snapshots"]) == (1, ["2"])
 
 
@@ -164,7 +200,14 @@ def test_the_record_cap_is_shared_among_the_events(solved, monkeypatch):
     out = cd.result(n, [GRID_LOSS, SOLAR_TRIP], critical_loads=["dc"], voll=VOLL)
     disp = out["scenarios"]["grid loss"]["dispatch"]
     assert (disp["shown"], disp["snapshots"]) == (3, ["1", "2", "3"])
-    assert sum(len(s["mw"]) for v in out["scenarios"].values() for s in v["dispatch"]["series"]) <= 23
+    assert (
+        sum(
+            len(s["mw"])
+            for v in out["scenarios"].values()
+            for s in v["dispatch"]["series"]
+        )
+        <= 23
+    )
     assert cd.dispatch_budget(2) == 11
     assert cd.dispatch_budget(1) == 23
     assert cd.dispatch_budget(0) == 23
@@ -182,7 +225,12 @@ def test_the_record_carries_the_window_note(solved):
 @pytest.mark.parametrize(
     "shed, cost, k, start",
     [
-        ([0, 5, 0, 5], [0, 0, 0, 0], 2, 0),  # 0..1 and 1..2 tie on shed and cost: the earliest
+        (
+            [0, 5, 0, 5],
+            [0, 0, 0, 0],
+            2,
+            0,
+        ),  # 0..1 and 1..2 tie on shed and cost: the earliest
         ([0, 5, 5, 0], [0, 0, 0, 0], 2, 1),
         ([5, 0, 0, 5], [1, 0, 0, 2], 1, 3),  # shed ties: the costlier
         ([5, 0, 0, 5], [2, 0, 0, 1], 1, 0),
@@ -198,17 +246,27 @@ def test_worst_window(shed, cost, k, start):
 @pytest.mark.parametrize(
     "shed, groups, k, start",
     [
-        ([0, 4, 4, 0], [1, 1, 2, 2], 2, 0),  # 1..2 has the most shed but spans two periods
+        (
+            [0, 4, 4, 0],
+            [1, 1, 2, 2],
+            2,
+            0,
+        ),  # 1..2 has the most shed but spans two periods
         ([0, 4, 4, 1], [1, 1, 2, 2], 2, 2),
         ([9, 9, 9], [1, 2, 3], 2, 0),  # no window fits one period
     ],
 )
 def test_a_window_never_spans_periods(shed, groups, k, start):
-    assert cd.worst_window(np.asarray(shed, float), np.zeros(len(shed)), k, groups) == start
+    assert (
+        cd.worst_window(np.asarray(shed, float), np.zeros(len(shed)), k, groups)
+        == start
+    )
 
 
 def test_a_multi_period_window_is_kept_inside_one_period_and_named():
-    sns = pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=3, freq="h")])
+    sns = pd.MultiIndex.from_product(
+        [[2030, 2040], pd.date_range("2030-01-01", periods=3, freq="h")]
+    )
     w = pd.Series(1.0, index=sns)
     shed = pd.Series([0.0, 1.0, 0.0, 5.0, 0.0, 0.0], index=sns)
     disp = cd._dispatch(None, sns, w, shed * VOLL, None, None, None, shed, 2)
@@ -230,10 +288,18 @@ def test_a_carrier_is_stripped():
 
 def test_multi_index_snapshots_are_labelled_by_period():
     idx = pd.MultiIndex.from_tuples(
-        [(2030, pd.Timestamp("2030-01-01 00:00")), (2040, pd.Timestamp("2040-01-01 01:00"))]
+        [
+            (2030, pd.Timestamp("2030-01-01 00:00")),
+            (2040, pd.Timestamp("2040-01-01 01:00")),
+        ]
     )
-    assert cd.snapshot_labels(idx) == ["2030|2030-01-01T00:00:00", "2040|2040-01-01T01:00:00"]
-    assert cd.snapshot_labels(pd.DatetimeIndex(["2030-01-01 05:00"])) == ["2030-01-01T05:00:00"]
+    assert cd.snapshot_labels(idx) == [
+        "2030|2030-01-01T00:00:00",
+        "2040|2040-01-01T01:00:00",
+    ]
+    assert cd.snapshot_labels(pd.DatetimeIndex(["2030-01-01 05:00"])) == [
+        "2030-01-01T05:00:00"
+    ]
 
 
 # ── CFE hourly ────────────────────────────────────────────────────────────────
@@ -260,7 +326,9 @@ def test_cfe_hourly_rows_add_up_to_the_period():
     clean_h = (clean * 0.25).reshape(24, 4).sum(axis=1)
     assert [r["clean_mwh"] for r in rows] == pytest.approx(list(clean_h), abs=1e-9)
     assert [r["load_mwh"] for r in rows] == pytest.approx([100.0] * 24)
-    assert [r["matched_mwh"] for r in rows] == pytest.approx(list(np.minimum(100.0, clean_h)), abs=1e-9)
+    assert [r["matched_mwh"] for r in rows] == pytest.approx(
+        list(np.minimum(100.0, clean_h)), abs=1e-9
+    )
     assert sum(r["load_mwh"] for r in rows) == pytest.approx(per["load_mwh"])
     assert sum(r["clean_mwh"] for r in rows) == pytest.approx(per["clean_mwh"])
     assert sum(r["matched_mwh"] for r in rows) == pytest.approx(per["matched_mwh"])

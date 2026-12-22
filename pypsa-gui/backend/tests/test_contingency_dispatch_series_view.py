@@ -142,7 +142,12 @@ def test_an_empty_window_reads():
     d = _dispatch(0)
     d["total"] = 8760
     got = _event(_record(d))["dispatch"]
-    assert (got["shown"], got["total"], got["truncated"], got["snapshots"]) == (0, 8760, True, [])
+    assert (got["shown"], got["total"], got["truncated"], got["snapshots"]) == (
+        0,
+        8760,
+        True,
+        [],
+    )
 
 
 @pytest.mark.parametrize(
@@ -159,7 +164,12 @@ def test_a_malformed_series_is_dropped_and_counted(series):
     d = _dispatch()
     d["series"].insert(1, series)
     got = _event(_record(d))["dispatch"]
-    assert [s["carrier"] for s in got["series"]] == ["diesel", "battery", "import", "shed"]
+    assert [s["carrier"] for s in got["series"]] == [
+        "diesel",
+        "battery",
+        "import",
+        "shed",
+    ]
     assert got["series_total"] == 5
     assert got["truncated"] is True
 
@@ -208,7 +218,10 @@ def test_a_record_in_masters_shape_reads_as_before(solved):  # noqa: F811
     assert old == before  # never written back
     new = V.read(solved)
     for ev in got["events"]:
-        assert (ev.pop("dispatch"), ev.pop("dispatch_message")) == (None, V.DISPATCH_NOT_RECORDED)
+        assert (ev.pop("dispatch"), ev.pop("dispatch_message")) == (
+            None,
+            V.DISPATCH_NOT_RECORDED,
+        )
     for ev in new["events"]:
         assert ev.pop("dispatch") is not None and ev.pop("dispatch_message") is None
     assert got == new
