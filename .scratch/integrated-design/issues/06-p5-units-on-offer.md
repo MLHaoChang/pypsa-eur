@@ -20,7 +20,7 @@ Blocked by: 01, 02 (G4), sourced failure data
 4. Batteries get an investment cost, calculated with interest and lifetime named.
 5. Whole units only: five electrolysers of 15 MW are not one of 75.
 6. Feeders, transformers and grid connections are units. A cable's failure rate is per km plus two terminations.
-7. **Transformers above 40 MVA:** prices with row codes in `../cost-path.md`. A new pack version adds 33/11 kV at 63 and 80 MVA and replaces the extrapolated 31.5 and 40 MVA rows by the published ones; table for the owner before it ships. A second transformer is sized from the load behind it, not copied from the first.
+7. **Transformers above 40 MVA:** prices with row codes in `../cost-path.md`. A new pack version adds 33/11 kV at 63 and 80 MVA and replaces the extrapolated 31.5 and 40 MVA rows by the published ones; table for the owner before it ships. It builds on pack 2026-12-22 (#3127, 110/33 kV). A second transformer is sized from the load behind it, not copied from the first.
 
 ## Tests, each with a mutant that fails it
 
