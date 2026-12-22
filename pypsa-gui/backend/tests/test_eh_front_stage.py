@@ -531,6 +531,8 @@ def test_a_study_without_front_is_masters():
     assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
     a_rows = fmea["class_a"]["rows"]
     assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    # E4-01: the screening's table is exact here, so no rounding is said. Pinned here by value.
+    assert fmea["class_a"]["copt_rounding_note"] is None
     c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
     report.sections["fmea_top"].payload = {
         **fmea,
@@ -542,7 +544,7 @@ def test_a_study_without_front_is_masters():
             for r in b_rows
         ],
         "class_a": {
-            **fmea["class_a"],
+            **{k: v for k, v in fmea["class_a"].items() if k != "copt_rounding_note"},
             "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
         },
     }
