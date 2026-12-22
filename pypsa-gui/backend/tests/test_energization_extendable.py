@@ -187,6 +187,20 @@ def test_the_steps_of_a_fixed_link_do_not_take_a_share_of_their_size():
     assert total.loc[2040].max() == pytest.approx(20.0)
 
 
+def test_a_fixed_link_and_its_fixed_steps_are_held_to_the_schedule_together():
+    """20 MW there and a step of 30 MW beside it: each within 30 MW, but not their sum."""
+    n = network(30.0, periods=[2030, 2040], p_nom_extendable=False, p_nom=20.0)
+    n.meta["vintage_bounds"] = {
+        "Link": {LINK: {"2030": {"p_nom_min": 30.0, "p_nom_max": 30.0}}}
+    }
+    step = f"{LINK}@2030"
+    n.add("Link", step, bus0="grid", bus1="site", p_nom=30.0)
+    [(link, members, e)] = en.scheduled_groups(n, n.snapshots)
+    assert (link, members) == (LINK, [LINK, step]) and (e == 30.0).all()
+    n.links.loc[step, "p_nom"] = 10.0
+    assert en.scheduled_groups(n, n.snapshots) == []
+
+
 def test_a_rolling_run_holds_the_schedule_in_every_window():
     e = np.tile([30.0, 45.0], 12)
     n = network(e, p_nom_extendable=False, p_nom=100.0)
@@ -330,7 +344,8 @@ def test_a_scheduled_link_out_of_service_does_not_stop_the_solve():
     assert n.links_t.p0["second"].max() == pytest.approx(5.0)
 
 
-def test_the_island_study_solves_its_copies_with_the_rows():
+def test_the_island_study_solves_its_copies_with_the_rows(monkeypatch):
+    """The base case and a case with an outage, whose own rows are left out here."""
     from services.solver import island as I
 
     peaks = []
@@ -340,13 +355,14 @@ def test_the_island_study_solves_its_copies_with_the_rows():
         peaks.append(float(c.links_t.p0[LINK].max()))
         return status
 
-    I.island_study(
+    monkeypatch.setattr(I, "island_extra_functionality", lambda island: None)
+    out = I.island_study(
         network(),
         {"requirements": {"scenarios": [], "values": {}}},
-        scenarios=[],
+        scenarios=["seamless"],
         solve=solve_copy,
     )
-    assert peaks == [pytest.approx(30.0)]
+    assert peaks == [pytest.approx(30.0)] * 2, out
 
 
 def test_the_template_check_solves_with_the_rows(monkeypatch):
