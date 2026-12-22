@@ -428,7 +428,12 @@ def test_the_lole_rule_names_the_bus_taken_as_the_site(
     with_rules(monkeypatch, engine_rule())
     never = "grid import taken as never failing: no outage data for tie"
     rows = [
-        {"link": "tie", "site_bus": "hub", "grid_bus": "grid", "hub_study_differs": False}
+        {
+            "link": "tie",
+            "site_bus": "hub",
+            "grid_bus": "grid",
+            "hub_study_differs": False,
+        }
     ]
     loops.finish_with(
         status="met",
