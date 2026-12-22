@@ -187,3 +187,31 @@ def test_the_carrier_table_names_a_plant_as_the_statistics_do():
     }
     assert set(rows) == {"Solar PV", "wind", "-"} and len(out["rows"]) == 3
     assert rows["wind"] == pytest.approx(0.5 * HOURS * 3)
+
+
+def test_the_carrier_table_answers_for_a_plant_of_unlimited_size(monkeypatch):
+    """An imported network may hold an infinite size: that carrier has no curtailment figure, and the
+    route still answers (JSON has no infinity)."""
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from harness import solve_validity
+    from routers import results as R
+
+    n = _solved()
+    n.generators.loc["new", ["p_nom", "p_nom_opt"]] = float("inf")
+    run = SimpleNamespace(
+        network=n,
+        state={},
+        result_df=lambda net, table, attr: getattr(net, table)[attr],
+    )
+    monkeypatch.setattr(R, "_results_run", lambda: run)
+    monkeypatch.setattr(solve_validity, "solved_price_limit", lambda *a: None)
+    app = FastAPI()
+    app.include_router(R.results_router)
+    out = TestClient(app).get("/carrier_kpis")
+    assert out.status_code == 200
+    (row,) = [r for r in out.json()["rows"] if r["component"] == "Generator"]
+    assert not row["curtailment_mwh"] and row["energy_mwh"] == pytest.approx(20.0)

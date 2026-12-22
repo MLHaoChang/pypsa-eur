@@ -46,6 +46,8 @@ def _is_renewable_carrier(name: str) -> bool:
 def _generator_curtailment(n) -> dict:
     """{("Generator", carrier): MWh over the horizon} of unused output, from the frame the Curtailment
     tab reads: PyPSA's own statistic counts a staged plant before it is built and after it retires."""
+    from math import isfinite
+
     from pypsa.statistics import groupers
 
     from services.period_utils import snapshot_weights
@@ -57,7 +59,8 @@ def _generator_curtailment(n) -> dict:
     mwh = frame.mul(snapshot_weights(n, "generators", frame.index), axis=0).sum()
     # The names `n.statistics` groups by, so a plant has one row; "-" is its name for no carrier.
     carrier = groupers.carrier(n, "Generator").reindex(mwh.index).fillna("-").astype(str)
-    return {("Generator", str(c)): float(v) for c, v in mwh.groupby(carrier).sum().items()}
+    # An unlimited size gives no figure, as in `_kpi_series`: JSON has no infinity.
+    return {("Generator", str(c)): float(v) for c, v in mwh.groupby(carrier).sum().items() if isfinite(v)}
 
 
 def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
@@ -171,7 +174,8 @@ def compute_carrier_kpis(n, *, result_df, price_limit: str | None = None):
         return out
 
     cf      = _kpi_series("capacity_factor")
-    curt    = {**_kpi_series("curtailment"), **_generator_curtailment(n)}
+    # Generators only from our own frame: a carrier it leaves out must not fall back to PyPSA's figure.
+    curt    = _generator_curtailment(n)
     mv      = _kpi_series("market_value")
     rev     = _kpi_series("revenue")
     energy  = _kpi_series("supply")  # MWh dispatched (positive)
