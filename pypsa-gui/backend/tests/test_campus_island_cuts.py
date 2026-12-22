@@ -317,6 +317,21 @@ def test_a_failed_solve_fails_the_job_with_its_reason(saved, monkeypatch):
     assert rec["state"] == "failed" and "infeasible" in rec["error"]
 
 
+def test_a_refused_study_fails_the_job_in_words(saved, monkeypatch):
+    from services import saved_solve
+
+    _propose(saved, [_row()])
+    _ready(saved)
+
+    def refuse(project, user_id, stop):
+        raise saved_solve.out_of_date("Hub", "an input changed")
+
+    monkeypatch.setattr(cic, "_queue_solve", refuse)
+    cic.start_apply_job(saved, user_id=None)
+    rec = _wait_done(saved)
+    assert rec["state"] == "failed" and rec["error"].startswith("The saved results of project 'Hub'")
+
+
 def test_the_solve_goes_through_the_queue_with_the_projects_config(saved, monkeypatch):
     from services import solve_queue as sq
     from services.study import runner

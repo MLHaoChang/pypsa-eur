@@ -424,13 +424,17 @@ def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(
     assert "behind the chosen study" in refused(
         lambda: gs.update_config(other, taken, db=db, user=user)
     )
+    from harness import edit_card
+
+    card = {"project_id": other.name, **taken}
+    refused(lambda: edit_card.preview("gridspine_update_config", card))
     assert "behind the chosen study" in refused(
         lambda: gs.set_dispatch_source(db, study, taken, user=user)
     )
 
 
 def test_an_unverified_source_is_accepted_and_the_mark_travels(
-    user_and_db, study, solved
+    user_and_db, study, solved, monkeypatch
 ):
     db, user = user_and_db
     gs.set_dispatch_source(db, study, {"from_project": solved.name}, user=user)
@@ -457,6 +461,11 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
     ).unlink()  # a study from before the check
     found, _ = gs.check_dispatch_source(gs.read_config(other), gs.gridspine_dir(other))
     assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
+    # Nothing to judge behind a study that solved its own dispatch; no readable record says nothing.
+    for record, judged_too in (({"sources": {}}, False), (None, True)):
+        monkeypatch.setattr(gs, "_read_run_record", lambda src, r=record: (r, None))
+        found = gs.check_dispatch_source(gs.read_config(other), gs.gridspine_dir(other))
+        assert (found is not None) == judged_too
 
 
 @pytest.mark.parametrize("queued", [True, False])

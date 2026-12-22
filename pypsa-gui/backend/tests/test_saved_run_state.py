@@ -160,6 +160,8 @@ def test_a_save_during_the_check_says_try_again(hub, monkeypatch):
         and err.value.detail["error_kind"] == "saved_solve_moved"
     )
     assert "Try again" in err.value.detail["message"]
+    with pytest.raises(ic_sensitivity.StepStale):  # judged on nothing half-read
+        runs.saved_run_state(project_registry.project_dir(hub), hub.name)
 
 
 # ── still current ──
@@ -253,6 +255,49 @@ def test_a_mark_without_a_dispatch_is_no_results(
     save(client)
     rewrite(row(), meta={partial_dispatch.KEY: True})
     assert judged(row).state == "none"
+
+
+def test_a_source_saved_during_the_comparison_says_try_again(hub, row, monkeypatch):
+    """A save in progress is not an out-of-date study: only a judged difference is."""
+    nc = project_registry.project_dir(row()) / "network.nc"
+    check = {"network_sha256": "another file", "solved": ["a", "b"]}
+    raised = saved_solve.moved("")
+    monkeypatch.setattr(
+        saved_solve, "require", lambda *a: (_ for _ in ()).throw(raised)
+    )
+    with pytest.raises(HTTPException) as err:
+        saved_solve.same_solve(check, nc)
+    assert err.value is raised
+    raised = saved_solve.out_of_date("", runs.CHANGED)
+    assert saved_solve.same_solve(check, nc) is False
+
+
+@pytest.mark.parametrize(
+    ("solved", "same"), [(("a", "b"), True), (("a", "c"), False), (None, False)]
+)
+def test_a_project_solved_again_holds_another_solve(
+    hub, row, monkeypatch, solved, same
+):
+    nc = project_registry.project_dir(row()) / "network.nc"
+    check = {"network_sha256": "another file", "solved": ["a", "b"]}
+    now = runs.SavedRun("current" if solved else "unknown", None, "sha", solved)
+    monkeypatch.setattr(saved_solve, "require", lambda *a: now)
+    assert saved_solve.same_solve(check, nc) is same
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (
+            saved_solve.moved("Hub"),
+            "The study could not start: project 'Hub' was saved",
+        ),
+        (HTTPException(422, "no campus file"), "HTTPException: no campus file"),
+        (ValueError("bad table"), "ValueError: bad table"),
+    ],
+)
+def test_a_job_error_is_a_sentence(error, words):
+    assert saved_solve.sentence(error).startswith(words)
 
 
 # ── solves that stop part-way ──
@@ -420,18 +465,34 @@ def test_a_failed_solve_keeps_the_vintage_run(
     assert not changed - MAY_DIFFER, sorted(changed)
 
 
-def test_a_failed_solve_does_not_rescale_the_kept_prices(client, hub, row):
+def test_a_failed_solve_does_not_rescale_the_kept_prices(
+    client, install_network, tmp_projects_dir, row
+):
+    n = hub_network(solved=False, priced=True)
+    n.add("Carrier", "grid", co2_emissions=1.0, overwrite=True)
+    n.add("Generator", "clean", bus="mv", p_nom=60.0, marginal_cost=500.0)
+    n.add("GlobalConstraint", "co2", sense="<=", constant=100.0)
+    n.generators.loc["grid_supply", "carrier"] = "grid"
+    install_network(n)
+    save(client)
     assert solve(client, user_objective_scale=10.0)["condition"] == "optimal"
     save(client)
-    nc = project_registry.project_dir(hub) / "network.nc"
-    before = pypsa.Network(str(nc)).buses_t.marginal_price
-    assert before.to_numpy().any()
-    set_load(client, 95.0)
+    nc = project_registry.project_dir(row()) / "network.nc"
+    before = pypsa.Network(str(nc))
+    assert before.buses_t.marginal_price.to_numpy().max() == pytest.approx(500.0)
+    assert before.global_constraints.at["co2", "mu"] != 0
+    set_load(client, 5000.0)
     assert solve(client)["condition"] != "optimal"
     set_load(client, 40.0)
     save(client)
     assert judged(row).state == "current"
-    pd.testing.assert_frame_equal(pypsa.Network(str(nc)).buses_t.marginal_price, before)
+    after = pypsa.Network(str(nc))
+    pd.testing.assert_frame_equal(
+        after.buses_t.marginal_price, before.buses_t.marginal_price
+    )
+    pd.testing.assert_series_equal(
+        after.global_constraints["mu"], before.global_constraints["mu"]
+    )
 
 
 def saved_values(nc):
@@ -579,6 +640,34 @@ def test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was(
     after = undo()
     changed = {k for k in before | after if before.get(k) != after.get(k)}
     assert not changed - MAY_DIFFER, sorted(changed)
+
+
+def test_a_table_the_failed_solve_added_is_dropped():
+    n = hub_network(solved=False)
+    tables = n.components["Link"].dynamic
+    before = set(tables)
+    watch = partial_dispatch.Watch(n)
+    with watch:
+        tables["extra_out"] = pd.DataFrame({"grid_import": [1.0]})
+    watch.close()
+    assert set(tables) == before
+
+
+def test_a_power_flow_that_raises_leaves_no_current_dispatch(
+    client, hub, row, monkeypatch
+):
+    """It may have written part of its flows before it failed."""
+    from services.solver import pf_seed
+
+    def run_pf(network, *a, **k):
+        network.generators_t.p.iloc[0] = 1.0
+        raise RuntimeError("diverged")
+
+    monkeypatch.setattr(pf_seed, "run_pf", run_pf)
+    assert judged(row).state == "current"
+    assert solve(client, mode="pf")["condition"] != "optimal"
+    save(client)
+    assert judged(row).reason == runs.PARTIAL
 
 
 # ── the watch acts on the watched network only ──
