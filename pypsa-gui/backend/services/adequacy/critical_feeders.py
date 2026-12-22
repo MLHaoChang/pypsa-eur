@@ -622,7 +622,7 @@ def _paired_blocks(by_period: dict, periods) -> list | None:
         v = _period_value(k)
         if v not in blocks or v in keys:
             raise PeriodMismatch(
-                f"the simulation's period {k!r} does not match one period of the network: "
+                f"the simulation's period {k} does not match one period of the network: "
                 f"the network has {list(blocks)}, the simulation reported {list(by_period)}"
             )
         keys[v] = k
