@@ -27,6 +27,8 @@ from typing import Literal
 import pandas as pd
 import pypsa
 
+from services.solver import partial_dispatch
+
 DispatchStatus = Literal["none", "fresh", "stale"]
 
 
@@ -323,6 +325,7 @@ def clear_dispatch(n: pypsa.Network) -> bool:
         return False
     if getattr(n, "meta", None) is not None:
         n.meta.pop(EDIT_KEPT_KEY, None)
+        n.meta.pop(partial_dispatch.KEY, None)
     cleared = False
     # Iterate every dispatch-bearing component and zero its `_t` frames.
     # The DataFrames are shape (snapshots, components); we replace with the

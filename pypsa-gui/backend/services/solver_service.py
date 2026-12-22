@@ -94,6 +94,7 @@ from services.validation_service import has_errors, validate_for_run
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import partial_dispatch as _partial_dispatch
 from services.solver import assumptions as _assumptions
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -884,6 +885,8 @@ def run_simulation(
     # once-guarded wrapper after the apply; stays None on the PF path / pre-apply.
     restore_modelling = None
     release_inputs = lambda: None  # noqa: E731 — issue 30; bound under the lock below
+    # From the first solution written until success, no recorded solve describes the dispatch (coherence 01).
+    _writes = _partial_dispatch.Watch(network)
     try:
         # Compile user code + curtailment wrapper INSIDE the try so a
         # ValueError (e.g. user-code disabled gate) or SyntaxError gets
@@ -1509,14 +1512,15 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _operational.keep_initial_state(network):
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1834,6 +1838,7 @@ def run_simulation(
             elif config.mode == "pf":
                 phase("Solving non-linear AC power flow (Newton–Raphson)...")
                 from services.solver.pf_seed import run_pf as _run_pf
+                _writes.note()
                 _run_pf(network, phase)
                 status, condition = "ok", "ok"
             solve_secs = time.time() - t_solve
@@ -1988,6 +1993,7 @@ def run_simulation(
                         log_queue.put(f"TRACEBACK: {line}")
                     condition = f"{condition}; ac_pf_failed: {exc}"
             if status in ("ok", "optimal"):
+                _writes.complete()
                 # Persist input provenance with results under the SAME solve
                 # lock. Axis alignment alone cannot detect parameter edits.
                 try:
@@ -2144,6 +2150,7 @@ def run_simulation(
         _abort_watcher.shutdown()
         _heartbeat.shutdown()
         release_inputs()  # issue 30: after every handler's restore; idempotent
+        _writes.close()
         root_logger.removeHandler(queue_handler)
         tail_stop.set()
         # tail_thread may be None if compile/wrap raised before we spawned it.

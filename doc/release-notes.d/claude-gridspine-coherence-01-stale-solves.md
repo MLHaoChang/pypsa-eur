@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The planning study and the campus electrical study refuse a project whose saved solve is out of date: its inputs changed after the solve, or the last solve failed. A rolling or myopic solve that fails part-way no longer reads as current once the edit is undone, and a rolling solve keeps the storage's initial state of charge.
