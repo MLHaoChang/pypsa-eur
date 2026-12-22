@@ -14,6 +14,7 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 from types import SimpleNamespace
 
 import pandapower as pp
@@ -22,6 +23,7 @@ import pytest
 
 from gridspine.handoff import campus_bundle as CB
 from gridspine.handoff import psse_pack as PP
+from gridspine.handoff import test_battery as TB
 from gridspine.handoff.psse_system_cases import (
     SysChannel,
     SystemCase,
@@ -1192,17 +1194,39 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 # --- without the new arguments, and the read-back --------------------------------------------
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
-#: origin/master 7f170830 wrote it (computed there and on this branch)
+#: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
+#: this branch)
 MASTER_MANIFEST = {
-    "gfm": "bdb0a73b56e6d563eb3b2a4a0f9c6b6d00e00164399510072e6da43d2aaac416",
-    "gfl": "1a2332f42212637e04a0589645c5367727c2c81c2e531d656c2c0c954afb4a5b",
+    "gfm": "defb557ea6626e3b7fc511dc26c8d40948cce87717ca400a2902346a331e8d08",
+    "gfl": "e495d2b5ae588c23597fb4fde90d3cec52845b713f5339531fcace2f1e07fd8c",
 }
+
+
+def _ieee_thevenin(monkeypatch):
+    """
+    The grid source's R and X from IEEE 754 ``+ * /`` and ``sqrt`` alone, which
+    round the same everywhere. ``atan``, ``cos``, ``sin`` and ``hypot`` (``abs``)
+    may differ in the last bit between C libraries, and the scripts print every
+    digit: Ubuntu 24.04 and 26.04 write a different ``Z0_PU``.
+    """
+
+    def rect(r, x_over_r):
+        h = math.sqrt(1.0 + x_over_r * x_over_r)
+        return complex(r / h, r * x_over_r / h)
+
+    names = {**vars(math), "atan": lambda x_over_r: x_over_r}
+    monkeypatch.setattr(TB, "math", SimpleNamespace(**names))
+    monkeypatch.setattr(TB, "cmath", SimpleNamespace(rect=rect))
+    monkeypatch.setattr(
+        TB, "abs", lambda z: math.sqrt(z.real * z.real + z.imag * z.imag), raising=False
+    )
 
 
 @pytest.mark.parametrize("bess", sorted(MASTER_MANIFEST))
 def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(
     tmp_path, bess, monkeypatch
 ):
+    _ieee_thevenin(monkeypatch)
     # issue 83 adds the genset's ZX to the manifest and the README; the RAW keeps
     # master's bytes, since this genset's X''d is 0.15 pu
     monkeypatch.setattr(PP, "source_reactances", lambda lines: {})
