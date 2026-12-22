@@ -171,13 +171,13 @@ function ReportTable({ table }: { table: IslandTable }) {
           inputs, a ledger reason) stays on one line with the full text on
           hover, so an island-hours table of many rows keeps its height. */}
       <div className="max-h-[420px] overflow-auto border border-border rounded" data-testid="island-table-scroll">
-        <table className="text-[12px] whitespace-nowrap">
+        <table className={`text-[12px] whitespace-nowrap ${table.id === 'costs' ? 'w-full' : ''}`}>
           <thead className="sticky top-0 bg-bg-2 z-10">
-            <tr>{table.columns.map(c => <th key={c} className="text-left font-medium px-2">{columnWords(c)}</th>)}<th /></tr>
+            <tr>{table.columns.map(c => <th key={c} className={`text-left font-medium px-2 ${table.id === 'costs' ? 'whitespace-normal align-bottom min-w-[96px]' : ''}`}>{columnWords(c)}</th>)}<th /></tr>
           </thead>
           <tbody>
             {table.rows.map((row, i) => (
-              <tr key={i} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
+              <tr key={i} className={table.id === 'costs' ? 'align-top' : undefined} data-assumed={assumed.has(i) ? 'yes' : 'no'}>
                 {row.map((v, j) => {
                   const col = table.columns[j]
                   const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
@@ -189,7 +189,7 @@ function ReportTable({ table }: { table: IslandTable }) {
                   // A reason is a full sentence, read in place: it wraps rather than hides behind a hover.
                   if (table.id === 'costs' && col === 'reason') {
                     return <td key={j} data-testid="island-reason"
-                      className="px-2 py-0.5 min-w-[280px] max-w-[480px] whitespace-normal text-left">{text}</td>
+                      className="px-2 w-1/2 min-w-[200px] whitespace-normal text-left">{text}</td>
                   }
                   return text.length > LONG
                     ? <td key={j} className="px-2 max-w-[320px] truncate" title={text}>{text}</td>
@@ -341,13 +341,13 @@ export default function CampusIslandSection({ name }: { name: string }) {
           </ul>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
-          {studyRefusal && (
-            <p id="island-study-refusal" data-testid="island-study-refusal"
-              className="flex-1 min-w-[240px] text-[12px] text-muted">{studyRefusal}</p>
-          )}
           <Btn onClick={() => save.mutate()} disabled={save.isPending || !dirty || !!textError || !config || refused.length > 0}>
             <Save size={13} /> Save island config
           </Btn>
+          {studyRefusal && (
+            <p id="island-study-refusal" data-testid="island-study-refusal"
+              className="flex-1 min-w-[200px] text-[12px] text-muted">{studyRefusal}</p>
+          )}
           <Btn onClick={() => run.mutate()} disabled={run.isPending || !saved || dirty || !!studyRefusal}
             aria-describedby={studyRefusal ? 'island-study-refusal' : undefined}>
             <Play size={13} /> {run.isPending ? 'Solving the variants…' : 'Run cost-of-islanding study'}

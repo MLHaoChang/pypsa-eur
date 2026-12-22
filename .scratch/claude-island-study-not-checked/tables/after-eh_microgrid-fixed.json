@@ -1,0 +1,41 @@
+{
+ "template": "eh_microgrid",
+ "mode": "fixed",
+ "cost": {},
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 3851074.8644757317,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "seamless": {
+   "status": "not_checked",
+   "condition": "optimal",
+   "objective": null,
+   "reason": "every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d.",
+   "fuel": null,
+   "missing": null,
+   "skipped": "dispatch-only: nothing the rows can size is extendable"
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:seamless",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cIsland battery\u201d, \u201cBESS new\u201d",
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d."
+  },
+  {
+   "id": "fuel_on_site",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "24 h at the critical load's peak",
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d."
+  }
+ ]
+}

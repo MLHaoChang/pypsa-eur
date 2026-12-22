@@ -829,6 +829,13 @@ def test_the_rows_stay_skipped_by_default_on_a_dispatch_only_solve(solved):
     facts = I.add_island_rows(c, c.snapshots, _island("eh_microgrid"))
     assert facts == {
         "skipped": "dispatch-only: nothing the rows can size is extendable",
-        "fixed": ["diesel_1", "diesel_2", "diesel_3", "diesel_new", "bess_new"],
+        "fixed": [
+            "diesel_1",
+            "diesel_2",
+            "diesel_3",
+            "diesel_new",
+            "island_battery",
+            "bess_new",
+        ],
     }
     assert c._island_facts == facts

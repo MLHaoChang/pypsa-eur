@@ -1,0 +1,21 @@
+{
+ "template": "eh_datacenter_staged",
+ "mode": "shipped",
+ "refused": "Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035.",
+ "rows": [
+  {
+   "id": "ride_through:ups_bridged",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cBESS new 2027\u201d, \u201cBESS new 2030\u201d, \u201cBESS new 2035\u201d",
+   "note": "Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035."
+  },
+  {
+   "id": "fuel_on_site",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "24 h at the critical load's peak",
+   "note": "Not checked: the cost-of-islanding study runs on projects with one planning period, and this one has stages 2027, 2030 and 2035."
+  }
+ ]
+}

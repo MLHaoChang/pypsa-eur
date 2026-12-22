@@ -1,0 +1,41 @@
+{
+ "template": "eh_datacenter",
+ "mode": "fixed",
+ "cost": {},
+ "variants": {
+  "baseline": {
+   "status": "ok",
+   "condition": "optimal",
+   "objective": 37538332.18217749,
+   "reason": null,
+   "fuel": null,
+   "missing": null,
+   "skipped": null
+  },
+  "ups_bridged": {
+   "status": "not_checked",
+   "condition": "optimal",
+   "objective": null,
+   "reason": "every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cBESS smoothing new\u201d, \u201cGenset 1\u201d, \u201cGenset 2\u201d, \u201cGenset 3\u201d, \u201cGenset 4\u201d, \u201cGenset new\u201d, \u201cUPS battery\u201d.",
+   "fuel": null,
+   "missing": null,
+   "skipped": "dispatch-only: nothing the rows can size is extendable"
+  }
+ },
+ "rows": [
+  {
+   "id": "ride_through:ups_bridged",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "bridge 600 s on \u201cBESS new\u201d",
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cBESS smoothing new\u201d, \u201cGenset 1\u201d, \u201cGenset 2\u201d, \u201cGenset 3\u201d, \u201cGenset 4\u201d, \u201cGenset new\u201d, \u201cUPS battery\u201d."
+  },
+  {
+   "id": "fuel_on_site",
+   "verdict": "unknown",
+   "project_value": null,
+   "limit": "24 h at the critical load's peak",
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cBESS smoothing new\u201d, \u201cGenset 1\u201d, \u201cGenset 2\u201d, \u201cGenset 3\u201d, \u201cGenset 4\u201d, \u201cGenset new\u201d, \u201cUPS battery\u201d."
+  }
+ ]
+}
