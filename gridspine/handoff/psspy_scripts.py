@@ -39,7 +39,9 @@ a script with ``ast`` and refuses any other file, an absolute path, an import
 outside psspy/dyntools/os, ``open``/``eval``/``exec``/``__import__``, and
 any ``os`` call outside ``os.path`` (GK condition S1). The one ``open`` allowed
 is ``open(os.path.join(HERE, '<file>.csv'), 'w')`` on a pack file, with
-``HERE`` bound once to the script's own directory. The one ``os`` call outside
+``HERE`` bound once to the script's own directory; a system-event script
+(:mod:`gridspine.handoff.psse_system_cases`) may also read a declared pack
+input, only as ``with open(os.path.join(HERE, '<input>'), 'r')``. The one ``os`` call outside
 ``os.path`` allowed is :data:`MAKEDIRS`, once, as a top-level statement: it
 creates ``results/`` before ``psspy.strt`` writes the ``.out`` there (GC-27).
 
@@ -331,7 +333,6 @@ def _open_read_ok(node, inputs, with_exprs):
         isinstance(here, ast.Name)
         and here.id == "HERE"
         and isinstance(name, ast.Constant)
-        and isinstance(name.value, str)
         and name.value in inputs
     )
 

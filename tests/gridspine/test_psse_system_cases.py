@@ -143,6 +143,7 @@ def run_script(pack, cid, monkeypatch, delt=0.01):
 
 
 def written(tmp_path, *cases, ids=None):
+    ids = {"dp_peak.raw": IDS} if ids is None else ids
     return write_system_scripts(cases, tmp_path, dyr=DYR, ids=ids)
 
 
@@ -310,7 +311,7 @@ def test_the_playback_file_is_read_before_the_run_starts(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "psspy", fake)
     monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
     path = tmp_path / "run_load_playback.py"
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit, match="header differs"):
         exec(compile(path.read_text(), str(path), "exec"), {"__file__": str(path)})
     assert not [e for e in fake.log if e[0] == "run"]
 
@@ -402,6 +403,27 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
         ("unit_trip", dict(raw="../dp.raw"), "not pack-local"),
         ("unit_trip", dict(raw="/abs/dp.raw"), "absolute"),
         ("unit_trip", dict(case_id="Bad Id"), "not a lower-case id"),
+        ("unit_trip", dict(case_id=5), "not a lower-case id"),
+        ("unit_trip", dict(dispatch_point=5), "dispatch_point: 5"),
+        ("load_step", dict(params={"step_mw": "1.0"}), "params.step_mw: '1.0'"),
+        ("load_step", dict(params={"step_mw": 10**400}), "params.step_mw: 1000"),
+        ("unit_trip", dict(t_end_s=10**400), "t_end_s: 1000"),
+        ("load_step", dict(params=[("step_mw", 1.0)]), "params: must be a mapping"),
+        ("unit_trip", dict(target=None), "target: None"),
+        ("unit_trip", dict(target=("101", "1")), "target"),
+        ("unit_trip", dict(target=(101, "ABC")), "target"),
+        ("bus_fault", dict(target=None), "target: None"),
+        ("bus_fault", dict(target=(201, 1)), "target"),
+        ("islanding", dict(target=None), "target: None"),
+        ("islanding", dict(target=(1, 201, "1", "x")), "target"),
+        ("islanding", dict(target=("1", 201, "1")), "target"),
+        ("islanding", dict(target=(1, "201", "1")), "target"),
+        ("islanding", dict(target=(1, 201, "ABC")), "target"),
+        ("unit_trip", dict(channels=5), "channels: names no output channels"),
+        ("load_playback", dict(playback=5), "non-empty series"),
+        ("load_playback", dict(playback=("ab",)), r"playback\[0\]: 'ab' is not a \(t_rel_s, delta_mw\) pair"),
+        ("load_playback", dict(playback=((0.0, 1.0), (math.nan, 1.0))), r"playback\[1\]: \(nan, 1.0\) is not two finite"),
+        ("load_playback", dict(playback=((0.0, 1.0), (0.1, 10**400))), r"playback\[1\]: .* is not two finite"),
     ],
 )
 def test_refusals_name_case_and_field(kind, kw, why):
@@ -469,7 +491,13 @@ def test_write_refuses_repeats_and_empties(tmp_path):
     with pytest.raises(ContractError, match="not a SystemCase"):
         written(tmp_path, "unit_trip")
     with pytest.raises(ContractError, match="not pack-local"):
-        write_system_scripts([case()], tmp_path, dyr="a/pack.dyr")
+        write_system_scripts([case()], tmp_path, dyr="a/pack.dyr", ids={})
+    with pytest.raises(ContractError, match="ids must map"):
+        write_system_scripts([case()], tmp_path, dyr=DYR, ids=None)
+    with pytest.raises(ContractError, match="has no RawIds"):
+        written(tmp_path, case(), ids={"dp_peak.raw": "not ids"})
+    # a generator of cases is taken whole
+    assert list(write_system_scripts((c for c in [case()]), tmp_path, dyr=DYR, ids={"dp_peak.raw": IDS})) == ["unit_trip"]
 
 
 # --- D6: the one read check_script allows ----------------------------------------------------
@@ -526,3 +554,76 @@ def test_an_input_is_never_writable_even_if_also_allowed():
     _check(body, (), allowed=(_IN,))  # an output: writable as before
     with pytest.raises(ContractError, match="call to open"):
         _check(body, (_IN,), allowed=(_IN,))
+
+
+def test_the_delt_guard_stops_a_playback_script(tmp_path, monkeypatch):
+    written(tmp_path, case("load_playback"))
+
+    class NoDelt(FakePsspy):
+        def dsrval(self, name):
+            return 1, 0.01
+
+    for fake in (NoDelt(), FakePsspy(delt=0.0)):
+        monkeypatch.setitem(sys.modules, "psspy", fake)
+        monkeypatch.setitem(sys.modules, "dyntools", FakeDyntools(fake))
+        path = tmp_path / "run_load_playback.py"
+        with pytest.raises(SystemExit, match="time step DELT not read"):
+            exec(compile(path.read_text(), str(path), "exec"), {"__file__": str(path)})
+        assert not [e for e in fake.log if e[0] == "run"]
+
+
+def test_the_conl_split_is_the_batterys_literal():
+    from gridspine.handoff import psspy_scripts
+
+    src = open(psspy_scripts.__file__).read()
+    assert f"psspy.conl(0, 1, k, [0, 0], {list(sc.CONL_SPLIT)!r})" in src
+
+
+def test_the_docstring_names_the_parameters(tmp_path):
+    written(tmp_path, case(), case("load_step"))
+    assert "parameters: none." in (tmp_path / "run_unit_trip.py").read_text()
+    assert "parameters: step_mw=-2.5." in (tmp_path / "run_load_step.py").read_text()
+
+
+def test_channel_call_rows():
+    assert SYSTEM_CHANNEL_CALLS["fdev_pu"] == ("bus_frequency_channel", QUANTITIES["fdev_pu"].meaning)
+    assert SYSTEM_CHANNEL_CALLS["angle_deg"] == (
+        "machine_array_channel",
+        "code 1 (rotor angle); code unverified",
+    )
+    assert all(v[0] == "machine_array_channel" for k, v in SYSTEM_CHANNEL_CALLS.items() if k != "fdev_pu")
+
+
+def test_a_failing_case_leaves_no_file(tmp_path, monkeypatch):
+    # every script is built and checked before any is written
+    real = sc.check_script
+    calls = []
+
+    def second_fails(text, *a):
+        calls.append(1)
+        if len(calls) == 2:
+            raise ContractError("psspy script: boom")
+        return real(text, *a)
+
+    monkeypatch.setattr(sc, "check_script", second_fails)
+    with pytest.raises(ContractError, match="boom"):
+        written(tmp_path / "p", case(), case("bess_trip"))
+    assert not (tmp_path / "p").exists()
+
+
+@pytest.mark.parametrize(
+    "body, why",
+    [
+        (f"with open(os.path.join(HERE, {_IN!r}), 'r', encoding='utf-8') as fh:\n    pass\n", "call to open"),
+        (f"with open(os.path.join(HERE, {_IN!r}, x=1), 'r') as fh:\n    pass\n", "call to open"),
+        (f"THERE = HERE\nwith open(os.path.join(THERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to open"),
+        ("with open(os.path.join(HERE, 'data'), 'r') as fh:\n    pass\n", "call to open"),
+        (f"M = 'r'\nwith open(os.path.join(HERE, {_IN!r}), M) as fh:\n    pass\n", "call to open"),
+        (f"with open(os.path.relpath(HERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to open"),
+        (f"with eval(os.path.join(HERE, {_IN!r}), 'r') as fh:\n    pass\n", "call to eval"),
+        ("with eval(os.path.join(HERE, 'results/c.csv'), 'w') as fh:\n    pass\n", "call to eval"),
+    ],
+)
+def test_read_guard_edges(body, why):
+    with pytest.raises(ContractError, match=why):
+        _check(body)

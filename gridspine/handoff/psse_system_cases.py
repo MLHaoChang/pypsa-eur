@@ -63,7 +63,9 @@ from gridspine.handoff.psspy_scripts import (
     MAKEDIRS,
     PENDING,
     RESULTS_DIR,
+    _is_positive_int,
     _pack_local,
+    _run_call,
     check_script,
 )
 from gridspine.schema.contracts import ContractError
@@ -81,12 +83,13 @@ SYSTEM_EVENT_CALLS = {
     "load_step": (
         ("load_chng_5",),
         "sets the constant-MVA part PL (realar[0]) to step_mw; PL is 0 after conl "
-        "with CONL_SPLIT; realar layout unverified",
+        "with CONL_SPLIT [PI, PY, QI, QY] = [100, 0, 0, 100] %, so the step is "
+        "step_mw in constant MVA; intgar and realar layouts unverified",
     ),
     "load_playback": (
         ("load_chng_5", "dsrval", "run"),
-        "zero-order hold: PL set to each sample, then run to the next; "
-        "realar layout unverified",
+        "zero-order hold: PL (0 after conl with CONL_SPLIT) set to each sample, "
+        "then run to the next; intgar and realar layouts unverified",
     ),
     "islanding": (
         ("dist_branch_trip",),
@@ -132,14 +135,14 @@ class Quantity:
 #: channel quantity -> what it records; written as recorded (module docstring)
 QUANTITIES = {
     "angle_deg": Quantity("machine", 1, "deg", "rotor angle"),
-    "speed_pu": Quantity("machine", 7, "pu", "speed deviation, pu of nominal"),
+    "speed_pu": Quantity("machine", 7, "pu", "speed deviation; base unverified"),
     "pelec_pu": Quantity("machine", 2, "pu", "electrical power; base unverified"),
     "pmech_pu": Quantity("machine", 6, "pu", "mechanical power; base unverified"),
     "efd_pu": Quantity("machine", 5, "pu", "field voltage"),
     "bess_p_pu": Quantity("bess", 2, "pu", "active power; base unverified"),
     "bess_q_pu": Quantity("bess", 3, "pu", "reactive power; base unverified"),
     "fdev_pu": Quantity(
-        "bus", None, "pu", "frequency deviation, pu of base frequency; unverified"
+        "bus", None, "pu", "frequency deviation; base unverified"
     ),
 }
 
@@ -167,11 +170,12 @@ _TIME_EPS = 1e-9
 
 
 def _number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def _int(v) -> bool:
-    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:  # an int too large for a float
+        return False
 
 
 def _fail(cid, msg):
@@ -194,6 +198,12 @@ class SysChannel:
     @property
     def unit(self) -> str:
         return QUANTITIES[self.quantity].unit
+
+    @property
+    def element(self) -> tuple:
+        """The element id: ``(bus,)`` for a bus channel, else ``(bus, mid)``."""
+        bus_channel = QUANTITIES[self.quantity].element == "bus"
+        return (self.bus,) if bus_channel else (self.bus, self.mid)
 
 
 @dataclass(frozen=True)
@@ -230,14 +240,13 @@ class SystemCase:
             _fail(cid, f"t_event_s: {self.t_event_s} must be > 0")
         if self.t_event_s >= self.t_end_s:
             _fail(cid, f"t_event_s: {self.t_event_s} is not before t_end_s={self.t_end_s}")
-        object.__setattr__(self, "target", self._checked_target())
+        object.__setattr__(
+            self, "target", _element(cid, "target", _TARGET[self.kind], self.target)
+        )
         self._check_params()
         self._check_clear_branch()
         self._check_playback()
         self._check_channels()
-
-    def _checked_target(self):
-        return _element(self.case_id, "target", _TARGET[self.kind], self.target)
 
     def _check_params(self):
         cid = self.case_id
@@ -333,10 +342,9 @@ class SystemCase:
             q = QUANTITIES.get(ch.quantity)
             if q is None:
                 _fail(cid, f"channels[{k}]: unknown quantity {ch.quantity!r}")
-            element = (ch.bus,) if q.element == "bus" else (ch.bus, ch.mid)
             if q.element == "bus" and ch.mid is not None:
                 _fail(cid, f"channels[{k}]: {ch.quantity} is a bus channel, no machine id")
-            _element(cid, f"channels[{k}]", q.element, element)
+            _element(cid, f"channels[{k}]", q.element, ch.element)
             out.append(ch)
         names = [c.name for c in out]
         if len(set(names)) != len(names):
@@ -352,15 +360,15 @@ def _element(cid, label, kind, value):
     """``value`` checked as a ``kind`` element id: bus, (bus, id) or (I, J, CKT)."""
     t = tuple(value) if isinstance(value, (tuple, list)) else None
     if kind == "bus":
-        if t is None or len(t) != 1 or not _int(t[0]):
+        if t is None or len(t) != 1 or not _is_positive_int(t[0]):
             _fail(cid, f"{label}: {value!r} is not a (positive int bus,) tuple")
         return t
     if kind == "branch":
         ok = (
             t is not None
             and len(t) == 3
-            and _int(t[0])
-            and _int(t[1])
+            and _is_positive_int(t[0])
+            and _is_positive_int(t[1])
             and t[0] != t[1]
             and isinstance(t[2], str)
             and _MID.fullmatch(t[2])
@@ -368,7 +376,7 @@ def _element(cid, label, kind, value):
         if not ok:
             _fail(cid, f"{label}: {value!r} is not an (I, J, CKT) branch")
         return t
-    if t is None or len(t) != 2 or not _int(t[0]) or not (
+    if t is None or len(t) != 2 or not _is_positive_int(t[0]) or not (
         isinstance(t[1], str) and _MID.fullmatch(t[1])
     ):
         _fail(cid, f"{label}: {value!r} is not a (bus, 1-2 character id) {kind}")
@@ -405,9 +413,7 @@ def check_targets(case: SystemCase, ids: RawIds) -> None:
     if case.clear_branch is not None:
         checks.append(("clear_branch", "branch", case.clear_branch))
     for ch in case.channels:
-        q = QUANTITIES[ch.quantity]
-        el = (ch.bus,) if q.element == "bus" else (ch.bus, ch.mid)
-        checks.append((f"channel {ch.name}", q.element, el))
+        checks.append((f"channel {ch.name}", QUANTITIES[ch.quantity].element, ch.element))
     for label, kind, el in checks:
         if not ids.has(kind, el):
             _fail(cid, f"{label}: {kind} {el!r} is not in RAW {case.raw}")
@@ -440,10 +446,6 @@ def _load_pl(bus, lid, value):
     )
 
 
-def _run(t):
-    return f"psspy.run(0, {t}, 1000, 1, 0)"
-
-
 def _event_lines(case):
     p, kind, tg = case.params, case.kind, case.target
     if kind in ("unit_trip", "bess_trip"):
@@ -458,7 +460,7 @@ def _event_lines(case):
     if kind == "bus_fault":
         out = [
             f"psspy.dist_bus_fault({tg[0]!r}, 1, {p['base_kv']!r}, [0.0, -2.0e11])",
-            _run(f"T_EVENT + {p['duration_s']!r}"),
+            _run_call(False, f"T_EVENT + {p['duration_s']!r}"),
             "psspy.dist_clear_fault(1)",
         ]
         if case.clear_branch is not None:
@@ -471,7 +473,7 @@ def _event_lines(case):
         "    " + _load_pl(tg[0], tg[1], "delta"),
         "    t_next = T_EVENT + SERIES[k + 1][0] if k + 1 < len(SERIES) else T_END",
         "    if t_next < T_END:",
-        "        " + _run("t_next"),
+        "        " + _run_call(False, "t_next"),
     ]
 
 
@@ -576,9 +578,9 @@ def _script(case, files, csv):
             else []
         ),
         "_i, _f = psspy.getdefaultint(), psspy.getdefaultreal()",
-        _run("T_EVENT"),
+        _run_call(False, "T_EVENT"),
         *_event_lines(case),
-        _run("T_END"),
+        _run_call(False, "T_END"),
         "_title, idents, values = dyntools.CHNF(OUT).get_data()",
         "data = {'time': values['time']}",
         "for k in idents:",
@@ -591,35 +593,33 @@ def _script(case, files, csv):
     return "\n".join(lines)
 
 
-def write_system_scripts(cases, pack_dir, *, dyr, ids=None) -> dict:
+def write_system_scripts(cases, pack_dir, *, dyr, ids) -> dict:
     """
     Write ``run_<case_id>.py`` (and a load_playback case's series CSV) into
     ``pack_dir`` for each system case; return ``{case_id: [files written]}``.
 
     Each case runs on its own ``case.raw`` (its dispatch point) with the pack's
-    ``dyr``. ``ids`` maps each RAW file name to its :class:`RawIds`; when given,
-    every case's targets are checked against its RAW (:func:`check_targets`)
-    before anything is written.
+    ``dyr``. ``ids`` maps each RAW file name to its :class:`RawIds`: every
+    case's targets and channel elements are checked against its RAW
+    (:func:`check_targets`, so a speed channel on a load refuses), and every
+    script is built and checked before any file is written.
     """
     cases = tuple(cases)
     if not cases:
         raise ContractError("no system cases to write scripts for")
     _pack_local("dyr", dyr)
-    seen = set()
+    if not isinstance(ids, Mapping):
+        raise ContractError(f"ids must map each RAW to its RawIds, got {ids!r}")
+    seen, staged = set(), {}
     for c in cases:
         if not isinstance(c, SystemCase):
             raise ContractError(f"{c!r} is not a SystemCase")
         if c.case_id in seen:
             raise ContractError(f"system case id {c.case_id!r} repeats")
         seen.add(c.case_id)
-        if ids is not None:
-            if c.raw not in ids:
-                raise ContractError(
-                    f"system case {c.case_id}: raw {c.raw!r} has no RawIds"
-                )
-            check_targets(c, ids[c.raw])
-    os.makedirs(pack_dir, exist_ok=True)
-    written = {}
+        if not isinstance(ids.get(c.raw), RawIds):
+            raise ContractError(f"system case {c.case_id}: raw {c.raw!r} has no RawIds")
+        check_targets(c, ids[c.raw])
     for c in cases:
         files = {"RAW": c.raw, "DYR": dyr, "OUT": f"{RESULTS_DIR}/{c.case_id}.out"}
         csv = f"{RESULTS_DIR}/{c.case_id}.csv"
@@ -628,16 +628,14 @@ def write_system_scripts(cases, pack_dir, *, dyr, ids=None) -> dict:
         check_script(
             text, {*files.values(), csv}, [ch.name for ch in c.channels], inputs
         )
-        name = f"run_{c.case_id}.py"
-        out = [name]
-        _write(pack_dir, name, text)
+        staged[c.case_id] = {f"run_{c.case_id}.py": text}
         if c.playback_file:
-            _write(pack_dir, c.playback_file, playback_csv(c))
-            out.append(c.playback_file)
-        written[c.case_id] = out
-    return written
-
-
-def _write(pack_dir, name, text):
-    with open(os.path.join(pack_dir, name), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
+            staged[c.case_id][c.playback_file] = playback_csv(c)
+    os.makedirs(pack_dir, exist_ok=True)
+    for texts in staged.values():
+        for name, text in texts.items():
+            with open(
+                os.path.join(pack_dir, name), "w", encoding="utf-8", newline="\n"
+            ) as fh:
+                fh.write(text)
+    return {cid: list(texts) for cid, texts in staged.items()}
