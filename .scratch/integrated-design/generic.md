@@ -29,6 +29,9 @@ Owner decision GENERIC-1, 22 December 2026. Master 05ac647b. Paths are under `py
 | `services/run_actions.py` | action names `dc_campus_study`, `dc_grid_readiness`, stored in records | **R**: neutral name, old name still read |
 | `services/run_gates.py`, `run_gates_concentrator.py`, `run_profiles.py`, `flow_scope.py`, `ic_counterfactual.py`, `results/headline_kpis.py`, `routers/projects.py` | a table or an `if` per template | tables may stay as descriptions; the `if` in `ic_counterfactual.py` and the set in `headline_kpis.py` are **R** |
 | `services/dc_time_to_power.py`, `dc_energization_timeline.py`, `services/dc_candidates.py` | staged grid connection, energisation, gas and fuel-cell candidates | **R**, any staged site has these; to be confirmed by reading |
+| `flow_scope.NO_VERDICT_TEMPLATES` | three templates that get no reliability verdict | **R**: goes in the same PR as `noVerdict.tsx`, once P11 gives these sites a goal |
+| `ic_counterfactual.existing_assets`, `headline_kpis.MICROGRID_TEMPLATES` | name the microgrid templates | **R** |
+| `services/process_loss.py` | nothing; expected lost tonnes for one average link outage at a time | **G**, kept as a cross-check of P11 |
 | `services/dc_architecture.py` | compares backup and distribution designs (N, N+1, 2N) | **R** for the comparison, **D** for the IT tiers |
 | `services/dc_load_*.py`, `dc_it_energy.py`, `dc_cooling_plant.py`, `dc_compute.py`, `dc_rack_breakdown.py`, `dc_hires_*.py`, `dc_workload_shapes.py`, `solver/dc_curtailment.py` | IT load, PUE, cooling, racks, workload | **D** |
 | `services/adequacy/critical_feeders.py`, `coupling.py`, `reliability_goal.py`, `control_strategy.py`, `mc.py`, `front.py`, `common_cause.py` | nothing | **G** |
@@ -44,10 +47,14 @@ Owner decision GENERIC-1, 22 December 2026. Master 05ac647b. Paths are under `py
 
 | Fact | Used by |
 |---|---|
+| goals: subject, index, unit, default value, source; several per site | P1, P9a, P11 |
+| bought-in product: counts as delivered or not (default not) | P11 |
+| units on offer as upgrades, feeders and grid connections included | P5, P6 |
+| links that are one physical connection and fail together (import and export of the hybrid plant) | simulation, P11 |
+| must run as an island: always, on request, never | baseline, compliance |
 | loads: kind (IT, cooling, process, residential, hospital, other), critical or not | baseline, backup, load model, words |
 | products and their contract; stores that may bridge | goals of P1 and P11 |
 | grid: connected, connected with export, absent; staged or not | baseline, compliance |
-| proposed goals with source | P1, P9a |
 | input list and where each is edited | data gaps, study chain |
 | optional parts present: layout, cooling plant, tiers, stockpile | the **D** modules |
 

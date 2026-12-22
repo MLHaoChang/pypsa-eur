@@ -63,9 +63,22 @@ Run on 22 December: own solve, draft with the shipped island data, transformer s
 
 ## Wrong or unsourced figures found on the way
 
+- **Decided (OUTAGE-DATA-1):** both unsourced values below are replaced by published ones.
 - **The data centre's transformer.** The template gives `site_transformer` an unavailability of 0.005 and 72 h (43.8 h/yr). The library row, from IEEE 493, gives 0.0062 failures a year and 336 h (2.1 h/yr), 21 times less. I found no source for the template's value in its ledger. It decides the whole result: with it P0 finds 62 h/yr today and never less than 44 h/yr with generators and batteries.
 - So the 16.4 h/yr above, and the upgrade table in `packages.md`, leave out the transformer. They are figures for the supply only.
 - `gridspine/handoff/campus_bundle.py` writes the IT load model for every load of every campus (`generic.md`, G2).
+
+## Found by the P11 plan (its author ran it, I only read it)
+
+Source: `site-types.md` on `claude/integrated-site-types` @6582d3c9d3ced50d9503b795546f657adcc91609.
+
+- **Microgrid:** the hospital hangs on one feeder, 87.6 h/yr against a goal of 3 in today's certificate, whatever generation is added. The energy-cap search says "met" on the same site because it leaves the feeder out. The feeder's failure data are being replaced (OUTAGE-DATA-1).
+- **Lost product** on the least-cost plans, prototype with 20 to 40 draws: hydrogen 98.7 % delivered (staged 99.4 %), ammonia 97.0 %. Against the default of 99 % the first and the last miss.
+- **Reserve-margin search and front** refuse all five other site types: the source behind the grid connection has no outage data.
+- **Hybrid plant:** the campus runs (19 s), no cable in the library fits the connection, and the finance step is refused after the grid study, since library prices are in 2025 money and the plant's in 2030 money.
+- **Microgrid and hybrid plant:** the control strategy says "Run the campus study first" after a finished study. Hydrogen hub: no fault level at the hub bus. With GK GridSpine (7).
+- **Concentrator:** one period solves in 43 s, all three were not finished. Its simulated shortfall is about 8.5 times too high, the hours each step stands for; suspected E4-03, with the E4 builder.
+- **First dimensioning needs a solve** on ammonia, staged hydrogen and the staged microgrid: they ship below what the load needs.
 
 ## Not checked
 

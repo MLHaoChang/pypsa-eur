@@ -3,12 +3,12 @@
 
 # 03 Switching in an outage state (package P3b, used by P4)
 
-Status: needs-info
+Status: needs-triage; conditions agreed, waits for issue 02 and the switch data
 Size: M
 Review: GK GridSpine, GK A2
 Waits for: issue 02 (P3), the switch data ("Switches in the electrical model")
 
-Owner rules: SWITCHING-1 to SWITCHING-3, in `../../integrated-design/handoff.md`. This file holds the agreed conditions, numbered on from issue 02. It replaces every earlier text of 16 to 26 and N15 to N17. Agreed by GK GridSpine (6) and GK A2 (7) on 22 December 2026, SWITCHING-3 included.
+Owner rules: SWITCHING-1 to SWITCHING-3, in `../../integrated-design/packages.md`. This file holds the agreed conditions, numbered on from issue 02. It replaces every earlier text of 16 to 26 and N15 to N17. Agreed by GK GridSpine (6) and GK A2 (7) on 22 December 2026, SWITCHING-3 included.
 
 Two times that must not share a name: **switching time** runs from the fault until supply is back; **test interval** is the time between two tests of a switch.
 
@@ -71,7 +71,7 @@ Two times that must not share a name: **switching time** runs from the fault unt
 
 **N16.** For both kinds of switch and load that is not bridged. After a unit failure the phase comes from the drawn event, not also from a formula. A unit already out at the start is no event. None drawn is no proof of none. Small fleets: use the rate, and say which.
 
-**N17.** Failure on demand follows condition 24, for remote and manual switches alike. A failed switch gives no relief for the whole outage, unless sourced data say otherwise. A state in which the switch is itself out of service is not split again. Several switches combine as 24 says: alternatives tested together by the average over the interval, switches that are all needed as independent. A shared control is a named common cause and fails all its switches at once. A chance of 0 appears only for an entered rate of 0 or when all failures are monitored, and the result says so. Tests: those of 26; p = 0 equals the switched state; p = 1 equals no switch; a shared control with two alternatives gives the control's own chance, not a product. One mutant for each.
+**N17.** Failure on demand follows condition 24, for remote and manual switches alike. A failed switch gives no relief for the whole outage, unless sourced data say otherwise. A state in which the switch is itself out of service is not split again. Several switches combine as 24 says: alternatives tested together by the average over the interval, switches that are all needed as independent. A shared control is a named common cause and fails all its switches at once. A chance of 0 appears only for an entered rate of 0, when all failures are monitored, or for an entered chance of 0, and the result says so. Tests: those of 26; p = 0 equals the switched state; p = 1 equals no switch; a shared control with two alternatives gives the control's own chance, not a product. One mutant for each.
 
 ## Method in S4, agreed with GK A2
 

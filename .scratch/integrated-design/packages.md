@@ -34,6 +34,9 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 - **SWITCHING-3** changes that for load without a UPS or a battery that takes over without a gap: there the time of a remote switch counts too, as hours, energy and one event, above the load's ride-through limit. Short and long interruptions are shown apart.
 - **BASELINE-1:** "without upgrades" means as first dimensioned: what the site has, plus what it needs to serve the load when nothing fails. "Exactly as it is today" and "bare site" stay selectable.
 - **ALL-TEMPLATES-1:** every site type gets the whole chain, not only the data centre. See the next section.
+- **GOAL-REACHED-1:** the result has two separate words. "Reliability goal reached" is the answer of the outage simulation; "validated" is only for the full run, load flow of the outage states and grid checks included. "Certified" is no longer used.
+- **OUTAGE-DATA-1:** the data centre's site transformer and the microgrid's hospital feeder get published failure data with their source. Own builder, "Sourced failure data in the templates". Every earlier figure that counts one of them is out of date once it merges.
+- **PRODUCT-GOAL-1:** hydrogen, ammonia and concentrate: deliver 99 % of the contracted yearly amount, from own production, marked assumed, changeable. It holds in every period.
 - **GENERIC-1:** the engine takes facts, never a template name. Package G, inventory and split in `generic.md`.
 
 ## Every site type
@@ -41,9 +44,9 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 | Site type (template) | What the goal counts | Grid | What it lacks today | Slice |
 |---|---|---|---|---|
 | Data centre, single and staged | hours and energy of load not served; outages of the critical load | connected | see `state.md` | P0, then staged in P10 |
-| Microgrid, single and staged | the same | island; the sea cable is taken as not delivering | chain, island load flow | **T1** |
-| Hydrogen, single and staged | hydrogen not delivered (t/yr, share of the contract), hours below the contract | connected, seamless island | goal, lost hydrogen in the simulation, chain | **T2** |
-| Hybrid plant | export energy not delivered (MWh/yr), hours below the promised export | connected, exports | goal, chain; no transformer in the draft, no island data | **T3** |
+| Microgrid, single and staged | the same; the hospital by itself | island; the sea cable is taken as not delivering | chain, island load flow, a second hospital feeder on offer | **T1** |
+| Hybrid plant | export delivered, share of what the same plant delivers without failures (MWh lost beside it) | connected, exports | goal, chain; no transformer in the draft, no island data, no cable in the library for its connection | **T2** |
+| Hydrogen, single and staged | hydrogen delivered, share of the contracted yearly amount (t lost and hours below the contract beside it) | connected, seamless island | goal, lost hydrogen in the simulation, chain | **T3** |
 | Ammonia, staged | ammonia not delivered, as hydrogen | connected | as hydrogen, with electrolyser, store and tank; no island data | **T4** |
 | Concentrator, staged | load not served; concentrate not produced through the ore stockpile | connected | plain solve not finished in 85 s here; no island data | **T5** |
 | Heat | heat not served | - | the template itself | **T6**, after the template |
@@ -84,7 +87,7 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 | P10 | Staged projects: purchase years and fade in the search and the simulation | **`integrated_design/stages.py`**, called by `search.py` and `design_reliability.py` | P2, P5; built beside P6 | GK A |
 | P11 | Goals without an electric load: lost product and lost export in the simulation, with stores and tanks | **`adequacy/product_reliability.py`** | plan now; code after P1 and P2 | GK A |
 | T1 | Second slice: microgrid, the same page and record as P0 | templates' run profile, tests, **`integrated_design/sites/microgrid.py`** if it needs one | P0 | GK A, UX |
-| T2 to T5 | One slice per site type: hydrogen, hybrid plant, ammonia, concentrator; single, then staged | as T1 | T1, P11 (not T5's load goal), P8 | GK A, UX |
+| T2 to T5 | One slice per site type: hybrid plant, hydrogen, ammonia, concentrator; single, then staged | as T1 | T1, P11 (not T5's load goal), P8 | GK A, UX |
 | T6 | Heat, once a template exists | - | template | - |
 | P12 | Independent tests: small network by brute force, RBTS with sourced line data | tests only | P0 | GK A |
 
@@ -92,11 +95,11 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 
 ## Order
 
-- **Now:** P0, G0, G1, P12, the switch data (outside the split), the design of P9a and P9b, and the **plans** of P11 and T1. The gaps of `state.md` that need no new engine: proposed goals for the three site types without one, falling cost per purchase year (P5's data), the concentrator's run.
+- **Now:** P0, G0, G1, P12, the switch data (outside the split), the design of P9a and P9b, the island load flow fix, the sourced failure data, and the **plans** of P11 (written, `site-types.md` on `claude/integrated-site-types`, with GK A2 and GK GridSpine) and T1. The gaps of `state.md` that need no new engine: proposed goals for the three site types without one, falling cost per purchase year (P5's data), the concentrator's run.
 - **Once E4-01 to E4-04 are on master:** P2a and P3. P3 includes the island load flow from the start.
 - **After P0 merges:** P1, P7 and **T1**. G4 before P2 and P5; P2 also after P2a.
 - **After #3059 merges:** G3, then P8 for every template, then P8b.
-- **After P1 and P2:** P11's code, then T2 and T3, then T4 and T5.
+- **After P1 and P2:** P11's code, then T2, T3, T4, T5 in that order.
 - **In parallel, once P2 and P5 are in:** P4, P6, P10, then P9a and P9b. P3b after the switch data.
 - **Last:** P9c, and T6.
 
@@ -114,7 +117,13 @@ What the user sees, on one page in Results:
 4. **Compliance:** the campus study on exactly that design, with its checks listed.
 5. **Verdict:** in this slice always "not validated", with the reason: no load flow of the outage states yet. On this template every hour short of power has the grid connection out (second pass P1), so the island load flow decides the later verdict.
 
-It uses existing engines only and changes none of them. Two PRs: backend with stored result and route, then the page after UX.
+It uses existing engines only and changes none of them. Three PRs (GK app's 4a and 4b, confirmed):
+
+1. Contracts, records, store and readers. May edit `study_chain/record.py` and `basis.py`, which #3059 does not touch (checked @07778f1f54984163bd466c029e4314a16ac23822). No file that #3059 changes: not `solve_queue.py`, `solve_job_store.py`, `feedback_*.py`, `routers/study_chain.py`.
+2. Flow, job and routes, after #3059 is on master or on top of it. Security reviews it.
+3. The page, after UX.
+
+**Search:** every offered set is simulated, no pruning (D1). A second site transformer is on offer, price assumed. The island rule limits the search from the start; sets that break it stay on the curve, marked, and the cheapest set without the rule is shown beside the answer.
 **Done when:** the result names one design version for steps 2 to 4; changing the load marks all of them out of date; the test finds the brute-force optimum; run time is measured.
 
 ## Interfaces with running fixes

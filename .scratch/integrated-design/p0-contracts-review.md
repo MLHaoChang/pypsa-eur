@@ -3,6 +3,8 @@
 
 # Review of P0's contracts, planning lead, 22 December 2026
 
+**The second round at the end is the current verdict.** Where it differs from the text above it, it holds.
+
 Read: `contracts.py` and `p0-plan.md` on `claude/integrated-design-p0` @40b6d1d1fc149cb6d2613f2eafcd039e1734f488. I ran nothing.
 
 **Verdict: the structure is right, NOT YET GO.** One frozen result, sources on figures, costs per unit and the strict reader stay. The changes below are needed because every site type and later package writes into these records. Checked against the eight points in `packages.md`.
@@ -52,3 +54,34 @@ Yes: the baseline's kind (C9) and short and long interruptions (C7) are in the r
 - Compliance in a private folder: agreed, with the sentence that a hand-edited campus file is not used.
 - Drawing more batches until the range decides the goal: agreed. The rule for stopping goes to GK A2.
 - Capex of the battery from the app's own finance function: agreed; the finance gatekeeper sees it.
+
+## Second round: `contracts.py` @7a8949e3aff9c97ef670b7ff727cd2b1a9a8c3a6
+
+Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 to R12**, each with a test that fails without it. Build the store on it now. No further round with me unless a field here cannot be built; GK A2 and GK app check it at the PR.
+
+**In place:** C2, C5 for figures, C6, C8, C9, C17, C18, and most of C3, C4, C7 and C15. Goal states and `validated` are checked against the figures.
+
+| # | Accepted today (probed) | Needed |
+|---|---|---|
+| R1 | The baseline and every curve row carry the chosen design's id (C1) | Each row's id is made from the site, the baseline it starts from and **its own** units. The result checks each row's id against its content; compliance names the chosen row's |
+| R2 | "Proven" while a cheaper set is undecided or reaches the goal; "unreachable" while another set reaches it (D2, D11) | Work the outcome out from the simulated rows and refuse one that differs. Proven: every cheaper offered set was simulated and does not reach the goal. Equal cost: a fixed rule |
+| R3 | A range of 0 to 0 from draws counts as reached (D4) | Refuse a range without width when `draws` is set. A value proven exactly has no draws and says so |
+| R4 | Two figures for one index and period; two limits for one target; a row without a figure for a target | One of each. A result has a figure, possibly "not judged" with its reason, for every target in every period |
+| R5 | A result with no steps, or with a stopped one; "validated" with none, and with the load flow of the outage states left out | Known step names: `baseline`, `upgrade`, `outage_load_flow`, `compliance`. The first, second and last are done in every stored result. "Validated" needs all four done |
+| R6 | - | `held_back`: reasons on a figure that keep a goal from reading "reached", for stored common causes and maintenance windows that are not counted (D6) |
+| R7 | - | Island rule: each row names the project limits it breaks. The chosen set breaks none. `without_limits` holds the cheapest set that reaches the goal when they are ignored (D8), itself a simulated row |
+| R8 | A check that passes above its limit; a check value that is a text or NaN; "does not apply" without a reason; 10^400 crashes | Every scalar is checked for type and range, every failure is a `ContractError`. A check says whether its limit is a highest or a lowest value |
+| R9 | A candidate with no sources; a failure rate without a repair time | A source for each figure that is set. `failures_per_year` with `repair_h`, or `unavailability`; plus the share of failures in the common-cause group (C11) |
+| R10 | A feeder and a UPS are refused as kinds | Kinds: add `feeder`, `grid_connection`, `ups`, `product_storage` (C10, C19). Subject: add heat. `minimise`: `capex` or `lifetime_cost` only |
+| R11 | A negative yearly cost is refused | Allowed for a row: sites with sales. One currency and money year on the result (C12). Capex stays at least 0 |
+| R12 | Causes that exceed their figure; the same pair of causes twice; a share above 1 | Refused. Each cause says whether it is sampled or from a formula (D5). A figure from draws names its confidence level; the result holds seed and engine version. Compliance names the grid code and the control strategy it ran with, each with its fingerprint (C14) |
+
+**C16 is withdrawn.** It said the first slice never says "reached". The owner has since decided GOAL-REACHED-1 for exactly this case, and REL-NET-NOMODEL-1 keeps today's verdict with a note where no load flow exists. So: "Reliability goal reached" when the whole range is within the goal and nothing is held back; beside it "Not validated", first reason: no load flow of the outage states. The text beside "reached" says that the network inside the site can still add shortfall.
+
+**C19 (new).** A feeder or a grid connection can be an offered unit. The microgrid's hospital has one feeder, so generation alone never reaches its goal. Every figure and verdict uses the scope of today's certificate, feeders included. The "met" of the energy-cap search is never the verdict.
+
+**A second site transformer or feeder** counts as relief only if one alone carries the critical load. Common cause between the two is named as not counted, unless entered.
+
+**Fingerprints (D10, GK app 3a):** the site map names at least network, settings, goal, outage inputs, baseline sizes, island file, grid code and the stamp of the reliability rule. A missing one is refused.
+
+**Failure data:** build so that a changed template value needs no change in P0. The sourced transformer value comes from its own PR.
