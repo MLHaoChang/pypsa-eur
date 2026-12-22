@@ -53,7 +53,7 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 ## Next
 
 1. Once #3081 (claude/gridspine-coherence-01-stale-solves) is on master, merge master. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.judged_windows(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`, delete it here, and run the suites both PRs touch.
-2. Delete `rig/` here (the search loops need it for their pictures: that branch has its copy). To use it: replace the scratchpad paths, symlink `frontend/node_modules`, write `vite.shots-8010.config.ts` (port 5180, proxy `/api` to 8010, `fs.allow` the real frontend folder) and set `PYPSA_GUI_API_ORIGIN=http://127.0.0.1:8010`, or every page shows the sign-in.
+2. `rig/` (the picture scripts) is deleted. Done.
 3. `prepush.sh` (not run yet), then the PR with `pr-body.md` (fill in `SUITES`, and your session id twice).
-4. Reviewers: GK A2 (15), the successor of session_01G7qCukHXsgV2UEkGxhWdJd (look it up); UX (68); second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns. Tell them your id.
+4. Reviewers: GK A2 (14), the successor of session_01G7qCukHXsgV2UEkGxhWdJd (look it up); UX (68); second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns. Tell them your id.
 5. All OKs and green CI on the current head: `ready for batch <full sha>` to Merge lead (7) session_01G7qCujeeqpxzhbrTjaevGt, which also says when #3081 is on master: tell it your id.
