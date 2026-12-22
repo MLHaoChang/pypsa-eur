@@ -14,7 +14,10 @@ nominal voltage.
 ``connection``
     Facility in, net import balanced pro-rata: no new or worsened violation,
     intact and under every N-1 outage (increment 9's rule, with the profile's
-    voltage band in place of the screen's generic 0.9-1.1 pu).
+    voltage band in place of the screen's generic 0.9-1.1 pu). With an outage
+    that has no load flow solution before the facility is in, ``not_judged``
+    unless something else fails; the detail names it, and any outage that
+    cuts the grid in two.
 ``energisation``
     Facility off to on with **no re-dispatch** (the slack takes it: an
     instantaneous step). The rapid voltage change at the POC.
@@ -56,8 +59,9 @@ from gridspine.static.capacity import (
     _compare,
     _evaluate,
     _headroom,
+    _left_out,
 )
-from gridspine.static.contingency import branch_loading_pct
+from gridspine.static.contingency import solved_loading_pct
 from gridspine.static.strength import band as scr_band
 from gridspine.templates.grid_codes import band_for
 
@@ -129,8 +133,7 @@ def _intact(work):
         pp.runpp(work)
     except pp.LoadflowNotConverged:
         return None
-    loading = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
-    return np.asarray(loading, dtype=float), work.res_bus["vm_pu"].to_numpy(dtype=float)
+    return solved_loading_pct(work), work.res_bus["vm_pu"].to_numpy(dtype=float)
 
 
 def _words(breach) -> str:
@@ -183,8 +186,18 @@ def assess_connection(net, fac: Facility, contingencies, profile: dict, criteria
     trial = _evaluate(copy.deepcopy(connected), cset)
     found = [("ac_divergence", None, None, math.inf, False)] if trial is None else _breaches(base, trial, crit, ids, names)
     worst = max(found, key=lambda x: x[3]) if found else None
-    rows.append(_row("connection", "fail" if found else "pass", float(len(found)), "violations", None,
-                     _words(worst) if worst else "no new or worsened violation", CONNECTION_CLAUSE,
+    unsolved, cut = _left_out(base)
+    if worst:
+        said = [_words(worst), unsolved and f"Not judged: {unsolved}", cut]
+    elif unsolved:
+        said = [f"{unsolved[0].upper()}{unsolved[1:]}", "No new or worsened violation in the others", cut]
+    else:
+        said = ["no new or worsened violation", cut]
+    said = [x for x in said if x]
+    detail = said[0] if len(said) == 1 else ". ".join(said) + "."
+    rows.append(_row("connection", "fail" if found else "not_judged" if unsolved else "pass",
+                     None if unsolved and not found else float(len(found)), "violations", None,
+                     detail, CONNECTION_CLAUSE,
                      poc_band["source"]))
 
     # voltage steps: energisation (no re-dispatch) and the two trips

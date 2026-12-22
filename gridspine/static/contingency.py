@@ -5,10 +5,10 @@ GridModel built from the pandapower net — one batched solve for every branch,
 matching pandapower to 1e-10 in |V| on the connected cases (probed). Unit
 outages run through pandapower on a copy, because a generator is not a branch
 id and its lost MW has to land on the slack. Both paths report ONE loading
-definition, ``branch_loading_pct``: from/HV-side current over rating, the
-side lightsim2grid returns. pandapower's own ``loading_percent`` is the max
-of both ends, so ours is never above it and typically a few percent below;
-the test pins that band by measurement.
+definition, ``branch_loading_pct``: the larger current of the two ends over
+its own winding's rating, as pandapower's ``loading_percent``. lightsim2grid's
+batch returns the from/HV side only, so the other end comes from the outage's
+own voltages and the branch admittances (``_end_currents``).
 
 ISLANDED is a topology fact, not a solver failure. When an outage splits the
 grid lightsim2grid reports ``is_grid_connected_after_contingency == 0`` and
@@ -43,6 +43,9 @@ import pandapower as pp
 import pandas as pd
 from lightsim2grid.contingencyAnalysis import ContingencyAnalysisCPP
 from lightsim2grid.gridmodel import init_from_pandapower
+from pandapower.pypower.idx_brch import F_BUS, T_BUS
+from pandapower.pypower.idx_bus import BASE_KV
+from pandapower.pypower.makeYbus import branch_vectors
 
 from gridspine.schema.contingency import (
     NON_CONVERGED_SEVERITY,
@@ -69,6 +72,8 @@ LOADING_MAX_PCT = 100.0
 
 _LS2G_MAX_ITER = 20
 _LS2G_TOL = 1e-8
+#: How far the from/HV-side current of ``_end_currents`` may lie from the solver's: relative, plus kA.
+_END_REL, _END_KA = 1e-3, 1e-5
 
 N1_LEDGER = (
     "N-1 branch outages solved by lightsim2grid ContingencyAnalysisCPP on a "
@@ -86,11 +91,11 @@ N1_LEDGER = (
     "every decommitted unit as a live PV bus in the branch and N-2 solves "
     "(found on the v3 year; hour 1803 base case 0.14 pu off); status vectors "
     "are checked against the net on every build",
-    "branch loading is FROM/HV-side current over rating (lines: i_from / "
-    "(max_i_ka x df x parallel); transformers: i_hv x sqrt(3) x vn_hv / "
-    "(sn_mva x df x parallel)) — lightsim2grid returns the from side only, so "
-    "this is never above pandapower's two-sided loading_percent and is up to "
-    "~6 percentage points below it on case39 (measured 6.08 at hour 0)",
+    "branch loading is the larger current of the two ends over the rating (lines: i / "
+    "(max_i_ka x df x parallel); transformers: each winding's i x sqrt(3) x its vn / "
+    "(sn_mva x df x parallel)), as pandapower's loading_percent; lightsim2grid returns the "
+    "from/HV side only, so the other end is computed from the outage's voltages and the "
+    "branch admittances, which must also give the solver's from/HV current",
     "an outage that splits the grid is ISLANDED: recorded converged=False with "
     "the sentinel severity, the surviving island is not solved; on case39 that "
     "is 11 of 46 branch outages in every hour",
@@ -112,17 +117,44 @@ N1_LEDGER = (
 )
 
 
-def branch_loading_pct(net, i_from_ka, i_hv_ka) -> np.ndarray:
-    """From/HV-side loading in percent, lines then transformers, in table order."""
+def branch_loading_pct(net, i_from_ka, i_hv_ka, i_to_ka, i_lv_ka) -> np.ndarray:
+    """Loading in percent, lines then transformers, in table order: the larger
+    current of the two ends, a transformer's each against its own winding's rating."""
     line, trafo = net.line, net.trafo
     l_df = line["df"].values if "df" in line.columns else 1.0
     l_par = line["parallel"].values if "parallel" in line.columns else 1.0
-    line_pct = np.asarray(i_from_ka, dtype=float) / (line["max_i_ka"].values * l_df * l_par) * 100.0
+    i_line = np.fmax(np.asarray(i_from_ka, dtype=float), np.asarray(i_to_ka, dtype=float))
+    line_pct = i_line / (line["max_i_ka"].values * l_df * l_par) * 100.0
     t_df = trafo["df"].values if "df" in trafo.columns else 1.0
     t_par = trafo["parallel"].values if "parallel" in trafo.columns else 1.0
-    i_rated_hv = trafo["sn_mva"].values * t_df * t_par / (np.sqrt(3.0) * trafo["vn_hv_kv"].values)
-    trafo_pct = np.asarray(i_hv_ka, dtype=float) / i_rated_hv * 100.0
+    s_mva = np.sqrt(3.0) * np.fmax(np.asarray(i_hv_ka, dtype=float) * trafo["vn_hv_kv"].values,
+                                   np.asarray(i_lv_ka, dtype=float) * trafo["vn_lv_kv"].values)
+    trafo_pct = s_mva / (trafo["sn_mva"].values * t_df * t_par) * 100.0
     return np.concatenate([line_pct, trafo_pct])
+
+
+def solved_loading_pct(net) -> np.ndarray:
+    """``branch_loading_pct`` of a net pandapower has solved."""
+    line, trafo = net.res_line, net.res_trafo
+    return branch_loading_pct(net, line["i_from_ka"].values, trafo["i_hv_ka"].values,
+                              line["i_to_ka"].values, trafo["i_lv_ka"].values)
+
+
+def _end_currents(work, v):
+    """``(from/HV, to/LV)`` current in kA of every line, then every transformer,
+    of the solved net ``work`` at the complex bus voltages ``v`` (pu, bus-table
+    order), from the branch admittances pandapower solved with."""
+    ppc, lookup = work._ppc, work._pd2ppc_lookups
+    spans = [range(*lookup["branch"][t]) for t in ("line", "trafo") if t in lookup["branch"]]
+    branch = ppc["branch"][[k for span in spans for k in span]]
+    f, t = branch[:, F_BUS].real.astype(int), branch[:, T_BUS].real.astype(int)
+    v_ppc = np.full(len(ppc["bus"]), np.nan, dtype=complex)
+    v_ppc[lookup["bus"][work.bus.index]] = v
+    ytt, yff, yft, ytf = branch_vectors(branch, len(branch))[:4]
+    i_base = float(ppc["baseMVA"]) / (np.sqrt(3.0) * ppc["bus"][:, BASE_KV].real)
+    with np.errstate(invalid="ignore"):
+        return (np.abs(yff * v_ppc[f] + yft * v_ppc[t]) * i_base[f],
+                np.abs(ytf * v_ppc[f] + ytt * v_ppc[t]) * i_base[t])
 
 
 def severity(loading_pct, vm_pu) -> float:
@@ -258,12 +290,28 @@ def ls2g_order(work) -> np.ndarray:
     return np.concatenate([np.arange(nl), nl + nc + np.arange(nt), nl + np.arange(nc)]).astype(int)
 
 
-def _keyed_loading(work, keyed_amps) -> np.ndarray:
-    """Loading, lines then transformers, of a flow row in ``branch_keys``
-    order. Series capacitors come last in the keys and are not loading-judged:
-    the campus input carries no capacitor current rating (LEDGER)."""
+def _keyed_loading(work, keyed_amps, v, out=()) -> np.ndarray:
+    """Loading, lines then transformers, of an outage's flow row in
+    ``branch_keys`` order and its complex bus voltages ``v``; ``out`` are the
+    positions taken out. Series capacitors come last in the keys and are not
+    loading-judged: the campus input carries no capacitor current rating (LEDGER).
+
+    The flow row holds the from/HV side; ``_end_currents`` gives both ends, and
+    is refused when its from/HV side is not the solver's."""
     nl, nt = len(work.line), len(work.trafo)
-    return branch_loading_pct(work, keyed_amps[:nl], keyed_amps[nl:nl + nt])
+    near = np.asarray(keyed_amps, dtype=float)[:nl + nt]
+    own, far = _end_currents(work, v)
+    gone = [k for k in out if k < nl + nt]
+    own[gone] = far[gone] = 0.0
+    off = np.abs(own - near) > _END_REL * np.abs(near) + _END_KA
+    if off.any():
+        keys = branch_keys(work)
+        names = [f"{k.from_bus}-{k.to_bus}-{k.ckt}" for k in keys.itertuples(index=False)]
+        raise ContractError(
+            "AC contingency screen: the branch admittances do not reproduce the solver's current on "
+            f"{[names[k] for k in np.flatnonzero(off)]}, so the other end cannot be judged"
+        )
+    return branch_loading_pct(work, near[:nl], near[nl:], far[:nl], far[nl:])
 
 
 def gridmodel_for(work):
@@ -334,8 +382,7 @@ def _bypass_outcome(work, eidx):
         pp.runpp(net)
     except pp.LoadflowNotConverged:
         return (False, False, None, None)
-    loading = branch_loading_pct(net, net.res_line["i_from_ka"].values, net.res_trafo["i_hv_ka"].values)
-    return (True, False, loading, net.res_bus["vm_pu"].to_numpy(dtype=float))
+    return (True, False, solved_loading_pct(net), net.res_bus["vm_pu"].to_numpy(dtype=float))
 
 
 def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
@@ -387,7 +434,8 @@ def _branch_outcomes(work, gm, v0, branch_rows) -> dict:
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             out[cid] = (False, False, None, None)
             continue
-        out[cid] = (True, False, _keyed_loading(work, amps[k, order]), vm)
+        gone = np.flatnonzero(order == k)
+        out[cid] = (True, False, _keyed_loading(work, amps[k, order], volts[k], gone), vm)
     return out
 
 
@@ -432,13 +480,14 @@ def _unit_outcomes(work, gm, v0, unit_rows) -> dict:
         finally:
             if was_on:
                 on(pos)
-        out[r.contingency_id] = (True, False, branch_loading_pct(work, i_line, i_trafo), np.abs(v))
+        loading = _keyed_loading(work, np.concatenate([i_line, i_trafo]), v)
+        out[r.contingency_id] = (True, False, loading, np.abs(v))
     return out
 
 
 def _screen_units(work, gm, v0, unit_rows, hour) -> dict:
     """Unit outages on the shared GridModel: deactivate, solve from the base-case
-    voltages, read the from/HV-side currents, reactivate. lightsim2grid ids are
+    voltages, read the currents, reactivate. lightsim2grid ids are
     the pandapower table positions (gens in table order, then the slack it adds
     from ext_grid; sgens in table order), so the mapping is positional and
     `gridmodel_for` has already checked the status vectors against the net. A
@@ -659,7 +708,7 @@ def screen_n2(net, candidates, dispatch, loads, hour, registry, prune_threshold_
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             rows[cid] = _row(cid, hour, converged=False, islanded=False)
             continue
-        loading = _keyed_loading(work, amps[i])
+        loading = _keyed_loading(work, amps[i], volts[i], (a, b))
         rows[cid] = _row(cid, hour, converged=True, islanded=False, loading=loading, vm=vm)
     for cid, decision in zip(log["contingency_id"], log["decision"]):
         if decision == "islanded":
@@ -675,7 +724,7 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
     largest value that keeps every pair creating a violation the base case did
     not already have. Returns (threshold, report)."""
     cset, work, state, pairs, base_over, hour = _n2_prepare(net, candidates, dispatch, loads, hour, registry)
-    base_ld = branch_loading_pct(work, work.res_line["i_from_ka"].values, work.res_trafo["i_hv_ka"].values)
+    base_ld = solved_loading_pct(work)
     base_vm = work.res_bus["vm_pu"].values
     base_branch_viol = base_ld > LOADING_MAX_PCT
     base_bus_viol = (base_vm < V_MIN_PU) | (base_vm > V_MAX_PU)
@@ -692,7 +741,7 @@ def measure_prune_threshold(net, candidates, dispatch, loads, hour, registry):
         if vm.size == 0 or np.nanmin(vm) <= 0.0:
             continue
         n_connected += 1
-        ld = _keyed_loading(work, amps[i])
+        ld = _keyed_loading(work, amps[i], volts[i], (a, b))
         new_branch = ((ld > LOADING_MAX_PCT) & ~base_branch_viol).any()
         new_bus = (((vm < V_MIN_PU) | (vm > V_MAX_PU)) & ~base_bus_viol).any()
         if new_branch or new_bus:

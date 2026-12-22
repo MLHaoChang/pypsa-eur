@@ -29,6 +29,11 @@ INPUTS_RECORD = "inputs.json"
 #: Record format; a record of another version is not compared ("unknown").
 RECORD_VERSION = 1
 
+#: The rule the outage screens, the connection check and the capacity search judge by. A run records it, and
+#: one made under another rule reads out of date: raise it when a stored verdict could change.
+#: 2: loading at the larger of both ends, and an outage without a load flow solution is not judged.
+JUDGING_RULES = 2
+
 #: Config fields that are a file or directory the run reads (hashed by
 #: content below), or where the run writes — never compared as strings.
 _PATH_FIELDS = (
@@ -109,10 +114,11 @@ def run_inputs(config) -> dict:
     """
     The record of what a run of `config` computes from, as JSON data.
 
-    `{"version", "config", "sources"}`: `config` is the config's values minus
+    `{"version", "config", "sources", "rules"}`: `config` is the config's values minus
     its path fields (and minus `hours`/`window`/`overlap` when a dispatch
     source brings its own); `sources` maps each path field the run reads to
-    its content digest (None when the file is missing).
+    its content digest (None when the file is missing); `rules` is the rule a
+    screened run judges by (`JUDGING_RULES`), None without a screen.
     """
     values = config.to_json()
     has_source = any(
@@ -136,6 +142,7 @@ def run_inputs(config) -> dict:
         "version": RECORD_VERSION,
         "config": digest,
         "sources": _source_digests(config),
+        "rules": JUDGING_RULES if config.screen else None,
     }
 
 
@@ -256,7 +263,8 @@ def compare(outdir, inputs: dict) -> tuple:
 
     - `"stale"` when the config's values changed, or a source file the run
       read now has other content; `stale_inputs` names each (`"config"`, or a
-      path field such as `"templates_overlay"` or `"from_network"`);
+      path field such as `"templates_overlay"` or `"from_network"`), or the
+      run was judged by an earlier rule than this version's (`"rules"`);
     - `"unknown"` when that cannot be judged — the run has no readable record
       (never started, made before runs recorded one, corrupt, unknown schema)
       or a source file is missing or unreadable on either side — with
@@ -269,6 +277,8 @@ def compare(outdir, inputs: dict) -> tuple:
     changed = []
     if record["config"] != inputs.get("config"):
         changed.append("config")
+    elif record.get("rules") != inputs.get("rules"):
+        changed.append("rules")
     then, now = record["sources"], inputs.get("sources", {})
     unreadable = []
     for name in _PATH_FIELDS:
