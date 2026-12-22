@@ -24,6 +24,7 @@ const LABELS: Record<string, string> = {
   rx_normal: 'Resistance to reactance, normal',
   p_connection_mw: 'Contracted connection capacity (MW)',
   tie_normally_open: 'Connection is a normally open tie',
+  generating_plant: 'Site is a generating plant',
   pypsa_name: 'Name in the project',
   from_bus: 'From bus',
   to_bus: 'To bus',

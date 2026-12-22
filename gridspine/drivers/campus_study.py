@@ -832,7 +832,8 @@ def _p_ref(campus, pcc: pd.DataFrame):
             "connection capacity; set the campus file's pcc p_connection_mw (and, for a normally open tie, "
             "tie_normally_open: true)"
         )
-    return peak, "peak |import| over every hour of the prepared periods"
+    export = pcc.at[pcc["import_mw"].abs().idxmax(), "import_mw"] < 0
+    return peak, f"peak {'export' if export else '|import|'} over every hour of the prepared periods"
 
 
 def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
@@ -880,6 +881,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
     if campus.tie_normally_open:
         requirement["tie_open"] = True
+    if campus.generating_plant:
+        requirement["generating_plant"] = True
     _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
     _write_text_atomic(run_dir / LF_BUS_CSV, pd.DataFrame(bus_rows).to_csv(index=False))
     pcc_frame = with_basis(pd.DataFrame(pcc_rows), campus.net)  # LG-05 (GK A R3)

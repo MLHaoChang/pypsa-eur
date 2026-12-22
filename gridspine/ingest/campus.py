@@ -22,6 +22,9 @@ The description is one YAML mapping under ``campus``:
     normally open tie: the study then checks it at ``p_connection_mw`` as
     grid-connected operation and does not size the transformers at the PCC
     from the hours it carries no power (``Campus.tie_normally_open``).
+    ``generating_plant`` (an untagged true or false, optional) says whether
+    the site is a generating plant at its connection; without it
+    ``is_generating_plant`` decides (``Campus.generating_plant``).
     ``plant: {unit, transformer}`` (untagged, optional; GC-04e) declares the
     plant the PSS/E pack models: ``unit`` is its grid-following converter
     (one aggregated unit) and ``transformer`` its PoC branch, which must
@@ -367,6 +370,9 @@ class Campus:
     taps: dict = dataclasses.field(default_factory=dict)
     #: The PCC is a normally open tie (the ``pcc.tie_normally_open`` flag).
     tie_normally_open: bool = False
+    #: The site is a generating plant at its connection (``is_generating_plant``):
+    #: the limits on the exchange of a demand site are not its limits.
+    generating_plant: bool = False
     #: The vendor (black-box) model references (GC-01), ``{unit_kind: {file,
     #: tool, model, version, sha256}}`` (``schema/campus.py``); stored, never
     #: parsed. Empty when none is given.
@@ -651,6 +657,25 @@ def campus_f_hz(c) -> int:
     return f_hz
 
 
+def is_generating_plant(units, stated=None) -> bool:
+    """Whether a site is a generating plant at its connection: it has no
+    electrical load of its own. A storage unit's charging is no load, and
+    neither is a load rated 0 MW. Never read from the flows: a site that
+    exports more than it imports can still be a demand site. ``units`` is
+    ``{id: {kind, p_mw}}``, ``p_mw`` a number or a tagged value; ``stated`` is
+    the campus file's own answer, which wins."""
+    if stated is not None:
+        if not isinstance(stated, bool):
+            raise ContractError(f"pcc.generating_plant must be true or false, got {stated!r}")
+        return stated
+
+    def mw(u):
+        p = u["p_mw"]
+        return float(p["value"] if isinstance(p, dict) else p)
+
+    return not any(u["kind"] == "load" and mw(u) > 0 for u in units.values())
+
+
 def build_campus(spec) -> Campus:
     """Validate a campus description (the mapping, see the module docstring)
     and build its pandapower net."""
@@ -670,7 +695,7 @@ def build_campus(spec) -> Campus:
 
     # buses: the PCC first, then the rest in file order
     pcc = c["pcc"]
-    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "plant"))
+    _fields("pcc", pcc, _PCC_FIELDS + _PCC_OPTIONAL, ("bus", "vn_kv", "pypsa_name", "tie_normally_open", "generating_plant", "plant"))
     tie_open = pcc.get("tie_normally_open", False)
     if not isinstance(tie_open, bool):
         raise ContractError(f"pcc.tie_normally_open must be true or false, got {tie_open!r}")
@@ -918,7 +943,9 @@ def build_campus(spec) -> Campus:
     campus = Campus(name=name, net=net, units=units_df, params=params, registry=registry, compensation=compensation,
                   island=island, earthing=earthing, relays=relays, windings=windings,
                   earthing_transformers=earthing_transformers, assumptions=assumptions, taps=taps,
-                  tie_normally_open=tie_open, vendor_models=vendor_models,
+                  tie_normally_open=tie_open,
+                  generating_plant=is_generating_plant(units_df.to_dict("index"), pcc.get("generating_plant")),
+                  vendor_models=vendor_models,
                   series_capacitors=series_capacitors, torsional_modes=torsional_modes,
                   torsional_mode_sources=torsional_mode_sources)
     if "plant" in pcc:

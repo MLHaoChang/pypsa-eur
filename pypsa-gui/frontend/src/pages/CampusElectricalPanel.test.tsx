@@ -373,6 +373,23 @@ describe('CampusElectricalPanel', () => {
     expect(row.textContent).not.toContain('assumed')
   })
 
+  it('shows no reactive band and an unjudged row on a generating plant', async () => {
+    const state = sized()
+    state.results!.compliance = [{ ...state.results!.compliance[0], status_as_is: 'unknown', status_with_measures: 'unknown',
+      limit: null, clause: '', detail: 'not judged: this site is a generating plant' } as never]
+    state.results!.requirement = { ...state.results!.requirement!, generating_plant: true,
+      p_ref_from: 'peak export over every hour of the prepared periods' }
+    api.state.mockResolvedValue(state)
+    renderPanel()
+    const row = await screen.findByTestId('compliance-pcc_reactive')
+    expect(row.textContent).toContain('not judged: this site is a generating plant')
+    expect(row.textContent).toContain('not checked')
+    expect(row.textContent).not.toMatch(/pass|fail/i)
+    expect(screen.getByText(/No PCC reactive band/).textContent).toBe(
+      'No PCC reactive band: this site is a generating plant, and the band is a limit for demand sites; '
+      + 'P_ref 40\u00a0MW, peak export over every hour of the prepared periods.')
+  })
+
   it('prints a Q band with a negative edge as "−a to b", never with an en dash', async () => {
     const state = sized()
     state.results!.compliance = [...state.results!.compliance, {

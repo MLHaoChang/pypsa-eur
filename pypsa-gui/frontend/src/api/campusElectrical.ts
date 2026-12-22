@@ -101,6 +101,8 @@ export interface Requirement {
   pf: number | null
   p_ref_mw: number
   p_ref_from: string
+  /** The site is a generating plant at its connection: `q_limit_mvar` is a limit for demand sites, not its own. */
+  generating_plant?: boolean
 }
 
 // ── the investment step (plan C9) ───────────────────────────────────────────

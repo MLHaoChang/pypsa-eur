@@ -5,7 +5,9 @@ check (``CHECKS``):
 
 ``pcc_reactive``
     The PCC reactive exchange against the study's band (C4b). The clause
-    and tag are the requirement's.
+    and tag are the requirement's. That limit is one for demand sites: on a
+    generating plant (``requirement["generating_plant"]``) the row is
+    ``unknown`` with ``GENERATING_PLANT``, whatever the exchange is.
 ``pcc_voltage``
     The PCC voltage, in every selected hour and case, against the profile's
     band for its nominal voltage. The clause and tag are the band's.
@@ -76,6 +78,11 @@ CHECKS = ("pcc_reactive", "pcc_voltage", "campus_voltage", "transformer_loading"
 #: (``requirement["tie_open"]``): they are made at the tie's rating, as
 #: grid-connected operation.
 OPEN_TIE_CLAUSE = " [applies with the tie closed (grid-connected operation), not to islanded operation]"
+#: Why ``pcc_reactive`` is not judged on a generating plant.
+GENERATING_PLANT = (
+    "not judged: this site is a generating plant, and the limit on the reactive exchange is one for demand sites. "
+    "The reactive range a generating plant must be able to deliver is not checked yet"
+)
 #: The transformer row's note for a normally open tie's PCC transformers.
 OPEN_TIE_TRAFO = "normally open tie: rated at p_connection_mw, not sized from islanded hours"
 #: The note a campus without a transformer carries in its voltage row.
@@ -312,9 +319,15 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     if q_edge > lim:
         detail += (f"; passes within the solver tolerance of {Q_TOL:g} Mvar: {q_edge:.3f} Mvar against the "
                    f"{lim:.3f} Mvar band")
-    rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar",
-                     (int(ok.at[i, "period"]), int(ok.at[i, "hour"])), requirement["clause"],
-                     requirement["source"], detail))
+    where = (int(ok.at[i, "period"]), int(ok.at[i, "hour"]))
+    if requirement.get("generating_plant"):
+        sized = (f"; the recommended compensation ({cap:g} Mvar capacitive, {ind:g} Mvar inductive) is still sized to "
+                 f"the demand limit of ±{lim:g} Mvar") if cap > 0 or ind > 0 else ""
+        rows.append(_row("pcc_reactive", "unknown", "unknown", float(ok.at[i, "q0_mvar"]), math.nan, "Mvar", where,
+                         "", "assumed", GENERATING_PLANT + sized))
+    else:
+        rows.append(_row("pcc_reactive", as_is, after, float(ok.at[i, "q0_mvar"]), lim, "Mvar", where,
+                         requirement["clause"], requirement["source"], detail))
 
     # voltages
     for check, sel, design in (("pcc_voltage", bus["bus"] == pcc_bus, False),

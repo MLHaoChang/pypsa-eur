@@ -353,6 +353,21 @@ def test_project_views_read_each_runs_own_project_after_resolving_it(net, projec
         assert _key(ws, label, HORIZON, col=5) == pytest.approx(scen)
 
 
+def test_a_generating_plant_shows_no_reactive_band_of_demand_sites(net, projects, monkeypatch):
+    from services import campus_electrical_service as ce
+
+    label = "PCC reactive band (±)"
+    ws = _wb(_build(net, ["grid_code"], project_for=projects.project_for))[TITLES["grid_code"]]
+    limit = _hub_state(1.0)["results"]["requirement"]["q_limit_mvar"]
+    assert _key(ws, label, HORIZON) == pytest.approx(limit)
+    state = _hub_state(1.0)
+    state["results"]["requirement"]["generating_plant"] = True
+    monkeypatch.setattr(ce, "get_state", lambda p: state)
+    ws = _wb(_build(net, ["grid_code"], project_for=projects.project_for))[TITLES["grid_code"]]
+    assert _key(ws, label, HORIZON) is None
+    assert _key(ws, "P_ref", HORIZON) == state["results"]["requirement"]["p_ref_mw"]
+
+
 def test_grid_code_keys_equal_the_campus_payload(net, projects):
     ws = _wb(_build(net, ["grid_code"], scenarios=_two_runs(net),
                     project_for=projects.project_for))[TITLES["grid_code"]]

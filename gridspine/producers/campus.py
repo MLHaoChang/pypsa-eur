@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz, is_generating_plant
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -903,6 +903,8 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     if p_conn:
         spec["pcc"]["p_connection_mw"] = _t(p_conn)
         spec["pcc"]["tie_normally_open"] = True
+    if is_generating_plant(spec["units"]):
+        spec["pcc"]["generating_plant"] = True   # written so it can be seen and changed in the file
 
     if not spec["cables"]:
         del spec["cables"]

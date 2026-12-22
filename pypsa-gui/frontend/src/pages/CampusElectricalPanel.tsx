@@ -970,7 +970,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           </table>
         </TableScroll>
         <p className="text-[11px] text-muted mt-2">
-          PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause}); P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
+          {req.generating_plant
+            ? 'No PCC reactive band: this site is a generating plant, and the band is a limit for demand sites'
+            : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause})</>}; P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">
