@@ -483,7 +483,7 @@ from services.compare.support import (  # noqa: F401
     _to_pv_dict,
 )
 from services.solver_service import SolverConfig
-from services.solver.load_smoothing_store import project_floors, project_torsional
+from services.solver.load_smoothing_store import project_smoothing
 from services.profile_gen.apply import config_commercial
 from routers.results import _result_df
 
@@ -772,11 +772,8 @@ def project_sizing_inputs(row, project, network, config, req: dict, grid_code: s
     sources["xr"] = inputs["xr_source"]
     # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
     # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
-    inputs["simulated_floors"] = project_floors(
-        project.directory, network, inputs.get("ramp_mw_per_min"),
-        timezone=config_commercial(config).get("timezone") or None)
-    # DC study-chain 08: the torsional bands against the current smoothing run; absent without bands.
-    torsional = project_torsional(
+    # DC study-chain 08: the torsional bands against the same run (one read gives both); absent without bands.
+    inputs["simulated_floors"], torsional = project_smoothing(
         project.directory, network, inputs.get("ramp_mw_per_min"),
         timezone=config_commercial(config).get("timezone") or None)
     if torsional is not None:

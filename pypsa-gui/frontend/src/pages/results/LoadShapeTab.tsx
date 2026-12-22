@@ -25,6 +25,7 @@ import {
   DAILY_COLOR, GROUP_COLOR, GROUP_LABEL, MONTH_STACK, WEEKDAYS, annualStack, cellTitle, fmtMw, fmtMwh, heatBackground, heatColor, ZERO_MAP_FILL, NO_SNAPSHOT_HATCH,
   heatMax, missingGroups, monthRows, periodLabel, socRows, weekRows,
 } from './loadShape'
+import { failedReadState } from '../../components/ResultState'
 
 function Heatmap({ title, testId, heat, colour }: { title: string; testId: string; heat: HeatmapState; colour: string }) {
   if (heat.status !== 'ok') {
@@ -125,7 +126,7 @@ export default function LoadShapeTab() {
   })
 
   // A5.2: the bound view, so a chat navigation can prove the load shape shown.
-  const { data: displayed, isFetched, isError } = useQuery({
+  const { data: displayed, isFetched, isError, error: readError } = useQuery({
     queryKey: nk(currentProject, 'results', 'displayed', 'loadshape', period, range?.[0], range?.[1], week),
     queryFn: () => loadShapeApi.displayed({ period, from: range?.[0], to: range?.[1], week }),
     placeholderData: keepPreviousData,
@@ -136,7 +137,7 @@ export default function LoadShapeTab() {
   if (isError && !data) {
     return (
       <div className="p-6" data-testid="ls-error">
-        <ResultState state="unavailable" reason="The load shape could not be read. Try again in a moment." />
+        <ResultState state={failedReadState(readError)} reason="The load shape could not be read. Try again in a moment." />
       </div>
     )
   }

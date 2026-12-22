@@ -181,6 +181,13 @@ describe('PowerQualityBlock', () => {
     expect(screen.getByText('Not yet available')).toBeTruthy()
   })
 
+  it.each([[409, 'Not available for this run'], [500, 'Read failed']])('a %i reads "%s"', async (status, pill) => {
+    api.get.mockRejectedValue(Object.assign(new Error('x'), { response: { status, data: { detail: { error_kind: 'network_busy' } } } }))
+    mount(<PowerQualityBlock />)
+    expect(await screen.findByText(PQ_UNAVAILABLE)).toBeTruthy()
+    expect(screen.getByText(pill)).toBeTruthy()
+  })
+
   it('any other failure reads could not be read', async () => {
     api.get.mockRejectedValue(refusal('pq_check_refused'))
     mount(<PowerQualityBlock />)
