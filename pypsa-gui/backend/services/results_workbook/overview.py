@@ -393,7 +393,7 @@ def write_overview(ws, figs: OverviewFigures, report, case_state: dict | None = 
         value = _finite(read(report))
         _num(ws, r, 2, value)
         why = _payload(report, "project").get("lcoe_not_established") if key == "lcoe_financial" else None
-        put(ws, r, 4, src if value is not None else f"{src}: not_established: {why}" if why
+        put(ws, r, 4, src if value is not None else f"{src}: no LCOE, because {why}" if why
             else f"{src}: not_established by the case (see Case About)")
 
     cash: dict[str, Any] = {}

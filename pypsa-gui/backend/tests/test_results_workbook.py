@@ -501,7 +501,7 @@ def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     rep.sections["project"].payload["lcoe_not_established"] = why
     ws = _wb(_build(solved, report=rep, views=["investment"]))["Overview"]
     row = _row(ws, next(label for key, label, _u, _r in CASE_ROWS if key == "lcoe_financial"))
-    assert row[1].value is None and row[3].value.endswith(f"not_established: {why}")
+    assert row[1].value is None and row[3].value.endswith(f": no LCOE, because {why}")
     stored = rep.model_dump(mode="json")
     assert _ic_summary({}, stored)["lcoe_not_established"] == why
     assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))

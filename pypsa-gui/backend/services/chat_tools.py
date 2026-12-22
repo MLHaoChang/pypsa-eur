@@ -3108,7 +3108,7 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
                           "detail": _cut(refusal.get("detail"), 300)}
     out["headlines"] = _ic_headlines(report)
     if p.get("lcoe_not_established"):
-        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 300)
+        out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),

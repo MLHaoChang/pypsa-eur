@@ -815,6 +815,24 @@ def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) ->
     return out
 
 
+def _unknown_output(n, parsed, electricity) -> dict[str, str]:
+    """Why each unit of `electricity` (dicts of `_electricity`) reads None (`FinanceCase.unknown_output`)."""
+    from services.finance.added_energy import FUEL_MIXED, OUTPUT_KIND_UNKNOWN
+
+    links = _lp._converting_links(n, parsed)
+    out = {}
+    for u in {u for e in electricity for u, mwh in e.items() if mwh is None}:
+        ports, mixed = links.get(u, ([], False))
+        buses = [str(n.links.at[u, f"bus{k}"]) for k in ports]
+        if u in n.generators.index:
+            buses.append(str(n.generators.at[u, "bus"]))
+        if any(_makes_electricity(n, parsed, b) is not True for b in buses):
+            out[u] = OUTPUT_KIND_UNKNOWN
+        elif mixed:
+            out[u] = FUEL_MIXED
+    return out
+
+
 def _new_capacity_share(n, baseline) -> dict[str, float]:
     """The share of each owned unit's capacity the re-solved comparison site lacks: 1 for a new
     unit, 0 for one the site has, idle there or not. Empty on the analytic basis, whose site has
@@ -2970,6 +2988,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
                        product_shortfall=shortfall,
+                       unknown_output=_unknown_output(n, parsed, [*electricity.values(), *cf_electricity.values()]),
                        new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
                        product_equipment=_product_equipment(n, baseline, other_output, assets)
                        if cf_lines else (),
@@ -3057,6 +3076,8 @@ def _canon(o):
             del out["electricity_mwh"]
         if isinstance(o, FinanceCase) and not o.new_capacity_share:
             del out["new_capacity_share"]
+        if isinstance(o, FinanceCase) and not o.unknown_output:
+            del out["unknown_output"]
         if isinstance(o, FinanceCase) and not o.product_equipment:
             del out["product_equipment"]
         return out

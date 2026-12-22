@@ -9,7 +9,13 @@ import pypsa
 import pytest
 
 from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
-from services.finance.added_energy import added_costs, not_established_words
+from services.finance.added_energy import (
+    FUEL_MIXED,
+    OUTPUT_KIND_UNKNOWN,
+    WORDS,
+    added_costs,
+    not_established_words,
+)
 from services.finance.case import Template, TemplateLine
 from services.finance.engine import run_case
 from services.finance.report import _project_payload
@@ -19,6 +25,7 @@ from services.results.finance_case import (
     _new_capacity_share,
     _other_output,
     _product_equipment,
+    _unknown_output,
 )
 from services.study_chain.lifecycle_cost import from_finance_result
 from tests.test_finance_engine import LAYER, _case
@@ -153,10 +160,27 @@ def test_unknown_generation_on_either_site_names_the_unit(mwh, site_mwh, unit):
     r = _run((BILL,), (SITE_BILL,), mwh=mwh, site_mwh=site_mwh)
     assert (
         _lcoe(r) is None
-        and f"lcoe_not_established:generation_unknown:{unit}" in r.flags
+        and f"lcoe_not_established:generation_unknown:“{unit}”" in r.flags
     )
     assert unit in not_established_words(r.flags)
     assert from_finance_result(r).levelised_per_mwh is None
+
+
+def test_one_cause_at_a_time_and_at_most_five_names():
+    units = {f"u{i}": None for i in range(8)}
+    r = _run((BILL,), (SITE_BILL,), mwh=units, site_mwh={})
+    said = not_established_words(r.flags)
+    assert "“u0”, “u1”, “u2”, “u3”, “u4” and 3 more" in said and "u5" not in said
+    five = _run((BILL,), (SITE_BILL,), mwh=dict(list(units.items())[:5]), site_mwh={})
+    assert "“u4”, so" in not_established_words(five.flags)
+    mixed = dataclasses.replace(r.case, unknown_output={"u1": FUEL_MIXED})
+    said = not_established_words(run_case(mixed, layers=LAYER).flags)
+    assert said == WORDS[FUEL_MIXED].format(units="“u1”")
+    both = dataclasses.replace(
+        r.case, unknown_output={"u1": FUEL_MIXED, "u2": OUTPUT_KIND_UNKNOWN}
+    )
+    said = not_established_words(run_case(both, layers=LAYER).flags)
+    assert said == WORDS[OUTPUT_KIND_UNKNOWN].format(units="“u2”")
 
 
 def test_a_battery_alone_adds_no_electricity_and_says_so():
@@ -371,6 +395,23 @@ def test_only_electricity_of_the_owners_units_counts(plant, monkeypatch):
         plant.links.at["chp", "bus1"] = bus
         got = _electricity(plant, PARSED, owned, gen, np.array([True, True]))
         assert {k: v for k, v in got.items() if k == "chp"} == expected
+
+
+def test_why_the_electricity_of_a_unit_is_not_known(plant, monkeypatch):
+    import services.results.finance_case as F
+
+    links = {"chp": ([1], True)}
+    monkeypatch.setattr(F._lp, "_converting_links", lambda *a: links)
+    plant.generators.at["mine", "bus"] = "odd"
+    sides = [{"pv": 7.0, "chp": None}, {"mine": None, "supply": 1.0}]
+    kind, mixed = OUTPUT_KIND_UNKNOWN, FUEL_MIXED
+    assert _unknown_output(plant, PARSED, sides) == {"chp": mixed, "mine": kind}
+    plant.links.at["chp", "bus1"] = "odd"
+    assert _unknown_output(plant, PARSED, sides)["chp"] == kind
+    # Known kind and fuel: the solve holds no output, which the case says by default.
+    plant.links.at["chp", "bus1"] = "el"
+    links["chp"] = ([1], False)
+    assert _unknown_output(plant, PARSED, [{"pv": None, "chp": None}]) == {}
 
 
 def test_which_units_make_something_else_than_electricity(plant, monkeypatch):

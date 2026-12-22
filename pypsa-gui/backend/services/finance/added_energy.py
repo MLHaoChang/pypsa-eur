@@ -20,24 +20,39 @@ from services.finance.metrics import powers
 #: new capacity runs, of all the owner's output (discounted).
 LIMIT = 0.05
 
-GENERATION_UNKNOWN = "generation_unknown"  # followed by ":<unit>, <unit>"
+# The three below are followed by ":" and the units, as `_names` writes them.
+GENERATION_UNKNOWN = "generation_unknown"
+FUEL_MIXED = "fuel_partly_made_on_site"
+OUTPUT_KIND_UNKNOWN = "output_kind_unknown"
 ALMOST_NO_ENERGY = "investment_adds_almost_no_energy"
 COST_NOT_ADDED = "investment_lowers_the_cost"
-MAKES_PRODUCT = "investment_makes_another_product"  # followed by ":<unit>, <unit>"
+MAKES_PRODUCT = "investment_makes_another_product"  # and its units
 #: BC-LCOE-2, open with the owner: no LCOE for an investment in product equipment. The one switch.
 PRODUCT_RULE = True
 NOT_ESTABLISHED = "lcoe_not_established:"
 
 #: Each reason in words, the one sentence the screen, the workbook, the report and the chat show.
 WORDS = {
-    GENERATION_UNKNOWN: "the app cannot tell how much electricity {units} adds: either the fuel is partly bought "
-    "and partly made on the site, or the app does not know what kind of energy comes out",
+    GENERATION_UNKNOWN: "the solved plan holds no output for {units}, so the app can't tell how much electricity "
+    "the investment adds. Solve the project again",
+    FUEL_MIXED: "the app can't tell how much electricity {units} adds, because its fuel is partly bought and partly "
+    "made on the site. Use NPV and IRR instead",
+    OUTPUT_KIND_UNKNOWN: "the app can't tell how much electricity {units} adds, because the kind of energy it makes "
+    "is not known. Set the carrier and unit of its bus",
     ALMOST_NO_ENERGY: "the investment adds almost no electricity, so a cost per MWh of it says nothing. "
-    "Read NPV and IRR; “Cost per MWh served (study)” prices the site's supply",
-    MAKES_PRODUCT: "the investment makes another product ({units}), and its cost is no cost of electricity. "
-    "Read that product\u2019s own cost, NPV and IRR",
-    COST_NOT_ADDED: "the investment saves the owner's units more running cost than it adds. Read NPV and IRR",
+    "Use NPV and IRR instead",
+    MAKES_PRODUCT: "part of the investment makes something other than electricity ({units}), so its cost can't be "
+    "put on the electricity alone. Use NPV and IRR instead",
+    COST_NOT_ADDED: "the investment saves more than it costs, so there is no added cost to divide. "
+    "Use NPV and IRR instead",
 }
+
+
+def _names(units) -> str:
+    """At most five names in quotes, then how many more."""
+    units = list(units)
+    more = f" and {len(units) - 5} more" if len(units) > 5 else ""
+    return ", ".join(f"“{u}”" for u in units[:5]) + more
 
 
 def not_established_words(flags) -> str | None:
@@ -108,7 +123,14 @@ def added_energy(
         {u for o in (op, cf_op) for u, e in _units(o).items() if e is None}
     )
     if unknown:
-        return None, f"{GENERATION_UNKNOWN}:{', '.join(unknown)}"
+        # One cause at a time: the kind of output first, the one the user can set.
+        causes = {u: case.unknown_output.get(u, GENERATION_UNKNOWN) for u in unknown}
+        cause = next(
+            c
+            for c in (OUTPUT_KIND_UNKNOWN, FUEL_MIXED, GENERATION_UNKNOWN)
+            if c in causes.values()
+        )
+        return None, f"{cause}:{_names(u for u in unknown if causes[u] == cause)}"
     own, site = (
         np.sum([np.zeros(n), *_units(o).values()], axis=0) for o in (op, cf_op)
     )
@@ -116,7 +138,7 @@ def added_energy(
     if not case.counterfactual:
         return added, None
     if PRODUCT_RULE and case.product_equipment:
-        return added, f"{MAKES_PRODUCT}:{', '.join(case.product_equipment)}"
+        return added, f"{MAKES_PRODUCT}:{_names(case.product_equipment)}"
     share = case.new_capacity_share
     new = np.sum(
         [np.zeros(n), *(e * share.get(u, 1.0) for u, e in op.electricity().items())],
