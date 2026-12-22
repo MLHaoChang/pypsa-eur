@@ -2221,7 +2221,7 @@
       "key": "physical_connection",
       "group": "identity",
       "label": "Physical connection",
-      "help": "The cable or transformer this link is part of. Links with the same text are one connection, such as the import and the export link of one grid connection: the campus is drafted with one cable for them, and an outage takes them all. Give each link a text of its own when they are separate connections. The solve does not read this.",
+      "help": "The cable or transformer that this link is part of. Links with the same text are one connection, for example the import and the export link of one grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links that are separate connections a different text each. This does not change the solve.",
       "unit_display": "",
       "unit_storage": "",
       "scale": 1.0,
