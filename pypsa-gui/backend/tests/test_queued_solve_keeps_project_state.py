@@ -15,6 +15,7 @@ from services import project_contents, solve_capture, solve_queue
 from services.adequacy import island_config, ram_inputs
 from services.commercial import market_packs as MP
 from services.pypsa_service import PyPSAService
+from tests.test_business_case_routes import _bc, _line
 from tests.test_contingency_dispatch_wiring import CC, _REQ, _dc_project
 from tests.test_harness_envelope import granted, profile  # noqa: F401
 from tests.test_harness_envelope_atomic import eh, writer  # noqa: F401
@@ -253,6 +254,26 @@ def test_a_finance_edit_while_the_job_waits_stays_on_the_open_project(
     _solved(job_id, held_queue)
     assert ctx().solver_state["solver_config"].finance == edited
     assert MP.read_pin(pathlib.Path(root))["pack_hash"] == pack.pack_hash
+
+
+def test_a_business_case_edit_while_the_job_waits_stays_on_the_open_project(
+    eh, site, held_queue
+):
+    """As the finance edit above: no solve reads these inputs either."""
+    from routers import results
+
+    def put(price):
+        results.put_business_case_inputs(
+            results.BusinessCaseIn(business_case=_bc(_line(price=price))), None
+        )
+        return ctx().solver_state["solver_config"].business_case
+
+    first = put(50.0)
+    job_id, _ = _enqueued(eh, site)
+    edited = put(60.0)
+    assert edited != first
+    _solved(job_id, held_queue)
+    assert ctx().solver_state["solver_config"].business_case == edited
 
 
 def test_a_sidecar_landing_after_the_save_leaves_the_pin_and_the_study_right(
