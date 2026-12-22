@@ -195,7 +195,7 @@ TOOLS = [
         "of unit outages on the same plan), then any enabled redundancy / "
         "lever / DtC stages — and persists a ReferenceDesignReport whose TEA "
         "carries `lcoe_eur_per_mwh`, the study's cost per MWh served (present "
-        "value of both; None on a site that also delivers a product, with "
+        "value of both; None on a site that also delivers a product or heat, with "
         "`lcoe_note` saying why) and, where the network "
         "has electrolyser Links, LCOH. Omit `archetype`, the LOLE / ENS "
         "targets in `pack_overrides` and `mc.draws` to use the project's "

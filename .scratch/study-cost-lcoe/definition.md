@@ -8,7 +8,8 @@ Status: approved. GK A's GO is under Comments; the owner's answers (2026-12-22) 
 ## Owner decisions, 2026-12-22
 
 - **STUDY-LCOE-1**: cost and energy are discounted the same way (present value ÷ present value).
-- **STUDY-LCOE-2**: on a site that also delivers a product (hydrogen, ammonia, concentrate), the cost per MWh served is left out, with the reason. The cost per kg or tonne stays where the study has one. This replaces the † figures below. Built as: any Load that is not electrical and asks for something, so a heat load counts too.
+- **STUDY-LCOE-2**: on a site that also delivers a product (hydrogen, ammonia, concentrate), the cost per MWh served is left out, with the reason. The cost per kg or tonne stays where the study has one. This replaces the † figures below. Built as: any Load that is not electrical and asks for something.
+- **STUDY-LCOE-3**: a site that also supplies heat is treated the same: the cost per MWh served is left out, and the reason names heat.
 - **BC-LCOE-1**: the business case LCOE divides by the energy the investment adds, and is "not established" when it adds almost none. PR 2 (GK B), not built here.
 
 ## Definition

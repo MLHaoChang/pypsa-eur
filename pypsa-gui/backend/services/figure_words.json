@@ -83,7 +83,7 @@
     "study_cost_per_mwh": {
       "name": "Cost per MWh served (study)",
       "unit": "€/MWh",
-      "basis": "The study's cost at the target divided by the electricity it served, both in present value on a staged plan. Energy shed is not counted. Left out where the site also delivers a product, such as hydrogen."
+      "basis": "The study's cost at the target divided by the electricity it served, both in present value on a staged plan. Energy shed is not counted. Left out where the site also delivers a product, such as hydrogen, or supplies heat."
     },
     "system_cost_per_mwh": {
       "name": "System cost per MWh delivered (before financing and tax)",

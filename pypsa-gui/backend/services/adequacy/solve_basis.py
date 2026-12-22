@@ -26,6 +26,9 @@ MYOPIC = "objective_covers_last_period_only"
 ROLLING = "objective_covers_last_window_only"
 NO_ENERGY = "no_served_electricity"
 PRODUCT = "cost_covers_a_product"
+HEAT = "cost_covers_heat"
+#: Left out by rule (STUDY-LCOE-2 and -3), not a gap.
+LEFT_OUT = (PRODUCT, HEAT)
 
 #: Why a study cost (or the cost per MWh over it) has no value, in the words
 #: every reader shows.
@@ -49,6 +52,7 @@ REASON_TEXT = {
         "the site delivers another product besides electricity, and the study's cost "
         "covers both"
     ),
+    HEAT: "the site also supplies heat, and the study's cost covers both",
 }
 
 
@@ -145,6 +149,18 @@ def product_loads(n) -> list[str]:
     return [x for x in products if float(demand[x].sum()) > 0]
 
 
+def _is_heat(n, load: str) -> bool:
+    from services.solver.assumptions import _canonical_load_carrier_key
+
+    own = n.loads.at[load, "carrier"]
+    carrier = (
+        own
+        if isinstance(own, str) and own.strip()
+        else n.buses.at[n.loads.at[load, "bus"], "carrier"]
+    )
+    return _canonical_load_carrier_key(carrier) == "heat"
+
+
 def _demand(n, cols: list[str]) -> pd.DataFrame:
     """Demand per Load of ``cols`` (bus units per hour). A solved network's own ``loads_t.p``:
     the demand the LP was built on, load growth and inactive periods included.
@@ -163,8 +179,8 @@ def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str 
 
     if n.loads is None or n.loads.empty:
         return None, NO_ENERGY
-    if product_loads(n):
-        return None, PRODUCT
+    if products := product_loads(n):
+        return None, HEAT if all(_is_heat(n, x) for x in products) else PRODUCT
     w = snapshot_weights(n, "generators")
     if w is None:
         return None, WEIGHTS_UNKNOWN

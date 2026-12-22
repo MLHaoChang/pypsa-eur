@@ -508,11 +508,11 @@ def compute_tea(*, cost_eur: float | None,
     engine could not price it). Never 0. The cost of ammonia (EUR/t NH3) is
     flagged the same way over the ammonia-synthesis Links (``_fill_lcoa``).
     """
-    from services.adequacy.solve_basis import PRODUCT, reason_text
+    from services.adequacy.solve_basis import LEFT_OUT, reason_text
 
     if cost_eur is None or served_energy_mwh is None or served_energy_mwh <= 0:
         why = reason_text(reason) or "the study recorded no cost or no served electricity"
-        left_out = reason == PRODUCT
+        left_out = reason in LEFT_OUT
         block = TeaBlock(
             lcoe_status="skipped" if left_out else "not_established",
             lcoe_note=f"{'Left out' if left_out else 'Not established'}: {why}",

@@ -156,6 +156,28 @@ def test_a_product_site_has_no_cost_per_mwh_and_says_why(carrier):
     )
 
 
+@pytest.mark.parametrize(
+    ("carriers", "code"),
+    [
+        (("heat",), SB.HEAT),
+        (("", "district heat"), SB.HEAT),
+        (("heat", "H2"), SB.PRODUCT),
+    ],
+)
+def test_a_site_that_supplies_heat_says_so(carriers, code):
+    """Owner decision STUDY-LCOE-3. A Load without a carrier takes its bus's."""
+    n = _staged()
+    for i, c in enumerate(carriers):
+        n.add("Bus", f"p{i}", carrier=c or "heat")
+        n.add("Load", f"l{i}", bus=f"p{i}", carrier=c, p_set=2.0)
+    assert SB.served_electricity_mwh(n, {}) == (None, code)
+    tea = R.compute_tea(cost_eur=1.0e6, served_energy_mwh=None, reason=SB.HEAT)
+    assert tea.lcoe_status == "skipped"
+    assert tea.lcoe_note == (
+        "Left out: the site also supplies heat, and the study's cost covers both"
+    )
+
+
 def test_a_product_load_that_asks_for_nothing_leaves_the_cost_per_mwh():
     n = _staged()
     n.add("Bus", "p", carrier="H2")

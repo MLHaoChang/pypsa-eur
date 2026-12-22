@@ -299,7 +299,7 @@ def _stage_ens_solve(st: _Study) -> None:
     if not isinstance(adequacy_report, dict):
         return
     from services.adequacy.solve_basis import (
-        PRODUCT, reason_text, served_electricity_mwh, unmet_products)
+        LEFT_OUT, reason_text, served_electricity_mwh, unmet_products)
 
     network, cfg = st.network, st.cfg
     tgt = adequacy_report.get("target") or {}
@@ -354,7 +354,7 @@ def _stage_ens_solve(st: _Study) -> None:
         cost_eur=st.cost_at_target, served_energy_mwh=served,
         network=network, cfg=cfg,
         # A product site has no cost per MWh however it is solved, so that is said first.
-        reason=(energy_why if energy_why == PRODUCT
+        reason=(energy_why if energy_why in LEFT_OUT
                 else cost.get("total_system_cost_reason") or energy_why))
     if tea_block.lcoe_eur_per_mwh is not None:
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
