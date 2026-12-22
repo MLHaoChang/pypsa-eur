@@ -62,8 +62,12 @@ def _planning(
     not_judged=None,
     table_not_judged=None,
     unstated=None,
+    reason=None,
+    tie_open=False,
 ):
     run = _run_dir(d)
+    if tie_open:
+        (run / "campus.yaml").write_text("campus: {pcc: {tie_normally_open: true}}\n")
     meta = {
         "verdict": verdict,
         "cases": cases,
@@ -76,6 +80,7 @@ def _planning(
         "notes": [],
         **({} if not_judged is None else {"not_judged": not_judged}),
         **({} if unstated is None else {"unstated_connections": unstated}),
+        **({} if reason is None else {"not_judged_reason": reason}),
     }
     (run / ce.PLANNING_META).write_text(json.dumps(meta))
     fails = failures if table_fails is None else table_fails
@@ -249,6 +254,129 @@ def test_a_pass_from_before_the_check_for_one_connection_does_not_count(tmp_path
     assert row["note"] == ce.UNSTATED_NOT_RECORDED
     _planning(tmp_path, verdict="fail", failures=1)
     assert _card(tmp_path)[G.PLANNING_ID]["verdict"] == "fail"
+
+
+OPEN = "the outage check does not run on the island load flow yet."
+
+
+@pytest.mark.parametrize("unstated", [None, UNSTATED])
+def test_an_open_connection_is_not_judged_and_says_why(tmp_path, unstated):
+    _planning(
+        tmp_path,
+        verdict="incomplete",
+        not_judged=4,
+        reason=OPEN,
+        tie_open=True,
+        unstated=unstated,
+    )
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert (row["verdict"], row["project_value"]) == ("unknown", None)
+    assert (
+        row["note"]
+        == f"Contingencies from campus N-1 (branches and units). Not judged: {OPEN}"
+    )
+    # stating the links would not settle it, so the row does not lead there
+    assert row["target"].get("field") != "physical_connection"
+
+
+@pytest.mark.parametrize("over", [{"unscreened": ["period 2030 hour 3"]}, {}])
+def test_an_open_connection_without_a_case_shows_the_reason(tmp_path, over):
+    _planning(
+        tmp_path,
+        verdict="not_evaluated",
+        cases=0,
+        not_judged=0,
+        reason=OPEN,
+        tie_open=True,
+        **over,
+    )
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert (row["verdict"], row["project_value"]) == ("unknown", None)
+    assert f"Not judged: {OPEN}" in row["note"] and "cannot pass" not in row["note"]
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"verdict": "incomplete", "not_judged": 3},
+        {"verdict": "incomplete"},
+        {"verdict": "fail", "not_judged": 3, "failures": 1},
+        {"verdict": "fail", "not_judged": 4, "not_converged": ["period 2030"]},
+        {"verdict": "pass", "not_judged": 4},
+        {"verdict": "not_evaluated", "not_judged": 4},
+        {"verdict": "incomplete", "cases": 0, "not_judged": 0},
+        {"verdict": "incomplete", "not_judged": 4, "table_not_judged": 3},
+        {"verdict": "incomplete", "not_judged": 4, "reason": " "},
+        {"verdict": "incomplete", "not_judged": 4, "reason": 1},
+    ],
+)
+def test_a_record_of_an_open_connection_that_disagrees_is_unknown(tmp_path, over):
+    _planning(tmp_path, **{"reason": OPEN, "tie_open": True, **over})
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert (row["verdict"], row["project_value"]) == ("unknown", None)
+    assert row["note"].startswith("The run's planning record")
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {},
+        {"verdict": "fail", "failures": 2},
+        {"verdict": "incomplete", "excluded": ["T"]},
+        {"verdict": "incomplete", "not_judged": 4, "unstated": UNSTATED},
+    ],
+)
+def test_no_result_of_an_open_connection_from_before_counts(tmp_path, over):
+    _planning(tmp_path, tie_open=True, **over)
+    row = _card(tmp_path)[G.PLANNING_ID]
+    assert (row["verdict"], row["project_value"]) == ("unknown", None)
+    assert row["note"] == ce.OPEN_TIE_NOT_RECORDED
+
+
+def test_a_run_whose_campus_file_cannot_be_read_is_unknown(tmp_path):
+    for broken in ("campus: [", "- 1\n", "campus: {pcc: 1}\n", None):
+        _planning(tmp_path)
+        path = _run_dir(tmp_path) / "campus.yaml"
+        path.unlink() if broken is None else path.write_text(broken)
+        row = _card(tmp_path)[G.PLANNING_ID]
+        assert (row["verdict"], row["project_value"], row["note"]) == (
+            "unknown",
+            None,
+            ce.CAMPUS_UNREADABLE,
+        ), broken
+
+
+def test_off_grid_the_row_does_not_say_an_open_connection_is_screened(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(G, "grid_case", lambda inp: "islanded")
+    _planning(tmp_path, verdict="incomplete", not_judged=4, reason=OPEN, tie_open=True)
+    note = _card(tmp_path)[G.PLANNING_ID]["note"]
+    assert (
+        note.endswith(f"Not judged: {OPEN} {G.PLANNING_OPEN_TIE_OFF_GRID}")
+        and "N-1, and" not in note
+    )
+    _planning(tmp_path)
+    assert _card(tmp_path)[G.PLANNING_ID]["note"].endswith(G.PLANNING_OFF_GRID)
+
+
+def test_the_state_serves_no_old_result_of_an_open_connection(tmp_path):
+    run = _run_dir(tmp_path)
+    _planning(tmp_path, verdict="fail", failures=2, tie_open=True)
+    assert ce._planning_results(run) == {
+        "verdict": "unknown",
+        "not_judged_reason": ce.OPEN_TIE_NOT_RECORDED,
+        "rows": [],
+    }
+    _planning(tmp_path, verdict="incomplete", not_judged=4, reason=OPEN, tie_open=True)
+    now = ce._planning_results(run)
+    assert (now["verdict"], now["not_judged_reason"], len(now["rows"])) == (
+        "incomplete",
+        OPEN,
+        4,
+    )
+    (run / ce.PLANNING_ERROR).write_text('{"error": "x"}')
+    assert ce._planning_results(run) == {"error": "x", "verdict": "error"}
 
 
 def test_nothing_screened_never_passes(tmp_path):

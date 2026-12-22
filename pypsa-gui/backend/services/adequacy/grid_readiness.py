@@ -2722,6 +2722,8 @@ _PLANNING_REQ = "Planning criteria under contingency (TRGC 15)"
 #: evaluated, error, blank, a value from another version) is unknown, never a pass.
 #: The planning row's line on an off-grid scorecard: the campus N-1 still applies, the TSO's code does not.
 PLANNING_OFF_GRID = "Off-grid, this screens the campus's own N-1, and the TSO's grid code does not apply."
+#: The same line where the connection is normally open, since nothing is screened there.
+PLANNING_OPEN_TIE_OFF_GRID = "Off-grid, the TSO's grid code does not apply."
 PLANNING_VERDICTS = {"pass": "pass", "fail": "fail"}
 #: Each strength row: its profile key, its ratio, the run table and column it reads.
 _STRENGTH = {
@@ -2775,7 +2777,10 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     # would have passed, and why they do not count.
     open_, said = _count(meta.get("not_judged", 0)), meta.get("unstated_connections", {})
     why = said.get("reason", "") if isinstance(said, dict) else None
+    # Written for a connection that is normally open: no case is judged, whatever the links say.
+    tie = meta.get("not_judged_reason")
     if (None in (cases, failures, open_) or not isinstance(why, str)
+            or not (tie is None or (isinstance(tie, str) and tie.strip()))
             or not all(isinstance(v, list) for v in lists.values())):
         return None, "The run's planning record is unreadable"
     nc, un, ex = (len(lists[k]) for k in ("not_converged", "unscreened", "excluded"))
@@ -2790,25 +2795,27 @@ def _planning_counts(meta: dict, frame) -> tuple[str | None, str]:
     table_ok = (frame is not None and "verdict" in frame.columns and len(frame) == cases
                 and int((frame["verdict"].astype(str) == "fail").sum()) == failures
                 and int((frame["verdict"].astype(str) == "not_judged").sum()) == open_) if cases else True
-    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not why)
-            or (why and expect == "pass")):
+    if (meta.get("verdict") != expect or failures > cases or not table_ok or (open_ and not (why or tie))
+            or (why and expect == "pass") or (tie and (open_ != cases or failures or nc))):
         return None, "The run's planning record disagrees with its own counts"
     words = [f"{cases} case{'s' if cases != 1 else ''} screened at each period's maximum-import and "
              f"maximum-export hour.", f"{failures} fail{'s' if failures == 1 else ''}."]
     if expect == "not_evaluated":
         words = ["No contingency was screened, so the screen cannot pass."]
-    if open_:
+    if tie:
+        words = [f"Not judged: {tie}"]
+    elif open_:
         words = [*words, f"{open_} not judged: {why}"] if failures else [f"Not judged: {why}"]
     elif why and failures:
         words.append(f"The split of the flow over two links may cause a fail: {why}")
     if nc:
         words.append(f"{nc} load flow{'s' if nc != 1 else ''} did not solve, and each counts as a violation "
                      f"({', '.join(map(str, lists['not_converged'][:3]))}{', …' if nc > 3 else ''}).")
-    if un:
+    if un and not tie:
         words.append(f"{un} hour{'s' if un != 1 else ''} had no contingency to screen.")
     if ex:
         words.append(f"{ex} contingenc{'ies' if ex != 1 else 'y'} of the list {'were' if ex != 1 else 'was'} "
-                     f"left out, so the screen cannot pass "
+                     f"left out{'' if tie else ', so the screen cannot pass'} "
                      f"({', '.join(map(str, lists['excluded'][:3]))}{', …' if ex > 3 else ''}).")
     return planning_verdict(expect), " ".join(words)
 
@@ -2818,9 +2825,24 @@ def _planning_rows(inp: _Inputs) -> list[dict]:
     screened and the TSO's code does not apply."""
     rows = _planning_judged(inp)
     if grid_case(inp) != "grid":
+        said = PLANNING_OPEN_TIE_OFF_GRID if _run_tie_open(inp) else PLANNING_OFF_GRID
         for r in rows:
-            r["note"] = f"{r['note'].rstrip('.')}. {PLANNING_OFF_GRID}"
+            r["note"] = f"{r['note'].rstrip('.')}. {said}"
     return rows
+
+
+def _run_tie_open(inp: _Inputs) -> bool:
+    """The campus run's own file says that the connection is normally open, or cannot be read: then no N-1 is
+    claimed. False without a run."""
+    import yaml
+
+    ce, run = _gc03_run(inp)
+    if not run.is_dir():
+        return False
+    try:
+        return ce._tie_open(run)
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        return True
 
 
 def _planning_judged(inp: _Inputs) -> list[dict]:
@@ -2852,6 +2874,10 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     if not isinstance(meta, dict):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=_gc03_missing(run, "planning screen", CAMPUS_YAML), **common)]
+    why = ce.planning_not_judged(run, meta)
+    if why:
+        return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
+                     note=why, **common)]
     try:
         frame = pd.read_csv(run / PLANNING_CSV)
     except (OSError, ValueError):
@@ -2863,13 +2889,13 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     source = meta.get("source") if isinstance(meta.get("source"), str) else "the campus N-1"
     # the violations: failing cases and load flows that did not solve
     violations = meta["failures"] + len(meta["not_converged"])
-    if not violations and meta.get("not_judged"):
+    if not violations and (meta.get("not_judged") or meta.get("not_judged_reason")):
         violations = None                              # the other cases were not judged: a zero would read as a result
     if verdict == "pass" and ce.unstated_not_recorded(run):
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=ce.UNSTATED_NOT_RECORDED, **common)]
     links = (meta.get("unstated_connections") or {}).get("links")
-    if links:                                          # the way to the field that settles it
+    if links and not meta.get("not_judged_reason"):    # the way to the field that settles it
         common["target"] = _target("connection", "Link", str(links[0]), "physical_connection")
     return [_row(PLANNING_ID, _PLANNING_REQ, project_value=violations, verdict=verdict, assumed=True,
                  note=f"Contingencies from {source}. {note}{_planning_unmatched(ce, meta)}", **common)]
