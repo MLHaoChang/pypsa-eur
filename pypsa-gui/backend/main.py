@@ -66,6 +66,7 @@ import security
 import static_gate
 from db import session as db_session_module
 from deps import bind_active_project, resolve_request_session, resolve_request_user
+from services import app_workers
 from services import project_write_gate
 from services import active_project
 from services.app_version import APP_VERSION
@@ -619,6 +620,9 @@ def _load_skills_at_startup() -> None:
 
 
 async def lifespan(app: FastAPI):
+    # Before the schema, the queue and every sweep: a second server on this
+    # store must stop here (ONE-PROCESS-1).
+    app_workers.hold_project_store(get_settings().database_url, get_settings().projects_root)
     if local_mode.is_local_mode():
         # First run on a fresh machine has no app-data directory, no database
         # and no identity. Order matters: the directories must exist before

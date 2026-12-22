@@ -235,6 +235,12 @@ def _bootstrap(state: dict) -> None:
 
     def report_failure(message: str) -> None:
         try:
+            # A refused start says what to close; "details are in the log" does
+            # not. Imported here: nothing of the backend loads before its
+            # environment is applied.
+            from services import app_workers
+
+            message = app_workers.startup_refusal() or message
             window.evaluate_js(splash.failed_js(message))
         except Exception:
             logger.exception("could not report the failure on the splash")

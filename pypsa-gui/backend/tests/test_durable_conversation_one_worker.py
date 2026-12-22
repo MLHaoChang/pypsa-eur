@@ -165,3 +165,19 @@ def test_python_dash_m_uvicorn_workers_is_detected(monkeypatch):
         'main:app', '--workers', '4',
     ])
     assert app_workers.detected() == (4, 'argv')
+
+
+@pytest.mark.parametrize('argv, env, expected', [
+    (['uvicorn', 'main:app', '--reload', '--workers', '2'], {}, (1, 'reload')),
+    (['uvicorn', 'main:app', '--reload'], {'WEB_CONCURRENCY': '2'}, (1, 'reload')),
+    (['uvicorn', 'main:app'], {'WEB_CONCURRENCY': '2', 'UVICORN_RELOAD': 'true'}, (1, 'reload')),
+    (['gunicorn', 'main:app', '--reload', '-w', '2'], {}, (2, 'argv')),
+])
+def test_uvicorn_reload_serves_with_one_worker(monkeypatch, argv, env, expected):
+    """uvicorn ignores the worker count under --reload; gunicorn does not."""
+    monkeypatch.setattr(app_workers.sys, 'argv', argv)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    assert app_workers.detected() == expected
+    if expected[0] == 1:
+        assert dc.create_thread()['generation'] == 1
