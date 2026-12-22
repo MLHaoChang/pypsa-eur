@@ -489,6 +489,40 @@ def test_it_runs_only_from_master_s_scripts(hub, where):
     hub.blocked("run this from a clean checkout of current master")
 
 
+def test_it_does_not_run_from_another_checkout_of_the_scripts(hub, tmp_path):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.premerge()  # writes GitHub's answers
+    other = shutil.copytree(hub.clone / "scripts/coord", tmp_path / "other")
+    res = subprocess.run(
+        [sys.executable, str(other / "batch_check.py"), str(BATCH)],
+        cwd=hub.clone,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "BLOCKS: run this from a clean checkout of current master" in res.stdout
+
+
+def test_a_batch_that_conflicts_with_master_blocks(hub):
+    hub.commit({"notes.md": "old\n"})
+    hub.batch(hub.member(1, {"notes.md": "one\n"}))
+    hub.commit({"notes.md": "two\n"})
+    hub.blocked("BLOCKS: the batch does not merge cleanly with master")
+
+
+def test_a_failing_git_command_stops_the_check():
+    code = "import batch_check; batch_check.git('rev-parse', '--verify', 'nope')"
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "scripts/coord")},
+    )
+    assert res.returncode == 1 and "git rev-parse --verify nope" in res.stderr
+
+
 TEMPLATE = ROOT / "templates/agent-coordination/files/scripts/coord"
 
 
