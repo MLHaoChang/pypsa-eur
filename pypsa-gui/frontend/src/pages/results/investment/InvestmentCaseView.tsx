@@ -310,7 +310,7 @@ function CampusEquipmentBlock({ report }: { report: InvestmentCaseReportPayload 
       {unsolved.length > 0 && (
         <div role="note" className="text-warn" data-testid="ic-campus-load-flow">
           <p>The load flow found no solution in at least one studied hour, so the grid study does not
-            {' '}confirm this equipment or its cost.</p>
+            {' '}confirm this equipment or its cost. See the hours in the grid study results.</p>
           {n === 0 && <p><CampusLinkButton link={unmetNeedsLink(expert)} /></p>}
         </div>
       )}

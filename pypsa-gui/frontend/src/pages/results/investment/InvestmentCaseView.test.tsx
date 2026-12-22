@@ -607,7 +607,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
 
   it('an hour without a load flow solution is said beside the unmet needs, not as one of them', async () => {
     const lost = { need: 'load flow', reason: 'the re-solve did not converge at (period, hour) [(2030, 1)]' }
-    const says = /^The load flow found no solution in at least one studied hour, so the grid study does not confirm this equipment or its cost\./
+    const says = /^The load flow found no solution in at least one studied hour, so the grid study does not confirm this equipment or its cost\. See the hours in the grid study results\./
     await renderCampus({ campus_study: { study_method: 'least_cost', unresolved: [lost] } }, ['campus_needs_unresolved'])
     const note = screen.getByTestId('ic-campus-load-flow')
     expect(note.textContent).toMatch(says)
