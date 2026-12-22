@@ -447,7 +447,7 @@ def study_from(campus, reactive, flows, installed, req, criteria, recheck=True, 
                   sc, converged, tap_table([]) if taps is None else taps, tapper, tuple(hunted))
 
 
-def _compliance(study, req, profile) -> pd.DataFrame:
+def _compliance(study, req, profile, trial=False) -> pd.DataFrame:
     net = study.campus.net
     out = campus_compliance(
         bus=study.bus, trafo=study.trafo, reactive=study.q, sizing=study.sizing, compensation=study.compensation,
@@ -456,7 +456,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
                                                          "tie_open": study.campus.tie_normally_open},
         profile=profile, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(study.campus), pcc=_pcc_table(study))
+        held=held_transformers(study.campus), pcc=_pcc_table(study), trial=trial)
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
@@ -1470,7 +1470,7 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
         spec, added = _apply(campus_spec, needs, lib_by_id)
         study = _study(build_campus(spec), hours, rows_of, installed, req, criteria, recheck=True, profile=profile,
                        pcc_tap_control=pcc_tap_control)
-        compliance = _compliance(study, req, profile)
+        compliance = _compliance(study, req, profile, trial=True)
         fails = [f for f in _failures(study, compliance, needs, req, criteria)
                  if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in skip]
         # owner, 2026-10-13: a PCC voltage is the grid's set-point. It is reported
