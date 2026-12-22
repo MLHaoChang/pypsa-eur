@@ -220,6 +220,14 @@ def test_a_source_missing_from_its_dispatch_frame_serves_no_rows(drop):
     assert h["reason"] == cfe_score.HOURLY_MISSING.format(what=name)
 
 
+def test_no_link_dispatch_at_all_serves_no_rows():
+    n = _cfe_site()[0]
+    n.links_t.p0 = n.links_t.p0.iloc[:, :0]
+    h = _hourly_of(n)["hourly"]
+    assert (h["rows"], h["shown"], h["truncated"]) == ([], 0, True)
+    assert h["reason"] == cfe_score.HOURLY_MISSING.format(what="export link 'export'")
+
+
 # ── caps (R4) ─────────────────────────────────────────────────────────────────
 
 
