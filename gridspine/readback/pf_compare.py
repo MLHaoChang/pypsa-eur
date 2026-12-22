@@ -2,6 +2,7 @@
 Manual flow: import the .raw in PowerFactory, run Newton-Raphson LF,
 export bus results per the fixture README, drop the CSV, run the test."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -12,11 +13,35 @@ from gridspine.schema.contracts import ContractError
 #: The compared quantities of each export: every row needs a finite number.
 BUS_VALUES = ("vm_pu", "va_degree")
 BRANCH_VALUES = ("p_from_mw", "q_from_mvar")
+#: How much of an uploaded cell, and how many names, a refusal repeats.
+QUOTED_CHARS, QUOTED_NAMES = 60, 5
 
 
 def _label(pf_csv) -> str:
     """The file's name in a refusal; a buffer has none."""
     return Path(pf_csv).name if isinstance(pf_csv, (str, Path)) else "PowerFactory CSV"
+
+
+def quoted(value) -> str:
+    """An uploaded name or cell for a refusal, cut when it is long."""
+    text = str(value)
+    return text if len(text) <= QUOTED_CHARS else f"{text[:QUOTED_CHARS]}…"
+
+
+def listed(names) -> str:
+    """The first few of ``names`` (a triple is one name), and how many more there are."""
+    names = sorted(names, key=str)
+    first = [tuple(map(quoted, n)) if isinstance(n, tuple) else quoted(n) for n in names[:QUOTED_NAMES]]
+    return f"{first}" + (f" and {len(names) - QUOTED_NAMES} more" if len(names) > QUOTED_NAMES else "")
+
+
+def _number(cell) -> float:
+    """The cell as a float, NaN when it is not a number. ``pd.to_numeric``
+    raises on a whole number of 20 digits or more, or leaves it as text."""
+    try:
+        return math.nan if isinstance(cell, str) and "_" in cell else float(cell)
+    except (TypeError, ValueError, OverflowError):
+        return math.nan
 
 
 def read_pf_csv(pf_csv, **kw) -> pd.DataFrame:
@@ -31,41 +56,49 @@ def read_pf_csv(pf_csv, **kw) -> pd.DataFrame:
         raise ContractError(f"{_label(pf_csv)} is not a readable CSV: {exc}") from exc
 
 
-def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> None:
-    """Refuse a row without a name, or without a finite number in a compared
+def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> pd.DataFrame:
+    """``pf`` with the compared columns as floats. Refuses an export without
+    rows, a row without a name, or without a finite number in a compared
     column, naming the file, the row and the column. A blank is refused, never
     skipped: a quantity that was not exported was not compared. Columns that are
     absent are the caller's to refuse."""
+    if pf.empty:
+        raise ContractError(f"{label} has no rows: nothing was compared")
+    pf = pf.copy()
     for col in (c for c in key if c in pf.columns):
         blank = np.flatnonzero(pf[col].isna())
         if blank.size:
             raise ContractError(f"{label}: {col} is blank in data row {blank[0] + 1}")
     for col in (c for c in values if c in pf.columns):
-        number = pd.to_numeric(pf[col], errors="coerce").astype(float)
+        number = pf[col].map(_number).astype(float)
         bad = np.flatnonzero(~np.isfinite(number))
         if bad.size:
             given = pf[col].iloc[bad[0]]
-            where = ", ".join(str(pf[c].iloc[bad[0]]) for c in key if c in pf.columns)
-            what = "blank" if pd.isna(given) else f"{str(given)!r}, not a finite number"
+            where = ", ".join(quoted(pf[c].iloc[bad[0]]) for c in key if c in pf.columns)
+            what = "blank" if pd.isna(given) else f"{quoted(given)!r}, not a finite number"
             more = f" (and {bad.size - 1} more)" if bad.size > 1 else ""
             raise ContractError(f"{label}: {col} at {where} (data row {bad[0] + 1}) is {what}{more}")
+        pf[col] = number
+    return pf
 
 
-def check_pf_buses(pf: pd.DataFrame, label: str) -> None:
+def check_pf_buses(pf: pd.DataFrame, label: str) -> pd.DataFrame:
     """``check_pf_rows`` for a bus export, which also lists each bus once and
-    gives none a voltage of 0 or so near it that the relative error overflows. Buses are named as the file names them."""
-    check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
+    gives none a voltage of 0, or so near it that the relative error
+    overflows. Buses are named as the file names them."""
+    pf = check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
     if "bus_name" not in pf.columns:
-        return
+        return pf
     twice = pf["bus_name"][pf["bus_name"].duplicated()].unique()
     if len(twice):
-        raise ContractError(f"{label}: bus_name {', '.join(map(str, twice))} is listed more than once")
+        raise ContractError(f"{label}: bus_name {listed(twice)} is listed more than once")
     if "vm_pu" not in pf.columns:
-        return
-    zero = np.flatnonzero(pd.to_numeric(pf["vm_pu"]).abs() < np.finfo(float).tiny)
+        return pf
+    zero = np.flatnonzero(pf["vm_pu"].abs() < np.finfo(float).tiny)
     if zero.size:  # the relative error has no finite value there
-        raise ContractError(f"{label}: vm_pu at {pf['bus_name'].iloc[zero[0]]} is {pf['vm_pu'].iloc[zero[0]]:g}: "
+        raise ContractError(f"{label}: vm_pu at {quoted(pf['bus_name'].iloc[zero[0]])} is {pf['vm_pu'].iloc[zero[0]]:g}: "
                             "a de-energised bus cannot be compared")
+    return pf
 
 
 def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
@@ -79,12 +112,12 @@ def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
         # A hand-exported CSV with the wrong header otherwise fails as a bare
         # KeyError naming only the first column pandas happened to reach.
         raise ContractError(f"PowerFactory CSV missing required columns: {missing}")
-    check_pf_buses(pf, _label(pf_csv))
+    pf = check_pf_buses(pf, _label(pf_csv))
     pf = pf.set_index("bus_name")
     if set(pf.index) != set(lf.bus.index):
         raise ContractError(
-            f"bus set mismatch: only-pandapower={sorted(set(lf.bus.index) - set(pf.index))} "
-            f"only-powerfactory={sorted(set(pf.index) - set(lf.bus.index))}"
+            f"bus set mismatch: only-pandapower={listed(set(lf.bus.index) - set(pf.index))} "
+            f"only-powerfactory={listed(set(pf.index) - set(lf.bus.index))}"
         )
     out = pd.DataFrame(index=lf.bus.index.copy())
     out["vm_pu_pp"] = lf.bus["vm_pu"]
@@ -134,7 +167,7 @@ def _branch_indexed(df, side):
         # fan the alignment out instead of failing.
         raise ContractError(
             f"duplicate branch keys in {side}: "
-            f"{sorted(set(out.index[out.index.duplicated()]))}"
+            f"{listed(set(out.index[out.index.duplicated()]))}"
         )
     return out
 
@@ -156,13 +189,12 @@ def compare_branch_flows(lf, pf_csv, p_tol=0.01, q_tol_mvar=5.0) -> pd.DataFrame
     if not lf.converged:
         raise ContractError("LF result not converged — nothing to compare")
     pf = read_pf_csv(pf_csv)
-    check_pf_rows(pf, BRANCH_KEY, BRANCH_VALUES, _label(pf_csv))
-    pf = _branch_indexed(pf, "PowerFactory")
+    pf = _branch_indexed(check_pf_rows(pf, BRANCH_KEY, BRANCH_VALUES, _label(pf_csv)), "PowerFactory")
     pp_ = _branch_indexed(lf.branch_flow, "pandapower")
     if set(pf.index) != set(pp_.index):
         raise ContractError(
-            f"branch set mismatch: only-pandapower={sorted(set(pp_.index) - set(pf.index))} "
-            f"only-powerfactory={sorted(set(pf.index) - set(pp_.index))}"
+            f"branch set mismatch: only-pandapower={listed(set(pp_.index) - set(pf.index))} "
+            f"only-powerfactory={listed(set(pf.index) - set(pp_.index))}"
         )
     out = pd.DataFrame(index=pp_.index.copy())
     out["p_from_mw_pp"] = pp_["p_from_mw"]

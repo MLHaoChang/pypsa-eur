@@ -34,6 +34,7 @@ from gridspine.readback.pf_compare import (
     check_pf_rows,
     compare_branch_flows,
     compare_lf,
+    listed,
     read_pf_csv,
 )
 from gridspine.schema.contracts import ContractError
@@ -134,7 +135,7 @@ def dgs_name_map(names: pd.DataFrame) -> tuple[dict, dict]:
 
 
 def _unmapped(kind: str, names) -> ContractError:
-    return ContractError(f"PowerFactory {kind} name(s) not in the DGS export: {sorted(map(str, names))}")
+    return ContractError(f"PowerFactory {kind} name(s) not in the DGS export: {listed(names)}")
 
 
 def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
@@ -149,7 +150,7 @@ def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
         return lf, bus_csv, branch_csv, None
     bus_map, branch_map = dgs_name_map(pd.read_csv(names_path, dtype=str, keep_default_na=False))
     pf = read_pf_csv(bus_csv, dtype={"bus_name": str})  # a DGS name like "001" stays text
-    check_pf_buses(pf, Path(bus_csv).name)
+    pf = check_pf_buses(pf, Path(bus_csv).name)
     bus = lf.bus
     if "bus_name" in pf.columns:
         key = pf["bus_name"].astype(str).str.strip()
@@ -163,8 +164,8 @@ def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
     if branch_csv is None:
         return dataclasses.replace(lf, bus=bus), bus_buf, None, not_compared
     br = read_pf_csv(branch_csv, dtype={DGS_BRANCH_COL: str, "ckt": str})
-    check_pf_rows(br, [DGS_BRANCH_COL] if DGS_BRANCH_COL in br.columns else BRANCH_KEY, BRANCH_VALUES,
-                  Path(branch_csv).name)
+    br = check_pf_rows(br, [DGS_BRANCH_COL] if DGS_BRANCH_COL in br.columns else BRANCH_KEY, BRANCH_VALUES,
+                       Path(branch_csv).name)
     flow = lf.branch_flow
     if DGS_BRANCH_COL in br.columns:
         key = br.pop(DGS_BRANCH_COL).astype(str).str.strip()
