@@ -877,3 +877,14 @@ describe('adequacy loops 04: a not-confident finish', () => {
     expect(chip.textContent).not.toMatch(/met/i)
   })
 })
+
+describe('the plan without a cap', () => {
+  it('reads "no cap" in the table, not 10000', async () => {
+    const [first, ...rest] = MET.iterations
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, iterations: [{ ...first, eps_permyriad: 10_000 }, ...rest] })
+    await openPanel()
+    expect(await screen.findByRole('cell', { name: 'no cap' })).toBeTruthy()
+    expect(screen.queryByRole('cell', { name: '10000' })).toBeNull()
+  })
+})

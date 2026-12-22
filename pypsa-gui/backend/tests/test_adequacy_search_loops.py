@@ -83,13 +83,15 @@ def test_the_coupling_loop_gives_one_answer_at_every_size(loop):
 CHEAP = dict(capital_cost=1000.0)            # building is always cheaper than shedding
 
 
-def test_no_cap_is_proposed_when_the_plan_without_one_meets_the_target(loop, client):
-    out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, restore="final")
+@pytest.mark.parametrize("unset", [None, 0.0])
+def test_no_cap_is_proposed_when_the_plan_without_one_meets_the_target(loop, client, unset):
+    out = loop(_network(**CHEAP), COUPLING, target_lole_h=10.0, restore="final",
+               config={"ens_cap_permyriad": unset})
     assert out["status"] == "met"
     assert out["eps_star"] is None and out["final"]["mc"]["lole_hours"] <= 10.0
     assert "no energy cap is needed" in out["verdict"].lower()
     assert "10,000" not in out["verdict"] and "10000" not in out["verdict"]
-    assert client.get("/api/simulation/solver_config").json()["ens_cap_permyriad"] is None
+    assert client.get("/api/simulation/solver_config").json()["ens_cap_permyriad"] == unset
     assert out["base_restored"] is True
 
 

@@ -617,7 +617,10 @@ export function LoopPanel() {
                     <tr key={`${i}:${r.eps_permyriad}`}
                         className="border-t border-border/50 align-top"
                         data-testid={`loop-iter-${i}`}>
-                      <td className="py-0.5 pr-3 text-right">{compact(r.eps_permyriad)}</td>
+                      {/* 10,000‱ is all of the demand: the plan without a cap. */}
+                      <td className="py-0.5 pr-3 text-right whitespace-nowrap">
+                        {r.eps_permyriad >= 10_000 ? 'no cap' : compact(r.eps_permyriad)}
+                      </td>
                       <td className="py-0.5 pr-3 font-sans">
                         {rowSolveWords(r, rows[i + 1])}
                       </td>

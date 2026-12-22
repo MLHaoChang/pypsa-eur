@@ -32,7 +32,7 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 | `harness/run_loops.engine_applied` | none: with no standard needed, nothing is held |
 | `run_evidence`, `assistant_activity`, `harness/activity_history`, `job_adapters` | none: no new status word |
 | `study_chain/feedback.py`, `eh_study.py` | none: neither reads this status |
-| both loop panels | start row, value solved again, one total of solves |
+| both loop panels | start row, value solved again, one total of solves; the cap loop's table reads "no cap" for the plan without one |
 
 The gate's stored copies hold no rows, so it cannot tell whether an old `unreachable` had solved the strictest value. All of them ask for a new run.
 
