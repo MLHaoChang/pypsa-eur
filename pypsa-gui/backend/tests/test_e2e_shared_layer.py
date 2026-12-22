@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
+# ruff: noqa: F811 - pytest fixtures are imported, then named as parameters
 """Regressions found by the shared-layer end-to-end walk
 (.scratch/walkthroughs/e2e-2026-12-22/shared/)."""
 
@@ -35,7 +36,7 @@ from tests.test_viewer_role_gate import _grant, _member, as_user  # noqa: F401 -
 # ── the assistant ────────────────────────────────────────────────────────
 
 
-def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):  # noqa: F811
+def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):
     session = chat_service.ChatSession(owner_user_id="u")
     started, release, calls, frames = threading.Event(), threading.Event(), [], []
 
@@ -76,8 +77,8 @@ def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):
 def test_a_pasted_line_separator_keeps_the_chat_readable(
     project,
     seeded_identity,
-    char,  # noqa: F811
-):  # noqa: F811
+    char,
+):
     session = _owned(seeded_identity)
     _turn(session, f"pasted{char}text", _text_turn("first"))
     _turn(session, "second", _text_turn("second"))
@@ -138,7 +139,7 @@ def test_the_undo_card_holds_the_netcdf_lock(
 
 
 @pytest.fixture
-def shared(client, api_project, _auth_db, seeded_identity, as_user):  # noqa: F811
+def shared(client, api_project, _auth_db, seeded_identity, as_user):
     """`Shared`, open for its owner, with one viewer and one editor."""
     _, session_local = _auth_db
     api_project("Shared")
@@ -213,8 +214,8 @@ def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
 def test_a_report_is_refused_for_a_project_that_is_not_open(
     client,
     site,
-    tmp_projects_dir,  # noqa: F811
-):  # noqa: F811
+    tmp_projects_dir,
+):
     site(build_network(), name="Bproj")  # never solved
     _solved_site(client, site, "Aproj")  # the open project
     for route in ("reports", "reports/generate"):
