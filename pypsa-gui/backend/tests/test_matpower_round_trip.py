@@ -53,6 +53,7 @@ def _pair(**transformer):
     [
         {},
         {"tap_ratio": 0.95},
+        {"tap_ratio": 0.0},  # read as 1, as PyPSA's flow reads it
         {"tap_ratio": 0.95, "tap_side": 1},
         {"tap_ratio": 1.05, "phase_shift": 30.0},
         {"tap_ratio": 1.05, "phase_shift": 30.0, "tap_side": 1},
@@ -176,7 +177,7 @@ def test_a_file_that_holds_everything_says_nothing(client):
     assert (
         json.loads(got.headers["x-not-carried"]) == {}
         and "Not in this file" not in got.text
-    assert "Demand is missing" not in got.text
+        and "Demand is missing" not in got.text
     )
 
 
