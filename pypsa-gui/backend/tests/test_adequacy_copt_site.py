@@ -248,17 +248,29 @@ def test_a_site_without_a_unit_of_its_own_gets_the_grids_figure():
 
 
 @pytest.mark.parametrize(
-    "link, grid, grid_load, step",
+    "link, grid, grid_load, step, efficiency",
     [
-        (12.0, 30.0, 5.0, None),
-        (12.5, 30.0, 5.0, 1.0),
-        (12.0, 30.5, 5.0, 1.0),
-        (12.0, 30.0, 5.25, 1.0),
-        (256.0, 300.0, 5.0, 2.0),
-    ],
+        (*case, 1.0)
+        for case in [
+            (12.0, 30.0, 5.0, None),
+            (12.5, 30.0, 5.0, 1.0),
+            (12.0, 30.5, 5.0, 1.0),
+            (12.0, 30.0, 5.25, 1.0),
+            (256.0, 300.0, 5.0, 2.0),
+        ]
+    ]
+    + [(20.0, 30.0, 5.0, 1.0, 0.5)],
 )
-def test_a_rounded_import_is_said(link, grid, grid_load, step):
-    said = _said(link=(link, 1.0, 0.02), supply=[(grid, 0.04)], grid_load=grid_load)
+def test_a_rounded_import_is_said(link, grid, grid_load, step, efficiency):
+    def change(n):
+        n.links["efficiency"] = efficiency
+
+    said = _said(
+        link=(link, 1.0, 0.02),
+        supply=[(grid, 0.04)],
+        grid_load=grid_load,
+        change=change,
+    )
     rounded = [t for s, t, _n in said if s == "import_rounded"]
     assert rounded == ([] if step is None else [
         f"The power from the grid is counted in whole steps of {step:g} MW, rounded "
@@ -343,6 +355,19 @@ def test_the_link_has_its_own_row_and_is_ranked_once(monkeypatch):
     both = [*engines, ("tie", "A"), ("tie", "B")]
     assert rows(sweep, edited=True) == rows(sweep, edited=None) == both
     assert rows({**sweep, "status": "aborted"}) == both
+    # Only the link's own class A row goes: not a unit of the same name, nor a stress condition.
+    mode["name"] = "engine_0"
+    assert rows(sweep) == sorted([*engines, ("engine_0", "B"), ("tie", "A")])
+    mode["name"] = "tie"
+    other = {
+        "name": "tie",
+        "failure_class": "C",
+        "component_class": "Link",
+        "mode_id": "c",
+    }
+    sweep["rows"].append({"failure_mode": other, "delta_eue_mwh": 1.0})
+    assert rows(sweep) == [*engines, ("tie", "B"), ("tie", "C")]
+    sweep["rows"].pop()
     mode["name"] = "another"
     assert rows(sweep) == [("another", "B"), *engines, ("tie", "A")]
 
@@ -398,6 +423,8 @@ def test_the_worksheet_says_what_a_studys_rows_count_too():
     # A study from before has no sentences to show.
     study["class_a"].pop("scope")
     assert modes(study)["per_mode"] and "scope" not in modes(study)
+    study["class_a"] = None
+    assert "scope" not in modes(study)
 
 
 @pytest.mark.parametrize(
@@ -627,3 +654,21 @@ def test_the_run_differs_only_where_the_grid_has_units_of_its_own(grid, said):
     ids = [s["id"] for s in scope_statements(n, loop_scope(n), N(areas=[area]))]
     assert ("mc_differs" in ids) is said
     assert statement_texts(None) == []
+
+
+@pytest.mark.parametrize("mw, rounded", [(12.0, None), (12.5, 1.0)])
+def test_a_grid_without_limits_of_its_own_gives_the_links_figure(mw, rounded):
+    import dataclasses
+
+    from services.adequacy.mc_zonal import exact_import_metrics
+
+    link = (mw, 1.0, 0.02)
+    _, _, zonal = copt_endpoint.screened_scope(
+        _site(DIESELS, link=link, supply=BIG), None
+    )
+    firm = tuple(dataclasses.replace(a, grid=None) for a in zonal.areas)
+    out = exact_import_metrics(dataclasses.replace(zonal, areas=firm))
+    assert out["rounded_mw"] == rounded
+    if rounded is None:
+        want = _counted(DIESELS, link, BIG)[0]
+        assert out["lole_hours"] == pytest.approx(want, rel=1e-6)
