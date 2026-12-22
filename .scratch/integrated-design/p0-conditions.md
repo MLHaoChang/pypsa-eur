@@ -101,3 +101,13 @@ Shots (small, real API or mocked route): reached (Guided light, Expert dark), no
 ## Finance gatekeeper, arrived after the hand-off
 
 The battery's investment is the sum of its parts, never worked back from the yearly cost: 213,927.9 EUR/MW + 4 h x 189,861.0 EUR/MWh = 973,371.9 EUR/MW, 4.867 m EUR for 5 MW, 2025 money. `candidates.upfront_per_mw` already gives this figure, but it adds the parts itself: read them through `finance_case._parts` instead, and pin 973,371.9 in a test. The yearly cost is 95,626.8 plus 722 fixed O&M; the row's `discount_rate` is not the rate behind it.
+
+## Planning lead (3), last message (spec branch @1365fa52)
+
+- Where K1 to K15 and R1 to R12 differ, GK A2 decides on what a figure means; send the lead a line on a real conflict. Until GK A2 clears them, build the store's reading, freshness and refusal rules, and keep the record's fields in one place.
+- P0 fills one main baseline; the other two stay empty with a reason.
+- "Reliability goal reached" needs a settled range whose upper end includes the hours not judged.
+- Island rule: the proposed design keeps it; sets that break it stay on the curve, marked with the number needed.
+- Agreed: one candidate per purchase year, CO2 as an index of the site, common causes as a group name. The share of failures in the group is still missing (R9).
+- Use the shortfall figures in `spec.md`, not the ones with the old transformer value.
+- Tell the lead when the record's fields no longer change: the microgrid slice (T1) waits for that.
