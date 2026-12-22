@@ -1880,6 +1880,14 @@ class Result:
                 "a share has the same reference in every row of a period",
             )
 
+        counted: dict[tuple, frozenset] = {}
+        for i in (i for r in rows for i in r.indices if i.state == JUDGED):
+            same = frozenset(i.counted)
+            _need(
+                counted.setdefault((*i.scope, i.period), same) == same,
+                "a figure counts the same outages in every row of a period",
+            )
+
         def shares(some: Iterable[Evaluated]) -> set[float | None]:
             return {
                 i.covered
@@ -2087,6 +2095,10 @@ class Result:
         before = {(*i.scope, i.period): i for i in up.row.indices}
         for i in up.confirmed.indices:
             was = before.get((*i.scope, i.period))
+            _need(
+                was is None or was.state != JUDGED or set(was.sized) == set(i.sized),
+                "the confirmation shows the effects of known size of the chosen set",
+            )
             if was is not None and was.proof is not None:
                 # A load flow of the answer alone judges what was left open, and changes nothing else.
                 free = {"low", "high", "covered", "unjudged"}

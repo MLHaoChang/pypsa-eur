@@ -729,9 +729,8 @@ def test_an_exact_figure_with_something_open_may_change_inside_its_range():
         with refused("exact stays inside its range"):
             on(open_, R(found, causes=(), **ends))
     # What the figure is stays the same.
-    for change in (dict(proof="another formula"), dict(counted=("unit",))):
-        with refused("exact is the same"):
-            on(open_, R(found, **change))
+    with refused("exact is the same"):
+        on(open_, R(found, proof="another formula"))
     # An end that differs only by rounding is the same end.
     near = index(0.3, 0.3, 0.1 + 0.2 + 0.7, unjudged=_unjudged(0.7), **exact)
     for value in (1.0 + 1e-12, 0.3 - 1e-13):
@@ -769,6 +768,97 @@ def test_what_a_battery_does_may_change_only_with_what_was_open():
     for change in (dict(beside=other), dict(value=1.01), calm):
         with refused("exact is the same"):
             on(closed, R(closed, **change))
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_the_confirmation_shows_the_effects_of_known_size_of_the_chosen_set(exact):
+    def figure(value, low, high, *sized):
+        if not exact:
+            return index(value, low, high, sized=sized)
+        # An exact figure is as wide as the sizes.
+        ends = dict(low=value, high=value + sum(x.adds for x in sized))
+        return index(value, **ends, sized=sized, draws=None, proof="closed form")
+
+    ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+    sets = [row(u, figure(*r, BREAKER)) for u, r in zip(SETS, ranges)]
+    up = upgrade(sets, C.PROVEN, 2, confirm=True)
+    result(up=up)
+    fresh = {} if exact else dict(draws=FRESH)
+    smaller, other = R(BREAKER, adds=0.0), R(BREAKER, id="another")
+    for sized in ((), (smaller,), (BREAKER, other)):
+        with refused("the effects of known size of the chosen set"):
+            result(up=R(up, confirmed=row(G, R(figure(*HIT, *sized), **fresh))))
+
+
+def test_the_confirmation_may_size_an_effect_where_the_search_judged_nothing():
+    late = dict(name="eens", unit="MWh/yr")
+    sized, nothing = index(*HIT, sized=(BREAKER,), **late), not_judged(**late)
+
+    def confirm(searched, after):
+        ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+        sets = [row(u, index(*r), searched) for u, r in zip(SETS, ranges)]
+        up = upgrade(sets, C.PROVEN, 2)
+        fresh = up.confirmed.indices[0]
+        result(up=R(up, confirmed=row(G, fresh, after)))
+
+    confirm(nothing, nothing)
+    confirm(nothing, R(sized, draws=FRESH))
+    # A figure the search has does not lose its effects by not being judged.
+    with refused("the effects of known size of the chosen set"):
+        confirm(sized, nothing)
+
+
+def test_the_effects_of_known_size_may_differ_from_set_to_set():
+    first, *rest = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    result([row(NOTHING, R(first.indices[0], sized=(BREAKER,))), *rest])
+
+
+def test_every_row_counts_the_same_outages():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    result(sets)
+    less = dict(counted=("unit",))
+    result(
+        [row(u, index(*MISS if k < 2 else HIT, **less)) for k, u in enumerate(SETS)],
+        baseline=baseline(
+            C.FIRST_DIMENSIONED, "note", row(NOTHING, index(*MISS, **less))
+        ),
+    )
+    # The order says nothing.
+    turned = R(sets[5].indices[0], counted=("grid", "unit"))
+    result([*sets[:5], row(SETS[5], turned)])
+    up = upgrade(sets, C.PROVEN, 2)
+    short = R(up.confirmed.indices[0], **less)
+    for kw in (
+        # The cheaper sets lose only because more is counted against them.
+        dict(sets=[*sets[:2], *(row(u, index(*HIT, **less)) for u in SETS[2:])]),
+        dict(sets=[row(NOTHING, index(*MISS, **less)), *sets[1:]]),
+        dict(up=R(up, confirmed=row(G, short))),
+        dict(
+            baseline=baseline(
+                C.FIRST_DIMENSIONED, "n", row(NOTHING, index(*MISS, **less))
+            )
+        ),
+    ):
+        with refused("counts the same outages"):
+            result(**kw)
+
+
+def test_two_figures_and_two_periods_may_count_different_outages():
+    """An outage type that is in the inputs of one figure and not of another, such as the export of the site."""
+    late = dict(name="eens", unit="MWh/yr", counted=("unit",))
+    sets = [
+        row(u, index(*r), index(*r, **late))
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+    result(sets, baseline=baseline(C.FIRST_DIMENSIONED, "note", sets[0]))
+    site = R(SITE, periods=(C.Period("a", 3), C.Period("b", 5)))
+    ways = dict(a=("unit", "grid"), b=("unit",))
+    sets = [
+        row(u, *(index(*r, period=p, counted=x) for p, x in ways.items()), site=site)
+        for u, r in zip(SETS, (MISS, MISS, HIT, HIT, HIT, HIT))
+    ]
+    passed = (check(period="a"), check(period="b"))
+    result(sets, site=site, compliance=compliance(design(G), checks=passed))
 
 
 def test_the_confirmation_has_no_fewer_draws_and_no_less_confidence():
