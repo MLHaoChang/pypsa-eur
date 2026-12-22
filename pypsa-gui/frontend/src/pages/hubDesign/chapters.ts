@@ -19,8 +19,9 @@ export type ChapterId = Exclude<ResultsGroup, 'summary'>
 
 /** Where a tile's detail is: a Results tab, the campus panel, or a Guided step. */
 export type ChapterOpen =
-  /** `report`: land on the Expert reference-design report, not only the tab. */
-  | { panel: 'results'; tab: ResultsTab; report?: boolean }
+  /** `report`: land on the Expert reference-design report, not only the tab.
+   *  `section`: the tab's own section; without it Investment lands on Participants. */
+  | { panel: 'results'; tab: ResultsTab; section?: string; report?: boolean }
   | { panel: 'campusStudy' | 'campusResults' }
   | { step: 'goal' }
 
@@ -132,7 +133,7 @@ export const equityNpvLine = (value: number, currency: string): string =>
   `${figureName('equity_npv')}: ${signedMoney(value, currency)}`
 
 function investment({ study, report }: ChapterInputs['investment']): Omit<ChapterTile, 'id' | 'group'> {
-  const open: ChapterOpen = { panel: 'results', tab: 'investment' }
+  const open: ChapterOpen = { panel: 'results', tab: 'investment', section: 'case' }
   const lead = 'What the design is worth'
   const label = figureName('project_npv')
   if (study?.status === 'running') {

@@ -126,7 +126,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
     if ('step' in o) { setStep(o.step, { user: true }); return }
     const ui = useUIStore.getState()
     ui.setSlidePanel(o.panel)
-    if (o.panel === 'results') ui.requestResultsTab(o.tab)
+    if (o.panel === 'results') ui.requestResultsTab(o.tab, o.section)
   }
 
   return (

@@ -33,7 +33,7 @@ describe('chapterTiles', () => {
       expect(tile.reason).toBeTruthy()
     }
     expect(t.reliability.open).toEqual({ step: 'goal' })
-    expect(t.investment.open).toEqual({ panel: 'results', tab: 'investment' })
+    expect(t.investment.open).toEqual({ panel: 'results', tab: 'investment', section: 'case' })
     expect(t.grid_plan.open).toEqual({ panel: 'campusStudy' })
     expect(t.operation.open).toEqual({ panel: 'results', tab: 'dispatch' })
   })

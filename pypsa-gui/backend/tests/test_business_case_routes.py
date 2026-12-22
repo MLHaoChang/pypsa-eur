@@ -1349,3 +1349,35 @@ def _with_owner(report: dict, owner: str | None) -> dict:
     if owner is not None:
         prov["owner"] = owner
     return out
+
+
+def test_an_edit_that_keeps_the_run_adds_the_cases_reason_to_the_blocks_own(
+    client, install_network, monkeypatch
+):
+    """GK I2: the block keeps its own `changed` entries and adds its investment case, once;
+    a key that cannot be read now keeps its own reason."""
+    import routers.results as R
+    from services.provenance_graph import runs
+
+    _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    current = R._ic_current_assumptions()
+
+    def now() -> tuple:
+        st = client.get(BC_URL).json()["staleness"]
+        return st["stale"], st["changed"], st["reason"]
+
+    assert now() == (False, [], None)
+    monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
+    assert now() == (True, ["investment_case"], "inputs_changed")
+    monkeypatch.setattr(R, "_bc_raw", lambda: {"edited": True})
+    both = ["business_case_inputs", "investment_case"]
+    assert now() == (True, both, "inputs_changed")
+    # The key itself moved too: the case is named once.
+    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("other", {}), None))
+    assert now() == (True, both, "inputs_changed")
+    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (None, "no_solved_network"))
+    assert now() == (True, ["business_case_inputs"], "no_solved_network")
+    assert current[0] is not None  # the premise of the first three

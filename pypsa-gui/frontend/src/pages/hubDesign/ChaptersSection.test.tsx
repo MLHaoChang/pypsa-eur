@@ -39,7 +39,7 @@ function mount(reliability: ChapterInputs['reliability'] = RELIABILITY) {
 const kpi = (id: string) => screen.getByTestId(`hub-chapter-${id}-kpi`)
 
 beforeEach(() => {
-  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null })
+  useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', resultsTabRequest: null, resultsSectionRequest: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ status: 'done' } as never)
   vi.mocked(financeApi.getReport).mockResolvedValue({ npv_at_wacc: null,
@@ -71,6 +71,7 @@ describe('ChaptersSection', () => {
     await user.click(await screen.findByTestId('hub-chapter-investment-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     await user.click(screen.getByTestId('hub-chapter-grid_plan-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
   })

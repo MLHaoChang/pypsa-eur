@@ -61,7 +61,7 @@ const LCOE = withLcoe(LCOE_READY).cards.find(c => c.id === 'lcoe') as HeadlineCa
 beforeEach(() => {
   vi.mocked(useProjectFlow).mockReturnValue({ flow: null } as unknown as ReturnType<typeof useProjectFlow>)
   useUIStore.setState({ currentProject: 'Demo', activeSlidePanel: 'hubDesign', uiMode: 'guided',
-    resultsTabRequest: null, ehReportRequest: false, flowReturn: null })
+    resultsTabRequest: null, resultsSectionRequest: null, ehReportRequest: false, flowReturn: null })
   useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'results' })
   vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
     { status: 'done', archetype: 'weak_flexible', report: REPORT, edited_since_study: false } as never)
@@ -299,6 +299,7 @@ describe('Results headline', () => {
     await user.click(await screen.findByTestId('hub-results-npv-open'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().resultsTabRequest).toBe('investment')
+    expect(useUIStore.getState().resultsSectionRequest).toBe('case')
     expect(useUIStore.getState().flowReturn).not.toBeNull()
   })
 })

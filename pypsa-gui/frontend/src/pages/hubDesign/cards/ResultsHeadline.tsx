@@ -69,7 +69,7 @@ const tabLabel = (tab: string): string | null => TABS.find(t => t.id === tab)?.l
 function openTile(open: ChapterOpen, setStep: ReturnType<typeof useHubDesignStore.getState>['setStep']) {
   if ('step' in open) { setStep(open.step, { user: true }); return }
   if (open.panel === 'results') {
-    showResultsTab(open.tab, { from: 'Results' })
+    showResultsTab(open.tab, { section: open.section, from: 'Results' })
     if (open.report) useUIStore.getState().requestEhReport()
   }
 }
