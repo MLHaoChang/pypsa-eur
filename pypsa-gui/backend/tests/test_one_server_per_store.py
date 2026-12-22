@@ -99,13 +99,14 @@ def test_same_database_with_another_projects_folder(tmp_path, hold_elsewhere):
         app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p2")
 
 
-def test_same_projects_folder_with_another_database(tmp_path, hold_elsewhere):
+def test_same_projects_folder_with_another_database(tmp_path, hold_elsewhere, caplog):
     """And the refused start gives back the database lock it already took."""
     other = hold_elsewhere(_url(tmp_path / "a.db"), tmp_path / "p")
     with pytest.raises(app_workers.StoreRefused, match="projects folder"):
         app_workers.hold_project_store(_url(tmp_path / "b.db"), tmp_path / "p")
     assert app_workers._HELD == {}
     assert "projects folder" in app_workers.startup_refusal()
+    assert "Two servers" not in caplog.text  # refused, so only one runs
     hold_elsewhere(
         _url(tmp_path / "b.db"), tmp_path / "p3"
     )  # another process may have it
@@ -165,6 +166,16 @@ def test_a_second_start_in_one_process_passes(tmp_path):
     app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
     app_workers.hold_project_store(_url(tmp_path / "b.db"), tmp_path / "q")
     assert len(app_workers._HELD) == 4
+
+
+def test_a_refused_second_start_keeps_the_lock_of_the_first(tmp_path, hold_elsewhere):
+    """It gives back what it took itself, not what this process already held."""
+    app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "p")
+    held = set(app_workers._HELD)
+    hold_elsewhere(_url(tmp_path / "b.db"), tmp_path / "q")
+    with pytest.raises(app_workers.StoreRefused, match="projects folder"):
+        app_workers.hold_project_store(_url(tmp_path / "a.db"), tmp_path / "q")
+    assert set(app_workers._HELD) == held
 
 
 def test_lock_files_do_not_collide_with_a_durable_store(tmp_path):

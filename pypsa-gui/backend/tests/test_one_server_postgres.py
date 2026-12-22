@@ -309,6 +309,13 @@ def test_a_database_that_never_starts_is_refused(tmp_path, monkeypatch):
     assert "Another PyPSA Studio server" not in str(refused.value)
 
 
+def test_a_database_that_fails_is_not_called_in_use(cluster, tmp_path, monkeypatch):
+    monkeypatch.setattr(postgres_store_lock, "UNREACHABLE_WAIT_S", 0.5)
+    monkeypatch.setattr(postgres_store_lock, "_LOCK", text("SELECT no_such_function()"))
+    with pytest.raises(app_workers.StoreRefused, match="Cannot reach the Postgres"):
+        app_workers.hold_project_store(cluster.url(), tmp_path / "p")
+
+
 class SilentProxy:
     """Forwards to Postgres until frozen; then it stays connected and says nothing."""
 
