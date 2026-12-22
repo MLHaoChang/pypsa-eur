@@ -1,6 +1,10 @@
-# E1-20 (A): a unit with a minimum up time is forced to run at the start of every plan
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# E1-20: a unit with a minimum up time is forced to run at the start of every plan
 
 Status: ready-for-agent
+Rank: A
 
 Found by GK A2 (14) during the review of E1-09.
 
