@@ -3,7 +3,7 @@
 
 # 29 Convert equipment costs to the project's money year
 
-Status: ready-for-agent; start after #3066 is on master
+Status: in work, session_01G7qCukNfgbpLViZtNFjtfW; waits for the finance gatekeeper and for #3066
 Size: S to M
 Review: finance gatekeeper, second pass; the owner sees the table before the merge
 Blocked by: #3066 (changes the same place in `routers/results.py`)
@@ -28,3 +28,7 @@ Blocked by: #3066 (changes the same place in `routers/results.py`)
 - No rate: refused, by name. A cost without a money year: unchanged and named.
 - Two runs in a row give the same figures.
 - A template whose costs already share one money year is byte-identical.
+
+## Files the builder expects to change
+
+`services/results/finance_case.py`, `services/finance/case.py`, `business_case.py` (`_to_base` only), `report.py`, `export_xlsx.py`, `routers/results.py`, `CampusInvestmentSection.tsx`, `results/investment/financeModel.ts`; words in `reference_apply.py`, `flow_service.py`, `models/finance.py`, `eh_ipp.py`. Issue 06 leaves these functions alone until this is on master.
