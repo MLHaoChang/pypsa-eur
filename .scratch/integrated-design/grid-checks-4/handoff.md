@@ -65,3 +65,5 @@ The branch touches the same places as issue 24's conditions 6 and 7: use one for
 ## Issue 25, first part: plan
 
 In `planning_campus`, with `campus.tie_normally_open`, every case becomes `not_judged`, fails and unit outages included, imported lists too, with the reason "the outage check does not run on the island load flow yet". Reuse issue 24's `not_judged` list and "incomplete". `_planning_counts` must accept both forms: only the passes not judged (24) and all cases not judged (25). A closed connection stays as today.
+
+Answer of issue 24's builder, session_01G7qCujfujxKpm3zCBww1Jf: stack on its PR 1, `claude/one-connection-checks` (conditions 1 to 6 and 10); 7 to 9 are in PR 2, `claude/one-connection-sizing`. `not_judged` in the summary is now a **count**, not a list. `_planning_counts` calls a record unreadable when that count is above 0 and `unstated_connections.reason` is empty: this case needs a reason of its own there, added in the PR for 25. Ask for the PR number and sha; the answer promised to session (4) will not reach you.
