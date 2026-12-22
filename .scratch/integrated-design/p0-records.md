@@ -40,7 +40,7 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | 3: the hours the model covers | `TimeBasis` | `yearly_figures_from_a_part_of_the_year_are_scaled` |
 | 4: an exact figure on fresh draws | `Result._check_confirmed` | `an_exact_figure_is_the_same_in_the_confirmation` |
 | 5: draws and confidence of the confirmation | `Result._check_confirmed` | `the_confirmation_has_no_fewer_draws_and_no_less_confidence` |
-| 6: figures of one row | `Evaluated._check_figures` | `long_and_short_interruptions_…`, `energy_is_missing_exactly_when_hours_are_short`, `the_critical_load_is_no_shorter_than_all_load` |
+| 6: figures of one row | `Evaluated._check_figures` | `long_and_short_interruptions_…`, `energy_is_missing_exactly_when_hours_are_short`, `the_critical_load_is_no_shorter_than_all_load`, `an_exact_figure_is_compared_with_the_range_of_all_load`, `one_outage_of_all_load_can_hold_two_of_the_critical_load` |
 | 7: small ones | `Check`, `Index._check_causes`, `Upgrade.of`, `Result._check_upgrade` | `a_check_does_not_fail_inside_its_limits`, `the_lowest_value_of_a_check_…`, `an_exact_figure_has_no_range_and_no_sampled_cause`, `every_field_refuses_…`, `a_baseline_without_figures_has_none_as_a_simulated_set` |
 | Number of outages not judged until issue 04 | `NOT_YET_JUDGED` | `the_number_of_outages_is_not_judged_yet` |
 | Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
@@ -122,6 +122,7 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 
 - Issue 31 (a battery at the grid connection, a PR of its own) merges before PR 2.
 - GK GridSpine (10): "A breaker or its relay fails to clear a fault" (0.01 per demand, one relay and breaker chain) is one `Sized` line. A trip without a fault (`protection_spurious_trip` in `bop.py`, 0.05 a year, 2 h, for the source bus) becomes an outage state of the bus or a `Sized` line. The 0.1 h a year is the time the bus is out; it equals the hours short only where the load hangs on that one bus. A run that does neither names it in `left_out`.
+- GK A2 (14): an outage of a feeder or transformer in front of the critical load counts in "all load" too, from the same draws; an engine that cannot do that stores "all load" as not judged.
 - The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
 - GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
 - An effect whose size is known for one figure of the goal needs a size in each; 0 is one.

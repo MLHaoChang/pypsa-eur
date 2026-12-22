@@ -10,7 +10,8 @@ neither can one be read from a file.
 * ``Site``: facts, never a template name to branch on. A part it does not have is ``Absent``, with its reason.
 * ``Goal``: any number of targets, one per scope, each with its own state in every row (``target_states``). A target
   has a subject (all load, the critical load, heat, a product, export, the site) and an index; ``INDICES`` says which
-  subjects an index has a meaning for, its unit, and which way is better.
+  subjects an index has a meaning for, its unit, and which way is better. "All load" is the whole electrical load, the
+  critical load included; heat is no part of it.
 * ``Index``: one figure with its range, per period. It comes from draws (``Draws``) or is exact and says why
   (``proof``). One that was not judged, not run or does not apply has a reason and no value, so it never reads as 0.
 * ``target_state``: reached when the whole range is on the right side of the limit, not reached when none of it is,
@@ -1142,13 +1143,25 @@ class Evaluated:
                 index != "lole" or energy is None or (energy > 0) == (own > 0),
                 "energy is missing exactly when hours are short",
             )
-            total = value.get((index, ALL_LOAD, product, duration, period))
+        self._check_critical()
+
+    def _check_critical(self) -> None:
+        """All load contains the critical load, so the critical load is not short while all load is served."""
+        judged = {(*i.scope, i.period): i for i in self.indices if i.state == JUDGED}
+        for i in judged.values():
+            whole = judged.get((i.index, ALL_LOAD, i.product, i.duration, i.period))
+            if whole is None or i.subject != CRITICAL_LOAD or i.duration == SHORT:
+                continue
+            if i.index == "outage_frequency":
+                # One long outage of the whole site can hold several short ones of the critical load.
+                fits = i.duration != ANY_LENGTH or whole.value > 0 or i.value == 0
+            elif i.draws and whole.draws:
+                fits = i.value <= whole.value or _same(i.value, whole.value)
+            else:
+                fits = i.low <= whole.high or _same(i.low, whole.high)
             _need(
-                subject != CRITICAL_LOAD
-                or total is None
-                or own <= total
-                or _same(own, total),
-                "the critical load is no shorter than all load, which contains it",
+                fits,
+                "the critical load is short only while all load is, which contains it",
             )
 
     def _check_lifetime(self) -> None:

@@ -1807,18 +1807,58 @@ def test_energy_is_missing_exactly_when_hours_are_short():
 
 def test_the_critical_load_is_no_shorter_than_all_load():
     for kw in ({}, dict(name="eens", unit="MWh/yr")):
-        some = index(1.0, 0.5, 2.0, **kw)
-        row(G, some, R(some, subject=C.ALL_LOAD))
-        row(G, some, R(some, subject=C.ALL_LOAD, value=1.5))
-        with refused("the critical load is no shorter"):
-            row(G, some, R(some, subject=C.ALL_LOAD, value=0.9))
-        row(
-            G,
-            R(some, value=0.1 + 0.2, low=0.1),
-            index(0.3, 0.1, 2.0, subject=C.ALL_LOAD, **kw),
-        )
-        # Heat is no part of the electrical load.
-        row(G, R(some, subject=C.HEAT), R(some, subject=C.ALL_LOAD, value=0.9))
+        for d in (C.ANY_LENGTH, C.LONG, C.SHORT):
+            some = index(1.0, 0.5, 2.0, duration=d, **kw)
+            whole = R(some, subject=C.ALL_LOAD)
+            row(G, some, whole)
+            row(G, some, R(whole, value=1.5))
+            row(G, R(some, value=0.1 + 0.2, low=0.1), R(whole, value=0.3, low=0.1))
+            # Heat is no part of the electrical load, and another period is compared with its own.
+            row(G, R(some, subject=C.HEAT), R(whole, value=0.9))
+            row(G, some, R(whole, value=0.9, period="b"))
+            if d == C.SHORT:
+                row(G, some, R(whole, value=0.9))
+                continue
+            with refused("critical load is short only while"):
+                row(G, some, R(whole, value=0.9))
+
+
+def test_an_exact_figure_is_compared_with_the_range_of_all_load():
+    whole = index(1.0, 0.5, 2.0, subject=C.ALL_LOAD)
+    exact = dict(draws=None, proof="closed form")
+    row(G, index(2.0, 2.0, 2.0, **exact), whole)
+    row(G, index(3.0, 1.9, 4.0), index(2.0, 2.0, 2.0, subject=C.ALL_LOAD, **exact))
+    near = 0.1 + 0.2
+    of_all = index(0.3, 0.3, 0.3, subject=C.ALL_LOAD, **exact)
+    row(G, index(near, near, near, **exact), of_all)
+    for some, other in (
+        (index(2.1, 2.1, 2.1, **exact), whole),
+        (index(3.0, 2.1, 4.0), index(2.0, 2.0, 2.0, subject=C.ALL_LOAD, **exact)),
+    ):
+        with refused("critical load is short only while"):
+            row(G, some, other)
+
+
+def test_one_outage_of_all_load_can_hold_two_of_the_critical_load(monkeypatch):
+    # No engine can judge the number yet (issue 04); the rule is there for when one can.
+    monkeypatch.setattr(C, "NOT_YET_JUDGED", ())
+    kw = dict(name="outage_frequency", unit="1/yr")
+    two = index(2.0, 1.0, 3.0, **kw)
+    one = index(1.0, 0.5, 2.0, subject=C.ALL_LOAD, **kw)
+    none = index(0.0, 0.0, 1.0, subject=C.ALL_LOAD, **kw)
+    row(G, two, one)
+    row(G, index(0.0, 0.0, 1.0, **kw), none)
+    row(G, R(two, duration=C.LONG), R(none, duration=C.LONG))
+    with refused("critical load is short only while"):
+        row(G, two, none)
+
+
+def test_the_number_of_sets_on_offer_is_a_whole_number_a_reader_can_hold():
+    up = R(result().upgrade, limit=C.SearchLimit(5, "x"))
+    R(up, of=2**53 - 1)
+    for of in (2**53, 10**20, 1e20):
+        with refused("the sets on offer"):
+            R(up, of=of)
 
 
 def test_causes_add_up_and_name_only_what_is_counted():
