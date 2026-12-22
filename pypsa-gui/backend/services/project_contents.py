@@ -235,6 +235,7 @@ NOT_CARRIED: dict[str, str] = {
     "control_settings.json": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     "control_settings.csv": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     # Inside a folder the table carries whole.
+    "solve_check.json": "inside gridspine/run/ (GridSpine coherence 01); a bundle import drops the network path it names",
     "comments.json": "inside reports/",
     "context.json": "inside sites/",
     "generation.json": "inside sites/",

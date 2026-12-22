@@ -19,6 +19,7 @@ import { SkeletonLines } from '../Skeleton'
 import {
   bandKey, fmtFigure, fmtPct, headline, METRIC_UNITS, scoreLine, stressSentence, worstLine,
 } from './timeBaseWords'
+import { failedReadState } from '../ResultState'
 
 export const TIME_BASE_ROOT = 'timeBaseFidelity'
 
@@ -201,7 +202,7 @@ export default function TimeBaseFidelity({ mode }: { mode: 'guided' | 'expert' }
     // A 409 sentence is the server's plain words; anything else reads as unavailable.
     const reason = q.error.status === 409 && q.error.message ? q.error.message : UNAVAILABLE
     return (
-      <ResultState state="unavailable" reason={reason}
+      <ResultState state={failedReadState(q.error)} reason={reason}
         action={{ label: 'Try again', onClick: () => { void q.refetch() } }} />
     )
   }

@@ -1262,7 +1262,7 @@ class SolveQueue:
         authorize anything.
         """
         from routers import simulation as sim
-        from services import gridspine_service
+        from services import gridspine_service, saved_solve
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()
@@ -1304,7 +1304,7 @@ class SolveQueue:
                 status = "aborted"
                 log_queue.put("gridspine study aborted")
             else:
-                error = f"{type(exc).__name__}: {exc}"
+                error = saved_solve.sentence(exc)
                 log_queue.put(f"gridspine study failed: {error}")
                 logger.exception("solve_queue: gridspine job %s failed", job.id)
         finally:
@@ -1318,6 +1318,7 @@ class SolveQueue:
         stop event is read between the run's stages."""
         from routers import simulation as sim
         from services import campus_electrical_service as ce
+        from services import saved_solve
 
         stop_event = threading.Event()
         log_queue = sim.BufferedLogQueue()
@@ -1345,8 +1346,7 @@ class SolveQueue:
                 status = "aborted"
                 log_queue.put("campus electrical study aborted")
             else:
-                detail = getattr(exc, "detail", None)
-                error = f"{type(exc).__name__}: {detail if detail is not None else exc}"
+                error = saved_solve.sentence(exc)
                 log_queue.put(f"campus electrical study failed: {error}")
                 logger.exception("solve_queue: campus job %s failed", job.id)
         finally:

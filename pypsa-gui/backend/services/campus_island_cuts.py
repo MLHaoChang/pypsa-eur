@@ -205,12 +205,15 @@ def refresh_ratings(project) -> list[dict]:
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout
 
+    nc = ce._network(project)
+    solve = ce.checked_solve(project, nc)
     with ce._netcdf_lock():
         try:
             layout = ce.project_layout(project)
         except dc_layout.DcLayoutError as exc:
             raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-        draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
+        draft = ce.cs.draft_from_project(nc, island=island, layout=layout).spec["campus"]
+    ce._solve_unchanged(project, nc, solve)
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
         drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
@@ -460,6 +463,8 @@ def _run_job(project, user_id, settings, record, project_id) -> None:
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         logger.exception("campus island cuts job failed")
         detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__
+        if isinstance(detail, dict) and detail.get("message"):
+            detail = detail["message"]
         with _LOCK:
             record.update(state="failed", finished_at=time.time(), error=str(detail), message="failed")
 

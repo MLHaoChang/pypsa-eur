@@ -17,3 +17,5 @@ The slowest files on that run (seconds): `test_producer_year.py` 341, `test_year
 - The `timeout-minutes` cap per shard is back below the observed time plus a margin.
 
 ## Comments
+
+2026-12-22, performance review: over 6 runs from 19 to 22 December the test step took a median of 36 min and at most 48.5 min, against the 60-minute cap. The suite collects 8,007 tests. Pack its shards by time, not by test count (`.scratch/performance-2026-12-22/issues/01-pack-shards-by-duration.md`).

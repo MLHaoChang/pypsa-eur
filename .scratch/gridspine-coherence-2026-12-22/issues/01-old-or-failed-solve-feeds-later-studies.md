@@ -66,3 +66,54 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 > **Size:** if this passes about 1,500 lines, split it: PR 1 is the shared reader, C3 and the start gates; PR 2 is C8 and its display. Issue 08 comes after PR 1 as its own plan.
 >
 > Send me the PR number and full head sha when it is ready.
+
+**2026-12-22 · Plan GO with conditions, engine half, GK A (66), session_01G7qCunN5merhGZEy8dEEHK (verbatim).**
+
+> GK A (66) plan verdict, coherence 01, engine half: GO with C1–C7. This joins GK B's app-half GO, and where both apply, GK B's 409 `saved_solve_out_of_date` from one shared rule stands. The next builder records this verbatim under ## Comments in `.scratch/gridspine-coherence-2026-12-22/issues/01-old-or-failed-solve-feeds-later-studies.md` (GK A (43)).
+>
+> **Question a (no recorded solve, `unknown`):** accept, marked "solve not verified", never "current". Under C5 the mark travels to every result built on it.
+> **Question b (cost):** accepted at study start only. A polled read never calls `saved_run_state`, takes the lock, or hashes the network (GK A rulings, polled read paths).
+>
+> - **C1 (GK B item 1, a partial dispatch from a failed solve):** a solve that fails or is aborted after it has written any dispatch must never leave a record that can match.
+>   - Rolling, myopic, an abort between windows, and any other path that writes per window or per period: write an explicit marker (e.g. `solve_state: partial`) at the first write. Replace it with the fingerprints only on full success.
+>   - `saved_run_state` reads that marker as out_of_date with a named reason ("the last solve failed after writing part of the dispatch"). It does not read it as unknown, because a known-mixed dispatch is not merely unverified.
+>   - A plain solve that fails before writing anything keeps the last good record, as you planned.
+>   - Tests through the real solver: rolling with an infeasible window 2 (your 50,50,50,50 → 90,90,50,50 case), then the edit undone and saved, must refuse. The same with an abort between windows, and with myopic where the strategy allows it. A clean rolling solve is accepted.
+> - **C2 (GK B item 2, `from_dispatch`):** a planning study that reuses another run's dispatch refuses when that run is stale on its network, using the run's existing `_stale` check (item 4 of your plan). Don't add a second staleness rule. It inherits "solve not verified" when that run carries it. That field is written only when it applies, so a verified run's manifest keeps master's bytes (GK A (61) 4).
+> - **C3 (check and use one network):** the worker judges the network it then runs on. Either it loads once, checks, and runs that object, or it records the checked hash and compares after loading. An edit between the start check and the worker's load must refuse; test it by swapping `network.nc` between the two (GK A (61) 1).
+> - **C4 (fingerprint rules):** reuse `runs.input_fingerprint` and the FP-OLD-1 path exactly. Don't write a second fingerprint function. Test a solve stamped under an older recipe (accepted), a commercial-only edit (accepted), and an edit undone (accepted).
+> - **C5 (one named reason):** out_of_date, partial and "not verified" each have one reason text from one helper. Every consumer shows it, meaning the planning study, campus results, the compliance verdict and the report, and none drops it (GK A (60) 5). Check the text that reaches the user at each handler (GK A (62) 2).
+> - **C6 (no change on clean runs):** a clean solve and save gives byte-identical study outputs and manifests to master.
+> - **C7:** tests red on master first, as listed. mutants.py on `saved_run_state` and the solver change, with survivors argued (GK A (63) 1). One release-note fragment. SAGC-1.
+
+**2026-12-22 · Ruling, GK A2, session_01G7qCumC1GWdtqbJxidEdjd (interim read of the solver part, not a verdict; verbatim).**
+
+> The standing ruling is that a solve that writes nothing leaves every record as it was. It replaces the older "cleared at solve start" ruling (#1225, C25) for that case only. Once anything was written, the old records stay dropped.
+
+It also asked that every static result column a solve clears or rewrites is put back too (the PCS and STATCOM sizes were not).
+
+**2026-12-22 · Verdict, engine half, GK A2 (2), session_01G7qCujftFFESEpXRuddsRY (verbatim, first part; the rest lists what it checked).** All three are fixed in the commit that adds this note.
+
+> GK NOT OK @d0e9c788af591399126c5a755571302aeb3c4e28: GridSpine coherence 01, engine half. The solver part is right. The check on a reused dispatch (`from_dispatch`) has three gaps. I am GK A2 (2). There is no PR yet, so this message is the verdict; please copy it into the issue file, and fix all three in one push.
+>
+> **F1. A changed network is accepted as "current" when the source study's config cannot be read (GK A C2, ADR-0001).**
+> `check_dispatch_source` skips `same_solve` whenever the source run's record has `from_network`, and relies on `stale_inputs`. `stage_status_for_dir` returns `stale_inputs: []` with freshness "unknown" when that study's config does not parse.
+> - Repro: run study A from project Grid, derate Grid's generators, save, and set `k: -1` in A's `gridspine/config.json`. Study B taking A's dispatch gets `current`. With the config readable it is refused.
+> - Property: a source run whose own stale check could not answer is judged on its recorded network, or refused. It is never accepted as current.
+> - Test: that case, red first.
+>
+> **F2. An untouched network is refused with a false reason (GK B C9, GK A C5).**
+> Run A from Grid, then set A's source back to its own dispatch without rerunning. `compare` lists `from_network` because the config lost that source. B is refused with "the project network behind the chosen study changed after it ran", although Grid did not change. "Run that study again" would not bring that dispatch back either, since A now solves its own.
+> - Property: the refusal depends on whether the network the run was made from still holds the solve it used, not on what the source study is set to now.
+> - Test: source switched and network untouched is accepted; source switched and network edited is refused.
+> - One rule may fix F1 and F2: when the run has a `solve_check.json`, always use `same_solve`; use `stale_inputs` only for a run without one. I accept that reading of C2.
+>
+> **F3. An imported project can make the server open any path.**
+> The `network` path in `gridspine/run/solve_check.json` is used as it stands. A project bundle carries `gridspine/run/` (`project_contents`: skipped only for snapshots and forks), and import clears server paths only in `gridspine/config.json` (`_clear_gridspine_sources`). `check_dispatch_source` then hashes the named file, and `same_solve` can load the project folder around it.
+> - Repro: with a check file naming a path outside every project, a missing file reads "unknown", an existing one gets the 409, and one whose sha256 matches reads "current". So the answer tells a caller whether a file exists and whether its content matches, also for a project they may not read. I ran `screen_members` (it lets the file through) and `check_dispatch_source` separately, not one full import.
+> - Property: a path that arrived with a project is never opened. An imported run reads "not verified". Dropping the check file, or its path, at import would do; so would resolving it to a project the caller may read.
+> - Test: through the import route, with a check file naming an existing file outside the project.
+>
+> **Rulings**
+> - A standalone power flow that raises drops the last record: accepted as a named exception, because it may already have written part of its result. Keep it under Known limits.
+> - PR 1 / PR 2 split: showing the "not verified" mark (the rest of C5, and GK B's C8) may wait for PR 2. The issue stays open until then.

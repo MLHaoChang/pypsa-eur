@@ -35,6 +35,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
+from dataclasses import replace
 from datetime import datetime, UTC
 from pathlib import Path
 
@@ -44,6 +45,8 @@ from db.models import Project
 from services.atomic_io import atomic_write_bytes
 from services import project_acl
 from services import project_registry
+from services import saved_solve
+from services.provenance_graph.runs import SavedRun
 
 # `gridspine` is the repository's own package, installed EDITABLE into every
 # pixi environment from the root `pyproject.toml` (increment-4 decision D5,
@@ -53,6 +56,7 @@ from services import project_registry
 # comes back.
 try:
     from gridspine.drivers.capacity import capacity_table as _capacity_table
+    from gridspine.drivers.freshness import read_record as _read_run_record
     from gridspine.drivers.freshness import run_inputs as _run_inputs
     from gridspine.drivers.connection import assess_facility as _assess_facility
     from gridspine.drivers.connection import connection_table as _connection_table
@@ -65,7 +69,7 @@ try:
     from gridspine.drivers.status import ranked_snapshots as _ranked_snapshots
     from gridspine.drivers.status import stage_status as _stage_status
     from gridspine.drivers.study import StudyConfig, run_study
-    from gridspine.schema.contracts import ContractError
+    from gridspine.schema.contracts import ContractError, SourceChanged
     from gridspine.templates.unit_params import load_unit_templates, provenance_counts
 
     GRIDSPINE_AVAILABLE = True
@@ -82,8 +86,11 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
 
+    class SourceChanged(Exception):
+        """Likewise."""
+
     StudyConfig = run_study = None
-    _stage_status = _ranked_snapshots = _ledger_entries = _run_inputs = None
+    _stage_status = _ranked_snapshots = _ledger_entries = _run_inputs = _read_run_record = None
     load_unit_templates = provenance_counts = None
 
 
@@ -197,9 +204,76 @@ def run_study_dir(gs_dir, progress=None, stop_event=None) -> dict:
     """
     require_gridspine()
     gs_dir = Path(gs_dir)
-    config = config_for_dir(gs_dir)
-    run_study(config, progress=progress, stop_event=stop_event)
+    _run_checked(config_for_dir(gs_dir), gs_dir, progress, stop_event)
     return stage_status_for_dir(gs_dir)
+
+
+def _run_checked(config: StudyConfig, gs_dir: Path, progress, stop_event) -> None:
+    """`run_study` on the saved solve judged here, where the run starts (coherence 01). The answer goes beside
+    the run's artifacts (`saved_solve.CHECK_FILE`), so a study that takes this dispatch carries it on."""
+    found = check_dispatch_source(config)
+    run = gs_dir / "run"
+    if found is None:
+        (run / saved_solve.CHECK_FILE).unlink(missing_ok=True)
+        judged = None
+    else:
+        solve, network = found
+        run.mkdir(parents=True, exist_ok=True)
+        saved_solve.write_check(run, solve, network)
+        judged = solve.network_sha256 if config.from_network is not None else None
+    try:
+        run_study(config, progress=progress, stop_event=stop_event, network_sha256=judged)
+    except SourceChanged as exc:
+        raise saved_solve.moved("") from exc
+
+
+def check_dispatch_source(config: StudyConfig, name: str = ""):
+    """`(SavedRun, its network file)` behind the study's dispatch source, or None when the study solves its own
+    dispatch or reads the client's tables. A 409 when that solve is out of date (`saved_solve.require`).
+
+    A finished study's dispatch (`from_dispatch`) answers for the network its check recorded, whatever that study
+    is set to now: refused when that network holds another solve, else its answer carries over. A run from before
+    the check is refused when its study reads stale on its network, else it is not verified."""
+    if config.from_network is not None:
+        nc = Path(config.from_network)
+        if not nc.is_file():
+            return None  # the driver refuses it, naming the file
+        return saved_solve.require(nc.parent, name), nc
+    if config.from_dispatch is None:
+        return None
+    src = Path(config.from_dispatch)
+    changed = saved_solve.out_of_date(
+        "", "the project network behind the chosen study changed after it ran",
+        fix="Run that study again, then take its dispatch.")
+    check = saved_solve.read_check(src)
+    if check is not None:
+        network = Path(str(check.get("network")))
+        solved = check.get("solved")
+        found = SavedRun(check["state"], check.get("reason"), str(check.get("network_sha256")),
+                         tuple(solved) if solved else None)
+        if network.is_file():
+            if not saved_solve.same_solve(check, network):
+                raise changed
+        elif found.state == "current":
+            found = replace(found, state="unknown", reason=saved_solve.GONE)
+        return found, network
+    record, _reason = _read_run_record(src)
+    sources = record["sources"] if record is not None else {}
+    if record is not None and not {"from_network", "from_dispatch"} & set(sources):
+        return None  # that study solved its own dispatch, or read a client's tables
+    if "from_network" in sources and _names_a_network(src.parent) and (
+            "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
+        raise changed
+    return SavedRun("unknown", saved_solve.UNCHECKED, ""), src
+
+
+def _names_a_network(gs_dir) -> bool:
+    """Whether the study in `gs_dir` still takes a network. One that does not (its source was switched, or cleared
+    by an import) reads stale on it without the network having changed."""
+    try:
+        return config_for_dir(gs_dir).from_network is not None
+    except (HTTPException, ValueError, OSError, TypeError):
+        return False
 
 
 def stage_status_for_dir(gs_dir) -> dict:
@@ -483,6 +557,8 @@ def update_config(project, patch: dict, *, db=None, user=None) -> dict:
     the plain-argument call the parity rule asks for.
     """
     _, config = planned_config_update(project, patch, db=db, user=user)
+    if patch.get("from_dispatch"):
+        check_dispatch_source(config)
     return _write_config(project, config)
 
 
@@ -507,26 +583,19 @@ def _source_project(db, user, project, name: str):
     return row
 
 
-def _require_solved_network(nc: Path, row) -> None:
-    """A saved network with a dispatch in it. The identity map itself is the
-    driver's check (`producers.tables_from_network`, in the dispatch stage);
-    the two failures a user is most likely to make — never saved, never
-    solved — are answered here, before anything is written."""
-    if not nc.is_file():
+def checked_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig, StudyConfig]:
+    """`planned_dispatch_source`, plus the saved solve behind the source judged now. The identity map itself is
+    the driver's check (`producers.tables_from_network`, in the dispatch stage). The write and its edit card
+    call this; the card's read-back only needs the plan, and must not load the network again."""
+    current, updated = planned_dispatch_source(db, project, source, user)
+    name = str(source["from_project"]) if isinstance(source, dict) and source.get("from_project") else ""
+    found = check_dispatch_source(updated, name)
+    if found is not None and found[0].state == "none":
         raise HTTPException(
             status_code=422,
-            detail=f"Project '{row.name}' has no saved network yet — save it first",
+            detail=f"Project '{name}' is not solved — solve it and save, then pick it as the source",
         )
-    import pypsa
-    from services.pypsa_service import PyPSAService
-
-    with PyPSAService.get_netcdf_io_lock():
-        n = pypsa.Network(str(nc))
-    if n.generators_t.p.empty:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Project '{row.name}' is not solved — solve it and save, then pick it as the source",
-        )
+    return current, updated
 
 
 def _project_for_network(db, project, path):
@@ -542,7 +611,8 @@ def _project_for_network(db, project, path):
 
 
 def planned_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig, StudyConfig]:
-    """`(current, new)` for `set_dispatch_source`: every check it makes, nothing written."""
+    """`(current, new)` for `set_dispatch_source`: every check it makes but the solve's (`checked_dispatch_source`), nothing
+    written."""
     require_planning(project)
     _refuse_while_active(project, "changing the dispatch source")
     current = stored_config(project)
@@ -557,7 +627,11 @@ def planned_dispatch_source(db, project, source, user=None) -> tuple[StudyConfig
     elif isinstance(source, dict) and "from_project" in source:
         row = _source_project(db, user, project, str(source["from_project"] or ""))
         nc = project_registry.project_dir(row) / NETWORK_FILE
-        _require_solved_network(nc, row)
+        if not nc.is_file():
+            raise HTTPException(
+                status_code=422,
+                detail=f"Project '{row.name}' has no saved network yet — save it first",
+            )
         updated = StudyConfig.from_json({**base, "from_network": str(nc)})
     else:
         raise HTTPException(
@@ -581,7 +655,7 @@ def set_dispatch_source(db, project, source, user=None) -> dict:
     `_authorized_dispatch_dir`: it is accepted only when it resolves to the
     run directory of a project the caller may read.
     """
-    _, updated = planned_dispatch_source(db, project, source, user)
+    _, updated = checked_dispatch_source(db, project, source, user)
     return _write_config(project, updated)
 
 
@@ -606,7 +680,7 @@ def run_pipeline(db, project, user=None, *, queued: bool = True,
     if not queued:
         config = read_config(project)
         try:
-            run_study(config, progress=progress, stop_event=stop_event)
+            _run_checked(config, gridspine_dir(project), progress, stop_event)
         except ContractError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return get_stage_status(project)
@@ -615,7 +689,7 @@ def run_pipeline(db, project, user=None, *, queued: bool = True,
 
     # Validate before queueing: a job that cannot start is worse than an
     # error, because it fails on a worker thread minutes later.
-    read_config(project)
+    check_dispatch_source(read_config(project))
     job, _created = sq.solve_queue.enqueue_unique(
         project.name,
         project_key=project_registry.registry_key(project),
