@@ -14,6 +14,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { StepClockNote } from './StepClockNote'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -628,6 +629,8 @@ export function McPanel() {
               <span>{warning}</span>
             </p>
           )}
+
+          <StepClockNote clock={m?.clock} testId="mc-step-clock" />
 
           {result?.activity?.note && (
             <span

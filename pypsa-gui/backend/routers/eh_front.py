@@ -35,5 +35,6 @@ def get_eh_front():
         "error": None,
         "finished_at": study.get("finished_at"),
         "edited_since_study": study_state.edited_since(study),
+        **study_state.out_of_date_reason(study),
         "applicable": False,
     }

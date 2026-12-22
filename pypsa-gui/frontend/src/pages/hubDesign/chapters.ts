@@ -59,6 +59,8 @@ export interface ChapterInputs {
                  noVerdict?: boolean
                  /** The review says the study is out of date (N4). */
                  stale?: boolean
+                 /** It is out of date because the Monte Carlo was corrected, not because of an edit. */
+                 engineCorrected?: boolean
                  /** DC-02: a dispatch solve ran since the study, with no edit; the figure stands, so labelled. */
                  earlierSolve?: boolean
                  /** Years the Monte Carlo modelled (`certification.horizon_years`); names the basis line (N10). */
@@ -81,6 +83,9 @@ export interface ChapterInputs {
 
 /** Why a study figure is dimmed (UX review N4): the network was solved or edited after the study. */
 export const STALE_TILE_REASON = 'The network changed since the study ran. Run the study again to refresh.'
+
+/** The same for a study made before the Monte Carlo was corrected (E4-02, E4-03): nobody edited the network. */
+export const ENGINE_TILE_REASON = 'The reliability calculation was corrected after the study ran. Run the study again to refresh.'
 
 /** Whether the project itself has an hour-by-hour solve (stale counts: its figures exist). */
 export function dispatchSolved(status: SimulationStatus | null | undefined): boolean {
@@ -233,7 +238,7 @@ function reliability(r: ChapterInputs['reliability']): Omit<ChapterTile, 'id' | 
   const sampled = `${basis} · Monte Carlo${hours ? `, ${String(hours).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} h` : ''}`
     + (r.earlierSolve && !r.stale ? ` · ${FROM_EARLIER_SOLVE}` : '')
   return { label, hint, value: String(r.lole), unit: figureUnit('expected_shortfall'), state: r.stale ? 'stale' : 'ready', basis: sampled, open,
-    reason: r.stale ? STALE_TILE_REASON : undefined, fromStudy: r.solved === false && !r.stale }
+    reason: r.stale ? (r.engineCorrected ? ENGINE_TILE_REASON : STALE_TILE_REASON) : undefined, fromStudy: r.solved === false && !r.stale }
 }
 
 /** Why a "capacity is needed" verdict will not show in a hub solve (UX review N7). */

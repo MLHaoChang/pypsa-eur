@@ -732,6 +732,8 @@ def _stage_mc_certify(st: _Study) -> None:
                       if is_below else None),
         "time_basis": res.get("time_basis"),
         "warning": res.get("warning") or mc_mod.MC_WARNING_V1,
+        # E4-03: the steps' length, only when a reader needs it.
+        **({"clock": res["clock"]} if "clock" in res else {}),
         "engine": "mc_zonal" if zonal is not None else "mc",
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),

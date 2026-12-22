@@ -338,8 +338,11 @@ def test_sample_capacity_is_byte_identical_to_master():
     # Digest of master's sample_capacity (before the _unit_chain extraction)
     # for this fleet, seed, exclusion and period split.
     out = mc.sample_capacity(_units(), 200, 16, 1234, exclude={2}, periods=PERIODS)
-    assert out.shape == (16, 200) and out.dtype == np.float32
-    assert hashlib.sha256(out.tobytes()).hexdigest() == (
+    # E4-02: summed in float64 now. These sizes are whole MW, so the values
+    # are master's exactly and its digest still holds on them as float32.
+    assert out.shape == (16, 200) and out.dtype == np.float64
+    assert np.array_equal(out, out.astype(np.float32))
+    assert hashlib.sha256(out.astype(np.float32).tobytes()).hexdigest() == (
         "719fca291f6c95836c608a2f9d8f9e8ee15e1156edbcccad1b87083e8f4920b4"
     )
 
@@ -349,8 +352,8 @@ def test_sample_unit_states_share_the_capacity_stream():
     states = mc.sample_unit_states(units, 200, 16, 1234, periods=PERIODS)
     assert states.shape == (4, 16, 200) and states.dtype == bool
     assert states[1].all()  # q = 0 is up throughout
-    caps = np.array([u.capacity_mw for u in units], dtype=np.float32)
-    total = np.zeros((16, 200), dtype=np.float32)
+    caps = np.array([u.capacity_mw for u in units], dtype=np.float64)
+    total = np.zeros((16, 200), dtype=np.float64)
     for i in range(4):
         np.add(total, caps[i], out=total, where=states[i])
     assert np.array_equal(

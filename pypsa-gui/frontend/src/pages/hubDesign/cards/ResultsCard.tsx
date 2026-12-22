@@ -74,6 +74,10 @@ export const STALE_TEXT =
 export const EDITED_TEXT =
   'The network has been edited since this study, so its verdict, expected shortfall, design cost and risks describe the design as it was. Run again to refresh.'
 
+/** The Monte Carlo was corrected after the study ran (E4-02, E4-03): nobody edited the network. */
+export const ENGINE_CORRECTED_TEXT =
+  'The reliability calculation was corrected after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh.'
+
 /** GK B F1 (rulings #1170, #1390 F2): the server says `edited_since_study` is null when it could not
  *  compare, such as a study saved before revisions were captured. Unknown never reads as current. */
 export const FRESHNESS_UNKNOWN_TEXT =
@@ -198,6 +202,7 @@ export function ResultsCard() {
     horizonYears: horizonYearsOf(report),
     stale,
     earlierSolve,
+    engineCorrected: study?.out_of_date_reason === 'reliability_engine',
     noVerdict: hasNoVerdict(template?.id),
     verdict: verdict === 'pass' || verdict === 'fail' || verdict === 'inconclusive' ? verdict : null,
     feederBound: summary.feeder_bound != null,
@@ -251,7 +256,7 @@ export function ResultsCard() {
       {study?.edited_since_study === true && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
-          {EDITED_TEXT}
+          {study.out_of_date_reason === 'reliability_engine' ? ENGINE_CORRECTED_TEXT : EDITED_TEXT}
         </p>
       )}
       {freshnessUnknown && (

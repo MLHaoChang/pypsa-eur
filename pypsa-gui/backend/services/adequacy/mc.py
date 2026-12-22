@@ -1479,18 +1479,25 @@ def _cov(mean: float, sem: float) -> float:
     return 0.0 if sem == 0.0 else float("inf")
 
 
-def clock_field(clock, units, step_h) -> dict:
-    """``{"clock": …}`` for a result, or ``{}`` without a disclosure
-    (``step_clock``); names the units whose repair is shorter than a step."""
-    if clock is None:
+def clock_field(inputs: MCInputs, extra=()) -> dict:
+    """``{"clock": …}`` for a result on ``inputs``, or ``{}`` without a
+    disclosure (``step_clock``); names what repairs faster than a step: the
+    units, common-cause events and pocket feeders, and ``extra`` (the zonal
+    engine's grid units and events, anything with a name, q and MTTR)."""
+    if inputs.clock is None:
         return {}
+    clock, step_h = inputs.clock, inputs.step_h
     notes = list(clock["notes"])
     if step_h is not None:
         longest = float(np.max(step_h))
-        short = [u.name for u in units
-                 if float(u.q) > 0.0 and float(u.mttr_hours) < longest]
+        chains = [(u.name, u.q, u.mttr_hours)
+                  for u in (*inputs.units, *inputs.common_cause, *extra)]
+        chains += [f for p in inputs.pockets for f in p.feeders]
+        short = list(dict.fromkeys(
+            str(name) for name, q, mttr in chains
+            if float(q) > 0.0 and float(mttr) < longest))
         if short:
-            shown = ", ".join(map(str, short[:5]))
+            shown = ", ".join(short[:5])
             more = f" and {len(short) - 5} more" if len(short) > 5 else ""
             notes.append(
                 f"Repair time shorter than a step of {longest:g} h: {shown}{more}. "
@@ -1644,7 +1651,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": dict(drawn)} if drawn is not None else {}),
         # E4-03: the steps' length, only when a reader needs it.
-        **clock_field(inputs.clock, inputs.units, inputs.step_h),
+        **clock_field(inputs),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
     }

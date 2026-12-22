@@ -50,6 +50,7 @@ import { plainIds } from '../hubDesign/plainWords'
 import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improvePrefill'
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
+import { StepClockNote } from './StepClockNote'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
   {
@@ -1773,7 +1774,9 @@ export function EhReferenceDesignPanel() {
                 {exportMeta?.stale && (
                   <span data-testid="eh-report-stale"
                     className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.edited_since_study
+                    {exportMeta.out_of_date_reason === 'reliability_engine'
+                      ? 'Out of date: the reliability calculation was corrected after the study ran. Run the study again for a current export. The JSON file notes this too.'
+                      : exportMeta.edited_since_study
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>
@@ -1904,6 +1907,7 @@ export function EhReferenceDesignPanel() {
                       {certification.warning}
                     </p>
                   )}
+                  <StepClockNote clock={certification?.clock} testId="eh-certification-step-clock" />
                 </div>
               )}
 

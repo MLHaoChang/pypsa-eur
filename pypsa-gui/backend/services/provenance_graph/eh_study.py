@@ -319,6 +319,7 @@ class StudyRead:
     revision: int
     current: dict[str, Any] = field(default_factory=dict)
     rows: tuple = ()
+    ctx: Any = None  # the context read, for `edited_since`
 
 
 def _first_error(exc) -> str:
@@ -515,9 +516,9 @@ def read(ctx=None) -> StudyRead:
         record = normalise(state.get("eh_study"))
         revision = runs._revision(ctx)
         if lock is not None and not got:
-            return StudyRead(record, True, revision)
+            return StudyRead(record, True, revision, ctx=ctx)
         current, rows = _current(ctx, state, record)
-        return StudyRead(record, False, revision, current, rows)
+        return StudyRead(record, False, revision, current, rows, ctx)
     finally:
         if got:
             lock.release()
@@ -629,7 +630,9 @@ def study_graph(r: StudyRead) -> StudyGraph:
     if blocked is None:
         from services import study_state
 
-        edited = study_state.edited_since(rec.raw, revision=r.revision)
+        edited = study_state.edited_since(
+            rec.raw, revision=r.revision, ctx=r.ctx
+        )
     runs.add_study(
         b,
         rec.status == "done",

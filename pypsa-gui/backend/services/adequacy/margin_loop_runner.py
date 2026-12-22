@@ -130,6 +130,7 @@ def start_margin_loop(
     from services.adequacy.mc import (
         MAX_DRAWS,
         MC_WARNING_V1,
+        clock_field,
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
@@ -712,6 +713,8 @@ def start_margin_loop(
         "goal_sources": goal_sources,
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs),
         # The frontend discriminator (spec §3): the column header, the badge
         # suffix and `restoreSentence`'s CONFIG FIELD NAME all come off these,
         # so a margin run can never tell the user to set the cap's field.

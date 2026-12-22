@@ -46,6 +46,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -57,6 +58,7 @@ from services.adequacy.mc import (
     _PocketRun,
     _step_at,
     block_store_arrays,
+    clock_field,
     mc_adequacy,
     sample_capacity,
 )
@@ -483,9 +485,16 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
     _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
 
-    return mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
-                       batch=batch, stop_event=stop_event, blocks_fn=_blocks,
-                       **kw, **sim_kwargs)
+    res = mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
+                      batch=batch, stop_event=stop_event, blocks_fn=_blocks,
+                      **kw, **sim_kwargs)
+    # E4-03: the step note names the grid side's fast repairs too.
+    res.update(clock_field(z.hub, [
+        x for a in z.areas for x in (
+            *(a.grid.units if a.grid is not None else ()),
+            *(SimpleNamespace(name=f"common-mode event of {cm.link}", q=cm.q,
+                              mttr_hours=cm.mttr_hours) for cm in a.common_mode))]))
+    return res
 
 
 # ── WP3: the grid surplus as the COPT screening sees it ──────────────────

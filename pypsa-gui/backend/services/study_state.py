@@ -52,6 +52,7 @@ __all__ = [
     "study_in_flight_detail",
     "refuse_edit_during_live_study",
     "edited_since",
+    "out_of_date_reason",
     "finished_study_record",
 ]
 
@@ -171,6 +172,14 @@ def refuse_edit_during_live_study() -> None:
         raise HTTPException(status_code=409, detail=detail)
 
 
+def _active_context():
+    """The active project's context, or None when there is none to read."""
+    try:
+        return PyPSAService.get_active_context()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _storage_dir(ctx=None):
     """``ctx``'s folder (the active project's when None), or None (no
     project, or unsaved)."""
@@ -217,6 +226,10 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
 
+    An EH study made before a correction of the Monte Carlo reads True too,
+    unless ``ctx``'s network proves its figures are the same
+    (``engine_revision.outdated``, E4-02 and E4-03).
+
     ``ctx`` names the context the record belongs to, for a caller that reads
     another project's records (with its ``revision``): a record without a
     folder reads that context's groups, never the active project's.
@@ -228,6 +241,8 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     captured = record.get("network_revision")
     if not isinstance(captured, int) or isinstance(captured, bool):
         return None
+    if ctx is None and revision is None:
+        ctx = _active_context()
     if revision is None:
         from services import dirty_state
 
@@ -238,7 +253,12 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
     # (`campaign.record_entry`), which carries no report and no basis.
     if record.get("study") == "eh_study":
         if "report" in record:
-            return _eh_sidecars_changed(record)
+            from services.adequacy.engine_revision import outdated
+
+            changed = _eh_sidecars_changed(record)
+            if changed is not True and outdated(record, getattr(ctx, "network", None)):
+                return True
+            return changed
         return False
     if record.get(FRESHNESS_KEY) == FRESHNESS_STUDY_BASIS:
         changed = _eh_sidecars_changed(record)
@@ -261,6 +281,23 @@ def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | Non
             return True
         return None if ram is None else changed
     return False
+
+
+def out_of_date_reason(record) -> dict:
+    """``{"out_of_date_reason": …}`` for a payload whose EH study reads out of
+    date although nobody edited the project: the Monte Carlo was corrected
+    since (E4-02, E4-03). ``{}`` when it was edited or is current."""
+    from services import dirty_state
+    from services.adequacy.engine_revision import REASON, outdated
+
+    if (
+        edited_since(record) is not True
+        or record.get("network_revision") != dirty_state.revision()
+        or _eh_sidecars_changed(record) is True
+        or not outdated(record, getattr(_active_context(), "network", None))
+    ):
+        return {}
+    return {"out_of_date_reason": REASON}
 
 
 def _ram_record_changed(record: dict) -> bool | None:
