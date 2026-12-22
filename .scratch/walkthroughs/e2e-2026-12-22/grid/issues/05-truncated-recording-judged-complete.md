@@ -1,0 +1,18 @@
+# A truncated EMT or PSS/E recording is judged as a complete one
+
+Status: ready-for-agent
+Severity: major
+Review: GK A
+Area: grid (e2e walkthrough 2026-12-22)
+
+## Evidence
+
+subagent, script in `repro/gridcode/a_truncated.py`; not re-run by the walking session
+
+## What is wrong
+
+`gridspine/readback/pack.py::_judge_one` never compares the end of the record with the case's `t_end_s`. Battery end 1.5 s, record stops at 0.40 s: a plant that trips at 0.5 s reads PASS (full record: FAIL); a good plant reads FAIL (full record: PASS).
+
+## Fix
+
+Planned for this PR (GK A: item 2 goes in). Reproduce red-first on judge_pack. GO text under issue 04.
