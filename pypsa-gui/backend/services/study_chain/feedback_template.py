@@ -57,13 +57,12 @@ def capacities(solved, base) -> dict:
             else:
                 missing.append(str(name))
         added += map(str, df.index[df[free].astype(bool)].difference(own.index))
-    if missing or added:
-        said = [f"{', '.join(missing)}: in the project, not in the solve"] * bool(
-            missing
-        )
-        said += [f"{', '.join(added)}: sized by the solve, not in the project"] * bool(
-            added
-        )
+    said = []
+    if missing:
+        said.append(f"{', '.join(missing)}: in the project, not in the solve")
+    if added:
+        said.append(f"{', '.join(added)}: sized by the solve, not in the project")
+    if said:
         raise ValueError(f"the planned sizes cannot be read ({'; '.join(said)})")
     return out
 

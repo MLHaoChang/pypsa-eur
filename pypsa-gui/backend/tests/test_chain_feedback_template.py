@@ -125,7 +125,8 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     time each, the grid link 0.2 %, the site transformer 0.5 %. With 63 MW: 0.995 * (1 - 0.002 * (1 - 0.97**4))
     = 99.48 %. Without a link: 0.995 * 0.97**4 = 88.09 %. The engine gives that figure for a link too small to
     carry the load alone as well. It is strict on purpose: gensets on one fuel line get no credit beside a partial
-    grid connection (issue 55). The exact count at 10 MW is 98.96 %, which misses the 99 % target too."""
+    grid connection (issue 55). The exact count is 98.96 % at 10 MW, which misses the 99 % target
+    too, and 99.48 % at 30 MW, which only the engine's strict rule fails."""
     n, t = _setup(target=0.99)
     for col, v in (
         ("p_nom_extendable", True),
@@ -148,6 +149,12 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
     assert seen["ok"] is meets
     # The floor the next round has to keep: the largest single unit, a genset of 10 MW or the link at 99.5 %.
     assert seen["firm"]["value"] == pytest.approx(firm_mw)
+    handed = {}
+    t.sizing = lambda n, cfg, inp, **kw: (
+        handed.update(rows=inp.ram_rows) or {"status": "failed"}
+    )
+    t.plan({**state, "round": 2, "firm": seen["firm"]})
+    assert [r["value"] for r in handed["rows"]] == [pytest.approx(firm_mw)]
 
 
 def test_a_solve_whose_sizes_cannot_be_read_ends_the_run_by_name(monkeypatch):
