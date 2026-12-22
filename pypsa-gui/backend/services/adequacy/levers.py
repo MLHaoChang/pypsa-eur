@@ -472,11 +472,7 @@ def compare_lever_scenarios(
         o for o in options
         if o.get("status") in ("ok", "optimal") and not o.get("ineffective")
     ]
-    costs = {
-        o.get("cost_at_target_eur")
-        for o in solved
-        if o.get("cost_at_target_eur") is not None
-    }
+    costs = _distinct_costs(solved)
     out = {
         "kind": kind,
         "certify_method": "ens",
@@ -495,6 +491,15 @@ def compare_lever_scenarios(
     if store is not None:
         store["eh_lever_comparison"] = out
     return out
+
+
+def _distinct_costs(solved: Iterable[dict[str, Any]]) -> list[float]:
+    """The options' costs, each once: two that differ only by the solver's rounding are one cost, not a choice."""
+    distinct: list[float] = []
+    for cost in sorted(float(o["cost_at_target_eur"]) for o in solved if o.get("cost_at_target_eur") is not None):
+        if not distinct or not math.isclose(cost, distinct[-1], rel_tol=1e-9):
+            distinct.append(cost)
+    return distinct
 
 
 def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
@@ -516,11 +521,7 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
         return "not_established", "no effective lever option solved"
     if len(solved) < 2:
         return "not_established", "fewer than two comparable solved lever options"
-    costs = {
-        o.get("cost_at_target_eur")
-        for o in solved
-        if o.get("cost_at_target_eur") is not None
-    }
+    costs = _distinct_costs(solved)
     if len(costs) < 2:
         return (
             "not_established",

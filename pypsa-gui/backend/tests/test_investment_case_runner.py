@@ -113,9 +113,10 @@ def test_no_debt_leaves_the_cover_ratios_none():
 
 
 def test_the_wacc_gate_is_the_gates_block():
-    def case(rate):
+    def case(rate, inflation=0.02):
         c = S.to_finance_case("s2")
-        return dataclasses.replace(c, lp_basis=LpBasis(discount_rate=rate))
+        inputs = c.inputs.model_copy(update={"inflation": inflation})
+        return dataclasses.replace(c, inputs=inputs, lp_basis=LpBasis(rate, 0.02))
     wacc = S.to_finance_case("s2").inputs.wacc_nominal
     _, ok = _run(lambda: case(wacc), layers=S.sam_tax_layers("s2"))
     _, off = _run(lambda: case(wacc + 0.01), layers=S.sam_tax_layers("s2"))
@@ -123,6 +124,10 @@ def test_the_wacc_gate_is_the_gates_block():
     assert ok.gates.wacc_vs_discount_rate_consistent is True and ok.completeness["gates"] == "ok"
     assert off.gates.wacc_vs_discount_rate_consistent is False
     assert off.sections["gates"].payload["legs"]["discount_rate"] == "differs"
+    # A case in nominal money that states no inflation: whether the sizing used the right one is not known.
+    _, unknown = _run(lambda: case(wacc, None), layers=S.sam_tax_layers("s2"))
+    gates = InvestmentCaseReport.model_validate(unknown).gates
+    assert gates.wacc_vs_discount_rate_consistent is None
 
 
 def test_solve_for_ppa_fills_its_headline():
