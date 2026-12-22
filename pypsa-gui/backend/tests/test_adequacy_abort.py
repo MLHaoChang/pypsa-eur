@@ -30,6 +30,7 @@ import threading
 
 import numpy as np
 import pandas as pd
+import pypsa
 import pytest
 
 from services.adequacy import elcc as E
@@ -314,7 +315,7 @@ def test_F1_the_frontier_stops_between_points_and_keeps_what_it_swept(monkeypatc
     monkeypatch.setattr(SW, "_solve_once", fake_solve_once)
     monkeypatch.setattr(FR, "_restore_base", fake_restore)
     ev = _CountingEvent(after=2)
-    out = FR.run_frontier_sweep(object(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0],
+    out = FR.run_frontier_sweep(pypsa.Network(), object(), _cfg(), [1.0, 2.0, 3.0, 4.0],
                                 stop_event=ev)
     assert out["aborted"] is True
     assert len(out["points"]) == 2, out["points"]
