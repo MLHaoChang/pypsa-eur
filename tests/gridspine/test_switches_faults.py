@@ -251,10 +251,7 @@ def test_all_positions_up_to_the_limit_and_one_operation_above_it(monkeypatch):
     monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", 7)
     row = bus(levels(many(2)))
     assert (row["positions"], row["positions_total"], row["adequate"]) == (4, 8, None)
-    assert (
-        row["detail"]
-        == "4 of 8 switch positions are not calculated, so this is not judged"
-    )
+    assert row["detail"] == "Not judged: 4 of 8 switch positions are not calculated"
     spec = many(2)
     spec["campus"]["buses"]["M1"]["ik_rated_ka"] = t(5.0)
     assert bus(levels(spec))["adequate"] == False  # over in one position stays over

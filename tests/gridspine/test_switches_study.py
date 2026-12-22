@@ -203,10 +203,7 @@ def test_a_run_with_switches_has_its_rows_and_files(tmp_path):
     assert "source: assumed, with “BC” closed" in rows.at["switchgear", "detail"]
     over = rows.loc["switch_over"]
     assert over["status_as_is"] == over["status_with_measures"] == "unknown"
-    assert (
-        "the load of “TA” and “TB” on another transformer when one of them is out"
-        in over["detail"]
-    )
+    assert "If transformer “TA” or “TB” is out, a switch may" in over["detail"]
     current = pd.read_csv(run / cs.LF_SWITCH_CSV)
     assert set(current["case"]) == {"intact"} and set(current["contact"]) == {
         "BC",
@@ -292,7 +289,7 @@ def test_a_cable_rated_without_the_cut_hours_carries_a_flag(tmp_path):
     dead = cables.loc["CB"]
     assert (
         pd.isna(dead["chosen_id"])
-        and dead["governing"] == "no supply in any studied hour"
+        and dead["governing"] == "no load flow result in any studied hour"
     )
 
 
@@ -383,15 +380,15 @@ BAD = {
 
 
 @pytest.mark.parametrize("rows, status, says", [
-    ([fault("BC")], "pass", "“BC”: 10.00 kA of 20 kA, peak 25.00 kA; the peak current when a switch closes onto"),
-    ([fault("BC", **UNRATED), fault("TS")], "unknown", "Not judged: “BC” without a rated short-time current. “TS”: 10"),
-    ([fault("BC", adequate=None), fault("TS")], "unknown", "Not judged: not every switch position is calculated."),
-    ([fault("BC", **UNRATED), fault("TS", **BAD)], "fail", "“TS”: 30.00 kA of 20 kA, peak 25.00 kA, with “BC” closed "
+    ([fault("BC")], "pass", "Worst: “BC”, 10.00 kA of 20 kA, peak 25.00 kA. Not checked: the peak current when a switch closes onto"),
+    ([fault("BC", **UNRATED), fault("TS")], "unknown", "Not judged: switch “BC” has no rated short-time current. Enter it. Worst: “TS”, 10"),
+    ([fault("BC", adequate=None), fault("TS")], "unknown", "Not judged: not every switch position is calculated for switch “BC”."),
+    ([fault("BC", **UNRATED), fault("TS", **BAD)], "fail", "Worst: “TS”, 30.00 kA of 20 kA, peak 25.00 kA, with “BC” closed "
      "and “TS” in position B and “TA” out"),
-    ([fault("BC", **{**BAD, "basis": "share_unknown"})], "fail", "the full fault current of the bus is used, because"),
-    ([fault("BC", basis="not_closed", **UNRATED)], "unknown", "closed with supply in no position: “BC”"),
-    ([fault("BC", basis="not_closed", **UNRATED), fault("TS")], "pass", "closed with supply in no position: “BC”"),
-    ([fault("BC", utilisation=0.9, ikss_max_ka=18.0), fault("TS")], "pass", "“BC”: 18.00 kA"),
+    ([fault("BC", **{**BAD, "basis": "share_unknown"})], "fail", "Its own share of the current is not known, so"),
+    ([fault("BC", basis="not_closed", **UNRATED)], "unknown", "Never closed with supply in a calculated position: “BC”."),
+    ([fault("BC", basis="not_closed", **UNRATED), fault("TS")], "pass", "Never closed with supply in a calculated position: “BC”."),
+    ([fault("BC", utilisation=0.9, ikss_max_ka=18.0), fault("TS")], "pass", "Worst: “BC”, 18.00 kA"),
 ])  # fmt: skip
 def test_the_fault_current_row_of_the_switches(rows, status, says):
     row = _switch_fault_row(pd.DataFrame(rows))
@@ -413,3 +410,26 @@ def test_an_hour_counts_once_however_many_of_its_cases_have_no_supply():
     assert len(cases) == 3 and all(f.no_supply for f in cases.values())
     why = F.size_transformers({(2030, 0): cases}, campus)[F.SIZING_REASON]
     assert why.str.startswith("No result in 1 of the 1 studied hours.").all()
+
+
+def test_a_switch_that_fails_stands_before_those_not_judged():
+    row = _switch_fault_row(pd.DataFrame([fault("BC", **UNRATED), fault("TS", **BAD)]))
+    assert row["detail"].startswith("Worst: “TS”")
+    assert "Not judged: switch “BC” has" in row["detail"]
+
+
+def test_the_position_named_is_the_one_of_the_current_shown(tmp_path, monkeypatch):
+    """The peak decides with A alone, the highest Ik'' comes with the coupler closed."""
+    kept = campus_sc.campus_fault_levels
+
+    def peaky(campus, *args, **kwargs):
+        found = kept(campus, *args, **kwargs)
+        if campus.net.switch.loc[campus.net.switch["name"] == "BC", "closed"].item():
+            return found
+        return found.assign(ip_max_ka=found["ikss_max_ka"] * 4.0)
+
+    monkeypatch.setattr(campus_sc, "campus_fault_levels", peaky)
+    run, _, rows = study(tmp_path, rated(mill("A"), 63.0), {0: {}})
+    level = pd.read_csv(run / cs.SHORT_CIRCUIT_CSV).set_index("bus").loc["A"]
+    assert "BC" not in level["moved"] and level["ikss_max_moved"] == '{"BC": "closed"}'
+    assert "with “BC” closed" in rows.at["switchgear", "detail"]

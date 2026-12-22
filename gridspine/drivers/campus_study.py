@@ -1008,7 +1008,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                "declared_i_ka": float(ln.max_i_ka) * int(ln.parallel), "design_basis": CABLE_DESIGN_BASIS}
         if mine.empty or mine["i_ka"].isna().all():
             rows.append({**row, "design_i_ka": math.nan, "design_case": None, "ith_ka": math.nan, "chosen_id": None,
-                         "governing": ("no supply in any studied hour" if some_hours
+                         "governing": ("no load flow result in any studied hour" if campus.switches
                                                              else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
