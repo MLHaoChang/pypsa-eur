@@ -67,7 +67,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
           <ol className="list-decimal pl-5">
             {needs.map(need => (
               <li key={need} data-testid={`ic-need-${need}`}>
-                {NEED_TEXT[need].item}:{' '}
+                {need === 'finance' && blocker?.kind === 'needs' && blocker.detail ? blocker.detail : `${NEED_TEXT[need].item}:`}{' '}
                 <button type="button" className="underline text-link" onClick={OPEN[need]}>
                   {linkLabel(need, runLabel)}</button>
               </li>

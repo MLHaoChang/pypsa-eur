@@ -359,7 +359,7 @@ export function EditCardTable({ card, guided, labels }: { card: EditCard; guided
                     ({[show(r.source.raw), r.source.raw_unit].filter(Boolean).join(' ')}{r.source.formula ? ', saved formula value' : ''})
                   </span>}
                   {r.money && <span className="block text-[10px] text-muted" data-testid="chat-edit-money">
-                    {r.money.currency}, {r.money.money_year} money, not adjusted for inflation
+                    {r.money.currency}, {r.money.money_year} money, copied as stated
                   </span>}
                   {follows && <span className="block text-[10px]">
                     {r.role === 'derived' ? 'Follows from the change, read-only'

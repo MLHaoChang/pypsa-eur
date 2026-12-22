@@ -147,14 +147,27 @@ describe('chapterTiles', () => {
       message: 'no owner assets' } as never, report: null } })
     expect(refused.investment).toMatchObject({ state: 'unavailable' })
     expect(refused.investment.reason).toMatch(/no owner assets/)
-    // a money-year refusal (smoke 2026-10-16, issue 03) reaches the tile whole: both years and the way out
+    // a money refusal (smoke 2026-10-16, issue 03) reaches the tile whole: the reason and the way out
     const money = byId({ ...NONE, investment: { study: { status: 'refused', error_code: 'campus_assets_money_year_mismatch',
-      error: "campus_assets_money_year_mismatch: the campus assets are priced in 2026 money (the campus asset library's "
-        + "price_year), the case's price data are 2020 (the finance inputs' currency_year); no price index converts between "
-        + 'them, so a case with the campus assets needs the asset library and the finance inputs in one money year: '
-        + "reprice the campus asset library in 2020, or state the finance inputs in the library's money year" } as never,
+      error: 'campus_assets_money_year_mismatch: the campus assets are not priced in the case currency GBP; '
+        + 'no exchange rate converts between them, so a case with the campus assets needs the asset library and the '
+        + 'finance inputs in one currency: reprice the campus asset library in GBP, or state the finance inputs in '
+        + "the library's currency" } as never,
       report: null } })
-    expect(money.investment.reason).toMatch(/2026 money .* price data are 2020 .* reprice the campus asset library in 2020/)
+    expect(money.investment.reason).toMatch(/not priced in the case currency GBP; .* reprice the campus asset library in GBP/)
+    // a money-year refusal names its field and what to enter, in place of the general need (MONEY-YEAR-2)
+    const rate = byId({ ...NONE, investment: { study: { status: 'refused', error_code: 'escalation_missing:capex',
+      error: 'escalation_missing:capex: Escalation capex: enter a rate, or 0 for none.' } as never, report: null } })
+    expect(rate.investment.reason).toBe('Escalation capex: enter a rate, or 0 for none.')
+  })
+
+  it('investment: a cost in another currency is warned about beside the NPV (MONEY-YEAR-2)', () => {
+    const tile = (money_conversion?: object) => byId({ ...NONE, investment: { study: { status: 'done' } as never, report: {
+      npv_at_wacc: 13e6, sections: { project: { status: 'ok', payload: { currency: 'EUR', money_conversion } } } } as never } }).investment
+    const kept = [{ asset: 'g', item: 'investment', text: 'G, investment: priced in GBP, so it is not converted' }]
+    expect(tile({ warning: '“g” has its cost in GBP.', converted: [], kept }).warning).toBe('“g” has its cost in GBP.')
+    expect(tile({ warning: null, converted: [], kept }).warning).toBeUndefined()
+    expect(tile().warning).toBeUndefined()
   })
 
   it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {

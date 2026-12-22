@@ -15,7 +15,7 @@ import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi, getInvestmentCase: vi.fn(),
-    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn() } }
+    startInvestmentCase: vi.fn(), abortInvestmentCase: vi.fn(), getReport: vi.fn(), getFinance: vi.fn() } }
 })
 // The Capture table (IPP ticket 05) reads the network's plants: none here.
 vi.mock('../../../api/network', async (importOriginal) => {
@@ -92,6 +92,7 @@ beforeEach(() => {
   getFlowScope.mockReturnValue(new Promise(() => {}))
   api.getInvestmentCase.mockResolvedValue(null)
   api.getReport.mockResolvedValue(null)
+  api.getFinance.mockResolvedValue({ finance: null, digest: '', status: 'not_set' })
   api.startInvestmentCase.mockResolvedValue({ status: 'running' })
   api.abortInvestmentCase.mockResolvedValue({ status: 'running', aborting: true })
 })
@@ -465,6 +466,82 @@ async function renderCampus(project: Record<string, unknown>, flags: string[] = 
   return view
 }
 
+describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEAR-2, -3)', () => {
+  const row = (i: number, over = {}) => ({ asset: `wind_${i}`, item: 'investment', period: null, amount: 1e6,
+    currency: 'EUR', money_year: 2025, converted: 1104080.8, year_from_investment: false, ...over })
+  const kept = (i: number) => ({ asset: `g${i}`, item: 'investment', text: `G${i}, investment: no money year is recorded` })
+  const block = (over = {}) => ({ money_conversion: { to_year: 2030, currency: 'EUR', title: 'Costs converted to 2030 EUR',
+    lead: 'At its capex escalation of 2 % a year.', lead_default_rate: 'At the default capex escalation of 2 % a year.',
+    warning: null, converted: [row(1), row(1, { item: 'fixed_om', amount: 2e4, converted: 22081.6, year_from_investment: true })],
+    kept: [], ...over } })
+
+  it('the converted costs: recorded, money year and converted, each with its unit', async () => {
+    await renderCampus(block())
+    expect(screen.getByTestId('ic-money-conversion').textContent).toContain('Costs converted to 2030 EUR')
+    expect(screen.getByTestId('ic-money-lead').textContent).toBe('At its capex escalation of 2 % a year.')
+    const [head, inv, fom] = within(screen.getByTestId('ic-money-converted')).getAllByRole('row').map(r =>
+      Array.from(r.children).map(c => c.textContent))
+    expect(head).toEqual(['Asset', 'Cost', 'Recorded', 'Money year', 'In 2030 EUR'])
+    expect(inv.slice(0, 2)).toEqual(['Wind 1', 'investment'])
+    expect(inv[3]).toBe('2025')
+    expect(inv[2]).toMatch(/EUR$/)
+    expect(fom[1]).toBe('yearly fixed O&M')
+    expect(fom[3]).toBe('2025, taken from its investment cost Assumed')
+    expect(fom[2]).toMatch(/EUR per year$/)
+    expect(fom[4]).toMatch(/EUR per year$/)
+    expect(screen.queryByTestId('ic-currency-warning')).toBeNull()
+    expect(screen.queryByTestId('ic-money-kept')).toBeNull()
+  })
+
+  it("names the default escalation while a template's is untouched, and the case's own after an edit", async () => {
+    const assumed = (current: boolean) => ({ finance: null, digest: '', status: 'ok',
+      assumed: { escalation: { value: {}, source: 'ECB', current } } })
+    api.getFinance.mockResolvedValue(assumed(true))
+    await renderCampus(block())
+    await waitFor(() => expect(screen.getByTestId('ic-money-lead').textContent).toMatch(/^At the default/))
+    cleanup()
+    api.getFinance.mockResolvedValue(assumed(false))
+    await renderCampus(block())
+    await waitFor(() => expect(api.getFinance).toHaveBeenCalledTimes(2))
+    expect(screen.getByTestId('ic-money-lead').textContent).toMatch(/^At its/)
+  })
+
+  it('only unconverted costs: the title and the reasons, no lead and no table', async () => {
+    await renderCampus(block({ title: 'Costs used as recorded', lead: null, lead_default_rate: null, converted: [], kept: [kept(1)] }))
+    expect(screen.getByTestId('ic-money-conversion').textContent)
+      .toBe('Costs used as recordedG1, investment: no money year is recorded')
+  })
+
+  it('folds each list after five', async () => {
+    await renderCampus(block({ converted: [1, 2, 3, 4, 5, 6].map(i => row(i)), kept: [1, 2, 3, 4, 5].map(kept) }))
+    const table = screen.getByTestId('ic-money-converted')
+    expect(within(table).getAllByRole('row')).toHaveLength(6)
+    expect(within(screen.getByTestId('ic-money-kept')).getAllByRole('listitem')).toHaveLength(5)
+    const more = screen.getAllByRole('button', { name: /Show all/ })
+    expect(more.map(b => b.textContent)).toEqual(['(1 more) Show all'])
+    fireEvent.click(more[0])
+    expect(within(table).getAllByRole('row')).toHaveLength(7)
+    expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull()
+  })
+
+  it('a cost in another currency is warned about under the headline figures', async () => {
+    const said = '“Genset 1” has its cost in GBP, but this case is in EUR.'
+    await renderCampus(block({ warning: said, kept: [kept(1)] }))
+    const warning = screen.getByTestId('ic-currency-warning')
+    expect(warning.textContent).toBe(said)
+    expect(warning.className).toContain('text-warn')
+    const follows = (a: string, b: string) =>
+      screen.getByTestId(a).compareDocumentPosition(screen.getByTestId(b)) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(follows('ic-headlines', 'ic-currency-warning')).toBeTruthy()
+    expect(follows('ic-currency-warning', 'ic-counterfactual')).toBeTruthy()
+  })
+
+  it('an older report, without the block, shows nothing', async () => {
+    await renderCampus({})
+    expect(screen.queryByTestId('ic-money-conversion')).toBeNull()
+  })
+})
+
 describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', () => {
   beforeEach(() => useUIStore.setState({ uiMode: 'expert' }))
 
@@ -568,7 +645,7 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(line.textContent).not.toMatch(/in USD/)
     // Two places, each named for what it fixes (UX: not one path).
     expect(line.textContent).toBe("Fix the money: the asset library's costs in Grid connection › "
-                                  + "or the case's money year in Commercial & finance ›")
+                                  + "or the case's currency in Commercial & finance ›")
     fireEvent.click(within(line).getByRole('button', { name: 'Grid connection ›' }))
     expect(openPanel).toHaveBeenLastCalledWith('connection', 'campusElectrical')
     fireEvent.click(within(line).getByRole('button', { name: 'Commercial & finance ›' }))

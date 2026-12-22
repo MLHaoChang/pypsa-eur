@@ -203,18 +203,28 @@ describe('investment: the cost basis', () => {
       .toBe('Annualised at 3.5 % (from project solver config); costs in 2026 money (from project finance inputs).')
   })
 
-  it('warns when the project states another money year, and says no escalation is applied', async () => {
-    api.state.mockResolvedValue(stateWith(results({ cost_basis: basis({
+  it('says when the project states another money year, and that the investment case converts the costs when it can', async () => {
+    const differs = (over: Partial<CostBasis>) => stateWith(results({ cost_basis: basis({
       discount_rate_from: 'project solver config', price_year: 2024, price_year_from: 'project finance inputs',
-      price_year_mismatch: true,
-    }) })))
+      price_year_mismatch: true, ...over,
+    }) }))
+    api.state.mockResolvedValue(differs({ case_converts: true }))
     renderPanel()
     const line = await screen.findByTestId('invest-cost-basis')
     expect(line.textContent).toContain('costs in 2026 money (from asset library)')   // what the library's costs are in
     const warn = screen.getByTestId('invest-price-year-mismatch')
-    expect(warn.textContent).toContain('2024')
-    expect(warn.textContent).toContain('2026')
-    expect(warn.textContent).toMatch(/no escalation/i)
+    const said = "The project's finance inputs state 2024 money, but the library's costs are in 2026 money. "
+      + 'This study uses them as they are.'
+    expect(warn.textContent).toBe(`${said} The investment case converts them at its capex escalation.`)
+    // A state, not an alarm (UX).
+    expect(warn.getAttribute('role')).toBeNull()
+    // A real case, one without a capex escalation, or a study read before the field: nothing is promised.
+    for (const case_converts of [false, undefined]) {
+      cleanup()
+      api.state.mockResolvedValue(differs({ case_converts }))
+      renderPanel()
+      expect((await screen.findByTestId('invest-price-year-mismatch')).textContent).toBe(said)
+    }
   })
 
   it('shows no line when the backend sent no basis', async () => {

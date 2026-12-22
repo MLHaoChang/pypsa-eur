@@ -104,6 +104,7 @@ function TileFigure({ tile, testId, studyBanner = false, dimmed = false }: {
         state={view.state} dimmed={view.dimmed || dimmed}
         reason={tile.reason} fromStudy={tile.fromStudy} hint={tileHint(tile)}
         action={'step' in o ? { label: 'Go to Goal', onClick: () => openTile(o, setStep) } : undefined} />
+      {tile.warning && <p className="text-[11.5px] text-warn" data-testid={`${testId}-warning`}>{tile.warning}</p>}
       {tab && <OpenLink label={tab} testId={`${testId}-open`} onClick={() => openTile(o, setStep)} />}
     </div>
   )

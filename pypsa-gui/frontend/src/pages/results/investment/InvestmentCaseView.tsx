@@ -5,7 +5,7 @@
 // the debt schedule with DSCR, the tax by layer, the completeness
 // chips — the stale marker, and the xlsx export. A figure the report does not
 // establish is shown as "not established", never as 0 or a blank (ADR-0001).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { financeApi } from '../../../api/finance'
 import type { InvestmentCaseReportPayload } from '../../../api/types'
@@ -30,6 +30,7 @@ import { PartyNpvBlock } from './PartyNpv'
 import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { openPanel } from '../openPanel'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
@@ -247,53 +248,64 @@ function CampusLinkButton({ link }: { link: CampusLink }) {
   )
 }
 
+/** Rows of a list before it folds behind "(N more) Show all". */
+const MONEY_ROWS = 5
+
+/** `rows` folded after `MONEY_ROWS`, and the button that shows the rest (null when nothing is hidden). */
+function useFold<T>(rows: T[], what: string): [T[], ReactNode] {
+  const [all, setAll] = useState(false)
+  if (all || rows.length <= MONEY_ROWS) return [rows, null]
+  return [rows.slice(0, MONEY_ROWS), (
+    <button type="button" aria-label={`(${rows.length - MONEY_ROWS} more) Show all ${what}`} className="text-link underline"
+            onClick={() => setAll(true)}>({rows.length - MONEY_ROWS} more) Show all</button>
+  )]
+}
+
 /** The costs recorded in another year's money (MONEY-YEAR-2, -3): what the case
- *  converted, what it used as recorded and why. */
+ *  converted, and what it used as recorded, with the reason. */
 function MoneyConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
   const m = moneyConversion(report)
+  const project = useUIStore(s => s.currentProject)
+  // A template's escalation nobody changed is the default's, not the user's.
+  const finance = useQuery({ queryKey: nk(project, 'simulation', 'finance'), queryFn: () => financeApi.getFinance(),
+                             enabled: !!m?.lead })
+  const [converted, moreConverted] = useFold(m?.converted ?? [], 'converted costs')
+  const [kept, moreKept] = useFold(m?.kept ?? [], 'costs used as recorded')
   if (!m) return null
+  const lead = finance.data?.assumed?.escalation?.current ? m.leadDefaultRate ?? m.lead : m.lead
   return (
     <section className="space-y-1" data-testid="ic-money-conversion">
-      <h3 className="text-[11px] font-semibold">
-        {m.converted.length > 0 ? `Costs converted to ${m.to}` : "Costs in another year's money"}</h3>
-      {m.converted.length > 0 && (
-        <>
-          <p>
-            These costs were recorded in another year's money. The case converts them at its capex
-            {' '}escalation, {m.rate} a year <Tag>assumed</Tag>.
-            {m.sizedAsRecorded && ' The sizing used them as recorded.'}</p>
-          <div className="overflow-x-auto">
-            <table className="text-[11px] w-full" data-testid="ic-money-converted">
-              <thead><tr>
-                <th scope="col" className="text-left">Asset</th>
-                <th scope="col" className="text-left">Cost</th>
-                <th scope="col" className="text-right">As recorded</th>
-                <th scope="col" className="text-left pl-3">Money of</th>
-                <th scope="col" className="text-right">In {m.to}</th>
-              </tr></thead>
-              <tbody>{m.converted.map(c => (
-                <tr key={c.id}>
-                  <td className="text-left">{c.name}</td>
-                  <td className="text-left">{c.item}</td>
-                  <td className="text-right">{c.amount === null ? NOT_ESTABLISHED : fmtAmount(c.amount)}</td>
-                  <td className="text-left pl-3">{c.money}
-                    {c.yearAssumed && <span className="text-muted">, assumed from its investment cost</span>}</td>
-                  <td className="text-right">{c.converted === null ? NOT_ESTABLISHED : fmtAmount(c.converted)}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </>
+      <h3 className="text-[11px] font-semibold">{m.title}</h3>
+      {lead && <p data-testid="ic-money-lead">{lead}</p>}
+      {converted.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="text-[11px] w-full" data-testid="ic-money-converted">
+            <thead><tr>
+              <th scope="col" className="text-left">Asset</th>
+              <th scope="col" className="text-left">Cost</th>
+              <th scope="col" className="text-right">Recorded</th>
+              <th scope="col" className="text-left pl-3">Money year</th>
+              <th scope="col" className="text-right">In {m.to}</th>
+            </tr></thead>
+            <tbody>{converted.map(c => (
+              <tr key={c.id}>
+                <td className="text-left">{c.name}</td>
+                <td className="text-left">{c.item}</td>
+                <td className="text-right whitespace-nowrap">{c.amount}</td>
+                <td className="text-left pl-3">{c.year}
+                  {c.yearAssumed && <>, taken from its investment cost <AssumedChip bare /></>}</td>
+                <td className="text-right whitespace-nowrap">{c.converted}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          {moreConverted}
+        </div>
       )}
-      {m.kept.length > 0 && (
+      {kept.length > 0 && (
         <div data-testid="ic-money-kept">
-          <p>Used as recorded:</p>
-          <ul className="list-disc pl-4">
-            {m.kept.map(c => (
-              <li key={c.id}>{c.name}, {c.item}: {c.amount === null ? NOT_ESTABLISHED : fmtAmount(c.amount)}
-                {c.money !== 'not recorded' && ` (${c.money})`}, {c.reason}</li>
-            ))}
-          </ul>
+          {m.converted.length > 0 && <p>Used as recorded:</p>}
+          <ul className="list-disc pl-4">{kept.map(t => <li key={t}>{t}</li>)}</ul>
+          {moreKept}
         </div>
       )}
     </section>
@@ -457,6 +469,9 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">
           Price basis: {basisStatement(report) ?? 'not stated'}</p>
         <Headlines report={report} />
+        {moneyConversion(report)?.warning && (
+          <p role="note" className="text-warn" data-testid="ic-currency-warning">{moneyConversion(report)?.warning}</p>
+        )}
       </section>
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />

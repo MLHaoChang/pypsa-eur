@@ -1489,6 +1489,8 @@ export interface FinanceState {
   digest: string
   status: string
   message?: string
+  /** The template's assumed inputs; `current` while the stored value is still the shipped one. */
+  assumed?: Record<string, { value: unknown; source: string; source_year?: number | null; note?: string | null; current: boolean }>
 }
 
 /** One broken edge of a report's or the investment case's verdict (`provenance_graph.studies.verdict_wire`, PG-05):

@@ -147,6 +147,9 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 reason={t.id === 'investment' && (t.state === 'not_run' || icRun.blocker) ? undefined : t.reason}
                 hint={tileHint(t)} testId={`hub-chapter-${t.id}-kpi`} />
             )}
+            {t.warning && !headlined.includes(t.id) && (
+              <p className="text-[11.5px] text-warn" data-testid={`hub-chapter-${t.id}-warning`}>{t.warning}</p>
+            )}
             {t.control && controlInScope && (
               <p className="text-[11.5px] text-muted" data-testid={`hub-chapter-${t.id}-control`}>
                 {t.control.text}{' '}

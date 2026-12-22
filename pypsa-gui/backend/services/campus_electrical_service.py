@@ -1291,6 +1291,17 @@ def _money_year(cfg):
     return year if isinstance(year, int) and not isinstance(year, bool) else None
 
 
+def _case_converts(cfg, basis: dict) -> bool:
+    """Whether the investment case converts the library's costs to its own money year (MONEY-YEAR-2): a
+    nominal case in the library's currency, with a currency year and a capex escalation."""
+    fin = getattr(cfg, "finance", None)
+    fin = fin if isinstance(fin, dict) else {}
+    escalation = fin.get("escalation")
+    return (_money_year(cfg) is not None and (fin.get("price_basis") or "nominal") == "nominal"
+            and str(fin.get("currency") or "EUR").upper() == str(basis.get("currency") or "").upper()
+            and isinstance(escalation, dict) and escalation.get("capex") is not None)
+
+
 def _states_discount_rate(project) -> bool:
     """Whether the saved solver config file itself holds a ``discount_rate``.
     The loader fills a missing one with its 0.07 default, which is not a rate
@@ -1532,6 +1543,10 @@ def get_state(project) -> dict:
     notes = d / NOTES_FILE
     settings = d / SETTINGS_FILE
     results = _results(d / "run")
+    basis = (results or {}).get("cost_basis")
+    if basis and basis.get("price_year_mismatch"):
+        # Read now, and not kept with the run, whose basis is a pin of its freshness.
+        basis["case_converts"] = _case_converts(_saved_solver_config(project), basis)
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
     method, source = _owner_source(project)
     owner_assets = _owner_assets(method, source)

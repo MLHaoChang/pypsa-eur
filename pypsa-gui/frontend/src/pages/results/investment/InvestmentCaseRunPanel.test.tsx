@@ -127,6 +127,15 @@ describe('the needs (F1)', () => {
     expect(blockerOf(http(422, { code: 'finance_inputs_missing', needs: ['template_missing', 7] }), null))
       .toEqual({ kind: 'needs', needs: ['finance'] })
   })
+  it('a money-year refusal says which field to set and what to enter, with the same link (MONEY-YEAR-2)', () => {
+    const said = 'Price basis: choose nominal, or enter the costs in 2030 money.'
+    const refused = (error_code: string, detail = said) =>
+      blockerOf(null, { status: 'refused', error_code, error: `${error_code}: ${detail}` } as never)
+    for (const code of ['escalation_missing:capex', 'money_year_real_basis', 'money_year_after_base_year:2031:2030'])
+      expect(refused(code)).toEqual({ kind: 'needs', needs: ['finance'], detail: said })
+    // Another finance refusal keeps the general words: its text is not written for the page.
+    expect(refused('tax_pack_not_found')).toEqual({ kind: 'needs', needs: ['finance'] })
+  })
   it('a missing or unknown code falls to "could not finish"', () => {
     expect(blockerOf(http(500, 'boom'), null)).toEqual({ kind: 'unknown', detail: null })
     expect(blockerOf(null, { status: 'refused' })).toEqual({ kind: 'unknown', detail: null })

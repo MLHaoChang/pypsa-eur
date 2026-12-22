@@ -31,6 +31,10 @@ export function needOf(code: string | null | undefined): Need | null {
   return NEED_OF.get(code.split(':')[0]) ?? null
 }
 
+/** Finance refusals whose sentence opens with the field and says what to enter (MONEY-YEAR-2,
+ *  backend: services/finance/money_text.py); it stands in place of the need's general words. */
+const NAMES_FIELD = new Set(['escalation_missing', 'money_year_real_basis', 'money_year_after_base_year'])
+
 /** What the case compares, before a run. */
 export const COMPARES = 'The investment case compares the site with this design against '
   + "the same site without the owner's new equipment, paying for its energy as it does today."
@@ -99,7 +103,8 @@ export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false
 
 /** Why a run did not start or finish, in the words the panel shows. */
 export type Blocker =
-  | { kind: 'needs'; needs: Need[] }
+  /** `detail`: the refusal's own sentence, shown for the need when it names the field (`NAMES_FIELD`). */
+  | { kind: 'needs'; needs: Need[]; detail?: string }
   | { kind: 'wait'; text: string }
   /** No plain fix; `detail` is a stored run's own reason (Expert shows it). */
   | { kind: 'unknown'; detail: string | null; internal?: boolean }
@@ -141,7 +146,8 @@ export function blockerOf(err: unknown, study: InvestmentCaseStudy | null | unde
   if (study && ['refused', 'error', 'failed'].includes(String(study.status))) {
     const code = study.error_code ?? study.code ?? null
     const need = needOf(code)
-    return need ? { kind: 'needs', needs: [need] } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
+    const detail = NAMES_FIELD.has(String(code).split(':')[0]) ? reasonOf(study, code) : null
+    return need ? { kind: 'needs', needs: [need], ...(detail ? { detail } : {}) } : { kind: 'unknown', detail: reasonOf(study, code), ...(code === 'internal_error' ? { internal: true } : {}) }
   }
   return null
 }

@@ -194,10 +194,10 @@ function CostBasisLine({ basis }: { basis: CostBasis }) {
         (from {yearFrom}).
       </p>
       {mismatch && (
-        <p data-testid="invest-price-year-mismatch" role="alert" className="text-[11.5px] text-warn mb-2">
+        <p data-testid="invest-price-year-mismatch" className="text-[11.5px] text-muted mb-2">
           The project's finance inputs state {basis.price_year} money, but the library's costs are in{' '}
-          {basis.library_price_year} money. This study uses them as they are; the investment case converts them at
-          {' '}its capex escalation.
+          {basis.library_price_year} money. This study uses them as they are.
+          {basis.case_converts && ' The investment case converts them at its capex escalation.'}
         </p>
       )}
     </>

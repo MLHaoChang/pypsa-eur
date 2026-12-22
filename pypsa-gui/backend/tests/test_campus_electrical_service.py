@@ -867,7 +867,18 @@ def test_the_price_year_is_the_projects_when_it_has_finance_inputs(hub):
     basis = ce.run(hub, {"k": 1})["results"]["cost_basis"]
     assert basis["price_year"] == 2024 and basis["price_year_from"] == "project finance inputs"
     assert basis["library_price_year"] == 2025
-    assert basis["price_year_mismatch"] is True                       # flagged; no money is converted
+    assert basis["price_year_mismatch"] is True                       # flagged; the study converts no money
+    # Whether the investment case can convert them is read with the results, never kept with the run.
+    kept = ce.campus_dir(hub) / "run" / ce.COST_BASIS_FILE
+    assert "case_converts" not in json.loads(kept.read_text())
+    assert basis["case_converts"] is False                            # no capex escalation is stated
+    nominal = {**finance_with(2024), "escalation": {"capex": 0.02}}
+    for finance, converts in ((nominal, True), ({**nominal, "price_basis": "real"}, False),
+                              ({**nominal, "currency": "GBP"}, False)):
+        save_solver_config(hub, discount_rate=0.07, finance=finance)
+        state = ce.get_state(hub)
+        assert state["results"]["cost_basis"]["case_converts"] is converts
+        assert state["stale"] is False
 
 
 def test_a_project_in_2026_money_is_a_mismatch_with_the_2025_library(hub):
