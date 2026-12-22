@@ -137,7 +137,7 @@ def test_each_cell_reaches_its_fork_with_both_multipliers(
     "patch,code",
     [
         ({"x": {"variable": "wind_resource"}}, "variable_not_in_network"),
-        ({"x": {"variable": "grid_energy_price"}}, "variable_not_in_network"),
+        ({"x": {"variable": "pv_capital_cost"}}, "variable_not_in_network"),
         ({"x": {"variable": "nonsense"}}, "unknown_variable"),
         ({"y": {"variable": "genset_fuel_price"}}, "axes_not_different"),
         (
@@ -153,7 +153,11 @@ def test_each_cell_reaches_its_fork_with_both_multipliers(
 def test_a_request_the_map_cannot_compute_is_refused_before_anything_starts(
     client, studies_on, install_network, arch_solver, patch, code
 ):
-    sid = _project(client, install_network, "tm-bad")
+    def install(n, name):
+        n.generators.loc["pv", ["capital_cost", "overnight_cost"]] = [0.0, float("nan")]
+        install_network(n, name=name)  # a PV without any price
+
+    sid = _project(client, install, "tm-bad")
     r = client.post(_url("tm-bad", sid), json=_body(**patch))
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == code
