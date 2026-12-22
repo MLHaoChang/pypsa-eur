@@ -22,8 +22,9 @@ import hashlib
 import json
 from typing import Any
 
+# Attribute access at call time: the modules import each other.
+from harness import edit_card_records as records
 from harness.edit_card import Adapter, _refuse, register
-from harness.edit_card_records import _read_value, _refuse_foreign_lock, _value_row
 
 SECTION = "Study basis"
 SOURCE_WORDS = {"code": "Cited code", "user_choice": "User choice"}
@@ -66,7 +67,7 @@ def _project():
     from services.study_chain.chat_scope import dc_project
 
     project = dc_project()  # access and the DC template first
-    _refuse_foreign_lock(project)
+    records._refuse_foreign_lock(project)
     return project
 
 
@@ -118,7 +119,7 @@ def _criterion_rows(cid: str, old: dict, new: dict) -> list[dict]:
         ("source", f"{label} · Source", ""),
     )
     return [
-        _value_row(
+        records._value_row(
             SECTION,
             f"basis:{cid}:{key}",
             text,
@@ -149,7 +150,7 @@ def _criterion_readback(args: dict, rows: list[dict]) -> list[Any]:
     out = []
     for row in rows:
         key = row["field"].rsplit(":", 1)[1]
-        out.append(_read_value(row, stored.get(key), CRITERION_CELLS.get(key)))
+        out.append(records._read_value(row, stored.get(key), CRITERION_CELLS.get(key)))
     return out
 
 
@@ -157,7 +158,7 @@ def _boundary_preview(args: dict) -> list[dict]:
     current, after = _plan("boundary", args)
     old, new = current.get("boundary") or {}, after.get("boundary") or {}
     return [
-        _value_row(
+        records._value_row(
             SECTION,
             f"boundary:{key}",
             f"System boundary · {label}",
@@ -178,7 +179,7 @@ def _boundary_readback(args: dict, rows: list[dict]) -> list[Any]:
     out = []
     for row in rows:
         key = row["field"].split(":", 1)[1]
-        out.append(_read_value(row, stored.get(key), cells.get(key)))
+        out.append(records._read_value(row, stored.get(key), cells.get(key)))
     return out
 
 
