@@ -225,15 +225,17 @@ WORSE, BETTER, EITHER = "worse", "better", "either"
 EFFECTS = (WORSE, BETTER, EITHER)
 #: The outage type of one event that takes several units (``Index.counted``).
 COMMON_CAUSE = "common_cause"
-INDEPENDENT = "independent_outages"
+INDEPENDENT, OTHER_CAUSES = "independent_outages", "other_common_causes"
 #: What no run counts and has no size for, in the words the user reads. It stands right beside the word "validated"
-#: and does not refuse it (VALIDATED-1). ``INDEPENDENT`` does not apply where a common cause is stated.
+#: and does not refuse it (VALIDATED-1). Of the last two, ``OTHER_CAUSES`` applies where a common cause is stated.
 NOT_MODELLED = {
-    "voltage_dips": "Voltage dips during a fault.",
-    "protection": "Protection that fails or trips wrongly.",
-    "operating_errors": "Operating errors.",
-    "outside_events": "Events outside the failure data, such as a flood or a storm.",
-    INDEPENDENT: "One event that takes several units: they are taken to fail independently.",
+    "voltage_dips": "Voltage dips during a fault in the grid or on the site",
+    # A relay or breaker that fails to clear a fault, and a trip without a fault, have library values: ``Sized``.
+    "protection_settings": "Protection that is set wrongly and cuts off more than the faulty part",
+    "operating_errors": "Operating errors",
+    "outside_events": "Events that the failure data do not include, such as a flood or a storm",
+    INDEPENDENT: "One cause that takes out several units at the same time: units are taken to fail independently",
+    OTHER_CAUSES: "Common causes other than the ones you entered",
 }
 #: The one type of the ``Cause`` that holds what was not split.
 NOT_SPLIT = "not_split"
@@ -2093,8 +2095,9 @@ class Result:
         )
         _once(self.not_modelled, "each thing no run counts")
         _need(
-            not stated or INDEPENDENT not in self.not_modelled,
-            "units with a stated common cause are not independent",
+            {INDEPENDENT, OTHER_CAUSES} & set(self.not_modelled)
+            == {OTHER_CAUSES if stated else INDEPENDENT},
+            "a result says that units fail independently, or with a stated common cause that others are not counted",
         )
         named = {x.id for x in self.left_out}
         named |= {x.id for r in self._rows() for i in r.indices for x in i.sized}

@@ -113,9 +113,15 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 - Security (14) reviews PR 1b. A file nested very deep makes `json.loads` raise RecursionError, which is not a ValueError.
 - UX (66): the 22 conditions in `p0-conditions.md` on `claude/integrated-design-p0` stand; keep that file. Sets that break a project rule have no GO on the page until they are drawn.
 
+## For PR 3 (page), from UX (67) on 22 December
+
+- `NOT_MODELLED` stands right beside the word "Validated" as visible muted text, not a tooltip and not folded, with the same words in the report. Lead-in: "Not covered by this result:". The items have no full stop.
+- Security is now (15), session_01G7qCujAQDSLirD9kF13t6G; GK GridSpine (10), session_01G7qCukigTbf5qMiHJFbkrA; UX (67), session_01G7qCujmycTjSmrzEcewJDk.
+
 ## For PR 2 (engine, flow, job)
 
 - Issue 31 (a battery at the grid connection, a PR of its own) merges before PR 2.
+- GK GridSpine (10): "A breaker or its relay fails to clear a fault" (0.01 per demand, one relay and breaker chain) is one `Sized` line. A trip without a fault (`protection_spurious_trip` in `bop.py`, 0.05 a year, 2 h, for the source bus) becomes an outage state of the bus or a `Sized` line. The 0.1 h a year is the time the bus is out; it equals the hours short only where the load hangs on that one bus. A run that does neither names it in `left_out`.
 - The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
 - GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
 - An effect whose size is known for one figure of the goal needs a size in each; 0 is one.

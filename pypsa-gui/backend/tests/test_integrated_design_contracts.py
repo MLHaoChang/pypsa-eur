@@ -151,6 +151,10 @@ def upgrade(sets, outcome, chosen, goal=GOAL, confirm=None, **kw):
     return C.Upgrade(chosen, tuple(sets), outcome=outcome, **{**base, **kw})
 
 
+#: What no run counts, without a stated common cause.
+ALWAYS = tuple(k for k in C.NOT_MODELLED if k != C.OTHER_CAUSES)
+
+
 def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
     sets = sets or rows(MISS, MISS, HIT, HIT, HIT, HIT)
     up = up or upgrade(sets, outcome, chosen, kw.get("goal", GOAL))
@@ -164,7 +168,7 @@ def result(sets=None, outcome=C.PROVEN, chosen=2, up=None, **kw):
         steps=steps(),
         verdict=C.Verdict(C.NOT_VALIDATED, ("no load flow of the outage states",)),
         left_out=(NO_LOAD_FLOW, UNCOVERED),
-        not_modelled=tuple(C.NOT_MODELLED),
+        not_modelled=ALWAYS,
         time=C.TimeBasis(168, True),
         money_year=2025,
         inputs=(C.InputValue("load.it_load", "IT load", 55.0, "MW"),),
@@ -1054,7 +1058,9 @@ def test_validated_needs_the_goal_every_check_every_step_and_every_state():
             valid(**change)
 
 
-BREAKER = C.Sized("breaker_fails", "A breaker that fails to open.", 0.015, ASSUMED)
+BREAKER = C.Sized(
+    "breaker_fails", "A breaker or its relay fails to clear a fault.", 0.015, ASSUMED
+)
 
 
 def valid_with(*indices, goal=GOAL, **kw):
@@ -1138,15 +1144,18 @@ def test_the_co2_of_the_site_needs_no_share_judged_to_be_validated():
 
 
 def test_what_no_run_counts_is_named_in_every_result():
-    every = tuple(C.NOT_MODELLED)
+    every = ALWAYS
     for build in (result, valid):
         # The table can grow: an earlier result names fewer.
-        build(not_modelled=every[:1])
+        build(not_modelled=(C.INDEPENDENT,))
         for wrong in ((), (*every, "more"), ("more",)):
             with refused("what no run counts"):
                 build(not_modelled=wrong)
         with refused("each thing no run counts"):
-            build(not_modelled=every[:1] * 2)
+            build(not_modelled=(C.INDEPENDENT,) * 2)
+        for wrong in (every[:1], (C.OTHER_CAUSES,), (*every, C.OTHER_CAUSES)):
+            with refused("fail independently"):
+                build(not_modelled=wrong)
     with refused("has no size"):
         known = C.LeftOut(every[0], "x", C.WORSE)
         result(left_out=(NO_LOAD_FLOW, UNCOVERED, known))
@@ -1157,10 +1166,9 @@ def test_what_no_run_counts_is_named_in_every_result():
 def test_a_stated_common_cause_is_counted_or_refuses_validated():
     plain = index(1.0, 0.5, 2.0, covered=1)
     counted = R(plain, counted=("unit", C.COMMON_CAUSE))
-    fewer = tuple(k for k in C.NOT_MODELLED if k != C.INDEPENDENT)
-    said = dict(not_modelled=fewer)
+    said = dict(not_modelled=tuple(k for k in C.NOT_MODELLED if k != C.INDEPENDENT))
     valid_with(counted, **said)
-    with refused("not independent"):
+    with refused("fail independently"):
         valid_with(counted)
     group = dict(common_cause_group="gas", common_cause_share=0.1, sources=ALL)
     offer = (R(OFFER[0], **group), OFFER[1])
