@@ -207,6 +207,8 @@
     "efficiency_store": "Charging efficiency",
     "eh_bess_role": "Battery role",
     "fom_cost": "Fixed O&M (total)",
+    "harmonic_source": "Harmonic source",
+    "harmonic_spectrum": "Harmonic spectrum",
     "inflow": "Inflow",
     "inv_energy_fom_share": "Energy part: fixed O&M",
     "inv_energy_lifetime": "Energy part: lifetime",
@@ -225,6 +227,7 @@
     "p_nom_extendable": "Let the optimiser size it",
     "p_nom_max": "Largest size",
     "p_nom_min": "Smallest size",
+    "rated_mva": "Rated apparent power",
     "standing_loss": "Standing loss",
     "state_of_charge_initial": "Initial state of charge"
   },

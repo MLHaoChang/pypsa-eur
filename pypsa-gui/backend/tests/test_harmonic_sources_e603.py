@@ -86,8 +86,14 @@ def test_a_run_screened_under_another_rule_reads_out_of_date(drafted, edit):  # 
     edit(meta)
     path.write_text(json.dumps(meta))
     assert ce.get_state(drafted)["stale"] is True
-    path.write_text("[")
-    assert ce.get_state(drafted)["stale"] is True
+
+
+@pytest.mark.parametrize("text", ["[", "[]"])
+def test_an_unreadable_record_of_the_rule_matches_no_rule(tmp_path, text):
+    assert ce._harmonic_rule_pins(tmp_path) == []  # the screen did not run
+    (tmp_path / ce.HARMONIC_EMISSION_META).write_text(text)
+    (pin,) = ce._harmonic_rule_pins(tmp_path)
+    assert pin.recorded is None and pin.read() == ce.cs.HARMONIC_RULE
 
 
 def test_a_battery_takes_the_harmonic_fields_and_keeps_no_column_without_them(client, install_network):
