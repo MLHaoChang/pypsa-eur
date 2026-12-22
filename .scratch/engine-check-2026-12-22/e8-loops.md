@@ -5,6 +5,16 @@
 
 Every number here was recomputed outside the loop it checks. Findings: `issues/e8-*.md`.
 
+## Not checked: the next check starts here
+
+- That a value typed by the user reaches every round unchanged.
+- A hub solve stopped by the time limit inside the frequency-cuts loop.
+- Whether 268.2 MW in E8-39 is the cheapest design; no brute force over battery and schedule together.
+- Frequency cuts and tuning where both change something; no such site was found.
+- Campus purchase, islanded flow and tuning at 100 kW.
+- The debt, IRR, PPA and voltage-collapse stops on a case that does not settle: read only, except the debt loop (1,500 random loans).
+- The parts of the chain feedback loop that are still being built.
+
 ## 1. Sizing loop
 
 | Item | What the code does |
@@ -272,13 +282,3 @@ Fixed limits searched for by name and by pattern in the services and in `gridspi
 - The solver log calls storage "uneconomic" when no unit exceeds 10 kW.
 - The report prints "none built" below 5 kW.
 - Several result pages print MW with one decimal, so 40 kW reads 0.0. Seen in the code, not counted page by page.
-
-## Not checked
-
-- That a value typed by the user reaches every round unchanged.
-- A hub solve stopped by the time limit inside the frequency-cuts loop.
-- Whether 268.2 MW in E8-39 is the cheapest design; no brute force over battery and schedule together.
-- Frequency cuts and tuning where both change something; no such site was found.
-- Campus purchase, islanded flow and tuning at 100 kW.
-- The debt, IRR, PPA and voltage-collapse stops on a case that does not settle: read only, except the debt loop (1,500 random loans).
-- The parts of the chain feedback loop that are still being built.
