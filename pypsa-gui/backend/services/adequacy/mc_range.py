@@ -68,17 +68,19 @@ class Storeless:
     """``E[z]`` from the outage table: per period label the two ends of
     ``(hours, MWh)``, equal on an exact table, and a bound on the standard
     deviation of one draw's ``(hours, MWh)``."""
+
     ends: dict
     sd: dict
 
 
-def _persistence(inputs) -> float:
-    """The largest correlation a unit's state keeps from one step to the next."""
+def _persistence(chains, step_h) -> float:
+    """The largest correlation a chain's state keeps from one step to the next;
+    ``chains``: anything with ``q`` and ``mttr_hours``."""
     from services.adequacy.mc import transition_probs
 
-    steps = [1.0] if inputs.step_h is None else np.unique(inputs.step_h).tolist()
+    steps = [1.0] if step_h is None else np.unique(step_h).tolist()
     keep = 0.0
-    for u in inputs.units:
+    for u in chains:
         for h in steps if float(u.q) > 0.0 else ():
             # At least one step, as sampled: no second warning about it.
             t = transition_probs(float(u.q), max(float(u.mttr_hours), h), step_h=h)
@@ -107,26 +109,36 @@ def _spread(w, var, keep: float) -> float:
     return math.sqrt(float((w * var * (ahead + behind - w)).sum()))
 
 
-def storeless_table(inputs) -> Storeless | None:
+def storeless_table(inputs, zonal=None) -> Storeless | None:
     """The table's ``E[z]`` for the fleet the draws sample, or None where no
     table is valid: must-stay-on pockets, common-cause events, planned
-    outages, or a unit the table only takes at its expected output. The two-area
-    engine never asks."""
-    if inputs.pockets or inputs.common_cause or inputs.planned_out:
-        return None
-    from services.adequacy.mc_zonal import _grid_surfaces
+    outages, or a unit the table only takes at its expected output. ``zonal``
+    (``ZonalInputs``, ``inputs`` its hub): the two-area twin."""
+    from services.adequacy.mc_zonal import _grid_surfaces, exact_import_hours
 
+    areas = [] if zonal is None else list(zonal.areas)
+    sides = [inputs, *(a.grid for a in areas if a.grid is not None)]
+    if any(getattr(s, k, ()) for s in sides
+           for k in ("pockets", "common_cause", "planned_out")):
+        return None
     load = np.asarray(inputs.residual, dtype=np.float64)
-    w = np.asarray(inputs.weights, dtype=np.float64)
-    steps: list = []
     netted: list = []
-    (low,) = _grid_surfaces(inputs.units, [load], inputs.periods, steps=steps,
-                            netted=netted)
+    if areas:
+        *low, _info = exact_import_hours(zonal, netted=netted)
+        *high, _info = exact_import_hours(zonal, favourable=True)
+    else:
+        steps: list = []
+        (low,) = _grid_surfaces(inputs.units, [load], inputs.periods,
+                                steps=steps, netted=netted)
+        (high,) = (_grid_surfaces(inputs.units, [load], inputs.periods, high=True)
+                   if steps else (low,))
     if netted:
         return None
-    (high,) = (_grid_surfaces(inputs.units, [load], inputs.periods, high=True)
-               if steps else (low,))
-    keep = _persistence(inputs)
+    w = np.asarray(inputs.weights, dtype=np.float64)
+    chains = [u for s in sides for u in s.units]
+    chains += [c for a in areas for c in a.common_mode]
+    keep = _persistence(chains, inputs.step_h)
+    most = largest_deficit(inputs, zonal)
     ends, sd = {}, {}
     for label, a, b in inputs.periods:
         ends[label] = tuple(
@@ -134,8 +146,16 @@ def storeless_table(inputs) -> Storeless | None:
             for lo, hi in zip(low, high))
         p, e = (x[a:b] for x in low)
         sd[label] = (_spread(w[a:b], p, keep),
-                     _spread(w[a:b], e * np.maximum(load[a:b], 0.0), keep))
+                     _spread(w[a:b], e * most[a:b], keep))
     return Storeless(ends, sd)
+
+
+def largest_deficit(inputs, zonal=None) -> np.ndarray:
+    """``(H,)`` MW no draw can exceed: the load with every unit out, and the
+    firm import the residual already counts."""
+    firm = sum((np.asarray(a.firm_import_mw, dtype=np.float64)
+                for a in getattr(zonal, "areas", ())), 0.0)
+    return np.maximum(np.asarray(inputs.residual, dtype=np.float64) + firm, 0.0)
 
 
 def table_mismatch(ends, sd: float, z) -> bool:

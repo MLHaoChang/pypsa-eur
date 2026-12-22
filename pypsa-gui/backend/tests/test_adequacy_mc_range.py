@@ -14,6 +14,7 @@ import pytest
 
 from services.adequacy import mc as M
 from services.adequacy import mc_range as RG
+from services.adequacy import mc_zonal as Z
 from services.adequacy.copt import CoptUnit
 
 YEAR = 8760
@@ -144,3 +145,74 @@ def test_the_split_cannot_fall_below_its_floor():
     assert floor == pytest.approx(4.382 * YEAR / 100_000, rel=1e-3)
     many = np.zeros(100_000)
     assert RG.split_upper(none, none, many, many, YEAR) == pytest.approx(floor)
+
+
+def _two_areas(seed, k=120, storage=True, step=None, cm=False):
+    """Random hub and grid, each with units, a load and batteries."""
+    r = np.random.default_rng(seed)
+    base = dict(
+        weights=np.full(k, 2.0), periods=(("P1", 0, k // 2), ("P2", k // 2, k)),
+        nyears=1.0, step_h=None if step is None else np.full(k, step),
+    )  # fmt: skip
+
+    def side(name, units):
+        stores = [
+            M.StorageSpec(f"{name}s{i}", *r.integers(1, 6, 2) * [1.0, 6.0], 0.9, 0.95)
+            for i in range(r.integers(1, 4) if storage else 0)
+        ]
+        return M.MCInputs(
+            units=tuple(units), residual=r.integers(4, 13, k).astype(float),
+            storage=tuple(stores), **base,
+        )  # fmt: skip
+
+    unit = lambda n, c: CoptUnit(n, float(c), 0.15, mttr_hours=8.0)  # noqa: E731
+    hub = side("h", [unit("link:imp", 5), unit("a", 4), unit("b", 3)])
+    grid = side("g", [unit("g1", 9), unit("g2", 6)])
+    firm = np.full(k, 2.0)
+    hub = dataclasses.replace(hub, residual=hub.residual - firm)
+    events = (Z.CommonMode(link="imp", q=0.05, mttr_hours=9.0, stream=0),) if cm else ()
+    area = Z.GridArea(
+        grid=grid, import_idx=(0,), firm_import_mw=firm, delivery_ratio=np.ones(k),
+        common_mode=events,
+    )  # fmt: skip
+    return Z.ZonalInputs(hub=hub, areas=(area,))
+
+
+@pytest.mark.parametrize("cm", [False, True])
+def test_two_areas_have_a_table_too(cm):
+    z = _two_areas(3, storage=False, cm=cm)
+    table = RG.storeless_table(z.hub, z)
+    out = Z.simulate_zonal_blocks(z, draws=4000, seed=1)
+    for label in ("P1", "P2"):
+        for got, sd, (lo, hi) in zip(out[label], table.sd[label], table.ends[label]):
+            assert lo <= hi and got.std() < sd
+            assert got.mean() == pytest.approx(hi, rel=0.05)
+            assert not RG.table_mismatch((lo, hi), sd, got)
+            assert RG.table_mismatch((1.6 * lo, 1.6 * hi), sd, got)
+
+
+@pytest.mark.parametrize("step", [None, 3.0])
+def test_storage_only_ever_takes_shortfall_away(step):
+    # The range rests on this: in no draw is x above z.
+    for seed in range(12):
+        z = _two_areas(seed, step=step, cm=True)
+        kw = dict(draws=50, seed=seed)
+        with_ = Z.simulate_zonal_blocks(z, **kw)
+        bare = Z.simulate_zonal_blocks(
+            z, storage_enabled=False, grid_storage_enabled=False, **kw
+        )
+        pocket = M.PocketSpec(
+            "P", (("f", 0.2, 10.0),), np.full(120, 2.0), units=("b",), stores=("hs0",)
+        )
+        one = dataclasses.replace(z.hub, pockets=(pocket,))
+        pairs = [(with_, bare)] + [
+            (
+                M._simulate_blocks(inp, **kw),
+                M._simulate_blocks(inp, storage_enabled=False, **kw),
+            )
+            for inp in (z.hub, one)
+        ]
+        for x, zz in pairs:
+            for label in ("P1", "P2"):
+                for a, b in zip(x[label], zz[label]):
+                    assert (a <= b + 1e-6).all()

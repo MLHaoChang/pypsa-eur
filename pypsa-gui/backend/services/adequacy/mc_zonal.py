@@ -681,11 +681,36 @@ def _area_common_mode_q(area) -> float:
     return 1.0 - up
 
 
-def exact_import_metrics(z: ZonalInputs, *,
-                         max_levels: int = MAX_IMPORT_LEVELS) -> dict:
+def _on_levels(z: ZonalInputs, delta: float) -> bool:
+    """Whether every import level is met exactly, with nothing rounded down."""
+    parts = []
+    for a in z.areas:
+        parts.append(a.firm_import_mw)
+        for i in a.import_idx:
+            u = z.hub.units[i]
+            parts += [u.capacity_mw, 0.0 if u.capacity_series is None else u.capacity_series]
+            if u.profile is not None:
+                return False
+        if a.grid is not None:
+            if not np.all(np.asarray(a.delivery_ratio) == 1.0) or any(
+                    u.profile is not None for u in a.grid.units):
+                return False
+            parts.append(a.grid.residual)
+            for u in a.grid.units:
+                parts += [u.capacity_mw, 0.0 if u.capacity_series is None else u.capacity_series]
+    x = np.concatenate([np.ravel(np.asarray(p, dtype=np.float64)) for p in parts]) / delta
+    return bool(np.all(np.abs(x - np.round(x)) < 1e-9))
+
+
+def exact_import_hours(z: ZonalInputs, *, max_levels: int = MAX_IMPORT_LEVELS,
+                       favourable: bool = False, netted=None) -> tuple:
     """
-    LOLE / EUE with the import's per-hour DISTRIBUTION mixed in exactly —
-    the analytic twin of the zonal MC without storage.
+    ``(P[short], E[MW short], info)`` per hour with the import's per-hour
+    DISTRIBUTION mixed in exactly — the analytic twin of the zonal MC without
+    storage. ``info``: the level width, the levels and the unit sizes' rounding
+    steps. ``favourable`` (E4-04): the other end of every rounding here, the
+    import a level per area higher and the grid's and hub's sizes rounded up.
+    ``netted`` as in ``_grid_surfaces``.
 
     The class-A screening holds the grid at its expected surplus
     (``expected_surplus_fraction``), which the WP3 review measured off by
@@ -745,7 +770,7 @@ def exact_import_metrics(z: ZonalInputs, *,
                     a.grid.units,
                     [np.where(finite, r + j * delta * inv, 0.0)
                      for j in range(1, L + 2)],
-                    a.grid.periods, steps=steps)
+                    a.grid.periods, steps=steps, high=favourable, netted=netted)
                 for j, (lp, _) in enumerate(surfaces, start=1):
                     # A dead Link (ratio 0) passes nothing: survival 0.
                     S[:, j] = np.where(finite, 1.0 - lp, 0.0)
@@ -774,18 +799,29 @@ def exact_import_metrics(z: ZonalInputs, *,
     lolp = np.zeros(H, dtype=np.float64)
     eue = np.zeros(H, dtype=np.float64)
     levels = [j for j in range(pmf.shape[1]) if (pmf[:, j] > 0.0).any()]
-    surfaces = _grid_surfaces(base, [res - j * delta for j in levels],
-                              hub.periods, steps=steps)
+    up = 0.0 if not favourable or _on_levels(z, delta) else len(specs) * delta
+    surfaces = _grid_surfaces(base, [res - j * delta - up for j in levels],
+                              hub.periods, steps=steps, high=favourable,
+                              netted=netted)
     for j, (lp, es) in zip(levels, surfaces):
         w = pmf[:, j]
         lolp += w * lp
         eue += w * es
-    weights = np.asarray(hub.weights, dtype=np.float64)
+    return lolp, eue, {"delta_mw": float(delta), "levels": int(pmf.shape[1]),
+                       "steps": steps}
+
+
+def exact_import_metrics(z: ZonalInputs, *,
+                         max_levels: int = MAX_IMPORT_LEVELS) -> dict:
+    """The horizon's LOLE / EUE of ``exact_import_hours``, for the screening."""
+    lolp, eue, info = exact_import_hours(z, max_levels=max_levels)
+    weights = np.asarray(z.hub.weights, dtype=np.float64)
+    delta, steps = info["delta_mw"], info["steps"]
     return {
         "lole_hours": float((weights * lolp).sum()),
         "eue_mwh": float((weights * eue).sum()),
-        "delta_mw": float(delta),
-        "levels": int(pmf.shape[1]),
+        "delta_mw": delta,
+        "levels": info["levels"],
         "storage_included": False,
         **({"sizes_rounded": True} if steps else {}),
         "note": ("analytic LOLE / EUE with the import's per-hour distribution "
