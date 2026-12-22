@@ -11,13 +11,17 @@ In Expert, Results stacks a title with subtitle, a project line, the groups, the
 ## What it should do
 
 - [ ] One title line carries the source, window and period.
-- [ ] Tabs and views share a row; the Horizon filter is a control at its right end and shows when it is filtering.
-- [ ] Out-of-date, failed-run and past-run states stay visible (GroupHeader carries them today).
+- [ ] Tabs and views share a row; the Horizon filter is a control at its right end. While it filters, the standard "Showing for … Clear" chip shows.
+- [ ] Each state GroupHeader carries today gets a named home:
+  - out of date: a line above the tab's content, in the standing words "Out of date: the inputs changed after the last run. Run again to see the figures.", shown once;
+  - failed run: a line in the same place, "Did not complete: …", with the hint it has today;
+  - past run: the title line's source text, "From the run of <start>", in place of "from the latest solve";
+  - investment case not run yet: the pill stays, on the Investment case tab.
 - [ ] Narrow widths scroll or wrap without hiding a tab.
 
 ## Notes
 
-The prototype hides GroupHeader in Expert, so its failed and out-of-date words must be rehomed before this ships.
+The prototype hides GroupHeader in Expert, so none of these states show in it.
 
 ## Shots
 

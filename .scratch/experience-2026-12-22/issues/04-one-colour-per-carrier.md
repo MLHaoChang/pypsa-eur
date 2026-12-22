@@ -14,6 +14,7 @@ The energy-flow diagram is grey, while the charts under it colour the same carri
 - [ ] Load has one colour on Dispatch, Energy flow and Load shape; red stays for losses, shortfall and the active item.
 - [ ] A test pins every results chart to the carrier tokens.
 - [ ] Exports, reports and dark theme match.
+- [ ] Every chart caption that names a colour or line style is reworded to match the new colours, and stays theme-neutral (rule (bw), #2910). Examples today: "dashed line = total consumption" on the dispatch stack, "darker blue = more H₂ produced" on the hydrogen heatmap.
 - [ ] Names stay on the nodes, so colour is never the only cue.
 
 ## Notes

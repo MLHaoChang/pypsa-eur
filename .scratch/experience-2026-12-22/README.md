@@ -9,7 +9,7 @@ The app holds the right answers, but the user has to look for them. I walked a d
 - **Headers crowd out the results.** On Expert Dispatch the page body starts a third of the way down the screen.
 - **The charts do not speak one colour language.** The energy-flow diagram is grey; the charts under it are not.
 
-I recommend starting with 1. It fixes a contradiction in the main result, and the other three do not depend on it.
+I recommend starting with 1. It brings the answer to the first screen in both modes, and the other three do not depend on it. A fix already in progress for the Expert Reliability line removes the plainest part of the contradiction.
 
 ## Ranked proposals
 
@@ -26,7 +26,7 @@ I recommend starting with 1. It fixes a contradiction in the main result, and th
 | 9 | [The project's own name in the header and export file](issues/09-project-name-everywhere.md) | S | No |
 | 10 | [Section 1 shows this site first](issues/10-start-shows-this-site.md) | S | No |
 | 11 | [Axis titles clear of the legend, unit once](issues/11-chart-axis-titles.md) | S | No |
-| 12 | [Commercial & finance: one row of tabs](issues/12-commercial-tab-depth.md) | M | No |
+| 12 | [Commercial & finance: one row of tabs](issues/12-commercial-tab-depth.md) | M | Only with one of its three layouts |
 
 S is about one small PR, M one full PR, L two or more.
 
