@@ -70,7 +70,10 @@ HB_FIELDS = (
 
 # Pinned build output, taken from master cf5e8a0b before this change (GK B P3).
 PIN_BUILD_SHA256 = "0c6b98ae42fac96a14d808e93c7630a2f8fc4ca01d75b7afd05461fa678f0625"
-PIN_LEDGER_SHA256 = "6d8538bdbd34f93adc651d410ad0c89d28f4a1289e523068a433699842b4d8dd"
+#: The ledger without the three rows REAL-RATE-1 reworded (the rate, and two measurements at it):
+#: the same hash on master 5e64adbe and after it.
+REAL_RATE_ROWS = ("discount rate", "unit commitment in planning", "wind and PV (existing fleet)")
+PIN_LEDGER_SHA256 = "7a56d976470574f044dc6d8989a60f6937f74791bd899f482e57bc87a1e0fe66"
 
 
 @pytest.fixture(scope="module")
@@ -196,5 +199,8 @@ def test_lg15_p3_template_output_is_byte_identical_to_master(net):
     }
     blob = json.dumps(payload, sort_keys=True, default=str).encode()
     assert hashlib.sha256(blob).hexdigest() == PIN_BUILD_SHA256
-    ledger = json.dumps(T.TEMPLATE_META[TID]["ledger"], sort_keys=True).encode()
+    rows = T.TEMPLATE_META[TID]["ledger"]
+    kept = [r for r in rows if r["item"] not in REAL_RATE_ROWS]
+    assert len(kept) == len(rows) - len(REAL_RATE_ROWS)
+    ledger = json.dumps(kept, sort_keys=True).encode()
     assert hashlib.sha256(ledger).hexdigest() == PIN_LEDGER_SHA256
