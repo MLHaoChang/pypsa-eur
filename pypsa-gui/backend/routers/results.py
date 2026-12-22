@@ -4389,9 +4389,10 @@ def get_eh_levers():
     table = _state.get("eh_lever_comparison")
     if table:
         return table
-    report = record_report(_state.get("eh_study")) or {}
-    kept = ((report.get("sections") or {}).get("levers") or {}).get("payload")
-    return {**kept, "stale": True} if kept else Response(status_code=204)
+    kept = record_report(_state.get("eh_study"))
+    for key in ("sections", "levers", "payload"):      # a stored record: any step may be damaged
+        kept = kept.get(key) if isinstance(kept, dict) else None
+    return {**kept, "stale": True} if kept and isinstance(kept, dict) else Response(status_code=204)
 
 
 

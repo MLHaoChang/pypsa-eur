@@ -443,4 +443,12 @@ def test_a_unit_whose_energy_has_no_price_is_named(energy):
     _price_the_parts(n, "paid", energy=20_000.0)
     _, mut = L.apply_lever_scenario(n, "storage_duration", value=24.0)
     assert mut["energy_costed"] is False
-    assert mut["autonomy_note"].endswith("without an energy price: bess")
+    assert mut["autonomy_note"].endswith("without an energy price: “bess”")
+
+
+def test_the_note_names_at_most_five_batteries():
+    n = _ups_and_candidate_network()
+    for k in range(6):
+        n.add("StorageUnit", f"b{k}", bus="b", carrier="battery", p_nom_extendable=True, max_hours=4.0)
+    _, mut = L.apply_lever_scenario(n, "storage_duration", value=24.0)
+    assert mut["autonomy_note"].endswith("“bess”, “b0”, “b1”, “b2”, “b3” and 2 more")

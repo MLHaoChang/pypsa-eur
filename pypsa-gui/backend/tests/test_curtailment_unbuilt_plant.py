@@ -10,7 +10,7 @@ import pypsa
 import pytest
 
 from services.compare.curtailment import _compute_curtailment_summary
-from services.results.curtailment import curtailment_frame
+from services.results.curtailment import curtailment_frame, standing_capacity
 
 HOURS = 2
 
@@ -93,3 +93,26 @@ def test_a_retired_vintage_curtails_nothing():
     out = _compute_curtailment_summary(n, [2027, 2030], True, True)
     total = out.model_dump()["by_carrier_gwh"]["solar"]["total"]
     assert total == pytest.approx(2 * 5.0 * HOURS / 1000.0)
+
+
+def test_a_flat_network_takes_the_built_size_and_drops_a_deleted_plant():
+    """One period: the size the solve chose, times the profile; a plant deleted since the solve stands
+    nowhere."""
+    n = pypsa.Network()
+    n.set_snapshots(range(HOURS))
+    n.add("Bus", "b")
+    n.add("Carrier", "solar")
+    n.add(
+        "Generator",
+        "pv",
+        bus="b",
+        carrier="solar",
+        p_nom=1.0,
+        p_nom_extendable=True,
+        p_max_pu=[0.5, 1.0],
+    )
+    n.generators["p_nom_opt"] = 10.0
+    n.generators_t.p = pd.DataFrame({"pv": 2.0}, index=n.snapshots)
+    assert curtailment_frame(n)["pv"].tolist() == pytest.approx([3.0, 8.0])
+    size = standing_capacity(n, ["pv", "gone"], n.snapshots)
+    assert size["pv"].tolist() == [10.0, 10.0] and size["gone"].tolist() == [0.0, 0.0]

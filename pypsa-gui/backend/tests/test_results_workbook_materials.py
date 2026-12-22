@@ -35,6 +35,8 @@ def solved(request):
         p_nom=900.0,
         marginal_cost=2.0,
     )
+    # Dear, so it carries nothing; it is sorted by its power side.
+    n.add("Link", "crusher", bus0="A", bus1="ore_bus", p_nom=1.0, marginal_cost=1e4)
     n.optimize(solver_name="highs")
     n.model.solver_model = None  # so a test can copy the network
     return n, scale
@@ -61,6 +63,41 @@ def test_lost_tonnes_are_not_taken_from_the_energy(solved):
     lost = pd.DataFrame({"mill": 10.0 * scale, "L": 1.0 * scale}, index=n.snapshots)
     served, _ = _energy_served(n, {"lost_load_t": lost}, _rdf)
     assert served == pytest.approx(49.0 * scale * HOURS * WEIGHT)
+
+
+def test_an_older_capture_by_bus_leaves_the_lost_tonnes_out(solved):
+    from services.results_workbook.overview import _energy_served
+    from tests.test_results_workbook_views import _rdf
+
+    n, scale = solved
+    lost = pd.DataFrame({"ore_bus": 10.0 * scale, "A": 1.0 * scale}, index=n.snapshots)
+    served, _ = _energy_served(n, {"lost_load_t": lost}, _rdf)
+    assert served == pytest.approx(49.0 * scale * HOURS * WEIGHT)
+
+
+def test_each_table_states_the_unit_of_its_columns(solved):
+    from services.results_workbook.views_network import _dispatch, _prices
+    from tests.test_results_workbook_views import SolverConfig, _rdf
+
+    n, _ = solved
+    run = SimpleNamespace(
+        network=n,
+        cfg=SolverConfig(),
+        result_df=_rdf,
+        lost_load=None,
+        solver_state={},
+    )
+    units = {t.name: t.unit for t in [*_dispatch(run).tables, *_prices(run).tables]}
+    assert (
+        units["Generator dispatch"]
+        == units["Load"]
+        == units["Link flow (bus0)"]
+        == "MW"
+    )
+    assert units["Generator dispatch, materials"] == units["Load, materials"] == "t/h"
+    assert "Link flow (bus0), materials" not in units
+    for name in ("Mean price by bus and period", "Price duration", "Prices"):
+        assert units[name] == "EUR/MWh; EUR/t on a bus in tonnes"
 
 
 def test_the_dispatch_and_price_sheets_name_the_tonnes(solved):

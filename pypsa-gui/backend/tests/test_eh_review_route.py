@@ -319,5 +319,10 @@ def test_the_lever_table_survives_a_later_solve(client, install_network, session
         assert client.get(url).status_code == 204
         state["eh_study"] = {"status": "done", "report": {"sections": {}}}
         assert client.get(url).status_code == 204
+        # A damaged record (an older or imported project) has no table either.
+        for bad in ("text", [1], 7):
+            for sections in (bad, {"levers": bad}, {"levers": {"payload": bad}}):
+                state["eh_study"] = {"status": "done", "report": {"sections": sections}}
+                assert client.get(url).status_code == 204, sections
     finally:
         state["eh_lever_comparison"] = state["eh_study"] = None

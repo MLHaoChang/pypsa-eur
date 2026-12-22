@@ -305,7 +305,8 @@ def apply_lever_scenario(
         note = f"{hours:g} h nameplate autonomy (not a multi-day ENS claim)"
         if uncosted:
             note += ("; extra hours are not costed on a battery without an energy "
-                     "price: " + ", ".join(uncosted))
+                     "price: " + ", ".join(f"“{name}”" for name in uncosted[:5])
+                     + (f" and {len(uncosted) - 5} more" if len(uncosted) > 5 else ""))
         return undo, {
             "kind": kind,
             "value": hours,

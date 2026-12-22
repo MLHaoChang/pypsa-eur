@@ -960,6 +960,8 @@ describe('leverNote — a row the pack does not permit (te 49)', () => {
     expect(rows[0][7]).toBe(MEETS)
     expect(rows[1][7]).toBe(MISSES)
     expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }] })[0][7]).toBe('')
+    expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }], stale: true })[0][7])
+      .toBe('From the last study run, before the latest solve.')
   })
 })
 
