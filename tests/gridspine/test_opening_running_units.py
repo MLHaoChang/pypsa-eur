@@ -257,20 +257,43 @@ def test_the_planned_opening_waits_for_the_first_grid_former():
     assert got.feasible and got.ramp_s == 30.0 and got.trace.collapse is None
 
 
+@pytest.mark.parametrize("pv, needs", [(10.0, True), (0.0, False)])
+def test_a_planned_opening_no_unit_can_hold_fails(pv, needs):
+    """GEN1 not built and the battery no grid former: whatever the ramp covers, the hour fails."""
+    s = site(scenarios=("planned",))
+    s["campus"]["units"]["PV1"]["island"] = {
+        "control": "gfl_fw",
+        "pf_rated": t(0.95),
+        "fw_k_mw_per_hz": t(1.0),
+        "fw_deadband_hz": t(0.2),
+        "fw_delay_s": t(0.1),
+        "fw_ramp_mw_per_s": t(5.0),
+        "fw_p_limit_mw": t(15.0),
+    }
+    rows = rows_(load=9.0 if needs else 0.0, pv=pv, bess=0.0, gen=0.0)
+    rows.loc[rows["unit_id"] == "GEN1", "status"] = 0
+    _, st = study(s, rows, tie_open=())
+    planned, ev = st.planned.iloc[0], st.events[st.events["event"] == "E6"]
+    assert not planned["feasible"] or (len(ev) == 1 and F.failed(ev.iloc[0]["ok"]))
+
+
 # ── the short circuit as the island forms ────────────────────────────────────
 
 
+RELAY = [
+    {
+        "name": "R1",
+        "branch": "CB1",
+        "fault_bus": "MV1",
+        "timing": "time_delayed",
+        "i_pickup_ka": t(0.6, "datasheet"),
+        "i_pickup_e_ka": t(0.05, "datasheet"),
+    }
+]
+
+
 def relays(s, gen, **kw):
-    s["campus"]["relays"] = [
-        {
-            "name": "R1",
-            "branch": "CB1",
-            "fault_bus": "MV1",
-            "timing": "time_delayed",
-            "i_pickup_ka": t(0.6, "datasheet"),
-            "i_pickup_e_ka": t(0.05, "datasheet"),
-        }
-    ]
+    s["campus"]["relays"] = RELAY
     return IH.island_static_hour(build_campus(s), rows_(gen=gen, **kw), None)
 
 
@@ -286,6 +309,7 @@ def test_the_relay_is_blind_on_one_unit_and_the_steady_case_keeps_eight():
     one, whole = relays(site(True), 1.2), relays(site(True, unit=False), 1.2)
     (now,), (all_,) = (of(x, "relays", "islanding") for x in (one, whole))
     assert now["verdict"] == IH.BLIND and all_["verdict"] == "sees the fault"
+    assert now["relay_ka"] == pytest.approx(0.135, abs=0.0005)  # of 0.9 kA needed
     # what the grid gives stays that of the site as it is built
     assert now["grid_ikss_max_ka"] == all_["grid_ikss_max_ka"]
     (e_now,), (e_all,) = (of(x, "earth_relays", "islanding") for x in (one, whole))
@@ -310,3 +334,33 @@ def test_every_fault_table_is_that_of_the_running_units_entered_apart(name):
     )
     assert len(a)
     pd.testing.assert_frame_equal(a, b)
+
+
+def test_two_hours_of_one_study_with_one_and_eight_units_running_keep_their_own_faults():
+    s = site(True)
+    s["campus"]["relays"] = RELAY
+    camp = build_campus(s)
+    hours = [(HOUR[0], 0), (HOUR[0], 1)]
+    hourly = pd.concat(
+        [
+            rows_(gen=gen).assign(period=HOUR[0], hour=h)
+            for (_, h), gen in zip(hours, (1.2, 9.5))
+        ]
+    )
+    both = IH.island_static_study(camp, hourly, hours)
+    seen = both.relays[both.relays["case"] == "islanding"].set_index("hour")
+    assert list(seen["verdict"]) == [IH.BLIND, "sees the fault"]
+    for _, h in hours:
+        alone = IH.island_static_study(camp, hourly, [(HOUR[0], h)])
+        for name in (
+            "sc",
+            "relays",
+            "relays_imax",
+            "unbalanced",
+            "earth",
+            "earth_relays",
+        ):
+            table = getattr(both, name)
+            pd.testing.assert_frame_equal(
+                table[table["hour"] == h].reset_index(drop=True), getattr(alone, name)
+            )

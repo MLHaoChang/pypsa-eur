@@ -1,6 +1,6 @@
 # Projects home has no theme control
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present)
 Severity: minor
 Area: ux-general (walkthrough e2e-2026-12-09)
 
