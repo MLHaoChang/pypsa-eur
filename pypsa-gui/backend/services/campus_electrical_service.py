@@ -3515,10 +3515,11 @@ def _sheet_state(project, pdir: Path, chosen: dict) -> tuple[str, str | None]:
 
 def control_settings_sheet(project) -> dict:
     """The picked control-settings sheet as the pack listing shows it: ``{chosen, error, state, stale_reason, intent, outcome,
-    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is `chosen_sheet.state` against the
-    latest campus run: ``stale`` when the run's network or grid code differs from the comparison's, ``unknown``
-    when either side does not say (no pick, no run, an unreadable pick), never ``fresh`` then. ``stale_reason`` says
-    which (`_sheet_state`). ``error`` says why
+    sheet_ok, sheet_flag_count, chosen_at, job_id, status_counts, files}``. ``state`` is read against the
+    latest campus run (`_sheet_state`): ``stale`` when the run's network or grid code differs from the comparison's
+    (``stale_reason`` ``inputs``) or the comparison left the transformer out of its costs (``transformer_cost``),
+    ``unknown`` when that cannot be read (no pick, no run, an unreadable pick, an older pick whose link cannot be
+    read), never ``fresh`` then. ``error`` says why
     a pick cannot be read; a pick is then not offered for download."""
     from services.compare import chosen_sheet
 

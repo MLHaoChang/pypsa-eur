@@ -366,6 +366,18 @@ def test_a_connection_schedule_binds_on_the_frozen_transformer():
     assert res["network"].links_t.p0["trafo"].max() <= 90.0 + 1e-6
 
 
+@pytest.mark.parametrize("p_nom", [0.0, 40.0])
+def test_a_connection_schedule_binds_on_a_set_capacity(p_nom):
+    from services.adequacy import energization as en
+
+    n = _campus_24h(p_nom=p_nom, p_nom_set=110.0)
+    n.links_t[en.ATTR] = pd.DataFrame({"trafo": 90.0}, index=n.snapshots)
+    res = slr.solve_once(n, _config(), _inputs(), {"cuts": {}, "frozen": {}}, reduce=False)
+    assert res["status"] == "ok", res["condition"]
+    assert res["sizes"]["trafo"] == pytest.approx(110.0)
+    assert res["network"].links_t.p0["trafo"].max() == pytest.approx(90.0)
+
+
 def test_a_frozen_transformer_keeps_its_size_as_the_library_size():
     # The flow later fits a smaller size; the plan still holds, and pays for, the frozen one.
     n = _campus_24h()
@@ -431,12 +443,13 @@ def test_an_existing_transformers_check_says_when_its_rating_is_assumed(assumed,
     state = {"cuts": {}, "frozen": {}}
     ok, _ = slr._transformer(n, inp, state, pd.Series(80.0, n.snapshots))
     cut, _ = slr._transformer(n, inp, state, pd.Series(110.0, n.snapshots))
+    in_warning = tail.replace(" (", ", ").rstrip(")")
     assert ok["ok"] and ok["note"] == "existing transformer, not resized" + tail
     assert not cut["ok"] and cut["note"] == "the flow needs more than the existing transformer's rating" + tail
     out = run_sizing(n, _config(), inp)
     pq = next(c for c in out["final"]["checks"] if c["name"] == "pq")
     assert pq["note"] == tail.strip()
-    assert any(f"is existing (110 MVA{tail})" in w for w in out["warnings"])
+    assert any(f"is existing (110 MVA{in_warning})" in w for w in out["warnings"])
 
 
 def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
@@ -464,6 +477,12 @@ def test_only_sizes_within_the_links_limits_are_chosen():
     assert allowed(p_nom=90.0, p_nom_min=100.0) == [100.0, 125.0]
 
 
+def test_an_existing_transformer_needs_no_sizes_to_choose_from():
+    slr._check_inputs(_built(), _inputs(transformer_library_mva=()))
+    with pytest.raises(SizingLoopRefusal, match="library is empty"):
+        slr._check_inputs(_campus_24h(), _inputs(transformer_library_mva=()))
+
+
 def test_a_need_above_the_largest_allowed_size_cuts_the_import_there():
     n = _campus_24h(p_nom_max=110.0)
     check, s_n = slr._transformer(n, _inputs(), {"cuts": {}, "frozen": {}}, pd.Series(103.0, n.snapshots))
@@ -475,7 +494,7 @@ def test_a_need_above_the_largest_allowed_size_cuts_the_import_there():
 
 def test_no_allowed_size_is_refused_by_name_before_the_first_solve():
     solves = []
-    with pytest.raises(SizingLoopRefusal, match=r"63, 80, 100, 125 MVA\) fits the capacity limits of link trafo \(0 to 50\)"):
+    with pytest.raises(SizingLoopRefusal, match=r"63, 80, 100, 125 MVA\) fits the capacity limits of link trafo \(0 to 50 MW\)"):
         run_sizing(_campus_24h(p_nom_max=50.0), _config(), _inputs(), solve=lambda *a, **kw: solves.append(a))
     assert solves == []
 

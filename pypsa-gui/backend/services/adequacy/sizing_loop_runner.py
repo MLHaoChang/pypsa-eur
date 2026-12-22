@@ -408,13 +408,14 @@ def _check_inputs(n, inp: SizingInputs) -> None:
     _, links = pcs_statcom_tags(n)
     if links is None or inp.link not in links.index:
         raise SizingLoopRefusal(f"link {inp.link} carries no AS-05 PQ tags; the PQ and Pst checks need them")
-    if not inp.transformer_library_mva:
+    sized = _built_rating(n, inp) is None                     # an existing transformer reads no size typed
+    if sized and not inp.transformer_library_mva:
         raise SizingLoopRefusal("the transformer library is empty")
-    if _built_rating(n, inp) is None and not _allowed_sizes(n, inp):
+    if sized and not _allowed_sizes(n, inp):
         lo, hi = _size_limits(n, inp.link)
         raise SizingLoopRefusal(
             f"none of the transformer sizes ({', '.join(f'{s:g}' for s in sorted(inp.transformer_library_mva))} MVA) "
-            f"fits the capacity limits of link {inp.link} ({lo:g} to {hi:g})")
+            f"fits the capacity limits of link {inp.link} ({lo:g} to {hi:g} MW)")
     for name, v in (("sk_mva", inp.sk_mva), ("pst_limit", inp.pst_limit), ("ramp_mw_per_min", inp.ramp_mw_per_min),
                     ("xr", inp.xr)):
         if not (math.isfinite(float(v)) and float(v) > 0):
@@ -530,12 +531,17 @@ def _allowed_sizes(n, inp: SizingInputs) -> list[float]:
     return sorted(s for s in sizes if lo - 1e-9 <= s <= hi + 1e-9)
 
 
+def _set_size(n, link: str) -> float:
+    """The capacity the user set for the link (`p_nom_set`), NaN when there is none."""
+    return float(n.links.at[link, "p_nom_set"]) if "p_nom_set" in n.links.columns else math.nan
+
+
 def _built_rating(n, inp: SizingInputs) -> float | None:
     """The MVA rating of a transformer whose size the user fixed (not extendable, or `p_nom_set` given), its
     `pq_s_n_mva`; None for a link the loop sizes. An assumed rating follows the link's largest capacity, so with
     `p_nom_set` the set capacity is the rating."""
     row = n.links.loc[inp.link]
-    fixed = float(row["p_nom_set"]) if "p_nom_set" in n.links.columns else math.nan
+    fixed = _set_size(n, inp.link)
     if bool(row["p_nom_extendable"]) and not math.isfinite(fixed):
         return None
     if inp.rating_assumed and bool(row["p_nom_extendable"]):
@@ -544,7 +550,7 @@ def _built_rating(n, inp: SizingInputs) -> float | None:
 
 
 def _has_capex_budget(config) -> bool:
-    """Whether the solve chain holds a capex budget (`objective._wrap_with_capex_budget`'s reading: finite, > 0)."""
+    """Whether the project sets a capex budget: a finite value above 0, as `objective._wrap_with_capex_budget` reads it."""
     for v in (getattr(config, "capex_budget_per_period", None) or {}).values():
         try:
             if 0 < float(v) < math.inf:
@@ -741,7 +747,11 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        kw = _prepare(n, cfg, undo, frozen)
+        # The sizes the solve is held to, which a connection schedule is read against.
+        held = dict(frozen)
+        if bool(n.links.at[inp.link, "p_nom_extendable"]) and math.isfinite(_set_size(n, inp.link)):
+            held.setdefault(inp.link, _set_size(n, inp.link))
+        kw = _prepare(n, cfg, undo, held)
         with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
                       relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
             status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
@@ -1124,7 +1134,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
     built = _built_rating(base, inp)
     if built is not None:
         out["existing_transformer_mva"] = built
-        out["warnings"].append(f"transformer {inp.link} is existing ({built:g} MVA{_assumed(inp)}): it was not "
+        out["warnings"].append(f"transformer {inp.link} is existing ({built:g} MVA{", assumed rating" if inp.rating_assumed else ""}): it was not "
                                "resized, and the transformer sizes entered were not used")
     lines = basis_lines(config, base)
     linked = [r["info"] for r in out["rounds"] if r.get("info", {}).get("time_base") == "monthly_linked"]

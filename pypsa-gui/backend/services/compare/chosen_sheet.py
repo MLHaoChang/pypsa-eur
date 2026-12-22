@@ -212,14 +212,23 @@ def grid_link(chosen: dict) -> str | None:
 
 def cost_left_out(chosen: dict, read_link) -> bool | None:
     """Whether `chosen` was picked from a comparison that left the fixed transformer out of its costs (E8-01) and
-    today's rule can give another figure: the link has a cost, the user fixed its size, or the picked size is
-    outside its limits. False for a pick made since (its row names its cost rule) and for one the rule cannot
-    move; None when that cannot be read. `read_link(name)` gives the link's `LINK_COLUMNS` from the network the
+    today's rule can give another figure: the link has a cost, the user fixed its size, the picked size is
+    outside its limits, or what stands there already covers the need. False for a pick made since (its row names its cost rule) and for one the rule cannot
+    move; None when that cannot be read, a damaged row included. `read_link(name)` gives the link's `LINK_COLUMNS` from the network the
     comparison ran on, or None; it is called for an older pick only."""
-    row = chosen.get("row") or {}
+    try:
+        return _cost_left_out(chosen, read_link)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def _cost_left_out(chosen: dict, read_link) -> bool | None:
+    row = chosen["row"]
     if "cost_rule" in row:
         return False
     name = grid_link(chosen)
+    size = None if name is None else float(row["assets"][name]["value"])
+    need = [float(c["value"]) for c in row["checks"] if c["name"] == "transformer"]
     link = None if name is None else read_link(name)
     if link is None:
         return None
@@ -230,9 +239,10 @@ def cost_left_out(chosen: dict, read_link) -> bool | None:
         return True
     if not link["p_nom_extendable"] or math.isfinite(link["p_nom_set"]):
         return True
-    size = float(row["assets"][name]["value"])
     lo = max(link["p_nom"], link["p_nom_min"])
-    return not lo - 1e-6 <= size <= link["p_nom_max"] + 1e-6
+    if not lo - 1e-6 <= size <= link["p_nom_max"] + 1e-6:
+        return True
+    return max(need) - 1e-6 <= link["p_nom"] < size - 1e-6
 
 
 def state(project_dir, *, network_sha256: str | None, grid_code: str | None) -> str:

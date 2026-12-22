@@ -283,7 +283,7 @@ describe('IntentComparisonSection', () => {
   })
 
   it("shows the loop's notes as sentences and never as a grid-code warning", async () => {
-    const note = 'transformer trafo is existing (110 MVA (assumed rating)): it was not resized, and the transformer sizes entered were not used'
+    const note = 'transformer trafo is existing (110 MVA, assumed rating): it was not resized, and the transformer sizes entered were not used'
     api.get.mockResolvedValue(job([row('A', { warnings: [note], loop_warnings: [note] }),
       row('D', { warnings: ['no ride-through', note], loop_warnings: [note] })]))
     renderIt()

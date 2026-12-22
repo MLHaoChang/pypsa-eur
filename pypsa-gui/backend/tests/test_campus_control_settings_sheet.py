@@ -337,6 +337,8 @@ def _old_pick(row, *, same_network=True, **link):
         {"p_nom_max": 110.0},
         {"p_nom": 130.0, "p_nom_max": 200.0},
         {"p_nom_min": 130.0, "p_nom_max": 200.0},
+        # 110 MVA stands there and covers the need; the pick's loop offered library sizes only.
+        {"p_nom": 110.0, "p_nom_max": 130.0},
     ],
     ids=lambda link: next(iter(link)),
 )
@@ -412,6 +414,26 @@ def test_a_pick_made_since_never_reads_the_saved_network(hub, monkeypatch):
         ce, "_saved_link", lambda *a: pytest.fail("a new pick needs no network")
     )
     assert ce.control_settings_sheet(hub)["state"] == C.FRESH
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        [],
+        {"assets": []},
+        {"assets": {"trafo": 125.0}},
+        {"assets": {"trafo": {}}},
+        {"assets": {"trafo": {"value": "x"}}},
+        {"assets": {"trafo": {"value": 125.0}}, "checks": {"a": 1}},
+    ],
+)
+def test_an_old_pick_with_a_damaged_row_reads_unknown(hub, row):
+    _old_pick(hub)
+    path = C.sheet_dir(_pdir(hub)) / C.CHOSEN_FILE
+    path.write_text(json.dumps({**json.loads(path.read_text()), "row": row}))
+    assert ce.control_settings_sheet(hub)["state"] == C.UNKNOWN
+    assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.UNKNOWN
 
 
 def test_a_row_without_one_grid_link_names_none():

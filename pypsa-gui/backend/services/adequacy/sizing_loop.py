@@ -317,6 +317,8 @@ def run_sizing_loop(solve, forward, *, max_rounds: int = MAX_ROUNDS, freeze_afte
             return done("converged", _converged_text(last["not_run"]), last)
         final_solve, basis, what = closing_solve, "library_sizes", "the solve at the library sizes"
     if stopped():
+        if unfrozen:
+            last["library_in_cost"] = False
         return done("aborted", f"aborted before {what}", last)
     # This solve fixes every library asset at its rounded-up size, frozen or not yet.
     frozen.update(unfrozen)

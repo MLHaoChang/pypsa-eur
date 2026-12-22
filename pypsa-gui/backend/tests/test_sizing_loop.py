@@ -387,3 +387,13 @@ def test_a_lost_cut_is_read_only_between_rounds_with_the_same_frozen_sizes(freez
     script = Script([_ok(100.0), _ok(90.0)], [_lib(ok=False, cut={"import_cap_mw": 50.0}), _lib()])
     out = run_sizing_loop(script.solve, script.forward, freeze_after=freeze_after)
     assert bool([w for w in out["warnings"] if "a cut was lost" in w]) is lost
+
+
+def test_a_stop_before_the_closing_solve_marks_the_cost_as_without_the_library_size():
+    import threading
+
+    stop, script = threading.Event(), Script([_ok(100.0)], [_lib()])
+    out = run_sizing_loop(script.solve, script.forward, stop_event=stop, on_iteration=lambda r: stop.set(),
+                          closing_solve=lambda s: pytest.fail("stopped before it"))
+    assert out["status"] == "aborted" and out["verdict"] == "aborted before the solve at the library sizes"
+    assert out["final"]["library_in_cost"] is False
