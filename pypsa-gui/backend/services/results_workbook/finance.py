@@ -61,13 +61,13 @@ def _copy(src, dst) -> None:
         dst.column_dimensions[letter].width = dim.width
 
 
-def write_case_sheets(wb, report, *, project: str | None = None) -> list[str]:
+def write_case_sheets(wb, report, *, project: str | None = None, state: dict | None = None) -> list[str]:
     """Append the case workbook's sheets to `wb`; returns their titles."""
     from openpyxl import load_workbook
 
     from services.finance.export_xlsx import build_workbook
 
-    src = load_workbook(io.BytesIO(build_workbook(report, project=project)))
+    src = load_workbook(io.BytesIO(build_workbook(report, project=project, state=state)))
     # GK B condition 8: copying cells would break any cross-sheet reference, and
     # openpyxl does not carry charts between workbooks. The source has none;
     # if it ever gains one, fail loudly rather than export a broken workbook.
@@ -89,7 +89,7 @@ def investment_sheets(wb, ctx) -> bool:
         return False
     from services.results_workbook.business_case import write_business_case_sheet
 
-    titles = write_case_sheets(wb, ctx.ic_report, project=ctx.project)
+    titles = write_case_sheets(wb, ctx.ic_report, project=ctx.project, state=ctx.case_state)
     # Business case 08a (C7): beside the case, from the stored report only.
     titles.append(write_business_case_sheet(wb, ctx.bc_report, ctx.bc_state))
     ctx.sheets["investment"] = titles

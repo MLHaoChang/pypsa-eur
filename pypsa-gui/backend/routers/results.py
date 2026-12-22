@@ -3347,7 +3347,7 @@ def get_investment_case_export():
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", project or report.case_id)[:40]
     # Same helper as the other download routes (test_download_headers forbids interpolating).
     return Response(
-        content=build_workbook(report, project=project),
+        content=build_workbook(report, project=project, state=get_investment_case()["report"]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": content_disposition(f"investment_case_{stem}.xlsx")})
 

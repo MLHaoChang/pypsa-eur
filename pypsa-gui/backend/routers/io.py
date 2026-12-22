@@ -53,6 +53,14 @@ def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
 # as a chat-tool result (json.dumps stringifies it to "<StreamingResponse ...>").
 
 
+def _settle_out_of_date_mark() -> None:
+    """Drop the network's "out of date" mark when the edits behind it were undone, so an exported file says
+    it only of a run that is (`EDIT_KEPT_TEXT` travels in the file's `meta`)."""
+    from services.provenance_graph.runs import kept_run_stale
+
+    kept_run_stale(PyPSAService.get_active_context())
+
+
 def _dump_netcdf(n, path) -> None:
     with PyPSAService.get_netcdf_io_lock():
         PyPSAService.export_network_to_netcdf(n, path)
@@ -66,6 +74,7 @@ def _csv_folder(n, folder: str) -> str:
 def _export_netcdf_bytes() -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
+    _settle_out_of_date_mark()
     # AA 39: read through the context's write epoch, so an export never
     # captures a chat write that is then rolled back.
     ctx_read(PyPSAService.get_active_context(), lambda n: _dump_netcdf(n, tmp))
@@ -139,6 +148,7 @@ def _map_xlsx_strings(path, fn, data_only: bool = False) -> None:
 
 def _export_csv_zip_bytes() -> bytes:
     buf = io.BytesIO()
+    _settle_out_of_date_mark()
     with tempfile.TemporaryDirectory() as tmpdir:
         # AA 39: read through the context's write epoch, into a fresh folder
         # per attempt so a discarded read leaves no file behind; the zip after.
@@ -210,6 +220,7 @@ def _export_excel_bytes() -> bytes:
     child a .nc file and waits at most `EXCEL_EXPORT_SECONDS`."""
     import multiprocessing
 
+    _settle_out_of_date_mark()
     with tempfile.TemporaryDirectory(prefix="excel-export-") as d:
         nc, tmp = str(pathlib.Path(d) / "network.nc"), str(pathlib.Path(d) / "network.xlsx")
         # AA 39: only the .nc dump reads the network; the child works on the file.

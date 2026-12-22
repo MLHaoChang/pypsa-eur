@@ -154,7 +154,18 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
-def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
+def _freshness(state: dict) -> str:
+    """The case's `investment_case_runner.staleness` in words."""
+    if not state.get("stale"):
+        return "current with the project's inputs when exported"
+    changed = ", ".join(state.get("changed") or []) or state.get("reason") or "?"
+    return (f"Out of date: the inputs changed after this case ran (changed since: {changed}). "
+            "Run the investment case again.")
+
+
+def build_workbook(report: InvestmentCaseReport, *, project: str | None = None,
+                   state: dict | None = None) -> bytes:
+    """The report as .xlsx bytes; `state`, its staleness, is said on the About sheet."""
     from openpyxl import Workbook
 
     wb = Workbook()
@@ -168,6 +179,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         ["Reference design", report.reference_design_id],
         ["Assumptions hash", report.assumptions_hash],
         ["Generated at", datetime.now(timezone.utc).isoformat(timespec="seconds")],
+        *([["Results", _freshness(state)]] if state else []),
         ["CFADS", CFADS_DEFINITION],
         ["Shed cost", "excluded (an opportunity cost on both sides, disclosed)"
          if report.excludes_shed_cost else "included"],

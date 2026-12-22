@@ -537,6 +537,17 @@ def test_the_workbook_names_the_open_project(client, install_network, monkeypatc
     assert 'filename="investment_case_walk-ic.xlsx"' in x.headers["content-disposition"]
 
 
+def _exported_results_line(client) -> str:
+    """What the exported case workbook's About sheet says of its freshness (microgrid walkthrough issue 14)."""
+    import io
+
+    import openpyxl
+
+    x = client.get("/api/results/investment_case/export.xlsx")
+    about = openpyxl.load_workbook(io.BytesIO(x.content))["About"]
+    return next(r[1].value for r in about.iter_rows() if r[0].value == "Results")
+
+
 def test_staleness_follows_each_input(client, install_network, session_ctx, monkeypatch):
     import dataclasses
 
@@ -551,8 +562,11 @@ def test_staleness_follows_each_input(client, install_network, session_ctx, monk
     assert _put_fin(client, {**fin, "analysis_years": 20}).status_code == 200
     rep = client.get(STUDY_URL).json()["report"]
     assert rep["stale"] is True and rep["changed"] == ["finance"]
+    assert _exported_results_line(client).startswith("Out of date: the inputs changed after this case ran "
+                                                     "(changed since: finance).")
     assert _put_fin(client, fin).status_code == 200
     assert client.get(STUDY_URL).json()["report"]["stale"] is False
+    assert _exported_results_line(client) == "current with the project's inputs when exported"
 
     # 2. the value flows (and 3. the rest of the commercial config)
     st = session_ctx(client).solver_state
