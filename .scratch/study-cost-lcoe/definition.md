@@ -3,7 +3,7 @@
 
 # Study cost and cost per MWh served: one definition
 
-Status: proposed, waiting for GK A and (rows marked **owner**) the owner. Master 5e7e3d97.
+Status: ruled. GK A GO and the owner's answers are under Comments. Master 5e7e3d97.
 
 ## Definition
 
@@ -67,6 +67,12 @@ Failing tests first, each with a literal: shed on a discounted two-period networ
 3. `frontier` knee compares a discounted cost step with `VoLL ×` undiscounted ENS. Proposal: put the ENS step on `W`, in PR 1.
 
 ## Comments
+
+**2026-12-22 · Owner answers, relayed by the coordinator. All option A.**
+
+- **STUDY-LCOE-1:** discount cost and energy the same way (staged data centre 105.2). The owner was told that the earlier 75.9 left out the 7 % discount rate.
+- **STUDY-LCOE-2:** on sites that also sell a product, leave "Cost per MWh served" out and say why. Cost per kg or tonne stays where it exists. So the four † rows above show **no figure**, `eh_h2_hub` (21.8 on master) included.
+- **BC-LCOE-1 (separate PR):** the business case LCOE divides by the energy the investment adds, and shows "not established" when it adds almost none. NPV and IRR are unchanged.
 
 **2026-12-22 · GK A (66), plan verdict, verbatim.**
 

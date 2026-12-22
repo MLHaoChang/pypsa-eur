@@ -23,6 +23,7 @@ WEIGHTS_UNKNOWN = "solve_weights_unknown"
 MYOPIC = "objective_covers_last_period_only"
 ROLLING = "objective_covers_last_window_only"
 NO_ENERGY = "no_served_electricity"
+MAKES_PRODUCT = "cost_includes_a_product"
 
 #: Why a study cost (or the cost per MWh over it) has no value, in the words
 #: every reader shows.
@@ -35,6 +36,8 @@ REASON_TEXT = {
     ROLLING: ("the plan was solved in rolling windows, so the solve's cost covers only the "
               "last window"),
     NO_ENERGY: "no electricity was served",
+    MAKES_PRODUCT: ("the study cost also covers what the site delivers besides electricity, "
+                    "so it cannot be split per MWh of electricity"),
 }
 
 
@@ -124,9 +127,15 @@ def _electrical_demand(n) -> pd.DataFrame:
 
 def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str | None]:
     """``(MWh, reason)``: electrical demand less the electrical Loads' own shed,
-    each snapshot on the weights the solve charged. Exactly one is None."""
+    each snapshot on the weights the solve charged. Exactly one is None.
+    Not established on a site that also delivers something else (hydrogen,
+    ammonia, concentrate, heat): the cost covers both (owner, STUDY-LCOE-2)."""
+    from services.adequacy.metrics import electrical_columns
+
     if n.loads is None or n.loads.empty:
         return None, NO_ENERGY
+    if len(electrical_columns(n, list(n.loads.index))) < len(n.loads):
+        return None, MAKES_PRODUCT
     w = snapshot_weights(n, "generators")
     if w is None:
         return None, WEIGHTS_UNKNOWN

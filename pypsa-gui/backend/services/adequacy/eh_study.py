@@ -353,7 +353,9 @@ def _stage_ens_solve(st: _Study) -> None:
         cost_eur=st.cost_at_target, served_energy_mwh=served,
         network=network, cfg=cfg,
         reason=reason_text(cost.get("total_system_cost_reason") or energy_why))
-    if tea_block.lcoe_eur_per_mwh is not None:
+    # A product's own unit cost stands without a cost per MWh (STUDY-LCOE-2).
+    if any(v is not None for v in (tea_block.lcoe_eur_per_mwh, tea_block.lcoh_eur_per_kg,
+                                   tea_block.lcoa_eur_per_t)):
         st.sections["tea"] = ("ok", tea_block.model_dump(mode="json"), None)
     else:
         st.sections["tea"] = ("not_established",

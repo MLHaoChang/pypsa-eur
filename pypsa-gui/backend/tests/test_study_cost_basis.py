@@ -13,6 +13,7 @@ import pytest
 from services.adequacy import eh_report as R
 from services.adequacy import front as F
 from services.adequacy.report import cost_before_shortfall
+from services.adequacy.solve_basis import MAKES_PRODUCT, served_electricity_mwh
 from services.solver.assumptions import SOLVE_DISCOUNT_META
 
 
@@ -59,3 +60,17 @@ def test_product_slack_energy_counts_every_year_of_each_period():
 
 def test_front_annual_cost_divides_by_the_years_the_objective_counted():
     assert F._objective_years(_staged()) == pytest.approx(7.0)
+
+
+def test_served_electricity_is_on_the_same_weights_as_the_cost():
+    """10 MW less 1 MW shed, all year, on 3 + 4: 9 × 8,760 × 7 MWh."""
+    n = _staged()
+    assert served_electricity_mwh(n, _capture(n)) == (pytest.approx(551_880.0), None)
+
+
+def test_a_site_that_also_delivers_a_product_has_no_cost_per_mwh():
+    """STUDY-LCOE-2: the cost covers the hydrogen too."""
+    n = _staged()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "offtake", bus="h2", carrier="H2", p_set=5.0)
+    assert served_electricity_mwh(n, None) == (None, MAKES_PRODUCT)

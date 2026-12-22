@@ -13,13 +13,13 @@ Measured on this branch with `template_figures.py`: all nine templates that run 
 
 Passed: test_study_cost_basis, test_energy_hub_report_p5, test_eh_study_cost_not_established, test_adequacy_coupling, test_figure_words, test_energy_hub_review, test_results_source_middleware, test_adequacy_report, `test_adequacy_front -k shadow`, `tsc`. **Not run since the change:** the full affected set, all of vitest, the rest of test_adequacy_front.
 
-## Waiting on
+## Owner answers (all option A; `definition.md`, Comments)
 
-Owner answers, through the coordinator:
-
-1. Discount the energy as the cost (built that way).
-2. What product hubs show. Built as electricity only, with no note. If the answer is "leave it out", return a named reason from `served_electricity_mwh` when a non-electrical Load exists; that changes L5's 26.7, 25.7 and 514.8, and the single hydrogen hub in L4.
-3. The finance LCOE (dc-expert 26): PR 2, GK B. Reproduced: 74.08 against 1,618.
+- STUDY-LCOE-1 and STUDY-LCOE-2 are built. The template runs above were made before STUDY-LCOE-2: `eh_h2_hub` was re-run and shows no cost per MWh, the reason and its cost per kg; the three staged product hubs still need a re-run. Tell GK A that this replaces L5's 26.7, 25.7 and 514.8, and L4's figure for `eh_h2_hub`.
+- "Product" is built as any non-electrical Load, so a site with a heat load loses the figure too. Ask GK A to confirm.
+- The panels hide the cost per MWh when it is missing. They must say why (`EhReferenceDesignPanel.tsx` LCOE tile, report headline): not built.
+- BC-LCOE-1 is its own PR. Its plan states a threshold for "almost none"; then send the coordinator `plan ready: BC-LCOE-1`, which opens a gatekeeper for it (GK B has ended). Reproduced: 74.08 on master; the investment adds about 0 MWh.
+- Ask the coordinator for UX when each PR opens.
 
 ## Left for PR 1
 
