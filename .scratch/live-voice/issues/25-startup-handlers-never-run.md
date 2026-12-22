@@ -3,7 +3,7 @@
 
 # The two `on_event("startup")` handlers in main.py never run
 
-Status: needs-triage
+Status: claimed
 Type: task
 
 ## What is wrong
@@ -45,3 +45,15 @@ asserts that `app.router.on_startup` and `on_shutdown` are empty, so that a new
 Risk: with speech enabled, code that has not run in a real server so far starts to run
 at boot (the sweep writes settled sessions; the transport reaches LiveKit).
 Reviewers: gatekeeper (harness), Security.
+
+## Comments
+
+2026-12-22: the coordinator chose this fix, as its own PR. Two things changed while building it:
+
+- The sweep runs on a thread while the server already answers, so it could close a
+  session this server had just opened. It now leaves those alone.
+- With speech off, the sweep does not start either, so nothing changes there.
+
+Still open: a server that restarts within 90 seconds of a crash finds the dead server's
+lease still running, takes the thread for another live server's and leaves the session.
+The sweep runs once per start, so that session keeps its reservation.

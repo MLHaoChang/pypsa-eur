@@ -112,6 +112,9 @@ _CLOSES: list[threading.Thread] = []
 _REAPERS_LOCK = threading.Lock()
 # session_id -> timer that settles the session at its deadline with no other call.
 _REAPERS: dict[str, threading.Timer] = {}
+# Sessions this process reserved and has not closed; under ``dc._LOCK``. The boot
+# sweep runs while the server already answers, and must leave them alone.
+_OWN_SESSIONS: set[str] = set()
 SPEECH_ID_PREFIX = 'speech:'
 _TICKETS_LOCK = threading.Lock()
 # episode_id -> utterance_id -> ticket. Process-local: a restart closes the
@@ -419,6 +422,7 @@ def close_in(thread: dict[str, Any], reason: str) -> bool:
         dc.settle_in(thread, key=key, amount=amount, unit=unit, flags=flags)
         settlement[kind] = {'amount': amount, 'unit': unit, 'flags': flags}
     session['state'] = 'closed'
+    _OWN_SESSIONS.discard(session.get('session_id'))
     session['closed_reason'] = reason
     session['closed_at'] = _now_iso()
     session['settlement'] = settlement
@@ -472,6 +476,7 @@ def _reserve_session(thread: dict[str, Any], language: str) -> dict[str, Any]:
         'started_at': _now_iso(),
     }
     thread['speech'] = session
+    _OWN_SESSIONS.add(session_id)
     return session
 
 
@@ -1130,9 +1135,9 @@ def _owned_elsewhere(thread: dict[str, Any]) -> bool:
 def sweep_at_boot(project_dirs: list[Any] | None = None) -> int:
     """Settle every speech session a dead process left holding reservations.
 
-    Sessions are process-bound (room, worker, tickets), so at boot none can
-    belong to this process; a thread another replica still holds (its owner
-    lease has not lapsed) is left alone. Only stores that hold a live session are locked,
+    Sessions are process-bound (room, worker, tickets). One this process opened
+    since it started is left alone, and so is a thread another replica still
+    holds (its owner lease has not lapsed). Only stores that hold a live session are locked,
     so the store lock stays lazy for everything else. Returns the count.
     """
     import json
@@ -1165,6 +1170,8 @@ def sweep_at_boot(project_dirs: list[Any] | None = None) -> int:
                     thread = dc._load(path)
                     if _owned_elsewhere(thread):
                         log.info('speech boot sweep left %s: another replica holds it', path.name)
+                        continue
+                    if (thread.get('speech') or {}).get('session_id') in _OWN_SESSIONS:
                         continue
                     if close_in(thread, 'restart'):
                         _touch(thread)
@@ -1211,6 +1218,7 @@ def _reset_for_tests() -> None:
         timer.cancel()
     wait_for_closes()
     _TRANSPORT = None
+    _OWN_SESSIONS.clear()
     with _TICKETS_LOCK:
         _TICKETS.clear()
         _SPOKEN.clear()
