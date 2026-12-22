@@ -63,6 +63,12 @@ describe('the confirmation card (UX (58) 1–4)', () => {
     ['expert', { ...CARD, budget: undefined }],
     ['guided', { ...CARD, path_without_query: '' }],
     ['guided', { ...CARD, has_query: undefined }],
+    ['expert', { ...CARD, host: '' }],
+    ['guided', { ...CARD, operator: undefined }],
+    ['expert', { ...CARD, budget: { ...CARD.budget, as_of: '' } }],
+    ['guided', { ...CARD, budget: { ...CARD.budget, org_requests: undefined } }],
+    ['expert', { ...CARD, budget: { ...CARD.budget, org_requests: { used: 3, max: 50 } } }],
+    ['guided', { ...CARD, budget: { ...CARD.budget, org_requests: { left: 47, max: 50 } } }],
     ['expert', { ...CARD, kind: 'other' }],
   ] as const)('a lookup without its whole card in %s cannot be approved', (uiMode, card) => {
     useUIStore.setState({ uiMode })
@@ -71,6 +77,14 @@ describe('the confirmation card (UX (58) 1–4)', () => {
     expect(screen.getByRole('alert').textContent?.trim()).toBe(FETCH_CARD_UNAVAILABLE)
     expect((screen.getByTestId('chat-confirm-approve') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByTestId('live-fetch-card')).toBeNull()
+  })
+
+  it('a malformed fetch card on another tool cannot be approved either', () => {
+    setPending({ kind: 'live_fetch' })
+    useChatStore.setState((st) => ({ pending: { ...st.pending!, tool_name: 'run_simulation' } }))
+    render(<ConfirmationCard />)
+    expect(screen.getByTestId('live-fetch-card-unavailable').textContent?.trim()).toBe(FETCH_CARD_UNAVAILABLE)
+    expect((screen.getByTestId('chat-confirm-approve') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('reads the cap the server sends, even one an admin lowered below what is used', () => {
