@@ -373,3 +373,15 @@ A fail stays "Fail" in both cases, with the same first sentence in the detail.
 ### Load kinds (session_01G7qCujKhJyNruVNoRFeUQT)
 
 A load kind sets no power factor and implies none. `LOAD_PF` and the `pf` entries in `draft_campus` stay as on master; `pf` goes through `_tagged`, which that work leaves alone. Overlaps with PR 1: `gridspine/ingest/campus.py`, `CampusFileForm.tsx`, `campus_electrical_service._planned_draft` (`claude/g2-load-kinds`).
+
+### GK GridSpine (12), fifth message, on LOAD-PF-1 and PR 2, 22 December: three rulings (word for word)
+
+GK GridSpine (12), three rulings for LOAD-PF-1, PR 2:
+
+1. SWITCH LOADING: right on your base, but the check exists in #3112 and #3118 (`switch_loading`, only for a campus with switches; it depends on the load's Mvar). Leave it out now and say so in the PR. Whoever lands second adds it to the cases; that merge comes to me. Best is a list of checks that is taken from the compliance table, so that a new row cannot be missed. `switchgear` (fault current) stays out, agreed.
+2. A CONTRADICTED KIND: agreed, the run uses the number in the file. Two conditions, since 0.98 is the favourable number there: the lower case uses the lower value of the project's kind NOW (0.90 for cooling), and the run's result names the load, the number used and both kinds, not only the form. Test with a file drafted as `it` whose project says `cooling`.
+3. NO LOAD FLOW SOLUTION: do not hide a failure. Order per check: a fail found in a solved hour stays "fail", with its value and hour, and the hours without a solution are named after it; only a pass becomes "not judged". Master's `withdraw_unsolved` (from #3129) and #3118 work this way; reuse that function instead of a second rule. Test: one hour fails, another has no solution.
+
+The results on the nine templates: put into the owner's text that both data centres and the concentrator fail at the lower values only under the generic range, which is assumed, and not under the EU code. Say in the PR that the equipment is held fixed in the cases, so they test the design and do not size it.
+
+State: 1 and 2 are built, on the local PR 2 branch. 3 waits for #3129, which was still open at 19:07Z.
