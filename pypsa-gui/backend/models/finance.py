@@ -326,6 +326,14 @@ class FinanceInputs(BaseModel):
     tax_equity: TaxEquityStructure | None = None
     participants: list[Participant] = Field(default_factory=list)
 
+    @model_serializer(mode="wrap")
+    def _no_empty_start_sizes(self, handler):
+        """Inputs without a start size answer keep their stored form and digest (E1-14)."""
+        out = handler(self)
+        if not self.start_size_by_asset:
+            out.pop("start_size_by_asset", None)
+        return out
+
     @model_validator(mode="after")
     def _phasing_sums_to_one(self) -> "FinanceInputs":
         if self.capex_phasing and abs(sum(self.capex_phasing) - 1.0) > 1e-9:
