@@ -38,6 +38,7 @@ ENTERED = {
     "eh_h2_hub": {"start_year": 2031, "end_year": 2046},
     "eh_h2_hub_staged": {"start_year": 2028, "end_year": 2046},
     "eh_ammonia_staged": {"start_year": 2028, "end_year": 2046},
+    "eh_ipp_hybrid": {"start_year": 2028, "end_year": 2046},
 }
 
 

@@ -7,7 +7,7 @@ Link is out, whatever the hub's generation does (asset-investment walkthrough
 one copper plate and samples import Links only, so the outages of an internal
 feeder to an ``eh_critical`` bus were never drawn. On the Island Microgrid
 template the study certified 0.0 h/yr while its own FMEA ranked the
-hospital's only feeder first; the hand check is 0.01 × 8,760 h = 87.6 h/yr.
+hospital's only feeder first; the hand check was then 0.01 × 8,760 h = 87.6 h/yr.
 """
 
 from __future__ import annotations

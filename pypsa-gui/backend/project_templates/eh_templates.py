@@ -227,8 +227,9 @@ def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connecti
 #: 8,000 draws by emptying the store behind the transformer in weeks that begin with it out.
 _FULL_STORE_NOTE = (
     " The simulation starts every modelled week with full batteries, even while the transformer is out. That does "
-    "not change this template's result, because the battery the plan builds behind it is about 1 MW; with one large "
-    "enough to carry the IT load the figure would read about 0.7 h/yr too low.")
+    "not change the result of the template as shipped, because the battery its plan builds behind the transformer is "
+    "about 1 MW. If other years or loads build one large enough to carry the IT load, the figure would read about "
+    "0.7 h/yr too low.")
 
 
 def _site_transformer_ledger(template_id: str) -> list[dict]:
@@ -253,7 +254,7 @@ def _hospital_feeder_ledger() -> list[dict]:
         "95.5 h each) and two terminations (one in 3,300 years each, 25 h), together "
         f"{rate * 8760:.2f} h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal "
         "of 3 h/yr is missed above about 1.5 km. Feeder breaker not counted; each would add about 0.30 h/yr "
-        "(library row mv_switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
+        "(MV switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
         "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
 
 
