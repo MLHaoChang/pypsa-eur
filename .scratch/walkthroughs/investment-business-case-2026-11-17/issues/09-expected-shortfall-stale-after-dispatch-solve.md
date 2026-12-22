@@ -3,7 +3,7 @@
 
 # 09 — "Expected shortfall is out of date" after a dispatch solve
 
-Status: needs-triage
+Status: done (#2483; the study figures stay, labelled as from the earlier solve)
 Severity: medium (it may be a real defect: a solve that changes no input marks the reliability figure stale)
 Group: Investment and business case. Found in the issue 02 re-walk, 2026-11-23, master 443ec313.
 

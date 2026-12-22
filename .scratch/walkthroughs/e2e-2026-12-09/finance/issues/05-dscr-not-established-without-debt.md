@@ -1,6 +1,6 @@
 # All-equity case shows DSCR, LLCR, PLCR as 'not established'; the business case says 'n/a: there is no debt'
 
-Status: ready-for-agent
+Status: done (#2459)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 
