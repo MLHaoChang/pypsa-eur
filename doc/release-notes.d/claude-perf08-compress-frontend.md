@@ -1,0 +1,1 @@
+* Perf(pypsa-gui): The app's first load sends about 70 % less data. The build now writes compressed copies of its scripts and styles, and browsers keep those files for a year. Pages are fetched on every load, so an update never pairs a new page with old scripts or styles.

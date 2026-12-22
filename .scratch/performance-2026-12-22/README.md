@@ -39,6 +39,7 @@ Size: S is up to a day, M a few days, L more. "Trial" means measured with a thro
 | [11](issues/11-merge-the-polls.md) | Merge the polls of an open project | about 47 of 54 idle requests a minute are involved | measured; gain not tried | M | indicators may lag |
 | [12](issues/12-load-projects-off-the-event-loop.md) | Load projects off the event loop | removes a 1.1 s stall for everyone | measured; fix not tried | M | context binding is async on purpose |
 | [13](issues/13-four-test-workers-per-shard.md) | Try 4 test workers per shard | unknown | shards start 2 workers | S | memory, timing-sensitive tests |
+| [14](issues/14-hash-the-remaining-static-files.md) | Content-based names for the 3D models, fonts and sign-in picture | an open window never gets a newer 3D model | found in review of 08 | S | moves files the 3D view loads; needs UX |
 
 ## Baseline
 

@@ -60,6 +60,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.responses import Response
+from starlette.types import Scope
 import local_bootstrap
 import local_mode
 import security
@@ -1761,6 +1765,44 @@ class _DistAssets(StaticFiles):
         self.all_directories = [_dist() / "assets"]
         return super().lookup_path(path)
 
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        """
+        The `.gz` file the build wrote beside the asset when the client takes
+        gzip, else the asset itself.
+
+        A range request is answered from the same file a full request would be:
+        the two have different ETags, and a client resuming a compressed
+        download needs compressed bytes. `Vary` goes on both.
+        """
+        if path.endswith(".gz"):
+            # Only reachable as an encoding of the asset, never as a file.
+            raise HTTPException(status_code=404)
+        response = None
+        if static_gate.accepts_gzip(", ".join(Headers(scope=scope).getlist("accept-encoding"))):
+            try:
+                # Content-Type comes out as the asset's own: `guess_type` reads
+                # `spa.js.gz` as JavaScript, gzip-encoded.
+                response = await super().get_response(f"{path}.gz", scope)
+            except StarletteHTTPException:
+                pass  # no `.gz`; the plain lookup below raises any real error
+            else:
+                if response.status_code != 304:
+                    response.headers["Content-Encoding"] = "gzip"
+        if response is None:
+            response = await super().get_response(path, scope)
+        response.headers["Vary"] = "Accept-Encoding"
+        return response
+
+    def file_response(
+        self, full_path: str | Path, stat_result: os.stat_result, scope: Scope, status_code: int = 200
+    ) -> Response:
+        # Set here because this is the stat the response's length comes from.
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = static_gate.asset_cache_control(
+            str(full_path).removesuffix(".gz"), age=time.time() - stat_result.st_mtime
+        )
+        return response
+
 
 def _entry_under(root: Path, relative: str) -> Path | None:
     """
@@ -1832,7 +1874,8 @@ def _entry_under(root: Path, relative: str) -> Path | None:
     return resolved if resolved.is_file() else None
 
 
-app.mount("/assets", _DistAssets(check_dir=False), name="assets")
+_dist_assets = _DistAssets(check_dir=False)
+app.mount("/assets", _dist_assets, name="assets")
 
 
 @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -1846,7 +1889,12 @@ def serve_spa(full_path: str, request: Request):
         candidate = _entry_under(dist, full_path)
         if candidate is None:
             raise HTTPException(status_code=404, detail="Not found")
-        return FileResponse(candidate)
+        # These names carry no hash, so without a header a browser may keep the
+        # previous version's brand.css and pair it with this version's app. The
+        # assets app's `file_response` is used for its 304 answers.
+        response = _dist_assets.file_response(candidate, candidate.stat(), request.scope)
+        response.headers["Cache-Control"] = static_gate.unhashed_cache_control(path)
+        return response
 
     # NOT request.state.auth_user: the auth middleware only sets it for /api/*
     # paths, so for an HTML route it is always None and every authenticated deep
@@ -1864,4 +1912,6 @@ def serve_spa(full_path: str, request: Request):
     )
     if kind == "redirect":
         return RedirectResponse(url=target, status_code=302)
-    return FileResponse(dist / target)
+    # The page names the hashed files, so a kept copy would ask for the previous
+    # version's (why not `no-cache`: `static_gate.unhashed_cache_control`).
+    return FileResponse(dist / target, headers={"Cache-Control": static_gate.NO_STORE})
