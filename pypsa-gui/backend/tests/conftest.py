@@ -227,6 +227,10 @@ def _reset_solve_queue_or_exit() -> None:
 
 def _reset_backend_state() -> None:
     """Fresh singleton network (unbound) + cleared lifecycle/result state."""
+    # First, so that nothing below can leave it behind: the mark that lets a
+    # session take this context over is for one test only.
+    if PyPSAService._active is not None:
+        PyPSAService._active.adoptable = False
     # `allow_during_study=True` is exactly the internal caller the opt-out
     # exists for (Phase 11 review, finding 9): a test that leaves a live
     # study thread in the process foreground would otherwise raise 409 OUT

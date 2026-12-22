@@ -335,15 +335,40 @@ def test_no_context_carries_the_mark_on(install_network):
     assert not PyPSAService.adopt_process_foreground().adoptable
 
 
-def test_the_app_never_sets_the_mark():
-    import pathlib
-    import re
+@pytest.mark.parametrize("nth", [1, 2])
+def test_the_mark_ends_with_its_test(nth):
+    # Whichever of the two runs second follows a test that left its mark set.
+    assert not PyPSAService.get_active_context().adoptable
+    PyPSAService.get_active_context().adoptable = True
 
-    root = pathlib.Path(main.__file__).parent
-    sets = re.compile(r"\badoptable\b[^=\n]*=(?!=)(?!\s*False\b)|[\"']adoptable[\"']")
-    found = [
-        str(path.relative_to(root)) for path in root.rglob("*.py")
-        if path.relative_to(root).parts[0] not in ("tests", ".venv")
-        and sets.search(path.read_text(encoding="utf-8"))
+
+def test_the_reset_between_tests_takes_the_mark_off():
+    from tests.conftest import _reset_backend_state
+
+    marked = PyPSAService.get_active_context()
+    marked.adoptable = True
+    _reset_backend_state()
+    assert not marked.adoptable
+    assert not PyPSAService.get_active_context().adoptable
+
+
+def test_the_app_never_sets_the_mark():
+    """Every line that names the mark outside the tests, in any form."""
+    import pathlib
+
+    backend = pathlib.Path(main.__file__).parent
+    repo = backend.parents[1]
+    assert (repo / "gridspine").is_dir()
+    found = sorted(
+        (path.name, line.strip())
+        for root in (backend, repo / "gridspine") for path in root.rglob("*.py")
+        if not {"tests", ".venv", "node_modules"} & set(path.relative_to(root).parts)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if "adoptable" in line
+    )
+    assert found == [
+        ("project_context.py", "adoptable: bool = False"),
+        ("pypsa_service.py", "ctx.adoptable = False"),
+        ("pypsa_service.py", "if ctx.adoptable or local_mode.is_local_mode():"),
+        ("pypsa_service.py", "session. The exception is a context marked `adoptable`, which only the"),
     ]
-    assert found == []
