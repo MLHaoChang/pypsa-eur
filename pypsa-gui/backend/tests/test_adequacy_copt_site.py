@@ -482,3 +482,17 @@ def test_a_feeder_that_only_the_study_counts_is_named(tid):
     assert "feeder_not_counted" not in {
         s["id"] for s in _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["statements"]
     }
+
+
+def test_the_report_says_the_feeder_warning_beside_the_figure():
+    from project_templates import eh_templates as T
+
+    from services.adequacy.study_report import _sections
+
+    payload = _copt(T.BUILDERS["eh_datacenter"]())
+    rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
+    assert rows["copt"]["caveat"].startswith("Outages of “site_transformer” are not")
+    assert "screening only" in rows["copt"]["caveat"]
+    hub = _copt(T.BUILDERS["eh_h2_hub"]())
+    rows = {r["id"]: r for r in _sections(lambda k: hub if k == "copt" else None)}
+    assert rows["copt"]["caveat"].startswith("screening only")

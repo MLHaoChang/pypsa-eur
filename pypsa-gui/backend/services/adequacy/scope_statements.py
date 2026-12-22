@@ -223,6 +223,17 @@ def with_rounding(statements: list[dict], exact: dict) -> list[dict]:
     return [*statements[:at], said, *statements[at:]]
 
 
+# The sentences that say a figure can be wrong by more than a rounding matter.
+WARNINGS = ("feeder_not_counted", "link_unmarked", "link_bypassed")
+
+
+def warning_texts(scope: dict | None) -> list[str]:
+    """The warnings of a screening's scope, to stand right beside its figure."""
+    return [
+        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] in WARNINGS
+    ]
+
+
 def statement_texts(scope: dict | None) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
     print them; the one about the tab's own Monte Carlo row stays on the tab."""

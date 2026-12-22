@@ -33,7 +33,7 @@ It writes no prose. The caller narrates, and can only narrate what is here.
 from __future__ import annotations
 
 from services import report_sections
-from services.adequacy.scope_statements import statement_texts
+from services.adequacy.scope_statements import statement_texts, warning_texts
 
 # Section id → (what it is, what a reader must be told about its fidelity).
 # The caveats are the routers' own sentences, condensed; they are the reason
@@ -187,6 +187,8 @@ def _sections(read) -> list[dict]:
         else:
             row.update(_provenance(section, payload))
             row["payload"] = payload
+            if section == "copt" and (warned := warning_texts(payload.get("scope"))):
+                row["caveat"] = f"{' '.join(warned)} Also: {row['caveat']}"
         out.append(row)
     return out
 
