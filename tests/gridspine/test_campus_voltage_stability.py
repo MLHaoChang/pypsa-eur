@@ -177,7 +177,8 @@ def test_no_converged_hour_and_no_rated_import_has_no_operating_point(tmp_path):
     voltage_stability_campus(run)
     r, _ = _one(run)
     assert r["verdict"] == VS_NO_OPERATING_POINT
-    assert r["note"] == "no converged hour and no rated import (the connection capacity)"
+    assert r["note"].startswith("no converged hour and no rated import (the connection capacity); "
+                                "no load flow solution at hour 0 (")
     assert math.isnan(r["nose_mw"])
 
 
@@ -187,6 +188,38 @@ def test_no_converged_hour_with_a_rated_import_probes_the_rated_import(tmp_path)
     r, _ = _one(run)
     assert r["verdict"] == "solved" and r["planned_mw"] == 50.0
     assert r["pf"] == VoltageStabilitySettings().pf and "no converged hour" in r["note"]
+
+
+def _model(run, imports):
+    """The capacity expansion's import of the first hours, for every period."""
+    pcc = pd.read_csv(run / "campus_pcc.csv")
+    for hour, mw in imports.items():
+        pcc.loc[pcc["hour"] == hour, "import_mw"] = mw
+    pcc.to_csv(run / "campus_pcc.csv", index=False)
+
+
+def test_an_hour_without_a_solution_binds_with_its_import_when_it_is_the_largest(tmp_path):
+    run = _prepared(tmp_path, [(0, True, 40.0, 10.0, 1.0), (1, False, math.nan, math.nan, math.nan)],
+                    p_connection_mw=50.0)
+    _model(run, {0: 39.0, 1: 5000.0})
+    voltage_stability_campus(run)
+    r, _ = _one(run)
+    # with the 1 MW of losses that the solved hour has
+    assert r["planned_mw"] == pytest.approx(5001.0) and r["margin_mw"] < 0
+    assert "the import of hour 1 in the capacity expansion binds" in r["note"]
+    # the power factor and the hour stay those of the solved one
+    assert r["hour"] == 0 and r["pf"] == pytest.approx(40.0 / math.hypot(40.0, 10.0))
+
+
+@pytest.mark.parametrize("hour_1, planned", [(45.0, 50.0), (-80.0, 50.0), (49.5, 50.5)])
+def test_an_import_without_a_solution_counts_with_the_losses_and_is_named(tmp_path, hour_1, planned):
+    run = _prepared(tmp_path, [(0, True, 40.0, 10.0, 1.0), (1, False, math.nan, math.nan, math.nan)],
+                    p_connection_mw=50.0)
+    _model(run, {0: 39.0, 1: hour_1})
+    voltage_stability_campus(run)
+    r, _ = _one(run)
+    assert r["planned_mw"] == pytest.approx(planned)
+    assert f"no load flow solution at hour 1 ({hour_1:.4g} MW)" in r["note"]
 
 
 # ── refusals ────────────────────────────────────────────────────────────────

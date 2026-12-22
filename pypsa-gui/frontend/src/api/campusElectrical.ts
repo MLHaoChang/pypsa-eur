@@ -85,6 +85,8 @@ export interface CompensationSizing {
   worst_period: number | null
   worst_hour: number | null
   margin: number
+  /** Why the size stands for some hours only; absent when every hour has a result. */
+  not_judged?: string | null
 }
 
 export interface FaultLevel {

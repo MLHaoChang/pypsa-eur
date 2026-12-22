@@ -3,7 +3,7 @@
 
 # 01 Later checks choose their hours only among those with a load flow result
 
-Status: ready-for-agent
+Status: done
 Size: S
 Review: GK GridSpine
 Source: read in the code while fixing the grid-code table (`claude/campus-no-solution`), 22 December 2026; not reproduced
@@ -23,3 +23,12 @@ The size of the compensation (`size_compensation`) also comes from the hours wit
 ## Wanted
 
 Each step names the hours it could not use, and does not pass when one of them has more import (or export) than the hour it chose. The import of such an hour is known from the hourly table (`campus_pcc.csv`).
+
+## Done
+
+22 December 2026, branch `claude/campus-later-checks`:
+
+- Voltage stability probes the import of an hour without a solution when it is the largest.
+- The planning screen also screens such an hour when it imports or exports more than the others. It fails when the base case has no solution there.
+- The size of the compensation says that it leaves such an hour out.
+- Grid strength does not choose hours by the load flow, so it needed no change. The harmonic filter already counts the hours it leaves out in its note; the page does not show that balance.
