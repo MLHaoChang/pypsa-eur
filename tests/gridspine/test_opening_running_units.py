@@ -191,6 +191,36 @@ def test_the_planned_ramp_waits_for_the_idle_units_it_needs():
     assert got["ramp_s"] == pytest.approx(two.planned.iloc[0]["ramp_s"], abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    "former, load, joined",
+    [
+        (True, 11.2, False),  # the battery holds it at once: the idle units still stand
+        (False, 14.0, True),  # the ramp waits for the idle units
+    ],
+)
+def test_the_emt_flags_of_a_planned_opening_see_the_units_that_have_joined(
+    monkeypatch, former, load, joined
+):
+    inputs, given = [], {}
+    real_inputs, real_row = F.emt_inputs, F._event_row
+
+    def row(key, event, dp, tr, limits, window, eq, f0, emt=None, **extra):
+        given[event] = emt
+        return real_row(key, event, dp, tr, limits, window, eq, f0, emt, **extra)
+
+    monkeypatch.setattr(
+        F, "emt_inputs", lambda *a: inputs.append(real_inputs(*a)) or inputs[-1]
+    )
+    monkeypatch.setattr(F, "_event_row", row)
+    study(
+        site(former, scenarios=("planned",)),
+        rows_(load=load, pv=10.0, bess=0.0, gen=1.2),
+        tie_open=(),
+    )
+    running, built = inputs  # the opening's own, then those of every built unit
+    assert given["E6"] is (built if joined else running)
+
+
 def test_a_unit_that_joins_after_the_planned_opening_does_not_help_at_it():
     bess = F.Unit(
         "B", "gfm_vsm", 0.0, 10.0, 10.0, -10.0, 10.0, r=0.04, h=4.0, i_max_mw=12.0
