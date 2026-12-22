@@ -559,6 +559,7 @@ def test_the_bundles_transformers_carry_the_vector_group_of_the_campus_windings(
     )
     t = NET.network_tables(net)
     assert pd.isna(row(t.branches, "T1")["vector_group"])
+    assert row(t.branches, "T1")["note"] == NET._TRAFO_NOTE
     assert [(g["element"], g["param"], g["why"]) for g in t.gaps] == [
         ("T1", "vector_group", NET._VG_WHY)
     ]
