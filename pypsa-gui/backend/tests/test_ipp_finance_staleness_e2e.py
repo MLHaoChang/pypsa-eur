@@ -219,6 +219,18 @@ def test_the_business_case_runs_for_the_owner_the_case_ran_for(ipp):  # noqa: F8
     assert _verdicts(client) == _all(False)
     _run_case_for(client, "ipp")
     assert client.get(SENS).json()["out_of_date"] is True
+    # A case for no named owner is refused: nothing run on an owner's case is its own.
+    assert client.post(IC, json={}).status_code == 200
+    refused = _poll(
+        lambda: (lambda b: b if b["status"] != "running" else None)(
+            client.get(IC).json()
+        ),
+        120,
+    )
+    assert "owner_ambiguous" in str(refused)
+    after = client.get(BC_URL).json()["staleness"]
+    assert (after["stale"], after["changed"]) == (True, ["investment_case"])
+    assert client.get(SENS).json()["out_of_date"] is True
     _run_case_for(client, "bess_co")
     assert _verdicts(client) == _all(False)
     # The owner is removed again: that case is out of date, so nothing runs for them.

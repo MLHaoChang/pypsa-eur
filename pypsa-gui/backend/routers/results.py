@@ -3291,7 +3291,8 @@ def get_investment_case_sensitivities():
     stored = _ics_stored_report()
     run_base = rec.get("base") or {}
     if (not stored or stored.get("assumptions_hash") != run_base.get("report_hash")
-            or _ics_owner(stored) != run_base.get("owner")):  # the hash names no owner
+            # The hash names no owner. A run that recorded none is not out of date for that alone.
+            or run_base.get("owner") not in (None, _ics_owner(stored))):
         out_of_date = True
     else:
         current, why = _ic_current_assumptions()

@@ -1,0 +1,1 @@
+* Fix(ci): Backend tests parametrized on long strings or bytes get a short test ID (argument name, length and hash) instead of the whole value, so a CI shard no longer writes lines of 1 MB and more to its log.

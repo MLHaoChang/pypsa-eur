@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
@@ -624,4 +624,21 @@ it("asks for the open project's own unit costs after a project switch (same-name
   cleanup()
   render(<QueryClientProvider client={client}><CapacityExpansion /></QueryClientProvider>)
   await waitFor(() => expect(simulationApi.getAssetCosts).toHaveBeenCalledTimes(4))
+})
+
+// Expert audit 12: unit costs belong to their project.
+describe('CapacityExpansion asset costs', () => {
+  it('reads the new project\'s unit costs after a project switch', async () => {
+    const cost = (c: number) => ({ lines: { 'Line 1': { capital_cost: c, fom_cost: 0, fixed_cost: c,
+      overnight_cost: 1, overnight_cost_pv: 1, overnight_cost_available: true, lifetime: 20 } } })
+    vi.mocked(simulationApi.getAssetCosts).mockResolvedValue(cost(50000) as never)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })
+    render(<QueryClientProvider client={qc}><CapacityExpansion /></QueryClientProvider>)
+    const cell = () => screen.getByText('Line 1').closest('tr')!.lastElementChild!.textContent
+    await screen.findByText('Line 1')
+    await waitFor(() => expect(cell()).toContain('16.2'))
+    vi.mocked(simulationApi.getAssetCosts).mockResolvedValue(cost(90000) as never)
+    act(() => useUIStore.setState({ currentProject: 'Other' }))
+    await waitFor(() => expect(cell()).toContain('29.2'))
+  })
 })

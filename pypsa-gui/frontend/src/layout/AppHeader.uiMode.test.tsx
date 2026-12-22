@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import AppHeader from './AppHeader'
+import { networkApi } from '../api/network'
 import { projectsApi } from '../api/projects'
 import { useUIStore } from '../store/uiStore'
+import { nk } from '../utils/queryKeys'
 import { WRITABLE } from '../utils/lockState'
 import { activeJobForProject } from '../hooks/useSolveQueue'
 import { useSimulationStore } from '../store/simulationStore'
@@ -29,6 +31,7 @@ vi.mock('../api/network', () => ({
     getLinks: vi.fn().mockResolvedValue([]),
     getMeta: vi.fn().mockResolvedValue({ bus_count: 0 }),
     undoInfo: vi.fn().mockResolvedValue({ depth: 0 }),
+    undo: vi.fn().mockResolvedValue({ remaining: 0 }),
   },
 }))
 vi.mock('../api/simulation', async (orig) => ({
@@ -44,8 +47,7 @@ vi.mock('../auth/AuthModeProvider', () => ({
   useAuthMode: () => ({ ready: true, authEnabled: false, enableAuth: () => {} }),
 }))
 
-function renderHeader() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderHeader(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter><AppHeader /></MemoryRouter>
@@ -227,4 +229,16 @@ describe('AppHeader — the Expert chrome per mode', () => {
     expect(await screen.findByPlaceholderText('Search components…')).toBeTruthy()
     expect(screen.getByText('buses')).toBeTruthy()
   })
+})
+
+it("Undo drops Capacity expansion's unit costs, so an open tab reads them again", async () => {
+  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1 } as never)
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  qc.setQueryData(nk('demo', 'asset_costs'), {})
+  renderHeader(qc)
+  const undo = screen.getByRole('button', { name: 'Undo' })
+  await waitFor(() => expect(undo).toHaveProperty('disabled', false))
+  fireEvent.click(undo)
+  await waitFor(() => expect(qc.getQueryState(nk('demo', 'asset_costs'))?.isInvalidated).toBe(true))
+  vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 0 } as never)
 })

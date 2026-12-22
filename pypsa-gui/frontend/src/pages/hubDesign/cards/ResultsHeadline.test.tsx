@@ -198,9 +198,11 @@ describe('Results headline', () => {
 
   it.each([
     ['no solve yet (204)', null, 'not_run', LCOE_NO_SOLVE],
-    ['the read failed', 'fail', 'unavailable', LCOE_UNREAD],
+    ['the read failed', 'fail', 'read_failed', LCOE_UNREAD],
+    ['the read refused (409)', 'refused', 'unavailable', LCOE_UNREAD],
   ] as const)('LCOE with %s is never called not applicable', async (_w, data, state, reason) => {
     if (data === 'fail') vi.mocked(resultsApi.getHeadlineKpis).mockRejectedValue(new Error('500'))
+    else if (data === 'refused') vi.mocked(resultsApi.getHeadlineKpis).mockRejectedValue(Object.assign(new Error('409'), { response: { status: 409 } }))
     else vi.mocked(resultsApi.getHeadlineKpis).mockResolvedValue(data)
     mount()
     const lcoe = await screen.findByTestId('hub-results-lcoe')

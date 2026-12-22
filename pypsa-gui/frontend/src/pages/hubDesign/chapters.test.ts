@@ -172,7 +172,7 @@ describe('chapterTiles', () => {
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: null, pass: null }) } })
     expect(t.grid_plan).toMatchObject({ state: 'not_run', open: { panel: 'campusStudy' } })
     t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'unreadable', judged: null, pass: null }) } })
-    expect(t.grid_plan).toMatchObject({ state: 'unavailable', value: '' })
+    expect(t.grid_plan).toMatchObject({ state: 'read_failed', value: '' })
     t = byId({ ...NONE, grid: { campus: null, notHub: true } })
     expect(t.grid_plan.state).toBe('not_applicable')
   })

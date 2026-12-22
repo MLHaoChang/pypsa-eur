@@ -160,7 +160,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
             {t.id === 'investment' && !headlined.includes(t.id) && (
               <InvestmentCaseRunPanel run={icRun} mode="guided" report={icReport} stateShown />
             )}
-            {t.id === 'grid_plan' && project && ['not_run', 'stale', 'unavailable'].includes(t.state) && (
+            {t.id === 'grid_plan' && project && ['not_run', 'stale', 'unavailable', 'read_failed'].includes(t.state) && (
               gridInScope
                 ? <RunGridChecks project={project} again={t.state !== 'not_run'} disabled={t.state === 'running'} />
                 : <AddToScope card="grid" option="grid_code" testId="hub-run-grid-checks-out-of-scope" />

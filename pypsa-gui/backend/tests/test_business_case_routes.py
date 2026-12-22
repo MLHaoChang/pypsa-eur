@@ -1330,6 +1330,7 @@ def test_the_owner_is_the_checked_reports_own(
     assert _put(client, _bc()).status_code == 200
     stored = session_state(client)["investment_case_report"]
     swapped = _with_owner(stored, "someone_else")
+    _provenance(swapped)["finance_case_hash"] = "another-case"
     for owner in ("second_owner", None):
         reads = iter([_with_owner(stored, owner)])
         with monkeypatch.context() as m:
@@ -1337,14 +1338,20 @@ def test_the_owner_is_the_checked_reports_own(
             r = client.post(BC_URL)
         assert r.status_code == 200, r.text
         assert calls[-1]["owner"] == owner
-        assert _bc_poll(client)["status"] == "done"
+        # The run rebuilds the checked report's case: with another's hash it would refuse.
+        body = _bc_poll(client)
+        assert body["status"] == "done", body.get("error")
+
+
+def _provenance(report: dict) -> dict:
+    return report["sections"]["project"]["payload"]["provenance"]
 
 
 def _with_owner(report: dict, owner: str | None) -> dict:
     import copy
 
     out = copy.deepcopy(report)
-    prov = out["sections"]["project"]["payload"]["provenance"]
+    prov = _provenance(out)
     prov.pop("owner", None)
     if owner is not None:
         prov["owner"] = owner
@@ -1408,7 +1415,8 @@ def test_the_business_case_is_one_owners_own(
     client, install_network, session_state, monkeypatch
 ):
     """The case's key names no owner: after the case is re-run for another owner, the
-    business case reads out of date, and current again once its own case is back."""
+    business case reads out of date, and current again once its own case is back. A
+    refused case names no case, so it reads out of date too."""
     import routers.results as R
 
     _with_ic(client, install_network, monkeypatch)
@@ -1417,9 +1425,48 @@ def test_the_business_case_is_one_owners_own(
     assert _bc_poll(client)["status"] == "done"
     own = session_state(client)["investment_case_report"]
     other = _with_owner(own, "owner_b")
-    other["sections"]["project"]["payload"]["provenance"]["finance_case_hash"] = "b"
-    for report, stale in ((own, False), (other, True), (own, False)):
+    _provenance(other)["finance_case_hash"] = "b"
+    refused = _with_owner(own, None)
+    _provenance(refused).pop("finance_case_hash")
+    for report, stale in ((own, False), (other, True), (own, False), (refused, True)):
         monkeypatch.setattr(R, "_ics_stored_report", lambda report=report: report)
         st = client.get(BC_URL).json()["staleness"]
         assert st["stale"] is stale
         assert st["changed"] == (["investment_case"] if stale else [])
+
+
+@pytest.mark.parametrize(
+    ("base_owner", "out_of_date"), [("a", False), ("b", True), (None, False)]
+)
+def test_the_sensitivities_are_one_owners_own(
+    client,
+    install_network,
+    session_state,
+    monkeypatch,
+    tmp_path,
+    base_owner,
+    out_of_date,
+):
+    """They step from one owner's case. A run that recorded no owner is not out of date
+    for that alone."""
+    import routers.results as R
+    from services import ic_sensitivity as ics
+
+    _with_ic(client, install_network, monkeypatch)
+    own = _with_owner(session_state(client)["investment_case_report"], "a")
+    base = {"report_hash": own["assumptions_hash"]}
+    if base_owner:
+        base["owner"] = base_owner
+    monkeypatch.setattr(R, "_ics_stored_report", lambda: own)
+    monkeypatch.setattr(ics, "settle", lambda _dir: {"status": "done", "base": base})
+    real = R.PyPSAService.get_active_context
+
+    def with_folder():
+        ctx = real()
+        monkeypatch.setattr(ctx, "storage_dir", tmp_path)
+        return ctx
+
+    monkeypatch.setattr(R.PyPSAService, "get_active_context", with_folder)
+    r = client.get(f"{IC_URL}/sensitivities")
+    assert r.status_code == 200, r.text
+    assert r.json()["out_of_date"] is out_of_date

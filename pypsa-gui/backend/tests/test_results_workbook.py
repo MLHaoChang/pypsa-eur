@@ -516,6 +516,14 @@ def test_the_route_reads_the_case_by_the_rule_its_own_route_reads(
             assert client.get(URL, params={"views": "investment"}).status_code == 200
             assert seen["case"]["stale"] is kept
             assert ("investment_case" in seen["bc"]["changed"]) is kept
+        # A business case of another owner's case (GK ask 1): the case itself is current.
+        monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: False)
+        other = _report().model_dump(mode="json")
+        other["sections"]["project"] = {"payload": {"provenance": {"finance_case_hash": "another owner's"}}}
+        monkeypatch.setattr(results_router, "_ics_stored_report", lambda: other)
+        assert client.get(URL, params={"views": "investment"}).status_code == 200
+        assert seen["case"]["stale"] is False
+        assert "investment_case" in seen["bc"]["changed"]
     finally:
         state.pop(IC_REPORT_STORE_KEY, None)
         state.pop("business_case_report", None)
