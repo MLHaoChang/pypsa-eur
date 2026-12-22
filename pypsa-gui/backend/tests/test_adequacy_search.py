@@ -469,3 +469,61 @@ def test_a_first_value_that_did_not_finish_does_not_hide_the_loosest_one():
     world = Failing([(math.inf, 1.0)], wall=9.9, low=9.0, high=10.5)
     res = search(world, eps0=10.0, loosest=10_000.0)
     assert (res["status"], res["eps_star"]) == ("met", 10_000.0)
+
+
+# ── the ends of the range, and what is passed in ────────────────────────────
+
+@pytest.mark.parametrize("kwargs, first", [
+    ({"eps0": 500.0, "loosest": 200.0}, 200.0),
+    ({"eps0": 0.0}, 0.01),
+    ({"eps0": 3.0, "tightest": -5.0}, 3.0),
+    ({"eps0": 3.0, "tightest": 7.0}, 7.0),
+    ({"start": 500.0, "eps0": 1.0, "loosest": 200.0}, 200.0),
+    ({"start": 1.0, "eps0": 1.0, "tightest": 7.0, "loosest": 200.0}, 7.0),
+])
+def test_the_first_value_lies_within_the_ends(kwargs, first):
+    world = World(STEP)
+    run_coupling_loop(world.solve_at, world.evaluate, target_lole_h=2.0, max_solves=1, **kwargs)
+    assert world.asked[0] == first
+
+
+def test_a_first_step_looser_than_the_start_is_not_taken():
+    """After the start missed, only a stricter value can help."""
+    world = World(STEP)
+    search(world, start=100.0, loosest=400.0, after_start=lambda: 300.0)
+    assert world.asked[1] < 100.0
+
+
+def test_a_solve_that_returns_nothing_is_a_solve_that_did_not_finish():
+    """Not a crash: the search goes on with the next value."""
+    world = World(STEP)
+    calls = []
+
+    def solve(eps):
+        calls.append(eps)
+        return None if len(calls) == 1 else world.solve_at(eps)
+
+    res = run_coupling_loop(solve, world.evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8)
+    assert len(calls) > 1 and res["iterations"][0]["mc"] is None
+
+
+def test_values_the_searchs_own_tolerance_apart_end_it(monkeypatch):
+    monkeypatch.setattr("services.adequacy.coupling.SEARCH_TOLERANCE", 1.0)
+    world = World([(50.0, 1.0), (math.inf, 4.04)])
+    res = search(world, eps0=50.0, loosest=100.0)
+    assert world.asked == [50.0, 100.0] and res["eps_star"] == 50.0
+    # The same with an infeasible tight end: closed, so nothing is left.
+    monkeypatch.setattr("services.adequacy.coupling._tighten", lambda e, *_: e / 2)
+    res = search(World(NEVER, wall=60.0), eps0=100.0)
+    assert (res["status"], res["proof"], res["solves_used"]) == ("unreachable", "bracket_closed", 2)
+
+
+def test_an_interval_that_touches_the_goal_is_not_decided():
+    """The strictest value misses at 4.04 h; its lower bound equals the goal."""
+    res = search(World(NEVER), target=4.04 * 0.99, eps0=0.01)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
+
+
+def test_a_search_with_no_known_side_has_no_bracket():
+    res = search(Failing([(math.inf, 1.0)], low=0.0, high=1e9), eps0=100.0, max_solves=1)
+    assert res["bracket"] is None and res["status"] == "budget_exhausted"
