@@ -137,6 +137,17 @@ def test_a_capital_cost_moves_an_asset_priced_by_its_upfront_cost(variable_id, p
     assert _moved(lambda: _net(priced), variable_id) > 1_000.0
 
 
+@pytest.mark.parametrize("variable_id", sorted(CAPITAL))
+def test_an_upfront_cost_of_zero_leaves_no_capital_cost_to_move(variable_id):
+    n = _net("both")
+    name = CAPITAL[variable_id]
+    frame = n.storage_units if name == "bat" else n.generators
+    frame.at[name, "overnight_cost"] = 0.0
+    yearly = float(frame.at[name, "capital_cost"])
+    assert M.apply_variable(n, M.VARIABLES[variable_id], 1.2).scaled == 0
+    assert float(frame.at[name, "capital_cost"]) == yearly > 0
+
+
 def test_a_battery_priced_by_parts_moves_its_purchase_cost_and_not_its_upkeep():
     n = _battery_parts(_net("upfront"))
     upkeep, yearly = (
@@ -242,3 +253,9 @@ def test_a_sweep_refuses_a_yearly_cost_the_upfront_cost_overrides():
     assert "upfront cost" in problem("both") and "pv" in problem("both")
     assert problem("yearly") is None
     assert problem("both", "marginal_cost") is None
+    free = _net("both")
+    free.generators.at["pv", "overnight_cost"] = 0.0
+    change = SensitivityChange(
+        component_class="Generator", names=["pv"], attribute="capital_cost", value=1.0
+    )
+    assert "upfront cost" in cost_the_parts_own_problem(free, change)

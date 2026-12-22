@@ -1026,7 +1026,7 @@ def cost_the_parts_own_problem(n, change) -> str | None:
     frame = getattr(n, CLASS_ATTR[change.component_class])
     if change.attribute == "capital_cost" and "overnight_cost" in frame.columns:
         for name in change.names:
-            if name in frame.index and number(frame.at[name, "overnight_cost"]):
+            if name in frame.index and number(frame.at[name, "overnight_cost"]) is not None:
                 return (f"{change.component_class} {name}: its yearly cost comes from its upfront cost, so this change "
                         "would have no effect. Change the upfront cost instead.")
     if change.component_class not in COMPOSITE:
