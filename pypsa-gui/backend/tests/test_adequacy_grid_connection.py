@@ -468,18 +468,6 @@ def test_one_physical_connection_moves_the_fingerprint_and_marks_an_older_study(
     assert network_fingerprint(n) != plain and outdated(record, n) is True
 
 
-@pytest.mark.parametrize("protects, response, fails, words", [
-    ((), 1.0, 0.1, "connections it watches"),
-    (("a",), 0.0, 0.1, "start"),
-    (("a",), np.inf, 0.1, "start"),
-    (("a",), 1.0, 1.01, "fail"),
-    (("a",), 1.0, -0.01, "fail"),
-])  # fmt: skip
-def test_the_sampler_refuses_a_control_it_cannot_draw(protects, response, fails, words):
-    with pytest.raises(ValueError, match=words):
-        M.ReliefControl(protects, response, fails)
-
-
 def test_a_long_list_of_names_is_cut_and_counted():
     from services.adequacy.grid_connection import _quoted
 

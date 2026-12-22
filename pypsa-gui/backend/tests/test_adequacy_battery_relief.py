@@ -406,3 +406,15 @@ def test_a_shortage_in_the_grid_area_holds_the_battery_beyond_its_planned_part(s
     _is(_zonal(hub, _area(hub, grid)), 0.0, 0.0)
     states(small=range(5))
     _is(_zonal(hub, _area(hub, grid)), 5.0, 5 * 30.0)
+
+
+@pytest.mark.parametrize("protects, response, fails, words", [
+    ((), 1.0, 0.1, "connections it watches"),
+    (("a",), 0.0, 0.1, "start"),
+    (("a",), np.inf, 0.1, "start"),
+    (("a",), 1.0, 1.01, "fail"),
+    (("a",), 1.0, -0.01, "fail"),
+])  # fmt: skip
+def test_the_sampler_refuses_a_control_it_cannot_draw(protects, response, fails, words):
+    with pytest.raises(ValueError, match=words):
+        M.ReliefControl(protects, response, fails)

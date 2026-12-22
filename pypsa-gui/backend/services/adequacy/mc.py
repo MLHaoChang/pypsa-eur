@@ -923,7 +923,7 @@ def _unit_capacity(u, H: int):  # noqa: N803
         prof = np.asarray(prof, dtype=np.float64)
         if prof.shape != (H,):
             raise ValueError(
-                f"unit {u.name!r}: profile has shape {prof.shape}, "
+                f"unit “{u.name}”: profile has shape {prof.shape}, "
                 f"expected ({H},)")
         cap = (prof * float(u.capacity_mw))[:, None]
     else:
@@ -935,13 +935,13 @@ def _unit_capacity(u, H: int):  # noqa: N803
         cs = np.asarray(cs, dtype=np.float64)
         if cs.shape != (H,):
             raise ValueError(
-                f"unit {u.name!r}: capacity series has shape {cs.shape}, "
+                f"unit “{u.name}”: capacity series has shape {cs.shape}, "
                 f"expected ({H},)")
         if prof is not None:
             prof = np.asarray(prof, dtype=np.float64)
             if prof.shape != (H,):
                 raise ValueError(
-                    f"unit {u.name!r}: profile has shape {prof.shape}, "
+                    f"unit “{u.name}”: profile has shape {prof.shape}, "
                     f"expected ({H},)")
             cs = prof * cs
         cap = cs[:, None]
