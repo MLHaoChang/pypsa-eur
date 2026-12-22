@@ -132,12 +132,13 @@ def test_a_bus_only_switched_off_branches_connect_goes_with_its_elements():
     n.add("Generator", "annex_pv", bus="annex", carrier="solar", p_nom=5.0)
     n.add("StorageUnit", "annex_bess", bus="annex", p_nom=5.0)
     n.add("Link", "annex_fc", bus0="h2", bus1="annex", carrier="H2", p_nom=5.0)
+    n.add("Link", "annex_ely", bus0="annex", bus1="h2", p_nom=5.0)
     draft = draft_campus(n)
     buses = {b["pypsa_name"] for b in draft.spec["campus"]["buses"].values()}
     assert buses == {"mv"}
     assert names(draft) == {"it", "genset"}
     assert any(s.startswith("bus annex:") for s in draft.skipped)
-    for name in ("annex_load", "annex_pv", "annex_bess", "annex_fc"):
+    for name in ("annex_load", "annex_pv", "annex_bess", "annex_fc", "annex_ely"):
         (line,) = lines_about(draft, name)
         assert "annex" in line.split(":", 1)[1] and "non-electrical" not in line
     build_campus(draft.spec)
@@ -241,6 +242,14 @@ def test_a_link_port_on_an_ac_bus_is_listed_with_its_peak():
     assert "2030" in gap and "hour 2" in gap and "-6.0" in gap
 
 
+def test_a_port_on_a_heat_bus_is_not_listed():
+    n = site()
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "ely", bus0="mv", bus1="h2", bus2="heat", p_nom=5.0)
+    assert lines_about(draft_campus(n), "ely") == []
+
+
 def test_an_unsolved_links_port_is_listed_at_its_rating_times_efficiency():
     n = site()
     n.add("Bus", "gas", carrier="gas")
@@ -290,6 +299,14 @@ def test_a_switched_off_branch_at_the_connection_point_carries_no_import():
     n = site()
     n.add("Link", "tr2", bus0="poc", bus1="mv", p_nom=30.0, active=False)
     _set(n, "links_t", "p0", tr2=9.0)  # left over from an earlier solve
+    assert imports(n, draft_campus(n)) == pytest.approx([40.0, 30.0, 20.0])
+
+
+def test_a_switched_off_unit_at_the_connection_point_does_not_change_the_import():
+    n = site()
+    n.add("Generator", "poc_pv", bus="poc", carrier="solar", p_nom=5.0, active=False)
+    n.add("Load", "at_poc", bus="poc", p_set=7.0, active=False)
+    _set(n, "generators_t", "p", poc_pv=3.0)  # left over from an earlier solve
     assert imports(n, draft_campus(n)) == pytest.approx([40.0, 30.0, 20.0])
 
 
