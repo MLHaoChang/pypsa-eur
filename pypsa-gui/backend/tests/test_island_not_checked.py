@@ -142,6 +142,7 @@ def _with(**facts):
 
 def test_a_variant_that_holds_every_clause_is_checked():
     assert I.not_checked_reason(CHECKED) is None
+    assert I.not_checked_reason(_with(missing=None)) is None
     assert (
         I.not_checked_reason(_with(missing={"genset": []}, not_built=["bess_new"]))
         is None
@@ -154,6 +155,7 @@ def test_a_variant_that_holds_every_clause_is_checked():
         ({**CHECKED, "status": "warning"}, "did not finish"),
         ({**CHECKED, "condition": "suboptimal"}, "did not converge"),
         ({**CHECKED, "condition": None}, "did not record how its solve ended"),
+        ({**CHECKED, "status": "aborted", "condition": None}, "did not finish"),
         (
             {**CHECKED, "condition": "infeasible"},
             "did not finish",
@@ -591,6 +593,202 @@ def test_a_malformed_stored_study_is_no_result_and_no_error():
     assert I.settled_study({"variants": ["x"]})["variants"] == {}
     out = I.settled_study({"variants": {"seamless": "x"}, "cost_of_seamless": 0.0})
     _assert_nothing_claimed(out)
+
+
+FUEL_FAIL = {"status": "fail", "buses": {"gas": {"status": "no store", "need_mwh": 5}}}
+
+ODD = {
+    "missing is a list": {"facts": {"missing": ["x"]}},
+    "missing names a number": {"facts": {"missing": {"genset": 3}}},
+    "missing names a list": {"facts": {"missing": {"genset": [["x"]]}}},
+    "fixed is a number": {"facts": {"skipped": "nothing", "fixed": 4}},
+    "skipped is a list": {"facts": {"skipped": ["x"]}},
+    "fuel is text": {"facts": {"fuel": "x"}},
+    "fuel status is a list": {"facts": {"fuel": {"status": ["fail"]}}},
+    "fuel reason is a list": {"facts": {"fuel": {"reason": ["x"]}}},
+    "fuel unchecked is a number": {"facts": {"fuel": {"unchecked": 2}}},
+    "buses is a list": {"facts": {"fuel": {**FUEL_FAIL, "buses": ["x"]}}},
+    "a bus is text": {"facts": {"fuel": {**FUEL_FAIL, "buses": {"gas": "x"}}}},
+    "a bus status is a list": {
+        "facts": {"fuel": {**FUEL_FAIL, "buses": {"gas": {"status": ["fail"]}}}}
+    },
+    "need is missing": {
+        "facts": {"fuel": {**FUEL_FAIL, "buses": {"gas": {"status": "no store"}}}}
+    },
+    "need is text": {
+        "facts": {
+            "fuel": {
+                **FUEL_FAIL,
+                "buses": {"gas": {"status": "no store", "need_mwh": "x"}},
+            }
+        }
+    },
+    "have is missing": {
+        "facts": {
+            "fuel": {**FUEL_FAIL, "buses": {"gas": {"status": "fail", "need_mwh": 5}}}
+        }
+    },
+    "uc is text": {"facts": {"uc": "x"}},
+    "committed is a number": {"facts": {"uc": {"committed": 3}}},
+    "surplus is text": {"facts": {"surplus": "x"}},
+    "facts is a list": {"facts": ["x"]},
+    "status is a list": {"status": ["ok"]},
+    "condition is a list": {"condition": ["optimal"]},
+    "reason is a number": {"status": "refused", "reason": 3},
+    "binding note is a list": {"binding_note": ["x"]},
+    "objective is text": {"objective": "x"},
+    "objective is true": {"objective": True},
+    "objective is no number": {"objective": float("nan")},
+    "binding is text": {"binding": "x"},
+    "a binding row is text": {"binding": ["x"]},
+    "a binding row has no name": {"binding": [{"hours": [], "duals": []}]},
+    "a binding row has no hours": {"binding": [{"row": "r", "duals": []}]},
+    "binding hours is a number": {"binding": [{"row": "r", "hours": 3, "duals": []}]},
+    "binding duals is a number": {"binding": [{"row": "r", "hours": [], "duals": 3}]},
+    "a dual is text": {"binding": [{"row": "r", "hours": [], "duals": ["x"]}]},
+}
+
+
+def _stored(**odd):
+    """A checked study as the file holds it, its seamless case changed by ``odd`` (``facts`` merged)."""
+    good = {**CHECKED, "objective": 5.0, "binding": []}
+    facts = odd.pop("facts", {})
+    odd["facts"] = {**CHECKED["facts"], **facts} if isinstance(facts, dict) else facts
+    return {
+        "variants": {
+            "baseline": {"status": "ok", "condition": "optimal", "objective": 1.0},
+            "seamless": {**good, **odd},
+        },
+        "cost_of_island_capability": {"seamless": 4.0},
+        "cost_of_seamless": None,
+    }
+
+
+@pytest.mark.parametrize("odd", ODD.values(), ids=ODD)
+def test_a_variant_of_another_shape_reads_as_not_checked(tmp_path, odd):
+    study = _stored(**odd)
+    out = I.settled_study(study)
+    _assert_nothing_claimed(out)
+    assert out["variants"]["seamless"]["reason"] == I.UNREADABLE
+    assert I.settled_study(out) == out
+    ride, fuel = _card(tmp_path, study["variants"]["seamless"])
+    assert ride["verdict"] == fuel["verdict"] == "unknown"
+    assert I.UNREADABLE.removesuffix(".") in ride["note"]
+
+
+def test_the_shape_check_lets_a_checked_study_through():
+    out = I.settled_study(_stored(facts={"fuel": FUEL_FAIL}))
+    assert out["variants"]["seamless"]["status"] == "ok"
+    assert out["cost_of_island_capability"] == {"seamless": 4.0}
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        {"cost_of_island_capability": ["x"]},
+        {"cost_of_island_capability": {"seamless": "x"}},
+        {"cost_of_seamless": "x"},
+        {"scenarios": 3},
+        {"scenarios": [["x"]]},
+        {"model": ["x"]},
+    ],
+)
+def test_the_page_and_the_report_open_beside_an_odd_stored_study(project, odd):
+    ce.save_island(project, _config())
+    path = ce.campus_dir(project) / ce.ISLAND_STUDY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**_stored(), **odd}))
+    study = ce.get_island(project)["study"]
+    if "cost_of_island_capability" in odd:
+        assert study["cost_of_island_capability"] == {}
+    assert study["cost_of_seamless"] is None
+    island_report(project)
+
+
+def test_the_route_answers_for_an_imported_study_of_another_shape(project, user_and_db):  # noqa: F811
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from routers import campus_electrical, deps
+
+    ce.save_island(project, _config())
+    path = ce.campus_dir(project) / ce.ISLAND_STUDY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "variants": _stored(**ODD["missing is a list"])["variants"]
+                | {"baseline": 3},
+                "cost_of_island_capability": ["x"],
+            }
+        )
+    )
+    app = FastAPI()
+    app.include_router(campus_electrical.router)
+    app.dependency_overrides[deps.require_project_access] = lambda: SimpleNamespace(
+        uuid=str(project.id), name=project.name
+    )
+    app.dependency_overrides[campus_electrical.get_db] = lambda: user_and_db[0]
+    answer = TestClient(app).get("/hub/island")
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["study"]["variants"]["seamless"]["reason"] == I.UNREADABLE
+    island_report(project)
+
+
+def test_a_study_with_no_baseline_still_gives_a_report(project):
+    ce.save_island(project, _config())
+    path = ce.campus_dir(project) / ce.ISLAND_STUDY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"variants": {}}))
+    columns, rows = _table(project, "costs")
+    assert [r[columns.index("cost of island capability")] for r in rows.values()] == [
+        None
+    ]
+
+
+# ── what the mutants found ──────────────────────────────────────────────────
+
+
+def test_the_cost_of_seamless_needs_both_sides_checked():
+    study = _stored()
+    study["cost_of_seamless"] = 2.0
+    study["variants"]["ups_bridged"] = {**CHECKED, "status": "warning"}
+    assert I.settled_study(study)["cost_of_seamless"] is None
+    study["variants"]["ups_bridged"] = CHECKED
+    assert I.settled_study(study)["cost_of_seamless"] == 2.0
+
+
+def test_a_stored_not_checked_variant_keeps_its_reason_or_says_it_has_none():
+    assert "no reason" in I.not_checked_reason({"status": I.NOT_CHECKED})
+    study = _stored()
+    study["variants"]["baseline"] = {"status": I.NOT_CHECKED, "reason": "Why."}
+    assert I.settled_study(study)["variants"]["baseline"]["reason"] == "Why."
+
+
+def test_a_shortfall_keeps_close_numbers_apart_and_needs_no_bus():
+    bus = {"status": "fail", "need_mwh": 100.04, "have_mwh": 100.01}
+    words = I.fuel_shortfall({"fuel": {"status": "fail", "buses": {"gas": bus}}})
+    assert "needs 100.04 MWh and holds 100.01 MWh" in words
+    bus = {"status": "fail", "need_mwh": 100.42, "have_mwh": 90.0}
+    words = I.fuel_shortfall({"fuel": {"status": "fail", "buses": {"gas": bus}}})
+    assert "needs 100.4 MWh and holds 90 MWh" in words
+    assert (
+        I.fuel_shortfall({"fuel": {"status": "fail"}})
+        == "the fuel on site is too small"
+    )
+
+
+def test_the_report_knows_an_infeasible_status_and_keeps_its_reason():
+    from services.campus_island_report import _outcome
+
+    status, reason = _outcome({"status": "infeasible"})
+    assert status == "Infeasible" and reason.startswith(
+        "No plan within the allowed sizes"
+    )
+    v = {"status": "warning", "condition": "infeasible", "reason": "the step is short"}
+    assert _outcome(v) == ("Infeasible", "The step is short.")
 
 
 def test_a_project_staged_after_its_study_keeps_no_result(project):

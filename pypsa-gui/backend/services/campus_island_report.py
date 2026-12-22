@@ -143,8 +143,9 @@ def _outcome(v, limits: bool = True) -> tuple[str | None, str | None]:
 def _costs(study) -> dict:
     variants = study["variants"]
     capability = study.get("cost_of_island_capability") or {}
-    status, reason = _outcome(variants["baseline"], limits=False)
-    rows = [["baseline (no island rows)", status, variants["baseline"].get("objective"),
+    baseline = variants.get("baseline") or {}
+    status, reason = _outcome(baseline, limits=False)
+    rows = [["baseline (no island rows)", status, baseline.get("objective"),
              0.0 if status == "ok" else None, reason]]
     for sc in study.get("scenarios") or [k for k in variants if k != "baseline"]:
         v = variants.get(sc) or {}

@@ -144,6 +144,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import numbers
 import pathlib
 import re
 
@@ -778,12 +779,69 @@ def _mwh(*values) -> list[str]:
     return text
 
 
+#: A variant whose stored record does not have the study's shape (a project file can hold anything).
+UNREADABLE = "the study's record cannot be read. Run the study again."
+
+
+def _number(value) -> bool:
+    return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _texts(value) -> bool:
+    return isinstance(value, (list, tuple)) and all(isinstance(x, str) for x in value)
+
+
+def _optional(record, key, fits) -> bool:
+    return record.get(key) is None or fits(record[key])
+
+
+def _is_text(value) -> bool:
+    return isinstance(value, str)
+
+
+def _fuel_readable(fuel) -> bool:
+    if not (isinstance(fuel, dict) and _optional(fuel, "status", _is_text) and _optional(fuel, "reason", _is_text)
+            and _optional(fuel, "unchecked", _texts)):
+        return False
+    buses = fuel.get("buses") or {}
+    needs = {"no store": ("need_mwh",), "fail": ("need_mwh", "have_mwh")}
+    return isinstance(buses, dict) and all(
+        isinstance(b, dict) and _optional(b, "status", _is_text)
+        and all(_number(b.get(key)) for key in needs.get(b.get("status"), ())) for b in buses.values())
+
+
+def _facts_readable(facts) -> bool:
+    return (isinstance(facts, dict)
+            and _optional(facts, "skipped", _is_text) and _optional(facts, "fixed", _texts)
+            and _optional(facts, "missing", lambda m: isinstance(m, dict) and all(map(_texts, m.values())))
+            and _optional(facts, "fuel", _fuel_readable)
+            and _optional(facts, "uc", lambda u: isinstance(u, dict) and _optional(u, "committed", _texts))
+            and _optional(facts, "surplus", lambda x: isinstance(x, dict)))
+
+
+def _binding_readable(rows) -> bool:
+    return isinstance(rows, (list, tuple)) and all(
+        isinstance(b, dict) and isinstance(b.get("row"), str)
+        and "hours" in b and (b["hours"] is None or isinstance(b["hours"], (list, tuple)))
+        and isinstance(b.get("duals"), (list, tuple)) and all(map(_number, b["duals"])) for b in rows)
+
+
+def _variant_readable(variant) -> bool:
+    """Whether a variant has the shape every reader of the study relies on (the scorecard, the report, the page)."""
+    return (isinstance(variant, dict)
+            and all(_optional(variant, key, _is_text) for key in ("status", "condition", "reason", "binding_note"))
+            and _optional(variant, "objective", _number) and _optional(variant, "binding", _binding_readable)
+            and _optional(variant, "facts", _facts_readable))
+
+
 def settled_study(study, *, refused: str | None = None):
     """The island study with ``not_checked_reason`` applied to each variant: one that checked nothing reads
     ``not_checked`` with its reason, no objective and no binding rows, and a cost needs a checked variant on
     each side of it (and a baseline whose solve finished). The producer and every reader of a stored study
-    pass through here, so a study stored before the rule reads the same as one run today. Returns a copy; the
-    file is never rewritten, and applying it twice changes nothing.
+    pass through here, so a study stored before the rule reads the same as one run today. A variant whose
+    record has another shape (``_variant_readable``: the file travels in project bundles) reads ``not_checked``
+    too, so no reader needs a check of its own. Returns a copy; the file is never rewritten, and applying it
+    twice changes nothing.
 
     ``refused``: why the study does not run on the project as it is now (it was staged since), which leaves
     none of the stored study's results standing."""
@@ -792,7 +850,8 @@ def settled_study(study, *, refused: str | None = None):
     stored = study.get("variants")
     variants = {}
     for name, variant in (stored if isinstance(stored, dict) else {}).items():
-        variant = variant if isinstance(variant, dict) else {}
+        if not _variant_readable(variant):
+            variant = {"status": NOT_CHECKED, "reason": UNREADABLE, "facts": None}
         # The baseline has no island rows to check; its solve must still finish for a cost to mean something.
         why = (not_checked_reason(variant) if name != "baseline" or variant.get("status") == NOT_CHECKED
                else None if _infeasible(variant) else _unfinished(variant))
@@ -804,10 +863,17 @@ def settled_study(study, *, refused: str | None = None):
     def checked(name):
         return (variants.get(name) or {}).get("status") == "ok"
 
-    capability = {sc: cost for sc, cost in (study.get("cost_of_island_capability") or {}).items()
-                  if checked(sc) and checked("baseline")}
+    costs = study.get("cost_of_island_capability")
+    capability = {sc: cost for sc, cost in (costs if isinstance(costs, dict) else {}).items()
+                  if checked(sc) and checked("baseline") and _optional(costs, sc, _number)}
     seamless = study.get("cost_of_seamless") if checked("seamless") and checked("ups_bridged") else None
-    return {**study, "variants": variants, "cost_of_island_capability": capability, "cost_of_seamless": seamless}
+    out = {**study, "variants": variants, "cost_of_island_capability": capability,
+           "cost_of_seamless": seamless if _number(seamless) else None}
+    if not _optional(study, "scenarios", _texts):
+        del out["scenarios"]                      # the readers then name the variants themselves
+    if not _optional(study, "model", _is_text):
+        del out["model"]
+    return out
 
 
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:
