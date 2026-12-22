@@ -238,7 +238,7 @@ class _Inputs:
     """What the scorecard reads, gathered once."""
 
     def __init__(self, project_dir, n, profile, profile_error, eh_study, study_edited):
-        from services.adequacy.site_peak import import_links, not_sized_yet, total_connection_mw
+        from services.adequacy.site_peak import connection_stages, import_links, not_sized_yet, total_connection_mw
 
         self.dir = pathlib.Path(project_dir)
         self.n = n
@@ -274,6 +274,8 @@ class _Inputs:
         #: The connection's size, as solved where the run sizes it; None without one or before that run (E8-15).
         self.connection_mw = total_connection_mw(n, self.links)
         self.unsized = not_sized_yet(n, self.links)
+        #: Its size in each period with a load, for a limit that is a share of the connection.
+        self.stages = connection_stages(n, self.links) if n is not None else []
         from services.project_settings import poc_xr
         # AS-17: the PoC X/R the project enters (metadata.json settings); None = assume fi.DEFAULT_XR.
         self.poc_xr = poc_xr(self.dir)
@@ -303,6 +305,31 @@ class _Inputs:
         if self.unsized:
             return NOT_SIZED.format(", ".join(self.unsized))
         return NOT_BUILT if self.links and self.connection_mw == 0 and self.sized_by_run else words
+
+    @property
+    def staged(self) -> bool:
+        """The connection has more than one size over the periods."""
+        return len({round(mw, 6) for _, mw in self.stages}) > 1
+
+    @property
+    def swing_by_stage(self) -> bool:
+        """The load's swing is entered per phase, so each period's own swing is known."""
+        return len((self.envelope or {}).get("phases") or []) > 1
+
+    def swing_stages(self, cod=None) -> list[tuple[str, float, dict]]:
+        """``(period, connection MW, load phase in force)`` per period of a staged connection; with ``cod`` only
+        the periods that phase is in force in. A period before the first phase has no swing."""
+        from services.adequacy.site_peak import period_year
+        from services.adequacy.smoothing import _year
+
+        phases = sorted((self.envelope or {}).get("phases") or [], key=lambda ph: str(ph.get("cod")))
+        out = []
+        for label, mw in self.stages:
+            year = period_year(label)
+            begun = [ph for ph in phases if year is None or (_year(ph.get("cod")) or year) <= year]
+            if begun and (cod is None or begun[-1].get("cod") == cod):
+                out.append((label, mw, begun[-1]))
+        return out
 
     @property
     def sized_by_run(self) -> bool:
@@ -699,6 +726,15 @@ def mw_per_s_to_mw_per_min(v: float) -> float:
     return float(v) * 60.0
 
 
+#: One swing for a connection built in stages, over the limit on the smallest size and within it on the full one.
+SWING_NOT_BY_STAGE = ("Not decided: the swing in each stage is not known. Enter the load's phases with their years "
+                      "to judge each stage")
+
+
+def _amplitude(phase: dict) -> float:
+    return float((phase.get("oscillation") or {}).get("amplitude_mw") or 0.0)
+
+
 def _oscillation_row(inp: _Inputs) -> dict:
     limit, source, assumed = _limit_from(inp, "oscillation", GENERIC_OSCILLATION_PCT,
                                          f"{GENERIC_OSCILLATION_PCT:g} % of the connection")
@@ -714,16 +750,28 @@ def _oscillation_row(inp: _Inputs) -> dict:
     amp = float(inp.envelope["max"]["oscillation_amplitude_mw"])
     period = float(inp.envelope["max"]["oscillation_period_s"])
     hz = 1.0 / period if period > 0 else float("inf")
-    pct = 2.0 * amp / inp.connection_mw * 100.0
     in_band = lo <= hz <= hi
+    over = f"the {inp.connection_mw:g} MW connection"
+    pct = 2.0 * amp / inp.connection_mw * 100.0
     verdict = "pass" if (pct <= limit or not in_band) else "fail"
+    undecided = ""
+    if inp.staged and (stages := inp.swing_stages()):
+        # The swing and the connection of the same period, the worst one shown (GK A2, E8-15).
+        label, mw, ph = max(stages, key=lambda s: _amplitude(s[2]) / s[1])
+        full, amp = pct, _amplitude(ph)
+        pct = 2.0 * amp / mw * 100.0
+        over = f"the {mw:g} MW connection of {label}"
+        verdict = "pass" if (pct <= limit or not in_band) else "fail"
+        if verdict == "fail" and not inp.swing_by_stage and full <= limit:
+            verdict = "unknown"
+            undecided = f"; {full:.3g} % of the full {inp.connection_mw:g} MW. {SWING_NOT_BY_STAGE}"
     band = (f"at {hz:.3g} Hz, inside the band" if in_band
             else f"at {hz:.3g} Hz, outside the assumed {lo:g}-{hi:g} Hz band of concern")
     return _row("oscillation", req, limit=limit, unit="% of connection, peak-to-peak",
                 source=source, project_value=round(pct, 4), verdict=verdict,
                 assumed=assumed or _envelope_assumed(inp),
-                note=(f"{2 * amp:.4g} MW peak-to-peak over the {inp.connection_mw:g} MW connection, "
-                      f"{band}; {_before_mitigation(inp)}"),
+                note=(f"{2 * amp:.4g} MW peak-to-peak over {over}, "
+                      f"{band}; {_before_mitigation(inp)}{undecided}"),
                 section="connection", target=target)
 
 
@@ -936,6 +984,8 @@ def _harmonic_row(inp: _Inputs) -> dict:
     if demo:
         notes.append("demo default spectrum for " + ", ".join(map(str, demo))
                      + " (no vendor spectrum entered)")
+    if inp.staged:
+        notes.append("the limit is a voltage, so it is read with the connection at its full size")
     notes.append(f"S_k {sk:g} MVA; {_HARMONIC_SCREENING}")
     verdict = {"pass": "pass", "fail": RULE_HARMONIC["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_HARMONIC, limit=limit, unit=unit, source=source, project_value=value,
@@ -1067,6 +1117,9 @@ def _tdd_row(inp: _Inputs) -> dict:
         notes.append("Orders over their limit: " + ", ".join(map(str, poc["failing_orders"])) + ".")
     if demo and not missing:
         notes.append("Demo default spectrum for " + ", ".join(map(str, demo)) + " (no vendor spectrum entered).")
+    if inp.staged:
+        notes.append("The limit is a share of the current that gets looser as the connection gets smaller, so it is "
+                     "read with the connection at its full size.")
     notes.append(f"{_TDD_SK_NOTE}. {i_l_note}. Screening: above the limit, run a harmonic load-flow study.")
     verdict = {"pass": "pass", "fail": RULE_TDD["otherwise"]}.get(poc["verdict"], "unknown")
     row = _row(rid, req, rule=RULE_TDD, limit=limit, unit=_TDD_UNIT, source=source,
@@ -2615,10 +2668,15 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
     ramp, osc = by_id.get("ramp_rate"), by_id.get("oscillation")
     if inp.envelope is None or inp.n is None or inp.island_raw is None or ramp is None:
         return
+
+    def phase_mw(cod):
+        """The smallest connection a phase of the load runs on."""
+        return min((mw for _, mw, _ in inp.swing_stages(cod)), default=inp.connection_mw)
+
     screen = smoothing_screen(inp.n, inp.island_raw, inp.envelope,
                               ramp_limit_mw_per_min=ramp["limit"],
                               oscillation_limit_pct=(osc or {}).get("limit"),
-                              connection_mw=inp.connection_mw, band_hz=OSCILLATION_BAND_HZ)
+                              connection_mw=phase_mw, band_hz=OSCILLATION_BAND_HZ)
     screened = [(ph, after_mitigation(ph)) for ph in (screen or {}).get("phases", [])]
     screened = [(ph, after) for ph, after in screened if after is not None]
     if not screened:
@@ -2643,7 +2701,7 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
                   + after["ups_ramp_mw_per_min"] + frac * before) if before is not None else None
         r = None if before is None else min(before, max(shaped, osc_slope))
         hz = 1.0 / period if period > 0 else math.inf
-        o = (2.0 * a_res / inp.connection_mw * 100.0
+        o = (2.0 * a_res / phase_mw(ph.get("cod")) * 100.0
              if inp.connection_mw and OSCILLATION_BAND_HZ[0] <= hz <= OSCILLATION_BAND_HZ[1] else None)
         # AS-16: the same voltage form as the row; the battery takes P only, so the load's reactive
         # swing tan φ·step stays.
@@ -2659,7 +2717,8 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
                      f"rate, conservatively, and a {a_res:.3g} MW oscillation remains")
         if rv and rv["words"]:
             parts.append(f"for the voltage change {rv['words']}")
-        return r, o, v, "; ".join(parts) + f"; {ph['verdict']} by the smoothing screen: {ph['note']}"
+        o_full = None if o is None else 2.0 * a_res / inp.connection_mw * 100.0
+        return r, o, v, "; ".join(parts) + f"; {ph['verdict']} by the smoothing screen: {ph['note']}", o_full
 
     sk = _poc_sk_mva(inp.n)
     tan_phi, _ = _rvc_tan_phi(inp)
@@ -2682,7 +2741,11 @@ def _after_battery(inp: _Inputs, rows: list[dict]) -> None:
                                     "unit_detail": detail, "note": "Not known yet: the row itself has no value."}
             return
         v = round(value, 4)
-        row["after_battery"] = {"value": v, "verdict": _judge(v, row["limit"], rule), "rule": dict(rule),
+        verdict = _judge(v, row["limit"], rule)
+        if (row is osc and verdict == "fail" and inp.staged and not inp.swing_by_stage
+                and _judge(worst(4)[0], row["limit"], rule) == "pass"):
+            verdict, how = "unknown", f"{SWING_NOT_BY_STAGE}; {how}"
+        row["after_battery"] = {"value": v, "verdict": verdict, "rule": dict(rule),
                                 "units": units, "unit_detail": detail, "note": _after_note(how, units, names)}
 
     names = list(dict.fromkeys([*units, *(map(str, inp.n.storage_units.index) if inp.n is not None else [])]))

@@ -411,6 +411,17 @@ def total_connection_mw(n, links) -> float | None:
     return float(sum(solved_size(n, "Link", l) for l in links))
 
 
+def connection_stages(n, links) -> list[tuple[str, float]]:
+    """``(period, the import Links' size together in MW)`` for each period in which the site has a load and a
+    connection, for a limit that is a share of the connection. [] without a Link or before the run has sized one."""
+    if not links or not_sized_yet(n, links):
+        return []
+    total = sum(connection_mw(n, l) for l in links)
+    load = _fixed_load(n).to_numpy(dtype=float)
+    return [(label, float(total[mask].max())) for label, mask in _periods(n)
+            if mask.any() and total[mask].max() > 0 and load[mask].max() > 0]
+
+
 def _energized(n, link: str) -> np.ndarray:
     """E_l(t) in MW per snapshot: min(its size (``connection_mw``) × the Link's own p_max_pu(t), the
     energization schedule's E(t)). The Link's p_max_pu bounds it too: a

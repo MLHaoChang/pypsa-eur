@@ -330,19 +330,21 @@ def _phase(ph: dict, reserve: dict, ramp: float | None, osc_limit_pct: float | N
 
 
 def smoothing_screen(n, island: dict | None, envelope: dict | None, *, ramp_limit_mw_per_min: float | None,
-                     oscillation_limit_pct: float | None, connection_mw: float | None,
+                     oscillation_limit_pct: float | None, connection_mw,
                      band_hz: tuple[float, float] = (0.1, 2.0)) -> dict | None:
     """The screen per envelope phase: ``{"verdict", "note", "phases": [{cod,
     step_mw, step_mwh, checkpoint_mwh, oscillation_mwh, need_mw, need_mwh,
     reserve_mw, reserve_mwh, backup_mwh, units, verdict, note}]}``.
     The overall verdict is the worst phase's (short over unknown over covered).
+    ``connection_mw``: MW, or a function of the phase's ``cod`` where the connection grows by stage.
     ``None`` without an AI-training envelope: nothing to screen."""
     if not envelope or not envelope.get("phases"):
         return None
     if n is None or not island:
         return {"verdict": "unknown", "note": NO_BATTERY, "phases": [], "caveats": CAVEATS}
     phases = [_phase(ph, _reserve(n, island, _year(ph.get("cod"))), ramp_limit_mw_per_min,
-                     oscillation_limit_pct, connection_mw, band_hz) for ph in envelope["phases"]]
+                     oscillation_limit_pct,
+                     connection_mw(ph.get("cod")) if callable(connection_mw) else connection_mw, band_hz) for ph in envelope["phases"]]
     order = {"short": 0, "unknown": 1, "covered": 2}
     worst = min(phases, key=lambda p: order[p["verdict"]])
     return {"verdict": worst["verdict"], "note": worst["note"], "phases": phases, "caveats": CAVEATS}

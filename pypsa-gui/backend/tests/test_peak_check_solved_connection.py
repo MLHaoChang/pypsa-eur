@@ -255,3 +255,53 @@ def test_the_readiness_row_says_why_there_is_no_verdict(tmp_path):
     row = _row(_site(extendable=False, entered=30.0, p_max_pu=0.0), tmp_path)
     assert row["note"].startswith("The grid connection is normally open")
     assert _row(_solve(_site()), tmp_path)["verdict"] == "pass"
+
+
+def _swing(tmp_path, n, *phases, limit=1.0):
+    """The oscillation row for load phases ``(cod year, MW peak to peak)`` against a limit in %."""
+    inp = G._Inputs(tmp_path, n, None, None, None, None)
+    rows = [
+        {
+            "cod": f"{y}-01-01",
+            "swing_mw": 0.0,
+            "oscillation": {"amplitude_mw": pp / 2, "period_s": 1.0},
+        }
+        for y, pp in phases
+    ]
+    worst = max(pp for _, pp in phases) / 2
+    inp.envelope = {
+        "phases": rows,
+        "max": {"oscillation_amplitude_mw": worst, "oscillation_period_s": 1.0},
+    }
+    inp.user_limits = {"oscillation": {"value": limit, "source": "test"}}
+    return G._oscillation_row(inp)
+
+
+def test_one_swing_for_a_connection_built_in_stages_is_not_decided(tmp_path):
+    """0.2 MW is 2 % of the first 10 MW and 0.67 % of the full 30 MW, limit 1 %."""
+    row = _swing(tmp_path, _staged_sizes(), (2030, 0.2))
+    assert row["verdict"] == "unknown" and row["project_value"] == pytest.approx(2.0)
+    assert "10 MW connection of 2030" in row["note"]
+    assert "0.667 % of the full 30 MW" in row["note"]
+    assert "the swing in each stage is not known" in row["note"]
+
+
+def test_a_swing_known_to_be_in_the_first_stage_fails(tmp_path):
+    row = _swing(tmp_path, _staged_sizes(), (2030, 0.2), (2040, 0.2))
+    assert row["verdict"] == "fail" and row["project_value"] == pytest.approx(2.0)
+
+
+def test_a_swing_that_grows_with_the_connection_is_judged_in_its_own_stage(tmp_path):
+    row = _swing(tmp_path, _staged_sizes(), (2030, 0.05), (2040, 0.27))
+    assert row["verdict"] == "pass" and row["project_value"] == pytest.approx(0.9)
+    assert "30 MW connection of 2040" in row["note"]
+
+
+@pytest.mark.parametrize(("swing", "verdict"), [(0.08, "pass"), (0.4, "fail")])
+def test_one_swing_is_decided_where_every_stage_agrees(tmp_path, swing, verdict):
+    assert _swing(tmp_path, _staged_sizes(), (2030, swing))["verdict"] == verdict
+
+
+def test_one_swing_that_starts_in_the_last_stage_reads_the_full_connection(tmp_path):
+    row = _swing(tmp_path, _staged_sizes(), (2040, 0.2))
+    assert row["verdict"] == "pass" and row["project_value"] == pytest.approx(0.6667)
