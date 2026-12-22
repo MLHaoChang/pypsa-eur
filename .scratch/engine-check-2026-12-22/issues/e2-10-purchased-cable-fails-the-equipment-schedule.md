@@ -23,6 +23,18 @@ At 11 and 33 kV the pattern is the same. The compliance row "cable loading" then
 
 **Line.** `gridspine/static/campus_invest.py:631` (`_cable_candidates`) and `:695` (overload above 100 % of `max_i_ka`) against `gridspine/static/campus_ratings.py` (`choose_cable`, `CableAssumptions.derating`).
 
+**Where the 80 % comes from.** Nowhere outside the code. `CableAssumptions.derating = 0.8` is written as "grouping x soil x temperature, on the library's reference ampacity" and tagged `assumed`. It names no standard, no table and no laying condition. The library's own currents are tagged `assumed` too. So 0.8 is a usual planning value, not a sourced one, and the owner decides on it as an assumption.
+
+**What changes in the nine templates.** Nothing. The investment was run on all nine with the library's current and with 80 % of it: same assets, same total cost, same open points. No template buys a library cable. One (`eh_ipp_hybrid`) needs a cable at 110 kV; the library has none there, so it stays "unresolved" with either rule. The rule matters for a user's own network with a medium-voltage cable that is too small.
+
+**What a build has to do** (after a check by a second reader, points held against the code):
+
+- The 80 % applies to library cables only. A cable derived from the network has the current `s_nom / (sqrt(3) x kV)` (`producers/campus.py:835`), which is already a rating.
+- One rule in four places: the candidates, the overload check, the MILP and the compliance row. The load flow table already has a derating column (`df`), and the outage screen and the MILP already multiply by it, so a bought cable can carry 0.8 there. The hand-off files (RAW, DGS, EMT workbook) do not read that column and must then send the reduced current.
+- A transformer choice changes the fault level, so the short-circuit withstand of a bought cable is checked again afterwards.
+- The 80 % is shown and can be changed (finding E2-15).
+- At 1.00 kA nothing in the library passes: the investment then says "unresolved" and gives no total that leaves the cable out without a word.
+
 **For the owner.** Which rule holds for both?
 
 1. (Recommended) The schedule's: derating, voltage drop and withstand count in the investment too. Reason: it is the stricter and shows its assumptions. Cables cost more in some runs.
