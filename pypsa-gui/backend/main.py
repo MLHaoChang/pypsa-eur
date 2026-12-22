@@ -722,6 +722,13 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 — dream jobs wait for the next boot
         logger.exception("memory: dream worker did not start")
     _load_skills_at_startup()
+    # Called here and not registered with `on_event`: FastAPI ignores those
+    # handlers when the app has its own lifespan.
+    for step in (_chatbot_startup_check, _speech_boot_sweep):
+        try:
+            step()
+        except Exception:  # noqa: BLE001 — neither may fail boot
+            logger.exception("startup step failed; continuing without it")
     # Ask macOS for the projects root NOW, on a thread, rather than letting
     # the first data request discover it is gated. On a granted machine this
     # costs microseconds; on a fresh build it is what turns an unbounded hang
@@ -1674,25 +1681,24 @@ app.include_router(memory.router, prefix="/api/memory", tags=["memory"])
 app.include_router(memory_dream.router, prefix="/api/memory", tags=["memory"])
 
 
-@app.on_event("startup")
 def _speech_boot_sweep() -> None:
     """LC-07: settle speech sessions a previous process left holding budget.
 
-    Live-voice 01: when speech is enabled, install the LiveKit transport from
-    the environment first, so the sweep can also delete the rooms it settles.
+    Live-voice 01: install the LiveKit transport from the environment first, so
+    the sweep can also delete the rooms it settles. Nothing runs with speech off.
     """
     from services import live_speech
-    if live_speech.enabled():
-        try:
-            from harness.providers import hosted_speech
+    if not live_speech.enabled():
+        return
+    try:
+        from harness.providers import hosted_speech
 
-            live_speech.configure_transport(hosted_speech.transport_from_env())
-        except Exception as exc:  # noqa: BLE001 — speech stays off; the app boots
-            logger.warning("speech transport not configured: %s", type(exc).__name__)
+        live_speech.configure_transport(hosted_speech.transport_from_env())
+    except Exception as exc:  # noqa: BLE001 — speech stays off; the app boots
+        logger.warning("speech transport not configured: %s", type(exc).__name__)
     live_speech.start_boot_sweep()
 
 
-@app.on_event("startup")
 def _chatbot_startup_check() -> None:
     """
     Soft probe — log whether ANTHROPIC_API_KEY is set so operators see a
