@@ -432,6 +432,7 @@ def test_a_closed_bus_bus_switch_is_a_closed_tie_and_an_open_one_is_listed():
     d = pp.create_bus(net, 130.0, name="D")
     pp.create_switch(net, a, c, et="b", closed=True, name="S1")
     pp.create_switch(net, a, d, et="b", closed=False, name="S2")
+    net.switch["z_ohm"] = float("nan")  # an impedance not held is none, never refused
     t = NET.network_tables(net)
     assert (row(t.branches, "S1")["kind"], row(t.branches, "S1")["in_service"]) == (
         "bus_tie",
