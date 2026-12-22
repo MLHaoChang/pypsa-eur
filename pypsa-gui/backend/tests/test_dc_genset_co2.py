@@ -423,7 +423,9 @@ def test_master_digests_return_with_the_gas_efficiency_at_one(monkeypatch, tmp_p
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
     # DC 21 M1: without the `eh_technology` label, and with the
     # transformer's failure data from before OUTAGE-DATA-1, master's digest.
-    assert _digest(_without_technology(with_former_outage_data(n))) == "a8009428fe2aab95"
+    assert (
+        _digest(_without_technology(with_former_outage_data(n))) == "a8009428fe2aab95"
+    )
 
 
 # ── branches the mutant runs left open ─────────────────────────────────────
