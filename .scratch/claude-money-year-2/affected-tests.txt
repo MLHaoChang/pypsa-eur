@@ -34,3 +34,16 @@ tests/test_campus_electrical_file_digest.py  PASS  16p 0f 0s  92s
 tests/test_campus_electrical_ic_source.py  PASS  20p 0f 0s  429s
 tests/test_campus_electrical_router.py  PASS  30p 0f 0s  24s
 tests/test_ipp_finance_staleness_e2e.py  PASS  6p 0f 0s  190s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f 0s  671s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f 0s  106s
+tests/test_campus_grid_code_live_probe.py  PASS  0p 0f 2s  10s
+tests/test_campus_grid_code_service.py  PASS  169p 0f 0s  88s
+tests/test_campus_background_harmonics.py  PASS  36p 0f 0s  1103s
+tests/test_campus_ic_replacements.py  PASS  67p 0f 0s  35s
+tests/test_campus_island_controls.py  PASS  28p 0f 0s  22s
+tests/test_campus_island_cuts.py  PASS  39p 0f 0s  41s
+tests/test_campus_harmonic_filter_stage.py  PASS  56p 0f 0s  291s
+tests/test_campus_island_cuts_viewer_role.py  PASS  17p 0f 0s  31s
+tests/test_campus_island_equivalence.py  PASS  0p 0f 3s  11s
+tests/test_campus_electrical_service.py  PASS  135p 0f 0s  1417s
+tests/test_campus_island_patch.py  PASS  30p 0f 0s  36s

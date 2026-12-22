@@ -12,7 +12,7 @@ await lp.goto(BASE + '/login'); await lp.locator('#email').fill('admin@example.c
 await lp.getByRole('button', { name: 'Sign in', exact: true }).click(); await lp.waitForURL(/\/projects/); await lp.waitForLoadState('networkidle')
 const auth = await own.storageState(); await own.close()
 export async function open(project, mode, scheme, patch) {
-  const c = await b.newContext({ storageState: auth, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, reducedMotion: 'reduce' })
+  const c = await b.newContext({ storageState: auth, viewport: { width: +(process.env.VW ?? 1440), height: 1000 }, deviceScaleFactor: +(process.env.DSF ?? 2), colorScheme: scheme, reducedMotion: 'reduce' })
   await c.route(u => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), r => r.abort())
   await c.addInitScript(({ mode, project, scheme }) => { const p = 'network-diagram:'
     localStorage.setItem(p + 'current-project', project); localStorage.setItem(p + 'ui-mode', mode); localStorage.setItem(p + 'ui-mode-explicit', '1'); localStorage.setItem(p + 'theme', scheme) }, { mode, project, scheme })
@@ -33,12 +33,12 @@ export const goto = { expert: p => p.evaluate(async () => (await import('/src/la
   guided: async p => { await p.evaluate(async () => (await import('/src/store/uiStore.ts')).useUIStore.getState().setSlidePanel('hubDesign')); await p.getByTestId('hub-rail-step-results').click(); await p.waitForTimeout(2500) } }
 const page = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` })
 const skip = p => p.getByText('Skip tour').click({ timeout: 2000 }).catch(() => {})
-const run = async p => { await p.getByTestId('ic-run').first().click(); await p.waitForTimeout(800); await p.getByRole('button', { name: 'Run the investment case' }).first().waitFor({ timeout: 40000 }); await p.waitForTimeout(1500) }
+const run = async p => { await p.getByTestId('ic-run').first().click(); await p.waitForTimeout(800); await p.getByRole('button', { name: 'Run the investment case' }).first().waitFor({ timeout: 40000 }); await p.waitForFunction(() => { const b = document.querySelector('[data-testid="ic-run"]'); return b && !b.disabled }, null, { timeout: 60000 }).catch(() => console.log('STILL GREY')); await p.waitForTimeout(3000) }
 const expertCase = async p => { await goto.expert(p); await p.getByRole('tab', { name: 'Investment case' }).or(p.getByRole('button', { name: 'Investment case', exact: true })).last().click(); await p.waitForTimeout(1500) }
 const setFin = (p, over) => p.evaluate(async o => { const g = await (await fetch('/api/simulation/finance')).json()
   const csrf = document.cookie.split('; ').find(c => /csrf/i.test(c))?.split('=')[1]
   const r = await fetch('/api/simulation/finance', { method: 'PUT', headers: { 'content-type': 'application/json', ...(csrf ? { 'X-CSRF-Token': decodeURIComponent(csrf) } : {}) }, body: JSON.stringify({ finance: { ...g.finance, ...o } }) }); return [r.status, g.finance.escalation, (await r.text()).slice(0, 200)] }, over)
-const sixPatch = p => p.route(u => u.pathname === '/api/results/investment_case/report', async r => { const res = await r.fetch(); const j = await res.json(); const f = v => { if (v && typeof v === 'object') { if ('money_conversion' in v) v.money_conversion = six; Object.values(v).forEach(f) } }; f(j); await r.fulfill({ response: res, json: j }) })
+const sixPatch = p => p.route(u => u.pathname === '/api/results/investment_case/report', async r => { try { const res = await r.fetch(); if (res.status() !== 200) return r.fulfill({ response: res }); const j = await res.json(); const f = v => { if (v && typeof v === 'object') { if ('money_conversion' in v) v.money_conversion = six; Object.values(v).forEach(f) } }; f(j); await r.fulfill({ response: res, json: j }) } catch (e) { console.log('route', e.message.split('\n')[0]) } })
 const plant = 'hub-plant-result'
 const guided = (proj, name, patch) => async s => { const p = await open(proj, 'guided', s, patch); await skip(p); await goto.guided(p); await run(p); await shot(p, plant, `${name}-${s}`); await p.context().close() }
 const expert = (proj, name, patch, block = true) => async s => { const p = await open(proj, 'expert', s, patch); await skip(p); await expertCase(p); await run(p); await shot(p, 'ic-headlines', `${name}-head-${s}`); if (block) await shot(p, 'ic-money-conversion', `${name}-block-${s}`)
