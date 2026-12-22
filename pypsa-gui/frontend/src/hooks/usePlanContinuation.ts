@@ -41,15 +41,20 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   // Continuations the server had no free place for: offered again, but only the
   // user sends them, so a busy server is not asked over and over.
   const byHandRef = useRef<Set<string>>(new Set())
+  // Every step the last check found waiting; `due` holds only one of them.
+  const waitingRef = useRef<ReadonlySet<string>>(new Set())
 
   useEffect(() => {
     setDue(null)
+    waitingRef.current = new Set()
     if (!sessionId) return
     let cancelled = false
     const check = () => {
       listContinuations(sessionId)
         .then((items) => {
-          if (!cancelled) setDue(items.find((i) => !handledRef.current.has(i.job_id)) ?? null)
+          if (cancelled) return
+          waitingRef.current = new Set(items.map((i) => i.job_id))
+          setDue(items.find((i) => !handledRef.current.has(i.job_id)) ?? null)
         })
         .catch(() => { /* a failed check retries on the next tick */ })
     }
@@ -73,9 +78,17 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
   /** The server refused this one before it started: it is still due. */
   const refused = useCallback((item: PlanContinuation) => {
     byHandRef.current.add(item.job_id)
+    waitingRef.current = new Set(waitingRef.current).add(item.job_id)
     setHandled((h) => { const next = new Map(h); next.delete(item.job_id); return next })
     setDue(item)
   }, [])
+
+  /** "Try again" on a refused step: sends that step and no other, or says it is no longer waiting. */
+  const continueRefused = useCallback((item: PlanContinuation): boolean => {
+    if (!waitingRef.current.has(item.job_id) || handledRef.current.has(item.job_id)) return false
+    send(item)
+    return true
+  }, [send])
 
   const stopWaiting = useCallback((jobId: string) => {
     setHandled((h) => new Map(h).set(jobId, 'stopped'))
@@ -83,5 +96,5 @@ export function usePlanContinuation({ sessionId, watching, hold, onContinue }: {
     if (sessionId) void dismissContinuation(sessionId, jobId).catch(() => {})
   }, [sessionId])
 
-  return { due, held: due != null && hold, handled, continueNow, stopWaiting, refused }
+  return { due, held: due != null && hold, handled, continueNow, stopWaiting, refused, continueRefused }
 }

@@ -3475,7 +3475,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     requestAnimationFrame(() => textareaRef.current?.focus())
   }, [withdrawTurn])
 
-  const { continueNow } = planContinuation
+  const { continueRefused } = planContinuation
   /**
    * Re-ask the last question after a turn FAILED.
    *
@@ -3487,7 +3487,10 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
    */
   const onRetryLastTurn = useCallback(async () => {
     const refused = refusedSendRef.current
-    if (refused?.opts?.continuation) { continueNow(); return }
+    if (refused?.opts?.continuation) {
+      if (!continueRefused(refused.opts.continuation)) toast('This plan step is no longer waiting, so nothing was sent.')
+      return
+    }
     const msgs = useChatStore.getState().messages
     let idx = -1
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -3510,7 +3513,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       return
     }
     dispatchSend(question.content, question.attachment_file_ids ?? [], { requiresChecked: question.requiresChecked })
-  }, [withdrawTurn, dispatchSend, continueNow, checksAvailable, requiredChecks, setError])
+  }, [withdrawTurn, dispatchSend, continueRefused, checksAvailable, requiredChecks, setError])
 
   // ⌘/Ctrl-J toggles the assistant, and the OPEN path lands the caret in the
   // composer.

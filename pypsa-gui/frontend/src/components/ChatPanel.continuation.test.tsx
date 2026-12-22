@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import { useUIStore } from '../store/uiStore'
 import { useChatStore } from '../store/chatStore'
 import ChatPanel from './ChatPanel'
@@ -31,6 +32,7 @@ vi.mock('../api/chat', async (importOriginal) => {
   }
 })
 
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('../api/uploads', () => ({
   deleteUpload: vi.fn(),
   getUploadBlobUrl: vi.fn(),
@@ -180,4 +182,34 @@ it('sends a refused voice message again as it was, without dropping the turn bef
     .toEqual(['second', sent.utterance_id, sent.generation])
   expect(rewind).not.toHaveBeenCalled()
   expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['first', 'answer', 'second'])
+})
+
+const other = { ...due, job_id: 'fg:4567cdef', task_id: 't-2' }
+
+it.each([
+  ['nothing is waiting', [], null],
+  ['only another step is waiting', [other], null],
+  ['another step is listed before it', [other, due], due.job_id],
+])('sends the refused step or says it is no longer waiting: %s', async (_name, waiting, sent) => {
+  const chat = await import('../api/chat')
+  vi.mocked(chat.listContinuations).mockResolvedValue([due])
+  useChatStore.setState({ messages: [{ id: 'u1', role: 'user', content: 'Raise L1 and L2', ts: 1 }] as never })
+  renderPanel()
+  await vi.waitFor(() => expect(chat.createChatStream).toHaveBeenCalledTimes(1))
+  await busy(0)()
+  // Text in the composer holds the other step back, so only the click can send.
+  const user = (await import('@testing-library/user-event')).default.setup()
+  await user.type(screen.getByRole('textbox'), 'half a thought')
+  vi.mocked(chat.listContinuations).mockResolvedValue(waiting)
+  act(() => { useChatStore.setState({ sessionId: 'sess-2' }) })
+  await vi.waitFor(() => expect(chat.listContinuations).toHaveBeenCalledWith('sess-2'))
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+
+  act(() => { screen.getByTestId('chat-error-retry').click() })
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  expect(screen.queryByTestId('chat-error-banner')).toBeNull()
+  const calls = vi.mocked(chat.createChatStream).mock.calls.slice(1)
+  expect(calls.map(([body]) => body.continuation_job_id)).toEqual(sent ? [sent] : [])
+  if (sent) expect(toast).not.toHaveBeenCalled()
+  else expect(toast).toHaveBeenCalledExactlyOnceWith('This plan step is no longer waiting, so nothing was sent.')
 })

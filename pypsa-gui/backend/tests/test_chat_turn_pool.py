@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import anyio
 import pytest
 from sqlalchemy import event
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 import main
@@ -532,6 +533,46 @@ def test_a_response_that_is_never_started():
     del response
     gc.collect()
     assert log == ["unstarted"]
+    assert turn_pool.in_use() == {}
+
+
+@pytest.mark.parametrize("how", ["never_started", "gone_before_the_first_frame"])
+def test_a_turn_that_never_ran_stops_watching_its_client(how, monkeypatch):
+    """Left on, the watcher would abort the next turn of the same chat."""
+    from routers import chat
+
+    watchers = []
+
+    class Watcher(chat._DisconnectWatcher):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, poll_seconds=0.01, **kwargs)
+            watchers.append(self)
+
+    monkeypatch.setattr(chat, "_DisconnectWatcher", Watcher)
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send_(_message):
+        raise OSError("client left")
+
+    async def drive():
+        response = await chat.chat_stream(
+            chat.StreamRequest(session_id="unwatched", message="hello"),
+            Request(_scope("2.4"), receive),
+            acting_session_id=None,
+        )
+        if how == "never_started":
+            del response
+            gc.collect()
+        else:
+            with pytest.raises(Exception):  # noqa: B017 — ClientDisconnect or OSError
+                await response(_scope("2.4"), receive, send_)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(drive())
+    assert [w.finished.is_set() for w in watchers] == [True]
+    assert not loop._SESSIONS["unwatched"].abort_event.is_set()
     assert turn_pool.in_use() == {}
 
 

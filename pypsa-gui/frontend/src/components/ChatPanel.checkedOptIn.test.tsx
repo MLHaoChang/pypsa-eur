@@ -551,7 +551,11 @@ it('keeps a refused checked message when checks have become unavailable', async 
 
 it.each(['typed', 'card'])('keeps a refused %s message when checks have become required and are unavailable', async from => {
   mount(); await screen.findByRole('checkbox', { name: 'Check answers' })
-  if (from === 'typed') send('The refused one')
+  if (from === 'typed') {
+    act(() => useChatStore.setState({ attachedFileIds: ['file-1'] }))
+    send('The refused one')
+    fireEvent.click(await screen.findByTestId('chat-first-send-with'))
+  }
   else act(() => useChatStore.getState().sendRequest('The refused one', { source: 'hub-card' }))
   await waitFor(() => expect(createChatStream).toHaveBeenCalledTimes(1))
   refuse()
@@ -567,7 +571,8 @@ it.each(['typed', 'card'])('keeps a refused %s message when checks have become r
 
   fireEvent.click(screen.getByTestId('chat-error-retry'))
   await waitFor(() => expect(useChatStore.getState().error?.error_kind).toBe('assurance_unavailable'))
-  expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['The refused one'])
+  expect(useChatStore.getState().messages.map((m) => [m.content, m.attachment_file_ids?.length ?? 0]))
+    .toEqual([['The refused one', from === 'typed' ? 1 : 0]])
   expect((screen.getByTestId('chat-input') as HTMLTextAreaElement).value).toBe('A draft')
   expect(createChatStream).toHaveBeenCalledTimes(1)
 })
