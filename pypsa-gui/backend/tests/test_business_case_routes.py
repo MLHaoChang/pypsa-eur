@@ -1378,6 +1378,8 @@ def test_an_edit_that_keeps_the_run_adds_the_cases_reason_to_the_blocks_own(
     # The key itself moved too: the case is named once.
     monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (("other", {}), None))
     assert now() == (True, both, "inputs_changed")
-    monkeypatch.setattr(R, "_ic_current_assumptions", lambda: (None, "no_solved_network"))
+    monkeypatch.setattr(
+        R, "_ic_current_assumptions", lambda: (None, "no_solved_network")
+    )
     assert now() == (True, ["business_case_inputs"], "no_solved_network")
     assert current[0] is not None  # the premise of the first three
