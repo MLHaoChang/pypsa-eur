@@ -18,7 +18,7 @@ import pytest
 
 from gridspine.drivers import readback as rb
 from gridspine.drivers.status import stage_status
-from gridspine.readback.pf_compare import BUS_VALUES, check_pf_rows
+from gridspine.readback.pf_compare import BUS_VALUES, check_pf_rows, listed, quoted
 from gridspine.readback.results import (
     READBACK_JSON,
     load_bundle_lf,
@@ -293,8 +293,8 @@ def test_a_bad_cell_in_any_compared_column_is_refused_before_a_write(bundle, tmp
     said = refusal(b, tmp_path, given if on_bus else bus, branch if on_bus else given)
     assert said.startswith(f"{'bus_pf.csv' if on_bus else 'br_pf.csv'}: {col} at ") and words in said
     assert f"(data row {1 if every else 2})" in said and len(said) < 250
-    if on_bus and not every:
-        assert second in said
+    if not every:  # the element as the file names it
+        assert (second if on_bus else ", ".join(branch.splitlines()[2].split(",")[:-3])) in said
 
 
 @pytest.mark.parametrize("cell", ["1e-320", "-1e-320", "0"])
@@ -445,3 +445,21 @@ def test_only_a_missing_powerfactory_value_asks_for_a_new_upload(run_dir, tmp_pa
     with pytest.raises(ContractError) as exc:
         readback_figure(b, "vm")
     assert ("upload the PowerFactory results again" in str(exc.value)) == hint
+
+
+@pytest.mark.parametrize("col", ["bus_name", *BUS_VALUES])
+def test_a_missing_bus_column_is_refused_by_name(bundle, tmp_path, col):
+    b, bus, branch, _ = bundle
+    said = refusal(b, tmp_path, bus.replace(col, "other"), branch)
+    assert "missing required columns" in said and col in said
+
+
+def test_a_quote_and_a_list_are_cut_only_past_their_limit():
+    assert quoted("x" * 60) == "x" * 60 and quoted("x" * 61) == "x" * 60 + "…"
+    assert listed("abcde") == "a, b, c, d, e" and listed("abcdef") == "a, b, c, d, e and 1 more"
+
+
+def test_a_check_leaves_the_given_table_as_it_was():
+    pf = pd.DataFrame({"bus_name": ["a"], "vm_pu": ["1.0"], "va_degree": ["0"]})
+    out = check_pf_rows(pf, ["bus_name"], BUS_VALUES, "f.csv")
+    assert out["vm_pu"].tolist() == [1.0] and pf["vm_pu"].tolist() == ["1.0"]
