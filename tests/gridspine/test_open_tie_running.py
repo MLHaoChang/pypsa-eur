@@ -679,7 +679,7 @@ def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(
     [
         (2.0, (HOUR,), True, 2.5),  # one unit of four runs
         (0.0, (HOUR,), False, None),  # none does: GEN1 is no source of the island
-        (2.0, (), True, 10.0),  # every built unit has joined
+        (2.0, (), True, 10.0),  # E2, E3 and E5: every built unit has joined
     ],
 )
 def test_the_emt_flags_of_an_open_tie_hour_see_only_the_units_that_run(
@@ -692,7 +692,10 @@ def test_the_emt_flags_of_an_open_tie_hour_see_only_the_units_that_run(
         lambda campus, rows: seen.append((campus, rows)) or real(campus, rows),
     )
     camp, _ = study(several(), rows_(gen=gen), tie_open=tie_open)
-    ((campus, rows),) = seen
+    assert len(seen) == (1 if tie_open else 2)  # on the grid E1 has its own, read first
+    campus, rows = seen[-1]
+    if not tie_open:
+        assert seen[0][0].units.at["GEN1", "p_mw"] == pytest.approx(2.5)
     assert ("GEN1" in set(rows["unit_id"])) is there
     if there:
         got, built = campus.units.loc["GEN1"], camp.units.loc["GEN1"]

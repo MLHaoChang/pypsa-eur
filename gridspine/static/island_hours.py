@@ -12,9 +12,10 @@ each ``(period, hour)``:
 * **I5** (``island_fault_levels``, ``relay_check``) and **I5b**
   (``unbalanced_fault_levels``, ``earth_reference``,
   ``earth_fault_relay_check``) in two ``case``s:
-  * ``islanding``: just after the PCC opens, with the gensets that run at
-    the hour (``frequency.cold_gensets``: marked as always running, or
-    delivering power);
+  * ``islanding``: just after the PCC opens, with the genset units that run
+    at the hour (``frequency.cold_gensets``: marked as always running, or
+    delivering power; of several units the fewest that carry the dispatch).
+    The grid-connected figures beside a relay keep every built unit;
   * ``steady``: after every genset with island data has joined.
 
 The island holds the units built in the hour's period (``status`` 1) and no
@@ -33,7 +34,7 @@ import pandas as pd
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
-from gridspine.static.frequency import RUNNING_RULE, built, cold_gensets
+from gridspine.static.frequency import RUNNING_RULE, _running_campus, _running_shares, built, cold_gensets
 
 CASES = ("islanding", "steady")
 _KEY = ("period", "hour")
@@ -78,8 +79,8 @@ MODELS = {
 for _name, _same in (("flow_units", "flow"), ("flow_bus", "flow"), ("flow_branch", "flow"),
                      ("relays_imax", "relays")):
     MODELS[_name] = MODELS[_same]
-CASE_NOTE = ("island_hours: the islanding case is the instant the PCC opens with the gensets that run at the hour "
-             "(the seamless and planned scenarios); under ups_bridged the bus is dead at 0+ and the gensets start "
+CASE_NOTE = ("island_hours: the islanding case is the instant the PCC opens with the genset units that run at the hour, "
+             "the fewest that carry the dispatch where the unit size is stated, else the whole genset (the seamless and planned scenarios); under ups_bridged the bus is dead at 0+ and the gensets start "
              "cold, so only the steady case applies there")
 STEADY_NOTE = ("island_hours: the steady case keeps every unit built in the period, stopped gensets included, also at an "
                "hour whose tie is open; the frequency check there counts only the gensets that run")
@@ -190,6 +191,7 @@ def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
     (``period``, ``hour``) goes in front of every row."""
     key = dict(key or {})
     cases = island_cases(campus, rows, unit_rows)
+    running = _running_campus(campus, _running_shares(campus, rows, cold_gensets(campus, rows, unit_rows)))
     out = {name: [] for name, _ in TABLES}
     res = IF.island_flow(campus, rows, online=cases["steady"])
     gate = IF.check_gate(res)
@@ -206,10 +208,11 @@ def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
                                   FLOW_BRANCH_COLUMNS)
     for case in CASES:
         online = cases[case]
+        site = running if case == "islanding" else campus
         ck = {**key, "case": case}
-        out["sc"] += _tagged(SC.island_fault_levels(campus, online=online).assign(
+        out["sc"] += _tagged(SC.island_fault_levels(site, online=online).assign(
             assumed="; ".join(assumed_inputs(campus, online, "sc"))), ck, SC_COLUMNS)
-        relays = SC.relay_check(campus, online=online)
+        relays = SC.relay_check(site, online=online, as_built=campus)
         out["relays"] += _tagged(_with_pickup(campus, relays, assumed_inputs(campus, online, "relays"),
                                               "i_pickup_ka"), ck, RELAY_COLUMNS)
         for r in relays.to_dict("records"):
@@ -217,10 +220,10 @@ def island_static_hour(campus, rows, unit_rows=None, key=None) -> dict:
                 if col.startswith("relay_ka_at_"):
                     out["relays_imax"].append({**ck, "relay": r["relay"], "i_max_pu": float(col[len("relay_ka_at_"):]),
                                                "relay_ka": v})
-        out["unbalanced"] += _tagged(SEQ.unbalanced_fault_levels(campus, online=online).assign(
+        out["unbalanced"] += _tagged(SEQ.unbalanced_fault_levels(site, online=online).assign(
             assumed="; ".join(assumed_inputs(campus, online, "unbalanced"))), ck, UNBALANCED_COLUMNS)
-        out["earth"] += _tagged(SEQ.earth_reference(campus, online=online), ck, EARTH_COLUMNS)
-        out["earth_relays"] += _tagged(_with_pickup(campus, SEQ.earth_fault_relay_check(campus, online=online),
+        out["earth"] += _tagged(SEQ.earth_reference(site, online=online), ck, EARTH_COLUMNS)
+        out["earth_relays"] += _tagged(_with_pickup(campus, SEQ.earth_fault_relay_check(site, online=online, as_built=campus),
                                                     assumed_inputs(campus, online, "earth_relays"), "i_pickup_e_ka"),
                                        ck, EARTH_RELAY_COLUMNS)
     return out

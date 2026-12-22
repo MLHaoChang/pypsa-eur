@@ -947,8 +947,9 @@ def e6_planned(units, import_mw, residual_mw=0.0, **kw) -> PlannedIslanding:
     """E6, ``planned`` islanding (plan I6b): the gensets and the storage
     ramp to cover ``import_mw`` (negative: the export is taken back), then
     the PCC opens with ``residual_mw`` left (≈ 0). Cold gensets start on
-    their clock and ramp from their join. The take-over is shared in
-    proportion to what each unit can give at the ramp time."""
+    their clock and ramp from their join; one that has not joined by then is
+    not there yet, and the PCC waits for the first grid former. The take-over
+    is shared in proportion to what each unit can give at the ramp time."""
     units = list(units)
     need, up = abs(import_mw), import_mw > 0
 
@@ -968,13 +969,14 @@ def e6_planned(units, import_mw, residual_mw=0.0, **kw) -> PlannedIslanding:
             break
         mid = 0.5 * (lo + hi)
         lo, hi = (lo, mid) if room(mid) >= need else (mid, hi)
-    tau = hi
+    formers = [u.join_s for u in units if u.model in ("genset", "gfm_droop", "gfm_vsm")]
+    tau = max([hi, *([min(formers)] if formers else [])])      # nothing holds the island before the first has joined
     total = room(tau)
     sign = 1.0 if up else -1.0
     shifted = []
     for u in units:
         share = _ramp_room(u, tau, up) * need / total if total > 0 else 0.0
-        shifted.append(dataclasses.replace(u, p0=u.p0 + sign * share, join_s=0.0) if u.model != "ups"
+        shifted.append(dataclasses.replace(u, p0=u.p0 + sign * share, join_s=max(0.0, u.join_s - tau)) if u.model != "ups"
                        else u)
     trace = simulate(shifted, step(residual_mw), **kw)
     return PlannedIslanding(True, tau, 0.0, {u.name: u.p0 for u in shifted}, trace)
@@ -1012,10 +1014,13 @@ LEDGER += (
     "frequency: at an hour with the tie open, E2, E3 and E5 count only the gensets that run in that hour; a "
     "stopped one is out of the island and its start during the event is not credited. With the tie closed, "
     "every built genset has joined before them",
+    "frequency: at the moment the grid opens (E1, the energy of the grid-forming units, E6) only the running units of a "
+    "genset count; its other units, and a stopped genset, start and join on their clock. A genset without a stated unit "
+    "size counts whole when it runs",
     "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of the rating of one of its units (under "
     "linearised unit commitment, from a share of 0.5)",
     "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
-    "(unit_mw), an hour with the tie open counts the fewest that can carry its dispatch: the rating, the inertia, the "
+    "(unit_mw), an hour with the tie open, and the moment the grid opens, count the fewest that can carry its dispatch: the rating, the inertia, the "
     "droop gain, the load step and the ramp are those of that many units",
     "frequency: E3 trips the source that loses the most power: one unit of a genset whose unit size (unit_mw) is known, "
     "a whole battery, or the whole genset where no unit size is stated, which the row says. One unit loses its share of "
@@ -1253,12 +1258,40 @@ def _not_applicable(key, event, columns, **extra):
     return {**dict.fromkeys(columns), **key, "event": event, **extra, "ok": None, "binding": TIE_OPEN_NA}
 
 
+#: What the name of a running genset's units that stand still ends in (``_at_opening``).
+STANDING = " (units standing still)"
+
+
+def _at_opening(campus, rows, units, cold):
+    """``units`` at the moment the grid opens: a running genset counts only
+    its running units (``_running_shares``); its others stand still and join
+    on the clock of a cold genset, as a ``Unit`` of their own (``STANDING``).
+    A genset without a stated unit size stays whole."""
+    shares = _running_shares(campus, rows, cold)
+    out = []
+    for u in units:
+        share = shares.get(u.name, 1.0)
+        if share < 1.0:
+            out += [_scaled(u, share), dataclasses.replace(_scaled(u, 1.0 - share), name=u.name + STANDING, p0=0.0,
+                                                           join_s=u.ready_s)]
+        else:
+            out.append(u)
+    return out
+
+
+def _emt_running(campus, rows, cold):
+    """``emt_inputs`` on the running units alone."""
+    return emt_inputs(_running_campus(campus, _running_shares(campus, rows, cold)), rows[~rows["unit_id"].isin(cold)])
+
+
 def _sweep_units(campus, rows, urows):
-    """``e1_every_hour``'s units at one hour: the built ones, the cold
-    gensets on their clock, a UPS that transfers left out; the rest on the
-    plan's values (no e(t−1), no I3a IT load)."""
-    return [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold_gensets(campus, rows, urows))
-            if not (u.model == "ups" and u.ups["transfers"])]
+    """``e1_every_hour``'s units at one hour: the built ones as the grid
+    opens (``_at_opening``), the cold gensets on their clock, a UPS that
+    transfers left out; the rest on the plan's values (no e(t−1), no I3a IT
+    load)."""
+    cold = cold_gensets(campus, rows, urows)
+    return _at_opening(campus, rows, [u for u in units_from_campus(campus, rows, online=built(rows), cold=cold)
+                                      if not (u.model == "ups" and u.ups["transfers"])], cold)
 
 
 def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenario="seamless",
@@ -1266,8 +1299,8 @@ def e1_every_hour(campus, hourly, island_hourly, island_unit_hourly=None, scenar
     """E1 at every hour (plan I6b): the PCC opens on I3a's lossless 0⁺ steps,
     ``dp_up_mw`` (an import lost, under-frequency) and ``dp_down_mw`` (an
     export lost, over-frequency), each run where it is above 0, on the
-    units at the hour; the gensets not running start and join on their
-    clock. A UPS that transfers is left out: I3a's steps already net its
+    units at the hour (``_at_opening``); the gensets, and the units of one,
+    that are not running start and join on their clock. A UPS that transfers is left out: I3a's steps already net its
     transfer (the walk-in runs at the critical hours,
     ``campus_frequency_study``); one that stays on line is kept, so a
     drop-out from its window is seen (``ups_drops``).
@@ -1596,8 +1629,9 @@ def _study_hour(c, hour_key):
     dp_ac = i4.delta_p_ac_mw if i4.viable else math.nan
     losses.append({**key, "i4_viable": i4.viable, "i4_reason": i4.reason, "dp_ac_mw": dp_ac,
                    "import_lossless_mw": lossless, "losses_mw": dp_ac - lossless})
-    emt = (emt_inputs(_running_campus(campus, _running_shares(campus, rows, cold)), rows[~rows["unit_id"].isin(cold)])
-           if tie_open else emt_inputs(campus, rows))
+    opening = _at_opening(campus, rows, units, cold)     # E1, its reruns, the GFM bridge and E6's ramp
+    emt_opening = _emt_running(campus, rows, cold)
+    emt = emt_opening if tie_open else emt_inputs(campus, rows)
     dp_e1 = dp_ac if i4.viable else lossless
 
     for scenario in req["scenarios"]:
@@ -1609,10 +1643,10 @@ def _study_hour(c, hour_key):
             if tie_open:
                 ev.append(_not_applicable(sk, "E1", EVENT_COLUMNS, dp_mw=dp_e1, dp_source=source))
             else:
-                tr = e1(units)
-                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, dp_source=source))
+                tr = e1(opening)
+                ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, dp_source=source))
                 log_ups(sk, "E1", tr)
-                bridge += _gfm_bridge(sk, units, tr, soc)
+                bridge += _gfm_bridge(sk, opening, tr, soc)
             step_mw = load_step_mw
             if step_mw is None:
                 blocks = rv.get("pickup_blocks")
@@ -1632,8 +1666,8 @@ def _study_hour(c, hour_key):
                                     "binding": f"{NOT_VIABLE}: {i4.reason}"})
             ev += started
             if i4.viable and not tie_open:
-                for v, tr in i_max_sensitivity(units, e1, rv["i_max_sensitivity_pu"]):
-                    ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt, i_max_pu=v))
+                for v, tr in i_max_sensitivity(opening, e1, rv["i_max_sensitivity_pu"]):
+                    ev.append(_event_row(sk, "E1", dp_e1, tr, limits, window, eq, f0, emt_opening, i_max_pu=v))
             ev += reruns
             if tie_open and any(failed(r["ok"]) for r in started):
                 keep.append(_keep_running(c, key, rows, urows, cold, step_mw))
@@ -1657,11 +1691,12 @@ def _study_hour(c, hour_key):
                                "needed_s": b.needed_s, "ok": b.ok, "pickup_complete": res.complete,
                                "ready_s": res.ready_s, "dropped": ", ".join(res.dropped)})
         elif scenario == "planned":
-            res = e6_planned([u for u in units if u.model != "ups"], dp_e1, **kw)
+            res = e6_planned([u for u in opening if u.model != "ups"], dp_e1, **kw)
             planned.append({**sk, "import_mw": dp_e1, "feasible": res.feasible, "ramp_s": res.ramp_s,
                             "shortfall_mw": res.shortfall_mw})
             if res.trace is not None:
-                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0, emt))
+                ev.append(_event_row(sk, "E6", 0.0, res.trace, limits, window, eq, f0,
+                                     emt_opening if any(u.join_s > res.ramp_s for u in opening) else emt))
     return ev, losses, bridge, planned, ups, keep, whole
 
 
@@ -1967,8 +2002,8 @@ def _i3a_current(kind, scenario, units, ih_row, urows, f0):
 def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozenset()):
     """``(units, run, (dt, t_end))`` of one failing event row, rebuilt as its
     table ran it: a ``sweep`` row (``e1_every_hour``) on ``_sweep_units``, a
-    study row (``campus_frequency_study``) on ``_hour_units``, each at its
-    own ``(dt, t_end)``; None where the island has no dispatch.
+    study row (``campus_frequency_study``) on ``_hour_units``, E1 on
+    ``_at_opening`` of them, each at its own ``(dt, t_end)``; None where the island has no dispatch.
     ``tie_open``: the study's own open-tie hours."""
     period, hour, event = int(r["period"]), int(r["hour"]), str(r["event"])
     dp = float(r["dp_mw"])
@@ -1989,7 +2024,7 @@ def _event_run(campus, hourly, iu, r, ctx, study, sweep, f0=F0, tie_open=frozens
     if event == "E1":
         def run(us, t, dp=dp):
             return e1_islanding(us, dp, t_end=t, dt=dt, f0=f0)
-        return c["units"], run, study
+        return _at_opening(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"])), run, study
     if c["isl"] is None:
         _, c["isl"] = _island_start(campus, c["rows"], c["units"], cold_gensets(campus, c["rows"], c["urows"]),
                                     (period, hour) in tie_open)

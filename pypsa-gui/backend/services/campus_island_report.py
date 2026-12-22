@@ -193,12 +193,12 @@ OLD_RULE_TEXT = "This run used an earlier rule for which gensets count. Run the 
 def _rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
         "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. "
-        "With the tie closed, they count every built unit.")
+        "With the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
 
 
 def _static_rule_text(rule) -> str:
     return OLD_RULE_TEXT if _old_rule(rule) else (
-        "The moment the grid opens counts only the gensets that run in that hour. The steady state counts every built "
+        "The moment the grid opens counts only the genset units that run in that hour. The steady state counts every built "
         "unit.")
 
 

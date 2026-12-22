@@ -41,9 +41,10 @@ solved PCC tie is open (``campus_pcc.csv`` ``tie_open``) there is no
 islanding step: E1 reads "not applicable: tie open" with an empty ``ok``
 and the GFM bridge is not judged; the summary names those island hours
 (``tie_open_hours``), and when they are every island hour, says E1 and the
-bridge were not evaluated (``e1_bridge_note``). At such an hour only the
-genset units that run count (``frequency.RUNNING_RULE``); with the tie closed
-every built unit does. E3 trips the source that loses the most power, of a
+bridge were not evaluated (``e1_bridge_note``). At such an hour, and at the
+moment the grid opens (E1), only the genset units that run count
+(``frequency.RUNNING_RULE``); the later events of an hour with the tie closed
+count every built unit. E3 trips the source that loses the most power, of a
 genset of known unit size one unit; the loss of a whole genset at once is a
 table of its own (``campus_freq_whole_genset.csv``) that decides nothing.
 ``psse_campus``

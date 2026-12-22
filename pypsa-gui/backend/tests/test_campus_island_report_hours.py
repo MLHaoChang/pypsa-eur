@@ -438,7 +438,7 @@ def test_the_summary_says_which_gensets_count_what_fails_and_what_would_help(sav
                          [2030, 7, "GEN3", None, 3.0, F.KEEP_HELPS], [2030, 8, None, None, None, F.KEEP_NONE]]})
     assert _item(saved, "running_rule") == (
         "With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour. With "
-        "the tie closed, they count every built unit.")
+        "the tie closed, they count every built unit. The moment the grid opens counts only the running units.")
     assert _item(saved, "not_viable_hours") == (
         "hour 5 of 2030: the island load flow does not hold (no battery converter or genset can form the island); "
         "hour 6 of 2030: the island load flow gave no result (the calculation did not settle); "
@@ -470,8 +470,8 @@ def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
 
 
 @pytest.mark.parametrize("rule, words", [
-    (F.RUNNING_RULE, "The moment the grid opens counts only the gensets that run in that hour. The steady state counts "
-                     "every built unit."),
+    (F.RUNNING_RULE, "The moment the grid opens counts only the genset units that run in that hour. The steady state "
+                     "counts every built unit."),
     ("older", "This run used an earlier rule for which gensets count. Run the campus study again.")])
 def test_the_steady_state_summary_says_which_gensets_count(saved, rule, words):
     path = _run_dir(saved) / cs.ISLAND_STATIC_SUMMARY_JSON
