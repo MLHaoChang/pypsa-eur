@@ -6,6 +6,7 @@ equipment, out of date with the run, and a failure is shown with the results and
 
 import json
 
+import pypsa
 import pytest
 import yaml
 
@@ -57,7 +58,7 @@ def test_a_given_power_factor_leaves_nothing_to_check(hub):  # noqa: F811
     spec = yaml.safe_load(path.read_text())
     for u in spec["campus"]["units"].values():
         if u["kind"] == "load":
-            u["pf"] = {"value": 0.97, "source": "measured"}
+            u["pf"] = {"value": 0.97, "source": "user"}
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     ce.run(hub, {**SETTINGS, "invest": False})
     assert _results(hub)["rows"] == [] == _results(hub)["loads"]
@@ -102,3 +103,19 @@ def test_a_failure_is_shown_and_never_fails_the_run(hub, monkeypatch, exc):  # n
     monkeypatch.undo()
     ce.run(hub, {**SETTINGS, "invest": True})
     assert "error" not in _results(hub) and _results(hub)["rows"]
+
+
+def test_a_reactive_demand_typed_on_the_load_reaches_the_study_and_is_not_varied(hub):  # noqa: F811
+    """E2-17: the draft read no reactive demand and took the default."""
+    nc = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    peak = float(n.get_switchable_as_dense("Load", "p_set")["dc_load"].max())
+    n.loads.loc["dc_load", "q_set"] = 0.75 * peak  # power factor 0.8
+    n.export_to_netcdf(str(nc))
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "invest": True})
+    spec = yaml.safe_load((ce.campus_dir(hub) / ce.CAMPUS_FILE).read_text())
+    (u,) = [u for u in spec["campus"]["units"].values() if u["kind"] == "load"]
+    assert u["pf"] == {"value": pytest.approx(0.8), "source": "user"}
+    assert _results(hub)["rows"] == []
+    assert "error" not in _results(hub)

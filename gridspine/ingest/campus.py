@@ -230,6 +230,8 @@ from gridspine.static.cable_r import check_basis, operating_r
 from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
+#: Fields that also take ``user``: what the project states, without a document (SOURCE-FLAG-1).
+USER_FIELDS = frozenset({"pf"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
 #: What a load can be (``load_kind``). The app's site facts use the same list.
 LOAD_KIND = "load_kind"
@@ -572,8 +574,9 @@ def _tagged(where, field, spec, rows):
     entry = spec[field]
     if not isinstance(entry, dict) or "value" not in entry or "source" not in entry:
         raise ContractError(f"{where}.{field} must be a mapping with 'value' and 'source', got {entry!r}")
-    if entry["source"] not in SOURCES:
-        raise ContractError(f"{where}.{field} has unknown source {entry['source']!r}; allowed {sorted(SOURCES)}")
+    allowed = SOURCES | {"user"} if field in USER_FIELDS else SOURCES
+    if entry["source"] not in allowed:
+        raise ContractError(f"{where}.{field} has unknown source {entry['source']!r}; allowed {sorted(allowed)}")
     v = entry["value"]
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise ContractError(f"{where}.{field} value must be a finite number, got {v!r}")

@@ -58,6 +58,9 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 }
 
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
+  // gridspine takes `user` for a load's power factor only
+  const words: Record<string, string> = path[path.length - 1] === 'pf'
+    ? { ...ISLAND_SOURCE_WORDS, user: 'Entered by hand' } : ISLAND_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
@@ -66,8 +69,8 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
                   onValue={n => onSet([...path, 'value'], n)} />
         <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
                 onChange={e => onSet([...path, 'source'], e.target.value)}>
-          {!(String(value.source) in ISLAND_SOURCE_WORDS) && <option value={String(value.source)}>Unrecognised source</option>}
-          {Object.entries(ISLAND_SOURCE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+          {!(String(value.source) in words) && <option value={String(value.source)}>Unrecognised source</option>}
+          {Object.entries(words).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
         </select>
       </div>
     </div>

@@ -79,7 +79,8 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.load_pf import LOAD_PF, default_load_pf, stated_load_pf
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -98,12 +99,6 @@ SIZING_PF = 0.95
 INVERTER_PF = 0.95
 #: Rated power factor of a synchronous genset.
 GENSET_PF = 0.8
-#: Power factor (lagging) of a load nobody gave one: the corrected value large sites aim for and grids ask of
-#: them. Motors without compensation are lower, and so is a thyristor rectifier without filters. Sources:
-#: ``.scratch/value-sources/load-pf-table.md``.
-LOAD_PF = 0.95
-#: The same for an IT load, whose power supplies correct theirs. Only for a load that is IT alone.
-IT_LOAD_PF = 0.98
 
 #: Typical transformer data by size class. Each row is ``(upper MVA,
 #: vk %, vkr %)``. vk follows the IEC 60076-5 Table 1 minimum short-circuit
@@ -191,10 +186,16 @@ def _t(value):
     return {"value": float(value), "source": "assumed"}
 
 
-def default_load_pf(kind) -> float:
-    """The assumed power factor of a load of ``kind`` (``ingest.campus.LOAD_KINDS``); a kind nobody stated, or one
-    this code does not know, gets the common value."""
-    return IT_LOAD_PF if kind == IT_LOAD else LOAD_PF
+def _load_pf(stated, name, skipped) -> dict:
+    """The tagged ``pf`` of one Load: the project's own (``stated``, from ``ingest.load_pf.stated_load_pf``), else the
+    default. A leading one cannot be drawn in a campus file: it stands at 1.0 and ``skipped`` says so."""
+    pf = stated.get(name)
+    if pf is None:
+        return _t(LOAD_PF)
+    if pf < 0:
+        skipped.append(f"load {name}: its reactive demand is leading (power factor {-pf:.3g}), which a campus load "
+                       f"cannot have; it is drafted at power factor 1")
+    return {"value": pf if pf > 0 else 1.0, "source": "user"}
 
 
 def state_default_load_pf(units: dict) -> None:
@@ -506,7 +507,7 @@ def _claim(eid, taken, what):
     return eid
 
 
-def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
+def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_pf):
     """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
     → one MV cable per unit → unit MV bus → one transformer per class
     instance → its LV bus → one load per lumped source at ``fraction /
@@ -523,6 +524,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
             skipped.append(f"load {lname}: never draws power")
         else:
             peaks[src] = peak
+    pfs = {src: _load_pf(stated_pf, tree.loads[src], skipped) for src in peaks}
     computes = []
     for unit, classes in layout["units"].items():
         u_ = unit.upper()
@@ -555,7 +557,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island):
                     uid = _claim(f"{stem}_{LAYOUT_SOURCE_TAG[src]}", taken, "the load")
                     pypsa_ids.setdefault(lname, []).append(uid)
                     spec["units"][uid] = {"kind": "load", "bus": lb, "pypsa_name": lname,
-                                          "p_mw": _t(peaks[src] * share), "pf": _t(LOAD_PF), PYPSA_SHARE: share}
+                                          "p_mw": _t(peaks[src] * share), "pf": dict(pfs[src]), PYPSA_SHARE: share}
                 if cls == "compute" and unit != "core":
                     computes.append((lb, stem))
     su = n.storage_units
@@ -900,6 +902,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
+    stated_pf = stated_load_pf(n)
     for lname in loads.index:
         if tree is not None and lname in tree.loads.values():
             continue
@@ -914,10 +917,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         (eid,) = ids([lname])
         pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
-                              "p_mw": _t(peak), "pf": _t(LOAD_PF)}
+                              "p_mw": _t(peak), "pf": _load_pf(stated_pf, lname, skipped)}
 
     if tree is not None:
-        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island)
+        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_pf)
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:

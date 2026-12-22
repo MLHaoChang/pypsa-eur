@@ -54,6 +54,18 @@ it('source options read in words; an unknown source shows as "Unrecognised sourc
   expect(document.body.textContent).not.toMatch(/guess/)
 })
 
+it('a power factor taken from the project reads "Entered by hand"; no other field offers it', () => {
+  const load = { kind: 'load', bus: 'MV', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.82, source: 'user' } }
+  render(<CampusFileForm tree={{ campus: { units: { COOLING: load } } }} onSet={() => {}} onRemove={() => {}} />)
+  const sources = [...document.querySelectorAll('select')].filter(s => /: source$/.test(s.getAttribute('aria-label') ?? ''))
+  const words = (s: HTMLSelectElement) => [...s.options].map(o => o.text)
+  const pf = sources.filter(s => s.value === 'user')
+  expect(pf).toHaveLength(1)
+  expect(pf[0].selectedOptions[0].text).toBe('Entered by hand')
+  expect(words(pf[0])).not.toContain('Unrecognised source')
+  expect(sources.filter(s => words(s).includes('Entered by hand'))).toEqual(pf)
+})
+
 it('removes a list row and toggles a flag', () => {
   const onSet = vi.fn()
   const onRemove = vi.fn()
@@ -174,7 +186,7 @@ const user = (value: string) => ({ value, source: 'user' })
 const assumed = (value: number) => ({ value, source: 'assumed' })
 
 it('has the engine\'s two default power factors', () => {
-  const py = readFileSync(resolve(process.cwd(), '../../gridspine/producers/campus.py'), 'utf8')
+  const py = readFileSync(resolve(process.cwd(), '../../gridspine/ingest/load_pf.py'), 'utf8')
   const num = (name: string) => Number(new RegExp(`^${name} = ([\\d.]+)$`, 'm').exec(py)![1])
   expect([defaultLoadPf('it'), defaultLoadPf('cooling'), defaultLoadPf('not_stated')])
     .toEqual([num('IT_LOAD_PF'), num('LOAD_PF'), num('LOAD_PF')])
