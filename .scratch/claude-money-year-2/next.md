@@ -12,13 +12,14 @@ Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf` (still open). N
   (`before-after.md`) and the shots (`shots/`): see the commits. UX (68) has looked at the shots.
 - mp-code-review on both axes; its findings are fixed.
 - Mutants, base `8b8ba0cf`: `money_year.py` 12 killed of 12. `money_text.py` 41 of 44: one changes nothing (`:39` `<` to `<=`),
-  the code of the other two (`:39` `v and`, `:127` `list(due)`) is gone since `301f6f03`. `case_money.py`: the survivors found so far have tests since `ca16f206`;
+  the code of the other two (`:39` `v and`, `:127` `list(due)`) is gone since `301f6f03`. `case_money.py`: 142 of 222 run at first, the other 80 in a second run (see the tally in the commit that ends it); every survivor so far has a test;
   one is left, `:260 up.why != _DUE`, which changes nothing (the factor is then 1).
 - `test_engine_facade_frozen` and `test_report_no_verdict` failed on this branch and are fixed.
 
 ## Tests
 
-- `affected-tests.txt`: the affected backend files, one process each. Failures that master has too:
+- `affected-tests.txt`: all 754 affected backend files, one process each: 749 pass, 5 fail; `test_report_no_verdict` and
+  `test_engine_facade_frozen` pass since their fix. Failures that master has too:
   `test_campus_psse_declared_plant`, `test_workflow_provider_parity` (2), `test_edit_card_records` (circular import).
 - At `ca16f206`: test_case_money_year (74), test_ipp_finance_staleness_e2e (6), test_engine_facade_frozen (99),
   test_report_no_verdict (14), test_finance_case_upfront_parts (33), test_finance_case_extra_assets (60),

@@ -637,10 +637,32 @@ def test_owners_the_app_cannot_price_add_no_money_part(ipp):
     owners = [
         {"component": "SubNetwork", "asset_id": "t1"},
         {"component": "Generator", "asset_id": ["wind_farm"]},
+        {"component": "Generator", "asset_id": "no_longer_in_the_network"},
         "wind_farm",
     ]
     commercial = {"value_flows": {"asset_owners": owners}}
     assert money_years_digest(ipp[0], commercial, fin) is None
+
+
+def test_the_money_part_reads_upkeep_only_where_there_is_some(ipp, monkeypatch):
+    from services.results import case_money
+
+    n = ipp[0]
+    fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
+    owners = [{"component": "Generator", "asset_id": "wind_farm"}]
+    commercial = {"value_flows": {"asset_owners": owners}}
+    monkeypatch.setattr(case_money, "json_digest", lambda d: d)
+
+    def names():
+        return [c[2] for c in case_money.money_years_digest(n, commercial, fin)["costs"]]
+
+    assert names() == ["fixed_om", "investment"]
+    fom = n.generators.at["wind_farm", "fom_cost"]
+    try:
+        n.generators.at["wind_farm", "fom_cost"] = 0.0
+        assert names() == ["investment"]
+    finally:
+        n.generators.at["wind_farm", "fom_cost"] = fom
 
 
 def test_another_way_of_converting_puts_a_stored_case_out_of_date(ipp, monkeypatch):

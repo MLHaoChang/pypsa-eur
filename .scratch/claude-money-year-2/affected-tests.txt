@@ -1,4 +1,3 @@
-# run at 301f6f03 and earlier, still in progress
 tests/test_adequacy_report.py  PASS  12p 0f 0s  22s
 tests/test_asset_health_provenance.py  PASS  30p 0f 0s  23s
 tests/test_assistant_tasks_study_brief.py  PASS  59p 0f 0s  145s
@@ -743,3 +742,14 @@ tests/test_topology_analyzer.py  PASS  22p 0f 0s  16s
 tests/test_trajectory_evaluation.py  PASS  70p 0f 0s  108s
 tests/test_typed_cost_units_stale.py  PASS  42p 0f 0s  26s
 tests/test_template_marker.py  PASS  105p 0f 0s  368s
+tests/test_u2_wp7_case.py  PASS  35p 0f 0s  88s
+tests/test_uncatalogued_tool_tier.py  PASS  5p 0f 0s  12s
+tests/test_validation_gen_costs.py  PASS  18p 0f 0s  23s
+tests/test_u2_wp1_spike.py  PASS  21p 0f 0s  131s
+tests/test_viewer_role_chat.py  PASS  28p 0f 0s  33s
+tests/test_viewer_role_gate.py  PASS  75p 0f 0s  68s
+tests/test_tool_schema_signature_consistency.py  PASS  1749p 0f 0s  362s
+tests/test_viewer_role_runners.py  PASS  32p 0f 0s  211s
+tests/test_write_surface_lock_policy.py  PASS  9p 0f 1s  18s
+tests/test_vs2_results_walk_journey.py  PASS  14p 0f 0s  248s
+DONE all all
