@@ -442,6 +442,20 @@ def test_no_request_writes_the_same_bytes(tmp_path):
             r"dispatch point b \(period 2030, hour 7\): the run solved no load flow",
         ),
         (lambda: _request(_endless()), (True,) * 3, "bundle .*more than 24"),
+        (  # solved again and the series renewed: this run is of the solve before
+            lambda: _request(
+                [
+                    sys_case(
+                        "load_playback",
+                        point="a",
+                        source=source(period=2030, hour=0, network_sha256=SOLVE),
+                    )
+                ],
+                {"a": (2030, 0)},
+            ),
+            (True,) * 3,
+            f"sys_load_playback: source.network_sha256: .*{SOLVE}.*{SHA}",
+        ),
         (
             lambda: _request(points={f"p{k}": (2030, 0) for k in range(7)}),
             (True,) * 3,
