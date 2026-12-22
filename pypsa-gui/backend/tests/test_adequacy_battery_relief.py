@@ -109,7 +109,7 @@ def test_a_connection_without_capacity_in_the_hour_is_not_up(states):
 def test_a_connection_that_never_fails_is_up(states):
     """A firm block: 60 MW netted from the load of 80."""
     states(g=range(5))
-    inp = _inputs([_unit("g", 20.0)], 20.0, [_bat()], imports=(), import_firm=np.full(H, 60.0))
+    inp = _inputs([_unit("g", 20.0)], 20.0, [_bat()], imports=(), import_firm=(("tie", np.full(H, 60.0)),))
     _is(_run(inp), 5.0, 100.0)
 
 
@@ -269,3 +269,33 @@ def test_the_mean_is_the_exact_chance(units, load, help_, hours):
     )  # fmt: skip
     lole, _ = M.simulate(inp, draws=500, seed=11, battery_help=help_)
     assert lole.mean() == pytest.approx(hours, abs=4 * lole.std(ddof=1) / 500**0.5)
+
+
+# ── B3: a longer step against many short ones ──────────────────────────────
+
+
+def test_a_long_step_equals_many_short_ones_for_mixed_batteries(states, monkeypatch):
+    """120 random sites, every second battery with a control: one 8 h step against 1,600 parts, each taken whole."""
+    rng = np.random.default_rng(5)
+    states(a=range(1600))
+    trade, helped = M._TRADE, 0
+    for _ in range(120):
+        stores = [
+            _bat(f"s{i}", float(rng.integers(2, 21)), float(rng.integers(4, 90)), control=_control() if i % 2 else None)
+            for i in range(int(rng.integers(2, 5)))
+        ]
+        load = 120.0 + float(rng.integers(1, 30))
+
+        def eue(parts, **kw):
+            dt = np.full(parts, 8.0 / parts)
+            inp = M.MCInputs(
+                units=tuple(TWO), residual=np.full(parts, load), weights=dt, periods=(("ALL", 0, parts),),
+                storage=tuple(stores), nyears=1.0, import_idx=(0, 1), step_h=dt,
+            )  # fmt: skip
+            monkeypatch.setattr(M, "_TRADE", trade if parts == 1 else 1.0)
+            return float(M.simulate(inp, draws=1, seed=1, **kw)[1][0])
+
+        short = eue(1600)
+        assert eue(1) == pytest.approx(short, abs=0.7)
+        helped += eue(1, battery_help=True) < short - 1.0
+    assert helped > 60  # the rule matters in most of them
