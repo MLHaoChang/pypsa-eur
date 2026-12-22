@@ -62,7 +62,22 @@ The script prints refused reads (409): `study-chain/assumptions` in Expert, and 
 
 ## Tests
 
-@@TESTS@@
+- `prepush.sh`: @@PREPUSH@@
+- Affected backend tests on the head: @@AFFECTED@@ These are the files that name the changed functions and fields (FMECA, reliability diagram, common-cause groups, maintenance windows, RAM chapters, chat reads), the tool and route contracts, and the Monte Carlo readers. The batch runs the full suite.
+- A two-axis code review ran twice, the second time on the capped search and the wording. A separate check of 5,500 random diagrams (2,161 of them capped) against a brute force found no wrong list of single points of failure. Its findings are fixed here or named above.
+- `mutants.py` ran on every changed backend module. No mutant is left without a test that fails on it or a reason:
+
+| Module | Mutants | Result |
+|---|---|---|
+| `rbd` | 18 | 15 killed; a test added since covers the other 3 |
+| `common_cause` | 10 | killed |
+| `fmea_sweep_runner` | 55 | 54 killed; the last (`periods` missing) has a test added since |
+| `fmeca` | 16 | 12 killed; a test added since fails on the 2 at exactly the cap; 2 remove the search limit and never finish |
+| `ram_inputs` | 1 | killed |
+| `chapters` | 18 | killed, by `test_report_ram.py` and `test_adequacy_fmeca_periods.py` together |
+| `chat_dispatchers/study_chain_reads` | 10 | killed, by `test_adequacy_fmeca_periods.py` and `test_dc_study_chain_read_tools.py` together |
+| `routers/results`, `routers/reports` | 8, 13 | killed |
+| `mc_loop_runner`, `views_adequacy` | 0 | no line the tool can mutate |
 
 ## Merge danger
 
