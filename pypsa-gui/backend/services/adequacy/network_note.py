@@ -12,8 +12,9 @@ worded from a fact about the run, the **scope**:
     {"grid": [sampled, total], "feeders": [counted, total]}
 
 ``grid`` counts the import Links that supply the site, ``feeders`` the
-must-stay-on feeders (``critical_feeders``). ``None`` is a result stored
-before the scope was: only the first sentence is known to be true of it.
+must-stay-on feeders (``critical_feeders``). ``None``, for either one or for
+the whole scope, is a result stored before that fact was: nothing is said of
+it, and no sentence that would read as "not included".
 
 The text is added when a result is READ (``serve``), so a stored result gets
 it too. The reports show it outside the evidence hash, so a stored report
@@ -29,7 +30,11 @@ from services.adequacy.critical_feeders import COMPOSED, SAMPLED
 SCOPE_KEY = "network_scope"
 TEXT_KEY = "network_note"
 SHORT_KEY = "network_note_short"
-KEYS = (SCOPE_KEY, TEXT_KEY, SHORT_KEY)
+#: The FMEA table's text where the table shows class letters, not words.
+CLASS_KEY = "network_note_by_class"
+#: What a link-outage sweep held to its power limits (``limited_kinds``).
+KINDS_KEY = "network_limited_kinds"
+KEYS = (SCOPE_KEY, TEXT_KEY, SHORT_KEY, CLASS_KEY, KINDS_KEY)
 
 _LIMITS = (
     "hours lost because a line, cable or transformer overloads, or a voltage "
@@ -37,20 +42,41 @@ _LIMITS = (
 )
 NO_LOAD_FLOW = f"No load flow is run for the outages, so {_LIMITS}"
 #: The line under the Guided verdict; the full text is in its Details.
-SHORT = (
-    "Internal cables and transformers are not checked for overload during outages."
+SHORT = "Internal cables and transformers are not checked for overload during outages."
+#: The reliability-block diagram's transformers and feeders do fail.
+_PARTS = (
+    "Only outages of the parts {where} are counted. No load flow is run, so " + _LIMITS
 )
-#: The class B/C sweep is a full re-solve per outage: the branch limits hold.
-SWEEP = (
-    "Each outage is solved again with the power limits of the links, lines and "
-    "transformers. Voltages and reactive power are not checked."
-)
-#: The reliability-block diagram's rows: its transformers and feeders do fail.
-DIAGRAM = (
-    "Only outages of the parts in the reliability diagram are counted. No load "
-    f"flow is run, so {_LIMITS}"
-)
+DIAGRAM = _PARTS.format(where="shown in the reliability diagram")
+FMECA = _PARTS.format(where="listed in this FMECA")
 NO_BRANCH_OUTAGES = {"grid": [0, 0], "feeders": [0, 0]}
+
+
+def limited_kinds(n) -> list[str]:
+    """The kinds of connection ``n`` has, whose power limits a re-solve holds."""
+    kinds = ("links", "lines", "transformers")
+    return [k for k in kinds if len(getattr(n, k).index)]
+
+
+def sweep_text(kinds=None, classes=("B",)) -> str:
+    """The class B/C sweep's text: a full re-solve per outage, so the branch
+    limits hold. ``kinds``: ``limited_kinds`` of the network it solved; a
+    sweep saved without them names no limits."""
+    outage, scenario = "B" in classes, "C" in classes
+    what = (
+        "outage and stress scenario"
+        if outage and scenario
+        else ("stress scenario" if scenario else "outage")
+    )
+    limits = ""
+    if kinds:
+        *most, last = kinds
+        named = f"{', '.join(most)} and {last}" if most else last
+        limits = f" with the power limits of the {named}"
+    return (
+        f"Each {what} is solved again{limits}. "
+        "Voltages and reactive power are not checked."
+    )
 
 
 def _get(row: Any, key: str) -> Any:
@@ -99,15 +125,19 @@ def scope_of_fleet(fleet_scope: dict | None, feeders=()) -> dict | None:
 
 
 def _certification_scope(payload: dict) -> dict | None:
-    # A payload without the rows predates the feeders: nothing is known of them.
+    # A payload without the rows predates the feeders: sentence 1 only (UX).
     if "critical_feeders" not in payload:
         return None
-    return scope_of_fleet(
-        payload.get("fleet_scope"), payload.get("critical_feeders") or []
-    )
+    feeders = payload["critical_feeders"] or []
+    return scope_of_fleet(payload.get("fleet_scope"), feeders) or {
+        **run_scope([], feeders=feeders),
+        "grid": None,
+    }
 
 
 def _included(kind_one: str, kind_all: str, kind_some: str, pair) -> str | None:
+    if pair is None:
+        return None
     n, total = (int(x) for x in pair)
     if n <= 0:
         return None
@@ -131,6 +161,8 @@ def full_text(scope: dict | None) -> str:
         ),
     ]
     said = [s for s in included if s]
+    if scope["grid"] is None or scope["feeders"] is None:
+        return " ".join([NO_LOAD_FLOW, *said])
     last = (
         "Outages of other lines, cables and transformers are not counted."
         if said
@@ -160,7 +192,13 @@ def serve(kind: str, record: dict) -> dict:
     if kind == "copt":
         return _with_text(record, NO_BRANCH_OUTAGES)
     if kind == "fmea_sweep":
-        return {**record, TEXT_KEY: SWEEP} if record.get("rows") else record
+        classes = {
+            (r.get("failure_mode") or {}).get("failure_class") or "B"
+            for r in record.get("rows") or []
+        }
+        if not classes:
+            return record
+        return {**record, TEXT_KEY: sweep_text(record.get(KINDS_KEY), classes)}
     if kind in ("coupling_loop", "margin_loop"):
         if not record.get("iterations"):
             return record
@@ -209,19 +247,38 @@ def serve_fmea_top(payload: dict) -> dict:
     classes = {"A"} if class_a.get("rows") else set()
     if payload.get("rows"):
         classes.add("B")
-    text = fmea_text(scope_of_fleet(class_a.get("fleet_scope")), classes)
-    return {**payload, TEXT_KEY: text} if text else payload
+    return {
+        **payload,
+        **fmea_texts(
+            scope_of_fleet(class_a.get("fleet_scope")), classes, payload.get(KINDS_KEY)
+        ),
+    }
 
 
-def fmea_text(scope: dict | None, classes) -> str | None:
+#: What the FMEA table calls each class where it uses words.
+_CLASS_WORDS = {"A": "Generator outage", "B": "Link outage", "C": "stress scenario"}
+
+
+def fmea_texts(scope: dict | None, classes, kinds=None) -> dict:
     """The FMEA table's text: class A rows come from the screening, class B
-    and C rows from the sweep; None with neither."""
-    parts = []
-    if "A" in classes:
-        parts.append(f"Screening rows: {full_text(scope)}")
-    if {"B", "C"} & set(classes):
-        parts.append(f"Link outage rows: {SWEEP}")
-    return " ".join(parts) or None
+    and C rows from the sweep; class D is the user's own and gets none. Under
+    ``TEXT_KEY`` it names the rows in words, under ``CLASS_KEY`` by letter.
+    No key with none of the three."""
+    swept = [c for c in ("B", "C") if c in classes]
+    groups = [(["A"], full_text(scope))] if "A" in classes else []
+    if swept:
+        groups.append((swept, sweep_text(kinds, swept)))
+    if not groups:
+        return {}
+
+    def words(cs):
+        text = " and ".join(_CLASS_WORDS[c] for c in cs)
+        return text[0].upper() + text[1:]
+
+    return {
+        TEXT_KEY: " ".join(f"{words(cs)} rows: {t}" for cs, t in groups),
+        CLASS_KEY: " ".join(f"Class {' and '.join(cs)} rows: {t}" for cs, t in groups),
+    }
 
 
 def text_of(payload: dict | None) -> str | None:
@@ -237,7 +294,8 @@ def take(payload: dict | None) -> str | None:
     """Remove this module's keys from a payload copy the caller owns (and
     from its ``result``) and return the text. The report collector's: what it
     hashes is then what it was before this module."""
-    text = text_of(payload)
+    # The report's FMEA table shows class letters.
+    text = (payload or {}).get(CLASS_KEY) or text_of(payload)
     for block in (payload, (payload or {}).get("result")):
         if isinstance(block, dict):
             for key in KEYS:

@@ -23,6 +23,7 @@ NO_FLOW = (
 )
 GRID = "Outages of the grid connection are included."
 OTHER = "Outages of other lines, cables and transformers are not counted."
+NOT_CHECKED = "Voltages and reactive power are not checked."
 NONE = "Outages of lines, cables and transformers are not counted."
 
 
@@ -62,6 +63,13 @@ def _scope(grid=(0, 0), feeders=(0, 0)):
             ],
         ),
         (_scope(grid=(0, 1), feeders=(0, 2)), [NONE]),
+        # A fact the stored result lacks is not said, nor read as "not included".
+        (
+            {"grid": None, "feeders": [1, 2]},
+            ["Outages of 1 of the 2 feeders to must-stay-on loads are included."],
+        ),
+        ({"grid": None, "feeders": [0, 2]}, []),
+        ({"grid": [1, 1], "feeders": None}, [GRID]),
         (None, []),
     ],
 )
@@ -133,7 +141,10 @@ def test_the_scope_is_not_in_the_baseline_key():
 
 
 def test_a_monte_carlo_result_new_and_stored():
-    new = {"status": "done", "result": {"engine": "mc", "network_scope": _scope((1, 1))}}
+    new = {
+        "status": "done",
+        "result": {"engine": "mc", "network_scope": _scope((1, 1))},
+    }
     before = copy.deepcopy(new)
     out = nn.serve("mc", new)
     assert out["result"]["network_note"] == " ".join([NO_FLOW, GRID, OTHER])
@@ -155,7 +166,9 @@ def test_a_loop_says_it_only_with_a_result(kind):
 
 def test_a_front_covers_only_what_every_sampled_point_covers():
     def front(*scopes):
-        points = [{"mc": {"network_scope": s} if s != "old" else {"n": 1}} for s in scopes]
+        points = [
+            {"mc": {"network_scope": s} if s != "old" else {"n": 1}} for s in scopes
+        ]
         return {"result": {"points": [{"mc": None}, *points]}}
 
     def text(rec):
@@ -169,8 +182,55 @@ def test_a_front_covers_only_what_every_sampled_point_covers():
 
 def test_the_screening_and_the_sweep():
     assert nn.serve("copt", {})["network_note"] == f"{NO_FLOW} {NONE}"
-    assert nn.serve("fmea_sweep", {"rows": [{}]})["network_note"] == nn.SWEEP
+    b, c = ({"failure_mode": {"failure_class": x}} for x in "BC")
+    kinds = {"network_limited_kinds": ["links", "transformers"]}
+    limits = "with the power limits of the links and transformers"
+    assert nn.serve("fmea_sweep", {"rows": [b, c], **kinds})["network_note"] == (
+        f"Each outage and stress scenario is solved again {limits}. {NOT_CHECKED}"
+    )
+    # An outage that did not solve has no failure mode; it is still an outage.
+    assert nn.serve("fmea_sweep", {"rows": [{}], **kinds})["network_note"] == (
+        f"Each outage is solved again {limits}. {NOT_CHECKED}"
+    )
     assert nn.serve("fmea_sweep", {"rows": []}) == {"rows": []}
+
+
+@pytest.mark.parametrize(
+    ("kinds", "classes", "said"),
+    [
+        (
+            ["links"],
+            "B",
+            "Each outage is solved again with the power limits of the links.",
+        ),
+        (
+            ["links", "lines", "transformers"],
+            "BC",
+            "Each outage and stress scenario is solved again with the power limits "
+            "of the links, lines and transformers.",
+        ),
+        (
+            ["lines"],
+            "C",
+            "Each stress scenario is solved again with the power limits of the lines.",
+        ),
+        # A sweep saved before the kinds were: no limits are named.
+        (None, "B", "Each outage is solved again."),
+    ],
+)
+def test_the_sweep_names_only_the_kinds_the_project_has(kinds, classes, said):
+    assert nn.sweep_text(kinds, classes) == f"{said} {NOT_CHECKED}"
+
+
+def test_the_kinds_are_those_of_the_network():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"])
+    assert nn.limited_kinds(n) == []
+    n.add("Transformer", "t", bus0="a", bus1="b", s_nom=1, x=0.1)
+    n.add("Link", "l", bus0="a", bus1="b")
+    assert nn.limited_kinds(n) == ["links", "transformers"]
 
 
 def _report(cert=None, fmea=None):
@@ -211,24 +271,53 @@ def test_the_certification_is_worded_from_what_it_stored():
     assert payload["network_note"] == CERT_TEXT
     assert payload["network_note_short"] == nn.SHORT
     assert body == before
-    for missing in ("critical_feeders", "fleet_scope"):
+    feeder = "Outages of the feeder to a must-stay-on load are included."
+    for missing, said in (
+        ("critical_feeders", NO_FLOW),
+        ("fleet_scope", f"{NO_FLOW} {feeder}"),
+    ):
         old = {k: v for k, v in CERT.items() if k != missing}
         served = nn.serve_report(_report(cert=old))["sections"]["certification"]
-        assert served["payload"]["network_note"] == NO_FLOW
+        assert served["payload"]["network_note"] == said
     none = _report(cert={k: v for k, v in CERT.items() if k != "mc_lole_h"})
     assert nn.serve_report(none) == none
 
 
 def test_the_fmea_rows_say_which_engine_they_come_from():
     a = {"rows": [{"failure_class": "A"}], "fleet_scope": CERT["fleet_scope"]}
-    served = nn.serve_fmea_top({"rows": [{"failure_class": "B"}], "class_a": a})
-    screening = f"Screening rows: {NO_FLOW} {GRID} {OTHER}"
-    sweep = f"Link outage rows: {nn.SWEEP}"
-    assert served["network_note"] == f"{screening} {sweep}"
-    assert nn.serve_fmea_top({"rows": [], "class_a": a})["network_note"] == screening
-    assert nn.serve_fmea_top({"rows": [{}]})["network_note"] == sweep
+    served = nn.serve_fmea_top(
+        {"rows": [{}], "class_a": a, "network_limited_kinds": ["links"]}
+    )
+    screening = f"{NO_FLOW} {GRID} {OTHER}"
+    sweep = (
+        f"Each outage is solved again with the power limits of the links. {NOT_CHECKED}"
+    )
+    assert served["network_note"] == (
+        f"Generator outage rows: {screening} Link outage rows: {sweep}"
+    )
+    assert served["network_note_by_class"] == (
+        f"Class A rows: {screening} Class B rows: {sweep}"
+    )
+    only_a = nn.serve_fmea_top({"rows": [], "class_a": a})
+    assert only_a["network_note"] == f"Generator outage rows: {screening}"
     assert nn.serve_fmea_top({"rows": []}) == {"rows": []}
-    assert nn.fmea_text(None, {"C"}) == sweep
+
+
+def test_the_fmea_rows_with_scenarios_and_the_users_own():
+    both = nn.fmea_texts(None, {"B", "C", "D"}, ["links"])
+    said = (
+        "Each outage and stress scenario is solved again with the power limits of "
+        f"the links. {NOT_CHECKED}"
+    )
+    assert both == {
+        "network_note": f"Link outage and stress scenario rows: {said}",
+        "network_note_by_class": f"Class B and C rows: {said}",
+    }
+    alone = nn.fmea_texts(None, {"C"})["network_note"]
+    assert alone.startswith(
+        "Stress scenario rows: Each stress scenario is solved again."
+    )
+    assert nn.fmea_texts(None, {"D"}) == {}
 
 
 # ── the reports: shown, never hashed ──────────────────────────────────────
@@ -273,8 +362,11 @@ def test_the_evidence_hash_does_not_move_and_the_text_is_shown():
 
     assert lines("certification").count(CERT_TEXT) == 1
     assert lines("mc").count(mc_text) == 1
-    assert lines("executive_summary").count(CERT_TEXT) == 1
-    assert lines("executive_summary").count(mc_text) == 1
+    # In the summary each text says which result it is about.
+    summary = lines("executive_summary")
+    title = new.sections["certification"].title
+    assert summary.count(f"{title}: {CERT_TEXT}") == 1
+    assert summary.count(f"{new.sections['mc'].title}: {mc_text}") == 1
     assert CERT_TEXT in slice_for(new, "certification")["required_disclosures"]
     assert mc_text not in slice_for(new, "certification")["required_disclosures"]
 

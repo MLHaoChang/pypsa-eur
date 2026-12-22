@@ -118,6 +118,7 @@ def start_fmea_sweep(
                     n, lock=lock, source_ctx=study_ctx, cleanup=stack)
                 mark_basis(record, study_ctx, private, KEY)
                 pn, plock = private.network, private.lock
+                record[network_note.KINDS_KEY] = network_note.limited_kinds(pn)
                 rows, _restore_b = run_class_b_sweep(
                     pn, plock, cfg, stop_event=stop_event, restore_base=False)
                 # Phase 12e: the worker runs TWO sweeps, so the flag is
@@ -320,6 +321,7 @@ def build_fmeca_payload(
         "rbd_rows": rbd.rbd_table(model),
         "assumptions": [] if priced else [voll_missing_row()],
         network_note.TEXT_KEY: network_note.DIAGRAM,
+        "network_note_worksheet": network_note.FMECA,
         **({"maintenance": calendar} if calendar is not None else {}),
     }
 
@@ -408,8 +410,8 @@ def fmeca_workbook(payload: dict) -> bytes:
                       f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
-    if payload.get(network_note.TEXT_KEY):
-        lines.append(("Internal network", payload[network_note.TEXT_KEY]))
+    if payload.get("network_note_worksheet"):
+        lines.append(("Internal network", payload["network_note_worksheet"]))
     calendar = payload.get("maintenance")
     if calendar:
         # GK A (55) M5: the calendar view, said to be one, beside the

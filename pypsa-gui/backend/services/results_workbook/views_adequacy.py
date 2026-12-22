@@ -310,9 +310,8 @@ def _fmea(run) -> ViewData | None:
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):
         notes.append(f"Sweep error: {p['sweep_error']}.")
-    if p.get("network_note"):
-        notes.append(p["network_note"])
-    tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS))]
+    tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS),
+                    footnote=p.get("network_note_by_class"))]
     if fmeca_table is not None:
         tables.append(fmeca_table)
     notes.append(fmeca_note)
@@ -355,12 +354,12 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
         return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
-    return (Table("FMECA", "", frame, labels=6),
+    return (Table("FMECA", "", frame, labels=6, footnote=p["network_note_worksheet"]),
             "FMECA: the site's reliability-block diagram, one row per failure mode, ranked by "
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + f". FMECA: {p['network_note']}" + mw_tail)
+                            if p["truncated"] else "") + "." + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

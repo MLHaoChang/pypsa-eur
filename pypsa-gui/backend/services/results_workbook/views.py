@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import pandas as pd
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 from services.results_workbook import budget, charts
@@ -57,6 +58,8 @@ class Table:
     weights: Any = None
     # The coarser resolution it was written at, named (`budget.coarsen`).
     resolution: str | None = None
+    # What its rows leave out, in one wrapped cell under them.
+    footnote: str | None = None
 
 
 @dataclass
@@ -263,7 +266,27 @@ def _write_table(ws, row: int, name: str, names: list[str],
                         _is_num(ws.cell(row=r, column=j).value)
                         for r in range(pos["first"], pos["last"] + 1)):
                     pos["values"][col] = j
+    noted: dict[str, list[str]] = {}
+    for run_name, t in zip(names, tables):
+        if t is not None and t.footnote:
+            noted.setdefault(t.footnote, []).append(run_name)
+    for text, runs in noted.items():
+        # Runs that need different words are named; one text for all is not.
+        _footnote(ws, row, text if len(noted) == 1 else f"{', '.join(runs)}: {text}")
+        row += 1
     return row + 1, pos
+
+
+#: A footnote's cell: merged over this many columns, and the characters a line
+#: of it holds at least, for its height (Excel does not fit a merged row).
+_FOOTNOTE_COLUMNS, _FOOTNOTE_LINE, _LINE_POINTS = 8, 80, 15
+
+
+def _footnote(ws, row: int, text: str) -> None:
+    put(ws, row, 1, text)
+    ws.cell(row=row, column=1).alignment = Alignment(wrap_text=True, vertical="top")
+    ws.merge_cells(start_row=row, end_row=row, start_column=1, end_column=_FOOTNOTE_COLUMNS)
+    ws.row_dimensions[row].height = _LINE_POINTS * math.ceil(len(text) / _FOOTNOTE_LINE)
 
 
 def _charts(ws, view_id: str, positions: dict[str, dict], anchor_col: str) -> int:

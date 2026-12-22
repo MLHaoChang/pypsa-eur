@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services import figure_words as FW
+from services.adequacy import network_note
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
 from services.reports import formatting as F
 
@@ -1365,9 +1366,12 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             for r_out, r_in in zip(out["rows"], figs["rows"]):
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
-        for k in ("maintenance", "maintenance_note", "network_note"):
+        for k in ("maintenance", "maintenance_note"):
             if k in figs:
                 out[k] = figs[k]
+        # The report shows the FMECA without the diagram.
+        if "network_note_worksheet" in figs:
+            out[network_note.TEXT_KEY] = figs["network_note_worksheet"]
         return out
     spofs = figs.get("spofs")
     rows = figs.get("rows")

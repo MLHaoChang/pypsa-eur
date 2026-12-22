@@ -1366,8 +1366,12 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
 
 
 def network_lines(evidence: Evidence) -> list[str]:
-    """The evidence's network notes as disclosure lines, each text once."""
-    return list(dict.fromkeys(evidence.network_notes.values()))
+    """The evidence's network notes as disclosure lines, each text once with
+    the sections it holds for: two results can leave out different outages."""
+    said: dict[str, list[str]] = {}
+    for sid, text in evidence.network_notes.items():
+        said.setdefault(text, []).append(evidence.sections[sid].title)
+    return [f"{', '.join(titles)}: {text}" for text, titles in said.items()]
 
 
 def _canonical(value: Any) -> Any:
