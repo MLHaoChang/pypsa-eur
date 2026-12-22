@@ -197,6 +197,7 @@ from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
 from gridspine.static.campus_compliance import (
     ADDED,
+    _loaded_hours,
     CHECKS,
     Q_TOL,
     campus_compliance,
@@ -470,6 +471,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     cable = {"check": "cable_loading", "status_as_is": status, "status_with_measures": status, "value": peak,
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
+    cable["hours_judged"], cable["hours_failing"] = _loaded_hours(line) if len(line) else (None, None)
     if len(line):
         withdraw_unsolved(cable, unsolved_cases(study.q, _pcc_table(study)))
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
@@ -1349,14 +1351,15 @@ def with_measures(as_is, compliance) -> pd.DataFrame:
     (``worst_period_with_measures``, ``worst_hour_with_measures``,
     ``worst_case_with_measures``), which need not be the as-is worst hour.
     The columns added later (``campus_compliance.ADDED``) and the
-    where-columns come after the columns that were in use first."""
+    where-columns come after the columns that were in use first; the counts
+    of hours (``hours_judged``, ``hours_failing``) have both sides too."""
     after = compliance.set_index("check")
     final = as_is.copy()
     final["status_with_measures"] = final["check"].map(after["status_as_is"])
     final["value_with_measures"] = final["check"].map(after["value"])
     final["detail_with_measures"] = final["check"].map(after["detail"])
     final = final[[c for c in final.columns if c not in ADDED] + [c for c in ADDED if c in final.columns]]
-    for col in ("worst_period", "worst_hour", "worst_case"):
+    for col in ("worst_period", "worst_hour", "worst_case", "hours_judged", "hours_failing"):
         final[f"{col}_with_measures"] = final["check"].map(after[col])
     # the limit the "with measures" verdict used (the bought switchgear's kA), not the as-is one
     for col in ("limit", "limit_min", "limit_max"):

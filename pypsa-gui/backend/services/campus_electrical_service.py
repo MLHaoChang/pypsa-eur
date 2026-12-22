@@ -1425,6 +1425,8 @@ def _stale(project, d: Path) -> bool:
     except HTTPException:
         return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
+    if m.get(cs.HOURS_REVISION) != cs.HOURS_REVISION_NOW:
+        return True                             # sized on the ranked hours alone (E9-01)
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
         Pin("campus", m.get("campus_sha256"), lambda: hashlib.sha256(text.encode()).hexdigest()),
@@ -2823,7 +2825,9 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 if frequency:
                     _run_cuts(work, should_stop)
                 stage("size")
-                cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs)
+                with _aborted_on_stop("size"):
+                    cs.size_campus(work, criteria, profile=s["profile"], pf=s["pf"], profile_dirs=profile_dirs,
+                                   workers=parallel.workers(), should_stop=should_stop)
                 # DC review 09: switchgear and cable ratings chosen from this sizing
                 # ... from a copy of the library kept with the run, so the schedule prices on that one basis
                 from services.equipment_schedule import RATINGS_LIBRARY_FILE

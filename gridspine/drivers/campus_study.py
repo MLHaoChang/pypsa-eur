@@ -227,6 +227,10 @@ CAMPUS_YAML = "campus.yaml"
 CAMPUS_MANIFEST = "campus_manifest.json"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
+#: The manifest key that says how a run judges its hours, and what this code writes there. A run without it is from
+#: before the sizing judged every hour (E9-01), so it reads out of date. Raise it with the next check that does.
+HOURS_REVISION = "hours_revision"
+HOURS_REVISION_NOW = 1
 DEFAULT_K = 3
 LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
@@ -366,6 +370,7 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "network_path": str(network_path),
         "network_sha256": _sha256_file(network_path),
         "periods": periods,
+        HOURS_REVISION: HOURS_REVISION_NOW,
         "units": int(hourly["unit_id"].nunique()),
         "hours_per_period": int(pcc.groupby("period").size().max()),
         "period_weightings": {str(p): weightings.get(p) for p in periods},

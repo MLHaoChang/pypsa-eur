@@ -240,7 +240,8 @@ def test_every_row_names_the_case_of_its_worst_reading():
     assert r.at["pcc_reactive", "worst_case"] is None and r.at["switchgear", "worst_case"] is None
     assert list(campus_compliance(**inputs()).columns) == [
         "check", "status_as_is", "status_with_measures", "value", "limit", "unit", "worst_period", "worst_hour",
-        "clause", "source", "detail", "worst_case", "limit_min", "limit_max"]   # the new columns last
+        "clause", "source", "detail", "worst_case", "limit_min", "limit_max",
+        "hours_judged", "hours_failing"]   # the new columns last
 
 
 def test_a_pass_that_relies_on_the_solver_tolerance_says_so():
@@ -575,7 +576,8 @@ def test_only_the_first_unsolved_cases_are_named():
 
 
 def test_a_solved_campus_reads_byte_for_byte_as_before():
-    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06)."""
+    """The table of a fully solved campus, pinned from master f11b1555 (before issue 06); the two
+    columns that count the hours (E9-01) were added after its last one."""
     for name, given in (("measures", inputs()), ("passes", inputs(**solved()))):
         want = (Path(__file__).parent / "fixtures" / "campus_compliance_solved" / f"{name}.csv").read_text()
         assert campus_compliance(**given).to_csv(index=False, lineterminator="\n") == want

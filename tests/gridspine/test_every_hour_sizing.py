@@ -152,3 +152,14 @@ def test_a_stop_ends_the_sizing_with_nothing_written(tmp_path):
     with pytest.raises(Stopped):
         cs.size_campus(run, should_stop=lambda: next(asked))
     assert not (run / cs.COMPLIANCE_CSV).exists()
+
+
+def test_each_row_says_how_many_hours_were_judged_and_how_many_fail(tmp_path):
+    table = motors(tmp_path / "run")["compliance"].set_index("check")
+    counts = table[["hours_judged", "hours_failing"]].astype("Float64")
+    assert counts.loc["pcc_reactive"].tolist() == [12, 1]
+    assert counts.loc["pcc_voltage"].tolist() == [12, 0]
+    assert counts.loc["transformer_loading"].tolist() == [12, 0]
+    assert counts.loc["switchgear"].isna().all()  # judged per period, with every installed unit in
+    low = feeders(tmp_path / "low", 16.0, 0.6)
+    assert row(low, "campus_voltage")[["hours_judged", "hours_failing"]].tolist() == [12, 1]
