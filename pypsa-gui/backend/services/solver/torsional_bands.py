@@ -9,7 +9,7 @@ the smoothing run (`load_smoothing.smooth_windows` shapes the PoC target on them
 
 ``([], None)`` when the study has no bands (no run, no SSTI screens, a stage error, or no torsional modes): the
 smoothing run is then made, stored and fingerprinted byte for byte as before. ``(None, reason)`` when the meta or
-its bands cannot be read: never read as "no bands" (a run made on bands then reads stale, and the sizing loop's
+its bands cannot be read, or the campus has switches, which the SSTI stage does not support yet: never read as "no bands" (a run made on bands then reads stale, and the sizing loop's
 ``torsional`` check reads not evaluated with the reason). A read: no lock, no write.
 """
 
@@ -59,6 +59,10 @@ def meta_path(project_dir) -> pathlib.Path:
 def read_bands(project_dir) -> tuple[list[dict] | None, str | None]:
     """``(bands, None)``, ``([], None)`` without bands, or ``(None, UNREADABLE)``; see the module docstring."""
     path = meta_path(project_dir)
+    from services import campus_electrical_service as ce
+
+    if closed := ce.closed_now(path.parent):
+        return None, f"the torsional bands of the grid study: {closed['error']}"
     if not path.exists():
         return [], None
     try:

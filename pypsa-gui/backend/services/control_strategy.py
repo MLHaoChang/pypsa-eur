@@ -394,6 +394,9 @@ def proposal(project) -> dict:
         "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
+    if closed := ce.closed_now(run):
+        out["reason"] = closed["error"]
+        return out
     if not (run / ce.cs.STRENGTH_CSV).is_file():
         out["reason"] = (
             "Run the campus study first: the control strategy reads its grid-strength results"

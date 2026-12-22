@@ -1479,7 +1479,7 @@ def _vs_rows(inp: _Inputs) -> list[dict]:
     from services import campus_electrical_service as ce
 
     run = inp.dir / ce.SUBDIR / "run"
-    error = _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.VOLTAGE_STABILITY_ERROR)
     reason, frame = None, None
     if isinstance(error, dict):
         text = str(error.get("error") or "")
@@ -2076,7 +2076,7 @@ def _ssti_read(project_dir: pathlib.Path) -> dict:
     from services import campus_electrical_service as ce
 
     run = pathlib.Path(project_dir) / ce.SUBDIR / "run"
-    error = _read_json(run / ce.SSTI_SCREENS_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.SSTI_SCREENS_ERROR)
     if isinstance(error, dict) or (run / ce.SSTI_SCREENS_ERROR).exists():
         reason = error.get("error") if isinstance(error, dict) else None
         text = ("its error file is unreadable" if not isinstance(error, dict)
@@ -2828,7 +2828,7 @@ def _planning_judged(inp: _Inputs) -> list[dict]:
     except ImportError as exc:  # pragma: no cover - build-shape branch
         return [_row(PLANNING_ID, _PLANNING_REQ, project_value=None, verdict="unknown", assumed=True,
                      note=f"The planning screen needs gridspine ({exc})", **common)]
-    error = _read_json(run / ce.PLANNING_ERROR)
+    error = ce.closed_now(run) or _read_json(run / ce.PLANNING_ERROR)
     meta = _read_json(run / ce.PLANNING_META)
     if (isinstance(error, dict) or isinstance(meta, dict)) and ce.contingency_list_changed(run.parent):
         # GC-26: the run screened another list than the one stored now (or none): it no longer answers
@@ -2942,7 +2942,7 @@ def _strength_rows(inp: _Inputs) -> list[dict]:
         reason = f"The strength screen needs gridspine ({exc})"
     else:
         reason = None
-        error = _read_json(run / ce.STRENGTH_ERROR)
+        error = ce.closed_now(run) or _read_json(run / ce.STRENGTH_ERROR)
         meta = _read_json(run / ce.STRENGTH_META)
         tables = {}
         if isinstance(error, dict):
@@ -3300,7 +3300,9 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     except ImportError:
         # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
         return None, False, (d / "run").is_dir()
-    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+    # with switches in the file, the table with an earlier run's purchases is not this campus's
+    invested = () if ce.switches_now(d) else (cs.COMPLIANCE_INVESTED_CSV,)
+    for name in (*invested, cs.COMPLIANCE_CSV):
         f = d / "run" / name
         if f.is_file():
             try:

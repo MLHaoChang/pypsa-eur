@@ -877,6 +877,7 @@ def for_project(project) -> dict:
     from services import campus_electrical_service as ce
 
     ce.require_engine()
+    ce.refuse_closed(project)
     d = ce.campus_dir(project)
     run = d / "run"
     if not (run / cs.SIZING_TRAFO_CSV).is_file():

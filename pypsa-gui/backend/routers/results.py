@@ -2405,6 +2405,8 @@ _IC_LOCK_WAIT_S = 2.0
 # the case (`_ic_build_case(campus=)`) and to the staleness key.
 
 _CAMPUS_UNSAVED = "campus_study_network_unsaved"
+#: The campus has switches, which the purchases do not support yet: the case leaves out their cost.
+_CAMPUS_PURCHASES = "campus_study_purchases_not_calculated"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2641,6 +2643,9 @@ def _ic_campus_from_response(resp: dict, fin, *, unsaved: bool) -> CampusSource:
         return CampusSource.refused("campus_assets_invalid",
                                     "the campus study's unresolved needs are not a list of "
                                     "entries with a need and a reason")
+    if resp.get("not_calculated"):        # no assets, but no cost of zero either
+        flags = (_CAMPUS_PURCHASES,)
+        return CampusSource(flags=flags, digest=_ic_campus_digest(None, None, flags, []))
     if not assets and source_hash is None:
         return CampusSource()
     # The money first: a `meta` that is no record states no money year (as before 02).

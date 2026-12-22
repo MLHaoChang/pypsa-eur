@@ -20,12 +20,21 @@ def with_a_coupler(project, position="closed", **unit):
     return yaml.safe_dump(spec, sort_keys=False)
 
 
+def owner_assets_flags(project):
+    from routers.results import _ic_campus_from_response
+
+    return _ic_campus_from_response(ce.owner_assets_response(project), None, unsaved=False).flags
+
+
 @pytest.mark.parametrize("position", ["closed", "open"])
 def test_a_campus_with_switches_runs_and_says_what_is_not_calculated(hub, position):
     ce.save_campus(hub, with_a_coupler(hub, position))
     out = ce.run(hub, {"k": 1})["results"]
     assert out["transformers"] and out["short_circuit"] and out["selection"]
-    assert out["not_calculated"] == list(ce.CLOSED_PARTS)
+    assert out["not_calculated"] == (
+        "This campus has switches. Not calculated yet: harmonics, voltage stability, voltage control, voltage dips "
+        "and restart, sub-synchronous screens, planning criteria, grid strength, purchases, equipment schedule, "
+        "PSS/E and PowerFactory files.")
     assert all(out[part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
     assert out["investment"] is None and out["cost"] is None and out["compliance_invested"] is None
     rows = {r["check"]: r for r in out["compliance"]}
@@ -39,21 +48,20 @@ def test_nothing_of_the_run_before_the_switches_is_left(hub):
     plain = ce.draft(hub)["campus_yaml"]
     before = ce.run(hub, {"k": 1})["results"]
     assert before["harmonic_scan"].get("error") is None and before["investment"] is not None
-    assert before["not_calculated"] == [] and before["purchases"] is None
+    assert before["not_calculated"] is None and before["purchases"] is None
     ce.save_campus(hub, with_a_coupler(hub))
-    assert ce.get_state(hub)["stale"]
+    state = ce.get_state(hub)   # not run again yet: outdated, and nothing of a closed study or a purchase counts
+    assert state["stale"] and state["owner_assets_count"] == 0 and state["owner_assets_not_calculated"]
+    assert all(state["results"][part]["error"] == NOT_CALCULATED for part in ce.CLOSED_PARTS)
+    assert state["results"]["investment"] is None and state["results"]["compliance_invested"] is None
+    assert ce.get_investment(hub)["reason"] == NOT_CALCULATED
+    assert owner_assets_flags(hub) == ("campus_study_purchases_not_calculated",)
     after = ce.run(hub, {"k": 1})["results"]
     assert after["harmonic_scan"] == {"error": NOT_CALCULATED} and after["investment"] is None
     # and back again
     ce.save_campus(hub, plain)
     again = ce.run(hub, {"k": 1})["results"]
-    assert again["not_calculated"] == [] and again["investment"] is not None
-
-
-def test_a_run_without_purchases_does_not_call_them_not_calculated(hub):
-    ce.save_campus(hub, with_a_coupler(hub))
-    out = ce.run(hub, {"k": 1, "invest": False})["results"]
-    assert out["purchases"] is None and "purchases" not in out["not_calculated"]
+    assert again["not_calculated"] is None and again["investment"] is not None
 
 
 def test_switches_beside_island_data_are_not_saved(hub):
@@ -61,3 +69,35 @@ def test_switches_beside_island_data_are_not_saved(hub):
     with pytest.raises(HTTPException) as exc:
         ce.save_campus(hub, text)
     assert exc.value.status_code == 422 and str(exc.value.detail).startswith("Not saved: switches together")
+
+
+def test_the_optimisation_and_the_schedule_are_refused_before_they_start(hub):
+    from services import equipment_schedule
+
+    ce.save_campus(hub, with_a_coupler(hub))
+    for start in (lambda: ce.start_milp_job(hub, {"k": 1}), lambda: equipment_schedule.for_project(hub)):
+        with pytest.raises(HTTPException) as exc:
+            start()
+        assert exc.value.status_code == 422 and exc.value.detail == NOT_CALCULATED
+    assert ce.milp_job_status(hub) is None and not (ce.campus_dir(hub) / "run").exists()
+
+
+def test_the_grid_readiness_takes_no_pass_from_before_the_switches(hub):
+    from services.adequacy.grid_readiness import grid_readiness_for
+
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    closed = [r for r in grid_readiness_for(hub, source="saved")["rows"] if "grid study" not in r["note"]]
+    ce.save_campus(hub, with_a_coupler(hub))
+    after = {r["id"]: r for r in grid_readiness_for(hub, source="saved")["rows"]}
+    said = [r for r in after.values() if NOT_CALCULATED in r["note"]]
+    assert len(said) >= 4 and {r["verdict"] for r in said} == {"unknown"}, closed
+
+
+@pytest.mark.parametrize("text, yes", [
+    ("campus: {switches: {A: 1}}", True), ("campus: {interlocks: {A: 1}}", True), ("campus: {switches: {}}", False),
+    ("switches: {A: 1}\ncampus: {}", True), ("campus: [switches", True), ("campus: [", False), ("", False)])
+def test_whether_the_saved_file_has_switches(tmp_path, text, yes):
+    assert ce.switches_now(tmp_path) is False
+    (tmp_path / ce.CAMPUS_FILE).write_text(text)
+    assert ce.switches_now(tmp_path) is yes

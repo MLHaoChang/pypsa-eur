@@ -1168,9 +1168,23 @@ def _unsolved(run: Path) -> dict | None:
 #: Why a run bought nothing although it was asked to: the purchases do not know switches yet.
 PURCHASES_ERROR = "purchases_error.json"
 
-#: The parts of a run that can be closed to a campus with switches, by their key in ``_results``.
-CLOSED_PARTS = ("harmonic_scan", "harmonic_filter", "harmonic_emission", "voltage_stability", "voltage_control",
-                "dips_restart", "ssti_screens", "planning", "strength", "purchases")
+#: The parts of a run that can be closed to a campus with switches, by their key in ``_results``, with the name
+#: the user reads.
+CLOSED_PARTS = {"harmonic_scan": "harmonics", "harmonic_filter": "harmonics", "harmonic_emission": "harmonics",
+                "voltage_stability": "voltage stability", "voltage_control": "voltage control",
+                "dips_restart": "voltage dips and restart", "ssti_screens": "sub-synchronous screens",
+                "planning": "planning criteria", "strength": "grid strength", "purchases": "purchases"}
+#: What refuses such a campus outside the results.
+CLOSED_BESIDE = ("equipment schedule", "PSS/E and PowerFactory files")
+
+
+def _not_calculated(results: dict) -> str | None:
+    """The sentence that names what ``results`` lacks because of the campus's switches; None when nothing."""
+    names = [name for k, name in CLOSED_PARTS.items() if (results[k] or {}).get("error") == NOT_CALCULATED]
+    if not names:
+        return None
+    named = ", ".join(dict.fromkeys((*names, *CLOSED_BESIDE)))
+    return f"This campus has switches. Not calculated yet: {named}."
 
 
 def has_switches(spec) -> bool:
@@ -1179,16 +1193,45 @@ def has_switches(spec) -> bool:
     return any(campus.get(key) for key in SWITCH_BLOCKS)
 
 
+def switches_now(d: Path) -> bool:
+    """Whether the saved campus file in ``d`` has switches or interlocks. While it does, what an earlier run
+    found in one of ``CLOSED_PARTS`` is not this campus's result. A file that does not read is searched for the
+    two words."""
+    path = d / CAMPUS_FILE
+    if SWITCH_BLOCKS is None or not path.is_file():
+        return False
+    raw = path.read_bytes()
+    try:
+        spec = yaml.safe_load(raw)
+        return has_switches(spec) or any(spec.get(key) for key in SWITCH_BLOCKS)
+    except (yaml.YAMLError, UnicodeDecodeError, AttributeError):
+        return any(key.encode() in raw for key in SWITCH_BLOCKS)
+
+
+def closed_now(run: Path) -> dict | None:
+    """What a closed part of the run in ``run`` says instead of its result, ``{"error": why}``, while the campus
+    file has switches; None otherwise. Every reader of such a part's own files asks this first."""
+    return {"error": NOT_CALCULATED} if switches_now(run.parent) else None
+
+
 def _read_error(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.is_file() else None
 
 
 def _results(run: Path):
-    """The results of the run in ``run``; ``not_calculated`` names the parts that do not support the campus's
-    switches yet (``CLOSED_PARTS``)."""
+    """The results of the run in ``run``; ``not_calculated`` says which parts do not support the campus's
+    switches yet (``_not_calculated``)."""
     out = _run_results(run)
+    if out is not None and switches_now(run.parent):
+        # an earlier run's: the file has switches since
+        bought = out["investment"] is not None
+        out.update({k: {"error": NOT_CALCULATED} for k in CLOSED_PARTS if out[k] is not None or k == "purchases" and bought},
+                   **dict.fromkeys(("investment", "cost", "compliance_invested", "history", "unresolved", "taps",
+                                    "tap_hours_moved", "scope", "cost_basis")))
+        if out["harmonic_filter"]:
+            out["harmonic_filter"]["state"] = "error"
     if out is not None:
-        out["not_calculated"] = [k for k in CLOSED_PARTS if (out[k] or {}).get("error") == NOT_CALCULATED]
+        out["not_calculated"] = _not_calculated(out)
     return out
 
 
@@ -1590,8 +1633,9 @@ def get_state(project) -> dict:
     settings = d / SETTINGS_FILE
     results = _results(d / "run")
     cost, reason = hub_cost(project) if results else (None, "no study has run yet")
+    closed = switches_now(d)
     method, source = _owner_source(project)
-    owner_assets = _owner_assets(method, source)
+    owner_assets = [] if closed else _owner_assets(method, source)
     stale = bool(results) and _stale(project, d)
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
@@ -1601,7 +1645,9 @@ def get_state(project) -> dict:
         hfilter.update(harmonic_filter_freshness(project, d / "run", hfilter.get("record_sha256")))
     return {
         "owner_assets_count": len(owner_assets),
-        "owner_assets_unresolved": len(_owner_unresolved(source)),
+        "owner_assets_unresolved": 0 if closed else len(_owner_unresolved(source)),
+        # The two counts are no zero need: the purchases do not support the campus's switches yet.
+        "owner_assets_not_calculated": closed,
         "owner_assets_method": method if owner_assets else None,
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
@@ -1661,7 +1707,8 @@ def get_investment(project) -> dict:
         return {"investment": None, "reason": "no study has run yet: run the study (campus_run_study) first",
                 "notes": list(INVESTMENT_NOTES)}
     if res["investment"] is None:
-        return {"investment": None, "reason": "the last run did not invest: run the study again with invest on",
+        why = (res["purchases"] or {}).get("error")
+        return {"investment": None, "reason": why or "the last run did not invest: run the study again with invest on",
                 "stale": state["stale"], "notes": list(INVESTMENT_NOTES)}
     return {
         "investment": res["investment"], "cost": res["cost"], "unresolved": res["unresolved"],
@@ -1959,9 +2006,15 @@ def owner_assets_response(project, replacements: bool = False) -> dict:
     the case is not compliant without them, so the IC flags it. ``[]`` when
     there are none or the run has no investment. It is read from
     ``campus_investment.csv``, which ``source_hash`` already covers, so the
-    list never changes without the hash changing."""
+    list never changes without the hash changing.
+
+    ``not_calculated`` is there, and True, when the campus has switches: the
+    purchases do not support them yet, so no assets is no cost of zero."""
     require_capacity_expansion(project)
     d = campus_dir(project)
+    if switches_now(d):
+        return {"assets": [], "source_hash": None, "stale": False, "study_method": None, "unresolved": [],
+                "not_calculated": True}
     method, run_dir = _owner_source(project)
     assets = _owner_assets(method, run_dir, replacements=replacements)
     stale = False if method == "milp" else bool(_results(d / "run")) and _stale(project, d)
@@ -3155,6 +3208,12 @@ def _milp_stale(project, d: Path) -> bool:
     return pin_stale(f"campus_milp:{d}", pins)
 
 
+def refuse_closed(project) -> None:
+    """Refuse (422) what does not support the switches of the project's campus yet."""
+    if switches_now(campus_dir(project)):
+        raise HTTPException(status_code=422, detail=NOT_CALCULATED)
+
+
 def _milp_state(project, d: Path) -> dict:
     results = _milp_results(d / MILP_SUBDIR)
     return {"status": _public(_MILP_JOBS.get(str(d))), "results": results,
@@ -3282,6 +3341,7 @@ def start_milp_job(project, settings: dict) -> dict:
     s = _settings(settings, profiles(project), project)
     if not s["invest"]:
         raise HTTPException(status_code=422, detail="the joint optimisation chooses what to buy: run it with invest on")
+    refuse_closed(project)
     key = str(d)
     record = {"state": "running", "project": project.name, "started_at": time.time(), "finished_at": None,
               "iteration": None, "max_iter": None, "best_cost": None, "c8_cost": None, "stop": None, "error": None,
@@ -4124,6 +4184,8 @@ def put_contingency_list(project, data: bytes, filename: str | None, conmap: byt
     campus_file = campus_dir(project) / CAMPUS_FILE
     if not campus_file.is_file():
         raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Save the campus first: the list is matched against its buses and branches.", "field": "file"})
+    if switches_now(campus_file.parent):
+        raise _contingency_refusal(422, {"error_kind": "campus_contingency_list_no_campus", "message": "Contingency lists do not support a campus with switches yet.", "field": "file"})
     try:
         net = cs.build_campus(yaml.safe_load(campus_file.read_text())).net
     except (ContractError, yaml.YAMLError) as exc:
