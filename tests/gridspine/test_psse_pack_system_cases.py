@@ -942,6 +942,26 @@ def test_opening_one_of_two_parallel_paths_is_said_to_form_no_island(tmp_path, d
     }
 
 
+def test_a_cases_notes_are_read_from_its_own_dispatch_point(tmp_path, direct):
+    hc, case, lines, grid = direct
+    one = campus_at()
+    one.net.trafo.loc[1, "in_service"] = False
+    m = PP.write_psse_pack(
+        tmp_path / "p",
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=[
+            sys_case("islanding", case_id="two_paths"),
+            sys_case("islanding", point="night", case_id="one_path"),
+        ],
+        dispatch_points={"peak": campus_at(), "night": one},
+    )
+    notes = {cid: len(c["notes"]) for cid, c in m["system_cases"].items()}
+    assert notes == {"two_paths": 1, "one_path": 0}
+
+
 def test_a_grid_source_out_of_service_supplies_no_bus():
     camp = campus_at()
     assert PP._still_supplied(camp.net, TR1)
