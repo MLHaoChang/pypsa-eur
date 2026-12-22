@@ -5,7 +5,7 @@
 
 Status: needs-triage (waiting for the GridSpine gatekeeper's GO)
 Review: GK GridSpine, UX (editor), Security (file fields)
-Read with: `handoff.md` (conditions 16 to 26 and their changes) and `packages.md`, both on `claude/reliability-network-spec`.
+Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
 
 This package adds the data, their entry, and the load flow and fault level in either position. It produces no reliability figure.
 
@@ -32,9 +32,13 @@ campus:
       normal_position: open        # required
       control: remote              # optional; left out = remote, listed as assumed
       switching_time_s:   {value: 0.1,     source: assumed}   # remote only
-      failure_on_demand:  {value: 0.0019,  source: assumed}   # chance per operation
-      failure_rate_per_year: {value: 0.0036, source: assumed}
+      failure_rate_per_year: {value: 0.0036, source: assumed} # all its failures
       repair_time_h:      {value: 83,      source: assumed}
+      test_interval_years: {value: 2,      source: datasheet} # time between two tests
+      monitored_share:    {value: 0,       source: assumed}   # failures noticed at once, 0 to 1
+      failure_on_demand:  {value: 0.002,   source: measured}  # optional, takes precedence
+      sync_check: false            # optional; may it close onto a live island?
+      control_group: SCHEME-1      # optional; switches one controller operates
       i_rated_ka:         {value: 2.0,     source: datasheet}
       ik_rated_ka:        {value: 25,      source: datasheet}
     TS-1:
@@ -53,6 +57,10 @@ campus:
 - **Interlocks name transformers and cables too.** The usual rule is "two incomers and the coupler, never all three closed". A list of switches alone cannot say it. Allowed parallel operation is the absence of an interlock.
 - **A transfer switch is one element with two contacts** that are never closed together. In the net it is two bus-bus switches, `TS-1~1` and `TS-1~2`.
 - `ik_rated_ka` has the name the buses already use.
+- **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
+- **A missing test interval stays missing** in the file and in `campus.switches`. It is never stored as 0.
+- `failure_on_demand` is normally left out: it is then calculated. An entered value wins and is labelled as entered.
+- `sync_check` (condition 19) and `control_group` (N17, shared control) only store what those conditions ask of the data. Left out: no sync check, no shared control known; both are listed.
 - A missing optional value takes the library value and is listed as assumed. **A missing rating has no library value:** it is stored as missing and its check reads "not evaluated".
 
 ### Library values, all `assumed` and changeable
@@ -60,27 +68,29 @@ campus:
 | Field | Value | Source |
 |---|---|---|
 | `switching_time_s`, remote | 0.1 s | ABB, 30 ms High Speed Transfer System, product description, p. 5: under 100 ms in total with conventional breakers and automatic transfer. The same document gives 30 ms for its fast system. |
-| `failure_on_demand`, up to 1 kV | 0.000857 | INL/EXT-21-65055 (2020 update), Table 1, `CRB-FTOC-480`, mean (25 failures in 46,176 demands) |
-| above 1 kV to 10 kV | 0.00264 | same, `CRBMV-FTOC` (4.16 and 6.9 kV), 57 in 50,897 |
-| above 10 kV | 0.00190 | same, `CRBHV-FTOC` (13.8 and 16 kV), 17 in 9,198; above 16 kV carried over |
-| automatic transfer switch | 0.00133 | same, `ABT-FF`, 4 in 3,377 |
 | `failure_rate_per_year`, `repair_time_h` | 0.0036 per year, 83 h | IEEE Std 493-1980 Table 24, the row `BOP_LIBRARY["mv_switchgear"]` holds. A test keeps the two equal. |
 | `manual_minutes`, offered by the editor | 60 min | The 1.0 h switching time of the Billinton and Allan test system. **From memory, not opened yet:** confirmed in slice 1, else labelled engineering judgement. |
 
-The INL figures come from US nuclear plants, which test their breakers often. The label says so.
+| `monitored_share` | 0 | condition 16 |
+| `test_interval_years` | none | I have no sourced default. Condition 24 then uses a chance of 0.01 per demand, `bop.PROTECTION_FAIL_TO_TRIP_PROB`. |
+
+**Cross-check of the 0.01.** INL/EXT-21-65055 (2020 update), Table 1, US nuclear plants, chance that a breaker does not open or close on demand, mean: 0.00086 at 480 V (`CRB-FTOC-480`), 0.0026 at 4.16 and 6.9 kV (`CRBMV-FTOC`), 0.0019 at 13.8 and 16 kV (`CRBHV-FTOC`); automatic transfer switch 0.0013 (`ABT-FF`). So 0.01 is on the safe side by a factor of 4 to 12. These plants test often, so the figures are not proposed as defaults. The editor shows them as guidance.
+
+**Calculated in one place.** `failure_on_demand(row)` in `gridspine/schema/switches.py` follows condition 24 exactly and returns the chance, the way it was reached (entered, from the interval, assumed 0.01, or 0 because no failure stays unnoticed) and, for the 0.01, the test interval it stands for. `out_of_service(row)` gives the share of time under repair. The editor calculates nothing. How several switches combine stays with P3b and P4.
 
 ### Refused, each naming the switch and the field
 
-Unknown field or kind; missing bus; both ends on one bus; two ends at different nominal voltages (open or closed); `normal_position` missing or unknown; a number that is negative, not finite or not tagged; a chance above 1; manual with no minutes or 0; minutes on a remote switch or seconds on a manual one; an interlock with an unknown member, fewer than two members or `max_closed` outside 1 to members minus 1; a normal position that breaks an interlock; a name already used by another element. A bus that no position can connect to the grid connection point stays refused as today.
+Unknown field or kind; missing bus; both ends on one bus; two ends at different nominal voltages (open or closed); `normal_position` missing or unknown; a number that is negative, not finite or not tagged; a chance or share above 1; a test interval of 0; manual with no `manual_minutes` or 0; minutes on a remote switch or seconds on a manual one; more than 24 switches (the positions double with each one); an interlock with an unknown member, fewer than two members or `max_closed` outside 1 to members minus 1; a normal position that breaks an interlock; a name already used by another element. A bus that no position can connect to the grid connection point stays refused as today.
 
-A file without `minutes` for a manual switch is refused; the editor fills in the 60 minutes, labelled, when the user picks manual. That satisfies both the owner (a labelled default) and the gatekeeper (never a silent 0).
+A file without `manual_minutes` for a manual switch is refused; the editor fills in the 60 minutes, labelled, when the user picks manual. That satisfies both the owner (a labelled default) and the gatekeeper (never a silent 0).
 
 ### Rules stored with the data (glossary and `gridspine/schema/switches.py`)
 
 - **Remote switch that operates:** no outage in the reliability figures. Its switching time is shown beside the result.
 - **Manual switch:** interrupts the load that is dead or cut for its minutes, except load that a UPS or battery at that bus carries for the whole time.
 - **Switch that fails to operate:** no relief. The state counts as without it.
-- **The two failures are different:** `failure_on_demand` is the chance that it does not operate when called. Rate and repair time give the share of time it is out, `rate x repair / (8760 h + rate x repair)`. The reliability package combines them and counts a failed switch once.
+- **Two ways to fail, counted once:** out of service (under repair) and failing on demand while in service, by condition 24. Failures count as unnoticed until the next test or demand, except the monitored share.
+- **No unnoticed failures, no test interval needed:** with a failure rate of 0, or all failures monitored, the chance on demand is 0, and the result says so.
 
 ## Every reader
 
@@ -116,7 +126,7 @@ A file without `minutes` for a manual switch is refused; the editor fills in the
 | Format | Carried | Named as not carried |
 |---|---|---|
 | Campus file | everything | nothing |
-| PowerFactory, PSS/E | ends, name, position | control, minutes, times, failure data, interlocks, transfer-switch pairing |
+| PowerFactory, PSS/E | ends, name, position | control, minutes, times, test interval, failure data, interlocks, transfer-switch pairing |
 | EMT workbook | everything | nothing |
 | pandapower | import: the campus has none today | the format is not a campus format here |
 | CIM | the code maps no CIM | not added |
@@ -153,11 +163,13 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - Main-tie-main: all three closed is refused as a normal position; the third position is never offered.
 - Transfer switch: both sources never closed together.
 - Export and re-import: PowerFactory, PSS/E, campus file.
+- Condition 26 with 0.01 failures per year, one year and 50 h: 0.004983 on demand, 0.0050405 with the repair share. No interval: 0.01, never 0. Rate 0 or all monitored: 0 without an interval. Very small values stay exact.
 - Every refusal by name. Every reader in the table with one closed and one open switch.
 
 ## Interface for the later packages
 
 - `campus.switches`: one row per switch, the field names above, each number with its source.
+- `failure_on_demand(row)`, `out_of_service(row)`: see the library section.
 - `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order.
 - `with_position(campus, position)`: a copy of the campus in that position, for the same load flow and fault level as the base.
 - `position_fault_levels(campus, installed)`: the fault level table per position.
@@ -167,5 +179,5 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 ## Questions
 
 1. **One-line diagram.** None exists. Recommended: a simple read-only one in slice 8, after the editor. Alternative: leave it out of this package.
-2. **For the planning lead:** are the field names and the four functions right for P3b, P4, P5 and P7? Sequence and interlock checks at each step (condition 19) are P3b's; is `allowed_positions` enough for it?
+2. **For the planning lead:** are the field names and the functions right for P3b, P4, P5 and P7? Sequence and interlock checks at each step (condition 19) are P3b's; is `allowed_positions` enough for it?
 3. **Remote switching time.** 0.1 s is right for an automatic scheme with fast transfer. Two cases it does not cover: a scheme that waits for the voltage to decay or for a generator to start takes longer, and an operator who switches from a control room needs minutes to decide. Under the owner's rule neither counts as an outage. Computer load without a UPS typically trips after about 20 ms without voltage (ITI curve). Recommended: keep the rule, define the remote time as "from the fault to the supply being back", and flag load without a UPS where that time is above 20 ms.
