@@ -37,7 +37,13 @@ def read_meta(project_dir) -> dict:
     path = meta_path(project_dir)
     try:
         data = json.loads(path.read_text())
-    except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (
+        FileNotFoundError,
+        json.JSONDecodeError,
+        OSError,
+        UnicodeDecodeError,
+        RecursionError,
+    ):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -50,7 +56,7 @@ def read_key_checked(project_dir, key: str) -> tuple[Any, str | None]:
         data = json.loads(path.read_text())
     except FileNotFoundError:
         return None, None
-    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError, RecursionError):
         return None, f"{METADATA_FILE} cannot be read"
     if not isinstance(data, dict):
         return None, f"{METADATA_FILE} is not a JSON object"
@@ -118,7 +124,7 @@ def update_key(
         if path.exists():
             try:
                 data = json.loads(path.read_text())
-            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
                 raise ProjectMetaError(
                     f"{METADATA_FILE} cannot be read: {exc}"
                 ) from exc

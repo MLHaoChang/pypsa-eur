@@ -11,13 +11,18 @@ and freshness.
 The store is ``metadata.json["study_chain"]``::
 
     {"schema_version": 1, "records": {stage: record}, "attempts": {stage: attempt},
-     "basis": study basis}
+     "basis": study basis, "design": {"schema_version", "records", "attempts", ...}}
 
 The study basis (DC chain 40, ``basis.py``) lives in the same key, so it
 travels with the records. Only ``store_basis`` and ``override_criterion``
 write it, both through ``basis.validate``. An absent basis reads as the
 template's default; a stored one that does not validate is a problem, never
 the default.
+
+The three steps of the integrated design (``record.DESIGN``) have records and
+attempts of their own under ``design``, which ``services.integrated_design.store``
+reads. The eight stages do not see them: a store with nothing beside ``design``
+reads as nothing stored.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ from services.study_chain import record as R
 
 META_KEY = "study_chain"
 BASIS_KEY = "basis"
+DESIGN_KEY = "design"
 SOLVER_FILE = "solver_config.json"
 
 #: Why the network could not be compared (``NetworkProbe.note``).
@@ -204,6 +210,33 @@ def _parse(stored: Any) -> tuple[dict, dict, str | None]:
     if not isinstance(records, Mapping) or not isinstance(attempts, Mapping):
         return {}, {}, "the stored study chain's records or attempts are not objects"
     return dict(records), dict(attempts), None
+
+
+def _part(stored: Any, group: R.StageGroup) -> Any:
+    """The part of a stored value that holds ``group``'s records, as stored."""
+    if group is R.STUDY or not isinstance(stored, Mapping):
+        return stored
+    return stored.get(DESIGN_KEY)
+
+
+def _parse_part(stored: Any, group: R.StageGroup) -> tuple[dict, dict, str | None]:
+    """``_parse`` of ``group``'s part. A store that cannot be read as a whole
+    is a problem for every group."""
+    whole = _parse(stored)
+    return whole if whole[2] else _parse(_part(stored, group))
+
+
+def _without_design(stored: Any) -> Any:
+    """What the eight stages see of ``stored``: None for a readable store with
+    nothing beside the integrated design."""
+    if (
+        isinstance(stored, Mapping)
+        and DESIGN_KEY in stored
+        and set(stored) <= {"schema_version", "records", DESIGN_KEY}
+        and _parse(stored) == ({}, {}, None)
+    ):
+        return None
+    return stored
 
 
 def _solver_config(project_dir) -> tuple[dict | None, str | None]:
@@ -495,11 +528,11 @@ def study_basis(project_dir) -> dict:
     return _basis_view(project_dir, basis, problem, default, stored)
 
 
-def _valid_records(records: Mapping) -> dict[str, dict]:
+def _valid_records(records: Mapping, group: R.StageGroup = R.STUDY) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for stage, rec in records.items():
         try:
-            valid = R.validate(rec)
+            valid = R.validate(rec, group)
         except R.StageRecordError:
             continue
         if valid["stage"] == stage:
@@ -518,6 +551,7 @@ def stored_state(project_dir) -> str:
     cannot be read, else ``"readable"``: one metadata read, no network
     probe (``chain_state``'s ``started`` and ``readable``)."""
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    stored = _without_design(stored)
     if stored is None and problem is None:
         return "none"
     if problem is not None or _parse(stored)[2] is not None:
@@ -535,6 +569,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
     writes."""
     probe = probe or NetworkProbe()
     stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    stored = _without_design(stored)
     records, attempts, parse_problem = _parse(stored)
     problem = problem or parse_problem
     ledger, ledger_problem = _ledger(project_dir)
@@ -609,28 +644,38 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     }
 
 
-def _write(project_dir, stage: str, change, also=None) -> Any:
-    if stage not in R.STAGES:
+def _write(
+    project_dir, stage: str, change, also=None, group: R.StageGroup = R.STUDY
+) -> Any:
+    """``group``'s part of the store as written."""
+    if stage not in group.stages:
         raise R.StageRecordError(
-            f"stage must be one of {', '.join(R.STAGES)}, not {stage}"
+            f"stage must be one of {', '.join(group.stages)}, not {stage}"
         )
 
     def write(stored: Any) -> dict:
-        records, attempts, problem = _parse(stored)
+        records, attempts, problem = _parse_part(stored, group)
         if problem:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         change(records, attempts, stored)
         # Keys a later schema adds are kept as stored.
-        out = {**(stored or {}), "schema_version": R.SCHEMA_VERSION, "records": records}
+        out = {
+            **(_part(stored, group) or {}),
+            "schema_version": R.SCHEMA_VERSION,
+            "records": records,
+        }
         if attempts:
             out["attempts"] = attempts
         else:
             out.pop("attempts", None)
         if also is not None:
             out.update(also(stored, out))
-        return out
+        if group is R.STUDY:
+            return out
+        whole = stored or {"schema_version": R.SCHEMA_VERSION, "records": {}}
+        return {**whole, DESIGN_KEY: out}
 
-    return project_meta.update_key(project_dir, META_KEY, write)
+    return _part(project_meta.update_key(project_dir, META_KEY, write), group)
 
 
 def stage_limits(project_dir, stage: str) -> dict[str, dict]:
@@ -679,6 +724,9 @@ def record_stage(
     judged: Mapping[str, Mapping] | None = None,
     guard=None,
     also=None,
+    group: R.StageGroup = R.STUDY,
+    files: Mapping[str, str] | None = None,
+    pins: Mapping[str, str] | None = None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -699,7 +747,9 @@ def record_stage(
     (DC 40c). ``guard(stored)``, under the same lock, refuses the write by
     raising; ``also(stored, out)`` returns top-level keys written in the
     same write, beside the records (DC 32's round log, so a round and its
-    record land together or not at all)."""
+    record land together or not at all). A step of the integrated design
+    (``group``) is written to its own part, with the ``files`` and ``pins``
+    it read."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -711,7 +761,8 @@ def record_stage(
         list(criteria),
     )
     if judged is not None:
-        extra = sorted(set(judged) - set(B.STAGE_CRITERIA.get(stage, ())))
+        table = B.STAGE_CRITERIA if group is R.STUDY else B.DESIGN_CRITERIA
+        extra = sorted(set(judged) - set(table.get(stage, ())))
         if extra:
             raise StudyChainStoreError(
                 f"the {stage} stage does not judge {', '.join(extra)}; nothing recorded"
@@ -737,7 +788,7 @@ def record_stage(
             stage,
             status=status,
             ledger=ledger,
-            records=_valid_records(records),
+            records=_valid_records(records, group),
             ledger_keys=ledger_keys,
             network_fingerprint=network_fingerprint,
             artefacts=artefacts,
@@ -746,14 +797,22 @@ def record_stage(
             reason=reason,
             basis=basis,
             criteria=criteria,
+            group=group,
+            files=files,
+            pins=pins,
         )
         attempts.pop(stage, None)
 
-    return _write(project_dir, stage, change, also)["records"][stage]
+    return _write(project_dir, stage, change, also, group)["records"][stage]
 
 
 def mark_attempt(
-    project_dir, stage: str, status: str, *, reason: str | None = None
+    project_dir,
+    stage: str,
+    status: str,
+    *,
+    reason: str | None = None,
+    group: R.StageGroup = R.STUDY,
 ) -> dict:
     """Mark ``stage`` running, or failed with a reason. Its last successful
     record, artefacts included, is kept (STAMP-AT-SUCCESS-1)."""
@@ -762,7 +821,7 @@ def mark_attempt(
     def change(records: dict, attempts: dict, stored: Any) -> None:
         attempts[stage] = attempt
 
-    _write(project_dir, stage, change)
+    _write(project_dir, stage, change, group=group)
     return attempt
 
 

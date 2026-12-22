@@ -50,6 +50,7 @@ from typing import Any, NamedTuple
 from harness.guards import fingerprint
 from services.study_chain.record import PROVENANCES
 
+#: Raised by every change of a field: a stored result is read only when it has exactly the fields of its version.
 SCHEMA_VERSION = 1
 #: No whole number in a record is larger: a JSON reader in the browser is exact up to here.
 MAX_WHOLE = 2**53 - 1
@@ -304,6 +305,14 @@ def _once(items: Iterable[Any], what: str) -> None:
     _need(len(set(items)) == len(items), f"{what} appears once")
 
 
+def _texts(items: Iterable[Any], what: str) -> None:
+    """Texts a page shows as a list: none blank, none twice."""
+    items = list(items)
+    for x in items:
+        _text(x, what)
+    _once(items, what)
+
+
 def _same(a: float, b: float) -> bool:
     return math.isclose(a, b, rel_tol=1e-6, abs_tol=1e-6)
 
@@ -359,6 +368,7 @@ class Site:
         if self.type is not None:
             _text(self.type, "a site's type")
         _one_of(self.grid, GRIDS, "a site's grid")
+        _texts(self.critical_loads, "each critical load")
         _need(bool(self.periods), "a site needs at least one period")
         _once((p.name for p in self.periods), "each of a site's periods")
         _once((a.part for a in self.absent), "each absent part")
@@ -480,7 +490,8 @@ class Candidate:
     that is set, by field name. Outages are either ``failures_per_year`` or ``unavailability`` (the share of the time
     a unit is out), with the repair time; ``common_cause_share`` is the share of its failures that take the whole
     ``common_cause_group``. One without a price has neither cost. One without outage data is not one that never fails:
-    every set with it is held back (``Result``). A unit offered in several purchase years is one candidate per year (``stage``).
+    every set with it is held back (``Result``). A unit offered in several purchase years is one candidate per year (``stage``, a period of the
+    site).
     ``annual_cost_eur`` is for display only: the yearly cost of a set comes from its own run (``Evaluated``)."""
 
     id: str
@@ -864,6 +875,8 @@ class Index:
         _check_index("a figure", self)
         _text(self.period, "a figure's period")
         _one_of(self.state, INDEX_STATES, "a figure's state")
+        _texts(self.counted, "each outage type a figure counts")
+        _texts(self.assumed, "each assumed input behind a figure")
         if self.state != JUDGED:
             _text(self.reason, f"the reason a figure is {self.state}")
             _need(
@@ -1623,6 +1636,8 @@ class Compliance:
         )
         if self.cause is not None:
             _one_of(self.cause, NOT_RUN_CAUSES, "why compliance was not run")
+        if self.reason is not None:
+            _text(self.reason, "the reason beside a compliance status")
         _once(((c.id, c.period) for c in self.checks), "each check of a period")
         found = {c.status for c in self.checks}
         _need(
@@ -1672,8 +1687,7 @@ class Verdict:
             bool(self.reasons) == (self.state == NOT_VALIDATED),
             "a verdict has a reason exactly when it is not validated",
         )
-        for why in self.reasons:
-            _text(why, "a verdict's reason")
+        _texts(self.reasons, "each of a verdict's reasons")
 
 
 @dataclass(frozen=True)
@@ -1775,6 +1789,11 @@ class Result:
             (self.left_out, "each thing left out"),
         ):
             _once((x.id for x in items), what)
+        _need(
+            {c.stage for c in self.candidates}
+            <= {None, *(p.name for p in self.site.periods)},
+            "a candidate is bought in a period of the site",
+        )
         _need(
             tuple(s.name for s in self.steps) == STEPS,
             f"a result has its steps in order: {', '.join(STEPS)}",
@@ -2172,6 +2191,14 @@ class Result:
 
     @classmethod
     def from_dict(cls, raw: Any) -> Result:
+        """The result ``to_dict`` wrote. Another schema version is refused before a field is read, and a field that is
+        missing is refused too: its default could read as a good answer."""
+        _need(isinstance(raw, Mapping), "a result must be an object")
+        _need(
+            type(raw.get("schema_version")) is int
+            and raw["schema_version"] == SCHEMA_VERSION,
+            "the result was stored under another schema version",
+        )
         return _build(cls, raw, "a result")
 
 
@@ -2289,13 +2316,7 @@ def _build(tp: Any, raw: Any, what: str) -> Any:
         _need(isinstance(raw, Mapping), f"{what} must be an object")
         fields = {f.name: f for f in dataclasses.fields(tp)}
         _need(set(raw) <= set(fields), f"{what} has a field this version does not know")
-        missing = [
-            n
-            for n, f in fields.items()
-            if n not in raw
-            and f.default is dataclasses.MISSING
-            and f.default_factory is dataclasses.MISSING
-        ]
+        missing = [n for n in fields if n not in raw]
         _need(not missing, f"{what} is missing {', '.join(missing)}")
         return tp(**{k: _build(_hints(tp)[k], v, k) for k, v in raw.items()})
     if origin is tuple:
