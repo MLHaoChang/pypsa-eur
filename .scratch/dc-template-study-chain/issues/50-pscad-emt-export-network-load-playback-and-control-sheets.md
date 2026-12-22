@@ -68,3 +68,7 @@ E8 (units and read-back): every column header carries its unit (emt_workbook.hea
 E9 (PR-2..4 preview): 07 → 06 playback fallback is visible per window, naming the source (GK A (48) G4-4). Downsampling, if any, is a block mean and records the largest step it hides (GK A (44)). Control-sheet values mirrored from .dyr drafts carry "(assumed …)" where the draft was assumed (GK A (63) 2), and a layout follows GK A (56) 2. Shaft data is seeded only from held torsional modes; the rest is to_be_supplied.
 
 E10 (tests and mutants): your mutant list plus: bus-kV vs rated-kV base, untapped impedance, a series capacitor dropped, an open switch ignored, and chain_fingerprint emitted when None. Run mutants.py on emt_network.py and the changed part of emt_pack.py. List survivors and argue each against every entry point (GK A (63) 1). SAGC-1: generic engineering and template data only. One release-note fragment.
+
+### GK A (66) ruling on E4, reactive setpoints, 2026-12-22 (PR-1, #3038)
+
+Option A, empty cells. The dispatch hour holds P and status only, so each unit's Q (a STATCOM's included) and each shunt's step is written as an empty cell and listed in `to_be_supplied.csv` with that reason, and the README says so. A load's Q stays, since it comes from the power factor. `build_network.py` leaves a blank unset with a TODO, never 0.

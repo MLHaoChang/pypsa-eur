@@ -42,11 +42,12 @@ def test_transformer_hand_case_rated_hv_basis_for_an_hv_and_an_lv_tap():
     Rated HV winding 132 kV: Zbase = 132^2 / 100 = 174.24 ohm, on both rows.
     R = 0.0025 x 174.24 = 0.4356 ohm; X = sqrt(0.06^2 - 0.0025^2) x 174.24 = 10.445321 ohm.
     A bus-kV base (130), a tapped base (135.3) or a dropped parallel each moves these.
+    Both taps sit on neutral 1 (T1 at 3, T2 at -2), so a ratio off tap_pos alone is wrong.
     The tap is in the ratio columns: T1 WINDV1 = 132 x 1.025 / 130, WINDV2 = 1;
     T2 WINDV1 = 132 / 130, WINDV2 = 1 - 3 x 0.0125 = 0.9625.
     """
     net, a, b = two_bus()
-    for name, side, pos in (("T1", "hv", 2), ("T2", "lv", -3)):
+    for name, side, pos in (("T1", "hv", 3), ("T2", "lv", -2)):
         pp.create_transformer_from_parameters(
             net,
             a,
@@ -56,11 +57,11 @@ def test_transformer_hand_case_rated_hv_basis_for_an_hv_and_an_lv_tap():
             vn_lv_kv=33.0,
             vkr_percent=0.5,
             vk_percent=12.0,
-            pfe_kw=0.0,
-            i0_percent=0.0,
+            pfe_kw=45.0,
+            i0_percent=0.07,
             shift_degree=150.0,
             tap_side=side,
-            tap_neutral=0,
+            tap_neutral=1,
             tap_min=-8,
             tap_max=8,
             tap_step_percent=1.25,
@@ -76,9 +77,18 @@ def test_transformer_hand_case_rated_hv_basis_for_an_hv_and_an_lv_tap():
         assert t["x_ohm [ohm]"] == pytest.approx(10.445321, rel=1e-6), name
         assert t["parallel [-]"] == 2.0
         assert (t["tap_step_percent [%]"], t["shift_degree [deg]"]) == (1.25, 150.0)
+        assert t["tap_neutral [-]"] == 1.0
+        # the nameplate of one of the parallel units, as the README says
+        assert (t["sn_mva [MVA]"], t["pfe_kw [kW]"], t["i0_percent [%]"]) == (
+            100.0,
+            45.0,
+            0.07,
+        )
+        assert (t["vn_hv_kv [kV]"], t["vn_lv_kv [kV]"]) == (132.0, 33.0)
+        assert t["note"] == NET._TRAFO_NOTE
     t1, t2 = row(br, "T1"), row(br, "T2")
-    assert (t1["tap_side"], t1["tap_pos [-]"]) == ("hv", 2.0)
-    assert (t2["tap_side"], t2["tap_pos [-]"]) == ("lv", -3.0)
+    assert (t1["tap_side"], t1["tap_pos [-]"]) == ("hv", 3.0)
+    assert (t2["tap_side"], t2["tap_pos [-]"]) == ("lv", -2.0)
     assert (t1["windv1_pu [pu]"], t1["windv2_pu [pu]"]) == (
         pytest.approx(135.3 / 130.0),
         pytest.approx(1.0),
@@ -282,35 +292,116 @@ def test_an_open_bypass_is_listed():
     } in t.excluded.to_dict("records")
 
 
-@pytest.mark.parametrize("table", ["motor", "svc", "dcline"])
-def test_other_unmodelled_tables_are_refused_by_name(table):
+@pytest.mark.parametrize(
+    "table",
+    [
+        "trafo3w",
+        "dcline",
+        "ward",
+        "xward",
+        "motor",
+        "asymmetric_load",
+        "asymmetric_sgen",
+        "svc",
+        "ssc",
+        "tcsc",
+        "vsc",
+    ],
+)
+def test_every_unmodelled_table_is_refused_by_name_when_live_and_listed_when_dead(
+    table,
+):
+    """The names are spelled out, so a table dropped from UNMODELLED fails its case."""
+    net, _, _ = two_bus()
+    assert table in net
+    net[table] = pd.DataFrame({"name": ["X"], "in_service": [True]})
+    with pytest.raises(ContractError, match=rf"{table} \['X'\] in service"):
+        NET.network_tables(net)
+    net[table]["in_service"] = False
+    assert NET.network_tables(net).excluded.to_dict("records") == [
+        {"table": table, "name": "X", "why": NET._OOS}
+    ]
+
+
+def test_a_transformer_on_a_dead_lv_bus_is_dead_and_the_bus_is_written_dead_and_listed():
     net, a, b = two_bus()
-    if table == "motor":
-        pp.create_motor(net, b, pn_mech_mw=1.0, cos_phi=0.9, name="X")
-    elif table == "svc":
-        pp.create_svc(
-            net,
-            b,
-            x_l_ohm=1.0,
-            x_cvar_ohm=-10.0,
-            set_vm_pu=1.0,
-            thyristor_firing_angle_degree=90.0,
-            name="X",
-        )
-    else:
-        pp.create_dcline(
+    pp.create_transformer_from_parameters(
+        net, a, b, 40.0, 130.0, 33.0, 0.5, 12.0, 0.0, 0.0, name="T1"
+    )
+    net.bus.at[b, "in_service"] = False
+    t = NET.network_tables(net)
+    assert list(t.buses["number"]) == [1, 2]
+    assert list(t.buses["name"]) == ["A", "B"]
+    assert list(t.buses["in_service"]) == [1, 0]
+    assert list(t.buses["vn_kv [kV]"]) == [130.0, 33.0]
+    assert row(t.branches, "T1")["in_service"] == 0
+    assert t.excluded.to_dict("records") == [
+        {"table": "bus", "name": "B", "why": NET._OOS},
+        {"table": "trafo", "name": "T1", "why": "its bus B is out of service"},
+    ]
+
+
+@pytest.mark.parametrize("end", ["from_bus", "to_bus"])
+def test_a_series_capacitor_with_a_dead_bus_at_either_end_is_dead_and_says_why(end):
+    from gridspine.static import series_caps as SC
+
+    net = build_campus(cap_spec()).net
+    k = SC.series_caps(net).index[0]
+    bus = net.impedance.at[k, end]
+    net.bus.at[bus, "in_service"] = False
+    t = NET.network_tables(net)
+    assert row(t.branches, "SC1")["in_service"] == 0
+    assert {
+        "table": "impedance",
+        "name": "SC1",
+        "why": f"its bus {net.bus.at[bus, 'name']} is out of service",
+    } in t.excluded.to_dict("records")
+
+
+def test_a_tap_changer_the_raw_does_not_apply_leaves_the_tap_columns_empty():
+    """Only a "Ratio" tap acts in pandapower and the RAW, so WINDV shows none here."""
+    net, a, b = two_bus()
+    for name, kind in (("T1", "Ideal"), ("T2", None)):
+        pp.create_transformer_from_parameters(
             net,
             a,
             b,
-            p_mw=1.0,
-            loss_percent=0.0,
-            loss_mw=0.0,
-            vm_from_pu=1.0,
-            vm_to_pu=1.0,
-            name="X",
+            40.0,
+            130.0,
+            33.0,
+            0.5,
+            12.0,
+            0.0,
+            0.0,
+            tap_side="hv",
+            tap_neutral=0,
+            tap_step_percent=1.25,
+            tap_pos=2,
+            tap_changer_type=kind,
+            name=name,
         )
-    with pytest.raises(ContractError, match=rf"{table} \['X'\] in service"):
+    br = NET.network_tables(net).branches
+    for name, kind in (("T1", "Ideal"), ("T2", "none")):
+        t = row(br, name)
+        assert t["windv1_pu [pu]"] == 1.0
+        for c in (
+            "tap_side",
+            "tap_pos [-]",
+            "tap_neutral [-]",
+            "tap_step_percent [%]",
+        ):
+            assert pd.isna(t[c]), c
+        assert t["note"] == NET._TRAFO_NOTE + NET._TAP_NOTE.format(kind=kind)
+
+
+def test_a_closed_switch_with_an_impedance_is_refused_by_name_never_a_plain_tie():
+    net, a, _ = two_bus()
+    c = pp.create_bus(net, 130.0, name="C")
+    k = pp.create_switch(net, a, c, et="b", closed=True, z_ohm=0.5, name="S1")
+    with pytest.raises(ContractError, match=r"\['S1'\] with z_ohm > 0"):
         NET.network_tables(net)
+    net.switch.at[k, "closed"] = False  # open: no impedance to lose, listed as open
+    assert row(NET.network_tables(net).branches, "S1")["in_service"] == 0
 
 
 def test_injections_are_scaled_as_the_raw_writes_them():
@@ -321,6 +412,18 @@ def test_injections_are_scaled_as_the_raw_writes_them():
     ld = row(t, "LD")
     assert (ld["p_mw [MW]"], ld["q_mvar [Mvar]"]) == (5.0, 1.0)
     assert (row(t, "GN")["p_mw [MW]"], row(t, "GN")["vm_pu [pu]"]) == (2.0, 1.01)
+
+
+def test_a_storage_unit_is_written_with_its_scaled_p_and_the_q_the_net_holds():
+    net, _, b = two_bus()
+    pp.create_storage(
+        net, b, p_mw=6.0, max_e_mwh=10.0, q_mvar=2.0, sn_mva=8.0, scaling=0.5, name="ES"
+    )
+    t = NET.network_tables(net)
+    es = row(t.injections, "ES")
+    assert (es["kind"], es["bus"], es["in_service"]) == ("storage", "B", 1)
+    assert (es["p_mw [MW]"], es["q_mvar [Mvar]"], es["sn_mva [MVA]"]) == (3.0, 1.0, 8.0)
+    assert t.gaps == []
 
 
 def test_a_closed_bus_bus_switch_is_a_closed_tie_and_an_open_one_is_listed():
@@ -378,6 +481,87 @@ def test_a_live_impedance_that_is_no_series_capacitor_is_refused_by_name():
 
 
 # --- the dispatch point -------------------------------------------------------
+
+
+def test_the_hour_leaves_unit_q_and_bank_steps_empty_and_lists_each(tmp_path):
+    """
+    A 4-step capacitor bank, a STATCOM and a load at power factor 0.8. apply_hour puts 0
+    in every unit's Q and the bank keeps its built step 0; neither is the hour's dispatch.
+    The load's Q is real: 25 MW x tan(acos 0.8) = 25 x 0.75 = 18.75 Mvar.
+    """
+    from tests.gridspine.test_island_flow import spec
+
+    s = spec()
+    s["campus"]["units"]["DC_LOAD"]["pf"] = {"value": 0.8, "source": "assumed"}
+    s["campus"]["compensation"] = [
+        {
+            "name": "CAP1",
+            "bus": "MV1",
+            "kind": "capacitor_bank",
+            "q_mvar": {"value": 12.0, "source": "assumed"},
+            "steps": 4,
+        },
+        {
+            "name": "ST1",
+            "bus": "MV2",
+            "kind": "statcom",
+            "q_mvar": {"value": 5.0, "source": "assumed"},
+        },
+    ]
+    _, b = bundle(tmp_path, s)
+    emt = b.path / "emt"
+    inj = pd.read_csv(emt / NET.INJECTIONS_CSV).set_index("name")
+    units = ["BESS1", "PV1", "GEN1", "ST1"]
+    assert list(inj.index[inj["kind"] != "ext_grid"]) == [*units, "DC_LOAD"]
+    assert inj.loc[units, "q_mvar [Mvar]"].isna().all()
+    assert list(inj.loc[units, "p_mw [MW]"]) == [0.0, 10.0, 5.0, 0.0]
+    assert inj.at["DC_LOAD", "q_mvar [Mvar]"] == pytest.approx(18.75)
+    cap = pd.read_csv(emt / NET.SHUNTS_CSV).set_index("name").loc["CAP1"]
+    assert pd.isna(cap["step [-]"])
+    assert (cap["q_mvar [Mvar]"], cap["max_step [-]"], cap["in_service"]) == (-3, 4, 1)
+    supply = pd.read_csv(emt / "to_be_supplied.csv")
+    got = supply[
+        (supply["sheet"] == NET.SHEET) & supply["param"].isin(["q_mvar", "step"])
+    ]
+    assert list(zip(got["element"], got["param"])) == [
+        *((u, "q_mvar") for u in units),
+        ("CAP1", "step"),
+    ]
+    assert set(got["why"]) == {"the dispatch hour holds P and status only"}
+    assert "dispatch hour holds P and status only" in (emt / "README.md").read_text()
+
+
+def test_a_combined_cycle_plant_is_one_unit_here_and_two_machines_in_the_raw(tmp_path):
+    from tests.gridspine.test_island_flow import spec
+    from tests.gridspine.test_island_schema import genset
+
+    _, b = bundle(
+        tmp_path, spec(gen_island=genset() | {"prime_mover": "combined_cycle"})
+    )
+    inj = pd.read_csv(b.path / "emt" / NET.INJECTIONS_CSV).set_index("name")
+    assert list(inj.index[inj["kind"] == "sgen"]) == ["BESS1", "PV1", "GEN1"]
+    assert (inj.at["GEN1", "p_mw [MW]"], inj.at["GEN1", "sn_mva [MVA]"]) == (5.0, 12.5)
+    raw = read_raw(next(b.path.glob("*.raw")))
+    assert len(raw.tables["generator"]) == 5  # the grid, BESS1, PV1, GEN1 and GEN1_ST
+
+
+def test_the_bundles_transformers_carry_the_vector_group_of_the_campus_windings(
+    tmp_path,
+):
+    _, b = bundle(tmp_path)
+    br = pd.read_csv(b.path / "emt" / NET.BRANCHES_CSV)
+    assert list(br.loc[br["kind"] == "trafo", "vector_group"]) == ["Dyn11", "Dyn11"]
+    supply = pd.read_csv(b.path / "emt" / "to_be_supplied.csv")
+    assert "vector_group" not in set(supply.loc[supply["sheet"] == NET.SHEET, "param"])
+    net, a, c = two_bus()  # and without windings it is empty and listed
+    pp.create_transformer_from_parameters(
+        net, a, c, 40.0, 130.0, 33.0, 0.5, 12.0, 0.0, 0.0, name="T1"
+    )
+    t = NET.network_tables(net)
+    assert pd.isna(row(t.branches, "T1")["vector_group"])
+    assert [(g["element"], g["param"], g["why"]) for g in t.gaps] == [
+        ("T1", "vector_group", NET._VG_WHY)
+    ]
 
 
 def test_injections_match_the_raw_of_the_same_bundle_unit_by_unit(tmp_path):
@@ -516,7 +700,9 @@ def test_an_out_of_service_unit_is_written_dead_and_listed():
 
 def test_shunts_are_written_per_step_and_a_dead_one_is_listed():
     net, a, b = two_bus()
-    pp.create_shunt(net, b, q_mvar=-2.5, p_mw=0.0, step=1, max_step=4, name="C1")
+    pp.create_shunt(
+        net, b, q_mvar=-2.5, p_mw=0.02, vn_kv=34.5, step=1, max_step=4, name="C1"
+    )
     pp.create_shunt(net, b, q_mvar=-1.0, p_mw=0.0, name="C2", in_service=False)
     t = NET.network_tables(net)
     c1 = row(t.shunts, "C1")
@@ -526,6 +712,7 @@ def test_shunts_are_written_per_step_and_a_dead_one_is_listed():
         c1["max_step [-]"],
         c1["in_service"],
     ) == (-2.5, 1, 4, 1)
+    assert (c1["p_mw [MW]"], c1["vn_kv [kV]"]) == (0.02, 34.5)
     assert row(t.shunts, "C2")["in_service"] == 0
     assert t.excluded.to_dict("records") == [
         {"table": "shunt", "name": "C2", "why": NET._OOS}
@@ -572,6 +759,7 @@ def test_the_bundle_writes_the_network_hashes_it_and_lists_its_gaps(tmp_path):
         "r0_ohm",
         "x0_ohm",
         "b0_us",
+        "q_mvar",
     }
     assert NET.README_NOTE in (emt / "README.md").read_text()
     assert "chain_fingerprint" not in m
@@ -682,3 +870,33 @@ def test_the_builder_stub_compiles_reads_only_pack_files_and_calls_only_cited_ap
             )
             calls += 1
     assert calls == len(cited)
+
+
+def test_the_builder_leaves_a_blank_cell_unset_with_a_todo_never_zero(
+    tmp_path, monkeypatch, capsys
+):
+    """Runs the stub's own row reader and _place on a blank Q (mhi.pscad is faked)."""
+    import sys
+    import types
+
+    mhi = types.ModuleType("mhi")
+    mhi.pscad = types.ModuleType("mhi.pscad")
+    monkeypatch.setitem(sys.modules, "mhi", mhi)
+    monkeypatch.setitem(sys.modules, "mhi.pscad", mhi.pscad)
+    (tmp_path / "rows.csv").write_text(
+        "kind,name,in_service,p_mw [MW],q_mvar [Mvar]\nsgen,PV1,1,10.0,\n"
+    )
+    stub = {"__name__": "stub", "__file__": str(tmp_path / NET.BUILDER)}
+    exec(compile(NET.builder_text(), NET.BUILDER, "exec"), stub)  # noqa: S102
+    (r,) = stub["_rows"]("rows.csv")
+    stub["DEFN"]["sgen"] = "lib:unit"
+    stub["KEYS"]["sgen"] = {"p_mw [MW]": "Pset", "q_mvar [Mvar]": "Qset"}
+    placed = []
+    canvas = types.SimpleNamespace(
+        create_component=lambda defn, x, y, **kw: placed.append((defn, x, y, kw))
+    )
+    stub["_place"](canvas, "sgen", r, 2, 6)
+    assert placed == [("lib:unit", 2, 6, {"Pset": "10.0"})]
+    assert capsys.readouterr().out == (
+        "TODO sgen PV1: q_mvar [Mvar] is blank, Qset left unset (see to_be_supplied.csv)\n"
+    )

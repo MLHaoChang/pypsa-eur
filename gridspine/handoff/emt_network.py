@@ -17,9 +17,13 @@ columns.
 
 A value an EMT study needs that the network does not hold (zero sequence of a
 line, a vector group, a P, Q or vm setpoint) is left empty and listed for
-``to_be_supplied.csv``; it is never written as 0. Tap columns are empty for a
-transformer without a tap changer. A table this export does not model
-(:data:`UNMODELLED`, a non-capacitor ``impedance``) is refused by name when it
+``to_be_supplied.csv``; it is never written as 0. A campus hour sets P and status
+only (``campus_flow.apply_hour`` puts 0 in every unit's Q, and a bank keeps the step 0
+it was built with), so with ``hour=True`` those cells are empty and listed too; a
+load's Q, from its power factor, stays. Tap columns are empty for a transformer
+without a tap changer, or with one the RAW does not apply (not "Ratio"). A table this export does not model
+(:data:`UNMODELLED`, a non-capacitor ``impedance``, a closed bus-bus switch with an
+impedance) is refused by name when it
 holds an in-service row; its out-of-service rows are listed in
 ``network/excluded.csv``. So is every element that is dead at the dispatch
 point, with every reason joined: out of service, an open line or transformer
@@ -119,12 +123,17 @@ _G_WHY = "line shunt conductance; the network holds none"
 _SETPOINT_WHY = (
     "{what} setpoint of this unit at the dispatch point; the network holds none"
 )
+_HOUR_WHY = "the dispatch hour holds P and status only"
 _OOS = "out of service at the dispatch point"
 _OPEN = "an open switch at bus {bus} takes it out"
 _DEAD_BUS = "its bus {bus} is out of service"
 _OPEN_BYPASS = "open bypass breaker: the series capacitor carries the current"
 _SLACK = "slack: P balances the network, so none is set"
 _GEN_Q = "voltage-controlled: Q follows from vm, so none is set"
+_TRAFO_NOTE = (
+    "R, X in ohm on the rated HV winding voltage; tap in the tap and WINDV columns"
+)
+_TAP_NOTE = "; its tap changer (type {kind}) is not applied in the RAW, so its tap columns are empty"
 _CAP_Z0 = "series capacitor: zero sequence equals positive (per-phase bank, no mutual coupling)"
 _BYPASS = (
     "bypass breaker of the series capacitor on the same buses; in_service 1 = closed"
@@ -314,6 +323,25 @@ def _lines(net, ids, names, opened, excluded, gaps, f_hz):
     return out
 
 
+def _tap(tr) -> tuple:
+    """
+    The tap columns and the row's note. A tap the RAW does not apply (a type other than
+    "Ratio", as ``raw_writer._tap_ratio`` reads it) leaves the columns empty and is named.
+    """
+    tap = {
+        "tap_side": tr.get("tap_side"),
+        "tap_pos": _num(tr.get("tap_pos")),
+        "tap_neutral": _num(tr.get("tap_neutral")),
+        "tap_step_percent": _num(tr.get("tap_step_percent")),
+    }
+    kind = tr.get("tap_changer_type", "Ratio")
+    if kind == "Ratio" or tap["tap_pos"] is None:
+        return tap, _TRAFO_NOTE
+    return dict.fromkeys(tap), _TRAFO_NOTE + _TAP_NOTE.format(
+        kind=kind if isinstance(kind, str) else "none"
+    )
+
+
 def _trafos(net, ids, names, opened, excluded, gaps, windings):
     out = []
     for (k, tr), (_, _, ckt) in zip(net.trafo.iterrows(), ids):
@@ -324,6 +352,7 @@ def _trafos(net, ids, names, opened, excluded, gaps, windings):
         )  # rated HV winding (GK A (66) E2)
         w = windings.get(name)
         group = _vector_group(w) if w is not None else None
+        tap, note = _tap(tr)
         if group is None:
             gaps.append(
                 {
@@ -360,13 +389,10 @@ def _trafos(net, ids, names, opened, excluded, gaps, windings):
                 "i0_percent": _num(tr.get("i0_percent")),
                 "windv1_pu": float(windv1),
                 "windv2_pu": float(windv2),
-                "tap_side": tr.get("tap_side"),
-                "tap_pos": _num(tr.get("tap_pos")),
-                "tap_neutral": _num(tr.get("tap_neutral")),
-                "tap_step_percent": _num(tr.get("tap_step_percent")),
+                **tap,
                 "shift_degree": _num(tr.get("shift_degree")),
                 "vector_group": group,
-                "note": "R, X in ohm on the rated HV winding voltage; tap in the tap and WINDV columns",
+                "note": note,
             }
         )
     return out
@@ -420,6 +446,21 @@ def _caps(net, names, excluded):
     return caps + bypasses
 
 
+def _refuse_switch_impedance(net) -> None:
+    """Refuse by name a closed bus-bus switch with an impedance: a tie row would drop it."""
+    sw = net.switch
+    bad = [
+        _name(s["name"], "switch", k)
+        for k, s in sw[(sw["et"] == "b") & sw["closed"].astype(bool)].iterrows()
+        if (_num(s.get("z_ohm")) or 0.0) > 0
+    ]
+    if bad:
+        raise ContractError(
+            f"{WHAT}: closed bus-bus switch(es) {bad} with z_ohm > 0; this export writes "
+            "a plain tie, so the EMT network would lose the impedance"
+        )
+
+
 def _ties(net, names, excluded):
     """Bus-bus switches not on a series capacitor's buses (the bypass rows carry those)."""
     caps = SC.series_caps(net, live_only=False)
@@ -453,7 +494,12 @@ def _ties(net, names, excluded):
     return out
 
 
-def _injections(net, names, excluded, gaps):
+def _hour_gap(gaps, name, what) -> None:
+    """List a value the dispatch hour does not hold; its cell stays empty."""
+    gaps.append({"sheet": SHEET, "element": name, "param": what, "why": _HOUR_WHY})
+
+
+def _injections(net, names, excluded, gaps, hour):
     out = []
 
     def setpoint(name, what, v):
@@ -497,21 +543,28 @@ def _injections(net, names, excluded, gaps):
                     note=_GEN_Q,
                 )
             else:
-                row.update(
-                    p_mw=setpoint(name, "p_mw", u["p_mw"] * scal),
-                    q_mvar=setpoint(name, "q_mvar", u.get("q_mvar", math.nan) * scal),
-                )
+                row.update(p_mw=setpoint(name, "p_mw", u["p_mw"] * scal))
+                if hour and table != "load":
+                    _hour_gap(gaps, name, "q_mvar")
+                else:
+                    row.update(
+                        q_mvar=setpoint(
+                            name, "q_mvar", u.get("q_mvar", math.nan) * scal
+                        )
+                    )
             out.append(row)
     return out
 
 
-def _shunts(net, names, excluded):
+def _shunts(net, names, excluded, gaps, hour):
     out = []
     for k, s in net.shunt.iterrows():
         name = _name(s["name"], "shunt", k)
         live = _status(
             net, "shunt", name, bool(s["in_service"]), (s["bus"],), names, excluded
         )
+        if hour:
+            _hour_gap(gaps, name, "step")
         out.append(
             {
                 "name": name,
@@ -520,22 +573,25 @@ def _shunts(net, names, excluded):
                 "q_mvar": float(s["q_mvar"]),
                 "p_mw": float(s["p_mw"]),
                 "vn_kv": _num(s.get("vn_kv")),
-                "step": _num(s.get("step")),
+                "step": None if hour else _num(s.get("step")),
                 "max_step": _num(s.get("max_step")),
             }
         )
     return out
 
 
-def network_tables(net, windings=None) -> NetworkTables:
+def network_tables(net, windings=None, hour=False) -> NetworkTables:
     """
     The EMT network tables of ``net`` at its dispatch point (see the module doc).
 
     ``windings`` maps a transformer name to its campus windings (``Campus.windings``)
-    for its vector group.
+    for its vector group. ``hour`` says that ``net`` is a campus with an hour's P and
+    status on it: a unit's Q and a shunt's step are then the builder's zeros, not
+    setpoints, so they are left empty and listed.
     """
     excluded = []
     _refuse_unknown_buses(net)
+    _refuse_switch_impedance(net)
     _refuse_unmodelled(net, excluded)
     names = net.bus["name"].astype(str)
     nums = _bus_numbers(net)
@@ -563,8 +619,8 @@ def network_tables(net, windings=None) -> NetworkTables:
     return NetworkTables(
         _frame(buses, _TEXT_BUS, _NUM_BUS),
         _frame(branches, _TEXT_BRANCH, _NUM_BRANCH),
-        _frame(_injections(net, names, excluded, gaps), _TEXT_INJ, _NUM_INJ),
-        _frame(_shunts(net, names, excluded), _TEXT_SHUNT, _NUM_SHUNT),
+        _frame(_injections(net, names, excluded, gaps, hour), _TEXT_INJ, _NUM_INJ),
+        _frame(_shunts(net, names, excluded, gaps, hour), _TEXT_SHUNT, _NUM_SHUNT),
         pd.DataFrame(excluded, columns=EXCLUDED_COLUMNS),
         gaps,
     )
@@ -574,9 +630,9 @@ def _csv(df: pd.DataFrame) -> str:
     return df.to_csv(index=False, lineterminator="\n")
 
 
-def network_texts(net, windings=None) -> tuple:
+def network_texts(net, windings=None, hour=False) -> tuple:
     """``({pack path: text}, to_be_supplied rows)``: the network CSVs and the builder stub."""
-    t = network_tables(net, windings)
+    t = network_tables(net, windings, hour)
     texts = {
         BUSES_CSV: _csv(t.buses),
         BRANCHES_CSV: _csv(t.branches),
@@ -597,11 +653,14 @@ with its reasons in `{EXCLUDED_CSV}`; the RAW does not read switches, so a row a
 transformer switch takes out is still live there. Values are ohm and microsiemens totals per
 element; a transformer's R and X are in ohm on its rated HV winding voltage (`vn_hv_kv`), and
 its tap is given only in the tap and WINDV columns; its magnetising data are `pfe_kw` and
-`i0_percent`. Injections use pandapower signs (load P consumed positive,
+`i0_percent`. Its `sn_mva` and `pfe_kw` are for one of its `parallel` units, not the total.
+The dispatch hour holds P and status only: each unit's Q and each shunt's step is an empty
+cell, listed in `to_be_supplied.csv`, and is not 0; a load's Q comes from its power factor.
+Injections use pandapower signs (load P consumed positive,
 generation P produced positive) times `scaling`, as the RAW writes them; a shunt's Q is per step,
 absorbed positive, at its `vn_kv`. Harmonic filters are in `filters.csv`, not here. A
 combined-cycle plant is one unit here, split into its machines only in the RAW. Empty tap columns
-mean no tap changer. `{BUILDER}` reads these tables into a PSCAD project; it has not been run
+mean no tap changer, or one the RAW does not apply (the row's `note` names it). `{BUILDER}` reads these tables into a PSCAD project; it has not been run
 against PSCAD here. The manifest's `chain_fingerprint` ties the pack to a study-chain record when
 the exporter is given one (`chain_fingerprint=`); a pack without it was not tied to a chain record.
 """
@@ -653,7 +712,12 @@ def _place(canvas, kind, row, x, y):
     if defn is None:
         print(f"TODO {{kind}} {{row.get('name')}}: no component definition set in DEFN")
         return
-    params = {{p: row[c] for c, p in KEYS[kind].items() if row.get(c) not in (None, "")}}
+    params = {{}}
+    for c, p in KEYS[kind].items():
+        if row.get(c) in (None, ""):  # not held by the pack: left unset, never 0
+            print(f"TODO {{kind}} {{row.get('name')}}: {{c}} is blank, {{p}} left unset (see to_be_supplied.csv)")
+        else:
+            params[p] = row[c]
     # Canvas.create_component(defn, x, y, orient, **parameters):
     # https://www.pscad.com/webhelp-v5-al/reference/canvas.html#mhi.pscad.Canvas.create_component
     canvas.create_component(defn, x, y, **params)
