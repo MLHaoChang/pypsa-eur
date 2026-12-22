@@ -504,7 +504,7 @@ def test_a_case_without_an_lcoe_says_why_in_one_sentence_everywhere(solved):
     assert row[1].value is None and row[3].value.endswith(f"not_established: {why}")
     stored = rep.model_dump(mode="json")
     assert _ic_summary({}, stored)["lcoe_not_established"] == why
-    assert f"Investment case — no LCOE: {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
+    assert f"Investment case: no LCOE, because {why}." in chapters.investment_disclosures(chapters.investment_payload(stored))
 
 
 def test_a_case_stale_by_the_case_rules_says_so_in_words(solved):

@@ -349,7 +349,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         "lcos_nominal_per_mwh": _num(m.get("lcos_nominal_per_mwh")),
         "lcos_real_per_mwh": _num(m.get("lcos_real_per_mwh")),
         "lcos": _lcos_block(result),
-        # The LCOE's per-year generation and value and the inflation its real
+        # The LCOE's per-year (added) electricity and value and the inflation its real
         # figure uses (checked-results S8b); readers use `.get` (reports stored
         # before this lack the key: their LCOE cannot be rebuilt until re-run).
         "lcoe_inputs": _lcoe_inputs_block(result, case),

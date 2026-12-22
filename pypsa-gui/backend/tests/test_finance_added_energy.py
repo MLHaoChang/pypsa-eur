@@ -1,5 +1,7 @@
 """The LCOE divides what the investment adds by the electricity it adds (E5-02, BC-LCOE-1)."""
+
 import dataclasses
+from types import SimpleNamespace
 
 import numpy as np
 import pypsa
@@ -10,17 +12,30 @@ from services.finance.added_energy import added_costs, not_established_words
 from services.finance.case import Template, TemplateLine
 from services.finance.engine import run_case
 from services.finance.report import _project_payload
-from services.results.finance_case import _electricity, _makes_electricity, _new_capacity_share
+from services.results.finance_case import (
+    _electricity,
+    _makes_electricity,
+    _new_capacity_share,
+    _other_output,
+)
 from services.study_chain.lifecycle_cost import from_finance_result
 from tests.test_finance_engine import LAYER, _case
 
-D = 1.09 ** np.arange(11)               # the close, then ten operating years, at the cost of equity
+D = 1.09 ** np.arange(11)  # the close, then ten operating years, at the cost of equity
 PV10 = float(np.sum(1.0 / D[1:]))
 
 
 def _line(key, stream, amount, **kw):
-    return TemplateLine(key, stream, amount, "opex" if stream in ("fom", "vom", "fuel") else "tariff",
-                        source=kw.pop("source", "asset" if stream in ("fom", "vom", "fuel") else "bill"), **kw)
+    return TemplateLine(
+        key,
+        stream,
+        amount,
+        "opex" if stream in ("fom", "vom", "fuel") else "tariff",
+        source=kw.pop(
+            "source", "asset" if stream in ("fom", "vom", "fuel") else "bill"
+        ),
+        **kw,
+    )
 
 
 def _run(actual, site, *, mwh, site_mwh, share=None, lines=(), site_lines=()):
@@ -28,10 +43,21 @@ def _run(actual, site, *, mwh, site_mwh, share=None, lines=(), site_lines=()):
     base = _case(fin_over={"degradation_by_asset": {"pv": 0.0, "old": 0.0}})
     case = dataclasses.replace(
         base,
-        templates=(Template(first_year=2031, lines=(*actual, *lines), energy_mwh={"pv": 1.0},
-                            electricity_mwh=mwh),),
-        counterfactual=(Template(first_year=2031, lines=(*site, *site_lines), electricity_mwh=site_mwh),),
-        new_capacity_share={"old": 0.0} if share is None else share)
+        templates=(
+            Template(
+                first_year=2031,
+                lines=(*actual, *lines),
+                energy_mwh={"pv": 1.0},
+                electricity_mwh=mwh,
+            ),
+        ),
+        counterfactual=(
+            Template(
+                first_year=2031, lines=(*site, *site_lines), electricity_mwh=site_mwh
+            ),
+        ),
+        new_capacity_share={"old": 0.0} if share is None else share,
+    )
     return run_case(case, layers=LAYER)
 
 
@@ -39,14 +65,22 @@ def _lcoe(r):
     return r.metrics["lcoe_nominal_per_mwh"]
 
 
-BILL, SITE_BILL = _line("bill", "energy_import", -60.0), _line("bill", "energy_import", -400.0)
+BILL, SITE_BILL = (
+    _line("bill", "energy_import", -60.0),
+    _line("bill", "energy_import", -400.0),
+)
 
 
 def test_added_cost_over_added_electricity_by_hand():
     """`old` makes 10 on both sites, `pv` adds 5: only the 5 divide, and the site's own cost stays out."""
     fuel = _line("asset:opex:Generator:old", "vom", -50.0)
-    r = _run((BILL, fuel), (SITE_BILL, fuel), mwh={"pv": 5.0, "old": 10.0}, site_mwh={"old": 10.0})
-    value = np.r_[0.0, np.full(10, 340.0)]          # the bill it saves; it adds no running cost
+    r = _run(
+        (BILL, fuel),
+        (SITE_BILL, fuel),
+        mwh={"pv": 5.0, "old": 10.0},
+        site_mwh={"old": 10.0},
+    )
+    value = np.r_[0.0, np.full(10, 340.0)]  # the bill it saves; it adds no running cost
     num = float(np.sum((value - r.cash["equity_post_tax"]) / D))
     assert _lcoe(r) == pytest.approx(num / (5.0 * PV10), rel=1e-12)
     assert "lcoe_on_incremental_value" in r.flags
@@ -58,49 +92,92 @@ def test_output_moved_from_the_old_unit_to_the_new_is_not_added():
     assert _lcoe(r) is None and r.metrics["lcoe_real_per_mwh"] is None
     assert "lcoe_not_established:investment_adds_almost_no_energy" in r.flags
     assert "lcoe_on_incremental_value" not in r.flags
-    assert r.metrics["project_post_tax_npv"] is not None and r.metrics["equity_post_tax_irr"] is not None
+    assert (
+        r.metrics["project_post_tax_npv"] is not None
+        and r.metrics["equity_post_tax_irr"] is not None
+    )
 
 
 @pytest.mark.parametrize("added,shown", [(0.49, False), (0.51, True)])
 def test_the_limit_is_five_percent_of_the_new_units_output(added, shown):
     """10 from the new unit, of which `added` is on top of what the site made without it."""
-    r = _run((BILL,), (SITE_BILL,), mwh={"pv": 10.0, "old": 1.0}, site_mwh={"old": 11.0 - added})
+    r = _run(
+        (BILL,),
+        (SITE_BILL,),
+        mwh={"pv": 10.0, "old": 1.0},
+        site_mwh={"old": 11.0 - added},
+    )
     assert (_lcoe(r) is not None) is shown
 
 
 def test_a_small_new_unit_at_a_large_owner_gets_its_figure():
     """1 of 1,000 MWh is 0.1 % of all own output, and all of the new unit's."""
-    r = _run((BILL,), (SITE_BILL,), mwh={"pv": 1.0, "old": 999.0}, site_mwh={"old": 999.0})
+    r = _run(
+        (BILL,), (SITE_BILL,), mwh={"pv": 1.0, "old": 999.0}, site_mwh={"old": 999.0}
+    )
     assert _lcoe(r) > 0
 
 
 def test_an_idle_old_unit_that_now_runs_is_not_new():
     """No new capacity runs, so the limit reads all own output: 3 of 100 is too little, although
     it is all of what the once idle unit makes."""
-    r = _run((BILL,), (SITE_BILL,), mwh={"old": 97.0, "idle": 3.0}, site_mwh={"old": 97.0, "idle": 0.0},
-             share={"old": 0.0, "idle": 0.0})
+    r = _run(
+        (BILL,),
+        (SITE_BILL,),
+        mwh={"old": 97.0, "idle": 3.0},
+        site_mwh={"old": 97.0, "idle": 0.0},
+        share={"old": 0.0, "idle": 0.0},
+    )
     assert "lcoe_not_established:investment_adds_almost_no_energy" in r.flags
 
 
 def test_an_enlarged_unit_is_new_by_the_share_it_grew():
     """Half of its 20 MWh is new capacity: 0.6 is above 5 % of 10 and below 5 % of 20."""
-    r = _run((BILL,), (SITE_BILL,), mwh={"old": 20.0}, site_mwh={"old": 19.4}, share={"old": 0.5})
+    r = _run(
+        (BILL,),
+        (SITE_BILL,),
+        mwh={"old": 20.0},
+        site_mwh={"old": 19.4},
+        share={"old": 0.5},
+    )
     assert _lcoe(r) is not None
 
 
-@pytest.mark.parametrize("mwh,site_mwh,unit", [({"pv": None}, {}, "pv"), ({"pv": 5.0}, {"fuel_cell": None}, "fuel_cell")])
+@pytest.mark.parametrize(
+    "mwh,site_mwh,unit",
+    [({"pv": None}, {}, "pv"), ({"pv": 5.0}, {"fuel_cell": None}, "fuel_cell")],
+)
 def test_unknown_generation_on_either_site_names_the_unit(mwh, site_mwh, unit):
     r = _run((BILL,), (SITE_BILL,), mwh=mwh, site_mwh=site_mwh)
-    assert _lcoe(r) is None and f"lcoe_not_established:generation_unknown:{unit}" in r.flags
-    assert unit.replace("_", " ") in not_established_words(r.flags)
+    assert (
+        _lcoe(r) is None
+        and f"lcoe_not_established:generation_unknown:{unit}" in r.flags
+    )
+    assert unit in not_established_words(r.flags)
     assert from_finance_result(r).levelised_per_mwh is None
+
+
+def test_a_battery_alone_adds_no_electricity_and_says_so():
+    """No owned unit makes electricity on either site: a reason, not an empty figure."""
+    r = _run((BILL,), (SITE_BILL,), mwh={}, site_mwh={})
+    assert (
+        _lcoe(r) is None
+        and "lcoe_not_established:investment_adds_almost_no_energy" in r.flags
+    )
 
 
 def test_an_investment_that_lowers_the_cost_of_its_electricity_has_no_lcoe():
     fuel = _line("asset:opex:Generator:old", "fuel", -10.0)
-    r = _run((BILL, fuel), (SITE_BILL, dataclasses.replace(fuel, amount=-5000.0)),
-             mwh={"pv": 5.0, "old": 10.0}, site_mwh={"old": 10.0})
-    assert _lcoe(r) is None and "lcoe_not_established:investment_lowers_the_cost" in r.flags
+    r = _run(
+        (BILL, fuel),
+        (SITE_BILL, dataclasses.replace(fuel, amount=-5000.0)),
+        mwh={"pv": 5.0, "old": 10.0},
+        site_mwh={"old": 10.0},
+    )
+    assert (
+        _lcoe(r) is None
+        and "lcoe_not_established:investment_lowers_the_cost" in r.flags
+    )
 
 
 def _costs(lines, site):
@@ -109,65 +186,146 @@ def _costs(lines, site):
 
 
 def test_the_units_own_running_cost_counts_with_its_sign():
-    old, new = (_line(f"asset:opex:Generator:{g}", "vom", -30.0) for g in ("old", "new"))
-    assert _costs((dataclasses.replace(old, amount=-10.0), new), (old,)) == pytest.approx(10.0)
+    old, new = (
+        _line(f"asset:opex:Generator:{g}", "vom", -30.0) for g in ("old", "new")
+    )
+    assert _costs(
+        (dataclasses.replace(old, amount=-10.0), new), (old,)
+    ) == pytest.approx(10.0)
+
+
+def test_a_unit_that_makes_no_electricity_saves_value_not_cost():
+    """A heat boiler runs less: its heat is not in the energy, so its fuel is no part of the cost."""
+    boiler = _line("asset:opex:Generator:boiler", "fuel", -30.0, other_output=True)
+    fom = _line("asset:fom:Link:electrolyser", "fom", -10.0, other_output=True)
+    assert _costs((dataclasses.replace(boiler, amount=-1.0),), (boiler,)) == 0.0
+    assert _costs(
+        (boiler, fom), (dataclasses.replace(boiler, amount=-25.0),)
+    ) == pytest.approx(15.0)
 
 
 def test_a_bought_product_saved_is_value_not_a_lower_cost():
     buy = _line("asset:opex:Generator:buy_nh3", "fuel", -20.0, product=True)
     assert _costs((buy,), (dataclasses.replace(buy, amount=-90.0),)) == 0.0
-    assert _costs((dataclasses.replace(buy, amount=-90.0),), (buy,)) == pytest.approx(70.0)
+    assert _costs((dataclasses.replace(buy, amount=-90.0),), (buy,)) == pytest.approx(
+        70.0
+    )
 
 
-@pytest.mark.parametrize("stream", ["energy_import", "network_capacity", "ppa_settlement", "energy_wholesale"])
+@pytest.mark.parametrize(
+    "stream",
+    ["energy_import", "network_capacity", "ppa_settlement", "energy_wholesale"],
+)
 def test_splitting_a_bill_line_changes_nothing(stream):
     """The bill rises from 100 to 130, one of its items by more, the other falls."""
-    whole = _costs((_line("bill", "energy_import", -130.0),), (_line("bill", "energy_import", -100.0),))
-    split = _costs((_line("bill", "energy_import", -50.0), _line("b2", stream, -80.0)),
-                   (_line("bill", "energy_import", -90.0), _line("b2", stream, -10.0)))
+    whole = _costs(
+        (_line("bill", "energy_import", -130.0),),
+        (_line("bill", "energy_import", -100.0),),
+    )
+    split = _costs(
+        (_line("bill", "energy_import", -50.0), _line("b2", stream, -80.0)),
+        (_line("bill", "energy_import", -90.0), _line("b2", stream, -10.0)),
+    )
     assert whole == split == pytest.approx(30.0)
 
 
 def test_co2_is_its_own_group_and_a_shared_charge_counts():
     co2 = _line("co2:grid_import", "other", -5.0, source="co2")
-    assert _costs((BILL, co2), (SITE_BILL,)) == pytest.approx(5.0)       # the bill it saves pays none of it
+    assert _costs((BILL, co2), (SITE_BILL,)) == pytest.approx(
+        5.0
+    )  # the bill it saves pays none of it
 
 
-def test_lifecycle_cost_and_checked_inputs_use_the_same_electricity():
-    r = _run((BILL,), (SITE_BILL,), mwh={"pv": 5.0, "old": 10.0}, site_mwh={"old": 10.0})
+def test_the_checked_inputs_hold_the_added_electricity_and_the_lifecycle_cost_has_no_unit_cost():
+    r = _run(
+        (BILL,), (SITE_BILL,), mwh={"pv": 5.0, "old": 10.0}, site_mwh={"old": 10.0}
+    )
+    assert (
+        _project_payload(r, r.case)["lcoe_inputs"]["energy_mwh"] == [0.0] + [5.0] * 10
+    )
+    # The lifecycle total leaves savings out, so with a comparison site no energy covers the same units.
     lc = from_finance_result(r)
-    assert lc.energy_mwh_pv == pytest.approx(sum(5.0 / 1.07 ** k for k in range(1, 11)))
-    assert _project_payload(r, r.case)["lcoe_inputs"]["energy_mwh"] == [0.0] + [5.0] * 10
-    moved = from_finance_result(_run((BILL,), (SITE_BILL,), mwh={"pv": 6.0, "old": 4.0}, site_mwh={"old": 10.0}))
-    assert moved.levelised_per_mwh is None and moved.total == lc.total
-    assert "levelised_per_mwh_not_established:investment_adds_almost_no_energy" in moved.flags
+    assert lc.total > 0 and lc.levelised_per_mwh is None
+    assert "levelised_per_mwh_not_established:savings_left_out" in lc.flags
 
 
 # ── what counts as electricity (the adapter) ─────────────────────────────────
 
 
-@pytest.mark.parametrize("carrier,unit,expected", [
-    ("AC", "", True), ("low voltage", "MW", True), ("AC", float("nan"), True),
-    ("heat", "", False), ("urban central heat", "MW_th", False), ("AC", "MW_th", False),
-    ("steam", "", False), ("H2", "", False), ("hydrogen", "MWh", False), ("NH3", "MWh", False),
-    ("ammonia", "MWh", False), ("gas", "", False), ("Diesel", "", False), ("ore", "t", False),
-    ("AC", "kg", False), ("process", "t/h", False), ("AC", "widgets", None),
-])
+@pytest.mark.parametrize(
+    "carrier,unit,expected",
+    [
+        ("AC", "", True),
+        ("low voltage", "MW", True),
+        ("AC", float("nan"), True),
+        ("heat", "", False),
+        ("urban central heat", "MW_th", False),
+        ("AC", "MW_th", False),
+        ("steam", "", False),
+        ("H2", "", False),
+        ("hydrogen", "MWh", False),
+        ("NH3", "MWh", False),
+        ("ammonia", "MWh", False),
+        ("gas", "", False),
+        ("Diesel", "", False),
+        ("ore", "t", False),
+        ("AC", "kg", False),
+        ("process", "t/h", False),
+        ("AC", "widgets", None),
+        *(
+            (c, "", False)
+            for c in (
+                "process steam",
+                "green hydrogen",
+                "solid biomass",
+                "biomethane",
+                "LPG",
+                "cooling",
+                "e-ammonia",
+                "natural gas",
+            )
+        ),
+        ("LV", "", True),
+        ("site grid", "", True),
+        ("something", "", None),
+        ("something", "MW", None),
+    ],
+)
 def test_which_bus_takes_electricity(carrier, unit, expected):
     n = pypsa.Network()
     n.add("Bus", "b", carrier=carrier)
     n.buses["unit"] = [unit]
-    assert _makes_electricity(n, "b") is expected
+    n.add("Bus", ["grid", "site"], carrier=["AC", "site grid"])
+    n.add("Link", "poc", bus0="grid", bus1="site")
+    assert _makes_electricity(n, SimpleNamespace(poc_link="poc"), "b") is expected
+
+
+#: No meter: only the known electric carriers count.
+PARSED = SimpleNamespace(poc_link=None)
 
 
 @pytest.fixture
 def plant():
     n = pypsa.Network(snapshots=range(2))
-    for bus, carrier in (("el", "AC"), ("gas", "gas"), ("heat", "heat"), ("ore", "ore"), ("odd", "AC")):
+    for bus, carrier in (
+        ("el", "AC"),
+        ("gas", "gas"),
+        ("heat", "heat"),
+        ("ore", "ore"),
+        ("odd", "AC"),
+    ):
         n.add("Bus", bus, carrier=carrier)
     n.buses["unit"] = ["", "", "", "t", "widgets"]
-    for g, bus in (("pv", "el"), ("supply", "gas"), ("solar_heat", "heat"), ("mine", "ore"),
-                   ("__buy_nh3", "el"), ("__lost_nh3", "el"), ("__voll_load", "el"), ("shed", "el")):
+    for g, bus in (
+        ("pv", "el"),
+        ("supply", "gas"),
+        ("solar_heat", "heat"),
+        ("mine", "ore"),
+        ("__buy_nh3", "el"),
+        ("__lost_nh3", "el"),
+        ("__voll_load", "el"),
+        ("shed", "el"),
+    ):
         n.add("Generator", g, bus=bus, p_nom=1.0)
     n.generators.loc["shed", "carrier"] = INVOLUNTARY_SLACK_CARRIER
     n.add("Link", "chp", bus0="gas", bus1="el", bus2="heat")
@@ -179,25 +337,75 @@ def test_only_electricity_of_the_owners_units_counts(plant, monkeypatch):
 
     import services.results.finance_case as F
 
-    links = pd.DataFrame({"chp": [2.0, 3.0], "other_chp": [9.0, 9.0]}, index=plant.snapshots)
+    links = pd.DataFrame(
+        {"chp": [2.0, 3.0], "other_chp": [9.0, 9.0]}, index=plant.snapshots
+    )
     monkeypatch.setattr(F._lp, "site_link_generation", lambda *a: links)
+    monkeypatch.setattr(
+        F._lp, "site_generating_ports", lambda *a: {"chp": [1], "other_chp": [1]}
+    )
+    plant.add("Link", "other_chp", bus0="gas", bus1="el")
     owned = {("Link", "chp"), *(("Generator", g) for g in plant.generators.index)}
     gen = {g: 7.0 for g in plant.generators.index}
-    got = _electricity(plant, None, owned, gen, np.array([True, True]))
+    got = _electricity(plant, PARSED, owned, gen, np.array([True, True]))
     assert got == {"pv": 7.0, "chp": 5.0}
-    links["chp"] = [2.0, np.nan]                    # a Link fed by fuel and stored electricity
-    plant.generators.at["mine", "bus"] = "odd"      # a unit the app does not know
-    got = _electricity(plant, None, owned, gen, np.array([True, True]))
+    links["chp"] = [2.0, np.nan]  # a Link fed by fuel and stored electricity
+    plant.generators.at["mine", "bus"] = "odd"  # a unit the app does not know
+    got = _electricity(plant, PARSED, owned, gen, np.array([True, True]))
     assert got == {"pv": 7.0, "chp": None, "mine": None}
+    links["chp"] = [2.0, 3.0]  # known MW, onto a bus with a unit the app does not know
+    for bus, expected in (("odd", {"chp": None}), ("ore", {})):
+        plant.links.at["chp", "bus1"] = bus
+        got = _electricity(plant, PARSED, owned, gen, np.array([True, True]))
+        assert {k: v for k, v in got.items() if k == "chp"} == expected
+
+
+def test_which_units_make_something_else_than_electricity(plant, monkeypatch):
+    import services.results.finance_case as F
+
+    monkeypatch.setattr(F._lp, "site_generating_links", lambda *a: ["chp"])
+    plant.add("Bus", "h2", carrier="H2")
+    plant.add("Link", ["electrolyser", "cable"], bus0="el", bus1=["h2", "el"])
+    plant.add(
+        "Link", "boiler", bus0="gas", bus1="heat", bus2="el", efficiency2=-0.01
+    )  # it draws power
+    plant.add("Store", "tank", bus="h2")
+    plant.add("StorageUnit", "bess", bus="el")
+    owned = {("Link", k) for k in plant.links.index} | {
+        ("Generator", g) for g in ("pv", "supply", "solar_heat")
+    }
+    owned |= {("Store", "tank"), ("StorageUnit", "bess")}
+    other = {
+        ("Link", "electrolyser"),
+        ("Link", "boiler"),
+        ("Generator", "solar_heat"),
+        ("Store", "tank"),
+    }
+    assert (
+        _other_output(plant, PARSED, owned) == other
+    )  # the CHP's gas is the electricity's cost
+    assert _other_output(plant, PARSED, owned - {("Link", "chp")}) == other | {
+        ("Generator", "supply")
+    }
 
 
 def test_the_share_of_a_units_capacity_that_is_new(plant):
-    from types import SimpleNamespace
-
     from services.results.baseline import BaselinePlan
 
-    plant.generators.loc["pv", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = [2.0, True, 8.0]
-    plan = BaselinePlan(removed=(("Generator", "pv", 2.0), ("Generator", "supply", 0.0)),
-                        kept=(("Generator", "mine"),), flags=(), fixed=(("Generator", "pv", 2.0),))
-    assert _new_capacity_share(plant, SimpleNamespace(plan=plan)) == {"pv": 0.75, "supply": 1.0, "mine": 0.0}
+    plant.generators.loc["pv", ["p_nom", "p_nom_extendable", "p_nom_opt"]] = [
+        2.0,
+        True,
+        8.0,
+    ]
+    plan = BaselinePlan(
+        removed=(("Generator", "pv", 2.0), ("Generator", "supply", 0.0)),
+        kept=(("Generator", "mine"),),
+        flags=(),
+        fixed=(("Generator", "pv", 2.0),),
+    )
+    assert _new_capacity_share(plant, SimpleNamespace(plan=plan)) == {
+        "pv": 0.75,
+        "supply": 1.0,
+        "mine": 0.0,
+    }
     assert _new_capacity_share(plant, None) == {}

@@ -642,7 +642,6 @@ def from_finance_result(result) -> LifecycleCost:
     no part life to annualise over."""
     import numpy as np
 
-    from services.finance.added_energy import added_energy
     from services.finance.case import DEGRADATION_SOURCE, cod_year_of, effective_parts
     from services.finance.replacements import PART_LIFETIMES
 
@@ -742,14 +741,13 @@ def from_finance_result(result) -> LifecycleCost:
         invs.append(
             Investment(x.asset, int(x.year) + 1, float(v), life, term=REPLACEMENT)
         )
-    # Per MWh of the electricity the investment adds, and not established where the
-    # LCOE's energy is not (E5-02): one denominator for both.
-    e_by_year, why = None, None
-    if op.electricity():
-        limit_rate = r if fin.cost_of_equity is None else fin.cost_of_equity
-        added, why = added_energy(case, op, getattr(result, "op_counterfactual", None), limit_rate)
-        if why is None:
-            e_by_year = {y: float(e) for y, e in zip(years, added)}
+    # Per MWh only without a comparison site: with one, this total leaves savings out,
+    # so no energy covers the same units (E5-02). The LCOE nets both.
+    e_by_year, no_unit_cost = None, bool(case.counterfactual)
+    electricity = list(op.electricity().values())
+    if not no_unit_cost and electricity and all(e is not None for e in electricity):
+        tot = np.sum(electricity, axis=0)
+        e_by_year = {y: float(e) for y, e in zip(years, tot)}
     return lifecycle_cost(
         items,
         invs,
@@ -763,8 +761,14 @@ def from_finance_result(result) -> LifecycleCost:
         scope="owner investment (finance case)",
         excludes=FINANCE_EXCLUDES,
         unserved_energy_basis="lost production value (the finance case's lost_production lines)",
-        flags=(f"price_basis:{fin.price_basis}",
-               *(() if why is None else (f"levelised_per_mwh_not_established:{why}",))),
+        flags=(
+            f"price_basis:{fin.price_basis}",
+            *(
+                ("levelised_per_mwh_not_established:savings_left_out",)
+                if no_unit_cost
+                else ()
+            ),
+        ),
         # DC chain 45: the cycling life is already the fading part's life in
         # `case.assets`, so the re-buys above are the degradation's; this is
         # the ledger's record of why (parameters, source, fade by year).

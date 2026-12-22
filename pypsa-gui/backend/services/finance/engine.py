@@ -28,7 +28,8 @@ tenor, `not_deducted`, or — with fees and no choice — not established.
 
 LCOE (SAM's `lcoe_nom`, verified on all oracle cases to 1e-12): (NPV of the
 operating revenue − NPV of the post-tax equity cash) / NPV of the degraded
-generation, at the cost of equity; real: the energy discounted at the real
+electricity, at the cost of equity (with a comparison site, of the cost and the
+electricity the investment adds: `added_energy`); real: the energy discounted at the real
 rate (1 + r)/(1 + inflation) − 1.
 
 Every metric whose inputs are not established is None, with the section's
@@ -89,8 +90,8 @@ class FinanceResult:
     # The storage LCOS block (`services.finance.lcos.storage_lcos`; owner
     # decision 6): per asset and in total; the totals are also in `metrics`.
     lcos: dict = field(default_factory=dict)
-    # The LCOE's own inputs per year (checked-results S8b): the generation it
-    # divides by and the value it starts from, so the figure can be rebuilt
+    # The LCOE's own inputs per year (checked-results S8b): the added
+    # electricity it divides by and the value it starts from, so the figure can be rebuilt
     # from the report. Empty when the LCOE is not established.
     lcoe_inputs: dict = field(default_factory=dict)
 
@@ -380,7 +381,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     lcoe = lcoe_r = None
     lcoe_inputs: dict = {}
     e_tot = why = None
-    if op.electricity() and inc_net is not None and cash["equity_post_tax"] is not None and \
+    if (op.electricity() or case.counterfactual) and inc_net is not None and cash["equity_post_tax"] is not None and \
             fin.cost_of_equity is not None:
         e_tot, why = added_energy(case, op, cf_op, fin.cost_of_equity)
     if e_tot is not None:

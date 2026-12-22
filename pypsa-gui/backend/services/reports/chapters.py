@@ -180,7 +180,7 @@ def investment_disclosures(payload: dict) -> list[str]:
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
     if payload.get("lcoe_not_established"):
-        out.append(f"Investment case — no LCOE: {payload['lcoe_not_established']}.")
+        out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
         out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "

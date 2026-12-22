@@ -197,6 +197,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 from collections.abc import Sequence
 from datetime import date
 
@@ -567,7 +568,7 @@ def _is_commodity(acc: _Acc) -> bool:
 def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int, inputs, vf,
                     owner: str, owned: set[tuple[str, str]], owner_gens: set[str],
                     contracts: dict, fin, gen: dict[str, float | None],
-                    site_gens: list[str], gen_links: list[str],
+                    site_gens: list[str], gen_links: list[str], other_output: set[tuple[str, str]],
                     flags: list[str]) -> list[TemplateLine]:
     """The owner's template lines of one period. Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
@@ -645,12 +646,13 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                                            flags=flags)
             continue
         degrades = None
+        comp = a.source_id.split(":")[1] if a.source == "asset" and a.source_id.count(":") >= 2 else None
         if a.source == "asset" and not _is_commodity(a) and a.stream in ("vom", "fuel"):
-            comp = a.source_id.split(":")[1] if a.source_id.count(":") >= 2 else None
             if comp == "Generator" and a.asset in owner_gens:
                 degrades = a.asset                  # Σ w·p·mc of the asset itself
         lines.append(TemplateLine(key=key, amount=a.amount, degrades_with=degrades,
-                                  product=a.asset in products, **base))
+                                  product=a.asset in products,
+                                  other_output=(comp, a.asset) in other_output, **base))
     return lines
 
 
@@ -711,27 +713,53 @@ def _generation(n, result_df, names, mask) -> dict[str, float | None]:
     return out
 
 
-#: Carriers of energy that is not electricity, beside `site_peak.NON_ELECTRIC_CARRIERS`, by first word.
-_NOT_ELECTRICITY = frozenset({"steam", "hydrogen", "ammonia", "methane", "natural", "lng", "fuel"})
+#: Words in a carrier's name that say it is not electricity, beside `site_peak.NON_ELECTRIC_CARRIERS`.
+_NOT_ELECTRICITY = frozenset({
+    "steam", "hydrogen", "ammonia", "methane", "biomethane", "lng", "lpg", "fuel", "cooling", "cold", "ore"})
 #: Bus units that count a quantity, not energy.
 _MASS_OR_VOLUME = frozenset({"t", "t/h", "kt", "kg", "kg/h", "m3", "m3/h", "nm3", "nm3/h", "l", "l/h"})
 
 
-def _makes_electricity(n, bus: str) -> bool | None:
-    """Whether what a unit feeds into `bus` is electricity; None when the bus's unit is not one the
-    app knows. `site_peak.electric_bus` (the product unit, then the carrier) decides first."""
+def _makes_electricity(n, parsed, bus: str) -> bool | None:
+    """Whether what a unit feeds into `bus` is electricity; None when the app does not know the
+    bus's carrier or unit. A product bus or a carrier that names another energy is not
+    (`site_peak.electric_bus`); a known electric carrier or the site bus's own is."""
     from services.adequacy.site_peak import NON_ELECTRIC_CARRIERS, bus_carrier, electric_bus
     from services.results.energy_flows import _is_energy_unit
 
-    words = bus_carrier(n, bus).casefold().split()
-    other = _NOT_ELECTRICITY | {c.casefold() for c in NON_ELECTRIC_CARRIERS}
-    if not electric_bus(n, bus) or (words and words[0] in other):
+    words = set(re.split(r"[^a-z0-9]+", bus_carrier(n, bus).casefold()))
+    if not electric_bus(n, bus) or words & (_NOT_ELECTRICITY | {c.casefold() for c in NON_ELECTRIC_CARRIERS}):
         return False
     unit = n.buses.at[bus, "unit"] if "unit" in n.buses.columns else ""
     unit = "" if pd.isna(unit) else str(unit).strip()
     if unit.casefold() in _MASS_OR_VOLUME or unit.casefold().endswith("th"):    # MW_th: heat
         return False
-    return True if _is_energy_unit(unit) else None
+    return True if _is_energy_unit(unit) and _lp._electric_bus_test(n, parsed)(bus) else None
+
+
+def _output_buses(n, link: str) -> list[str]:
+    """The buses a Link delivers to: a port with a negative efficiency draws."""
+    row = n.links.loc[link]
+    return [str(row[f"bus{k}"]) for k in range(1, 5)
+            if str(row.get(f"bus{k}", "") or "") in n.buses.index
+            and not row.get("efficiency" if k == 1 else f"efficiency{k}", 1.0) < 0]
+
+
+def _other_output(n, parsed, owned) -> set[tuple[str, str]]:
+    """The owned units that make something else than electricity (a boiler, an electrolyser, a
+    hydrogen store), except the supply of a fuel an owned Link turns into electricity: its cost is
+    that electricity's (`TemplateLine.other_output`)."""
+    fuel = {str(n.links.at[k, "bus0"]) for k in _lp.site_generating_links(n, parsed) if ("Link", k) in owned}
+    out = set()
+    for comp, name in owned:
+        df = n.static(comp)
+        if name not in df.index:
+            continue
+        buses = _output_buses(n, name) if comp == "Link" else [str(df.at[name, "bus"])] if "bus" in df else []
+        if buses and all(_makes_electricity(n, parsed, b) is False for b in buses) and \
+                not (comp == "Generator" and buses[0] in fuel):
+            out.add((comp, name))
+    return out
 
 
 def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) -> dict[str, float | None]:
@@ -747,13 +775,20 @@ def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) ->
     for g, mwh in generation.items():
         if g not in n.generators.index or g in shed or generator_role(n, g)[0]:
             continue
-        electric = _makes_electricity(n, str(n.generators.at[g, "bus"]))
+        electric = _makes_electricity(n, parsed, str(n.generators.at[g, "bus"]))
         if electric is not False:
             out[g] = mwh if electric else None
+    ports = _lp.site_generating_ports(n, parsed)
     links = _lp.site_link_generation(n, parsed, lambda k: getattr(n.links_t, f"p{k}", None))
     w = n.snapshot_weightings.objective.to_numpy(dtype=float)[mask]
     for name in links.columns:
-        if ("Link", name) in owned:
+        # Its ports are chosen by the carrier alone, so their buses' units are read here.
+        kinds = {_makes_electricity(n, parsed, str(n.links.at[name, f"bus{k}"])) for k in ports[name]}
+        if ("Link", name) not in owned or kinds == {False}:
+            continue
+        if kinds != {True}:
+            out[name] = None
+        else:
             v = links[name].to_numpy(dtype=float)[mask]
             out[name] = None if np.isnan(v).any() else float((w * np.clip(v, 0.0, None)).sum())
     return out
@@ -2756,6 +2791,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         gens[_key(p)] = _generation(n, result_df, sorted(owner_gens), m)
         site_total[_key(p)] = _site_generation(n, parsed, result_df, m)
         electricity[_key(p)] = _electricity(n, parsed, owned, gens[_key(p)], m)
+    other_output = _other_output(n, parsed, owned)
     accs: dict[str, dict[str, _Acc]] = {}
     actual: dict[str, list[TemplateLine]] = {}
     for p in periods:
@@ -2766,7 +2802,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
-                                    flags=flags)
+                                    other_output=other_output, flags=flags)
     if side_only:
         return _Side(inputs=inputs, accs=accs, actual=actual, electricity=electricity)
 
@@ -2992,6 +3028,8 @@ def _canon(o):
         # E5-02 likewise: a line that buys no product, a hand case's templates, an analytic basis.
         if isinstance(o, TemplateLine) and not o.product:
             del out["product"]
+        if isinstance(o, TemplateLine) and not o.other_output:
+            del out["other_output"]
         if isinstance(o, Template) and o.electricity_mwh is None:
             del out["electricity_mwh"]
         if isinstance(o, FinanceCase) and not o.new_capacity_share:

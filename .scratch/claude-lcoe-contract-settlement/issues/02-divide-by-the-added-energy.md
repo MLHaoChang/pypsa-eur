@@ -93,7 +93,10 @@ The code is `services/finance/added_energy.py`; the finance conditions above and
 - The limit is 5 % of the new capacity's own output; where no new capacity runs, 5 % of all own output. "New" is capacity the comparison site lacks, never a unit that stands idle there.
 - Only electricity counts, on `site_peak.electric_bus` plus the unit of the bus: no heat, steam, hydrogen, ammonia, ore, product buy-in, shortfall or load shedding. Fuel cells and CHP Links count through `site_link_generation`.
 - The bill with bought energy and network, the bought products and the CO2 are each netted before an increase counts.
-- A reason stands in one sentence on the screen and in the workbook, the report and the chat. An unknown generation names its unit.
+- The O&M and fuel of a unit that makes no electricity (a boiler, an electrolyser) count only where they rise: their saving is value. The supply of a fuel that an owned Link turns into electricity stays with the electricity.
+- A carrier or bus unit the app does not know gives no figure, also at the output of a Link.
+- Differs from plan 5: with a comparison site the lifecycle cost has no figure per MWh. Its total leaves savings out line by line, so no energy covers the same units (a hand case gave 575 where the LCOE gave 254). No screen or report reads that figure; the total is unchanged.
+- A reason stands in one sentence on the screen, on the headline card and in the workbook, the report and the chat. An unknown generation names its unit.
 
 Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templates. NPV and IRR are equal in all of them:
 

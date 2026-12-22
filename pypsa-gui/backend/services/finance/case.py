@@ -94,6 +94,9 @@ class TemplateLine:
     # A product the site buys (an ammonia buy-in, the comparison site's hydrogen): a saving of it
     # is value, while a saving of the units' own fuel lowers the cost of the electricity (E5-02).
     product: bool = False
+    # The O&M or fuel of an owner's unit that makes no electricity (a boiler, an electrolyser):
+    # its saving is value and no lower cost of the electricity (E5-02).
+    other_output: bool = False
     # The line's own money year (None = its template's): P2 indexes contract
     # prices to the period year but not tariffs, connection fees, export
     # prices or costs, so a multi-period adapter states those in the base year
@@ -656,10 +659,10 @@ class FinanceCase:
     # `degradation.apply`): its fade by year and the life it set on the fading
     # part (already in `assets`). Empty without cycling, and then left out of
     # the case hash.
+    degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
     # The share of each generating unit's capacity the comparison site lacks (E5-02: 1 a new
     # unit, 0 one it has). A unit not named is new: the analytic comparison site has none.
-    new_capacity_share: dict[str, float] = field(default_factory=dict)
-    degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
+    new_capacity_share: dict[str, float] = field(default_factory=dict, kw_only=True)
     # K4 (party board): each participant other than the owner, with None when
     # all its ledger lines run with the owner (its value is the owner case's
     # cash with it, negated) or the reason it cannot be read from this case.
