@@ -1,6 +1,6 @@
 # Chat panel ⚙ popover is clipped at the right edge
 
-Status: ready-for-agent
+Status: done (#2434)
 Severity: major
 Area: chat (walkthrough e2e-2026-12-09)
 

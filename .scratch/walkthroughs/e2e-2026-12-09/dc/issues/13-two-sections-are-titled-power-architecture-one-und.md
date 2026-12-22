@@ -1,6 +1,6 @@
 # Two sections are titled 'Power architecture' one under the other
 
-Status: needs-triage
+Status: done (#2689)
 Severity: polish
 Area: dc (walkthrough e2e-2026-12-09), step: Grid study (Expert)
 

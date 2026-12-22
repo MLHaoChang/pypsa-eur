@@ -39,7 +39,7 @@ export default function RescaleDialog({ previews, blocked, onAccept, onDecline }
       open
       onClose={onDecline}
       title="Line lengths changed"
-      panelClassName="bg-bg rounded-xl shadow-2xl w-[620px] max-w-[95vw] overflow-hidden"
+      panelClassName="bg-bg rounded-xl shadow-2xl w-[620px] max-w-[95vw] overflow-hidden border border-border"
     >
       <div className="p-4 text-xs text-text">
         {previews.length > 0 && (

@@ -110,7 +110,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
       {act && <h3 className="text-[13px] font-semibold mb-1">Frequency cuts</h3>}
       {cuts.isError && <p className="text-[12px] text-danger">{errorText(cuts.error)}</p>}
       {shown?.state === 'unreadable' && (
-        <div data-testid="cuts-unreadable"><ResultState state="unavailable" reason="The cuts could not be read. Try again in a moment." /></div>
+        <div data-testid="cuts-unreadable"><ResultState state="read_failed" reason="The cuts could not be read. Try again in a moment." /></div>
       )}
       {data && <p className="text-[11.5px] text-muted mb-2" data-testid="cuts-limit">{data.limit.replace(/\bups_bridged\b/g, islandScenarioLabel('ups_bridged'))}</p>}
       {refusal && <p className="text-[12px] text-danger mb-2" data-testid="cuts-refusal">{refusal}</p>}
