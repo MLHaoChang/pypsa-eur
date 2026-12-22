@@ -72,7 +72,11 @@ HB_FIELDS = (
 PIN_BUILD_SHA256 = "0c6b98ae42fac96a14d808e93c7630a2f8fc4ca01d75b7afd05461fa678f0625"
 #: The ledger without the three rows REAL-RATE-1 reworded (the rate, and two measurements at it):
 #: the same hash on master 5e64adbe and after it.
-REAL_RATE_ROWS = ("discount rate", "unit commitment in planning", "wind and PV (existing fleet)")
+REAL_RATE_ROWS = (
+    "discount rate",
+    "unit commitment in planning",
+    "wind and PV (existing fleet)",
+)
 PIN_LEDGER_SHA256 = "7a56d976470574f044dc6d8989a60f6937f74791bd899f482e57bc87a1e0fe66"
 
 
