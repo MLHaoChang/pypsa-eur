@@ -123,6 +123,7 @@ def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
     for empty in ("rating", "quantity", "capex_eur", "library_id"):
         assert rows[empty].isna().all()
     assert set(rows["links_note"]) == {"Not judged: two links may be one connection."}
+    assert not [r["asset"] for r in schedule["rows"] if LINKS in r["governing"] and "links_note" not in r]
     # the reason once: the app shows it below the table
     assert {r["links_reason"] for r in schedule["rows"] if "links_note" in r} == {ce.cs.unstated_reason({"": ["grid_export", "grid_import"]})}
     assert set(rows["flag"]) == {"not_judged"} and rows["governing"].str.contains(LINKS).all()

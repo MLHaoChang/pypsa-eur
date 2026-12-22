@@ -833,6 +833,9 @@ def _not_judged(run: Path, spec: dict, rows: list) -> list:
                 flag="not_judged",
             )
             _say_links(r, "", cs.UNJUDGED_NOTE, pair)
+        if r["kind"] == "filter" and str(r["governing"]).startswith(cs.UNJUDGED_NOTE):
+            r["quantity"] = None
+            _say_links(r, "", cs.UNJUDGED_NOTE, unstated)
         if "links_note" in r:
             r["links_reason"] = cs.unstated_reason(unstated)
     return rows
