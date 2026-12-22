@@ -986,9 +986,7 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
 
     labels = [b[0] for b in period_blocks(n.snapshots)]
     if labels == ["ALL"]:
-        return {
-            "ALL": template_rbd(n, balance_of_plant=balance_of_plant, period="ALL")
-        }
+        return {"ALL": template_rbd(n, balance_of_plant=balance_of_plant, period="ALL")}
     out: dict = {}
     causes: dict = {}
     for p in labels:
