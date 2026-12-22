@@ -1635,7 +1635,20 @@ def test_the_row_uses_the_load_scaled_by_carrier():
         row_name(2035) in l and "≤ 144.0 MWh of 360.0 MWh electrical load" in l
         for l in rows
     ), rows
-    assert renewable_fraction(n)["fraction"] == pytest.approx(0.6, abs=1e-6)
+    # 2035 sets the sizes and just meets the target. 2030 runs on the same sizes and lands above it: the battery
+    # hands nothing over to 2035 (E1-02), which had brought both to 0.6.
+    got = {r["period"]: r["fraction"] for r in renewable_fraction(n)["per_period"]}
+    assert got == {
+        2030: pytest.approx(176 / 240, abs=1e-6),
+        2035: pytest.approx(0.6, abs=1e-6),
+    }
+    stored = n.storage_units_t.state_of_charge["bess"]
+    used = (
+        n.storage_units_t.p["bess"] / n.storage_units.at["bess", "efficiency_dispatch"]
+    )
+    for period in (2030, 2035):
+        before_first_hour = stored.loc[period].iloc[0] + used.loc[period].iloc[0]
+        assert before_first_hour == pytest.approx(stored.loc[period].iloc[-1])
 
 
 # ── GK F4 (R7): project load and bundle import drop an invalid target ────
