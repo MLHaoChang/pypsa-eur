@@ -45,9 +45,19 @@ Also: the two short marks, "Not decided" when the range contains the goal or som
 - **One home per value:** CO₂ limit and carbon-free target are already in today's goal editor, so they are edited here; CO₂ price and minimum renewable share are linked to Solver settings; a staged budget to Model horizon.
 - **Hybrid plant and concentrator** end as "not decided" until wind, solar, crushers and mills have failure data.
 
+## Campus diagram: answer of switches (3)
+
+The input shape works, with these changes. **Already in `oneline.tsx`:** a position is a word (`open`, `closed`, or the board a transfer switch stands on); a transfer switch feeds a board and has three positions; ring and boards on different rows. **Still to add:**
+
+- An element can have two states at once, and a switch itself can be `out`.
+- Two states for `position_fault_levels`: `above_rating` (board or switch) and `not_judged` (rating missing, or combination not calculated). Neither may look like a pass.
+- Series capacitor as a branch; a grid connection that is itself a normally open tie; names of interlocks, for the editor.
+
+It agrees to build `CampusOneLine.tsx` in its slice 8, with the state input from the start. That slice waits for slice 7 and UX. If the result page needs it earlier, whoever is first builds it to this input; the planning lead decides the order. Dead boards come with its slice 2b, fault levels per position with slice 3; neither is built.
+
 ## Who
 
-UX (66) session_01G7qCuo5vSsVxFTLKPHe9qg · planning lead (5) session_01G7qCukqg8wM8dZ9Wzxkox9 · switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH: has the diagram section and the three questions (fields, who builds it, transfer switch), no answer yet; its data model is `switches.md` on `claude/campus-switches-2` · P0's builder: session_01G7qCumcygiepC7zhDvnaNW does not take messages, so it has not heard of this version; ask the coordinator for the present one.
+UX (66) session_01G7qCuo5vSsVxFTLKPHe9qg · planning lead (5) session_01G7qCukqg8wM8dZ9Wzxkox9 · switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH: answered, see “Campus diagram” below; send it the head sha of the next version. Its data model is `switches.md` on `claude/campus-switches-2` · P0's builder: session_01G7qCumcygiepC7zhDvnaNW does not take messages, so it has not heard of this version; ask the coordinator for the present one.
 
 ## Checks
 
