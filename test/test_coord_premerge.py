@@ -68,7 +68,7 @@ GREEN = [
     ("completed", "success", "Unit"),
     ("completed", "skipped", "Docs"),
     ("completed", "success", "Changes"),
-    ("completed", "success", "GUI backend"),
+    ("completed", "success", "GUI backend (not run: no file in its filter changed)"),
     ("completed", "skipped", "GUI frontend"),
 ]
 WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "success")]
@@ -641,25 +641,33 @@ def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
     assert "RESULT: blocked" in res.stdout
 
 
+SUITE = [
+    ("completed", "success", name)
+    for name in (
+        "GUI backend",
+        "GUI backend shard 1/2",
+        "GUI backend shard 2/2",
+        "GUI backend pilot gate and QA drivers",
+    )
+]
+
+
 @pytest.mark.parametrize(
-    "row, ok",
+    "rows, ok",
     [
-        (("completed", "skipped", "GUI backend"), False),
-        (("completed", "success", "GUI backend (not run: changes unknown)"), False),
-        (
-            (
-                "completed",
-                "success",
-                "GUI backend (not run: no backend input changed)",
-            ),
-            True,
-        ),
+        (SUITE, True),
+        (SUITE[:1], False),
+        (SUITE[:2] + SUITE[3:], False),
+        ([("completed", "skipped", SUITE[0][2]), *SUITE[1:]], False),
+        ([("completed", "success", "GUI backend (not run: changes unknown)")], False),
+        ([GREEN[3]], True),
     ],
+    ids=["ran", "no-shards", "one-shard-missing", "skipped", "unknown", "not-needed"],
 )
-def test_a_backend_suite_that_did_not_run_is_no_pass(repos, row, ok):
+def test_a_backend_suite_that_did_not_run_is_no_pass(repos, rows, ok):
     remote, clone = repos
     publish_pr(remote, {"a.py": "a2\n"})
-    res = run(clone, runs=[r for r in GREEN if r[2] != "GUI backend"] + [row])
+    res = run(clone, runs=GREEN[:3] + GREEN[4:] + rows)
     assert (res.returncode == 0) is ok, res.stdout + res.stderr
     assert ("not created yet: GUI backend" in res.stdout) is not ok
 

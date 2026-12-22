@@ -8,6 +8,8 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
+import pytest
+
 COORD = Path(__file__).parents[1] / "scripts" / "coord"
 
 
@@ -26,6 +28,16 @@ def run(*names, status="completed"):
     return [(status, "success", n) for n in names]
 
 
+SHARDS = [f"GUI backend shard {i}/8" for i in range(1, 9)]
+SUITE = [*SHARDS, "GUI backend pilot gate and QA drivers", "GUI backend"]
+
+
+def with_row(name, status, conclusion):
+    """A full green set, with one check's row changed."""
+    rows = run("Changes", "GUI frontend", *SUITE)
+    return [(status, conclusion, n) if n == name else (s, c, n) for s, c, n in rows]
+
+
 def test_no_runs_requires_nothing():
     assert ci.missing([]) == []
 
@@ -42,37 +54,53 @@ def test_changes_running_requires_gui_checks():
 
 
 def test_changes_done_without_gui_checks():
-    assert ci.missing(run("Changes", "GUI backend")) == ["GUI frontend"]
+    assert ci.missing(run("Changes", *SUITE)) == ["GUI frontend"]
 
 
 def test_all_present():
-    assert ci.missing(run("Changes", "GUI backend", "GUI frontend")) == []
+    assert ci.missing(run("Changes", "GUI frontend", *SUITE)) == []
 
 
-def test_a_skipped_backend_check_is_missing():
-    runs = run("Changes", "GUI frontend") + [("completed", "skipped", "GUI backend")]
-    assert ci.missing(runs) == ["GUI backend"]
+def test_a_green_backend_check_whose_shards_were_all_skipped_is_refused():
+    # The checks of #3062 @d57a0a4e, a gridspine change, before CI ran the suite for it.
+    skipped = [
+        "GUI backend pilot gate and QA drivers",
+        "GUI backend shard ${{ matrix.shard }}/8",
+        "GUI frontend",
+    ]
+    runs = run("Changes", "GUI backend", "Guards", "Unit")
+    runs += [("completed", "skipped", n) for n in skipped]
+    assert ci.missing(runs) == [
+        "GUI backend shards",
+        "GUI backend pilot gate and QA drivers",
+    ]
 
 
-def test_a_failed_backend_check_is_present():
-    # premerge and ciwait report it as failed; it must not also read as missing.
-    runs = run("Changes", "GUI frontend") + [("completed", "failure", "GUI backend")]
-    assert ci.missing(runs) == []
+@pytest.mark.parametrize("name", SUITE)
+def test_one_missing_or_skipped_backend_check_is_refused(name):
+    full = run("Changes", "GUI frontend", *SUITE)
+    assert ci.missing([r for r in full if r[2] != name]) == [name]
+    assert ci.missing(with_row(name, "completed", "skipped")) == [name]
+
+
+@pytest.mark.parametrize("name", SUITE)
+def test_a_failed_or_running_backend_check_is_not_missing(name):
+    # premerge and ciwait report it as failed or running.
+    assert ci.missing(with_row(name, "completed", "failure")) == []
+    assert ci.missing(with_row(name, "in_progress", "-")) == []
 
 
 def test_not_needed_stands_in_for_the_backend_suite():
     assert ci.missing(run("Changes", "GUI frontend", ci.NOT_NEEDED)) == []
     unknown = "GUI backend (not run: changes unknown)"
-    assert ci.missing(run("Changes", "GUI frontend", unknown)) == ["GUI backend"]
+    assert "GUI backend" in ci.missing(run("Changes", "GUI frontend", unknown))
 
 
-def test_the_template_copy_is_the_same_file():
-    copy = (
-        Path(__file__).parents[1] / "templates/agent-coordination/files/scripts/coord"
-    )
-    assert (copy / "ci_required.py").read_text() == (
-        COORD / "ci_required.py"
-    ).read_text()
+def test_the_template_copies_are_the_same_files():
+    root = Path(__file__).parents[1]
+    copy = root / "templates/agent-coordination/files/scripts/coord"
+    for name in ("ci_required.py", "ciwait.sh"):
+        assert (copy / name).read_text() == (COORD / name).read_text()
 
 
 def test_cli_reads_tsv():

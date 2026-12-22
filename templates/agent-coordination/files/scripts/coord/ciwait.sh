@@ -36,8 +36,11 @@
 #                                  only the job's runner_id decides.
 #   TIMEOUT                        nothing hit within the limit (board mode: the
 #                                  limit passed; a PR line already printed stays)
-# A head with no check run yet, or without the "Changes", "GUI backend" or "GUI frontend"
-# check run (the main Test workflow has not created them yet), is not ready.
+# A head with no check run yet, or without the "Changes" or "GUI frontend" check run
+# (the main Test workflow has not created them yet), is not ready. Nor is one whose
+# backend suite is not accounted for: either "GUI backend", every "GUI backend shard
+# i/N" and the QA job ran, or the check is called "GUI backend (not run: no file in
+# its filter changed)" (ci_required.py).
 #
 # Environment: PREMERGE_REMOTE (default origin), PREMERGE_REPO (default
 # MLHaoChang/pypsa-eur), CIWAIT_INTERVAL (seconds, default 240).

@@ -52,7 +52,7 @@ jobs:
           gui_backend:
             - 'pypsa-gui/backend/**'
             - 'gridspine/**'
-            - 'tests/gridspine/fixtures/**'
+            - 'tests/gridspine/**'
             - 'pypsa-gui/.gitignore'
             - 'pypsa-gui/CHATBOT.md'
             - 'pypsa-gui/CONTEXT.md'
@@ -201,8 +201,8 @@ jobs:
   #                        once, beside the shards
   #   gui-backend          "GUI backend", the check premerge.sh and the sessions
   #                        look for: green only if every job above is. It has that
-  #                        name only when the suite ran. With no backend input
-  #                        changed it says "not run" instead of passing as a run
+  #                        name only when the suite ran. With no file in the
+  #                        `gui_backend` filter changed it says "not run" instead of passing as a run
   #                        (#3038 merged that way and broke master).
   gui-backend-tests:
     name: GUI backend shard ${{ matrix.shard }}/8
@@ -314,7 +314,7 @@ jobs:
   gui-backend:
     name: >-
       ${{ needs.changes.outputs.gui_backend == 'true' && 'GUI backend'
-      || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no backend input changed)'
+      || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no file in its filter changed)'
       || 'GUI backend (not run: changes unknown)' }}
     needs: [changes, gui-backend-tests, gui-backend-qa]
     if: ${{ !cancelled() }}
@@ -323,7 +323,7 @@ jobs:
     steps:
     - name: Skip - no backend changes
       if: needs.changes.result == 'success' && needs.changes.outputs.gui_backend != 'true'
-      run: echo "Not run - this change touches no file the backend tests depend on"
+      run: echo "Not run - no file in the gui_backend filter changed"
 
     - name: Require every shard and the QA job
       if: needs.changes.result != 'success' || needs.changes.outputs.gui_backend == 'true'
