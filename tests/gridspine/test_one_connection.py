@@ -15,6 +15,7 @@ import pypsa
 import pytest
 import yaml
 
+from gridspine.drivers import campus_study
 from gridspine.drivers.campus_study import (
     CAMPUS_MANIFEST,
     COMPLIANCE_CSV,
@@ -150,6 +151,16 @@ def test_a_link_that_runs_backwards_counts_in_that_direction():
     )
 
 
+def test_a_link_that_runs_both_ways_counts_in_both():
+    n = plant()
+    n.links.loc[["grid_import", "grid_export"], "p_nom"] = [100.0, 30.0]
+    n.links.loc["grid_import", "p_min_pu"] = -0.5  # 100 MW in, 80 MW out
+    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    assert cable["max_i_ka"]["value"] == pytest.approx(
+        100.0 / SIZING_PF / (np.sqrt(3) * 110.0)
+    )
+
+
 def test_the_hourly_limits_of_a_link_are_read_before_its_fixed_ones():
     n = plant()
     n.links.loc[
@@ -216,6 +227,8 @@ def test_one_text_on_a_link_to_another_carrier_is_refused():
         n.links.loc[x, PHYSICAL_CONNECTION] = "x"
     with pytest.raises(ContractError, match="same two electrical buses"):
         draft_campus(n)
+    n.links.loc["ely2", PHYSICAL_CONNECTION] = ""  # a text of its own joins nothing
+    draft_campus(n)
 
 
 @pytest.mark.parametrize("alone", ["", "a"])
@@ -238,6 +251,8 @@ def test_the_open_tie_rating_counts_one_connection_once():
     n.links[PHYSICAL_CONNECTION] = ["a", "b"]
     assert _open_tie_rating(n, "grid") == 90.0
     assert draft_campus(n).spec["campus"]["pcc"]["p_connection_mw"]["value"] == 90.0
+    n.links["p_nom"] = 0.0
+    assert _open_tie_rating(n, "grid") is None
 
 
 # ── what the project does not say, or says differently now ─────────────────
@@ -247,6 +262,10 @@ def test_the_open_tie_rating_counts_one_connection_once():
 def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
     d = draft_campus(plant(texts))
     assert len(d.spec["campus"]["cables"]) == 2
+    # one text alone says nothing: both cables stay open
+    assert set(unstated_connections(plant(texts), d.spec)) == set(
+        d.spec["campus"]["cables"]
+    )
     assert [s for s in d.skipped if "opposite directions" in s] == [
         "The project does not say whether the links “grid_export” and “grid_import” are one connection. They join the "
         "same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If "
@@ -263,6 +282,7 @@ def test_the_reason_names_five_pairs_once_each_and_counts_the_rest(pairs):
         "the project does not say whether"
     )
     assert ("And 1 more. The links of each pair join" in why) == (pairs == 6)
+    assert (" more." in why) == (pairs == 6)
     assert why.count("“a1” and “b1”") == 1 and ("“a5”" in why) is False
 
 
@@ -335,6 +355,14 @@ def test_a_second_cable_added_by_hand_to_a_stated_connection_is_no_pair():
     }
     check_connections(n, spec)
     assert unstated_connections(n, spec) == {}
+
+
+def test_two_cables_for_one_and_the_same_link_are_no_disagreement():
+    n = plant(("a", "b"))
+    spec = draft_campus(n).spec
+    cables = spec["campus"]["cables"]
+    cables["SPARE"] = dict(next(iter(cables.values())))
+    check_connections(n, spec)
 
 
 def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
@@ -519,6 +547,44 @@ def test_a_run_prepared_before_the_pair_was_recorded_is_not_judged_either(tmp_pa
     size_campus(out)
     assert loading(out)[0]["status_as_is"] == "unknown"
     assert planning_campus(out)["not_judged"]
+
+
+@pytest.mark.parametrize("pair", ["cables", "transformers"])
+def test_a_compliance_row_drops_only_what_the_open_question_overrides(
+    monkeypatch, pair
+):
+    """The size recommended for a possible half and "passes ..." on an unjudged row go; every other figure stays."""
+    unstated = {"IMP": ["export", "import"], "EXP": ["export", "import"]}
+    campus = {pair: {"IMP": {}, "EXP": {}}}
+    monkeypatch.setattr(campus_study, "run_unstated", lambda run: unstated)
+    monkeypatch.setattr(
+        campus_study, "_run_campus_spec", lambda run: {"campus": campus}
+    )
+    ours = "EXP+IMP: 2 x 40 MVA recommended (now 20 MVA)"
+    other = "PARK: 1 x 25 MVA recommended (now 16 MVA)"
+    rows = {
+        "transformer_loading": f"EXP+IMP: 90 %; {ours}; {other}",
+        "pcc_reactive": "passes within the solver tolerance; 3 Mvar",
+        "switchgear": "passes on its rating; every bus",
+        "pcc_voltage": "passes at every hour",
+    }
+    table = pd.DataFrame({"check": list(rows), "detail": list(rows.values())})
+    table[["status_as_is", "status_with_measures"]] = "pass"
+    out = campus_study._compliance_not_judged(None, table).set_index("check")
+    status, detail = out["status_as_is"].to_dict(), out["detail"].to_dict()
+    assert detail["pcc_reactive"].endswith("As drawn: 3 Mvar")
+    assert detail["switchgear"].startswith(rows["switchgear"])
+    assert detail["pcc_voltage"] == rows["pcc_voltage"]
+    assert status["switchgear"] == status["pcc_voltage"] == "pass"
+    assert status["pcc_reactive"] == "unknown"
+    if pair == "cables":  # no transformer is half of the connection
+        assert status["transformer_loading"] == "pass"
+        assert detail["transformer_loading"] == rows["transformer_loading"]
+    else:
+        assert status["transformer_loading"] == "unknown"
+        assert detail["transformer_loading"].endswith(
+            f"As drawn: EXP+IMP: 90 %; {other}"
+        )
 
 
 def test_two_connections_stated_as_two_are_judged_as_drawn(tmp_path):
