@@ -18,9 +18,11 @@ import pypsa
 import pytest
 
 from routers.results import _result_df
+from services import ac_pf_service
 from services.ac_pf_service import run_ac_pf_stage
 from services.results import solved_hours
 from services.results.losses import compute_losses_summary
+from services.solver import pf_parts
 from services.solver_service import SolverConfig
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
@@ -398,3 +400,58 @@ def test_an_hour_without_a_solution_is_not_judged_against_the_rating():
     n = _two_buses([60, 150], 2)
     n.generators.at["g", "p_nom"] = 151.0
     assert _solve(n)["ac_pf_notes"]["above_rating"] == []
+
+
+def test_a_load_that_is_off_is_neither_unserved_nor_carried():
+    """The optimisation's record has a value for it too."""
+    n = _two_buses(60)
+    n.add("Load", "off", bus="b", p_set=25.0, active=False)
+    out = _solve(n)
+    assert n.loads_t.p["off"].iloc[0] == 25.0
+    assert out["ac_pf_notes"]["unserved"] is None
+    frames = out["ac_pf_results"]
+    assert frames["loads_t.p"]["d"].iloc[0] == pytest.approx(60)
+    assert frames["generators_t.p"]["g"].iloc[0] == pytest.approx(
+        60 + _line_loss(60), rel=1e-4
+    )
+
+
+def test_a_load_that_is_off_takes_no_share_of_what_is_short():
+    n = _short()
+    n.add("Load", "off", bus="b", p_set=25.0, active=False)
+    out = _solve(n)
+    assert out["ac_pf_results"]["loads_t.p"]["d"].iloc[0] == pytest.approx(15)
+    assert out["ac_pf_notes"]["unserved"] == {
+        "hours": 1,
+        "peak_mw": pytest.approx(5),
+        "carried_mw": 0,
+    }
+
+
+def test_a_bus_behind_a_transformer_is_short_of_what_the_optimisation_left():
+    n = _short()
+    n.add("Bus", "c", v_nom=20.0)
+    n.add("Transformer", "t", bus0="b", bus1="c", x=0.1, r=0.01, s_nom=50)
+    n.loads.at["d", "bus"] = n.generators.at["voll_slack_d", "bus"] = "c"
+    out = _solve(n)
+    assert out["ac_pf_results"]["loads_t.p"]["d"].iloc[0] == pytest.approx(15)
+    assert out["ac_pf_notes"]["unserved"]["peak_mw"] == pytest.approx(5)
+    assert out["ac_pf_notes"]["no_balance"] == 0
+
+
+def test_a_link_that_is_off_delivers_nothing_to_the_balancing_bus():
+    n = _fed_by_a_link([60])
+    n.add("Link", "off", bus0="grid", bus1="far", p_nom=500, active=False)
+    n.links_t.p_set = pd.DataFrame({"poc": 60.0, "off": 400.0}, index=n.snapshots)
+    parts = pf_parts._delivered(n)
+    assert parts.to_dict() == {"grid": 0.0, "far": 0.0, "site": 60.0}
+
+
+def test_a_generator_that_the_optimisation_put_above_its_rating_is_not_named():
+    n = _two_buses(60)
+    n.optimize(solver_name="highs")
+    n.generators.at["g", "p_nom"] = 50.0
+    lp = n.generators_t.p.copy()
+    assert ac_pf_service._above_rating(n, lp, [True]) == []
+    (over,) = ac_pf_service._above_rating(n, lp - 1.0, [True])
+    assert (over["generator"], over["worst_mw"], over["limit_mw"]) == ("g", 60.0, 50.0)

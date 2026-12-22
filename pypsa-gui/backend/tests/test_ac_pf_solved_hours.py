@@ -86,9 +86,10 @@ def test_the_curve_of_a_bus_stops_where_the_flow_has_no_solution(client, site):
     assert [round(v) for v in curves["lopf"]] == [60, 150, 60]
 
 
-def test_a_saved_project_that_is_not_open_reads_the_same(client, site):
-    """The run queue shows a project's results without opening it."""
-    _solved_in(client, _two_buses([60, 150], 2), "queued", site)
+@pytest.mark.parametrize("load", [120, 150])
+def test_a_saved_project_that_is_not_open_reads_the_same(client, site, load):
+    """The run queue shows a project's results without opening it. The failed flow at 120 MW leaves a number."""
+    _solved_in(client, _two_buses([60, load], 2), "queued", site)
     client.post("/api/simulation/run_ac_pf")
     _wait_idle(client)
     client.post("/api/projects/queued", params={"force": True}).raise_for_status()
@@ -100,7 +101,7 @@ def test_a_saved_project_that_is_not_open_reads_the_same(client, site):
 
     solved, unsolved = g("ac_pf")
     assert solved > 60 and unsolved is None
-    assert g("lopf") == pytest.approx([60, 150])
+    assert g("lopf") == pytest.approx([60, load])
 
 
 def test_without_a_solved_hour_there_is_no_figure(client, site):

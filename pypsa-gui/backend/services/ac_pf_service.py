@@ -434,6 +434,7 @@ def _fix_served_load(n) -> dict:
     entered = n.get_switchable_as_dense("Load", "p_set")
     load = n.loads_t.p.reindex(index=n.snapshots, columns=n.loads.index)
     load = load.where(load.notna(), entered)
+    load.loc[:, ~n.loads["active"].astype(bool)] = 0.0  # a load that is off has a value in the record too
     bus, drawn = n.loads["bus"], load.clip(lower=0.0)
     at_bus = drawn.T.groupby(bus).sum().T
     balance = _shortage_by_bus(n, load)
@@ -443,7 +444,7 @@ def _fix_served_load(n) -> dict:
     short = balance.reindex(columns=at_bus.columns)
     share = (1.0 - short / at_bus.where(at_bus > 0)).clip(0.0, 1.0).fillna(1.0)
     served = load * share[bus].set_axis(n.loads.index, axis=1).where(load > 0, 1.0)
-    changed = (served - entered).abs() > _BALANCE_TOL_MW
+    changed = ((served - entered).abs() > _BALANCE_TOL_MW) & n.loads["active"].astype(bool)
     if changed.any(axis=None):
         ratio = (served / entered.where(entered != 0)).fillna(1.0)
         n.loads_t.q_set = n.get_switchable_as_dense("Load", "q_set") * ratio
