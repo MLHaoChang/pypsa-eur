@@ -25,6 +25,18 @@ TID = "eh_datacenter_staged"
 YEARS = [2027, 2030, 2035]
 
 
+def _without_technology(n):
+    """A copy of ``n`` without the priced candidates' ``eh_technology`` label
+    (DC 21 M1), so a build gives master's digest; test_dc21_template_technology
+    pins the column itself."""
+    n = n.copy()
+    for frame in ("generators", "storage_units", "links"):
+        df = getattr(n, frame)
+        if "eh_technology" in df.columns:
+            df.drop(columns="eh_technology", inplace=True)
+    return n
+
+
 def _digest(n) -> str:
     """A build's fingerprint that does not depend on the pandas or PyPSA
     version: only the attributes that differ from PyPSA's defaults, numbers
@@ -102,7 +114,8 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    assert _digest(n) == "2004dc56808b820a"
+    # DC 21 M1: without the `eh_technology` label, master's digest.
+    assert _digest(_without_technology(n)) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):

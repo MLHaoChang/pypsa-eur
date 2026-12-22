@@ -91,7 +91,44 @@ def _own_custom_columns(cls: str) -> list[str]:
     from services.asset_schema.schema import part_columns
 
     flag = [FLAG_COL] if cls == "Generator" else []
-    return list(dict.fromkeys([*part_columns(cls), *eh_columns_for(cls), *flag]))
+    return list(
+        dict.fromkeys(
+            [*part_columns(cls), *eh_columns_for(cls), *flag, *_technology_column(cls)]
+        )
+    )
+
+
+def _technology_column(cls: str) -> list[str]:
+    """DC 21 M1: the candidate's pack technology, on the classes a mix holds,
+    so a workbook round trip keeps what the mix classifier reads."""
+    from services.study_chain import mix as M
+
+    return [M.TECHNOLOGY] if cls in {c for c, *_ in M._FRAMES} else []
+
+
+def refuse_bad_technology(n, unchanged: str = "") -> None:
+    """DC 21 M1e on import: a technology the single edit would refuse
+    (``mix.technology_problem``) refuses the whole import; a blank cell reads
+    as blank."""
+    from services.study_chain import mix as M
+
+    L = _gs()[0]
+    for cls, *_ in M._FRAMES:
+        frame = n.static(cls)
+        if M.TECHNOLOGY not in frame.columns:
+            continue
+        col = frame[M.TECHNOLOGY].map(M._text)
+        for name, v in col.items():
+            if problem := M.technology_problem(v):
+                raise HTTPException(
+                    422,
+                    {
+                        "error_kind": "invalid_edit_value",
+                        "message": f"{L.SHEET_OF[cls]} · {M.TECHNOLOGY}: “{name}”: "
+                        f"{problem}.{unchanged or ' Nothing was imported.'}",
+                    },
+                )
+        frame[M.TECHNOLOGY] = col.astype(object)
 
 
 def form_columns() -> dict[str, list[str]]:
@@ -191,8 +228,14 @@ def _write(n, sidecars: dict | None, *, template: bool) -> bytes:
         # DC study chain 03), which a project export still carries where a row holds them.
         from services.asset_schema.fields import pack_only_part_columns
 
+        # Nor the mix's technology label (DC 21 M1), which the templates stamp.
         custom = {
-            cls: [c for c in cols if c not in pack_only_part_columns(cls)]
+            cls: [
+                c
+                for c in cols
+                if c not in pack_only_part_columns(cls)
+                and c not in _technology_column(cls)
+            ]
             for cls, cols in custom.items()
         }
     return _gs()[2].write_workbook(
@@ -410,6 +453,7 @@ def prepare(data: bytes, filename: str | None, *, new_project: bool) -> Prepared
     _refuse_reserved_buses(n)
     _refuse_invalid_names(n)
     refuse_bad_form_values(n, unchanged)
+    refuse_bad_technology(n, unchanged)
     res.report.warnings.extend(refuse_bad_fuel_curves(n, unchanged))
     # A new project's sidecars are checked here, before any row exists (all or nothing).
     checked = _new_project_sidecars(res.sidecars) if new_project else (None, "", 0)

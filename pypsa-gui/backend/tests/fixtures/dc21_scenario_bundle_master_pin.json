@@ -1,0 +1,1959 @@
+{
+ "base_meta_keys": [
+  "bus_count",
+  "condition",
+  "created_at",
+  "eh_study_done",
+  "has_results",
+  "last_saved",
+  "lp_dispatch_saved",
+  "network_revision",
+  "objective",
+  "parent_project",
+  "scenario_bundle",
+  "scenario_description",
+  "scenario_type",
+  "snapshot_count",
+  "solve_time",
+  "user_ts_count"
+ ],
+ "fork_meta": [
+  {
+   "owner_bundle_base": "<id 1>",
+   "owner_bundle_id": "<id 2>",
+   "parent_project": "Tool Baseline",
+   "scenario_description": "Scenario bundle future 1: load \u00d71",
+   "scenario_overrides": {
+    "load_growth": 1.0
+   },
+   "scenario_type": "scenario",
+   "study_chain": {
+    "records": {
+     "inputs": {
+      "artefacts": [],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.0
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/load_growth": "f6930673276fb8deb52ff9346dff6115121d578b1c2de03c32f8289913622c62"
+       },
+       "network": null,
+       "upstream": {}
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "inputs",
+      "status": "done"
+     },
+     "load": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 1>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "load",
+      "status": "skipped"
+     },
+     "planning": {
+      "artefacts": [
+       {
+        "id": "scenario_bundle_result.json#<id 3>",
+        "kind": "table",
+        "label": "Lifecycle cost"
+       }
+      ],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.0
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "basis": {
+        "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd",
+        "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+        "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+        "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+       },
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/load_growth": "f6930673276fb8deb52ff9346dff6115121d578b1c2de03c32f8289913622c62"
+       },
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 2>",
+        "ram": "<digest 3>",
+        "time_base": "<digest 4>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "planning",
+      "status": "done"
+     },
+     "ram": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "basis": {
+        "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd"
+       },
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 1>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "No firm floor is held: the study basis and the scenario give no availability target.",
+      "stage": "ram",
+      "status": "skipped"
+     },
+     "time_base": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 2>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "time_base",
+      "status": "skipped"
+     }
+    },
+    "schema_version": 1
+   }
+  },
+  {
+   "owner_bundle_base": "<id 1>",
+   "owner_bundle_id": "<id 2>",
+   "parent_project": "Tool Baseline",
+   "scenario_description": "Scenario bundle future 2: load \u00d71.2",
+   "scenario_overrides": {
+    "load_growth": 1.2
+   },
+   "scenario_type": "scenario",
+   "study_chain": {
+    "records": {
+     "inputs": {
+      "artefacts": [],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.2
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/load_growth": "3e8ac8e8469b9bf96f7869ceb9245d61cc98da7b2953e948e2350724b43184b0"
+       },
+       "network": null,
+       "upstream": {}
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "inputs",
+      "status": "done"
+     },
+     "load": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 5>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "load",
+      "status": "skipped"
+     },
+     "planning": {
+      "artefacts": [
+       {
+        "id": "scenario_bundle_result.json#<id 3>",
+        "kind": "table",
+        "label": "Lifecycle cost"
+       }
+      ],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.2
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "basis": {
+        "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd",
+        "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+        "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+        "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+       },
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/load_growth": "3e8ac8e8469b9bf96f7869ceb9245d61cc98da7b2953e948e2350724b43184b0"
+       },
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 6>",
+        "ram": "<digest 7>",
+        "time_base": "<digest 8>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "planning",
+      "status": "done"
+     },
+     "ram": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "basis": {
+        "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd"
+       },
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 5>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "No firm floor is held: the study basis and the scenario give no availability target.",
+      "stage": "ram",
+      "status": "skipped"
+     },
+     "time_base": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 6>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "time_base",
+      "status": "skipped"
+     }
+    },
+    "schema_version": 1
+   }
+  },
+  {
+   "owner_bundle_base": "<id 1>",
+   "owner_bundle_id": "<id 2>",
+   "parent_project": "Tool Baseline",
+   "scenario_description": "Scenario bundle future 3: load \u00d71.5, availability target 0.99",
+   "scenario_overrides": {
+    "availability_target": 0.99,
+    "load_growth": 1.5
+   },
+   "scenario_type": "scenario",
+   "study_chain": {
+    "records": {
+     "inputs": {
+      "artefacts": [],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.5
+       },
+       {
+        "item": "Scenario availability target",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "fraction",
+        "value": 0.99
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/availability_target": "ba4e51767ae9febf092402fcde417d91b376e763662592c2859e5b29bd8f81f0",
+        "key:scenario/load_growth": "0a58d533f29f1b562615cb9d7e1ac03aa071d61cc7dfa33845a7e76ef81fb406"
+       },
+       "network": null,
+       "upstream": {}
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "inputs",
+      "status": "done"
+     },
+     "load": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 9>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "load",
+      "status": "skipped"
+     },
+     "planning": {
+      "artefacts": [
+       {
+        "id": "scenario_bundle_result.json#<id 3>",
+        "kind": "table",
+        "label": "Lifecycle cost"
+       }
+      ],
+      "assumptions": [
+       {
+        "item": "Scenario load growth factor",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "factor",
+        "value": 1.5
+       },
+       {
+        "item": "Scenario availability target",
+        "moves_result": true,
+        "provenance": "user",
+        "source": "scenario override",
+        "unit": "fraction",
+        "value": 0.99
+       }
+      ],
+      "constraints_out": [],
+      "inputs": {
+       "basis": {
+        "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+        "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+        "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+       },
+       "ledger": {
+        "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+        "key:scenario/availability_target": "ba4e51767ae9febf092402fcde417d91b376e763662592c2859e5b29bd8f81f0",
+        "key:scenario/load_growth": "0a58d533f29f1b562615cb9d7e1ac03aa071d61cc7dfa33845a7e76ef81fb406"
+       },
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 10>",
+        "ram": "<digest 11>",
+        "time_base": "<digest 12>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": null,
+      "stage": "planning",
+      "status": "done"
+     },
+     "ram": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "inputs": "<digest 9>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "No firm floor is held: there is no reliability diagram for this network.",
+      "stage": "ram",
+      "status": "skipped"
+     },
+     "time_base": {
+      "artefacts": [],
+      "assumptions": [],
+      "constraints_out": [],
+      "inputs": {
+       "ledger": {},
+       "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+       "upstream": {
+        "load": "<digest 10>"
+       }
+      },
+      "ran_at": "<ts>",
+      "reason": "no runner yet",
+      "stage": "time_base",
+      "status": "skipped"
+     }
+    },
+    "schema_version": 1
+   }
+  }
+ ],
+ "fork_meta_keys": [
+  [
+   "bus_count",
+   "condition",
+   "created_at",
+   "has_results",
+   "last_saved",
+   "objective",
+   "owner_bundle_base",
+   "owner_bundle_id",
+   "parent_project",
+   "scenario_description",
+   "scenario_overrides",
+   "scenario_type",
+   "snapshot_count",
+   "solve_time",
+   "study_chain",
+   "user_ts_count"
+  ],
+  [
+   "bus_count",
+   "condition",
+   "created_at",
+   "has_results",
+   "last_saved",
+   "objective",
+   "owner_bundle_base",
+   "owner_bundle_id",
+   "parent_project",
+   "scenario_description",
+   "scenario_overrides",
+   "scenario_type",
+   "snapshot_count",
+   "solve_time",
+   "study_chain",
+   "user_ts_count"
+  ],
+  [
+   "bus_count",
+   "condition",
+   "created_at",
+   "has_results",
+   "last_saved",
+   "objective",
+   "owner_bundle_base",
+   "owner_bundle_id",
+   "parent_project",
+   "scenario_description",
+   "scenario_overrides",
+   "scenario_type",
+   "snapshot_count",
+   "solve_time",
+   "study_chain",
+   "user_ts_count"
+  ]
+ ],
+ "get": {
+  "bundle": {
+   "bundle_id": "<id 2>",
+   "created_at": "<ts>",
+   "run": {
+    "failed": [],
+    "finished_at": "<ts>",
+    "job_id": "<id 4>",
+    "reason": null,
+    "run_id": "<id 3>",
+    "slot": 3,
+    "started_at": "<ts>",
+    "status": "done",
+    "steps": {
+     "1": {
+      "job_id": "<id 5>",
+      "notes": [
+       "No firm floor is held: the study basis and the scenario give no availability target."
+      ],
+      "status": "done"
+     },
+     "2": {
+      "job_id": "<id 6>",
+      "notes": [
+       "No firm floor is held: the study basis and the scenario give no availability target."
+      ],
+      "status": "done"
+     },
+     "3": {
+      "job_id": "<id 4>",
+      "notes": [
+       "No firm floor is held: there is no reliability diagram for this network."
+      ],
+      "status": "done"
+     }
+    }
+   },
+   "schema_version": 1,
+   "status": "ready"
+  },
+  "comparison": {
+   "judged": 3,
+   "rows": [
+    {
+     "cost": 100.0,
+     "judged_on": "judged on capacity planning with Load and load-side BESS, Time base and Reliability (RAM) not run",
+     "label": "Tool Baseline-future-1",
+     "option_id": "future-1",
+     "rank": 1,
+     "reason": null,
+     "skipped_stages": [
+      "Load and load-side BESS",
+      "Time base",
+      "Reliability (RAM)"
+     ]
+    },
+    {
+     "cost": 120.0,
+     "judged_on": "judged on capacity planning with Load and load-side BESS, Time base and Reliability (RAM) not run",
+     "label": "Tool Baseline-future-2",
+     "option_id": "future-2",
+     "rank": 2,
+     "reason": null,
+     "skipped_stages": [
+      "Load and load-side BESS",
+      "Time base",
+      "Reliability (RAM)"
+     ]
+    },
+    {
+     "cost": 150.0,
+     "judged_on": "judged on capacity planning with Load and load-side BESS, Time base and Reliability (RAM) not run",
+     "label": "Tool Baseline-future-3",
+     "option_id": "future-3",
+     "rank": 3,
+     "reason": null,
+     "skipped_stages": [
+      "Load and load-side BESS",
+      "Time base",
+      "Reliability (RAM)"
+     ]
+    }
+   ],
+   "rule": "Ranks the forks by lifecycle cost, lowest first. From each fork's own planning record. Judged 3 of 3 forks.",
+   "variant": "lowest_lifecycle_cost"
+  },
+  "forks": [
+   {
+    "chain": {
+     "basis": {
+      "basis": {
+       "boundary": {
+        "assets_in": [
+         "every component in the project network"
+        ],
+        "assets_out": [
+         "the public network beyond the point of connection"
+        ],
+        "grid_role": "grid_connected",
+        "poc": null
+       },
+       "criteria": {
+        "availability": {
+         "metric": "LOLE",
+         "note": "no availability target: the strong_grid pack gives none",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "h/yr",
+         "value": null
+        },
+        "cfe": {
+         "note": "no carbon-free energy target set in Goal: the share is reported, not judged.",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "%",
+         "value": null
+        },
+        "co2": {
+         "note": "no CO\u2082 limit set in Goal: emissions are reported, not judged",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "t/yr",
+         "value": null
+        },
+        "cost_basis": {
+         "note": "no money year set in the project's finance settings",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "EUR money year",
+         "value": null
+        },
+        "frequency_band": {
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "pass_rule": "within",
+         "source": "code",
+         "unit": "Hz",
+         "value": [
+          49.0,
+          51.0
+         ]
+        },
+        "poc_ramp": {
+         "note": "generic engineering placeholder; no public code sets a MW/min ramp for this profile",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "MW/min",
+         "value": 30.0
+        },
+        "pst": {
+         "note": "generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative planning level for short-term flicker severity Pst at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "Pst",
+         "value": 0.8
+        },
+        "thd": {
+         "note": "Generic placeholder until a real code is supplied. Uses the IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV. This value is not checked against the standard text. It is a planning level, not an emission limit allocated to this installation. 3 % is used as the limit.",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 3.0
+        },
+        "unbalance": {
+         "note": "generic engineering placeholder until a grid code is supplied: EN 50160 supply-voltage characteristic, negative-sequence unbalance up to 2 % (a network characteristic, not an emission limit allocated to this site)",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 2.0
+        },
+        "voltage_band": {
+         "note": "generic placeholder until a real code is supplied: +/-10 % at every voltage",
+         "pass_rule": "within",
+         "source": "user_choice",
+         "unit": "pu",
+         "value": [
+          0.9,
+          1.1
+         ]
+        }
+       },
+       "schema_version": 1
+      },
+      "default": true,
+      "defaults": {},
+      "grid_code_notes": {},
+      "held_by_grid_code": {},
+      "overridden": [],
+      "problem": null,
+      "set_aside": {}
+     },
+     "ledger": {
+      "compared": true,
+      "note": null
+     },
+     "network": {
+      "compared": true,
+      "note": null
+     },
+     "problems": [],
+     "readable": true,
+     "schema_version": 1,
+     "stages": [
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Inputs and assumptions",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.0
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/load_growth": "f6930673276fb8deb52ff9346dff6115121d578b1c2de03c32f8289913622c62"
+         },
+         "network": null,
+         "upstream": {}
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "inputs",
+        "status": "done"
+       },
+       "stage": "inputs",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Load and load-side BESS",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 1>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "load",
+        "status": "skipped"
+       },
+       "stage": "load",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Time base",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 2>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "time_base",
+        "status": "skipped"
+       },
+       "stage": "time_base",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [
+        "availability"
+       ],
+       "freshness": "fresh",
+       "label": "Reliability (RAM)",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "basis": {
+          "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd"
+         },
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 1>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "No firm floor is held: the study basis and the scenario give no availability target.",
+        "stage": "ram",
+        "status": "skipped"
+       },
+       "stage": "ram",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [
+        "availability",
+        "cfe",
+        "co2",
+        "cost_basis"
+       ],
+       "freshness": "fresh",
+       "label": "Capacity planning",
+       "problem": null,
+       "record": {
+        "artefacts": [
+         {
+          "id": "scenario_bundle_result.json#<id 3>",
+          "kind": "table",
+          "label": "Lifecycle cost"
+         }
+        ],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.0
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "basis": {
+          "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd",
+          "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+          "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+          "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+         },
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/load_growth": "f6930673276fb8deb52ff9346dff6115121d578b1c2de03c32f8289913622c62"
+         },
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 2>",
+          "ram": "<digest 3>",
+          "time_base": "<digest 4>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "planning",
+        "status": "done"
+       },
+       "stage": "planning",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Resilient dispatch",
+       "problem": null,
+       "record": null,
+       "stage": "dispatch",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Dynamics",
+       "problem": null,
+       "record": null,
+       "stage": "dynamics",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Report",
+       "problem": null,
+       "record": null,
+       "stage": "report",
+       "stale_because": [],
+       "status": "not_run"
+      }
+     ],
+     "started": true
+    },
+    "exists": true,
+    "name": "Tool Baseline-future-1",
+    "overrides": {
+     "load_growth": 1.0
+    },
+    "overrides_problem": null,
+    "project_id": "<id 7>",
+    "result": {
+     "artefact_id": "scenario_bundle_result.json#<id 3>",
+     "lifecycle_cost": {
+      "base_year": 2026,
+      "by_technology": {
+       "Generator:-": {
+        "capex": 0.0,
+        "fixed_opex": 0.0,
+        "fuel": 0.0,
+        "replacement": 0.0,
+        "unserved_energy": 0.0,
+        "variable_opex": 100.0
+       }
+      },
+      "by_term": {
+       "capex": 0.0,
+       "fixed_opex": 0.0,
+       "fuel": null,
+       "replacement": null,
+       "unserved_energy": 0.0,
+       "variable_opex": 100.0
+      },
+      "currency_year": null,
+      "degradation": {
+       "disclosed_as_ignored": [],
+       "expert": [],
+       "guided": []
+      },
+      "discount_rate": 0.0,
+      "energy_mwh_pv": null,
+      "excludes": [
+       "income and profit tax",
+       "financing (debt, equity return)",
+       "revenue",
+       "remaining value past the horizon"
+      ],
+      "flags": [],
+      "guided": [
+       {
+        "excludes": {
+         "replacement": "included in capital (the LP's annuity is paid in every period)"
+        },
+        "key": "capital",
+        "label": "Capital (annualised CAPEX and replacements)",
+        "value": 0.0
+       },
+       {
+        "key": "operation",
+        "label": "Operation and maintenance (incl. purchased electricity)",
+        "value": 100.0
+       },
+       {
+        "key": "fuel",
+        "label": "Fuel (excl. purchased electricity)",
+        "reason": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+        "value": null
+       },
+       {
+        "key": "unserved_energy",
+        "label": "Unserved energy",
+        "value": 0.0
+       }
+      ],
+      "horizon_years": null,
+      "levelised_per_mwh": null,
+      "presentation": "undiscounted sum over the plan",
+      "rate_basis": "real",
+      "rows": [
+       {
+        "amount": 100.0,
+        "present_value": 100.0,
+        "technology": "Generator:-",
+        "term": "variable_opex",
+        "year": 2026,
+        "years": 1.0
+       }
+      ],
+      "scope": "whole system",
+      "total": 100.0,
+      "unavailable": {
+       "fuel": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+       "replacement": "included in capital (the LP's annuity is paid in every period)"
+      },
+      "unserved_energy_basis": "VOLL \u00d7 unserved MWh (involuntary load shedding)"
+     },
+     "notes": [
+      "No firm floor is held: the study basis and the scenario give no availability target."
+     ],
+     "run_id": "<id 3>"
+    },
+    "slot": 1
+   },
+   {
+    "chain": {
+     "basis": {
+      "basis": {
+       "boundary": {
+        "assets_in": [
+         "every component in the project network"
+        ],
+        "assets_out": [
+         "the public network beyond the point of connection"
+        ],
+        "grid_role": "grid_connected",
+        "poc": null
+       },
+       "criteria": {
+        "availability": {
+         "metric": "LOLE",
+         "note": "no availability target: the strong_grid pack gives none",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "h/yr",
+         "value": null
+        },
+        "cfe": {
+         "note": "no carbon-free energy target set in Goal: the share is reported, not judged.",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "%",
+         "value": null
+        },
+        "co2": {
+         "note": "no CO\u2082 limit set in Goal: emissions are reported, not judged",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "t/yr",
+         "value": null
+        },
+        "cost_basis": {
+         "note": "no money year set in the project's finance settings",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "EUR money year",
+         "value": null
+        },
+        "frequency_band": {
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "pass_rule": "within",
+         "source": "code",
+         "unit": "Hz",
+         "value": [
+          49.0,
+          51.0
+         ]
+        },
+        "poc_ramp": {
+         "note": "generic engineering placeholder; no public code sets a MW/min ramp for this profile",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "MW/min",
+         "value": 30.0
+        },
+        "pst": {
+         "note": "generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative planning level for short-term flicker severity Pst at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "Pst",
+         "value": 0.8
+        },
+        "thd": {
+         "note": "Generic placeholder until a real code is supplied. Uses the IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV. This value is not checked against the standard text. It is a planning level, not an emission limit allocated to this installation. 3 % is used as the limit.",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 3.0
+        },
+        "unbalance": {
+         "note": "generic engineering placeholder until a grid code is supplied: EN 50160 supply-voltage characteristic, negative-sequence unbalance up to 2 % (a network characteristic, not an emission limit allocated to this site)",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 2.0
+        },
+        "voltage_band": {
+         "note": "generic placeholder until a real code is supplied: +/-10 % at every voltage",
+         "pass_rule": "within",
+         "source": "user_choice",
+         "unit": "pu",
+         "value": [
+          0.9,
+          1.1
+         ]
+        }
+       },
+       "schema_version": 1
+      },
+      "default": true,
+      "defaults": {},
+      "grid_code_notes": {},
+      "held_by_grid_code": {},
+      "overridden": [],
+      "problem": null,
+      "set_aside": {}
+     },
+     "ledger": {
+      "compared": true,
+      "note": null
+     },
+     "network": {
+      "compared": true,
+      "note": null
+     },
+     "problems": [],
+     "readable": true,
+     "schema_version": 1,
+     "stages": [
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Inputs and assumptions",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.2
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/load_growth": "3e8ac8e8469b9bf96f7869ceb9245d61cc98da7b2953e948e2350724b43184b0"
+         },
+         "network": null,
+         "upstream": {}
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "inputs",
+        "status": "done"
+       },
+       "stage": "inputs",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Load and load-side BESS",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 5>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "load",
+        "status": "skipped"
+       },
+       "stage": "load",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Time base",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 6>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "time_base",
+        "status": "skipped"
+       },
+       "stage": "time_base",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [
+        "availability"
+       ],
+       "freshness": "fresh",
+       "label": "Reliability (RAM)",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "basis": {
+          "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd"
+         },
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 5>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "No firm floor is held: the study basis and the scenario give no availability target.",
+        "stage": "ram",
+        "status": "skipped"
+       },
+       "stage": "ram",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [
+        "availability",
+        "cfe",
+        "co2",
+        "cost_basis"
+       ],
+       "freshness": "fresh",
+       "label": "Capacity planning",
+       "problem": null,
+       "record": {
+        "artefacts": [
+         {
+          "id": "scenario_bundle_result.json#<id 3>",
+          "kind": "table",
+          "label": "Lifecycle cost"
+         }
+        ],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.2
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "basis": {
+          "availability": "6e6e00884589f464a141da606a77cc657b951463728de836d9505cecad42eedd",
+          "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+          "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+          "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+         },
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/load_growth": "3e8ac8e8469b9bf96f7869ceb9245d61cc98da7b2953e948e2350724b43184b0"
+         },
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 6>",
+          "ram": "<digest 7>",
+          "time_base": "<digest 8>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "planning",
+        "status": "done"
+       },
+       "stage": "planning",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Resilient dispatch",
+       "problem": null,
+       "record": null,
+       "stage": "dispatch",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Dynamics",
+       "problem": null,
+       "record": null,
+       "stage": "dynamics",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Report",
+       "problem": null,
+       "record": null,
+       "stage": "report",
+       "stale_because": [],
+       "status": "not_run"
+      }
+     ],
+     "started": true
+    },
+    "exists": true,
+    "name": "Tool Baseline-future-2",
+    "overrides": {
+     "load_growth": 1.2
+    },
+    "overrides_problem": null,
+    "project_id": "<id 8>",
+    "result": {
+     "artefact_id": "scenario_bundle_result.json#<id 3>",
+     "lifecycle_cost": {
+      "base_year": 2026,
+      "by_technology": {
+       "Generator:-": {
+        "capex": 0.0,
+        "fixed_opex": 0.0,
+        "fuel": 0.0,
+        "replacement": 0.0,
+        "unserved_energy": 0.0,
+        "variable_opex": 120.0
+       }
+      },
+      "by_term": {
+       "capex": 0.0,
+       "fixed_opex": 0.0,
+       "fuel": null,
+       "replacement": null,
+       "unserved_energy": 0.0,
+       "variable_opex": 120.0
+      },
+      "currency_year": null,
+      "degradation": {
+       "disclosed_as_ignored": [],
+       "expert": [],
+       "guided": []
+      },
+      "discount_rate": 0.0,
+      "energy_mwh_pv": null,
+      "excludes": [
+       "income and profit tax",
+       "financing (debt, equity return)",
+       "revenue",
+       "remaining value past the horizon"
+      ],
+      "flags": [],
+      "guided": [
+       {
+        "excludes": {
+         "replacement": "included in capital (the LP's annuity is paid in every period)"
+        },
+        "key": "capital",
+        "label": "Capital (annualised CAPEX and replacements)",
+        "value": 0.0
+       },
+       {
+        "key": "operation",
+        "label": "Operation and maintenance (incl. purchased electricity)",
+        "value": 120.0
+       },
+       {
+        "key": "fuel",
+        "label": "Fuel (excl. purchased electricity)",
+        "reason": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+        "value": null
+       },
+       {
+        "key": "unserved_energy",
+        "label": "Unserved energy",
+        "value": 0.0
+       }
+      ],
+      "horizon_years": null,
+      "levelised_per_mwh": null,
+      "presentation": "undiscounted sum over the plan",
+      "rate_basis": "real",
+      "rows": [
+       {
+        "amount": 120.0,
+        "present_value": 120.0,
+        "technology": "Generator:-",
+        "term": "variable_opex",
+        "year": 2026,
+        "years": 1.0
+       }
+      ],
+      "scope": "whole system",
+      "total": 120.0,
+      "unavailable": {
+       "fuel": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+       "replacement": "included in capital (the LP's annuity is paid in every period)"
+      },
+      "unserved_energy_basis": "VOLL \u00d7 unserved MWh (involuntary load shedding)"
+     },
+     "notes": [
+      "No firm floor is held: the study basis and the scenario give no availability target."
+     ],
+     "run_id": "<id 3>"
+    },
+    "slot": 2
+   },
+   {
+    "chain": {
+     "basis": {
+      "basis": {
+       "boundary": {
+        "assets_in": [
+         "every component in the project network"
+        ],
+        "assets_out": [
+         "the public network beyond the point of connection"
+        ],
+        "grid_role": "grid_connected",
+        "poc": null
+       },
+       "criteria": {
+        "availability": {
+         "metric": "LOLE",
+         "note": "no availability target: the strong_grid pack gives none",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "h/yr",
+         "value": null
+        },
+        "cfe": {
+         "note": "no carbon-free energy target set in Goal: the share is reported, not judged.",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "%",
+         "value": null
+        },
+        "co2": {
+         "note": "no CO\u2082 limit set in Goal: emissions are reported, not judged",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "t/yr",
+         "value": null
+        },
+        "cost_basis": {
+         "note": "no money year set in the project's finance settings",
+         "pass_rule": "reported",
+         "source": "user_choice",
+         "unit": "EUR money year",
+         "value": null
+        },
+        "frequency_band": {
+         "cite": "EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1 (demand facilities); RfG Art. 13(1)(a) Table 2 (generating modules)",
+         "pass_rule": "within",
+         "source": "code",
+         "unit": "Hz",
+         "value": [
+          49.0,
+          51.0
+         ]
+        },
+        "poc_ramp": {
+         "note": "generic engineering placeholder; no public code sets a MW/min ramp for this profile",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "MW/min",
+         "value": 30.0
+        },
+        "pst": {
+         "note": "generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative planning level for short-term flicker severity Pst at HV-EHV; a planning level, not an emission limit allocated to this installation (margin overstated); not verified against the text here",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "Pst",
+         "value": 0.8
+        },
+        "thd": {
+         "note": "Generic placeholder until a real code is supplied. Uses the IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV. This value is not checked against the standard text. It is a planning level, not an emission limit allocated to this installation. 3 % is used as the limit.",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 3.0
+        },
+        "unbalance": {
+         "note": "generic engineering placeholder until a grid code is supplied: EN 50160 supply-voltage characteristic, negative-sequence unbalance up to 2 % (a network characteristic, not an emission limit allocated to this site)",
+         "pass_rule": "<=",
+         "source": "user_choice",
+         "unit": "%",
+         "value": 2.0
+        },
+        "voltage_band": {
+         "note": "generic placeholder until a real code is supplied: +/-10 % at every voltage",
+         "pass_rule": "within",
+         "source": "user_choice",
+         "unit": "pu",
+         "value": [
+          0.9,
+          1.1
+         ]
+        }
+       },
+       "schema_version": 1
+      },
+      "default": true,
+      "defaults": {},
+      "grid_code_notes": {},
+      "held_by_grid_code": {},
+      "overridden": [],
+      "problem": null,
+      "set_aside": {}
+     },
+     "ledger": {
+      "compared": true,
+      "note": null
+     },
+     "network": {
+      "compared": true,
+      "note": null
+     },
+     "problems": [],
+     "readable": true,
+     "schema_version": 1,
+     "stages": [
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Inputs and assumptions",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.5
+         },
+         {
+          "item": "Scenario availability target",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "fraction",
+          "value": 0.99
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/availability_target": "ba4e51767ae9febf092402fcde417d91b376e763662592c2859e5b29bd8f81f0",
+          "key:scenario/load_growth": "0a58d533f29f1b562615cb9d7e1ac03aa071d61cc7dfa33845a7e76ef81fb406"
+         },
+         "network": null,
+         "upstream": {}
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "inputs",
+        "status": "done"
+       },
+       "stage": "inputs",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Load and load-side BESS",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 9>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "load",
+        "status": "skipped"
+       },
+       "stage": "load",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Time base",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 10>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "no runner yet",
+        "stage": "time_base",
+        "status": "skipped"
+       },
+       "stage": "time_base",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": "fresh",
+       "label": "Reliability (RAM)",
+       "problem": null,
+       "record": {
+        "artefacts": [],
+        "assumptions": [],
+        "constraints_out": [],
+        "inputs": {
+         "ledger": {},
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "inputs": "<digest 9>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": "No firm floor is held: there is no reliability diagram for this network.",
+        "stage": "ram",
+        "status": "skipped"
+       },
+       "stage": "ram",
+       "stale_because": [],
+       "status": "skipped"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [
+        "cfe",
+        "co2",
+        "cost_basis"
+       ],
+       "freshness": "fresh",
+       "label": "Capacity planning",
+       "problem": null,
+       "record": {
+        "artefacts": [
+         {
+          "id": "scenario_bundle_result.json#<id 3>",
+          "kind": "table",
+          "label": "Lifecycle cost"
+         }
+        ],
+        "assumptions": [
+         {
+          "item": "Scenario load growth factor",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "factor",
+          "value": 1.5
+         },
+         {
+          "item": "Scenario availability target",
+          "moves_result": true,
+          "provenance": "user",
+          "source": "scenario override",
+          "unit": "fraction",
+          "value": 0.99
+         }
+        ],
+        "constraints_out": [],
+        "inputs": {
+         "basis": {
+          "cfe": "d7c766ab69350003803898ce96395ac0bcd99f7a1df1aede81c71b6ff1c228e6",
+          "co2": "eaea642c52e960935d2ea1080dd35688cdebd5b278ec719c5fa8ef75e288112d",
+          "cost_basis": "4740fd424f382f37b894ba24cca3253b651bd08bed5996f30046224890d31761"
+         },
+         "ledger": {
+          "item:scr_min": "ca631fa2320d46e10a8e3d0f4244fce21a8de8ac1073e5d6081b91fd0c336118",
+          "key:scenario/availability_target": "ba4e51767ae9febf092402fcde417d91b376e763662592c2859e5b29bd8f81f0",
+          "key:scenario/load_growth": "0a58d533f29f1b562615cb9d7e1ac03aa071d61cc7dfa33845a7e76ef81fb406"
+         },
+         "network": "641ece5155bf423c52441b44618c38e6904f98d906f073f09330a1ef03d67f00",
+         "upstream": {
+          "load": "<digest 10>",
+          "ram": "<digest 11>",
+          "time_base": "<digest 12>"
+         }
+        },
+        "ran_at": "<ts>",
+        "reason": null,
+        "stage": "planning",
+        "status": "done"
+       },
+       "stage": "planning",
+       "stale_because": [],
+       "status": "done"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Resilient dispatch",
+       "problem": null,
+       "record": null,
+       "stage": "dispatch",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Dynamics",
+       "problem": null,
+       "record": null,
+       "stage": "dynamics",
+       "stale_because": [],
+       "status": "not_run"
+      },
+      {
+       "attempt": null,
+       "criteria_judged": [],
+       "freshness": null,
+       "label": "Report",
+       "problem": null,
+       "record": null,
+       "stage": "report",
+       "stale_because": [],
+       "status": "not_run"
+      }
+     ],
+     "started": true
+    },
+    "exists": true,
+    "name": "Tool Baseline-future-3",
+    "overrides": {
+     "availability_target": 0.99,
+     "load_growth": 1.5
+    },
+    "overrides_problem": null,
+    "project_id": "<id 9>",
+    "result": {
+     "artefact_id": "scenario_bundle_result.json#<id 3>",
+     "lifecycle_cost": {
+      "base_year": 2026,
+      "by_technology": {
+       "Generator:-": {
+        "capex": 0.0,
+        "fixed_opex": 0.0,
+        "fuel": 0.0,
+        "replacement": 0.0,
+        "unserved_energy": 0.0,
+        "variable_opex": 150.0
+       }
+      },
+      "by_term": {
+       "capex": 0.0,
+       "fixed_opex": 0.0,
+       "fuel": null,
+       "replacement": null,
+       "unserved_energy": 0.0,
+       "variable_opex": 150.0
+      },
+      "currency_year": null,
+      "degradation": {
+       "disclosed_as_ignored": [],
+       "expert": [],
+       "guided": []
+      },
+      "discount_rate": 0.0,
+      "energy_mwh_pv": null,
+      "excludes": [
+       "income and profit tax",
+       "financing (debt, equity return)",
+       "revenue",
+       "remaining value past the horizon"
+      ],
+      "flags": [],
+      "guided": [
+       {
+        "excludes": {
+         "replacement": "included in capital (the LP's annuity is paid in every period)"
+        },
+        "key": "capital",
+        "label": "Capital (annualised CAPEX and replacements)",
+        "value": 0.0
+       },
+       {
+        "key": "operation",
+        "label": "Operation and maintenance (incl. purchased electricity)",
+        "value": 150.0
+       },
+       {
+        "key": "fuel",
+        "label": "Fuel (excl. purchased electricity)",
+        "reason": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+        "value": null
+       },
+       {
+        "key": "unserved_energy",
+        "label": "Unserved energy",
+        "value": 0.0
+       }
+      ],
+      "horizon_years": null,
+      "levelised_per_mwh": null,
+      "presentation": "undiscounted sum over the plan",
+      "rate_basis": "real",
+      "rows": [
+       {
+        "amount": 150.0,
+        "present_value": 150.0,
+        "technology": "Generator:-",
+        "term": "variable_opex",
+        "year": 2026,
+        "years": 1.0
+       }
+      ],
+      "scope": "whole system",
+      "total": 150.0,
+      "unavailable": {
+       "fuel": "included in operation (PyPSA's marginal cost holds fuel and variable O&M as one number)",
+       "replacement": "included in capital (the LP's annuity is paid in every period)"
+      },
+      "unserved_energy_basis": "VOLL \u00d7 unserved MWh (involuntary load shedding)"
+     },
+     "notes": [
+      "No firm floor is held: there is no reliability diagram for this network."
+     ],
+     "run_id": "<id 3>"
+    },
+    "slot": 3
+   }
+  ],
+  "override_bounds": {
+   "availability_target": [
+    0.9,
+    0.999999
+   ],
+   "fuel_price": [
+    0.1,
+    10.0
+   ],
+   "load_growth": [
+    0.5,
+    3.0
+   ]
+  },
+  "stress_members": [
+   "best",
+   "average",
+   "worst"
+  ]
+ },
+ "index": {
+  "bundle_id": "<id 2>",
+  "created_at": "<ts>",
+  "forks": [
+   {
+    "name": "Tool Baseline-future-1",
+    "overrides": {
+     "load_growth": 1.0
+    },
+    "project_id": "<id 7>",
+    "slot": 1
+   },
+   {
+    "name": "Tool Baseline-future-2",
+    "overrides": {
+     "load_growth": 1.2
+    },
+    "project_id": "<id 8>",
+    "slot": 2
+   },
+   {
+    "name": "Tool Baseline-future-3",
+    "overrides": {
+     "availability_target": 0.99,
+     "load_growth": 1.5
+    },
+    "project_id": "<id 9>",
+    "slot": 3
+   }
+  ],
+  "run": {
+   "failed": [],
+   "finished_at": "<ts>",
+   "job_id": "<id 4>",
+   "reason": null,
+   "run_id": "<id 3>",
+   "slot": 3,
+   "started_at": "<ts>",
+   "status": "done",
+   "steps": {
+    "1": {
+     "job_id": "<id 5>",
+     "notes": [
+      "No firm floor is held: the study basis and the scenario give no availability target."
+     ],
+     "status": "done"
+    },
+    "2": {
+     "job_id": "<id 6>",
+     "notes": [
+      "No firm floor is held: the study basis and the scenario give no availability target."
+     ],
+     "status": "done"
+    },
+    "3": {
+     "job_id": "<id 4>",
+     "notes": [
+      "No firm floor is held: there is no reliability diagram for this network."
+     ],
+     "status": "done"
+    }
+   }
+  },
+  "schema_version": 1,
+  "status": "ready"
+ }
+}

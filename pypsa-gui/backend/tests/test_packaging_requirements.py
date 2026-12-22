@@ -419,6 +419,20 @@ def test_the_spec_ships_the_figure_words_beside_their_loader():
     assert SOURCE.parts[-2:] == ("services", "figure_words.json") and SOURCE.is_file()
 
 
+def test_the_spec_ships_the_research_host_list_beside_its_loader():
+    """LG-21: `harness/providers/research_egress.py` reads `research_hosts.json`
+    beside itself; a frozen app without it refuses every research turn."""
+    from harness.providers.research_egress import HOSTS_FILE
+
+    text = SPEC.read_text(encoding="utf-8")
+    assert (
+        '(str(BACKEND / "harness" / "providers" / "research_hosts.json"), "harness/providers")'
+        in text
+    )
+    assert HOSTS_FILE.parts[-3:] == ("harness", "providers", "research_hosts.json")
+    assert HOSTS_FILE.is_file()
+
+
 def test_the_build_script_builds_the_project_templates_with_gridspine_reachable():
     """A fresh checkout ships no `network.nc` templates unless the build makes
     them, and the IEEE 39-bus one needs gridspine on the path to be built

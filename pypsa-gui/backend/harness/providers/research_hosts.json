@@ -1,0 +1,16 @@
+{
+  "version": "2026-12-21.1",
+  "hosts": [
+    "ec.europa.eu",
+    "eur-lex.europa.eu",
+    "eurostat.ec.europa.eu",
+    "joint-research-centre.ec.europa.eu",
+    "acer.europa.eu",
+    "www.entsoe.eu",
+    "transparency.entsoe.eu",
+    "www.iea.org",
+    "www.irena.org",
+    "ember-energy.org",
+    "www.iaea.org"
+  ]
+}

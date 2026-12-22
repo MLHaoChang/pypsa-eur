@@ -101,7 +101,7 @@ def _fork_view(db: DBSession, idx: dict, fork: dict, base_id: str) -> dict:
         probe = study_chain.network_probe(row.name, project_registry.registry_key(row))
         state = BC.comparison_state(fork_dir, row.name, probe)
     out["chain"] = state
-    overrides, problem = B.read_overrides(fork_dir)
+    overrides, problem = B.read_overrides(fork_dir, B.SCENARIO_READ_KEYS)
     out["overrides"] = overrides if overrides is not None else fork["overrides"]
     out["overrides_problem"] = problem
     out["result"] = BC.read_result(fork_dir)
@@ -150,6 +150,10 @@ def _view(db: DBSession, proj: AuthorizedProject, idx: dict | None) -> dict:
     for f in forks:
         if f"future-{f['slot']}" not in costed:
             f["result"] = None
+        elif isinstance(f["result"], dict):
+            # The mix figures (DC chain 21) are the mix comparison's; the
+            # bundle's body stays as it was (GK A (64) Q1).
+            f["result"].pop("figures", None)
     bundle = {k: v for k, v in idx.items() if k != "forks"}
     return {"bundle": bundle, "forks": forks, "comparison": comparison}
 

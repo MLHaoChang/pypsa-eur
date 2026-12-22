@@ -712,10 +712,18 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     # recorded: a genset the network does not have would otherwise drop G
     # silently and size the storage for the whole critical load.
     missing: dict[str, list[str]] = {}
+    # Names the fork's mix removed are not built, not missing (GK A R2).
+    from services.study_chain.mix import NOT_BUILT, removed_names
+
+    removed = removed_names(n)
+    not_built: dict[str, list[str]] = {}
 
     def present(kind, names, frames):
         have = [x for x in names if any(x in getattr(n, f).index for f in frames)]
-        gone = [x for x in names if x not in have]
+        unbuilt = [x for x in names if x not in have and x in removed]
+        gone = [x for x in names if x not in have and x not in removed]
+        if unbuilt:
+            not_built[kind] = unbuilt
         if gone:
             missing[kind] = gone
         return have
@@ -732,6 +740,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
     if missing:
         emit(f"island_config.json names {missing}, which this network does not have; "
              "they are left out of the rows")
+    if not_built:
+        emit(f"island_config.json names {not_built}: {NOT_BUILT}")
     k = int(vals["genset_redundancy_n"])
     scenarios = set(req["scenarios"])
     committed, not_committed = uc_gensets(n, island, gensets)
@@ -759,6 +769,8 @@ def add_island_rows(n, snapshots, island, *, delta_p_plus=None, emit=None,
                     else {"status": "off"}),
              "instant": {"scenarios": sorted(scenarios), "f0_hz": _f0(island), "rows": [],
                          "late_ups": [], "pcc": pcc}}
+    if not_built:
+        facts["not_built"] = not_built
 
     # The unit the N+k test takes out of each genset: its sidecar unit_mw
     # (a fleet modelled as one asset), else a fixed unit's own rating. An

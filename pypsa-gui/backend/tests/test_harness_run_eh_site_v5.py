@@ -503,6 +503,11 @@ def _fuel(n=None):
             [],
             KEPT + ": research cost cap reached",
         ),
+        (
+            [{"stage": "inputs", "status": "switched_off"}],
+            [],
+            KEPT + ": research switched off",
+        ),
         ([{"stage": "inputs", "status": "done"}], [], KEPT + ": no verified source"),
         (
             [{"stage": "inputs", "status": "done"}],

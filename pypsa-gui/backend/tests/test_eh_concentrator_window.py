@@ -159,7 +159,10 @@ def test_the_window_holds_two_vessels_at_the_years_rate(window):
 def test_the_year_option_builds_todays_network(year):
     assert "time_base" not in year.meta
     assert PU.is_year_base(year)
-    assert _digests(year) == YEAR_DIGESTS
+    from tests.test_energy_hub_template_staged import _without_technology
+
+    # DC 21 M1: without the `eh_technology` label, today's digests.
+    assert _digests(_without_technology(year)) == YEAR_DIGESTS
 
 
 def test_the_window_has_no_weighted_start_cost(window):

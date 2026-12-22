@@ -247,31 +247,33 @@ def _open_identical_other_project(client, api_project, install_network):
 
 
 @pytest.mark.parametrize("entry", ["http", "chat"])
-def test_a_card_shown_for_one_project_survives_a_switch_without_touching_the_first(
-    client, session_ctx, api_project, install_network, oj_grid, entry, record_property
+def test_a_card_shown_for_one_project_refuses_in_another_and_moves_nothing(
+    client, session_ctx, api_project, install_network, oj_grid, entry
 ):
-    """_pending LG-17a: whether the old card refuses in the other project is recorded, not asserted.
-
-    The edit-card digest binds no project identity, so with identical rows the card may apply
-    to the project now open. What holds, and is asserted: the switch happened, and the first
-    project's inputs and provenance are untouched. Ticket 17a adds the refusal assertions.
-    """
+    """LG-17a: a card applied after a switch to a project with identical rows refuses, and
+    neither project moves. HTTP refuses `edit_preview_stale` (the card binds its project); the
+    chat approval refuses earlier, `confirmation_revoked` (the restriction snapshot holds the
+    project), and the card bind behind it is pinned in test_lg17a_card_binds_project."""
     from services import network_lengths
 
     first = PyPSAService.get_network()
     first_dir = network_lengths.active_project_dir()
     first_inputs = first.generators.copy(deep=True), first.links.copy(deep=True)
     first_provenance = copy.deepcopy(P.get(first, "Generator", "Gas"))
+    moved = {}
     if entry == "http":
         card = client.post(PREVIEW, json=GAS).json()["card"]
         _open_identical_other_project(client, api_project, install_network)
+        moved["before"] = _snapshot(client, session_ctx)
         r = client.post(APPLY, json={**GAS, "digest": card["digest"]})
-        outcome = r.status_code
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["error_kind"] == "edit_preview_stale"
     else:
 
         def on_frame(event, data):
             if event == "tool_pending_confirmation":
                 _open_identical_other_project(client, api_project, install_network)
+                moved["before"] = _snapshot(client, session_ctx)
                 chat_tools.chat_session().record_decision(
                     data["confirmation_token"], "approve"
                 )
@@ -279,10 +281,8 @@ def test_a_card_shown_for_one_project_survives_a_switch_without_touching_the_fir
         _, results, _, _ = run_journey(
             *PROVIDERS[1], _steps(), MESSAGE, on_frame=on_frame
         )
-        outcome = (
-            "edit_preview_stale" if "edit_preview_stale" in str(results) else "applied"
-        )
-    record_property("lg17a_outcome", outcome)  # recorded, not asserted
+        assert "confirmation_revoked" in str(results), results
+    _same(moved["before"], _snapshot(client, session_ctx))
     assert PyPSAService.get_loaded_project() == "lg17-other"
     switched_dir = network_lengths.active_project_dir()
     assert switched_dir is not None and switched_dir != first_dir

@@ -152,8 +152,11 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
                 f"Response time: enter a positive number of minutes ({now}).",
             )
         )
+    gone = _removed(n)
     for name in _get(cfg, "scuc_contingencies", None) or []:
         hits = [c for c, attr in _COMPONENTS if str(name) in getattr(n, attr).index]
+        if not hits and str(name) in gone:
+            continue  # removed by the fork's mix: not built, so not a loss to cover (GK A R2)
         if not hits:
             msg = (
                 f"Losses to cover: \u201c{name}\u201d is not a unit, battery or grid link of this network. "
@@ -169,13 +172,23 @@ def issues(n, cfg) -> list[tuple[str, str, str, str]]:
     return out
 
 
+def _removed(n) -> frozenset[str]:
+    """The names the fork's mix removed from ``n`` (``mix.removed_names``); empty on any other network."""
+    from services.study_chain.mix import removed_names
+
+    return removed_names(n)
+
+
 def contingencies(n, cfg) -> list[tuple[str, str]]:
     """The edited list when one is set, else the automatic list. Call `issues` first."""
     named = [str(x) for x in (_get(cfg, "scuc_contingencies", None) or [])]
     if not named:
         return auto_contingencies(n)
     out = []
+    gone = _removed(n)
     for name in dict.fromkeys(named):
+        if name in gone:
+            continue
         comp = next(c for c, attr in _COMPONENTS if name in getattr(n, attr).index)
         out.append((comp, name))
     return out
@@ -222,6 +235,15 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
         )
     t = response_min(cfg)
     listed = contingencies(network, cfg)
+    unbuilt = [
+        x
+        for x in dict.fromkeys(map(str, _get(cfg, "scuc_contingencies", None) or []))
+        if x in _removed(network)
+    ]
+    if unbuilt:
+        from services.study_chain.mix import said
+
+        _safe_log(log_queue, f"{LABEL}: losses to cover {said(network, unbuilt)}.")
     shares = shares_of(cfg)
     duration_h = products_of(cfg)[0].duration_h
     network.meta[META_KEY] = {
