@@ -42,7 +42,7 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 - Staleness after a network edit is the next PR (M9). The reactive range at solved size 0 is its own PR (M7).
 - The new "Fuel on site" row is also a warning gate of the data-centre run. Where no autonomy is asked for, that gate reads "no evidence", as "Grid-forming ability" does today.
 - Only refusals that start with a limit's engine name are reworded. Other refusals keep the engine's sentence, some with a field name in it.
-@@TESTS@@
+- Mutant results: see the comment on the PR.
 
 ## Checklist
 
