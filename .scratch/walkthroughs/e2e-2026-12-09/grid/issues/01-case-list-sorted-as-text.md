@@ -1,6 +1,6 @@
 # PSS/E and PowerFactory case lists are sorted as text: hour 0, 109, 111, 12, 13, 135, 159, 167, 83
 
-Status: ready-for-agent
+Status: done (#2456)
 Severity: minor
 Area: grid (e2e walkthrough 2026-12-09)
 

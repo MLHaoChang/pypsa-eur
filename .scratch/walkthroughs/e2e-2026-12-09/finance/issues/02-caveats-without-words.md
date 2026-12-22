@@ -1,6 +1,6 @@
 # Three report caveats print 'A check with no description yet applies to this case.'
 
-Status: ready-for-agent
+Status: done (#2450)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 
