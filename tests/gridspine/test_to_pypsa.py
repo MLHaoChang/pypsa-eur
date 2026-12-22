@@ -1,8 +1,10 @@
 import numpy as np
+import pandapower as pp
 import pytest
 
 from gridspine.ingest.pandapower_source import load_case39
 from gridspine.producers.pypsa_nodal import LOAD_SHAPE, add_ac_data, to_pypsa
+from gridspine.schema.contracts import ContractError
 
 
 def test_identity_mapping_bus_names():
@@ -136,3 +138,23 @@ def test_the_ac_data_of_a_net_unlike_new_england():
     taps = n.transformers[["tap_ratio", "tap_side"]]
     assert taps.loc[f"T_{lv:02d}"].tolist() == pytest.approx([1.03, 1])
     assert taps.loc[f"T_{no_position:02d}", "tap_ratio"] == taps.loc[f"T_{no_step:02d}", "tap_ratio"] == 1.0
+
+
+def test_what_an_ac_flow_cannot_get_from_the_net_is_refused_by_name():
+    net = load_case39()
+    n = to_pypsa(net)
+    machine_bus = net.gen["bus"].iloc[0]
+    merged, tie = net.bus.at[machine_bus, "name"], net.trafo.index[4]
+    net.trafo.loc[tie, "shift_degree"] = 30.0
+    n.remove("Bus", merged)
+    pp.create_shunt(net, net.bus.index[0], q_mvar=-50.0)
+    pp.create_shunt(net, net.bus.index[1], q_mvar=-50.0, in_service=False)
+
+    with pytest.raises(ContractError) as refused:
+        add_ac_data(n, net)
+
+    assert str(refused.value) == (
+        f"no AC power flow data for: bus {merged} (not in the PyPSA network), "
+        f"shunt at bus {net.bus['name'].iloc[0]}, phase shift of transformer T_{tie:02d}"
+    )
+    assert len(n.buses) == 38 and n.buses["v_mag_pu_set"].eq(1.0).all()
