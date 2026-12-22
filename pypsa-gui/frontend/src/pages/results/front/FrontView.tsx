@@ -16,6 +16,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID } from '../shared'
+import { CostReasons } from '../CostReasons'
 import {
   applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
   frontWords, niceTicks, OUT_OF_DATE_TEXT, pickSource, SOURCE_WORDS, type FrontRow, type Refusal,
@@ -262,6 +263,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
           </Fragment>))}
         </tbody>
       </table>
+      <CostReasons rows={rows.map(r => ({ cost_reason: r.costReason }))} testId={`${testId}-cost-reasons`} />
     </div>
   )
 }

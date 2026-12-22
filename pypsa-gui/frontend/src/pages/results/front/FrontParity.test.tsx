@@ -164,6 +164,17 @@ describe('front parity', () => {
       }
     })
 
+  it('both say why a design has no cost', async () => {
+    const rec = degenerateRecord()
+    Object.assign(rec.result!.points![0].point!, { total_eur_per_yr: null, cost_reason: 'no record' })
+    serve(rec)
+    await renderExpert()
+    expect(screen.getByTestId('front-view-cost-reasons').textContent).toBe('Cost not established: no record.')
+    cleanup()
+    await renderGuided()
+    expect(screen.getByTestId('hub-front-view-cost-reasons').textContent).toBe('Cost not established: no record.')
+  })
+
   it('Expert: one "Use this design" per solved point, applied with the revision last seen', async () => {
     vi.mocked(frontApi.apply).mockResolvedValue({ applied: 2, fixed: 3, network_revision: 8 })
     await renderExpert()

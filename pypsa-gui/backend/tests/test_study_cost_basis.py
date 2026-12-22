@@ -22,7 +22,11 @@ from services.adequacy.eh_review import review_report
 from services.adequacy.frontier import knee_index
 from services.adequacy.report import cost_before_shortfall
 from services.reports import evidence as E
-from services.solver.assumptions import SOLVE_DISCOUNT_META, SOLVE_STRATEGY_META
+from services.solver.assumptions import (
+    SOLVE_DISCOUNT_META,
+    SOLVE_MULTI_META,
+    SOLVE_STRATEGY_META,
+)
 from services.solver_service import SolverConfig
 
 
@@ -164,7 +168,21 @@ def test_a_staged_solve_without_its_stamp_establishes_neither_figure():
 def test_a_stamp_of_no_discount_reads_the_networks_own_weights():
     n = _staged()
     n.meta[SOLVE_DISCOUNT_META] = None
+    n.meta[SOLVE_MULTI_META] = True
     assert SB.period_weights(n) == {2027: 3.0, 2030: 5.0}
+    # Solved before that was stamped: whether the weights counted is not known.
+    del n.meta[SOLVE_MULTI_META]
+    assert SB.period_weights(n) is None
+
+
+def test_a_solve_without_multi_investment_counts_each_period_once():
+    """PyPSA ignores the period weights then: 9 MW × 2 × 8,760 h served, 1 MW shed."""
+    n = _staged()
+    n.meta[SOLVE_DISCOUNT_META] = None
+    n.meta[SOLVE_MULTI_META] = False
+    n._objective = 95_484_000.0  # 7,884,000 of plant and 87,600,000 of shed
+    assert SB.study_cost(n, _capture(n)) == (pytest.approx(7_884_000.0), None)
+    assert SB.served_electricity_mwh(n, _capture(n)) == (pytest.approx(157_680.0), None)
 
 
 def test_a_stamp_without_one_of_the_periods_is_unknown():
@@ -341,6 +359,39 @@ def test_how_grave_an_unmet_product_reads(share, severity):
     assert f["severity"] == severity
 
 
+def test_the_unmet_share_is_of_the_demand_the_solve_saw():
+    """The 20 MW load grew to 40 in the solve; the network's own p_set is back at 20."""
+    n = _hub(4.0)
+    n._status = "ok"
+    n._objective = 1.0
+    n.loads_t.p = pd.DataFrame({"el": 10.0, "offtake": 40.0}, index=n.snapshots)
+    assert n.is_solved
+    (u,) = SB.unmet_products(n, {})
+    assert u["share"] == pytest.approx(0.1)
+
+
+def test_the_solves_own_slack_counts_as_unmet_and_is_never_read_as_zero():
+    """A bus with a lost-production value gets its slack during the solve only: read from
+    the capture (GK A (24), #1429). 3 MW short of 20 MW."""
+    from services import process_products as PP
+
+    n = _staged()
+    n.add("Bus", "p", carrier="NH3", unit="MWh")
+    n.buses["lost_production_value"] = [900.0 if b == "p" else float("nan") for b in n.buses.index]
+    n.add("Load", "offtake", bus="p", carrier="NH3", p_set=20.0)
+    capture = {"lost_production": {
+        "p_t": pd.DataFrame({"p": 3.0}, index=n.snapshots), "value": {"p": 900.0},
+        "key": {"p": PP.capture_key(n, "p", 900.0)}}}
+    (u,) = SB.unmet_products(n, capture)
+    assert u["unmet"] == pytest.approx(210_240.0) and u["share"] == pytest.approx(0.15)
+    capture["lost_production"]["key"] = {}
+    for unreadable in ({}, capture):
+        (u,) = SB.unmet_products(n, unreadable)
+        assert u["unmet"] is None and u["share"] is None
+        (f,) = _review([u])
+        assert (f["severity"], f["title"]) == ("medium", "NH3 delivery not known")
+
+
 def test_a_product_delivered_in_full_is_no_finding():
     assert SB.unmet_products(_hub(0.0), {}) == []
     assert _review([]) == []
@@ -368,3 +419,38 @@ def test_the_words_name_each_energys_basis():
         {"name": "b", "process_role": "buy_in", "carrier": "NH3", "p_nom": 5.0, "energy": 100.0,
          "unit": "MW", "energy_unit": "MWh"}]})
     assert cell.endswith("100.0 MWh over the horizon (2027–2035), undiscounted")
+
+
+# ── the option tables and reports saved before ───────────────────────────
+
+
+def test_levers_and_redundancy_say_why_their_options_have_no_cost():
+    from services.adequacy import levers as L
+    from services.adequacy import redundancy as RD
+
+    row = {"status": "ok", "meets_target": True, "cost_at_target_eur": None,
+           "cost_reason": SB.reason_text(SB.MYOPIC)}
+    status, note = L.levers_section_status({"options": [row, dict(row)]})
+    assert status == "not_established" and MYOPIC_WORDS in note
+    with pytest.raises(RD.RedundancyScenarioError, match=MYOPIC_WORDS):
+        RD.select_redundancy_option({"options": [row]})
+    with pytest.raises(RD.RedundancyScenarioError, match="no feasible"):
+        RD.select_redundancy_option({"options": [{**row, "meets_target": False}]})
+
+
+@pytest.mark.parametrize(("basis", "tea", "status"), [
+    ("npv_multi_period", {}, "not_established"),
+    ("npv_multi_period", {"lcoh_eur_per_kg": 4.0}, "skipped"),
+    ("single_period", {"lcoa_eur_per_t": 900.0}, "skipped"),
+    ("single_period", {}, None),
+    ("npv_multi_period", {"lcoe_status": "ok"}, "ok")])
+def test_a_report_saved_before_keeps_only_a_cost_per_mwh_that_was_right(basis, tea, status):
+    from routers.projects import _map_eh_study_mirror
+
+    report = {"period_basis": basis, "tea": {"lcoe_eur_per_mwh": 500.6, **tea}}
+    state = {"eh_study_record": {"status": "done", "report": report}}
+    _map_eh_study_mirror(state)
+    got = state["eh_study"]["report"]["tea"]
+    assert got.get("lcoe_status") == status
+    assert got["lcoe_eur_per_mwh"] == (500.6 if status in (None, "ok") else None)
+    assert bool(got.get("lcoe_note")) is (status in ("skipped", "not_established"))

@@ -523,6 +523,8 @@ def levers_section_status(table: dict[str, Any]) -> tuple[str, str | None]:
         for o in solved
         if o.get("cost_at_target_eur") is not None
     }
+    if not costs and solved[0].get("cost_reason"):
+        return "not_established", f"Cost not established: {solved[0]['cost_reason']}"
     if len(costs) < 2:
         return (
             "not_established",

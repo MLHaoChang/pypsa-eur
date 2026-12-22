@@ -53,6 +53,7 @@ def _network(load_scale: float = 1.0, gas_cost: float = 45.0) -> pypsa.Network:
     n.add("StorageUnit", "bat", bus="A", carrier="AC", p_nom=20.0, max_hours=2.0, marginal_cost=0.1)
     n.optimize(solver_name="highs", multi_investment_periods=True)
     n.meta["pypsa_gui_solve_discount"] = None  # as `run_simulation` stamps a solve with no discount
+    n.meta["pypsa_gui_solve_multi_investment"] = True
     return n
 
 

@@ -519,13 +519,18 @@ def review_report(report: dict, record: dict | None = None,
     # ── product deliveries left short ──────────────────────────────────
     me = (sections.get("multi_energy") or {}).get("payload") or {}
     for u in me.get("unmet_products") or []:
+        if u["share"] is None:
+            add(f"unmet_product_{u['product']}", "medium",
+                f"{u['product']} delivery not known",
+                dict(u),
+                "The solve did not record whether this product ran short. Run the study again.")
+            continue
         share = 100.0 * float(u["share"])
         shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
         add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
             f"{u['product']} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
             f"short over the horizon ({shown} of demand)",
-            {"product": u["product"], "loads": u["loads"], "unmet": u["unmet"],
-             "demand": u["demand"], "share": u["share"], "unit": u["unit"]},
+            dict(u),
             "The reliability target covers electricity only, so it can read as "
             "met while this product runs short. The study's cost leaves out what "
             "the plan did not deliver, so do not compare it with a plan that "

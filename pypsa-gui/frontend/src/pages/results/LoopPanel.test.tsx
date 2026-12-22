@@ -659,6 +659,14 @@ describe('LoopPanel verdict', () => {
 })
 
 describe('LoopPanel iteration table', () => {
+  it('says once why the iterates have no cost', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({
+      ...RUNNING_3, iterations: RUNNING_3.iterations!.map(r => ({ ...r, cost_eur: null, cost_reason: 'no record' })),
+    })
+    await openPanel()
+    expect((await screen.findByTestId('loop-cost-reason')).textContent).toBe('Cost not established: no record.')
+  })
+
   it('renders one row per iterate with ε, status, binding, cost and plateau', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(RUNNING_3)
     await openPanel()

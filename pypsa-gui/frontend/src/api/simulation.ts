@@ -965,6 +965,8 @@ export interface EhFrontierPayload {
 export interface EhFrontierPoint {
   target_permyriad: number
   status: string
+  /** Why there is no cost, in words. */
+  cost_reason?: string | null
   point?: {
     cap_mwh?: number
     achieved_ens_mwh?: number

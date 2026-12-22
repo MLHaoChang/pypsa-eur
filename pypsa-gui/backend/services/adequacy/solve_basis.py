@@ -5,7 +5,8 @@ One basis for the study's cost and the energy it is divided by
 weighting × the weight ``F`` the LP gave its period. ``F`` is read from the
 solve's stamp (``assumptions.solve_discount``): present value × years when
 auto-discount ran, the network's ``investment_period_weightings.objective``
-when the stamp records that it did not, 1 on a single period. The solve
+when the stamp records that it did not, 1 on a single period and when the
+stamp records a solve without multi-investment (PyPSA then ignores the weights). The solve
 restores the network's own weights afterwards, so without a stamp ``F`` is not
 known and nothing here guesses it: the figure is not established, with a reason.
 
@@ -51,13 +52,18 @@ def period_weights(n) -> dict[int, float] | None:
     """``{period: F}``; ``{}`` on a single period (F = 1), None when not known."""
     if not isinstance(n.snapshots, pd.MultiIndex):
         return {}
-    from services.solver.assumptions import UNKNOWN, solve_discount
+    from services.solver.assumptions import UNKNOWN, solve_discount, solve_multi_investment
 
     stamp = solve_discount(n)
     if stamp == UNKNOWN:
         return None
     periods = [int(p) for p in n.snapshots.get_level_values(0).unique()]
     if stamp is None:
+        multi = solve_multi_investment(n)
+        if multi is None:
+            return None
+        if not multi:
+            return {p: 1.0 for p in periods}
         own = n.investment_period_weightings["objective"]
         got = {int(p): float(w) for p, w in own.items()}
     else:
@@ -126,13 +132,10 @@ def product_loads(n) -> list[str]:
     return [x for x in products if float(demand[x].sum()) > 0]
 
 
-def _electrical_demand(n) -> pd.DataFrame:
-    """Demand per electrical Load (MW). A solved network's own ``loads_t.p``:
+def _demand(n, cols: list[str]) -> pd.DataFrame:
+    """Demand per Load of ``cols`` (bus units per hour). A solved network's own ``loads_t.p``:
     the demand the LP was built on, load growth and inactive periods included.
     Unsolved, or a frame without every Load: ``p_set``, fixed Loads included."""
-    from services.adequacy.metrics import electrical_columns
-
-    cols = electrical_columns(n, list(n.loads.index))
     p = getattr(n.loads_t, "p", None)
     if getattr(n, "is_solved", False) and p is not None and set(cols) <= set(p.columns):
         return p[cols]
@@ -143,6 +146,8 @@ def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str 
     """``(MWh, reason)``: electrical demand less the electrical Loads' own shed,
     each snapshot on the weights the solve charged. Exactly one is None. A site
     that also delivers a product has none to divide its cost by (STUDY-LCOE-2)."""
+    from services.adequacy.metrics import electrical_columns
+
     if n.loads is None or n.loads.empty:
         return None, NO_ENERGY
     if product_loads(n):
@@ -150,7 +155,8 @@ def served_electricity_mwh(n, captured: dict | None) -> tuple[float | None, str 
     w = snapshot_weights(n, "generators")
     if w is None:
         return None, WEIGHTS_UNKNOWN
-    served = float(_electrical_demand(n).mul(w, axis=0).sum().sum())
+    demand = _demand(n, electrical_columns(n, list(n.loads.index)))
+    served = float(demand.mul(w, axis=0).sum().sum())
     served -= shed_electricity_mwh(n, captured) or 0.0
     return (served, None) if served > 0 else (None, NO_ENERGY)
 
@@ -179,8 +185,11 @@ def objective_years(n) -> float | None:
 
 def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
     """Every product (non-electrical) delivery the solved plan left short, over
-    the horizon and undiscounted: the shed of its Load, plus what a shortfall
-    generator on its bus stood in for."""
+    the horizon and undiscounted: the shed of its Load, plus what every
+    shortfall source on its bus stood in for (`process_products.shortfalls`: a
+    generator, or the solve's own slack). ``unmet`` is None when the solve's
+    slack was not recorded: not known, never 0."""
+    from services import process_products as PP
     from services.flow_service import _size_unit
     from services.period_utils import snapshot_weights as years_weights
 
@@ -188,12 +197,9 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
     if not products:
         return []
     w = years_weights(n, "generators")
-    demand = n.get_switchable_as_dense("Load", "p_set")
+    demand = _demand(n, products)
     shed = _shed(n, captured)
-    gens = n.generators
-    roles = (gens["process_role"].astype(str) if "process_role" in gens.columns
-             else pd.Series("", index=gens.index))
-    p = n.generators_t.p
+    sources = PP.shortfalls(n, captured)
     out = []
     for bus, loads in n.loads.loc[products].groupby("bus"):
         want = float(demand[list(loads.index)].mul(w, axis=0).sum().sum())
@@ -201,13 +207,36 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
         if shed is not None:
             cols = [c for c in loads.index if c in shed.columns]
             short += float(shed[cols].mul(w, axis=0).sum().sum())
-        slack = [g for g in gens.index[(gens["bus"] == bus) & (roles == "shortfall")]
-                 if g in p.columns]
-        short += float(p[slack].clip(lower=0.0).mul(w, axis=0).sum().sum())
-        if want > 0 and short > 1e-6 * want:  # solver dust is not a shortfall
+        known = True
+        for s in sources:
+            if s.bus != bus:
+                continue
+            if s.p is None or s.flag == "lost_production_capture_stale":
+                known = False
+            else:
+                short += float((s.p.fillna(0.0).clip(lower=0.0) * w).sum())
+        if want > 0 and (not known or short > 1e-6 * want):  # solver dust is not a shortfall
             carriers = [str(c) for c in loads["carrier"] if str(c)]
             out.append({"product": carriers[0] if carriers else str(n.buses.at[bus, "carrier"]),
                         "loads": [str(x) for x in loads.index],
-                        "unmet": short, "demand": want, "share": short / want,
+                        "unmet": short if known else None, "demand": want,
+                        "share": short / want if known else None,
                         "unit": _size_unit(n, bus, stock=True)})
     return out
+
+
+def withhold_old_cost_per_mwh(report: dict | None) -> None:
+    """Take the cost per MWh off a report saved before `lcoe_status` existed, where that
+    version got it wrong: a staged plan (the energy left the years out) and a site that
+    makes a product (STUDY-LCOE-2). A single-period electricity site's figure stands."""
+    tea = (report or {}).get("tea")
+    if not isinstance(tea, dict) or "lcoe_status" in tea or tea.get("lcoe_eur_per_mwh") is None:
+        return
+    product = any(tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t"))
+    if not product and report.get("period_basis") == "single_period":
+        return
+    why = REASON_TEXT[PRODUCT] if product else (
+        "this study ran before the figure counted every year of the plan. "
+        "Run the study again to get it")
+    tea.update(lcoe_eur_per_mwh=None, lcoe_status="skipped" if product else "not_established",
+               lcoe_note=f"{'Left out' if product else 'Not established'}: {why}")

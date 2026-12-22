@@ -51,6 +51,7 @@ import { takeImprovePrefill, useImprovePrefillStore } from '../hubDesign/improve
 import { leverKindWords } from './leverKindWords'
 import { leverBaseLine, leverSameCostLines } from './leverBaseLine'
 import { CostReasons } from './CostReasons'
+import { csvCost } from './sectionWords'
 import { figureHint, figureName } from '../../utils/figureWords'
 
 const ARCHETYPES: { id: EhArchetype; label: string; blurb: string }[] = [
@@ -511,7 +512,7 @@ export function frontierCsvRows(
   return points.map(p => [
     p.target_permyriad,
     p.status,
-    p.point?.total_system_cost_eur ?? '',
+    csvCost(p.point?.total_system_cost_eur, p.cost_reason),
     p.point?.achieved_ens_mwh ?? '',
     p.point?.achieved_shed_hours ?? '',
     p.binding ?? '',
@@ -721,7 +722,7 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   return (table.options ?? []).map(o => [
     o.scenario_id,
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     o.scenario_id === selected ? 'selected' : '',
@@ -766,7 +767,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.value,
     o.unit ?? '',
     o.status,
-    o.cost_at_target_eur ?? '',
+    csvCost(o.cost_at_target_eur, o.cost_reason),
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     leverCsvNote(o),
@@ -916,7 +917,7 @@ export function dtcPlanningCsvRows(table: EhDtcPlanningTable): unknown[][] {
   return (table.contingencies ?? []).map(c => [
     c.contingency,
     c.status,
-    c.cost_at_target_eur ?? '',
+    csvCost(c.cost_at_target_eur, c.cost_reason),
     c.built_p_nom_mw ?? '',
     c.condition ?? '',
   ])

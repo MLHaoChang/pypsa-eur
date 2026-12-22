@@ -29,7 +29,7 @@ TOOLS = [
         "study's front stage, read-only), source_words, applicable, "
         "out_of_date (text when the network changed after the run: the figures "
         "are the old network's), headers {level, reliability, lole, cost, co2}, "
-        "rows [{index, label '#1', ok, failure, level, co2_cap, cost, currency, capex, "
+        "rows [{index, label '#1', ok, failure, level, co2_cap, cost, cost_reason (why there is no cost), currency, capex, "
         "opex, reliability, reliability_ci, lole, lole_ci, co2, verdict ('on "
         "the front', 'dominated by #2', 'not judged'), chosen, built ['name: "
         "size unit']}] (a null figure was not read: say so, never zero), notices, applied, network_revision}. Omit `source` for the "

@@ -387,6 +387,8 @@ class TradeoffPoint(BaseModel):
     """One point on the cost-vs-availability frontier (spec §5.6)."""
     cap_mwh: float
     achieved_ens_mwh: float
+    # The same shed on the weights the cost was charged at (the knee's basis).
+    ens_on_cost_basis_mwh: float | None = None
     achieved_shed_hours: float
     total_system_cost_eur: float
     engine: Engine

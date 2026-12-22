@@ -208,6 +208,8 @@ describe('frontier / fmea CSV rows', () => {
     // Merge 2026-09-28: the CSVs carry master's decision-3 columns (shed h,
     // binding, period basis, excl. shed) and the FMEA class / component, now
     // that class-A rows sit beside the Class-B ranking.
+    expect(frontierCsvRows([{ target_permyriad: 5, status: 'cost_not_established', cost_reason: 'why' }])[0][2])
+      .toBe('Not established: why')
     expect(frontierCsvRows(rep as never)).toEqual([
       [10, 'ok', 1500, 2, '', '', '', 'yes'],
       [5, 'infeasible', '', '', '', '', '', 'yes'],

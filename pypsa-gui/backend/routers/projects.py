@@ -621,6 +621,9 @@ def _map_eh_study_mirror(state: dict) -> None:
     """
     rec = state.get("eh_study_record")
     if isinstance(rec, dict) and state.get("eh_study") is None:
+        from services.adequacy.solve_basis import withhold_old_cost_per_mwh
+
+        withhold_old_cost_per_mwh(rec.get("report"))
         state["eh_study"] = {**rec, "thread": None, "stop_event": None}
     state["eh_study_record"] = None
 

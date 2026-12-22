@@ -557,6 +557,7 @@ def _cfg_for(cfg, lever: str, level: float):
 def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
     """One full re-optimisation on a fresh copy of ``base``. Returns
     ``(record, solved_copy_or_None)``."""
+    from services.adequacy.solve_basis import reason_text
     from services.adequacy.sweep import _solve_once
 
     work = base.copy()
@@ -582,6 +583,8 @@ def _solve_point(base, cfg, lock, log_queue, lever, level, cap):
             "capex_eur_per_yr": capex,
             "opex_eur_per_yr": opex,
             "total_eur_per_yr": total,
+            "cost_reason": reason_text((rep.get("cost") or {}).get("total_system_cost_reason"))
+            if total is None and rep else None,
             "lp_ens_mwh": _finite(metrics.get("ens_mwh")),
             "reliability_binding": _reliability_binding(lever, rep),
             "co2_t_per_yr": co2,

@@ -3099,6 +3099,11 @@ function StudyTable({ a, b }: { a: CompareState; b: CompareState }) {
           </tr>
         </tbody>
       </table>
+      {[[a, sa] as const, [b, sb] as const].map(([p, s], i) => s.cost_reason && (
+        <p key={i} className="text-[10px] text-warn">
+          {p.name} has no study cost: {s.cost_reason}.
+        </p>
+      ))}
     </Section>
   )
 }

@@ -104,6 +104,8 @@ export interface FrontRow {
   level: string
   co2Cap: string
   cost: number | null
+  /** Why there is no cost, in words. */
+  costReason: string | null
   capex: number | null
   opex: number | null
   rel: number | null
@@ -158,6 +160,7 @@ export function frontRows(record: FrontRecord): FrontRow[] {
       level,
       co2Cap: p.co2_cap_t_per_yr == null ? 'none' : sig(p.co2_cap_t_per_yr),
       cost: v?.total_eur_per_yr ?? null,
+      costReason: v?.cost_reason ?? null,
       capex: v?.capex_eur_per_yr ?? null,
       opex: v?.opex_eur_per_yr ?? null,
       rel: mc ? p.mc?.eue_mwh ?? null : v?.lp_ens_mwh ?? null,

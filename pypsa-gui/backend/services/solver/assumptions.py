@@ -70,6 +70,8 @@ _VOLL_LOAD_PREMIUM: contextvars.ContextVar[dict[str, float]] = (
 SOLVE_DISCOUNT_META = "pypsa_gui_solve_discount"
 #: `n.meta` key of the strategy the last solve ran ("full", "myopic", "rolling").
 SOLVE_STRATEGY_META = "pypsa_gui_solve_strategy"
+#: `n.meta` key: whether the last solve weighted its periods (`multi_investment_periods`).
+SOLVE_MULTI_META = "pypsa_gui_solve_multi_investment"
 #: What `solve_discount` returns for a network solved before the stamp.
 UNKNOWN = "unknown"
 
@@ -123,12 +125,20 @@ def commit_solve_basis(n, captured: dict) -> None:
         return
     n.meta[SOLVE_DISCOUNT_META] = basis["discount"]
     n.meta[SOLVE_STRATEGY_META] = basis["strategy"]
+    n.meta[SOLVE_MULTI_META] = basis["multi"]
 
 
 def solve_strategy(n) -> str | None:
     """The strategy the last solve ran, from its stamp; None when not stamped."""
     v = (getattr(n, "meta", None) or {}).get(SOLVE_STRATEGY_META)
     return v if v in ("full", "myopic", "rolling") else None
+
+
+def solve_multi_investment(n) -> bool | None:
+    """Whether the last solve gave its periods their weights, from its stamp; None when not
+    stamped. With it off PyPSA counts every period once, whatever its weights say."""
+    v = (getattr(n, "meta", None) or {}).get(SOLVE_MULTI_META)
+    return v if isinstance(v, bool) else None
 
 
 def auto_discount_factors(n, cfg) -> dict | None:
@@ -1014,7 +1024,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
         #     the caller's resolved SCLOPF flag (None: the config's).
         if sclopf is None:
             sclopf = bool(getattr(cfg, "sclopf", False))
-        basis = {"discount": None, "strategy": dispatched_strategy(cfg, sclopf=sclopf)}
+        basis = {"discount": None, "strategy": dispatched_strategy(cfg, sclopf=sclopf),
+                 "multi": bool(getattr(cfg, "multi_investment_periods", False))}
         captured[SOLVE_BASIS_CAPTURED] = basis
         try:
             disc = auto_discount_factors(n, cfg)

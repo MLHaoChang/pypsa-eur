@@ -160,6 +160,7 @@ def front_rows(record: dict) -> list[dict]:
                 # The case currency (ISO), as the panel labels cost (costScale).
                 "currency": res.get("currency") or "EUR",
                 "cost": _num(v.get("total_eur_per_yr")),
+                "cost_reason": v.get("cost_reason"),
                 "capex": _num(v.get("capex_eur_per_yr")),
                 "opex": _num(v.get("opex_eur_per_yr")),
                 "reliability": _num(m.get("eue_mwh") if mc else v.get("lp_ens_mwh")),

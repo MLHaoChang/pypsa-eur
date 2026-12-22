@@ -22,6 +22,8 @@ export interface FrontPointValues {
   capex_eur_per_yr: number | null
   opex_eur_per_yr: number | null
   total_eur_per_yr: number | null
+  /** Why there is no cost, in words. */
+  cost_reason?: string | null
   lp_ens_mwh: number | null
   reliability_binding?: boolean | null
   co2_t_per_yr: number | null

@@ -11,6 +11,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { csvCost } from './sectionWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -193,7 +194,7 @@ export function FrontierPanel({ goalMwh }: {
      'engine', 'fidelity'],
     rows.map(r => [r.target_permyriad, r.status, r.point?.cap_mwh ?? '',
       r.point?.achieved_ens_mwh ?? '', r.point?.achieved_shed_hours ?? '',
-      r.point?.total_system_cost_eur ?? '', r.binding ?? '',
+      csvCost(r.point?.total_system_cost_eur, r.cost_reason), r.binding ?? '',
       r.point?.engine ?? '', r.point?.fidelity ?? '']),
   )
 

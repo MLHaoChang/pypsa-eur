@@ -947,8 +947,7 @@ def _t_generic(section_id: str, payload: dict) -> EvidenceTable:
     # The options cell is cut short, so why an option has no cost gets a row.
     reasons = [o["cost_reason"] for v in payload.values() if isinstance(v, list)
                for o in v if isinstance(o, dict) and o.get("cost_reason")]
-    if reasons:
-        rows.append(("Cost not established", "; ".join(dict.fromkeys(reasons))))
+    rows += [("Cost not established", why) for why in dict.fromkeys(reasons)]
     return _kv(section_id, rows, SECTION_TITLES.get(section_id, section_id),
                f"/sections/{section_id}/payload")
 

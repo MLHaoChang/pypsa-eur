@@ -53,3 +53,8 @@ export function withheldBlock(what: string, reason: string | undefined): string 
 export function withheldTotalNote(what: string, reason: string | undefined): string {
   return `Total excludes ${what}: ${(reason && NOT_KEPT_WORDS[reason]?.why) || 'the solve produced no prices'}.`
 }
+
+/** A study cost as a CSV cell: the figure, or why there is none. */
+export function csvCost(cost: number | null | undefined, reason?: string | null): number | string {
+  return cost ?? (reason ? `Not established: ${reason}` : '')
+}
