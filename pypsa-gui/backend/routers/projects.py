@@ -13,6 +13,7 @@ import shutil
 import stat
 import sys
 import time
+import uuid
 import zipfile
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -625,13 +626,17 @@ def _map_eh_study_mirror(state: dict) -> None:
     state["eh_study_record"] = None
 
 
-def _restore_network_revision(ctx, project_dir: pathlib.Path) -> None:
+def _saved_network_revision(project_dir: pathlib.Path) -> int:
     """P33b: the project's edit counter from metadata.json (0 when absent — an
     older save; a restored record then reads edited, the safe direction)."""
     try:
-        ctx.network_revision = int(_read_meta(project_dir).get("network_revision") or 0)
+        return int(_read_meta(project_dir).get("network_revision") or 0)
     except (TypeError, ValueError):
-        ctx.network_revision = 0
+        return 0
+
+
+def _restore_network_revision(ctx, project_dir: pathlib.Path) -> None:
+    ctx.network_revision = _saved_network_revision(project_dir)
 
 
 def _register_created_context() -> None:
@@ -2788,6 +2793,8 @@ def save_project(
     from services import project_acl, project_registry
 
     project_registry.require_user(user)
+    # The source project is checked first, whatever the target name.
+    _source_project(PyPSAService.get_active_context().project_uuid, db, user)
     # Refused BEFORE `create_root`, which commits a project row: a refusal
     # after it would leave the row behind and the retry would fail with
     # "already exists" — the Phase 11 review's own finding, in the save path.
@@ -2882,9 +2889,32 @@ def _refuse_save_during_study(ctx) -> None:
         raise HTTPException(status_code=409, detail=detail)
 
 
-def _save_source_dir(loaded: str, db=None, user=None) -> pathlib.Path:
+def _source_project(project_uuid: str | None, db, user):
+    """The row of the project a save starts from, or None when it has none
+    (an unsaved draft, or a project deleted since). 404 when the caller may
+    not access it."""
+    from db.models import Project
+    from services import project_acl
+
+    if not project_uuid:
+        return None
+    project = db.get(Project, uuid.UUID(project_uuid))
+    return None if project is None else project_acl.ensure_project_access(db, user, project)
+
+
+def _save_source_dir(loaded: str, db=None, user=None, *,
+                     project_uuid: str | None = None) -> pathlib.Path | None:
     """Where the project a save started from lives: through the registry in
-    auth mode (storage is org-scoped), else the flat projects dir."""
+    auth mode (storage is org-scoped), else the flat projects dir.
+
+    With `project_uuid` (the context's binding) and a user, the row decides,
+    not the name: 404 when the user may not access it, None when it no longer
+    exists."""
+    if project_uuid and db is not None and user is not None:
+        from services import project_registry
+
+        source = _source_project(project_uuid, db, user)
+        return None if source is None else project_registry.project_dir(source)
     src_dir = _safe_project_dir(loaded)
     if db is not None and user is not None:
         from services import project_registry
@@ -2900,7 +2930,9 @@ def _refuse_copy_of_busy_reports(ctx, name: str, db=None, user=None) -> None:
     is being written. A save to the bound project copies none."""
     loaded = ctx.loaded_project
     if loaded is not None and loaded != name:
-        with ctx.mutation_lock, _reports_copy_guard(_save_source_dir(loaded, db, user)):
+        with ctx.mutation_lock, _reports_copy_guard(
+            _save_source_dir(loaded, db, user, project_uuid=ctx.project_uuid)
+        ):
             pass
 
 
@@ -2914,7 +2946,8 @@ def _carry_sidecars_on_move(
     db=None,
     user=None,
     force: bool = False,
-) -> None:
+    source_uuid: str | None = None,
+) -> str | None:
     """
     Carry a project's sidecars when a save's TARGET differs from its binding.
 
@@ -2957,6 +2990,9 @@ def _carry_sidecars_on_move(
     flat projects dir: storage is org-scoped, so the flat path is wrong or
     absent and copying from it carries nothing.
 
+    Returns a sentence for the save's response when the source could not be
+    read at all, so nothing was carried; None otherwise.
+
     Extracted from `_save_context`; see `tests/test_save_sidecar_carry_seam.py`.
     """
     # Chatbot integration v6 Phase 4 — chat.jsonl lineage (F12).
@@ -2975,7 +3011,16 @@ def _carry_sidecars_on_move(
         # project lives under tenancy, so Save-As and Save-a-Copy carried no
         # conversation at all there. One resolution, used by both, is also the
         # only way the two cannot drift apart again.
-        src_dir = _save_source_dir(loaded, db, user)
+        try:
+            src_dir = _save_source_dir(loaded, db, user, project_uuid=source_uuid)
+        except HTTPException:
+            src_dir = None  # not accessible; the save itself is already on disk
+        if src_dir is None:  # or the source project no longer exists
+            return (
+                f"{name} was saved, but the chat, uploads, layout and other side files of "
+                "the project it was saved from were not copied, because that project is no "
+                "longer available to you."
+            )
 
         try:
             from services import chat_service
@@ -3028,6 +3073,7 @@ def _carry_sidecars_on_move(
                 shutil.copy2(src_file, dest / fname)
             except OSError:
                 logger.exception("save: sidecar copy %s (%s → %s) failed", fname, loaded, name)
+    return None
 
 
 
@@ -3254,7 +3300,8 @@ def _save_context(ctx, name: str, *args, **kwargs):
         else:
             storage_dir = kwargs.get("storage_dir")
             held.enter_context(_reports_copy_guard(
-                _save_source_dir(loaded, kwargs.get("db"), kwargs.get("user")),
+                _save_source_dir(loaded, kwargs.get("db"), kwargs.get("user"),
+                                 project_uuid=ctx.project_uuid),
                 storage_dir if storage_dir is not None else _safe_project_dir(name),
             ))
         return _write_context(ctx, name, *args, **kwargs)
@@ -3389,6 +3436,7 @@ def _write_context(
         # writes a project's own network back (its study-fork ownership
         # round-trips) or another network over it (it does not).
         bound_dir = getattr(ctx, "storage_dir", None)
+        source_uuid = getattr(ctx, "project_uuid", None)
         n = _check_save_allowed(
             ctx, name,
             loaded=loaded, expect=expect, force=force, rebind=rebind,
@@ -3698,9 +3746,9 @@ def _write_context(
 
         chat_service.discard_overwritten_chat(ctx, dest)
 
-    _carry_sidecars_on_move(
+    side_files_warning = _carry_sidecars_on_move(
         ctx, loaded=loaded, name=name, rebind=rebind,
-        dest=dest, db=db, user=user, force=force,
+        dest=dest, db=db, user=user, force=force, source_uuid=source_uuid,
     )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
@@ -3737,6 +3785,7 @@ def _write_context(
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
         **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
+        **({"side_files_warning": side_files_warning} if side_files_warning else {}),
     }
 
 
@@ -4441,6 +4490,10 @@ def load_project(
     # being left, whose resident context then read clean and lost its history.
     from services import dirty_state, undo_service
 
+    # What a context another request hydrates during the read below starts at,
+    # and the file being read: a solve can finish and save during the read.
+    fresh_mark = (_saved_network_revision(src), [])
+    read_from = nc_path.stat().st_mtime_ns
     with PyPSAService.get_lock():
         PyPSAService.reset_network()
         undo_service.clear()
@@ -4454,6 +4507,8 @@ def load_project(
         # claim/overwrite. `n.name` (display) is set below; this binding is the
         # authoritative signal the save-time `expect` guard enforces against.
         project_registry.bind_context(PyPSAService.get_active_context(), project)
+        # No longer a draft, so it leaves the session's scratch slot.
+        PyPSAService.discard_bound_scratch(PyPSAService._request_scratch.get())
 
     cfg_path = src / "solver_config.json"
     from routers.simulation import _state
@@ -4595,7 +4650,11 @@ def load_project(
             raise _queue_solve_conflict(name)
         # The same for the holder: they can have edited, or started a solve or a
         # study, during the disk read. Their context stays the registered one.
-        if resident is displaced and kept_mark is not None and _moved_since(displaced, kept_mark):
+        # So can someone whose context was registered during the read.
+        mark = kept_mark if resident is displaced else fresh_mark
+        if nc_path.stat().st_mtime_ns != read_from or (
+            resident is not None and mark is not None and _moved_since(resident, mark)
+        ):
             with PyPSAService.get_lock():
                 PyPSAService.reset_network()
             raise HTTPException(409, {
@@ -4603,6 +4662,9 @@ def load_project(
                 "message": f"{project.name} changed while it was being opened, so it was not "
                            "opened and the new changes are kept. Try again.",
             })
+        # Under the project's own key only, as `_register_created_context` does.
+        # After the refusals above: this replaces the project's resident entry.
+        PyPSAService.rekey_context(ctx)
         # No write-back of the displaced context: see `displaced` above.
         PyPSAService.register(registry_id, ctx, write_back=False)
     # Persist the pointer, mirroring activate_project. Written AFTER the swap
