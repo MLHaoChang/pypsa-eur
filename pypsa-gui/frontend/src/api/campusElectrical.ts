@@ -1423,6 +1423,7 @@ export interface DcArchitectureCompare {
 /** One row of the equipment schedule (GET /campus-electrical/{name}/equipment-schedule). */
 export type EquipmentFlag = 'declared_below_chosen' | 'beyond_ladder' | 'not_evaluated' | 'not_rated'
   | 'no_library_cable' | 'withstand_not_evaluated' | 'partly_evaluated'
+  | 'positions_not_calculated' | 'hours_without_supply'
 export interface EquipmentScheduleRow {
   kind: string; kind_label: string; asset: string; location: string | null
   rating: number | null; unit: string | null; quantity: number | null
