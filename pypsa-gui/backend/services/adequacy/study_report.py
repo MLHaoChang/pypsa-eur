@@ -41,7 +41,8 @@ from services import report_sections
 _SECTION_CAVEATS: dict[str, str] = {
     "copt": (
         "screening only: an analytic capacity-outage convolution, "
-        "thermal-only, storage-excluded, network-free, zero LP solves. NOT "
+        "storage-excluded, the grid held to its link where one is marked, no "
+        "other line or link limit, zero LP solves. NOT "
         "comparable to a statutory standard"
     ),
     "adequacy": (
@@ -267,8 +268,8 @@ _PRESENT_RULES: tuple[tuple[str, str], ...] = (
      "A met reserve margin is NOT a met reliability target: it is a "
      "convention justified by its derating factors."),
     ("copt",
-     "The COPT figure is a screening estimate — thermal-only, "
-     "storage-excluded, network-free — and must not be compared to a "
+     "The COPT figure is a screening estimate — storage-excluded, no line "
+     "or link limit inside the site — and must not be compared to a "
      "statutory standard."),
     ("adequacy",
      "The target result is engine 'lp_proxy', a deterministic proxy "
@@ -287,6 +288,10 @@ def _disclosures(sections: list[dict]) -> list[str]:
             note = _mc_disclosure(section["payload"])
             if note:
                 out.append(note.capitalize() + ".")
+        if section["id"] == "copt" and section["status"] == "ok":
+            said = (section["payload"].get("site") or {}).get("statements")
+            if said:
+                out.append("COPT screening: " + " ".join(said))
     out += _engine_warnings(sections)
     return out
 

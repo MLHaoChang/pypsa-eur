@@ -49,6 +49,56 @@ def site_view(n, cfg):
     return (scope, *site_fleet(n, scope, cfg=cfg))
 
 
+def _unmarked_grid_links(n) -> list[str]:
+    """Links that look like the site's grid connection by their carrier alone:
+    all that joins demand to a side with supply and no demand. The site is not
+    split at them (AL-2: only a marked Link is a boundary)."""
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
+    from services.adequacy.eh_stages import _branch_edges, _components
+
+    links = select_import_links(n, ImportOverlaySpec())
+    if not links:
+        return []
+    side = _components([str(b) for b in n.buses.index], _branch_edges(n, set(links)))
+    demand = {side[str(b)] for b in n.loads.bus}
+    supply = {side[str(b)] for b in n.generators.bus} - demand
+    ends = {lk: (side[str(n.links.at[lk, "bus0"])], side[str(n.links.at[lk, "bus1"])])
+            for lk in links}
+    return [lk for lk, (a, b) in ends.items()
+            if (a in supply and b in demand) or (b in supply and a in demand)]
+
+
+def site_statements(n, scope, zonal) -> list[str]:
+    """What the figure counts, in the sentences every surface shows beside it
+    (the tab, the report, the workbook, the assistant)."""
+    out = ["Batteries and other storage are not counted."]
+    for m in scope.link_models:
+        through = f"The grid counts only through {m.name}, up to {m.cap_mw_max:,.4g} MW"
+        if m.model == "sampled_unit":
+            out.append(f"{through} and with its own outages.")
+        elif m.model == "firm_block":
+            why = ("it has no outage data" if m.source == "missing"
+                   else "its outage data has no usable repair time")
+            out.append(f"{through}. The link is taken as never failing, because {why}.")
+        elif m.model == "islanded":
+            out.append(f"{m.name} has no capacity in any hour, so the grid behind it "
+                       "is not counted.")
+    if scope.mode != "hub_side":
+        names = ", ".join(scope.import_links)
+        if names:
+            out.append(f"{names} is marked as the grid connection, but it is not the only "
+                       "path to the grid, so the supply behind it is counted in full.")
+        out += [f"{lk} looks like the grid connection but is not marked as one, so the "
+                "supply behind it is counted in full."
+                for lk in ([] if names else _unmarked_grid_links(n))]
+        out.append("Limits of lines and links are not counted.")
+    if zonal is not None:
+        out.append("The failure modes are ranked with the grid's average surplus, so they "
+                   "need not add up to the total.")
+    return out
+
+
 def _supply_link_of(inputs) -> dict[str, str]:
     """Unit name → Link name, for the units that are Links."""
     links = {f"link:{lk}": lk for lk in inputs.supply_links}
@@ -78,7 +128,11 @@ def build_copt_payload(
         must_take_generators,
         rate_is_zero as _rate_is_zero,
     )
-    from services.adequacy.eh_stages import _rank_import_links_once, _screen
+    from services.adequacy.eh_stages import (
+        _rank_import_links_once,
+        _screen,
+        exact_headline,
+    )
     from services.adequacy.link_supply import grid_side_assets
     from services.adequacy.mc_zonal import exact_import_metrics
 
@@ -96,6 +150,7 @@ def build_copt_payload(
         n_must_take = len(set(must_take_generators(n))
                           - grid_side_assets(n, scope, ("generators",)))
         index = n.snapshots
+        statements = site_statements(n, scope, zonal)
         # Phase 12d: the activity disclosure reads the NETWORK (must-take
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
@@ -110,7 +165,9 @@ def build_copt_payload(
     analysis, units, note = _screen(inputs, zonal, scope, voll=voll, index=index)
     # Behind a sampled grid the rows are ranked with the grid at its expected
     # surplus; the headline is the exact figure.
-    metrics = analysis["metrics"] if zonal is None else exact_import_metrics(zonal)
+    metrics = analysis["metrics"]
+    if zonal is not None:
+        metrics = exact_headline(metrics, exact_import_metrics(zonal))
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]
@@ -207,6 +264,7 @@ def build_copt_payload(
             "import_model": scope.import_model(),
             "import_links": [m.as_payload() for m in scope.link_models],
             "excluded_units": list(scope.excluded_units),
+            "statements": statements,
             "notes": list(inputs.fleet_notes),
             "basis": "screening" if zonal is None else "import_exact",
         },
@@ -272,8 +330,10 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
     """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
     copt = build_copt_payload(n, cfg, get_lock=get_lock)
+    statements: list[str] = []
     if isinstance(copt, dict):
         per_mode.extend(copt["per_mode"])
+        statements = copt["site"]["statements"]
     sweep = sweep_record
     # Phase 12e: an ABORTED sweep measured real contingencies before it was
     # stopped, and the worksheet is where those rows are read. Dropping them
@@ -286,8 +346,11 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
                 per_mode.append(mark_legacy_delta_eue(
                     {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
     # E7-02: a Link the sweep measured is ranked once, by that row, as in the
-    # study (``eh_stages.IMPORT_LINK_RANKING_NOTE``).
-    swept = {r.get("name") for r in per_mode if r.get("failure_class") == "B"}
+    # study (``eh_stages.IMPORT_LINK_RANKING_NOTE``), but only by a finished
+    # sweep of the network as it is now.
+    current = (sweep or {}).get("status") == "done" and _edited_since_sweep(sweep) is False
+    swept = {r.get("name") for r in per_mode
+             if current and r.get("failure_class") == "B"}
     per_mode = [r for r in per_mode
                 if not (r.get("failure_class") == "A"
                         and r.get("component_class") == "Link" and r.get("name") in swept)]
@@ -321,6 +384,7 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
         per_mode = [{**r, **{k: None for k in _EUR_FIELDS}} for r in per_mode]
     return {"per_mode": per_mode,
             "source": "live",
+            **({"site_statements": statements} if statements else {}),
             "voll_eur_per_mwh": _voll,
             "sweep_status": (sweep or {}).get("status"),
             # Phase 12e (shipped-code review, finding 14): the worksheet is

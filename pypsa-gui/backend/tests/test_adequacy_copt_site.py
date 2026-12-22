@@ -120,13 +120,91 @@ def test_without_a_link_to_the_grid_nothing_changes():
 
 
 def test_a_link_never_failing_is_said_and_one_that_is_open_too():
-    never = _copt(_site(DIESELS, link=(12.0, 1.0, None), supply=BIG))["site"]["notes"]
-    assert never == ["grid import taken as never failing: no outage data for tie"]
-    is_open = _copt(_site(DIESELS, link=(12.0, 0.0, None), supply=BIG))["site"]["notes"]
-    assert is_open == ["import Link tie: no capacity in any hour; not counted"]
+    def said(*args, change=lambda n: None, **kw):
+        n = _site(DIESELS, *args, **kw)
+        change(n)
+        out = _copt(n)
+        modes = copt_endpoint.build_fmea_modes_payload(
+            n, None, sweep_record=None, get_lock=PyPSAService.get_lock
+        )
+        assert modes["site_statements"] == out["site"]["statements"]
+        first, *rest = out["site"]["statements"]
+        assert first == "Batteries and other storage are not counted."
+        return rest
+
+    one_bus = "Limits of lines and links are not counted."
+    counts = "The grid counts only through tie, up to 12 MW"
+    assert said(link=(12.0, 1.0, 0.02), supply=BIG) == [
+        f"{counts} and with its own outages."
+    ]
+    assert said(link=(12.0, 1.0, None), supply=BIG) == [
+        f"{counts}. The link is taken as never failing, because it has no outage data."
+    ]
+    assert said(link=(12.0, 0.0, None), supply=BIG) == [
+        "tie has no capacity in any hour, so the grid behind it is not counted."
+    ]
+    assert said(link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)]) == [
+        f"{counts} and with its own outages.",
+        "The failure modes are ranked with the grid's average surplus, so they need not "
+        "add up to the total.",
+    ]
+    assert said() == [one_bus]
+    in_full = "so the supply behind it is counted in full."
+
+    def unmarked(n):
+        n.links.loc["tie", ["eh_role", "carrier"]] = ["", "AC"]
+
+    # Known by its carrier alone, or marked and bypassed by a line: named.
+    assert said(link=(12.0, 1.0, 0.02), supply=BIG, change=unmarked) == [
+        f"tie looks like the grid connection but is not marked as one, {in_full}", one_bus]  # fmt: skip
+    assert said(link=(12.0, 1.0, 0.02), supply=BIG, grid_load=5.0, change=unmarked) == [
+        one_bus
+    ]
+
+    def bypassed(n):
+        n.add("Line", "cable", bus0="grid", bus1="hub", s_nom=5.0, x=0.1)
+
+    assert said(link=(12.0, 1.0, 0.02), supply=BIG, change=bypassed) == [
+        "tie is marked as the grid connection, but it is not the only path to the grid, "
+        + in_full,
+        one_bus,
+    ]
 
 
-def test_the_link_has_its_own_row_and_is_ranked_once():
+@pytest.mark.parametrize("bus", ["hub", "grid"])
+@pytest.mark.parametrize(
+    "field, value", [("outage_rate_value", 1.5), ("outage_rate_basis", "nonsense")]
+)
+def test_a_bad_rate_on_either_side_of_the_link_is_a_422(bus, field, value):
+    from fastapi import HTTPException
+
+    import routers.results as R
+
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=[(30.0, 0.04)])
+    if field not in n.generators:
+        n.generators[field] = ""
+    n.generators.loc["engine_0" if bus == "hub" else "grid_0", field] = value
+    PyPSAService.set_network(n)
+    with pytest.raises(HTTPException) as err:
+        R.get_copt()
+    assert err.value.status_code == 422
+
+
+def test_a_front_without_a_pack_reads_the_site_too(monkeypatch):
+    import threading
+
+    from services.adequacy import front, mc
+
+    seen = []
+    monkeypatch.setattr(
+        mc, "mc_adequacy", lambda inputs, **kw: seen.append(inputs) or {}
+    )
+    n = _site(DIESELS, link=(12.0, 1.0, 0.02), supply=BIG)
+    front._mc_point(n, None, threading.Lock(), None, 10, 1)
+    assert [u.name for u in seen[0].units][-1] == "link:tie"
+
+
+def test_the_link_has_its_own_row_and_is_ranked_once(monkeypatch):
     link = (12.0, 1.0, 0.02)
     n = _site(DIESELS, link=link, supply=BIG)
     row = next(r for r in _copt(n)["per_mode"] if r["name"] == "tie")
@@ -138,7 +216,8 @@ def test_the_link_has_its_own_row_and_is_ranked_once():
         _counted(DIESELS, link, BIG)[1] - never
     )
 
-    def rows(sweep):
+    def rows(sweep, edited=False):
+        monkeypatch.setattr(copt_endpoint, "_edited_since_sweep", lambda _s: edited)
         out = copt_endpoint.build_fmea_modes_payload(
             n, None, sweep_record=sweep, get_lock=PyPSAService.get_lock
         )
@@ -149,6 +228,10 @@ def test_the_link_has_its_own_row_and_is_ranked_once():
     mode = {"name": "tie", "failure_class": "B", "mode_id": "link:tie:n-1"}
     sweep = {"status": "done", "rows": [{"failure_mode": mode, "delta_eue_mwh": 1.0}]}
     assert rows(sweep) == [*engines, ("tie", "B")]
+    # An old or a stopped sweep does not take the row's place.
+    both = [*engines, ("tie", "A"), ("tie", "B")]
+    assert rows(sweep, edited=True) == rows(sweep, edited=None) == both
+    assert rows({**sweep, "status": "aborted"}) == both
     mode["name"] = "another"
     assert rows(sweep) == [("another", "B"), *engines, ("tie", "A")]
 
@@ -182,9 +265,8 @@ def test_the_tab_agrees_with_the_hub_study(tid):
     if not study.copt_rows:  # a plant that only sells has no load to lose
         assert out is None
         return
-    exact = study.copt_metrics.get("import_exact") or study.copt_metrics
-    for key in ("lole_hours", "eue_mwh"):
-        assert out["metrics"][key] == exact[key]
+    for key in ("lole_hours", "eue_mwh", "lolp_max", "by_period"):
+        assert out["metrics"][key] == study.copt_metrics[key]
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in study.copt_rows
     ]

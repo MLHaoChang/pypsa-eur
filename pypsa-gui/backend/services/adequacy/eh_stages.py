@@ -1189,6 +1189,18 @@ def site_fleet(network, scope: FleetScope, *, cfg=None,
     return inputs, zonal
 
 
+def exact_headline(metrics: dict, exact: dict) -> dict:
+    """The screening's ``metrics`` with the totals of ``exact``
+    (``mc_zonal.exact_import_metrics``): behind a sampled grid the screening
+    itself holds the grid at its average surplus, which only ranks. Its own
+    totals stay as ``ranking_totals``."""
+    keys = ("lole_hours", "eue_mwh", "lolp_max", "by_period")
+    return {**{k: v for k, v in metrics.items() if k != "lolp_max_is_upper_bound"},
+            **{k: exact[k] for k in keys},
+            "ranking_totals": {k: metrics[k] for k in keys},
+            "import_exact": exact}
+
+
 def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                       import_model: str = "auto",
                       boundary: dict | None = None) -> FixedPlanSnapshot:
@@ -1268,8 +1280,8 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
         if snap.zonal_inputs is not None:
             from services.adequacy.mc_zonal import exact_import_metrics
             try:
-                snap.copt_metrics["import_exact"] = exact_import_metrics(
-                    snap.zonal_inputs)
+                snap.copt_metrics = exact_headline(
+                    snap.copt_metrics, exact_import_metrics(snap.zonal_inputs))
             except Exception as exc:  # noqa: BLE001 — disclosed, not fatal
                 logger.exception("EH exact import metric failed")
                 snap.copt_metrics["import_exact"] = {

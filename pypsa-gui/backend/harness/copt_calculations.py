@@ -34,7 +34,7 @@ REL_TOLERANCE = 1e-9
 REFUSALS = frozenset({
     "network_scope_required", "no_copt_fleet", "unusable_outage_rate", "unusable_outage_basis",
     "copt_conventions_not_reproduced", "unsupported_snapshot_scope", "copt_inputs_not_finite",
-    "copt_table_too_large",
+    "copt_table_too_large", "copt_grid_sampled",
 })
 # Table points x units: the convolution's work, about 1 s at this size.
 COPT_WORK_BUDGET = 1_000_000_000
@@ -68,8 +68,9 @@ METRICS_V2 = {
 def metrics_for(profile):
     return METRICS_V2 if profile == PROFILE_V2 else METRICS
 DISCLOSURE = (
-    "COPT screening by convolution: thermal two-state units only. Storage, links, imports and the "
-    "network are excluded, and must-take generation is netted at its availability. Not comparable to "
+    "COPT screening by convolution: two-state units only. Storage is excluded, the grid counts up to "
+    "its marked link, no other line or link limit is modelled, and must-take generation is netted at "
+    "its availability. Not comparable to "
     "a statutory standard. The expected shortfall and unserved energy are generator-weighted totals "
     "over the modelled horizon, not per year. Computed from the current network. It needs no "
     "optimisation run."
@@ -178,8 +179,16 @@ def source(ctx, entity, profile=PROFILE):
         raise ValueError("unusable_outage_rate") from exc
     if not units or payload is None:
         raise ValueError("no_copt_fleet")
-    # A sampled grid behind the link is mixed in hour by hour, not in this table (E7-02).
-    if zonal is not None or payload["fleet"]["delta_mw"] != DELTA_MW or any(
+    if zonal is not None:  # the grid's units are mixed in hour by hour, not in one table (E7-02)
+        metrics = payload["metrics"]
+        raise ValueError("copt_grid_sampled", {
+            "why": "The units behind the grid link have outages of their own, which this check does not "
+                   "recalculate. The app's own figures are given here unchecked.",
+            "app_figures": {"screening_lole_h": metrics["lole_hours"], "screening_eue_mwh": metrics["eue_mwh"],
+                            "screening_lolp_max": metrics["lolp_max"]},
+            "site_statements": payload["site"]["statements"],
+        })
+    if payload["fleet"]["delta_mw"] != DELTA_MW or any(
         u.profile is not None or u.capacity_series is not None
         or (u.folded_constant is not None and u.folded_constant != 1)
         or abs(u.capacity_mw - round(u.capacity_mw)) >= GRID_TOLERANCE
@@ -211,6 +220,7 @@ def source(ctx, entity, profile=PROFILE):
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),
+        "site_statements": payload["site"]["statements"],
     }
 
 
@@ -306,5 +316,6 @@ def notes(raw, stored=()):
         "equals the residual load is not a loss.",
         "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
         "optimisation run, not with a reliability target.",
+        *raw.get("site_statements", ()),
         *stored,
     ]
