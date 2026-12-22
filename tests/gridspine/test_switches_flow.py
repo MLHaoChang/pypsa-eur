@@ -122,6 +122,16 @@ def test_compensation_never_goes_to_a_bus_without_supply():
     assert compensation_bus(campus) == "PCC"
 
 
+def test_compensation_goes_to_a_transformer_at_the_connection_point():
+    spec = mill()
+    c = spec["campus"]
+    c["buses"]["LOW"] = {"vn_kv": 0.4}
+    low = {**c["transformers"]["TA"], "hv_bus": "A", "lv_bus": "LOW"}
+    low.update(vn_hv_kv=t(10.0), vn_lv_kv=t(0.4), sn_mva=t(1.0))
+    c["transformers"] = {"T-LOW": low, **c["transformers"]}
+    assert compensation_bus(_campus(spec)) == "A"
+
+
 # --------------------------------------------------------------------------
 # taps
 
