@@ -1,0 +1,271 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""BATTERY-RELIEF-2: while a grid connection is up, a battery counts against an outage only through a stated control.
+
+Outages are placed by hand (``_states``), so every expected figure is a hand sum. The rule and its conditions B1 to B13:
+``.scratch/battery-relief/plan.md``.
+"""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from services.adequacy import mc as M
+from services.adequacy.copt import CoptUnit
+
+H = 24
+
+
+def _unit(name, mw, q=0.01, mttr=6.0):
+    return CoptUnit(name=name, capacity_mw=mw, q=q, mttr_hours=mttr)
+
+
+def _bat(name="bat", mw=20.0, mwh=2000.0, control=None):
+    return M.StorageSpec(name, mw, mwh, 1.0, 1.0, control=control)
+
+
+def _control(fails=0.0, protects=("a", "b")):
+    return M.ReliefControl(protects=protects, response_s=1.0, failure_on_demand=fails)
+
+
+def _inputs(units, load, stores, imports=("a", "b"), periods=None, **kw):
+    load = np.broadcast_to(np.asarray(load, dtype=float), (H,)).copy()
+    return M.MCInputs(
+        units=tuple(units), residual=load, weights=np.ones(H), periods=periods or (("ALL", 0, H),),
+        storage=tuple(stores), nyears=H / 8760.0,
+        import_idx=tuple(i for i, u in enumerate(units) if u.name in imports), **kw,
+    )  # fmt: skip
+
+
+@pytest.fixture
+def states(monkeypatch):
+    """``states(a=range(5))``: unit or feeder ``a`` is out in those hours, in every draw; nothing else ever is."""
+    out: dict = {}
+
+    def chain(stream, u, hours, draws, blocks, path, *step):
+        path.fill(True)
+        path[list(out.get(u.name, ()))] = False
+
+    monkeypatch.setattr(M, "_unit_chain", chain)
+    return out.update
+
+
+def _run(inp, draws=2, **kw):
+    lole, eue = M.simulate(inp, draws=draws, seed=3, **kw)
+    return lole, eue
+
+
+TWO = [_unit("a", 60.0), _unit("b", 60.0)]
+
+
+def _is(got, lole, eue):
+    assert got[0] == pytest.approx(lole) and got[1] == pytest.approx(eue)
+
+
+def test_one_of_two_connections_out_holds_the_battery(states):
+    states(a=range(5))
+    inp = _inputs(TWO, 80.0, [_bat()])
+    _is(_run(inp), 5.0, 100.0)  # 80 - 60 = 20 MW for 5 h
+    _is(_run(inp, battery_help=True), 0.0, 0.0)
+
+
+def test_a_failed_genset_beside_a_full_connection_holds_it_too(states):
+    states(g=range(5))
+    _is(_run(_inputs([_unit("a", 60.0), _unit("g", 20.0)], 80.0, [_bat()])), 5.0, 100.0)
+
+
+def test_every_connection_out_lets_it_count(states):
+    states(a=range(4), b=range(1, 6))
+    # Hour 0: b carries 60, held, 20 MW lost. Hours 1 to 3: no connection, 80 - 20 = 60. Hours 4, 5: held.
+    _is(_run(_inputs(TWO, 80.0, [_bat()])), 6.0, 20.0 + 3 * 60.0 + 2 * 20.0)
+
+
+def test_off_the_grid_it_counts_as_before(states):
+    states(a=range(5))
+    _is(_run(_inputs(TWO, 80.0, [_bat()], imports=())), 0.0, 0.0)
+
+
+def test_planned_use_stays_and_only_that(states):
+    load = np.where(np.arange(H) < 6, 130.0, 80.0)
+    _is(_run(_inputs(TWO, load, [_bat()])), 0.0, 0.0)  # nothing out: 10 MW of peak shaving
+    states(a=range(4))
+    inp = _inputs(TWO, load, [_bat()])
+    _is(_run(inp), 4.0, 4 * (70.0 - 10.0))  # 10 of the 70 MW missing are planned
+    _is(_run(inp, battery_help=True), 4.0, 4 * (70.0 - 20.0))
+
+
+def test_a_connection_without_capacity_in_the_hour_is_not_up(states):
+    """Its schedule gives it nothing in hours 0 to 2: the site is alone and the battery counts."""
+    states(g=range(5))
+    series = np.where(np.arange(H) < 3, 0.0, 60.0)
+    link = CoptUnit(name="a", capacity_mw=60.0, q=0.01, mttr_hours=6.0, capacity_series=series)
+    inp = _inputs([link, _unit("g", 80.0)], 20.0 + series, [_bat()])
+    # 80 MW of genset gone: load 20 with no connection (battery carries it), then 80 against 60, held.
+    _is(_run(inp), 2.0, 2 * 20.0)
+
+
+def test_a_connection_that_never_fails_is_up(states):
+    """A firm block: 60 MW netted from the load of 80."""
+    states(g=range(5))
+    inp = _inputs([_unit("g", 20.0)], 20.0, [_bat()], imports=(), import_firm=np.full(H, 60.0))
+    _is(_run(inp), 5.0, 100.0)
+
+
+# ── B1: the planned part ───────────────────────────────────────────────────
+
+
+def test_planned_maintenance_is_known_ahead(states):
+    mask = np.arange(H) < 6
+    units = [_unit("a", 60.0), _unit("b", 20.0), _unit("g", 20.0)]
+    inp = _inputs(units, 90.0, [_bat()], planned_out=((2, mask),))
+    _is(_run(inp), 0.0, 0.0)  # 90 - 80 = 10 MW, planned
+    states(b=range(3))
+    _is(_run(inp), 3.0, 3 * 20.0)  # 30 missing, 10 of them planned
+
+
+def _pocket(load, units=(), stores=()):
+    return M.PocketSpec("ward", (("f", 0.01, 6.0),), np.full(H, load), units=units, stores=stores)
+
+
+def test_a_section_cut_off_takes_its_load_out_of_the_planned_part(states):
+    """With nothing out the battery shaves 100 - 80 = 20 MW. The section's 30 MW are gone, so the rest of the site
+    would need no shaving: the 30 MW missing with ``a`` out are all held."""
+    states(f=range(4), a=range(4))
+    inp = _inputs([_unit("a", 40.0), _unit("b", 40.0)], 100.0, [_bat()], pockets=(_pocket(30.0),))
+    # The section itself has nothing: 30 MW lost there, 70 - 40 = 30 in the rest.
+    _is(_run(inp), 4.0, 4 * (30.0 + 30.0))
+
+
+def test_supply_lost_with_a_section_is_not_planned(states):
+    """The section's own 30 MW fed the rest of the site. Cut off, 75 MW stand against a connection of 60."""
+    states(f=range(4))
+    units = [_unit("a", 60.0), _unit("p", 30.0)]
+    inp = _inputs(units, 80.0, [_bat()], imports=("a",), pockets=(_pocket(5.0, units=("p",)),))
+    _is(_run(inp), 4.0, 4 * 15.0)
+
+
+def test_the_battery_of_a_section_that_is_cut_off_counts_there(states):
+    states(f=range(4))
+    inp = _inputs(TWO, 80.0, [_bat("ups")], pockets=(_pocket(15.0, stores=("ups",)),))
+    _is(_run(inp), 0.0, 0.0)
+
+
+# ── B3: with and without a control on one site ─────────────────────────────
+
+
+def test_a_control_that_never_fails_gives_the_figure_with_help(states):
+    states(a=range(4), b=range(2, 6))
+    load = np.where(np.arange(H) < 6, 130.0, 80.0)
+    got = _run(_inputs(TWO, load, [_bat(control=_control())]))
+    want = _run(_inputs(TWO, load, [_bat()]), battery_help=True)
+    assert np.array_equal(got[0], want[0]) and np.array_equal(got[1], want[1])
+
+
+@pytest.mark.parametrize("step", [None, 3.0])
+@pytest.mark.parametrize("free, controlled, lost", [
+    # The fuller battery takes the 10 MW that are planned; then the controlled one gives what power it has left.
+    (4000.0, 2000.0, 70.0 - 10.0 - 20.0),
+    (2000.0, 4000.0, 70.0 - 20.0),
+])  # fmt: skip
+def test_all_batteries_shave_then_only_the_controlled_one_helps(states, step, free, controlled, lost):
+    states(a=range(4))
+    load = np.where(np.arange(H) < 4, 130.0, 80.0)
+    dt = 1.0 if step is None else step
+    kw = {} if step is None else {"step_h": np.full(H, step)}
+    stores = [_bat("free", mwh=free), _bat("ctl", mwh=controlled, control=_control())]
+    inp = dataclasses.replace(_inputs(TWO, load, stores, **kw), weights=np.full(H, dt))
+    _is(_run(inp), 4 * dt, 4 * dt * lost)
+
+
+def test_a_control_counts_only_where_it_watches_every_connection_in_use(states):
+    states(g=range(5))
+    units = [*TWO, _unit("g", 20.0)]
+    for protects, lole in ((("a", "b"), 0.0), (("a",), 5.0)):
+        inp = _inputs(units, 140.0, [_bat(control=_control(protects=protects))])
+        _is(_run(inp), lole, lole * 20.0)
+    states(b=range(5))  # only ``a`` is in use, and that one is watched
+    inp = _inputs(units, 80.0, [_bat(control=_control(protects=("a",)))])
+    _is(_run(inp), 0.0, 0.0)
+
+
+# ── B6: the control's own failure ──────────────────────────────────────────
+
+MANY = 4000
+
+
+def _share(lole, value):
+    """Share of the draws at ``value``. 0.032 is four standard errors of a half at ``MANY`` draws."""
+    return float(np.mean(np.isclose(lole, value)))
+
+
+def test_a_failure_lasts_until_the_overload_ends(states):
+    """The genset fails and returns inside the overload: no new start, so a draw loses all ten hours or none."""
+    states(a=range(10), g=range(5, 7))
+    units = [*TWO, _unit("g", 1.0)]
+    lole, _ = _run(_inputs(units, 80.0, [_bat(control=_control(0.5))]), MANY)
+    assert set(np.unique(lole)) <= {0.0, 10.0}
+    assert _share(lole, 10.0) == pytest.approx(0.5, abs=0.032)
+
+
+def test_the_next_overload_is_a_new_start(states):
+    states(a=[*range(5), *range(10, 15)])
+    lole, _ = _run(_inputs(TWO, 80.0, [_bat(control=_control(0.5))]), MANY)
+    for value, share in ((0.0, 0.25), (5.0, 0.5), (10.0, 0.25)):
+        assert _share(lole, value) == pytest.approx(share, abs=0.032)
+
+
+def test_a_period_starts_new(states):
+    states(a=range(8, 16))  # one run of hours across the edge of two periods
+    inp = _inputs(TWO, 80.0, [_bat(control=_control(0.5))], periods=((1, 0, 12), (2, 12, H)))
+    lole, _ = _run(inp, MANY)
+    assert _share(lole, 4.0) == pytest.approx(0.5, abs=0.032)
+
+
+def test_a_second_control_leaves_the_first_ones_starts_alone(states):
+    states(a=[*range(5), *range(10, 15)])
+    one = _bat("one", control=_control(0.5))
+    alone, _ = _run(_inputs(TWO, 80.0, [one]), MANY)
+    idle = _bat("idle", mw=0.0, mwh=0.0, control=_control(0.5))
+    for stores in ([one, idle], [idle, one]):
+        beside, _ = _run(_inputs(TWO, 80.0, stores), MANY)
+        assert np.array_equal(alone, beside)
+    # An overload that one design has and another has not does not move the later starts either.
+    states(a=range(10, 15))
+    later, _ = _run(_inputs(TWO, 80.0, [one]), MANY)
+    assert set(np.unique(alone - later)) <= {0.0, 5.0}
+
+
+def test_two_controls_fail_independently(states):
+    states(a=range(5))
+    both = [_bat(x, control=_control(0.5)) for x in ("one", "two")]
+    lole, _ = _run(_inputs(TWO, 80.0, both), MANY)
+    assert _share(lole, 5.0) == pytest.approx(0.25, abs=0.032)
+
+
+# ── B8: sampled outages against the exact chance ───────────────────────────
+
+Q = 0.01
+YEAR = 8760
+
+
+@pytest.mark.parametrize("units, load, help_, hours", [
+    # Any connection out: held. Both out: 80 MW against 20.
+    ([("a", 60.0, Q), ("b", 60.0, Q)], 80.0, False, (1 - (1 - Q) ** 2) * YEAR),  # 174.3
+    ([("a", 60.0, Q), ("b", 60.0, Q)], 80.0, True, Q * Q * YEAR),  # 0.876
+    ([("a", 60.0, 0.0), ("g", 20.0, Q)], 80.0, False, Q * YEAR),  # 87.6
+    # 4 of 24 h need 10 MW of shaving with nothing out: planned, never lost.
+    ([("a", 60.0, Q), ("b", 60.0, Q)], "peak", False, (1 - (1 - Q) ** 2) * YEAR),
+])  # fmt: skip
+def test_the_mean_is_the_exact_chance(units, load, help_, hours):
+    fleet = [_unit(*u) for u in units]
+    if load == "peak":
+        load = np.where(np.arange(YEAR) % 24 < 4, 130.0, 80.0)
+    inp = M.MCInputs(
+        units=tuple(fleet), residual=np.broadcast_to(np.asarray(load, float), (YEAR,)).copy(),
+        weights=np.ones(YEAR), periods=(("ALL", 0, YEAR),), storage=(_bat(mwh=1e7),), nyears=1.0,
+        import_idx=tuple(i for i, u in enumerate(fleet) if u.name != "g"),
+    )  # fmt: skip
+    lole, _ = M.simulate(inp, draws=500, seed=11, battery_help=help_)
+    assert lole.mean() == pytest.approx(hours, abs=4 * lole.std(ddof=1) / 500**0.5)
