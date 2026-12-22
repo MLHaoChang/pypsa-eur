@@ -23,8 +23,8 @@ Run it from a clean checkout of current master, never from the batch: a PR must 
 judged by its own version of these scripts. It refuses to run otherwise.
 
 Environment: PREMERGE_REMOTE, PREMERGE_BASE and PREMERGE_REPO as in premerge.sh.
-  PREMERGE_WAIVE       "#<pr> GK: <reason>; #<pr> UX: <reason>": each waiver names its
-                       member PR
+  PREMERGE_WAIVE       "#<pr> GK: <reason>; #<pr> SECOND PASS: <reason>": each waiver
+                       names its member PR; one for the whole batch is refused
   PREMERGE_ALLOW_FORK  numbers of the member PRs from a fork to accept
 """
 
@@ -39,13 +39,13 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ci_required import backend_missing  # noqa: E402
 
-REPO = os.environ.get("PREMERGE_REPO", "{{REPO}}")
+REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
 REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
-BASE = os.environ.get("PREMERGE_BASE", "{{BASE_BRANCH}}")
+BASE = os.environ.get("PREMERGE_BASE", "master")
 BATCH_PREFIX = "claude/batch-"
 WORKFLOW = ".github/workflows/test.yaml"
 JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
-WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX):.*\S)")
+WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX|SECOND PASS):.*\S)")
 
 
 def gh(path):

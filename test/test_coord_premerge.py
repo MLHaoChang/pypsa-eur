@@ -76,7 +76,7 @@ WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "suc
 MEMBER = {"head": {"ref": "claude/x", "repo": {"full_name": "MLHaoChang/pypsa-eur"}}}
 # Every check passed, but only a batch PR can be merged (batch_check.py).
 READY = 3
-WAIVE_REVIEWS = "GK: fixture; UX: fixture"
+WAIVE_REVIEWS = "GK: fixture; UX: fixture; SECOND PASS: fixture"
 
 
 def run(
@@ -88,6 +88,7 @@ def run(
     login="mlhaochang",
     workflows=WORKFLOWS_DONE,
     pr=MEMBER,
+    script=SCRIPT,
     **env,
 ):
     """Run premerge.sh against a fake gh (check runs, workflow runs, comments)."""
@@ -114,9 +115,11 @@ def run(
             "if sys.argv[2:] == ['repos/MLHaoChang/pypsa-eur/pulls/7']:\n"
             f"    sys.stdout.write({json.dumps(pr)!r})\n"
             f"    sys.exit({gh_exit})\n"
-            "comments = notes is not None and any(a.endswith('/comments') for a in sys.argv)\n"
+            "comments = notes is not None and any('/comments?' in a for a in sys.argv)\n"
             "wf = any('/actions/runs' in a for a in sys.argv)\n"
-            f"sys.stdout.write({wf_rows!r} if wf else notes if comments else {rows!r})\n"
+            f"out = {wf_rows!r} if wf else notes if comments else {rows!r}\n"
+            "page = int(next((a.split('&page=')[1] for a in sys.argv if '&page=' in a), 1))\n"
+            "sys.stdout.write(''.join(out.splitlines(True)[page * 100 - 100 : page * 100]))\n"
             f"sys.exit({gh_exit})\n"
         )
         gh.chmod(0o755)
@@ -138,7 +141,7 @@ def run(
             (bin_dir / tool).symlink_to(shutil.which(tool))
         path = str(bin_dir)
     return subprocess.run(
-        ["bash", str(SCRIPT), "7"],
+        ["bash", str(script), "7"],
         cwd=clone,
         capture_output=True,
         text=True,
@@ -603,15 +606,103 @@ def test_a_required_review_without_an_ok_blocks(repos, path, who):
 def test_a_current_ok_holds_the_required_review(repos):
     remote, clone = repos
     head = publish_pr(remote, {"gridspine/x.py": "x\n"})
-    res = run(clone, comments=[f"GK OK @{head}: checked"], PREMERGE_WAIVE="")
+    oks = [f"GK OK @{head}: checked", f"SECOND PASS OK @{head}: checked"]
+    res = run(clone, comments=oks, PREMERGE_WAIVE="")
     assert res.returncode == READY, res.stdout + res.stderr
     assert "GK required (e.g. gridspine/x.py): held" in res.stdout
+    assert "SECOND PASS required (e.g. gridspine/x.py): held" in res.stdout
+
+
+@pytest.mark.parametrize("who", ["SECOND PASS", "SECURITY"])
+def test_a_not_ok_from_the_other_two_reviewers_blocks(repos, who):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    no, ok = f"{who} NOT OK @{head}: fix it", f"{who} OK @{head}: fine"
+    res = run(clone, comments=[ok, no])
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f"{who} NOT OK" in res.stdout.split("RESULT: blocked")[1]
+    res = run(clone, comments=[no, ok])
+    assert res.returncode == READY, res.stdout + res.stderr
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+@pytest.mark.parametrize("who", ["SECOND PASS", "SECURITY"])
+def test_an_ok_from_the_other_two_reviewers_must_be_on_the_head(
+    repos, template_script, who, template
+):
+    remote, clone = repos
+    old = publish_pr(remote, {"docs/x.md": "x\n"})
+    head = publish_pr(remote, {"docs/x.md": "y\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {"PREMERGE_WAIVE": ""}
+    stale, no = f"{who} OK @{old}: fine", f"{who} NOT OK @{head}: fix it"
+    # A later OK on an older commit does not clear a NOT OK on the head.
+    for comments in ([stale], [no, stale]):
+        res = run(clone, comments=comments, **kw)
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert f"{who} OK" in res.stdout.split("RESULT: blocked")[1]
+    res = run(clone, comments=[no, f"{who} OK @{head}: fine"], **kw)
+    assert res.returncode == (0 if template else READY), res.stdout + res.stderr
+
+
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**SECURITY NOT OK @{sha}**: fix it",
+        "## SECURITY NOT OK @{sha}: fix it",
+        "Security NOT OK @{sha}: fix it",
+        "SECURITY NOT OK {sha}: fix it",
+        "SECURITY: NOT OK @{sha}: fix it",
+        "SECURITY (9) **NOT-OK** @{sha}",
+        "> - `SECURITY` review of {sha}: the verdict stays not ok",
+    ],
+)
+def test_a_not_ok_that_does_not_parse_blocks_until_an_ok(
+    repos, template_script, line, template
+):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    kw = kw if template else {}
+    line = line.format(sha=head)
+    res = run(clone, comments=[line], **kw)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "SECURITY NOT OK" in res.stdout.split("RESULT: blocked")[1]
+    assert f"unreadable NOT OK by mlhaochang: {line[:80]}" in res.stderr
+    res = run(clone, comments=[line, f"SECURITY OK @{head}: fine"], **kw)
+    assert res.returncode == (0 if template else READY), res.stdout + res.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Re GK NOT OK @{sha}: fixed",
+        "Security OK {sha}: my NOT OK is met",
+        "All asks are fixed\n\nSECURITY NOT OK was on the old head",
+        "UX copy is not okay yet",
+    ],
+)
+def test_a_comment_that_is_no_verdict_does_not_block(repos, body):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    res = run(clone, comments=[body.format(sha=head)])
+    assert res.returncode == READY, res.stdout + res.stderr
+
+
+def test_a_not_ok_on_the_second_page_of_comments_blocks(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"docs/x.md": "x\n"})
+    notes = ["chat"] * 100 + [f"SECURITY NOT OK @{head}: fix it"]
+    res = run(clone, comments=notes)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "SECURITY NOT OK" in res.stdout.split("RESULT: blocked")[1]
 
 
 def test_a_waiver_is_printed_and_passes(repos):
     remote, clone = repos
     publish_pr(remote, {"pypsa-gui/backend/services/x.py": "x\n"})
-    res = run(clone, comments=[], PREMERGE_WAIVE="GK: owner waived")
+    res = run(clone, comments=[], PREMERGE_WAIVE="GK: owner waived; SECOND PASS: too")
     assert res.returncode == READY, res.stdout + res.stderr
     assert "WAIVED: owner waived" in res.stdout
 
@@ -631,14 +722,92 @@ def test_tests_and_docs_need_no_review(repos, path):
     assert "required (e.g." not in res.stdout, res.stdout
 
 
-def test_an_ok_carries_over_commits_that_change_no_gated_file(repos):
+def test_an_ok_goes_stale_when_a_commit_changes_only_ungated_files(repos):
+    """Owner decision OK-FRESH-1: only a clean master merge carries an OK."""
     remote, clone = repos
     old = publish_pr(remote, {"pypsa-gui/frontend/src/A.tsx": "a\n"})
-    publish_pr(remote, {"pypsa-gui/backend/m.py": "m\n", "docs/x.md": "d\n"}, "backend")
-    res = run(clone, comments=[f"UX OK @{old}: checked"])
-    assert f"UX OK @{old}: carries (no UX-gated file changed)" in res.stdout, res.stdout
-    res = run(clone, comments=[f"GK OK @{old}: checked"])
-    assert f"GK OK @{old}: stale" in res.stdout, res.stdout
+    publish_pr(remote, {"docs/x.md": "d\n"}, "docs")
+    for who in ("GK", "UX"):
+        res = run(clone, comments=[f"{who} OK @{old}: checked"])
+        assert f"{who} OK @{old}: stale" in res.stdout, res.stdout
+
+
+def merge_into_pr(remote, ref, resolve=None):
+    """Merge ``ref`` into the PR; ``resolve`` (files) changes the merge's own tree."""
+    git(remote, "checkout", "-q", "pr")
+    git(remote, "merge", "-q", "--no-ff", "--no-commit", ref)
+    for name, text in (resolve or {}).items():
+        (remote / name).write_text(text)
+    git(remote, "add", "-A")
+    git(remote, "commit", "-q", "-m", f"merge {ref}")
+    sha = git(remote, "rev-parse", "HEAD")
+    git(remote, "update-ref", "refs/pull/7/head", sha)
+    git(remote, "checkout", "-q", "master")
+    return sha
+
+
+@pytest.fixture
+def template_script(tmp_path):
+    """The template's premerge.sh with its placeholders filled in, as a new project has it."""
+    source = SCRIPT.parents[2] / "templates/agent-coordination/files/scripts/coord"
+    folder = tmp_path / "template"
+    shutil.copytree(source, folder)
+    path = folder / "premerge.sh"
+    text = path.read_text().replace("{{BASE_BRANCH}}", "master")
+    path.write_text(text.replace("{{REPO}}", "mlhaochang/x"))
+    return path
+
+
+def ok_line(clone, sha, **kw):
+    res = run(clone, comments=[f"GK OK @{sha}: checked"], **kw)
+    assert "RESULT:" in res.stdout, res.stdout + res.stderr
+    return next(x for x in res.stdout.splitlines() if x.startswith(f"GK OK @{sha}"))
+
+
+# Master moves on after each merge, so the head never equals the OK's tree merged with
+# the current master: the walk over the commits decides, not the fallback.
+@pytest.mark.parametrize("template", [False, True], ids=["live", "template"])
+def test_an_ok_carries_over_clean_master_merges(repos, template_script, template):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    for name in ("m1.py", "m2.py"):
+        commit(remote, {name: "m\n"}, name)
+        merge_into_pr(remote, "master")
+    commit(remote, {"m3.py": "m\n"}, "m3")
+    kw = {"PREMERGE_REVIEWER_LOGINS": "mlhaochang", "script": template_script}
+    line = ok_line(clone, old, **(kw if template else {}))
+    assert "carries (clean master merge)" in line
+
+
+def test_an_ok_is_stale_after_a_master_merge_changed_by_hand(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    commit(remote, {"m1.py": "m\n"}, "m1")
+    merge_into_pr(remote, "master", {"gridspine/x.py": "slipped in\n"})
+    commit(remote, {"m2.py": "m\n"}, "m2")
+    assert "stale" in ok_line(clone, old)
+
+
+def test_an_ok_is_stale_after_a_merge_of_another_branch(repos):
+    remote, clone = repos
+    old = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    git(remote, "checkout", "-q", "-b", "other")
+    commit(remote, {"other.py": "o\n"}, "other")
+    merge_into_pr(remote, "other")
+    assert "stale" in ok_line(clone, old)
+
+
+def test_an_ok_on_a_commit_outside_the_head_s_history_is_stale(repos):
+    """Rewritten history: only clean master merges follow, yet the OK's commit is gone."""
+    remote, clone = repos
+    base = publish_pr(remote, {"gridspine/x.py": "x\n"})
+    gone = publish_pr(remote, {"gridspine/x.py": "reviewed\n"})
+    git(clone, "fetch", "-q", "origin", "refs/pull/7/head")
+    git(remote, "branch", "-f", "pr", base)
+    commit(remote, {"m1.py": "m\n"}, "m1")
+    merge_into_pr(remote, "master")
+    commit(remote, {"m2.py": "m\n"}, "m2")
+    assert "stale" in ok_line(clone, gone)
 
 
 def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
@@ -693,6 +862,14 @@ def test_a_head_other_than_the_expected_one_blocks(repos):
 GATE_FILES = [
     ".github/workflows/test_x.yaml",
     ".github/scripts/guard.py",
+    ".claude/settings.json",
+    ".claude/hooks/guard.sh",
+    ".claude/hooks/test-guard.sh",
+    "templates/agent-coordination/files/dot-claude/settings.json",
+    "templates/agent-coordination/files/dot-claude/hooks/guard.sh",
+    "templates/agent-coordination/files/dot-github/workflows/x.yaml",
+    "templates/agent-coordination/files/dot-github/scripts/guard.py",
+    "templates/agent-coordination/files/scripts/coord/premerge.sh",
     "scripts/coord/premerge.sh",
     "scripts/coord/ci_required.py",
     "scripts/coord/verdicts.py",
@@ -719,6 +896,7 @@ def test_a_gate_file_needs_gk_and_security(repos, path):
     remote, clone = repos
     head = publish_pr(remote, {path: "x\n"})
     gk, security = f"GK OK @{head}: checked", f"SECURITY OK @{head}: checked"
+    second = f"SECOND PASS OK @{head}: checked"  # the scripts among them are code
     for comments, missing in [
         ([], ["GK", "SECURITY"]),
         ([gk], ["SECURITY"]),
@@ -730,10 +908,48 @@ def test_a_gate_file_needs_gk_and_security(repos, path):
             "PREMERGE_WAIVE": "GK: no; SECURITY: no",
             "PREMERGE_TEMPLATE_SYNC": "skip",
         }
-        res = run(clone, comments=comments, **env)
+        res = run(clone, comments=[*comments, second], **env)
         assert (res.returncode == READY) is (not missing), res.stdout
         for who in ("GK", "SECURITY"):
             assert (f"{who} OK missing" in res.stdout) is (who in missing)
+
+
+def test_a_second_pass_waiver_does_not_help_on_a_gate_file(repos):
+    remote, clone = repos
+    head = publish_pr(remote, {"scripts/coord/x.py": "x\n"})
+    held = [f"GK OK @{head}: a", f"SECURITY OK @{head}: b"]
+    env = {"PREMERGE_WAIVE": "SECOND PASS: no", "PREMERGE_TEMPLATE_SYNC": "skip"}
+    res = run(clone, comments=held, **env)
+    assert res.returncode == 1
+    assert "SECOND PASS OK missing" in res.stdout
+    res = run(clone, comments=[*held, f"SECOND PASS OK @{head}: c"], **env)
+    assert res.returncode == READY, res.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["gridspine/x.py", "pypsa-gui/frontend/src/A.tsx", "pypsa-gui/backend/m.py"],
+)
+def test_code_needs_a_second_pass(repos, path):
+    remote, clone = repos
+    head = publish_pr(remote, {path: "x\n"})
+    waive = "GK: fixture; UX: fixture"
+    res = run(clone, comments=[], PREMERGE_WAIVE=waive)
+    assert res.returncode == 1
+    assert f"SECOND PASS required (e.g. {path}): no current" in res.stdout
+    ok = [f"SECOND PASS OK @{head}: checked"]
+    assert run(clone, comments=ok, PREMERGE_WAIVE=waive).returncode == READY
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["gridspine/tests/x.py", "pypsa-gui/frontend/src/A.test.tsx", "docs/x.md"],
+)
+def test_tests_and_docs_need_no_second_pass(repos, path):
+    remote, clone = repos
+    publish_pr(remote, {path: "x\n"})
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    assert res.returncode == READY, res.stdout
 
 
 @pytest.mark.parametrize("change", ["delete", "move"])
@@ -755,7 +971,8 @@ def test_a_gate_file_that_goes_away_needs_gk_and_security(repos, gate, change):
     git(remote, "update-ref", "refs/pull/7/head", head)
     git(remote, "checkout", "-q", "master")
     res = run(clone, comments=[], PREMERGE_WAIVE="")
-    assert "GK OK missing; SECURITY OK missing" in res.stdout, res.stdout
+    reasons = res.stdout.split("RESULT: blocked")[1]
+    assert "GK OK missing" in reasons and "SECURITY OK missing" in reasons, res.stdout
 
 
 @pytest.mark.parametrize("later", ["gate", "docs", "master"])
@@ -826,7 +1043,8 @@ def test_only_a_configured_reviewer_s_verdict_counts(repos):
     ok, no = f"GK OK @{head}: checked", f"GK NOT OK @{head}: fix it"
 
     def passes(comments, **kwargs):
-        res = run(clone, comments=comments, PREMERGE_WAIVE="", **kwargs)
+        waive = "SECOND PASS: fixture"
+        res = run(clone, comments=comments, PREMERGE_WAIVE=waive, **kwargs)
         return res.returncode == READY, res
 
     assert passes([ok])[0]  # the repository owner, by default

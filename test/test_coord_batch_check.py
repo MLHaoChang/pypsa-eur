@@ -108,7 +108,7 @@ class Hub:
             {"user": {"login": login}, "body": b} for b in bodies
         ]
 
-    def member(self, number, files, ok=("GK",), **kwargs):
+    def member(self, number, files, ok=("GK", "SECOND PASS"), **kwargs):
         """A member PR from master, with an OK on its head from each of ``ok``."""
         git(self.remote, "checkout", "-q", "-B", f"claude/pr-{number}", "master")
         sha = self.commit(files)
@@ -214,7 +214,9 @@ def test_a_batch_may_merge_master(hub):
 
 
 def test_a_member_alone_is_only_ready_for_a_batch(hub):
-    sha = hub.member(1, {"pypsa-gui/frontend/src/A.tsx": "a\n"}, ok=("UX",))
+    sha = hub.member(
+        1, {"pypsa-gui/frontend/src/A.tsx": "a\n"}, ok=("UX", "SECOND PASS")
+    )
     # A frontend change: its browser journeys run in the batch.
     checks = {"Changes": "success", "GUI frontend": "success"}
     checks |= dict.fromkeys(SUITE[1:], "skipped")
@@ -246,7 +248,7 @@ def test_only_a_batch_branch_of_this_repository_is_a_batch(hub, branch, repo):
     one = hub.member(1, {"gridspine/x.py": "x\n"})
     hub.batch(one, branch=branch, repo=repo)
     hub.api[f"pulls/{BATCH}"]["body"] = "claude/batch-x ok to merge"
-    res = hub.premerge(PREMERGE_WAIVE="GK: fixture")
+    res = hub.premerge(PREMERGE_WAIVE="GK: fixture; SECOND PASS: fixture")
     assert res.returncode == 3, res.stdout + res.stderr
     assert "ok to merge" not in res.stdout
 
@@ -305,15 +307,42 @@ def test_a_member_s_reviews_are_judged_by_its_own_files(hub):
     hub.blocked("BLOCKS: #1 is not fully reviewed")
     hub.comments(1, f"GK OK @{one}: checked", login="someone")
     hub.blocked("BLOCKS: #1 is not fully reviewed")
-    hub.comments(1, f"GK OK @{one}: checked", f"SECURITY NOT OK @{one}: no")
+    second = f"SECOND PASS OK @{one}: checked"
+    hub.comments(1, f"GK OK @{one}: checked", second, f"SECURITY NOT OK @{one}: no")
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(1, f"GK OK @{one}: checked", second, "SECURITY: **not ok**")
     hub.blocked("BLOCKS: #1 is not fully reviewed")
     hub.comments(
         1,
         f"GK OK @{one}: checked",
+        second,
         f"SECURITY NOT OK @{one}: no",
         f"SECURITY OK @{one}: yes",
     )
     assert hub.premerge().returncode == 0
+
+
+def test_a_member_with_code_needs_a_second_pass(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"}, ok=("GK",))
+    hub.batch(one)
+    hub.blocked("SECOND PASS required (e.g. gridspine/x.py): no current")
+    hub.comments(1, f"GK OK @{one}: checked", f"SECOND PASS OK @{one}: checked")
+    assert hub.premerge().returncode == 0
+
+
+def test_an_ok_on_an_older_head_of_the_member_blocks(hub):
+    old = hub.member(1, {"gridspine/x.py": "x\n"})
+    git(hub.remote, "checkout", "-q", "claude/pr-1")
+    new = hub.commit({"gridspine/x.py": "y\n"})
+    git(hub.remote, "checkout", "-q", "master")
+    hub.pull(
+        1,
+        "claude/pr-1",
+        new,
+        comments=[f"GK OK @{old}: a", f"SECOND PASS OK @{old}: b"],
+    )
+    hub.batch(new)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
 
 
 def test_a_not_ok_on_the_batch_pr_blocks(hub):
@@ -328,10 +357,23 @@ def test_a_waiver_names_its_member(hub):
     hub.batch(one, two)
     hub.blocked("does not name a member", PREMERGE_WAIVE="GK: owner said so")
     hub.blocked("does not name a member", PREMERGE_WAIVE="#3 GK: owner said so")
-    hub.blocked("#2 is not fully reviewed", PREMERGE_WAIVE="#1 GK: owner said so")
-    res = hub.premerge(PREMERGE_WAIVE="#1 GK: owner said so; #2 GK: and so")
+    first = "#1 GK: owner said so; #1 SECOND PASS: too"
+    hub.blocked("#2 is not fully reviewed", PREMERGE_WAIVE=first)
+    second = "; #2 GK: and so; #2 SECOND PASS: too"
+    # One entry for the whole batch is refused, whatever the others say.
+    hub.blocked("does not name a member", PREMERGE_WAIVE=first + second + "; UX: all")
+    res = hub.premerge(PREMERGE_WAIVE=first + second)
     assert res.returncode == 0, res.stdout + res.stderr
     assert "WAIVED: owner said so" in res.stdout
+
+
+def test_a_waiver_never_covers_a_gate_file(hub):
+    one = hub.member(1, {".github/workflows/x.yaml": "x\n"}, ok=("SECURITY",))
+    hub.batch(one)
+    hub.blocked("#1 is not fully reviewed", PREMERGE_WAIVE="#1 GK: owner said so")
+    hub.blocked("does not name a member", PREMERGE_WAIVE="#1 SECURITY: no")
+    hub.comments(1, f"GK OK @{one}: checked", f"SECURITY OK @{one}: checked")
+    assert hub.premerge().returncode == 0
 
 
 def test_a_member_from_a_fork_needs_the_merge_lead_to_name_it(hub):
@@ -404,9 +446,7 @@ def template(tmp_path, monkeypatch):
 
     def make(batches_only):
         scripts = tmp_path / "scripts"
-        shutil.copytree(
-            TEMPLATE, scripts, ignore=shutil.ignore_patterns("__pycache__")
-        )
+        shutil.copytree(TEMPLATE, scripts, ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("premerge.sh", "batch_check.py"):
             (scripts / name).write_text(rendered(name))
         if batches_only:
@@ -428,11 +468,13 @@ def test_the_template_checks_a_batch_and_its_members(template):
     assert f"RESULT: ok to merge {head}" in res.stdout
     hub.comments(1)
     hub.blocked("BLOCKS: #1 is not fully reviewed")
-    assert hub.premerge(PREMERGE_WAIVE="#1 GK: owner said so").returncode == 0
-    two = hub.member(2, {"scripts/coord/whois.py": "x\n"}, ok=("GK",))
+    waive = "#1 GK: owner said so; #1 SECOND PASS: too"
+    assert hub.premerge(PREMERGE_WAIVE=waive).returncode == 0
+    two = hub.member(2, {"scripts/coord/whois.py": "x\n"})
     hub.batch(two)
     hub.blocked("SECURITY required (e.g. scripts/coord/whois.py): no current")
-    hub.comments(2, f"GK OK @{two}: checked", f"SECURITY OK @{two}: checked")
+    whos = ("GK", "SECOND PASS", "SECURITY")
+    hub.comments(2, *(f"{who} OK @{two}: checked" for who in whos))
     assert hub.premerge().returncode == 0
 
 

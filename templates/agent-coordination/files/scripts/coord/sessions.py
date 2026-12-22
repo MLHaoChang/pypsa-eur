@@ -27,12 +27,15 @@ which prints ``?``.
 import argparse
 import json
 import math
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ARCHIVED = {"SESSION_STATUS_ARCHIVED", "archived"}
 ROTATE_TOKENS = 300_000
+# A row's closing status, as its own phrase; "not yet to archive" is not one.
+TO_ARCHIVE = re.compile(r"(?:^|[·,;:(—–])\s*to archive[\s.)*]*$", re.IGNORECASE)
 
 
 def strip_prefix(value, prefix):
@@ -80,8 +83,12 @@ def context_tokens(session):
     """Used context tokens, or None when missing or reported as zero."""
     for holder in (session, session.get("session_context") or {}):
         tokens = (holder.get("context_usage") or {}).get("used_tokens")
-        if (isinstance(tokens, (int, float)) and not isinstance(tokens, bool)
-                and math.isfinite(tokens) and tokens > 0):
+        if (
+            isinstance(tokens, (int, float))
+            and not isinstance(tokens, bool)
+            and math.isfinite(tokens)
+            and tokens > 0
+        ):
             return int(tokens)
     return None
 
@@ -100,7 +107,9 @@ def blocked_minutes(session, now):
     """Minutes a blocked session has sat since ``updated_at``, else None."""
     summary = session.get("post_turn_summary") or {}
     states = {
-        str(strip_prefix(strip_prefix(v, "SESSION_STATUS_BUCKET_"), "SESSION_STATUS_")).lower()
+        str(
+            strip_prefix(strip_prefix(v, "SESSION_STATUS_BUCKET_"), "SESSION_STATUS_")
+        ).lower()
         for v in (
             session.get("session_status"),
             session.get("status"),
@@ -156,12 +165,19 @@ def live(sessions):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("file", type=Path, help="saved list_sessions JSON")
-    parser.add_argument("--blocked-over", type=int, metavar="MINUTES",
-                        help="only blocked sessions at least this old")
+    parser.add_argument(
+        "--blocked-over",
+        type=int,
+        metavar="MINUTES",
+        help="only blocked sessions at least this old",
+    )
     parser.add_argument("--now", help="ISO time to measure ages from (tests)")
     args = parser.parse_args(argv)
-    now = (datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now
-           else datetime.now(timezone.utc))
+    now = (
+        datetime.fromisoformat(args.now.replace("Z", "+00:00"))
+        if args.now
+        else datetime.now(timezone.utc)
+    )
     for session in live(sessions_from(load(args.file.read_text()))):
         if args.blocked_over is not None:
             age = blocked_minutes(session, now)

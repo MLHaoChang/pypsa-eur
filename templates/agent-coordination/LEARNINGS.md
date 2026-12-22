@@ -434,3 +434,48 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **Parallel PRs each regenerated one committed, generated register, and premerge treated every overlap in it as untested code.** One PR was blocked three times, each a ~2 h CI restart.
   - Fix: a generated file whose generator has a `--check` mode gets its own waiver: overlap confined to the generator and its outputs passes when, on the clean trial merge, the `--check` and the generator's tests pass. frontier and brief read the same regex from `waivers.conf` and print it as `soft`.
   - Lives in: `scripts/coord/waivers.conf` (`register_overlap_re`), `premerge.sh` (the register section). The template has no generated register, so it keeps the pattern as this note; copy the live section when a project gains one.
+
+## 22 Dec 2026: coordinator rotation retro
+
+- **Finished sessions rode into every brief.** About 130 "to archive" rows reached `sessions-issues.txt`, so each new builder's "Stay out of" named dead sessions.
+  - Fix: `brief.py` leaves "to archive" rows out; `inputs.sh` keeps them, because `frontier.py` reads the same file to see that a package is taken. Retiring a session also drops its row with `board.py --remove-session`, once the package's issue says done or its PR is merged.
+  - Lives in: `scripts/coord/brief.py`, coordinator "Tool hygiene".
+- **Rotation passed state as retyped text.** The successor wrote back out a ~5k-token brief, then replayed board edits its predecessor never uploaded.
+  - Fix: the outgoing coordinator uploads the board and the state file as assets on the board artifact, and the successor downloads them.
+  - Lives in: coordinator "Rotation", step 2.
+- **The builder count was a judgement.** "8/8 building" was 3 building and 5 landing, so a free place went unused.
+  - Fix: `board.py --count` splits the Build rows into building, landing (`doing` names an open PR), held and done.
+  - Lives in: `scripts/coord/board.py`, coordinator "Sweep" step 4.
+- **send_message went through a subagent.** 14 one-line sends cost 60k subagent tokens.
+  - Fix: `send_message` runs inline. Only calls that return big JSON go to Haiku.
+  - Lives in: coordinator "Tool hygiene".
+- **Hand-offs named directories.** A directory in `brief.py --files` overlapped every open PR under it, and a package was held.
+  - Fix: the hand-off note gains a `Likely files:` line of paths, and `brief.py` warns on a directory.
+  - Lives in: steward "Finishing a package", `scripts/coord/brief.py`.
+- **Finished sessions stayed in the owner's session list.** About 135 of 170 unarchived sessions were done, so the owner could not see what was building.
+  - Fix: the coordinator archives a session in the turn it learns the session is finished, and every final report ends "DONE, safe to archive".
+  - Lives in: coordinator "Sweep" step 2.
+- **The coordinator was replaced 13 times in about three days**, each time with an id PR, a message to every session and routines to rebind.
+  - Fix: one permanent coordinator that compacts. A capped memory file comes back through a SessionStart hook after each compaction, and a PreCompact hook tells the summary what to keep. Whatever grows lives in issue files, decisions, rulings and the board. Hook output over 10,000 characters is dropped from the context, so the file is capped at 9,000.
+  - Lives in: coordinator "Compaction" and `RECOVERY.md`, `.claude/hooks/coordinator-now.sh`, `context-guard.sh`.
+- **26 of 121 merges changed only the id file, and shared reviewers reached 300k within minutes.**
+  - Fix: fixed role titles, looked up when sending; one reviewer per PR.
+  - Lives in: coordinator "Reviewers", steward "Messages to the coordinator".
+- **Sessions were archived without a check for unpushed work.**
+  - Fix: `cleanup.py` names a session as safe only when its record says `unpushed_work: false`.
+  - Lives in: `scripts/coord/cleanup.py`, coordinator "Sweep" step 2.
+- **A model the owner had ruled out stayed in the model table as an exception.**
+  - Fix: the table lists only allowed models and applies to subagents and scheduled tasks too; the session brief repeats it.
+  - Lives in: coordinator "Opening a session", `session-brief.md` "Context budget".
+- **Work stopped overnight on questions the owner would have answered with the recommended option.**
+  - Fix: an away mode that only the owner switches on: the coordinator takes its recommended option, logs each choice and lists them when the owner is back.
+  - Lives in: coordinator "Away mode".
+- **The coordinator said a PR had every review when one was missing or on an older head (twice in a day).**
+  - Fix: `gates.py` lists the missing reviews and checks on the current head; it is run before any such statement.
+  - Lives in: `scripts/coord/gates.py`, coordinator skill.
+- **Reviewers never woke because builders had taken every place, and nothing reported it.**
+  - Fix: reviewers get a free place before builders, and the coordinator checks that a messaged reviewer is connected.
+  - Lives in: coordinator "Reviewers before builders".
+- **An owner's answer in chat contradicted a written skill, and only the coordinator knew.** OKs carried over commits that touched no reviewed file, in the steward skill and in `premerge.sh`.
+  - Fix: only a clean base-branch merge carries an OK. A decision that changes a rule is checked against the skills and scripts (`grep` the rule's words) before it is announced.
+  - Lives in: steward "Report green", `premerge.sh` `verdict_carries`.

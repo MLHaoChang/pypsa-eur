@@ -2,7 +2,8 @@
 # PostToolUse hook: tells the agent to hand off once its context passes the
 # rotation limit (300k tokens for every session on a 1M-context model, owner
 # decision USE-2; the coordinator, which creates ~/.claude-coordinator at
-# start, keeps 300k too), then again at every further +20k.
+# start, is told to save its state instead of handing off), then again at
+# every further +20k.
 # Reads the latest assistant `usage` from the transcript. Silent and fast
 # below the limit; fails open (no output, exit 0) on any error.
 # Test overrides: CONTEXT_GUARD_LIMIT (tokens), CONTEXT_GUARD_STATE_DIR.
@@ -37,5 +38,8 @@ last=$(cat "$state" 2>/dev/null || true)
 echo "$tokens" >"$state" 2>/dev/null || true
 
 msg="Context at $((tokens / 1000))k (limit $((limit / 1000))k): write your hand-off note (steward Rotation) and send it to the coordinator now."
+if [[ -e $HOME/.claude-coordinator ]]; then
+  msg="Context at $((tokens / 1000))k: this session stays and will compact by itself. Bring the state file up to date and upload it now (coordinator skill, Compaction)."
+fi
 jq -n --arg m "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}'
 exit 0

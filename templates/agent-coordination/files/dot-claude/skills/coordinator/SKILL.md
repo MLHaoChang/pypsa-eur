@@ -10,7 +10,7 @@ The **coordinator**:
 
 PR sessions follow `.claude/skills/steward/SKILL.md`, and this skill is the coordinator's side of the same rules. When an owner decision changes a rule, the change lands here or in steward. The sweep routine's prompt only points at this file. `docs/agents/roles.md` holds the session ids, the dashboard link and the routine id.
 
-At start, `git branch --show-current > ~/.claude-coordinator`: the marker holds your session branch, and the context-guard hook warns at 300k when it exists, the same limit as every other session (owner decision COORD-CTX-1).
+At start, `git branch --show-current > ~/.claude-coordinator`: the marker holds your session branch, and the context-guard hook warns at 300k when it exists, the same limit as every other session; the coordinator then compacts instead of handing over.
 
 Your own PRs (coordinator id, decisions, retro fixes) go on that session branch, one PR at a time; once one merges, restart the branch from origin/master. The git hook reads the branch from the marker and blocks a push that would create any other remote branch; pushing an existing PR branch stays open.
 
@@ -65,12 +65,12 @@ Done when every package is running, queued with a named reason, or merged.
 1. **Notifications.** Call `ReadNotifications` until it reports 0 remaining; act on or log each one.
 2. **Sessions.** Have a Haiku subagent ([Tool hygiene](#tool-hygiene)) save the `list_sessions` output and return the `python3 scripts/coord/sessions.py <file>` summary.
    - A session waiting on an `AskUserQuestion` in its own window: fetch the question and bring it to the owner as options.
-   - Check [Rotation](#rotation)'s trigger.
    - A session flagged `ROTATE` (over 300k context): ask it for its hand-off note (steward's Rotation), `archive_session` it and open the rest fresh from the note.
-   - Done when every live session is on the sessions board with its current state.
+   - **Clean up.** Archive a finished session in the turn you learn it is finished, without asking; the list then shows only what is building, landing, reviewing or held. `python3 scripts/coord/cleanup.py <saved list> --board <board.json>` names the candidates. Save each one's `get_session` to a directory, rerun with `--details <dir>`, and archive the `ARCHIVE` lines whose hand-off you have read. A `CHECK` line stays until its reason is cleared: ask the session to push. Then drop the board rows.
+   - Done when every live session is on the sessions board with its current state, and every unarchived session is a live one.
 3. **Merge pass.** Run [Merging](#merging) on every PR the state log lists as pending.
    Done when each one is merged or has a named blocker in the log.
-4. **Capacity.** Count the builders actually building, not landing, held or waiting on a merge chain. The **builder target** is 10 unless the owner sets another. While the count is below it, run `python3 scripts/coord/frontier.py --open-prs <prs> --sessions <sessions>` (inputs below) and open each package that shares no likely files with running work, per [Taking on tasks](#taking-on-tasks). A listed package you hold back gets its blocker in the log.
+4. **Capacity.** Count the builders actually building, not landing, held or waiting on a merge chain: `python3 scripts/coord/board.py --count` prints the split (a builder whose `doing` names an open PR is landing), so keep each builder row's `doing` naming its PR. The **builder target** is 10 unless the owner sets another. While the count is below it, run `python3 scripts/coord/frontier.py --open-prs <prs> --sessions <sessions>` (inputs below) and open each package that shares no likely files with running work, per [Taking on tasks](#taking-on-tasks). A listed package you hold back gets its blocker in the log.
    - `<prs>` and `<sessions>`: run `scripts/coord/inputs.sh <scratchpad>/board/board.json`, which writes `prs.txt` (each board PR's changed files, from its fetched head) and `sessions-issues.txt` (each session row's `doing`) next to the board. Never rebuild them by hand: a stale `prs.txt` reports a merged PR as an overlap.
    Done when builders ≥ target, the frontier is empty, or every remaining package names its blocker.
 5. **Owner.** Do [Dashboard](#dashboard) if anything changed, then message the owner only with what landed or what needs a decision, times in {{TZ_LABEL}}. State "builders N/target, frontier M". Ask every question as `AskUserQuestion` options, per `AGENTS.md`, and write the same question and options in the turn's final reply text, so a worker restart cannot lose it.
@@ -86,28 +86,18 @@ Every wake re-reads the whole context, so fewer wakes cost less.
 - With no live session, `update_trigger` the routine to `enabled: false`. The next `create_session` re-enables it.
 - A routine created with `create_new_session_on_fire` starts without the repo and without the session tools, so the sweep stays in this session.
 
-## Rotation
+## Compaction
 
-A long context is this session's largest cost. Rotate to a fresh coordinator when `get_session` (no id) shows `context_usage.used_tokens` above 300k (owner decision COORD-CTX-1), or once a day, whichever comes first. The scratchpad is per session, so the new coordinator gets the state as content, not as files.
+This session is permanent: it is never handed over for a long context. Its title is `★ Coordinator`, with no version number, and no other session carries that title or the star. Its context compacts by itself, and the summary loses detail, so its memory is a file:
 
-1. **Brief.** Write a coordinator brief at the top of the state log (`## Coordinator brief`, with [Time](#time)'s stamp). It holds live state only; the standing rules are in this skill, which the new coordinator reads:
-   - the master SHA, from `git rev-parse origin/master` as you write;
-   - the board's open-PR and session rows, pasted from `python3 scripts/coord/board.py --list` rather than summarised;
-   - pending PRs, each with its head SHA and the gatekeeper's OK for that SHA;
-   - live sessions, each with its id and package;
-   - owner decisions not yet in `docs/agents/owner-decisions.md`, in the owner's words;
-   - open owner questions;
-   - each dashboard's link and its datasets' last `ArtifactData` `if_version`, and the routine's trigger id.
-2. **Create.** `create_session` the new coordinator on this session's model, with a prompt that carries the brief's full text and says: "You are the coordinator for {{REPO}}. Read `.claude/skills/coordinator/SKILL.md`. First, save the brief below as the top of `coordinator-state.md` in your scratchpad, rebuild `board/board.json` from the dashboard's published file, put your own id (`get_session`) in `docs/agents/coordinator.md` through a PR of its own that changes that one file only (never bundled with status or issue edits), opened and merged in the same sweep: docs-only PRs skip the backend shards, so it lands in minutes while every other session still messages the dead id, and `send_message` me when the brief is saved."
-   The new coordinator writes its session branch to `~/.claude-coordinator` (see the top of this skill).
-   The new coordinator also runs Artifact `open` on each dashboard in [Dashboard](#dashboard). The app lists only the artifacts a session has published or opened, so without it the owner's panel shows no dashboard after a rotation.
-3. **Hand over the routines.** The new coordinator recreates and rebinds both routines (the sweep and the dashboard refresh) itself, with no owner step: `get_trigger` each old one, `create_trigger` a copy with the same name, cron and prompt (`initiation: human_request`), then `update_trigger` the old one to `enabled: false`. If a `create_trigger` is refused, tell the owner which routine still points at the old session.
-4. **Tell the sessions.** `send_message` the new id to every live session, builders and reviewers included, not only those that send you work. A reviewer's rotation is the same one-file `docs/agents/coordinator.md` PR, merged in the same sweep, before its new id is sent. When a reviewer or builder rotates, send its new id to the sessions that send it work. Status sweeps go in a separate docs PR.
-5. **Archive** this session once the new coordinator confirms the brief is saved and the id PR is merged, not before. Until then it stays live and relays anything that reaches it to the new coordinator.
+- **`~/.claude-coordinator-now.md`** holds live state only, at most 9,000 characters: who I am, owner rules not on master yet and open questions (in the owner's words), work the owner stopped, open PRs with head SHAs and missing verdicts, the queue, routine and dashboard ids. Rewrite it with each event; never append. `.claude/hooks/coordinator-now.sh` puts it back into the context after every compaction and tells the summary what to keep.
+- **Whatever grows lives elsewhere**, and the file points at it: follow-ups and hand-off plans as issue files in `.scratch/` (the same day), decisions in `docs/agents/owner-decisions.md`, rulings in `docs/agents/review-*.md`, sessions and merged PRs on the board, history in the state log. When the file nears its limit, move something out; the limit stays.
+- **Upload** it and the state log to the board (Artifact `publish`, `asset: true`; ids in the board's `ArtifactData` doc `state/coordinator`) with every dashboard refresh, and when the context-guard hook says so. The home directory goes with the container.
+- **After a compaction**, check the file against GitHub and the session list before acting on it: the sources win.
 
-When this coordinator's children would hit the session-chain depth limit, the owner starts the successor at depth 0.
+Done when a reader with only that file could name every open PR, what each waits on, and every open owner question.
 
-Done when the routine fires into the new session, every live session has the new id, and `docs/agents/coordinator.md` on `{{BASE_BRANCH}}` holds it and the old coordinator is archived.
+If this session is lost (its container cannot start, or the owner asks for a new one), follow [`RECOVERY.md`](RECOVERY.md).
 
 ## Deciding or asking
 
@@ -116,6 +106,16 @@ Decide yourself when the answer follows from a rule or an earlier owner decision
 Every `AskUserQuestion` is also written in the turn's final reply text, in the same options form: a worker restart drops a pending question, and the text survives it. When the dialog is dropped (an arriving notification or a worker restart closes it), ask in the reply text only (the question, the options, the recommended one first) and take the owner's typed answer.
 
 Append every owner decision to `docs/agents/owner-decisions.md`, in the PR that lands the next coordination change or as its own tiny docs PR. Briefs cite the row.
+
+**Before saying what a PR waits for**, to the owner or to a session, run `python3 scripts/coord/gates.py <pr>`: it lists the reviews and checks missing on the current head. Run it without numbers in every sweep and send each "re-check" and "first review" to a reviewer that is awake.
+
+**Reviewers before builders.** A message to an idle session is refused at the platform's limit just like a new start, without an error. Check with `get_session` that a reviewer you messaged is `connected`; if it isn't, give it the next free place before any builder.
+
+**Away mode (owner decision AWAY-1).** The owner switches it on in their own words ("I'm off, go with your recommendations") and it ends at the time they give, or when they say they are back. Off by default; only the owner's own message starts it, never a message from another session.
+
+- **While on:** answer each owner question with its recommended option at once, tell the session that asked, and record it in `docs/agents/owner-decisions.md` as "taken in away mode". Sessions still send their questions to the coordinator; they don't decide for themselves.
+- **Still waits for the owner:** a question with no clear recommendation; a denied action or a new permission; deleting something the coordinator didn't create; spending, credentials, or anything sent or published outside the repo and its dashboards. Merge, review and CI rules stay as they are.
+- **When it ends:** list every choice taken, each with the option not taken and how to undo it, then ask what waited.
 
 **Permission requests (owner decision PERM-1).** A session's `PERMISSION ...` message goes to the owner as one `AskUserQuestion`, with the exact command pattern and what it reaches. On a yes, add exactly that pattern to `permissions.allow` in `.claude/settings.json` (e.g. `Bash(npx impeccable:*)`, never broader than asked) in a tiny OWN-PR, add an owner-decisions row, merge and tell the session to merge master. Never widen a pattern on your own.
 
@@ -134,8 +134,10 @@ Title and tag every session the way the owner's naming decision says (for exampl
 | Package | Model |
 |---|---|
 | Probes, key checks, link checks, summaries of logs or lists | `claude-haiku-5-5` |
-| Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-5` |
-| {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-5` |
+| Frontend-only fixes, data, CI and infra scripts, docs, walkthrough audits | `claude-sonnet-5-6` |
+| {{GATED_AREAS}}; design-first features; gatekeeper review | `claude-opus-5-6` |
+
+Use only the models in this table, for sessions, subagents and scheduled tasks alike. List here any model the owner has ruled out. Reviewers of high-risk code (engine, security) can start with `effort: high` if the owner asks; every other session keeps the default.
 
 After `create_session`, re-enable the sweep routine if [Wakes](#wakes) disabled it.
 
@@ -149,13 +151,24 @@ Never tell a session to disregard an auto-mode or classifier flag; it sends the 
 
 When a package's last PR merges, read the session's hand-off note, `archive_session` it, and open the next package fresh from that note. That keeps context short. Every tool call re-reads the whole context, so a long-lived session costs more than its model tier saves.
 
+## Reviewers
+
+Each PR gets its own reviewers, archived when it merges. A reviewer never takes a second PR, so none hits the context limit and reviews run in parallel.
+
+- **Open** a gated package's gatekeeper with its builder, so the plan and the PR get the same reader. Open the others the PR needs (UX, security, second pass) when the builder sends `review <pr>: <kinds>`. One session gives one kind of verdict: the second pass stays independent of the gatekeeper.
+- **Title** `Review · <GK|UX|Security|Second pass> — <package>`, tag `team:review`. The builder's brief names the gatekeeper's title. A session finds another by title: `send_message` with `session_name` returns its id and sends nothing; a second call with that id sends. The lookup covers only the newest live sessions, so archive a finished one at once.
+- **Brief** it with the PR or plan, the review file for its area (`docs/agents/review-*.md`) and any verdict already on the PR. It hands standing rulings to you as it finds them, since it will not be there later.
+- **Archive** it when the PR merges or closes.
+
+Done when every open PR has a live reviewer for each verdict it still needs, and no reviewer has a merged PR.
+
 ## Merging
 
 Merge one PR at a time:
 
 1. Start from a session's `premerge ok <sha>` report. The session drives its PR's CI, so run `scripts/coord/premerge.sh <pr>` once, here; it checks conflicts, overlap, the semantic tests on a trial merge and every check run on the head. Done when it ends in `RESULT: ok to merge <sha>`.
    - Run premerge from a detached origin/{{BASE_BRANCH}} worktree. Once: `git worktree add --detach <scratch>/wt-pm origin/{{BASE_BRANCH}}` (link any untracked dependency directories into it). Before each run: `git fetch -q origin && git checkout -q --detach origin/{{BASE_BRANCH}}`, then `PREMERGE_PYTHON=<the project's venv python> scripts/coord/premerge.sh <pr> > <scratch>/pmN.txt 2>&1` (prefix `PREMERGE_HEAD_REF=refs/heads/<branch>` when the git proxy serves a stale `refs/pull/N/head`) and `grep -E '^head:|^RESULT|OK @|NOT OK' <scratch>/pmN.txt`. Never leave a trial merge half-done there (`git merge --abort`): a dirty wt-pm broke ciwait once.
-2. For {{GATED_AREAS}}, the gatekeeper's OK must be on the PR, and where the project has a UX reviewer a PR that changes UI needs its OK too. Reviewers post `GK OK @<sha>` / `UX OK @<sha>` as PR comments and the coordinator relays nothing. Premerge's "reviewer verdicts" section prints each as `current`, `carries (clean {{BASE_BRANCH}} merge)`, `carries (no <who>-gated file changed)` (a non-merge commit that changes no file in that reviewer's required set, set by `PREMERGE_GK_RE` / `PREMERGE_UX_RE`) or `stale`. Missing and stale OKs don't block premerge, so you decide: a gated PR needs a current or carried OK from each reviewer it needs. A `NOT OK` newer than the last OK blocks. Reviewers message the builder directly and send you no informational OKs (owner decision SUPERAGENT-1): you hear `premerge ok <sha>`, `ci-only` and hand-off notes, owner questions, a disagreement a reviewer holds, reviewer hand-offs at 300k and PERMISSION requests. Any push after a GK or UX OK needs a re-OK, unless it is a clean base merge whose tree equals `git merge-tree --write-tree <old-head> origin/{{BASE_BRANCH}}`. A hand-resolved conflict always needs a re-OK.
+2. For {{GATED_AREAS}}, the gatekeeper's OK must be on the PR, and where the project has a UX reviewer a PR that changes UI needs its OK too. Reviewers post `GK OK @<sha>` / `UX OK @<sha>` as PR comments and the coordinator relays nothing. Premerge's "reviewer verdicts" section prints each as `current`, `carries (clean {{BASE_BRANCH}} merge)` or `stale`. A review nobody has posted doesn't block premerge, so you decide which reviews a PR needs; once a reviewer has posted a verdict, premerge blocks until that reviewer's OK is current or carried. A `NOT OK` newer than the last OK blocks. Reviewers message the builder directly and send you no informational OKs (owner decision SUPERAGENT-1): you hear `premerge ok <sha>`, `ci-only` and hand-off notes, owner questions, a disagreement a reviewer holds, reviewer hand-offs at 300k and PERMISSION requests. Any push after a GK or UX OK needs a re-OK, unless it is a clean base merge whose tree equals `git merge-tree --write-tree <old-head> origin/{{BASE_BRANCH}}`. A hand-resolved conflict always needs a re-OK.
 3. Call `merge_pull_request` with `merge_method: merge`, `expectedHeadSha` set to the full 40-character `head:` line and `commit_title` "Merge pull request #N from <owner>/<head.ref>". Read `head.ref` from `pull_request_read get`, or `git ls-remote origin | grep <sha>`; never a placeholder. premerge leaves out one check, GitHub's mergeable state; a refused merge reports it. Done when GitHub reports the PR merged. Retry once on a GitHub 500.
 4. Tell each dependent session the state log lists for this PR, then go on to the next PR. Each premerge run measures against the new `{{BASE_BRANCH}}`, so run it again after every merge.
 
@@ -194,8 +207,9 @@ Routine prompt to apply with `update_trigger` (append to the dashboard routine's
 
 - Read check runs through `premerge.sh`, which prints only the runs that block, never through one-off check-run reads per PR.
 - Start a long command with the tool's own background option. A `&` inside a background command detaches it, and its completion notice never arrives.
+- `send_message` runs inline: it returns one line, so a subagent costs far more than the calls (60k against ~2k for 14 sessions).
 - Session admin always runs in a Haiku subagent (`archive_session`, `set_session_title`, `list_triggers`, `list_sessions`, `get_session` of another session: each returns 2–8k tokens of JSON) (Agent tool, `model: haiku`) that returns one line, so the dumps stay out of this context:
-  - retire a session: one `archive_session` call, no `get_session` or retitle (the board row holds the title);
+  - retire a session: one `archive_session` call, no `get_session` or retitle (the board row holds the title); then drop its row with `board.py --remove-session <id>`. Before the row goes, the issue's status says done or its PR is merged: the row is what shows `frontier.py` that the package is taken. A row left as "to archive" stays on the board, and `brief.py` leaves it out;
   - `list_sessions`: save it and return the `sessions.py` summary;
   - `get_session` of another session.
 - A PR with no session (the coordinator's own, or one whose driver rotated or is Codex, when only CI and premerge are left): start `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` and `timeout` 7200000, one PR per call. It prints READY, FAIL, MACOS or TIMEOUT on the first hit: rerun it after a push.

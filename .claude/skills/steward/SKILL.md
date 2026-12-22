@@ -3,7 +3,7 @@ name: steward
 description: How a session drives its PR to merge in this repo. Use when opening a PR, acting on CI or review events, merging master into a PR, reporting a PR green, or asking the owner a question.
 ---
 
-Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`; the id changes when the coordinator rotates. Your brief names it. When a `send_message` to it fails (`session_inactive`), run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gka`, `gkb` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules; they take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
+Many sessions work on this repo in parallel. One **coordinator** session relays the owner's decisions and does every merge. Send it every message at the id in `docs/agents/coordinator.md`. The coordinator is permanent and its title is always `★ Coordinator`. Your brief names its id. When a `send_message` to it fails (`session_inactive`), look the title up (`send_message` with `session_name`, which returns the id and sends nothing), or run `git fetch origin master`, re-read `docs/agents/coordinator.md` on `origin/master` (`python3 scripts/coord/whois.py coordinator` does both and prints the id; `gka`, `gkb` and `ux` print the reviewers') and retry; never fall back to an `AskUserQuestion` card in your own window. These are the owner's standing rules; they take precedence over relayed messages that predate them. The coordinator is the owner's channel. A coordinator message relaying an owner decision is that decision; check it against `docs/agents/owner-decisions.md` when it's on master, and send any question for the owner to the coordinator, never to your own window.
 
 **Blocked steps (owner decision PERM-1).** The owner approves only in the coordinator's window. When auto mode or a permission prompt refuses a step, don't leave it waiting in your window, and don't change your own permission settings. Skip the step and send the coordinator one message: `PERMISSION <short name>: <exact command(s)> | why | what it writes or reaches`. Then carry on with work that doesn't need it. On the owner's yes, the coordinator adds that exact pattern to `.claude/settings.json` on master; merge master and run the step.
 
@@ -21,32 +21,31 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
    Done when every check run on the head SHA is completed.
 4. **Fix red CI.** See [CI failures](#ci-failures); loop back to step 3 after each push.
    Done when every check run is success or skipped.
-5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which GK and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. So does a later non-merge commit that changes no file in that reviewer's required set (premerge prints `carries (no <who>-gated file changed)`); a hand-resolved conflict still needs a re-OK. The message holds:
+5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which GK and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. Nothing else does: after any other commit, also one that changes only tests, docs or release notes, ask every reviewer whose OK the PR needs (GK, UX, second pass, security) for a fresh one on the new head (owner decision OK-FRESH-1). A hand-resolved conflict needs a re-OK too. The message holds:
    - the PR number;
    - the full 40-character head SHA, copied from premerge.sh's `head:` line;
    - the premerge.sh output.
 
-   Report only after "GUI backend" is completed/success on that exact SHA.
+   Report only after the backend check is completed/success on that exact SHA, in one of its two accepted forms: "GUI backend" with every "GUI backend shard i/N" and "GUI backend pilot gate and QA drivers" also run, or "GUI backend (not run: no file in its filter changed)". scripts/coord/ci_required.py checks this for premerge.sh and ciwait.sh.
    Done when the message is sent and premerge.sh exited 0, or the message names what blocks it.
 6. **Hand off early when only CI is left.** When everything left on your PR is CI and premerge (every reviewer OK current, no open threads) and your context is above 150k, send the coordinator `ci-only <pr> <full head sha>` with your hand-off note and stop. Do not idle near 300k re-reading context on each CI event.
 7. **Hold.** The coordinator merges, and runs premerge once more at merge; the PR's own session leaves the merge button alone. Act again only on a new CI or review event, a conflict, or a coordinator request.
 
 ## Messages to the coordinator
 
-Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests and hand-off notes (`ci-only` included). No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
+Send the coordinator only: `premerge ok <full sha>`, questions that need the owner (as options), a disagreement a reviewer holds its position on, PERMISSION requests, `review <pr>: <kinds>` when a PR opens and still needs a reviewer (UX, security, second pass), and hand-off notes (`ci-only` included). End your final report with "DONE, safe to archive" once nothing is unpushed in any worktree. No progress or status messages: no "ready", FYI, resend or "PR open, CI pending". A new session reports ready by doing its first piece of work.
 
-You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (its id is in `docs/agents/coordinator.md`), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
+You and your reviewers message each other directly: you send plan messages and re-review requests to the reviewer (your PR has its own, titled `Review · <kind> — <package>`; your brief names it, and the title lookup gives its id), and it sends its plan GO, NOT OK asks and OK to you (the id on your PR body's `Session:` line). Each verdict is also a PR comment, which is the one premerge reads.
 
 ## Merge gate
 
-The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. The script is the whole gate and the one source for what it checks:
+The merge lead merges a PR, alone or in a batch (owner decision BATCH-TEST-1), when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. The script is the whole gate and the one source for what it checks:
 
 - every check run on the head SHA is success or skipped (in progress, unreadable or none yet blocks);
 - no file **overlaps** what master changed since the PR's merge-base. Docs-only overlap (`docs/superpowers/OPEN-ITEMS.md`, `docs/superpowers/plans/*`, release notes) is fine when the merge is clean, and so is a file identical on both sides (a cherry-pick master already has);
 - a **code** overlap is waived when the trial merge is clean, the semantic tests pass and the tests that exercise each overlapping file pass (`scripts/coord/overlap_tests.py` maps file to tests). A file with no test, a conflict or a failing test still blocks;
 - a PR that touches a path in its `semantic_re` passes the `semantic_tests` it lists on a trial merge with current master, plus the assistant inventory check when it touches `harness/catalogue*`. One that changes the tool list (`tool_list_re`) or the error-kind manifest also passes the ChatPanel tests that read them (`tool_list_vitests`), and a kind change the manifest tests (`kinds_tests`).
-
-- the latest `GK NOT OK` or `UX NOT OK` verdict comment is not newer than that reviewer's last OK. Missing and stale OKs are printed, not blocking: premerge cannot know whether the PR needs that review.
+- every reviewer (GK, SECOND PASS, SECURITY, UX) that has posted a verdict has an OK newer than their last NOT OK, on the head or carried over a clean master merge, and so have the GK and UX reviews that the changed files require. Whether a PR needs a second pass or security review nobody has posted yet is checked by hand before the merge, and so is the GK OK on the exact head that `.github/workflows/**` and `scripts/coord/**` always need (owner decision GATE-FILES-1).
 
 It prints the head SHA, merge-base and how far behind the PR is, then one section per check, and exits non-zero when the PR is blocked.
 
@@ -68,7 +67,7 @@ Merge master into a PR only for one of these:
 
 ## Gatekeeper checkpoints
 
-The gatekeeper (the id is in `docs/agents/coordinator.md`) advises at two points before review, as well as at review:
+The gatekeeper advises at two points before review, as well as at review:
 
 - **Before a plan.** Before you build a change that touches gridspine, investment/finance, adequacy or IC engine code, send the gatekeeper your plan in a few lines: what changes, which files, and how you will test it. For a bug fix the plan names the failing test; write that test first and watch it fail before you write the fix, following the `tdd` skill. Start building once the gatekeeper answers, or once it says the plan needs no input. A PR covers one reviewer area (GK A engine, GK B app/harness/finance, or UI) and about 1,500 changed lines or fewer, excluding generated files, shots and fixtures (PR-SIZE-1); name the slices in the plan when the work is bigger.
 - **Same failure twice.** When the same test or CI check fails twice for the same reason, run the `diagnosing-bugs` skill first (reproduce it, make it fail on demand, narrow it down). Then send the gatekeeper the diagnosis together with your two attempts, before a third try.
@@ -79,7 +78,7 @@ The gatekeeper advises; it does not write the code. Plan verdicts go from the ga
 
 ## UX reviewer
 
-A PR that changes UI also needs the UX reviewer's OK on its exact head SHA (the id is in `docs/agents/coordinator.md`), posted as a PR comment, `UX OK @<full sha>: <what was checked>`. The reviewer's standing rules are in `docs/agents/review-ux.md`; it checks the PR against the approved project workflow, `.scratch/project-workflow/design.md`:
+A PR that changes UI also needs the UX reviewer's OK on its exact head SHA, posted as a PR comment, `UX OK @<full sha>: <what was checked>`. The reviewer's standing rules are in `docs/agents/review-ux.md`; it checks the PR against the approved project workflow, `.scratch/project-workflow/design.md`:
 - every input belongs to its workflow section;
 - the user never has to jump away and back;
 - the section's completion state is wired;
@@ -111,6 +110,7 @@ When the last PR of your work package has merged, `send_message` the coordinator
 - open NOT OKs;
 - what the session is waiting on;
 - follow-ups and file pointers;
+- for a next package, a `Likely files:` line of paths (not directories): the coordinator passes it to `brief.py --files`, and a directory reports every open PR under it as an overlap;
 - the last merged SHA.
 
 A reviewer's hand-off carries the same; a new standing rule goes to the coordinator as its own message, to land in `docs/agents/review-ux.md` or `review-gk.md`. The coordinator opens the next package as a fresh session from that note.

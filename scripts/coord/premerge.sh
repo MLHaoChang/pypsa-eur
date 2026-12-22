@@ -416,25 +416,26 @@ fi # only_verdicts
 
 echo
 echo "== reviewer verdicts"
-# The gatekeeper (GK), UX and SECURITY reviewers post "GK OK @<sha>: ..." /
-# "GK NOT OK @<sha>: ..." (and UX, SECURITY) as PR comments. A NOT OK newer than
-# the reviewer's last OK blocks.
-# An OK carries to the head when every commit after it is a clean merge of
-# $base_branch, or when its tree merged with the current $base_branch equals
-# the head tree, or when every other commit after it changes no file in that
-# reviewer's required set (below); a hand-resolved merge still needs a re-OK.
+# The gatekeeper (GK), UX, second-pass (SECOND PASS) and security (SECURITY) reviewers
+# post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..." (and so on) as PR comments. A
+# NOT OK newer than that reviewer's last OK blocks, for all four. An OK carries to the
+# head only when every commit after it is a clean merge of $base_branch, or when its
+# tree merged with the current $base_branch equals the head tree; any other commit
+# needs a fresh OK.
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
 # under gridspine/, pypsa-gui/backend/ or scripts/, and for the browser journeys
 # (pypsa-gui/frontend/scripts/smoke-*); UX for non-test files under
-# pypsa-gui/frontend/src/. Anything else (docs, .scratch, tests only) needs
-# neither. PREMERGE_WAIVE="GK: <reason>" (or UX, or "GK: ...; UX: ...") waives
-# one, and the waiver is printed.
+# pypsa-gui/frontend/src/; SECOND PASS for any non-test code (gate_files.py --code).
+# Anything else (docs, .scratch, tests only) needs none. A reviewer of any of the four
+# kinds that has posted a verdict must have a current or carried OK, whatever the files.
+# PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
+# and the waiver is printed.
 #
 # Gate files (owner decision GATE-FILES-1; the list is in gate_files.py) need a GK
-# and a SECURITY OK on the exact head: test files among them too, no carrying over
-# and no waiver.
+# and a SECURITY OK on the exact head: test files among them too, no carrying over.
+# On a PR that changes one, only the UX OK can be waived.
 #
 # A batch PR needs no OK of its own: batch_check.py checks that all its files come
 # from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
@@ -447,54 +448,52 @@ ux_gated() { # file names on stdin -> those that need the UX reviewer
 }
 gate=$(python3 "$script_dir/gate_files.py" "$mbase" "$head" | sed -n 1p)
 declare -A need=([GK]=${gate:-$(gk_gated <<<"$changed" | sed -n 1p)}
-  [UX]=$(ux_gated <<<"$changed" | sed -n 1p) [SECURITY]=$gate)
+  [UX]=$(ux_gated <<<"$changed" | sed -n 1p) [SECURITY]=$gate
+  ["SECOND PASS"]=$(python3 "$script_dir/gate_files.py" --code "$mbase" "$head" | sed -n 1p))
 waive=${PREMERGE_WAIVE:-}
-if [[ $kind == batch ]]; then need=([GK]= [UX]= [SECURITY]=); gate=; waive=; fi
-declare -A ok_held=([GK]=0 [UX]=0 [SECURITY]=0)
+if [[ $kind == batch ]]; then need=(); gate=; waive=; fi
+declare -A posted=() ok_held=([GK]=0 [UX]=0 ["SECOND PASS"]=0 [SECURITY]=0)
 carry_why=
-verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
-  local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
-  git merge-base --is-ancestor "$x" "$head" || return 1
-  # Pass 1: every commit after the OK is a clean master merge. Pass 2: the
-  # same, except a non-merge commit may stay if it changes no file this
-  # reviewer's required set covers (the rules that print "UX required (e.g. ...)").
-  for pass in clean ungated; do
-    ok=1
-    while read -r c p1 p2 extra; do
-      if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
-        [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
-        if [[ $who == GK ]]; then gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | gk_gated | sed -n 1p)
-        else gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | ux_gated | sed -n 1p); fi
-        [[ -z $gated ]] || { ok=0; break; }
-        # A gate file it changed, even one the PR as a whole leaves alone.
-        [[ $who == UX ]] || { gated=$(python3 "$script_dir/gate_files.py" "$p1" "$c") && [[ -z $gated ]]; } || { ok=0; break; }
-      # A clean master merge: two parents, the second already in master, and a
-      # tree equal to merge-tree of the two parents.
-      elif [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
-        || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
-        || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
-        ok=0; break
-      fi
-    done < <(git rev-list --first-parent --reverse --parents "$x..$head")
-    if ((ok)); then
-      if [[ $pass == clean ]]; then carry_why="clean $base_branch merge"; else carry_why="no $who-gated file changed"; fi
-      return 0
-    fi
+# Every page of a list: `gh api --paginate` can stop silently after the first one.
+gh_pages() { # gh_pages <path> <jq that prints one line per item>
+  local p=1 out n
+  while :; do
+    out=$(gh api "$1?per_page=100&page=$p" --jq "$2") || return 1
+    n=$(grep -c . <<<"$out" || true)
+    ((n)) && printf '%s\n' "$out"
+    ((n < 100)) && return 0
+    p=$((p + 1))
   done
-  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]] \
-    && carry_why="clean $base_branch merge"
+}
+
+verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean master merges came after the OK
+  local x=$1 c p1 p2 extra mt ok=1
+  git merge-base --is-ancestor "$x" "$head" || return 1
+  carry_why="clean $base_branch merge"
+  while read -r c p1 p2 extra; do
+    # A clean master merge: two parents, the second already in master, and a
+    # tree equal to merge-tree of the two parents. Any other commit needs a
+    # fresh OK, also when it changes only tests or docs (owner decision OK-FRESH-1).
+    if [[ -z $p2 || -n $extra ]] || ! git merge-base --is-ancestor "$p2" "$master" \
+      || ! mt=$(git merge-tree --write-tree "$p1" "$p2") \
+      || [[ ${mt%%$'\n'*} != "$(git rev-parse "$c^{tree}")" ]]; then
+      ok=0; break
+    fi
+  done < <(git rev-list --first-parent --reverse --parents "$x..$head")
+  ((ok)) && return 0
+  mt=$(git merge-tree --write-tree "$x" "$master" 2>/dev/null) && [[ ${mt%%$'\n'*} == "$(git rev-parse "$head^{tree}")" ]]
 }
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
-    --jq '.[] | {login: .user.login, body: .body}' \
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
-  for who in GK UX SECURITY; do
+  for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (blocks only when required below)"
       continue
     fi
+    posted[$who]=1
     last_ok=$(awk -F'\t' '$2 == "OK" { n = NR } END { print n + 0 }' <<<"$mine")
     last_no=$(awk -F'\t' '$2 == "NOT OK" { n = NR } END { print n + 0 }' <<<"$mine")
     if ((last_no > last_ok)); then
@@ -511,9 +510,9 @@ if verdicts=$(command -v gh >/dev/null &&
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
       ((last_no > last_ok)) || ok_held[$who]=1
-    elif [[ -n $gate && $who != UX ]]; then
+    elif [[ -n $gate && ( $who == GK || $who == SECURITY ) ]]; then
       echo "$who OK @$full: stale: $gate needs the OK on the exact head"
-    elif verdict_carries "$full" "$who"; then
+    elif verdict_carries "$full"; then
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
     else
@@ -521,15 +520,18 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
     fi
   done
-  for who in GK UX SECURITY; do
-    file=${need[$who]}
-    [[ -n $file ]] || continue
+  for who in GK UX "SECOND PASS" SECURITY; do
+    why=${need[$who]:-}
+    # A review that has begun must end in an OK on this head (owner decision OK-FRESH-1).
+    if [[ -n $why ]]; then why="e.g. $why"
+    elif [[ $kind != batch && -n ${posted[$who]:-} ]]; then why="it posted a verdict"; fi
+    [[ -n $why ]] || continue
     if ((ok_held[$who])); then
-      echo "$who required (e.g. $file): held"
-    elif [[ ! ( -n $gate && $who != UX ) && $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
-      echo "$who required (e.g. $file): WAIVED: ${BASH_REMATCH[2]}"
+      echo "$who required ($why): held"
+    elif [[ ( -z $gate || $who == UX ) && $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
+      echo "$who required ($why): WAIVED: ${BASH_REMATCH[2]}"
     else
-      echo "$who required (e.g. $file): no current or carried $who OK: blocks"
+      echo "$who required ($why): no current or carried $who OK: blocks"
       fail=1
       reasons+=("$who OK missing")
     fi
@@ -542,7 +544,7 @@ fi
 
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
 # Missing is reported, not blocking.
-if ((!only_verdicts)) && [[ -n ${need[GK]} ]]; then
+if ((!only_verdicts)) && [[ -n ${need[GK]:-} ]]; then
   if ! command -v gh >/dev/null ||
     ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
     echo "mutants: none reported"
@@ -567,8 +569,8 @@ echo "== checks"
 # Every check run on the head must be success or skipped. Anything else,
 # including a run still in progress, blocks; so does failing to read them.
 if runs=$(command -v gh >/dev/null &&
-  gh api "repos/$gh_repo/commits/$head/check-runs" --paginate \
-    --jq '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
+  gh_pages "repos/$gh_repo/commits/$head/check-runs" \
+    '.check_runs[] | [.status, (.conclusion // "-"), .name, .id] | @tsv'); then
   total=$(grep -c . <<<"$runs" || true)
   bad=$(awk -F'\t' 'NF && !($1 == "completed" && ($2 == "success" || $2 == "skipped"))' <<<"$runs")
   # An Integration (macos) job cancelled without ever getting a runner (no

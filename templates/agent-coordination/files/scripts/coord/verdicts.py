@@ -12,8 +12,14 @@ import os
 import re
 import sys
 
-VERDICT = re.compile(r"^(GK|UX|SECURITY) (NOT OK|OK) @([0-9a-f]{7,40})")
-LOOKS_LIKE_VERDICT = re.compile(r"(?:GK|UX|SECURITY) (?:NOT OK|OK) @[0-9a-f]{7,40}")
+VERDICT = re.compile(r"^(GK|UX|SECOND PASS|SECURITY) (NOT OK|OK) @([0-9a-f]{7,40})")
+LOOKS_LIKE_VERDICT = re.compile(
+    r"(?:GK|UX|SECOND PASS|SECURITY) (?:NOT OK|OK) @[0-9a-f]{7,40}"
+)
+# A first line that names a reviewer and says NOT OK, before any other "OK".
+UNREADABLE_NOT_OK = re.compile(
+    r"(GK|UX|SECOND PASS|SECURITY)\b(?:(?!\bOK\b).)*?\bNOT\W{0,2}OK\b", re.IGNORECASE
+)
 
 
 def verdicts(comments, allowed_logins):
@@ -38,8 +44,17 @@ def verdicts(comments, allowed_logins):
         lines = [line for line in comment["body"].splitlines() if line.strip()]
         for index, line in enumerate(lines):
             match = VERDICT.match(line) if index == 0 else None
+            loose = (
+                UNREADABLE_NOT_OK.match(re.sub(r"[*_`~]|^[\s#>*-]+", "", line))
+                if index == 0 and not match
+                else None
+            )
             if match and login.lower() in allowed:
                 yield match.groups()
+            elif loose and login.lower() in allowed:
+                # Fail closed: it blocks until that reviewer posts a readable OK.
+                print(f"unreadable NOT OK by {login}: {line[:80]}", file=sys.stderr)
+                yield loose[1].upper(), "NOT OK", "unreadable"
             elif LOOKS_LIKE_VERDICT.search(line):
                 print(
                     f"skipped verdict by {login or 'unknown'}: {line[:60]}",

@@ -44,6 +44,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frontier import is_soft, load_waivers, read_prs  # noqa: E402
+from sessions import TO_ARCHIVE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / "docs" / "agents" / "session-brief.md"
@@ -67,7 +68,8 @@ CAP = 6  # files named per open PR in "Stay out of"
 
 LABEL_MAX = 70  # characters of a live-session label in "Stay out of"
 DONE_RE = re.compile(
-    r"\b(done|handed[ -]off|hand-?off|rotated|waiting on owner:\s*archive)\b", re.I
+    r"\b(done|handed[ -]off|hand-?off|rotated|waiting on owner:\s*archive)\b",
+    re.I,
 )
 
 
@@ -191,7 +193,10 @@ def main(argv=None):
         live = [
             l.strip()
             for l in Path(args.sessions).read_text().splitlines()
-            if l.strip() and "archived" not in l.lower() and not DONE_RE.search(l)
+            if l.strip()
+            and "archived" not in l.lower()
+            and not DONE_RE.search(l)
+            and not TO_ARCHIVE.search(l)
         ]
     keys = [k.strip() for k in args.decisions.split(",") if k.strip()]
     if args.sha:
@@ -230,6 +235,12 @@ def main(argv=None):
     }
     Path(f"{args.out}.create").write_text(json.dumps(create) + "\n")
     likely = [f.strip() for f in args.files.split(",") if f.strip()]
+    for f in likely:
+        if f.endswith("/") or Path(f).is_dir():
+            print(
+                f"warning: --files {f} is a directory; it overlaps every open PR under it."
+                " Name the package's likely files (the hand-off note's 'Likely files:' line)"
+            )
     waivers = load_waivers()
     hard = 0
     for path, pr, f in overlaps(prs, likely):
