@@ -1,70 +1,54 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: integrated design pages (P9a, P9b), 22 December 2026
+# Hand-off: integrated design pages (P9a, P9b), 22 December 2026, second
 
-State: `design.md` and `prototype/` as of f71f18d9. No production code, no PR. The answers below arrived after that version was drawn. **Where they differ from `design.md` or the prototype, they win.**
+State: **half-way through the next version. The prototype does not type-check or run at this commit.** The last version that runs is e094418a; the owner's page shows it. `design.md` and `shots/` still describe that version. No production code, no PR, no UX GO.
 
-## Verdicts
+## What is done in `prototype/`, never opened in a browser
 
-- **Result page, first slice:** UX GO on 6d916ac0, given before the changes of f71f18d9. Conditions are with P0's builder.
-- **Goal setup:** direction OK, no GO.
-- **f71f18d9:** not reviewed by anyone.
+- `data.ts`: several goals per site (`targets`), each with its own unit, direction and "nothing can be decided without this data" (`held`). `runOf(site, version, state)` works out everything the result page needs. Its output was printed for all 9 sites and read; since then two factors, one limit and the "not decided" limit changed.
+- `sites.ts`: 9 sites, the staged microgrid and staged hydrogen new. Data centre, microgrid and hydrogen (single) use the calculated figures of `spec.md`.
+- `result.tsx`: written new for the points below. It has no type errors; the rest of what it does is unchecked.
+- `oneline.tsx`: transfer switch, ring of three boards, boards on two rows, "gives no relief", a space of its own for each board name.
 
-## Start here: issues 12 and 13
+## What is left, in this order
 
-On `claude/reliability-network-spec` @08b91470b177ab7219a944b083fc40de49bcd994, `.scratch/integrated-design/issues/`: 12 (goal page) and 13 (result page), each with a table per template. Not read by me. Take both to UX with the next version.
+1. **`goal.tsx`** (6 type errors): `contract` became `reference { text, set? }`, `fromStore` is gone. Draw `makeUp` (value, days, chip, its hint) under the product goals; rows with `home` read-only with a link; "Confirm all proposed values"; Save says why it is off, and "Saving makes the last result out of date" when there is a result. Missing values never block: `bad` must not look at `goal.missing`. `RunPage`: no run offered when `!covered(site, version)`, show `NOT_COVERED`. The Expert layout has the five parts already.
+2. **`main.tsx`** (1 error): `go('missing')` opens the last part of the goal page; pass `goalChanged` after Save; hide states with `rule` on sites without one; the Summary tab shows `SummaryLine`; the label "every figure is invented" becomes `site.figures` for the page.
+3. **`style.css`**: out of date without green, red or the accent: inside `.is-stale` the status colours become text colour, pills grey, `--color-chart-key` the grey of `--color-chart-2`.
+4. **`check.mjs`**: rewrite for the new words. Keep: causes add up, none grows, no console error. New: the two marks per site and state; the staged sites in the first version show one sentence only; the headline stays when the baseline changes; in the diagram no line and no other text runs through a label (compare text boxes with points along each path), for every outage before and after.
+5. **`shots.mjs`**: new state names, crops per block, 2x, then `scripts/coord/shots.sh` (at most 800 px). Delete the old shots.
+6. **`design.md`**: rewrite to the new version, with the eight goal-setup points marked done or open.
+7. `build.mjs`, publish `dist/*.artifact.html` to the owner's page at the same link (read it first), `prepush.sh`, push.
+8. **Send UX (66)** head sha, crops, the eight points, and the full sentence under a changed baseline: "Only this table changes. The proposed design stays the same, and “before” everywhere else is still the site as first dimensioned." Then the coordinator: one or two pictures and what changed.
 
-`spec.md` beside them has worked examples for data centre, microgrid and hydrogen with calculated figures. The prototype can use them instead of invented ones, labelled as method figures without load flow. The page must show two cases well:
+## What UX (66) checks
 
-- Data centre: the answer under the project's island rule is dearer than the cheapest set without it.
-- Microgrid: all load reaches the goal with one unit, the hospital with none, because it hangs on one feeder. So two goals can have different outcomes; the prototype's answer and curve know only one counted figure.
+It holds only a summary, no full text of UX (64) or (65), and will not hold back points that are not in these lists. The numbers below are its own.
 
-## Next version: result page
+1. Blocks that stay on the deciding period name it. 2. The year in every title that follows the choice. 3. A "Grid checks" column per period. 4. The answer names the cost of first dimensioning; a row "Investment, together". 5. The sentence when another baseline is chosen. 6. Interruptions: number before hours. 7. Diagram as above, overload and "gives no relief" drawn. 8. Crops of at most 800 px.
 
-1. **"Reached" (owner, GOAL-REACHED-1, relayed by planning lead 3).** The first slice may say "Reliability goal reached" when the whole 95 % range is within the goal and nothing is held back. Beside it: the network inside the site can still add shortfall. Second mark: "Not validated", first reason no load flow of the outage states. This replaces the prototype's "not decided yet" in the first slice. Change `outcome()` in `data.ts`, the answer block and `check.mjs`. "Certified" disappears. It changes a reviewed state: tell UX.
-2. **Offered units.** A second site transformer on the data centre, a second hospital feeder on the microgrid. With one transformer about 44 h a year remain whatever else is added. The data-centre example has two transformers today: give it one, and offer the second.
-3. **Island rule.** Sets that break a limit of the project stay on the curve, marked. Beside the answer stands the cheapest set without that rule.
-4. "With one fewer" is available whenever such a set is on offer.
-5. **States to add:** no upgrade needed; no goal set; an earlier result stays visible while a new run runs, is cancelled or fails; a project not covered yet gets one sentence, no figures, no run.
-6. **UX conditions not in the prototype yet:** the baseline's name also in the chart; no green or red when out of date; "Closest design" as column heading when the goal is missed; "Goal 3 h/yr" in the chart; voltage in % in Guided; the "Back to the proposed design" button beside the status text, not inside it; no bar after a cancel; one linked line in Summary; "Interruptions up to 3 min" as label.
-7. **Staged words** from the staged FMECA PR (session_01G7qCunLGsge9Q9rwqNKANJ), such as "Investment period 2035 is shown."
-8. **Confirmed as drawn** (planning lead): up to three baselines, the default required, a reason for one not calculated; first dimensioning with units and cost on its own line; "not judged" as a state without a number, the limit between short and long with its source.
+Sets that break a project rule: own marker with a key; one muted line beside the answer, only when such a set is cheaper; the case where only such sets reach the goal (state `rule_only`). Text of the line: end of issue 13.
 
-## Next version: goal setup
+Also: the two short marks, "Not decided" when the range contains the goal or something is held back, the load flow sentence as first reason; the 22 conditions in `p0-conditions.md` on `claude/integrated-design-p0` @e8eef065. A run with anything not judged never reads plain "pass". No more digits than the source has.
 
-1. One home per value: site type, grid connection, CO₂ limit, carbon price and today's reliability goal already have fields. Link to them or move them; never two editors.
-2. One term: "Expected shortfall, at most … h per year".
-3. Energy not supplied in % of demand ("0.01 %"), not ‱.
-4. 3 h/yr is Great Britain's standard for the national grid; the source line says so. No source for the site type means no proposal.
-5. Chips from SOURCE-FLAG-1 (session_01G7qCujyeqDQWKBnjSUoCcv). "Confirm all proposed values".
-6. A disabled "Save goal" shows its reason as text.
-7. Missing values never block. The result says how many assumed values it used, with a link.
-8. After a run, changing the goal makes the result out of date, and Save says so.
-9. **Owner, PRODUCT-GOAL-1:** hydrogen, ammonia and concentrate start with 99 % of the contracted yearly amount, assumed and changeable. The prototype has typed amounts not delivered, and counts load hours at the concentrator.
-10. **Owner, LATE-DELIVERY-1:** a delivery lost in an outage counts as delivered if it is made up within a month (an input, default 30 days). Hours below the contract stand beside it. The prototype has no such input; it only has the choice whether the store may bridge an outage. Settle with the planning lead whether that choice stays beside the new input.
-11. Hybrid plant: 97 % of what it delivers without failures is proposed; the owner has not decided.
+**The eight goal-setup points** (as I have them, from the first hand-off): one home per value · one term "Expected shortfall, at most … h per year" · energy not supplied in % of demand · 3 h/yr named as Great Britain's standard for the national grid, no source means no proposal · chips and "Confirm all proposed values" · a disabled Save shows its reason as text · missing values never block, the result counts the assumed ones with a link · Save says that the result becomes out of date. In the data: points 1 to 4. The rest needs steps 1 and 2.
 
-## Shared campus diagram
+## Decided or found
 
-Proposal in `design.md` and `prototype/oneline.tsx`. **Not delivered:** the switches builder's session (session_01G7qCumJ87idXC3aNe7J4UB) was inactive. To ask its successor:
-
-1. Do the fields match its data, dead boards and `position_fault_levels` included?
-2. Who builds the component? Proposed: the switches package, slice 8, as `CampusOneLine.tsx` with the state input from the start; the result page uses it.
-3. How should a transfer switch look?
-
-## Read first
-
-- `p0-contracts-review.md` on `claude/reliability-network-spec` @04715f89d9882f0b87f16ecbf061474315aef4b7.
-- `site-types.md` on `claude/integrated-site-types` @6582d3c9d3ced50d9503b795546f657adcc91609.
-- The end of `p0-plan.md` on `claude/integrated-design-p0` @e96b7cab15cc346a615617718c556bfb33d56450.
-
-I have not read these three at these commits. Order of the site slices: microgrid, hybrid plant, hydrogen, ammonia, concentrator.
+- **Newest inputs:** `claude/reliability-network-spec` @feb140ca, issues 12 and 13 and `spec.md`. They win over older notes.
+- **Store sentence:** what a store delivers during an outage is on time. It is a sentence beside the 30 days, no longer a choice (planning lead).
+- **Data centre:** the project's rule is the field "Island limits in the optimisation" (Solver settings). It asks for 4 generators. With a second transformer they leave 0.04 (0.04 to 0.05) h/yr. I ran this with `repro/example_sets_exact.py` on `claude/integrated-design-p0` @e8eef065, 20,000 draws, one batch; `spec.md` does not have this row.
+- **Full version:** 0.5 h/yr from the load flow is added on the data centre, invented, to show that it can change the answer.
+- **Microgrid, two goals with different outcomes:** the hospital's hours are part of the site's, so with the same limit the site cannot reach its goal while the hospital misses. The prototype shows it with a hospital goal of 1 h/yr and no second cable on offer. The hospital's own figures are invented. Tell the planning lead.
+- **One home per value:** CO₂ limit and carbon-free target are already in today's goal editor, so they are edited here; CO₂ price and minimum renewable share are linked to Solver settings; a staged budget to Model horizon.
+- **Hybrid plant and concentrator** end as "not decided" until wind, solar, crushers and mills have failure data.
 
 ## Who
 
-UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · planning lead (3) session_01G7qCujLQEB3Fe12NXfvBLA · P0's builder: new, ask the coordinator.
+UX (66) session_01G7qCuo5vSsVxFTLKPHe9qg · planning lead (5) session_01G7qCukqg8wM8dZ9Wzxkox9 · switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH: has the diagram section and the three questions (fields, who builds it, transfer switch), no answer yet; its data model is `switches.md` on `claude/campus-switches-2` · P0's builder: session_01G7qCumcygiepC7zhDvnaNW does not take messages, so it has not heard of this version; ask the coordinator for the present one.
 
 ## Checks
 
-On f71f18d9: `prepush.sh` passed in full; `check.mjs` and `typecheck.sh` clean. Not checked: a screen reader, other browsers than Chromium.
+`typecheck.sh`: 7 errors, all in `goal.tsx` and `main.tsx`. Build, walk-through, shots, screen reader: not run on this state.

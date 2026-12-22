@@ -1,44 +1,59 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-// The shapes the two screens read, and the arithmetic that keeps the invented figures consistent.
+// The shapes the screens read, and the arithmetic that keeps the figures consistent.
 // No site type is named here: the screens ask a Site for facts. The sites are in sites.ts.
 import type { OneLineCampus, OneLineState } from './oneline'
 
 export type Version = 'first' | 'full'
 export type RunState =
-  | 'reached' | 'validated' | 'undecided' | 'check_fails' | 'not_reached' | 'quick' | 'running' | 'stopped' | 'failed' | 'stale' | 'empty'
-export const STATES: { id: RunState; label: string; only?: Version }[] = [
+  | 'reached' | 'validated' | 'undecided' | 'not_needed' | 'rule_only' | 'check_fails' | 'not_reached' | 'quick'
+  | 'running' | 'running_old' | 'stopped' | 'failed' | 'stale' | 'empty' | 'no_goal'
+export const STATES: { id: RunState; label: string; only?: Version; rule?: boolean }[] = [
   { id: 'reached', label: 'Finished' },
   { id: 'validated', label: 'Validated', only: 'full' },
-  { id: 'undecided', label: 'Range crosses the goal', only: 'full' },
+  { id: 'undecided', label: 'Not decided' },
+  { id: 'not_needed', label: 'No upgrade needed' },
+  { id: 'rule_only', label: 'Only sets that break a rule', rule: true },
   { id: 'check_fails', label: 'A grid check fails' },
   { id: 'not_reached', label: 'Goal not reached' },
   { id: 'quick', label: 'Quick estimate', only: 'full' },
-  { id: 'running', label: 'Running' },
+  { id: 'running', label: 'Running, first run' },
+  { id: 'running_old', label: 'Running, earlier result' },
   { id: 'stopped', label: 'Cancelled' },
   { id: 'failed', label: 'Run failed' },
   { id: 'stale', label: 'Out of date' },
   { id: 'empty', label: 'Not run yet' },
+  { id: 'no_goal', label: 'No goal set' },
 ]
 
 // ── Facts of a site ──
-/** What the goal counts, in the words every screen uses. */
+/** What a goal counts, in the words every screen uses. */
 export interface Counted {
   label: string      // Expected shortfall
   noun: string       // the shortfall
   unit: string       // h/yr
   long: string       // h a year
   digits: number
-  causes: string     // Which outages cause the shortfall
+  better: 'lower' | 'higher'
 }
-/** One offered unit. `price` per purchase period, in € m each. */
-export interface Unit { id: string; one: string; many: string; size: string; price: number[]; factor: number }
+/** One reliability goal. A site can hold several, and they can end differently. */
+export interface Target {
+  id: string; name: string; counted: Counted; limit: number
+  /** The limit of the "not reached" state. */
+  tight: number
+  /** What a share is a share of, per period, and in which unit. */
+  of?: { unit: string; amount: number[]; text: string }
+  /** Nothing can be decided while this data is missing. */
+  held?: { why: string; fix: string }
+}
+/** One offered unit. `price` per purchase period, in € m each; none = no price yet. `single`: "a second transformer". */
+export interface Unit { id: string; one: string; many: string; size: string; price?: number[]; factor?: number; single?: boolean }
 export interface Period { year: number; weight: number; note: string; grow: number }
-/** The figure the goal counts, in one period, with its 95 % range. */
-export interface Fig { v: number; lo: number; hi: number }
+/** A figure in one period with its 95 % range. `none`: no loss was seen, and there is no range yet. */
+export interface Fig { v: number; lo: number; hi: number; none?: boolean }
 export type Buy = Record<string, number>
-/** One simulated set of units: what is bought in each period and what is left in each period. */
-export interface Point { id: string; buy: Buy[]; figs: Fig[]; worst: number; capex: number; yearly: number; front: boolean }
+/** One simulated set of units: what is bought and what is left, per period. */
+export interface Point { id: string; buy: Buy[]; figs: Record<string, Fig[]>; capex: number; unpriced: Unit[]; yearly: number; breaks: boolean; front: boolean }
 
 export type Meaning = 'dimensioned' | 'today' | 'bare'
 export const MEANINGS: Record<Meaning, { label: string; text: string }> = {
@@ -46,60 +61,76 @@ export const MEANINGS: Record<Meaning, { label: string; text: string }> = {
   today: { label: 'Exactly as it is today', text: 'Only what the site has, even where that is too little without any outage.' },
   bare: { label: 'Bare site', text: 'What the site must serve and its grid connection, with none of its own units.' },
 }
-/** A meaning is calculated (`times` the first dimensioning here) or names why not. */
+/** `times`: shortfall against the first dimensioning; or why there is no figure. */
 export type Baseline = { times: number } | { why: string }
 
-/** A row of "Before and after". `cell` gets the counted figure of that period. */
+/** A row of "Before and after": the figure of a target, or one worked out from the first target's loss. */
 export interface TableRow {
-  id: string; label: string; sub?: boolean; engine: string; cell: (v: number, judged: boolean) => string
+  id: string; label: string; sub?: boolean; engine: string; target?: string
+  cell?: (loss: number, judged: boolean, period: number) => string
   /** Not judged in the first slice, with the reason. Never a 0. */
   firstWhy?: string
   firstLabel?: string
-  /** Only shown once the later packages are in. */
-  full?: boolean
 }
-export interface Cause { label: string; base: number; after: number; state?: string }
+export interface Cause { label: string; base: number; after: number }
 
 export type CheckState = 'pass' | 'fail' | 'not_checked'
-export interface Check { name: string; value: string; limit: string; state: CheckState; engine: string; why?: string; fix?: string }
+export interface Check { name: string; value: string; guided?: [string, string]; limit: string; state: CheckState; engine: string; why?: string; fix?: string }
 
 export interface GoalRow {
   id: string; label: string; unit: string; value: string; on: boolean; source: string; hint: string
   word?: 'at least' | 'at most' | ''; typed?: boolean; kept?: boolean
   /** The goal sentence's words for it. */
   say?: (v: string) => string
-  /** Not available in the first slice, with the reason. */
+  /** Not available yet, with the reason. */
   missingWhy?: string
+  /** The value is edited elsewhere: shown here, with a link. */
+  home?: string
 }
-export interface GoalGroup { title: string; intro?: string; contract?: string; rows: GoalRow[] }
+export interface GoalGroup {
+  title: string; intro?: string; rows: GoalRow[]
+  /** What a share is a share of, and where that is set (none: the run works it out). */
+  reference?: { text: string; set?: string }
+  makeUp?: GoalRow
+}
 
 export interface Site {
   id: string; label: string; siteType: string
-  counted: Counted
+  /** Where the figures of this example come from. */
+  figures: string
+  targets: Target[]
   grid: 'connected' | 'export' | 'absent'; gridText: string
   periods: Period[]
-  units: Unit[]; plans: Buy[][]
-  /** The counted figure without upgrades, and what no offered unit can take away. */
-  base: number; floor: number
-  /** The run's goal, and the one of the "not reached" state. */
-  goal: number; tight: number
+  units: Unit[]
+  /** Calculated figures per set ... */
+  sets?: { buy: Buy[]; figs: Record<string, Fig[]> }[]
+  /** ... or invented ones: loss without upgrades, what no unit can take away, and each target's loss. */
+  model?: { plans: Buy[][]; base: number; floor: number; fixed?: (have: Buy) => number; also?: Record<string, (loss: number, have: Buy) => number> }
+  /** What the load flow of the outage states adds in the full version. */
+  net: number
+  /** A project rule that some sets break. */
+  rule?: { words: string; where: string; keeps: (have: Buy) => boolean }
+  /** Units on offer in a state that needs fewer of them. */
+  offer?: Partial<Record<RunState, (have: Buy) => boolean>>
+  /** Hours with the grid out that nobody can judge without island data. */
+  unjudged?: number
+  /** An assumption the answer rests on. */
+  restsOn?: string
   leftOver: string
   dimensioning: { text: string; capex: number }
   baselines: Record<Meaning, Baseline>
-  /** Tables by subject: the counted subject first. */
   tables: { title: string; rows: TableRow[] }[]
   co2: number
   has: string
-  causes: Cause[]
-  /** Hours in the upper end of the range only. */
+  causes: Cause[]; causesTitle: string
+  /** In the end of the range only, never in the figure. */
   open: { label: string; text: string }[]
-  checks: (s: RunState) => Check[]
+  checks: (s: RunState, period: number) => Check[]
   notApplicable?: { names: string; why: string }
   control: { unit: string; does: string }[]
   goalGroups: () => GoalGroup[]
   /** Reliability goals that have no meaning here. */
   noMeaning?: string
-  co2Row: string
   missing: () => GoalRow[]
   staleText: string
   campus: OneLineCampus
@@ -107,75 +138,143 @@ export interface Site {
   switchNote?: string
 }
 
-// ── Arithmetic on a site ──
-const r1 = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d
+// ── Words for figures ──
+const r = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d
 export const plain = (v: number) => v.toLocaleString('en')
-export const show = (s: Site, v: number) => v.toLocaleString('en', { minimumFractionDigits: s.counted.digits, maximumFractionDigits: s.counted.digits })
-const range = (s: Site, v: number): Fig => ({ v: r1(v, s.counted.digits), lo: r1(v * 0.8, s.counted.digits), hi: r1(v * 1.2, s.counted.digits) })
+const fixed = (v: number, d: number) => v.toLocaleString('en', { minimumFractionDigits: d, maximumFractionDigits: d })
+/** Never a 0 for something that is only small, never more digits than the source has. */
+export const show = (c: Counted, v: number) => (c.better === 'lower' && v > 0 && v < 10 ** -c.digits ? `< ${10 ** -c.digits}` : fixed(v, c.digits))
+export const figText = (c: Counted, f: Fig) => (f.none ? 'no loss seen' : show(c, f.v))
+export const rangeText = (c: Counted, f: Fig) => {
+  const small = 10 ** -c.digits
+  if (f.none) return 'no range yet'
+  if (c.better === 'lower' && f.lo < small) return f.hi < small ? `below ${small}` : `up to ${show(c, f.hi)}`
+  return `${show(c, f.lo)} to ${show(c, f.hi)}`
+}
+export const limitWord = (c: Counted) => (c.better === 'lower' ? 'at most' : 'at least')
+/** What is missing: hours, or 100 % less the share. */
+export const loss = (c: Counted, v: number) => (c.better === 'lower' ? v : 100 - v)
+const beats = (c: Counted, a: number, b: number) => (c.better === 'lower' ? a < b : a > b)
 
-const simulated = (s: Site, buy: Buy[]): Point => {
-  const have: Buy = {}
-  let capex = 0
-  const figs = s.periods.map((p, i) => {
-    for (const u of s.units) { const n = buy[i]?.[u.id] ?? 0; have[u.id] = (have[u.id] ?? 0) + n; capex += n * u.price[Math.min(i, u.price.length - 1)] }
-    const left = s.units.reduce((x, u) => x * u.factor ** have[u.id], 1)
-    return range(s, s.floor + (s.base * p.grow - s.floor) * left)
+// ── Simulated sets ──
+const total = (buy: Buy[]) => buy.reduce<Buy>((all, b) => { for (const k in b) all[k] = (all[k] ?? 0) + b[k]; return all }, {})
+export const have = (p: Point) => total(p.buy)
+const spread = (c: Counted, x: number, sure = 0): Fig => {
+  const m = x - sure, [a, b] = [sure + m * 0.8, sure + m * 1.2]
+  return c.better === 'lower' ? { v: x, lo: a, hi: b } : { v: 100 - x, lo: 100 - b, hi: 100 - a }
+}
+const add = (c: Counted, f: Fig, x: number): Fig => (c.better === 'lower' ? { ...f, v: f.v + x, lo: f.lo + x, hi: f.hi + x } : f.none ? f : { ...f, v: f.v - x, lo: f.lo - x, hi: f.hi - x })
+
+function simulated(s: Site): { buy: Buy[]; figs: Record<string, Fig[]> }[] {
+  if (s.sets) return s.sets
+  const m = s.model as NonNullable<Site['model']>
+  return m.plans.map(buy => {
+    const figs: Record<string, Fig[]> = Object.fromEntries(s.targets.map(t => [t.id, []]))
+    s.periods.forEach((p, i) => {
+      const h = total(buy.slice(0, i + 1)), sure = m.fixed?.(h) ?? 0
+      const left = s.units.reduce((x, u) => x * (u.factor ?? 1) ** (h[u.id] ?? 0), 1)
+      const x = m.floor + (m.base * p.grow - m.floor) * left + sure
+      for (const t of s.targets) figs[t.id].push(m.also?.[t.id] ? spread(t.counted, m.also[t.id](x, h), 0) : spread(t.counted, x, sure))
+    })
+    return { buy, figs }
   })
-  const worst = figs.reduce((w, f, i) => (f.v > figs[w].v ? i : w), 0)
-  return { id: JSON.stringify(buy), buy, figs, worst, capex: r1(capex, 1), yearly: r1(capex * 0.102, 1), front: true }
-}
-const cache = new Map<string, Point[]>()
-/** Every simulated set, cheapest first. */
-export function points(s: Site): Point[] {
-  const known = cache.get(s.id)
-  if (known) return known
-  const all = s.plans.map(b => simulated(s, b)).sort((a, b) => a.capex - b.capex)
-  for (const p of all) p.front = !all.some(q => q !== p && q.capex <= p.capex && atWorst(q).v < atWorst(p).v)
-  cache.set(s.id, all)
-  return all
-}
-export const atWorst = (p: Point) => p.figs[p.worst]
-export const noUpgrade = (s: Site) => points(s)[0]
-/** The cheapest set whose whole range is within the goal in every period. */
-export const chosenFor = (s: Site) => points(s).find(p => p.figs.every(f => f.hi <= s.goal)) as Point
-/** The set that comes nearest. */
-export const closest = (s: Site) => points(s).reduce((a, b) => (atWorst(b).v < atWorst(a).v ? b : a))
-/** The goal the shown state was run with. */
-export const goalFor = (s: Site, state: RunState) => state === 'not_reached' ? s.tight
-  : state === 'undecided' ? r1((atWorst(chosenFor(s)).v + atWorst(chosenFor(s)).hi) / 2, s.counted.digits) : s.goal
-export const baseFigs = (s: Site, m: Meaning): Fig[] | null => {
-  const b = s.baselines[m]
-  return 'why' in b ? null : noUpgrade(s).figs.map(f => range(s, f.v * b.times))
 }
 
-/** Whole range within the goal, whole range above it, or neither. The first slice has no load flow of the
- *  outage states, so there nothing is reached yet. */
+// ── Whether a goal is reached ──
 export type Outcome = 'reached' | 'not_reached' | 'not_decided'
-export const OUTCOME: Record<Outcome, string> = { reached: 'reached', not_reached: 'not reached', not_decided: 'not decided yet' }
-export const outcome = (f: Fig, goal: number, v: Version): Outcome => f.lo > goal ? 'not_reached' : f.hi <= goal && v === 'full' ? 'reached' : 'not_decided'
+export const OUTCOME: Record<Outcome, string> = { reached: 'reached', not_reached: 'not reached', not_decided: 'not decided' }
+/** Reached when the whole range is within the goal, equal included; not reached when the whole range is outside. */
+export const outcome = (t: Target, f: Fig, limit: number): Outcome => {
+  const low = t.counted.better === 'lower', best = low ? f.lo : f.hi, last = low ? f.hi : f.lo
+  if (f.none) return 'not_decided'
+  if (low ? best > limit : best < limit) return 'not_reached'
+  return !t.held && (low ? last <= limit : last >= limit) ? 'reached' : 'not_decided'
+}
+const join = (all: Outcome[]): Outcome => (all.includes('not_reached') ? 'not_reached' : all.includes('not_decided') ? 'not_decided' : 'reached')
 
-const count = (n: number, u: Unit) => `${n} ${n === 1 ? u.one : u.many}`
-export const total = (p: Point, id: string) => p.buy.reduce((n, b) => n + (b[id] ?? 0), 0)
-export const unitsText = (s: Site, p: Point) => s.units.filter(u => total(p, u.id)).map(u => count(total(p, u.id), u)).join(' + ') || 'No upgrade'
-export interface Bought { unit: Unit; n: number; stage: number; cost: number; without?: Point }
+/** Everything the result page needs of one run. */
+export interface Run {
+  site: Site; version: Version; state: RunState; staged: boolean; judged: boolean
+  points: Point[]; base: Point; shown: Point; name: 'proposed' | 'closest'
+  limits: Record<string, number>
+  result: Outcome
+  /** The goal and the period furthest from their limit, on the shown design. */
+  target: Target; period: number
+  /** The cheapest set that reaches the goal but breaks the project's rule, when it is cheaper or the only one. */
+  ruleBreaker?: Point
+  /** Cheaper sets within the rules whose range still crosses the goal. */
+  open: Point[]
+  outcomeOf: (p: Point, t?: Target, period?: number) => Outcome
+}
+const OLD: Partial<Record<RunState, RunState>> = { running_old: 'reached', stopped: 'reached', failed: 'reached', running: 'reached', stale: 'reached' }
+export function runOf(s: Site, version: Version, wanted: RunState): Run {
+  const state = OLD[wanted] ?? wanted, net = version === 'full' && state !== 'quick' ? s.net : 0
+  const offered = simulated(s).filter(x => s.offer?.[state]?.(total(x.buy)) ?? true)
+  const points: Point[] = offered.map(({ buy, figs }) => {
+    const h = total(buy)
+    const capex = r(buy.reduce((sum, b, i) => sum + s.units.reduce((a, u) => a + (b[u.id] ?? 0) * (u.price?.[Math.min(i, u.price.length - 1)] ?? 0), 0), 0), 1)
+    return {
+      id: JSON.stringify(buy), buy, capex, yearly: r(capex * 0.102, 1), front: true,
+      unpriced: s.units.filter(u => !u.price && h[u.id]), breaks: !!s.rule && Object.values(h).some(n => n > 0) && !s.rule.keeps(h),
+      figs: Object.fromEntries(s.targets.map(t => [t.id, figs[t.id].map(f => add(t.counted, f, net))])),
+    }
+  }).sort((a, b) => a.capex - b.capex || a.unpriced.length - b.unpriced.length)
+  const base = points[0], first = s.targets[0]
+  const far = (t: Target, p: Point) => p.figs[t.id].reduce((w, f, i, all) => (beats(t.counted, all[w].v, f.v) ? i : w), 0)
+  const limits = Object.fromEntries(s.targets.map(t => {
+    const f = base.figs[t.id][far(t, base)]
+    return [t.id, state === 'not_reached' ? t.tight : state === 'not_needed' ? (t.counted.better === 'lower' ? Math.ceil(f.hi) : Math.floor(f.lo)) : t.limit]
+  }))
+  const at = (t: Target, p: Point, i: number, free = false) => outcome(free ? { ...t, held: undefined } : t, p.figs[t.id][i], limits[t.id])
+  const all = (p: Point, free = false) => join(s.targets.flatMap(t => s.periods.map((_, i) => at(t, p, i, free))))
+  const fine = points.filter(p => all(p, true) === 'reached'), kept = fine.find(p => !p.breaks)
+  const allowed = points.filter(p => !p.breaks)
+  const score = (p: Point) => s.targets.reduce((x, t) => x + loss(t.counted, p.figs[t.id][far(t, p)].v) / Math.max(loss(t.counted, limits[t.id]), 0.1), 0)
+  const shown = kept ?? (allowed.length ? allowed : points).reduce((a, b) => (score(b) < score(a) - 1e-9 ? b : a))
+  if (state === 'undecided' && !s.targets.some(t => t.held)) {
+    const i = far(first, shown), f = shown.figs[first.id][i]
+    if (s.unjudged) for (const p of points) for (const t of s.targets) p.figs[t.id] = p.figs[t.id].map(q => (t.counted.better === 'lower' ? { ...q, hi: q.hi + (s.unjudged as number) } : { ...q, lo: q.lo - (s.unjudged as number) }))
+    else limits[first.id] = r(f.v, 1)
+  }
+  for (const p of points) p.front = !points.some(q => q !== p && q.capex <= p.capex && q.unpriced.length <= p.unpriced.length && beats(first.counted, q.figs[first.id][far(first, shown)].v, p.figs[first.id][far(first, shown)].v))
+  const result = all(shown), target = s.targets.find(t => join(s.periods.map((_, i) => at(t, shown, i))) === result) ?? first
+  const breaker = fine.find(p => p.breaks)
+  return {
+    site: s, version, state: wanted, staged: s.periods.length > 1, judged: version === 'full' && state !== 'quick', points, base, shown, limits, result, target, period: far(target, shown),
+    name: result === 'not_reached' ? 'closest' : 'proposed',
+    ruleBreaker: breaker && (!kept || breaker.capex < kept.capex) ? breaker : undefined,
+    open: state === 'undecided' ? [] : points.filter(p => !p.breaks && p.capex < shown.capex && all(p, true) === 'not_decided'),
+    outcomeOf: (p, t, i) => join((t ? [t] : s.targets).flatMap(x => (i === undefined ? s.periods.map((_, k) => k) : [i]).map(k => at(x, p, k)))),
+  }
+}
+export const baseFigs = (run: Run, m: Meaning, t: Target): Fig[] | null => {
+  const b = run.site.baselines[m]
+  if ('why' in b) return null
+  if (b.times === 1) return run.base.figs[t.id]
+  return run.base.figs[t.id].map(f => spread(t.counted, loss(t.counted, f.v) * b.times))
+}
+
+const count = (n: number, u: Unit) => (u.single ? u.one : `${n} ${n === 1 ? u.one : u.many}`)
+export const unitsText = (s: Site, p: Point) => { const h = have(p); return s.units.filter(u => h[u.id]).map(u => count(h[u.id], u)).join(' + ') || 'No upgrade' }
+export interface Bought { unit: Unit; n: number; stage: number; cost: number | null; without?: Point }
 /** One line per unit and purchase period, with the simulated set that has one fewer. */
-export const bought = (s: Site, p: Point): Bought[] => p.buy.flatMap((b, i) => s.units.filter(u => b[u.id]).map(u => {
+export const bought = (run: Run, p: Point): Bought[] => p.buy.flatMap((b, i) => run.site.units.filter(u => b[u.id]).map(u => {
   const less = p.buy.map((x, j) => (j === i ? { ...x, [u.id]: x[u.id] - 1 } : x))
-  const same = (q: Point) => q.buy.every((x, j) => s.units.every(w => (x[w.id] ?? 0) === (less[j][w.id] ?? 0)))
-  return { unit: u, n: b[u.id], stage: i, cost: r1(b[u.id] * u.price[Math.min(i, u.price.length - 1)], 1), without: points(s).find(same) }
+  const same = (q: Point) => q.buy.every((x, j) => run.site.units.every(w => (x[w.id] ?? 0) === (less[j][w.id] ?? 0)))
+  return { unit: u, n: b[u.id], stage: i, cost: u.price ? r(b[u.id] * u.price[Math.min(i, u.price.length - 1)], 1) : null, without: run.points.find(same) }
 }))
 export const unitCount = (b: Bought) => count(b.n, b.unit)
 
 /** Shares of `v` that add up to it exactly at the shown digits. */
-export function split(s: Site, v: number, weights: number[]): number[] {
-  const f = 10 ** s.counted.digits, all = weights.reduce((a, b) => a + b, 0), goal = Math.round(v * f)
+export function split(digits: number, v: number, weights: number[]): number[] {
+  const f = 10 ** digits, all = weights.reduce((a, b) => a + b, 0), goal = Math.round(v * f)
   const raw = weights.map(w => (goal * w) / all), out = raw.map(Math.floor)
   const order = raw.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0])
   for (let k = 0, miss = goal - out.reduce((a, b) => a + b, 0); k < miss; k++) out[order[k][1]] += 1
   return out.map(x => x / f)
 }
 
-// ── A run ──
+// ── A run in progress ──
 export interface Step { name: string; does: string; engine: string; took?: string; left?: string; count?: string; share?: number }
 export const STEPS: Record<Version, Step[]> = {
   first: [
@@ -190,31 +289,36 @@ export const STEPS: Record<Version, Step[]> = {
     { name: 'Grid checks', does: 'The final design with its control strategy', engine: 'AC load flow, short circuit, frequency', left: 'about 25 min' },
   ],
 }
+/** The first slice serves one period only. */
+export const covered = (s: Site, v: Version) => v === 'full' || s.periods.length === 1
+export const NOT_COVERED = 'The integrated design does not cover projects with investment periods yet.'
 
 // ── The goal ──
-export interface Goal { minimise: 'capex' | 'lifetime'; reliability: GoalGroup[]; fromStore: boolean; sustain: GoalRow[]; limits: GoalRow[]; missing: GoalRow[] }
-export const NO_PROPOSAL = 'No proposal for this site type. Type your own value.'
+export interface Goal { minimise: 'capex' | 'lifetime'; reliability: GoalGroup[]; sustain: GoalRow[]; limits: GoalRow[]; missing: GoalRow[] }
+export const NO_PROPOSAL = 'No proposal: no source for this site type. Type your own value.'
 export const initialGoal = (s: Site): Goal => ({
-  minimise: 'capex', reliability: s.goalGroups(), fromStore: true,
+  minimise: 'capex', reliability: s.goalGroups(),
   sustain: [
-    { id: 'co2', label: 'CO₂ limit', unit: 't CO₂/yr', value: '', on: false, source: '', hint: `The most CO₂ the campus may emit in a year. Without upgrades it emits ${s.co2Row}.`, say: x => `at most ${Number(x).toLocaleString('en')} t of CO₂ a year` },
-    { id: 'price', label: 'Carbon price', unit: '€/t CO₂', value: '', on: false, source: '', word: '', hint: 'Emissions cost money, but there is no fixed limit.', say: x => `a carbon price of € ${x} per t` },
-    { id: 'ren', label: 'Renewable share', unit: '% of yearly use', value: '', on: false, source: '', word: 'at least', hint: 'Counted over the whole year.', say: x => `at least ${x} % renewable over the year` },
+    { id: 'co2', label: 'CO₂ limit', unit: 't CO₂/yr', value: '', on: false, source: '', hint: `The most CO₂ the campus may emit in a year. Without upgrades it emits ${s.co2.toLocaleString('en')} t.`, say: x => `at most ${Number(x).toLocaleString('en')} t of CO₂ a year` },
     { id: 'cfe', label: 'Carbon-free energy target', unit: '% of use, hour by hour', value: '', on: false, source: '', word: 'at least', hint: 'Supply and use must match in the same hour. Harder to reach than a yearly share.', say: x => `at least ${x} % carbon-free, hour by hour` },
+    { id: 'price', label: 'CO₂ price', unit: '', value: '', on: false, source: '', hint: 'Emissions cost money, but there is no fixed limit.', home: 'Solver settings' },
+    { id: 'ren', label: 'Minimum renewable share', unit: '', value: '', on: false, source: '', hint: 'Counted over the whole year.', home: 'Solver settings' },
   ],
-  limits: [{ id: 'budget', label: 'Budget', unit: '€ m', value: '', on: false, source: '', hint: 'The most the upgrades may cost to buy, all purchase years together.', say: x => `a budget of € ${x} m` }],
+  limits: [{ id: 'budget', label: 'Budget', unit: '€ m', value: '', on: false, source: '', hint: 'The most the upgrades may cost to buy.', ...(s.periods.length > 1 ? { home: 'Model horizon', hint: 'One budget per period.' } : {}), say: x => `a budget of € ${x} m` }],
   missing: s.missing(),
 })
 export const goalRows = (g: Goal) => [...g.reliability.flatMap(x => x.rows), ...g.sustain, ...g.limits]
+export const assumedCount = (g: Goal) => [...g.reliability.flatMap(x => [...x.rows.filter(q => q.on), ...(x.makeUp ? [x.makeUp] : [])]), ...g.missing].filter(q => q.source && !q.typed && !q.kept).length
 
 /** The goal in one sentence: the same words on the goal screen, at the run and on the result. */
-export function goalSentence(s: Site, g: Goal, v: Version, counted?: number): string {
-  const first = g.reliability[0].rows[0].id
-  const parts = goalRows(g).filter(r => r.on && r.value.trim() !== '' && (v === 'full' || !r.missingWhy))
-    .map(r => (r.say as (x: string) => string)(r.id === first && counted !== undefined ? String(counted) : r.value))
+export function goalSentence(s: Site, g: Goal, v: Version, limits?: Record<string, number>): string {
+  const parts = goalRows(g).filter(q => q.on && q.value.trim() !== '' && (v === 'full' || !q.missingWhy))
+    .map(q => (q.say as (x: string) => string)(limits?.[q.id] !== undefined ? String(limits[q.id]) : q.value))
+  const days = g.reliability.find(x => x.makeUp)?.makeUp?.value
   parts.push(s.gridText)
   const lead = g.minimise === 'capex' ? 'Lowest investment' : 'Lowest lifetime cost'
   const years = s.periods.map(p => p.year)
+  const late = days ? ` A missed delivery still counts when it is made up within ${days} days.` : ''
   const each = years.length > 1 ? ` This holds in each of ${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}.` : ''
-  return `${lead} with ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.${each}`
+  return `${lead} with ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.${late}${each}`
 }
