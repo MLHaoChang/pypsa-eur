@@ -21,14 +21,15 @@ output P0, then opens the PCC and solves the island the units form:
   Steady state cannot tell droop from VSM: both use the same K.
 * **Limits** (outer loop). pandapower's distributed slack ignores
   ``max_p_mw`` (plan spike 1), so a reference beyond its P range is fixed at
-  its limit, and a GFM beyond ``i_max_pu`` times its S_n becomes a PQ source
-  at that current; the flow is re-solved. With no unsaturated reference
-  left, the island is not viable.
+  its limit, and a GFM, on the slack or not, beyond ``i_max_pu`` times its
+  S_n becomes a PQ source at that current; the flow is re-solved. With no
+  unsaturated reference left, the island is not viable.
 * **Grid-following units** keep their law: ``gfl_pq`` holds its dispatch;
   ``gfl_qu`` follows its Q(U) curve at its terminal voltage; ``gfl_pf`` holds
   Q = P * tan phi (a fixed cos phi, over-excited) or follows its cos phi(P)
   curve (a negative cos phi absorbs); ``gfl_fw`` adds
   -K_fw * sign(Δf) * max(0, |Δf| - db), capped at ``fw_p_limit_mw``. The
+  unit stays between 0 MW and its dispatch, a battery within its rating. The
   common Δf is a fixed point that includes that response.
 * **Steep Q(U) curves.** On a weak bus the undamped law can jump between two
   Q values. The hour is then solved again with Q damped and the limits judged
@@ -176,9 +177,12 @@ def _build(campus, rows, online, settings, island=True):
 
 
 def _p_range(r):
+    """A battery charges or discharges up to its rating, a genset gives up to
+    its rating. Any other source is grid-following and can only curtail: it
+    has no reserve above its dispatch (as in ``frequency.py``)."""
     if r["kind"] == "bess":
         return -r["p_n"], r["p_n"]
-    return 0.0, r["p_n"]
+    return 0.0, r["p_n"] if r["role"] == "reference" else r["p0_mw"]
 
 
 def _interp(points, x):
@@ -207,10 +211,13 @@ def _q_law(r, p, v):
     return 0.0
 
 
-def _fw_delta(values, df):
+def _fw_p(r, df):
+    """The frequency-watt unit's P at ``df``, inside its range."""
+    values = r["block"]["values"]
     raw = -values["fw_k_mw_per_hz"] * math.copysign(1.0, df) * max(0.0, abs(df) - values["fw_deadband_hz"])
     lim = values["fw_p_limit_mw"]
-    return max(-lim, min(lim, raw))
+    lo, hi = _p_range(r)
+    return min(hi, max(lo, r["p0_mw"] + max(-lim, min(lim, raw))))
 
 
 def island_flow(campus, rows, online=None, settings=IslandSettings()) -> IslandFlow:
@@ -301,10 +308,7 @@ def _solve(campus, rows, online, settings, damped):
         step = {}
         for uid, r in gfl.iterrows():
             i = sgen_idx[uid]
-            values = r["block"]["values"]
-            p = r["p0_mw"]
-            if r["block"]["control"] == "gfl_fw":
-                p = r["p0_mw"] + _fw_delta(values, df)
+            p = _fw_p(r, df) if r["block"]["control"] == "gfl_fw" else r["p0_mw"]
             vt = float(net.res_bus.at[int(net.sgen.at[i, "bus"]), "vm_pu"])
             q = _q_law(r, p, vt)
             if abs(p - net.sgen.at[i, "p_mw"]) > settings.tol_mw or abs(q - net.sgen.at[i, "q_mvar"]) > settings.tol_mw:
@@ -318,12 +322,15 @@ def _solve(campus, rows, online, settings, damped):
                 net.sgen.at[i, "p_mw"] = p
                 net.sgen.at[i, "q_mvar"] += share[uid] * now
             continue
-        # limits on the slack references
-        for uid in slack:
+        # limits on every reference in service: one that holds its P0 beside an isochronous genset, or
+        # its P limit, still has a current limit
+        for uid in refs.index:
+            if saturated[uid] == "current_limit":
+                continue
             gi = gen_idx[uid]
             p, q = float(net.res_gen.at[gi, "p_mw"]), float(net.res_gen.at[gi, "q_mvar"])
             lo, hi = _p_range(refs.loc[uid])
-            if p > hi + settings.tol_mw or p < lo - settings.tol_mw:
+            if saturated[uid] == "none" and (p > hi + settings.tol_mw or p < lo - settings.tol_mw):
                 net.gen.at[gi, "p_mw"] = hi if p > hi else lo
                 net.gen.at[gi, "slack"] = False
                 net.gen.at[gi, "slack_weight"] = 0.0
@@ -474,6 +481,7 @@ def check_gate(res, tol_hz=1e-4) -> dict:
     for _, r in u[u["control"] == "gfl_fw"].iterrows():
         law = -r["fw_k_mw_per_hz"] * math.copysign(1.0, res.df_hz) * max(0.0, abs(res.df_hz) - r["fw_deadband_hz"])
         law = max(-r["fw_p_limit_mw"], min(r["fw_p_limit_mw"], law))
+        law = min(r["p_max_mw"], max(r["p_min_mw"], r["p0_mw"] + law)) - r["p0_mw"]
         if abs((r["p_mw"] - r["p0_mw"]) - law) > 1e-4:
             problems.append(f"{r['unit_id']}: frequency-watt off its law ({r['p_mw'] - r['p0_mw']:.6f} against {law:.6f})")
     for _, r in u.iterrows():
