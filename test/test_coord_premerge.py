@@ -638,6 +638,7 @@ def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
     res = run(clone, runs=[("completed", "success", "Unit")])
     assert res.returncode == 1
     assert "not created yet: Changes" in res.stdout
+    assert "RESULT: blocked" in res.stdout
 
 
 @pytest.mark.parametrize(
@@ -661,7 +662,6 @@ def test_a_backend_suite_that_did_not_run_is_no_pass(repos, row, ok):
     res = run(clone, runs=[r for r in GREEN if r[2] != "GUI backend"] + [row])
     assert (res.returncode == 0) is ok, res.stdout + res.stderr
     assert ("not created yet: GUI backend" in res.stdout) is not ok
-    assert "RESULT: blocked" in res.stdout
 
 
 def test_gk_gated_pr_without_survivors_section_reports_none_and_passes(repos):
