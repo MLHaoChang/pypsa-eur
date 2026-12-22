@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -26,6 +27,7 @@ from db import session as db_session_module
 from db.models import Organization, OrgMembership, Project, ProjectMembership, User
 from services.auth_service import hash_password
 from services import project_registry
+from services.solve_queue import solve_queue
 from services.storage_paths import storage_path_for
 from settings import get_settings
 
@@ -162,6 +164,19 @@ def _client_for(email: str):
         # non-browser client can echo it back without parsing cookies.
         client.headers["X-CSRF-Token"] = resp.json()["csrf_token"]
         yield client
+
+
+def _wait_for_idle_queue(timeout: float = 90.0) -> None:
+    """Wait until the dispatcher is done with every queued job.
+
+    A job's status turns terminal before the worker's last database access, and
+    `db_engine` drops its tables as soon as the test ends, so the wait is on the
+    queue's own count of unfinished jobs, not on the status.
+    """
+    deadline = time.monotonic() + timeout
+    while solve_queue._q.unfinished_tasks:
+        assert time.monotonic() < deadline, f"the solve queue is still busy after {timeout}s"
+        time.sleep(0.05)
 
 
 # ── Tests ────────────────────────────────────────────────────────────────────
@@ -1165,6 +1180,7 @@ def test_enqueue_of_an_unlocked_project_passes_under_a_foreign_active_lock(
 
         r = client_b.post("/api/simulation/queue", json={"project_id": str(other.id)})
         assert r.status_code != 409, r.text
+        _wait_for_idle_queue()
 
 
 # ── N1: abort/clear_finished are job-scoped, not active-project-scoped ─────
