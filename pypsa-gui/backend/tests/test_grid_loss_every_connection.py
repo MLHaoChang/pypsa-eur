@@ -121,7 +121,7 @@ def test_undoing_a_grid_loss_restores_every_link():
         cut = n.get_switchable_as_dense("Link", "p_max_pu")[LINKS]
         hours = cut if window is None else cut.iloc[1:3]
         assert (hours == 0.0).all().all() and applied["links"] == LINKS
-        assert "link" not in applied and sorted(applied["restored_time_series"]) == LINKS
+        assert "link" not in applied and list(applied["restored_time_series"]) == LINKS
         undo()
         assert n.links[links.columns].equals(links)
         assert n.links_t.p_max_pu[series.columns].equals(series)
