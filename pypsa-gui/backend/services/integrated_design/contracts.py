@@ -69,6 +69,15 @@ KINDS = (
     "switch",
 )
 
+#: The kinds with a battery in them.
+BATTERIES = ("storage", "ups")
+#: How a figure treats a battery at an overloaded branch or a full grid connection: held, so it does not help, or
+#: counted because the project states an automatic control (``Control``). What its help would be without one stands
+#: beside the figure (``Beside`` with the id ``BATTERY_HELP``).
+BATTERY_HELD, BATTERY_CONTROLLED = "held", "controlled"
+BATTERY_USES = (BATTERY_HELD, BATTERY_CONTROLLED)
+BATTERY_HELP = "battery_help"
+
 GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT = "connected", "connected_export", "absent"
 GRIDS = (GRID_CONNECTED, GRID_EXPORT, GRID_ABSENT)
 #: The parts a site can lack.
@@ -105,7 +114,7 @@ INDICES: dict[str, IndexKind] = {
 }
 #: The most hours a yearly figure can count.
 HOURS_A_YEAR = 8760
-#: What a delivered share is a share of: the contracted yearly amount, or a fixed amount (``Reference``), what the
+#: What a delivered share is a share of: the contracted yearly amount, or a fixed amount (``Index.reference``), what the
 #: baseline as first dimensioned delivers when nothing fails. An upgraded plant can deliver more than that.
 OF_CONTRACT, OF_NO_FAILURES = "contract", "no_failures"
 SHARES_OF = (OF_CONTRACT, OF_NO_FAILURES)
@@ -120,9 +129,12 @@ SINGLE_PERIOD = "all"
 CAPEX, LIFETIME_COST = "capex", "lifetime_cost"
 MINIMISE = (CAPEX, LIFETIME_COST)
 #: What a yearly cost contains: the investment in the row's units spread over their life, their fixed O&M, the running
-#: cost of the whole site (fuel, energy bought, CO2) and its income from sales, which is negative.
+#: cost (fuel, energy bought, CO2) and the income from sales, which is negative.
 CAPITAL, FIXED_OM, OPERATION, SALES = ("capital", "fixed_om", "operation", "sales")
 COST_PARTS = (CAPITAL, FIXED_OM, OPERATION, SALES)
+#: Whose yearly cost it is: the whole site's, or the difference to the baseline.
+OF_SITE, OF_DIFFERENCE = "site", "difference"
+ANNUAL_OF = (OF_SITE, OF_DIFFERENCE)
 
 #: A run that was cancelled or failed stores no result, so a step knows only these.
 DONE, NOT_RUN = "done", "not_run"
@@ -170,6 +182,10 @@ NOT_VALIDATED, VALIDATED = "not_validated", "validated"
 
 PASS, FAIL, OPEN = "pass", "fail", "unknown"
 CHECK_STATUSES = (PASS, FAIL, OPEN, NOT_RUN, DOES_NOT_APPLY)
+
+#: Why compliance was not run. A step that crashes on a usable model is a failed run, not one of these.
+MODEL_ABSENT, MODEL_OUTDATED = "model_absent", "model_outdated"
+NOT_RUN_CAUSES = (MODEL_ABSENT, MODEL_OUTDATED)
 
 #: Which way something left out can move the figures.
 WORSE, BETTER, EITHER = "worse", "better", "either"
@@ -525,43 +541,77 @@ def site_version(inputs: Mapping[str, str]) -> SiteVersion:
     return SiteVersion(fingerprint(dict(inputs)), dict(inputs))
 
 
-def _design_id(site_id: str, baseline: str, sizes: str, units: UnitSet) -> str:
+@dataclass(frozen=True)
+class Amount:
+    """An amount above 0 and its unit: the size of a unit, or the fixed amount that a share is a share of."""
+
+    value: float
+    unit: str
+
+    def __post_init__(self):
+        _number(self.value, "an amount")
+        _need(self.value > 0, "an amount is above 0")
+        _text(self.unit, "an amount's unit")
+
+
+def _design_id(
+    site_id: str,
+    baseline: str,
+    sizes: str,
+    units: UnitSet,
+    unit_sizes: Mapping[str, Amount],
+) -> str:
     return fingerprint(
         {
             "site": site_id,
             "baseline": baseline,
             "sizes": sizes,
-            "units": dict(units.counts),
+            "units": {
+                c: [k, unit_sizes[c].value, unit_sizes[c].unit]
+                for c, k in units.counts.items()
+            },
         }
     )
 
 
 @dataclass(frozen=True)
 class DesignVersion:
-    """One design: the site, the baseline it starts from with its ``sizes`` (``sizes_id``) and the units added to that.
-    ``id`` is made from the four and checked."""
+    """One design: the site, the baseline it starts from with its ``sizes`` (``sizes_id``), the units added to that and
+    the size of one of each. ``id`` is made from the five and checked."""
 
     id: str
     site_id: str
     baseline: str
     sizes: str
     units: UnitSet
+    unit_sizes: Mapping[str, Amount]
 
     def __post_init__(self):
         _text(self.site_id, "a design's site id")
         _one_of(self.baseline, BASELINES, "a design's baseline")
         _text(self.sizes, "the sizes a design starts from")
         _need(
-            self.id == _design_id(self.site_id, self.baseline, self.sizes, self.units),
-            "the design version's id does not match its content",
+            set(self.unit_sizes) == set(self.units.counts),
+            "a design has the size of each of its units",
         )
+        made = _design_id(
+            self.site_id, self.baseline, self.sizes, self.units, self.unit_sizes
+        )
+        _need(self.id == made, "the design version's id does not match its content")
 
 
 def design_version(
-    site: SiteVersion, baseline: str, units: UnitSet, sizes: str = NONE
+    site: SiteVersion,
+    baseline: str,
+    units: UnitSet,
+    candidates: Iterable[Candidate],
+    sizes: str = NONE,
 ) -> DesignVersion:
-    made = _design_id(site.id, baseline, sizes, units)
-    return DesignVersion(made, site.id, baseline, sizes, units)
+    unit_sizes = {
+        c.id: Amount(c.unit_size, c.unit) for c in candidates if c.id in units.counts
+    }
+    made = _design_id(site.id, baseline, sizes, units, unit_sizes)
+    return DesignVersion(made, site.id, baseline, sizes, units, unit_sizes)
 
 
 @dataclass(frozen=True)
@@ -610,19 +660,6 @@ class Cause:
 
 
 @dataclass(frozen=True)
-class Reference:
-    """The fixed amount per period that a share is a share of."""
-
-    value: float
-    unit: str
-
-    def __post_init__(self):
-        _number(self.value, "a reference")
-        _need(self.value > 0, "a reference is above 0")
-        _text(self.unit, "a reference's unit")
-
-
-@dataclass(frozen=True)
 class Unjudged:
     """Something that could not be judged, and the most it can make the figure worse by, in the figure's unit."""
 
@@ -637,19 +674,46 @@ class Unjudged:
 
 @dataclass(frozen=True)
 class Beside:
-    """A second figure shown beside the one that counts, in its unit: what it would be with a help that the project
-    does not state as certain. Nothing is decided on it."""
+    """A second figure shown beside the one that counts, in its unit: with a help that the project does not state as
+    certain (``BATTERY_HELP``, output shifted between running units), so nothing is decided on it. It can be better or
+    worse. Without a value it has the reason it was not worked out."""
 
     id: str
     text: str
-    value: float
-    low: float
-    high: float
+    value: float | None = None
+    low: float | None = None
+    high: float | None = None
+    reason: str | None = None
 
     def __post_init__(self):
         _text(self.id, "a figure beside")
         _text(self.text, "the text of a figure beside")
-        _check_range(self, "a figure beside")
+        if self.reason is None:
+            _check_range(self, "a figure beside")
+            return
+        _text(self.reason, "why a figure beside was not worked out")
+        _need(
+            self.value is None and self.low is None and self.high is None,
+            "a figure beside that was not worked out has no value",
+        )
+
+
+@dataclass(frozen=True)
+class Control:
+    """An automatic control the project states, a requirement of every design that counts it: which battery relieves
+    what, how fast, and the chance that it fails when it is needed."""
+
+    battery: str
+    protects: str
+    response_s: float
+    failure_chance: float
+    source: Source
+
+    def __post_init__(self):
+        _text(self.battery, "the battery of a control")
+        _text(self.protects, "what a control protects")
+        _number(self.response_s, "a control's response time")
+        _share(self.failure_chance, "a control's chance to fail")
 
 
 @dataclass(frozen=True)
@@ -676,7 +740,7 @@ class Index:
     of the outage states a load flow judged, None without one. ``unjudged``, together, lies inside the range on the bad
     side. ``held_back``: what it does not count, so that it shows no goal reached, and a missed one only when all of
     that can only make it worse. ``reference``: what a share of a fixed amount is a share of. ``beside``: figures
-    shown beside it. ``assumed``: the inputs behind it that are assumed."""
+    shown beside it. ``battery``: how it treats a battery (``BATTERY_USES``), None without one. ``assumed``: the inputs behind it that are assumed."""
 
     index: str
     subject: str
@@ -699,8 +763,9 @@ class Index:
     unjudged: tuple[Unjudged, ...] = ()
     held_back: tuple[LeftOut, ...] = ()
     assumed: tuple[str, ...] = ()
-    reference: Reference | None = None
+    reference: Amount | None = None
     beside: tuple[Beside, ...] = ()
+    battery: str | None = None
 
     def __post_init__(self):
         _check_index("a figure", self)
@@ -745,6 +810,13 @@ class Index:
             _text(self.proof, "why a figure is exact")
         _once((x.id for x in self.held_back), "each thing a figure is held back by")
         _once((x.id for x in self.beside), "each figure beside")
+        if self.battery is not None:
+            _one_of(self.battery, BATTERY_USES, "how a figure treats a battery")
+        _need(
+            self.battery == BATTERY_HELD
+            or BATTERY_HELP not in {x.id for x in self.beside},
+            "the help of a battery stands beside a figure that does not count it",
+        )
         self._check_coverage()
         self._check_causes()
 
@@ -862,14 +934,15 @@ class LimitCheck:
 @dataclass(frozen=True)
 class Evaluated:
     """One set of units with its cost and its figures. The states are worked out (``evaluated``) and checked.
-    ``annual_parts`` says what the yearly cost contains (``COST_PARTS``). It and the lifetime cost are negative on a
-    site that earns more from sales. ``unpriced`` names the units without a price, by candidate: with one, every cost
+    ``annual_parts`` splits the yearly cost (``COST_PARTS``) and ``annual_of`` says whose it is; a saving or an income
+    makes it negative, and the lifetime cost too. ``controls``: the automatic controls its figures count, which the
+    design needs. ``unpriced`` names the units without a price, by candidate: with one, every cost
     of this set is only the part that is known, and the set costs more than that."""
 
     design: DesignVersion
     capex_eur: float
     annual_cost_eur: float
-    annual_parts: tuple[str, ...]
+    annual_parts: Mapping[str, float]
     indices: tuple[Index, ...]
     target_states: tuple[str, ...]
     goal_state: str
@@ -878,18 +951,25 @@ class Evaluated:
     dispatch_reason: str | None = None
     limits: tuple[LimitCheck, ...] = ()
     unpriced: tuple[str, ...] = ()
+    controls: tuple[Control, ...] = ()
+    annual_of: str = OF_SITE
 
     def __post_init__(self):
         _number(self.capex_eur, "a set's capex")
         _finite(self.annual_cost_eur, "a set's annual cost")
         _need(bool(self.annual_parts), "a yearly cost says what it contains")
-        _once(self.annual_parts, "each part of a yearly cost")
-        for part in self.annual_parts:
+        for part, amount in self.annual_parts.items():
             _one_of(part, COST_PARTS, "a part of a yearly cost")
+            _finite(amount, f"the {part} part of a yearly cost")
+            _need(
+                amount >= 0 or part in (OPERATION, SALES),
+                f"the {part} part of a yearly cost is not negative",
+            )
         _need(
-            self.annual_cost_eur >= 0 or SALES in self.annual_parts,
-            "a yearly cost is negative only with sales in it",
+            _same(math.fsum(self.annual_parts.values()), self.annual_cost_eur),
+            "the parts of a yearly cost add up to it",
         )
+        _one_of(self.annual_of, ANNUAL_OF, "whose yearly cost it is")
         if self.lifetime_cost_eur is not None:
             _finite(self.lifetime_cost_eur, "a set's lifetime cost")
         _one_of(self.dispatch, DISPATCHES, "a set's dispatch")
@@ -897,6 +977,12 @@ class Evaluated:
             _text(self.dispatch_reason, f"why a set is {self.dispatch}")
         _once(((*i.scope, i.period) for i in self.indices), "a figure for each scope")
         _once((x.limit for x in self.limits), "each limit of a set")
+        _once(((x.battery, x.protects) for x in self.controls), "each control")
+        _need(
+            bool(self.controls)
+            == any(i.battery == BATTERY_CONTROLLED for i in self.indices),
+            "a set names its controls exactly when a figure counts one",
+        )
 
     @property
     def units(self) -> UnitSet:
@@ -928,8 +1014,7 @@ def evaluated(
     site: Site,
     goal: Goal,
     capex_eur: float,
-    annual_cost_eur: float,
-    annual_parts: tuple[str, ...],
+    annual_parts: Mapping[str, float],
     indices: Iterable[Index],
     **more: Any,
 ) -> Evaluated:
@@ -938,7 +1023,7 @@ def evaluated(
     return Evaluated(
         design,
         capex_eur,
-        annual_cost_eur,
+        math.fsum(annual_parts.values()),
         annual_parts,
         rows,
         states,
@@ -975,11 +1060,14 @@ def sizes_id(dimensioned: Iterable[Dimensioned]) -> str:
 @dataclass(frozen=True)
 class Baseline:
     """The site without upgrades, and which of the three meanings of that was used. One that could not be worked
-    out has a reason and no figures."""
+    out has a reason and no figures. ``batteries`` and ``no_outage_data`` name the units it already has that are
+    batteries, and those without outage data; both are always stated, so nothing passes by being forgotten."""
 
     kind: str
     note: str
     result: Evaluated | None
+    batteries: tuple[str, ...]
+    no_outage_data: tuple[str, ...]
     dimensioned: tuple[Dimensioned, ...] = ()
     reason: str | None = None
 
@@ -987,6 +1075,8 @@ class Baseline:
         _one_of(self.kind, BASELINES, "a baseline's kind")
         _text(self.note, "a baseline's note")
         _once((x.asset for x in self.dimensioned), "each dimensioned asset")
+        _once(self.batteries, "each battery of a baseline")
+        _once(self.no_outage_data, "each unit without outage data")
         if self.result is None:
             _text(self.reason, "why a baseline has no figures")
             return
@@ -1106,9 +1196,10 @@ def _capex_key(units: UnitSet, prices: Mapping[str, float | None]) -> tuple:
 def _key(goal: Goal, prices: Mapping[str, float | None], row: Evaluated) -> tuple:
     if goal.minimise == CAPEX:
         return _capex_key(row.units, prices)
-    _need(row.lifetime_cost_eur is not None, "a set has no lifetime cost")
-    missing = sum(_missing(row.units, prices).values())
-    return cost_key(row.units, row.lifetime_cost_eur, missing)
+    missing, cost = sum(_missing(row.units, prices).values()), row.lifetime_cost_eur
+    _need(cost is not None or missing, "a set has no lifetime cost")
+    # Without a price even the known part can be open: nothing is known to be cheaper then.
+    return cost_key(row.units, -math.inf if cost is None else cost, missing)
 
 
 def _may_cost_less(key: tuple, units: UnitSet, than: tuple, needs: dict) -> bool:
@@ -1117,6 +1208,7 @@ def _may_cost_less(key: tuple, units: UnitSet, than: tuple, needs: dict) -> bool
     return (
         key < than
         or key[1] < than[1]
+        or -math.inf in (key[1], than[1])
         or any(units.counts.get(c, 0) < k for c, k in needs.items())
     )
 
@@ -1158,7 +1250,8 @@ def _before(goal: Goal, candidates: Iterable[Candidate], upgrade: Upgrade) -> li
     return [
         k
         for k, r in enumerate(upgrade.simulated)
-        if _may_cost_less(_key(goal, prices, r), r.units, than, needs)
+        if k != upgrade.chosen
+        and _may_cost_less(_key(goal, prices, r), r.units, than, needs)
     ]
 
 
@@ -1248,7 +1341,8 @@ class Pinned:
 @dataclass(frozen=True)
 class Compliance:
     """The grid checks of exactly ``design``, with the grid code and the control strategy they ran with. It never
-    passes over a failed or an open check."""
+    passes over a failed or an open check. One that was not run has its ``cause`` (``NOT_RUN_CAUSES``) and the
+    reason."""
 
     design: DesignVersion
     status: str
@@ -1256,6 +1350,7 @@ class Compliance:
     grid_code: Pinned | None = None
     strategy: Pinned | None = None
     reason: str | None = None
+    cause: str | None = None
 
     def __post_init__(self):
         _one_of(self.status, CHECK_STATUSES, "a compliance status")
@@ -1264,6 +1359,12 @@ class Compliance:
             _need(not self.checks, f"compliance that is {self.status} has no checks")
         else:
             _need(self.strategy is not None, "compliance names its control strategy")
+        _need(
+            (self.cause is not None) == (self.status == NOT_RUN),
+            "compliance has a cause exactly when it was not run",
+        )
+        if self.cause is not None:
+            _one_of(self.cause, NOT_RUN_CAUSES, "why compliance was not run")
         _once(((c.id, c.period) for c in self.checks), "each check of a period")
         found = {c.status for c in self.checks}
         _need(
@@ -1428,33 +1529,41 @@ class Result:
         return self.steps[STEPS.index(name)].status == DONE
 
     def _check_steps(self) -> None:
-        no_model = "electrical_model" in {a.part for a in self.site.absent}
-        for name in (BASELINE, UPGRADE, COMPLIANCE):
-            _need(
-                self._ran(name) or (name == COMPLIANCE and no_model),
-                f"a stored result has its {name} step done",
-            )
+        for name in (BASELINE, UPGRADE):
+            _need(self._ran(name), f"a stored result has its {name} step done")
         _need(
             self._ran(COMPLIANCE) == (self.compliance.status != NOT_RUN),
             "compliance was run exactly when its step is done",
+        )
+        no_model = "electrical_model" in {a.part for a in self.site.absent}
+        _need(
+            no_model == (self.compliance.cause == MODEL_ABSENT),
+            "compliance is not run for a missing electrical model exactly when the site has none",
         )
         _need(
             self.compliance.status != DOES_NOT_APPLY or self.site.grid == GRID_ABSENT,
             "compliance applies to every site with a grid connection",
         )
         _need(
-            not (no_model and self._ran(OUTAGE_LOAD_FLOW)),
-            "no load flow without an electrical model",
+            self._ran(COMPLIANCE) or not self._ran(OUTAGE_LOAD_FLOW),
+            "no load flow without an electrical model to use",
         )
 
     def _check_together(self) -> None:
         """What has to be the same in every row, and what the load flow of the outage states has to have judged."""
         rows = self._rows()
         _need(
-            len({frozenset(r.annual_parts) for r in rows}) == 1,
+            len({(r.annual_of, frozenset(r.annual_parts)) for r in rows}) == 1,
             "the yearly cost contains the same parts in every row",
         )
-        references: dict[tuple, Reference] = {}
+        first_row = self.baseline.result
+        _need(
+            first_row is None
+            or first_row.annual_of == OF_SITE
+            or _same(first_row.annual_cost_eur, 0),
+            "the baseline does not differ from itself",
+        )
+        references: dict[tuple, Amount] = {}
         for i in (i for r in rows for i in r.indices if i.reference is not None):
             first = references.setdefault((*i.scope, i.period), i.reference)
             _need(
@@ -1500,7 +1609,30 @@ class Result:
             row.unpriced == tuple(_missing(row.units, prices)),
             "a set names the units without a price",
         )
+        _need(
+            all(
+                size == Amount(offered[c].unit_size, offered[c].unit)
+                for c, size in row.design.unit_sizes.items()
+            ),
+            "a design has units of the size on offer",
+        )
+        start = next(
+            (
+                b
+                for b in (self.baseline, *self.other_baselines)
+                if b.kind == row.design.baseline
+            ),
+            None,
+        )
+        _need(start is not None, "every set starts from a baseline of the result")
         no_data = {c for c in row.units.counts if offered[c].repair_h is None}
+        no_data |= set(start.no_outage_data)
+        batteries = {c for c in row.units.counts if offered[c].kind in BATTERIES}
+        batteries |= set(start.batteries)
+        _need(
+            {x.battery for x in row.controls} <= batteries,
+            "a control is of a battery the design has",
+        )
         periods = {p.name for p in self.site.periods}
         products = {p.id for p in self.goal.products}
         for i in row.indices:
@@ -1514,6 +1646,10 @@ class Result:
                 _need(
                     not open_,
                     f"{', '.join(sorted(open_))} has no outage data, so the figure is held back by it",
+                )
+                _need(
+                    (i.battery is not None) == bool(batteries),
+                    "a figure says how a battery was treated exactly when the design has one",
                 )
         for t in self.goal.targets:
             have = {i.period for i in row.indices if i.answers(t)}
@@ -1766,6 +1902,10 @@ def _hints(tp: type) -> dict[str, Any]:
 def _scalar(tp: type, raw: Any, what: str) -> Any:
     if tp is str:
         _need(isinstance(raw, str), f"{what} must be a text")
+        try:
+            raw.encode()
+        except UnicodeEncodeError as err:
+            raise ContractError(f"{what} is not a text that can be written") from err
     elif tp is bool:
         _need(type(raw) is bool, f"{what} must be yes or no")
     elif tp is int:

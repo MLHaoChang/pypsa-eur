@@ -14,16 +14,22 @@ Branch `claude/integrated-design-records`. PR 1a is the records only. The plan, 
 | 1 | `DesignVersion.sizes`, `sizes_id` | `the_sizes_of_the_baseline_are_in_the_row_and_not_in_the_site` |
 | 2 | `search_outcome`, `_offered_before`, `_closer` | `the_outcome_is_what_every_value_of_the_missing_prices_shows`, `a_baseline_that_only_breaks_a_limit_…`, `the_chosen_set_breaks_a_limit_only_when_every_set_does`, `without_an_answer_the_chosen_set_is_the_closest` |
 | 3 | `Index._check_coverage`, `_at_worst` | `a_drawn_range_goes_beyond_its_value_on_the_bad_side` |
-| 4 | `Result._check_steps`, `STEP_STATUSES` | `a_stored_result_has_its_steps_done`, `only_a_site_without_an_electrical_model_…` |
+| 4 | `Result._check_steps`, `STEP_STATUSES` | `a_stored_result_has_its_steps_done`, `compliance_is_not_run_only_without_…` |
 | 6 | `target_state`, `Index.held_back` (`LeftOut`), `Result._check_together` | `a_figure_held_back_decides_a_goal_only_where_it_cannot_change`, `a_share_judged_needs_the_load_flow_and_the_answer_has_it` |
 | 7 | `NOT_SPLIT` | `causes_add_up_…` |
 | 9 | `Result._check_row` | `a_unit_without_outage_data_is_not_one_that_never_fails` |
-| 10 | `Evaluated.annual_parts`, `COST_PARTS` | `a_yearly_cost_says_what_it_contains_…` |
+| 10 | `Evaluated.annual_parts`, `COST_PARTS` | `a_yearly_cost_is_the_sum_of_its_parts_and_says_whose_it_is` |
 | 11 | `search_outcome`, `Result._check_confirmed` | `only_an_answer_needs_a_confirmation`, `the_confirmation_differs_…` |
-| 18 | `Reference`, `Index.reference` | `a_share_of_a_contract_is_at_most_1_…`, `a_share_names_its_reference_…` |
+| 18 | `Amount`, `Index.reference` | `a_share_of_a_contract_is_at_most_1_…`, `a_share_names_its_reference_…` |
 | Lead: hours not judged | `Unjudged` | `what_was_not_judged_has_its_reason_and_what_it_adds` |
 | Lead: no price | `Candidate.capex_eur`, `Evaluated.unpriced`, `_may_cost_less` | `a_sum_with_a_missing_price_says_so`, `proven_needs_every_set_that_may_cost_less` |
-| BATTERY-RELIEF-1 | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
+| 1, size of a unit | `DesignVersion.unit_sizes` | `the_size_of_a_unit_is_in_the_id_of_the_design` |
+| 4, model absent or out of date | `Compliance.cause` | `compliance_is_not_run_only_without_a_usable_electrical_model` |
+| 9, units of the baseline | `Baseline.no_outage_data` | `a_unit_of_the_baseline_without_outage_data_holds_every_set_back` |
+| 19a, d | `Index.battery`, `Baseline.batteries`, `BATTERIES` | `a_figure_says_how_a_battery_was_treated` |
+| 19b | `Beside` with `BATTERY_HELP` | `the_help_of_a_battery_never_reaches_a_goal` |
+| 19c | `Control`, `Evaluated.controls` | `a_control_that_is_counted_is_a_requirement_of_the_design` |
+| Beside, also for shifted output | `Beside`, `Index.beside` | `a_figure_beside_never_decides` |
 
 Earlier rules and where they are:
 
@@ -83,3 +89,19 @@ Records: all nine shipped templates have an example that is stored and read back
 ## Package G
 
 Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the names in `contracts.PARTS`; `Product` with `bought_in_counts`; goals as `Target` with `share_of` and `make_up`; `heat` as a subject. No objection so far.
+
+## Arrived on 22 December, for PR 1b
+
+- Security (14) reviews PR 1b. A file nested very deep makes `json.loads` raise RecursionError, which is not a ValueError.
+- UX (66): the 22 conditions in `p0-conditions.md` on `claude/integrated-design-p0` stand; keep that file. Sets that break a project rule have no GO on the page until they are drawn.
+
+## For PR 2 (engine, flow, job)
+
+- Issue 31 (a battery at the grid connection, a PR of its own) merges before PR 2.
+- The engine holds the battery unless the project states a control, and shows its help as `Beside` (`BATTERY_HELP`).
+- GK A2 (12): an outage already running at the start of a modelled period may not be counted as a new event. The hours are right, the count of outages is not.
+- PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
+- A compliance step that crashes on a usable model is a failed job, not "not run".
+- A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.
+- Transformer row: `BOP_LIBRARY["power_transformer_above_10mva"]` on `claude/sourced-outage-data`, not merged, the name can still change.
+- `claude/real-rate-1` changes the rate in `periodized_capital_costs`: an upfront cost worked back from a yearly one then comes out higher.
