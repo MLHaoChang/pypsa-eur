@@ -21,7 +21,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 ## Next, in this order
 
 1. **P0's next `contracts.py`** against C1 to C15; then GO, and GK A2 and GK app for P0's plan.
-2. **Close 03-switching:** one open sentence in 24 (test interval and chance per demand both entered: refuse, or the chance wins). Ask GK A2 (7) and GK GridSpine (6) for one answer, then send both the commit.
+2. **03-switching is agreed in full.** Send GK GridSpine (6) and GK A2 (8) (successor of 7, ask the coordinator) the commit for the wording check. A test interval and a chance per demand both entered: refused by name.
 3. **Answer the second pass** (session_01G7qCuiRzZPSpyjL1PBgpeB) with the commit. P1: island load flow measured. P2: partly, see below. P3: solved by `branch-outages.md`. P4: open, each class (busbar, breaker that fails to open, planned branch outage) needs a state or a name. P5: decision 4 and I11.
 4. **Measure for P2 and I6:** a full year, exact battery power, up to two of 19 branches out, cuts, one staged project, number of cores. Try reusing the matrices (5.8 against 33 ms on a test network).
 5. **N1 to N14:** N10 settled for branches that cut something off, S5 only once charging hours are judged. N13 answered for six templates. The rest goes into the spec as agreed.
@@ -41,6 +41,8 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - **Files:** `gridspine/static/island_flow.py` and its tests. **Reviewer:** GK GridSpine (6), second pass. **Depends on:** nothing; before P3.
 
 ## Decisions of the owner since the first hand-off
+
+All of today's decisions: branch `claude/coordinator-v104-1797911074` @a7b6f4789f41474dc01e3eebe0f1d17217042ae2, `.scratch/owner-decisions-2026-12-22.md`, until #3044 merges. RESULT-PAGE-1: result page in arrangement A, the answer first.
 
 BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-24H-1, ACCURACY-FIRST-1 and the re-dispatch rule: `packages.md` and below.
 
@@ -69,4 +71,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · GK A2 (7) session_01G7qCum1SXEXYRsTHvfB9zh · GK GridSpine (6) session_01G7qCukY5EVXkpzcAEs9jpE · second pass session_01G7qCuiRzZPSpyjL1PBgpeB · UX (63) session_01G7qCunPtuR2hUjVecTMxPV · finance gatekeeper session_01G7qCumeumG2TbzH3JffaWp · GK app (6) session_01G7qCuo8YDVXQXkLGbDpgMm · chain check E7 session_01G7qCuneF7RWm1CUqECKJgL · pages session_01G7qCunEAGPzG36azKgutp7 · P12 session_01G7qCunn5uQGcDeZPCsFpT9 · microgrid fixes session_01G7qCunoPXQjJUC2SuyW7QU · P0 and switch data: successors not known yet, ask the coordinator.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · GK A2 (7) session_01G7qCum1SXEXYRsTHvfB9zh, (8) takes over · GK GridSpine (6) session_01G7qCukY5EVXkpzcAEs9jpE · second pass session_01G7qCuiRzZPSpyjL1PBgpeB · UX (63) session_01G7qCunPtuR2hUjVecTMxPV · finance gatekeeper session_01G7qCumeumG2TbzH3JffaWp · GK app (6) session_01G7qCuo8YDVXQXkLGbDpgMm · chain check E7 session_01G7qCuneF7RWm1CUqECKJgL · pages session_01G7qCunEAGPzG36azKgutp7 · P12 session_01G7qCunn5uQGcDeZPCsFpT9 · microgrid fixes session_01G7qCunoPXQjJUC2SuyW7QU · P0 and switch data: successors not known yet, ask the coordinator.

@@ -8,7 +8,7 @@ Size: M
 Review: GK GridSpine, GK A2
 Waits for: issue 02 (P3), the switch data ("Switches in the electrical model")
 
-Owner rules: SWITCHING-1 to SWITCHING-3, in `../../integrated-design/handoff.md`. This file holds the agreed conditions, numbered on from issue 02. It replaces every earlier text of 16 to 26 and N15 to N17. Agreed by GK GridSpine (6) and GK A2 (7) on 22 December 2026, SWITCHING-3 included. **One sentence is open,** marked in 24.
+Owner rules: SWITCHING-1 to SWITCHING-3, in `../../integrated-design/handoff.md`. This file holds the agreed conditions, numbered on from issue 02. It replaces every earlier text of 16 to 26 and N15 to N17. Agreed by GK GridSpine (6) and GK A2 (7) on 22 December 2026, SWITCHING-3 included.
 
 Two times that must not share a name: **switching time** runs from the fault until supply is back; **test interval** is the time between two tests of a switch.
 
@@ -47,8 +47,7 @@ Two times that must not share a name: **switching time** runs from the fault unt
 - Out of service: q = λ × repair time / (8760 h + λ × repair time), λ being all its failures per year. Its own branch state in S4.
 - Fails on demand while in service: p = 1 - (1 - e^(-uT))/(uT), T in years, u = λ × (1 - monitored share); p = 0 for u = 0. Applied only in the states where the switch is in service.
 - Where the out-of-service state is not simulated, one chance is used: p + λ × repair time / 8760, at most 1. Never both.
-- Order for p: an entered chance per demand for the whole changeover, with its label; else the formula with T; else 0.01 per demand, assumed (`bop.PROTECTION_FAIL_TO_TRIP_PROB`). An entered chance replaces only p; the out-of-service share stays beside it. It counts even when the failure rate is 0. A value for one breaker alone is not the chance for a changeover that also needs detection, control and a second operation. The INL figures are guidance in the editor, no default.
-- **Open:** T and a chance both entered. GK A2: refused by name. GK GridSpine: the chance is used and the result says that T is not.
+- Order for p: T entered = the formula; else a chance per demand that the user enters for the whole changeover, with its label; else 0.01 per demand, assumed (`bop.PROTECTION_FAIL_TO_TRIP_PROB`), for couplers, ties and transfer switches alike. T and a chance both entered: refused by name. An entered chance replaces only p; the out-of-service share stays beside it. It counts even when the failure rate is 0. A value for one breaker alone is not the chance for a changeover that also needs detection, control and a second operation. The INL figures are guidance in the editor, no default.
 - If the relief is not judged, the upper end counts it as no relief.
 - No T is needed when u = 0 (rate 0, or all failures monitored): p = 0, not 0.01.
 - Where 0.01 is used, the result names the test interval it stands for, about 0.02 / u years (u = 0.01 per year: about 2 years), so a high entered rate does not hide behind it.

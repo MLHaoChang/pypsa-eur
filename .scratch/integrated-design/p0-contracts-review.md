@@ -39,6 +39,13 @@ Tests to add: one hand-made result each for a microgrid, a staged hydrogen site 
 
 Yes: the baseline's kind (C9) and short and long interruptions (C7) are in the record from the start. P0 may leave the short ones "not run".
 
+## Later questions of the pages session, answered
+
+- **C16, "reached" in P0.** Without a load flow of the outage states the first slice never says "reached". It says "not decided yet", names the range of the outage simulation, and says that the load flow is missing. "Not reached" only where it is proven: no battery on the site, and the whole range above the goal.
+- **C17, up to three baselines,** each with its meaning (this extends C9). The default is required. One that was not calculated is there with its reason; P0 may fill the default only. The choice changes the "before" column, never the proposed design.
+- **C18, cost of first dimensioning.** What the default baseline itself has to buy is its own line with units and cost, apart from the upgrades.
+- **C7, short and long interruptions:** hours and number per year for each, plus the boundary and its source. In P0 the short row is "not judged" with the reason, never 0.
+
 ## Points on the plan
 
 - `DESIGN_STAGES` beside the eight stages: agreed. Final say with GK app.
