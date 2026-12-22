@@ -1,0 +1,89 @@
+{
+  "screen": false,
+  "status": "completed",
+  "config": {
+    "outdir": "/tmp/plan-source/run",
+    "hours": 3,
+    "k": 1,
+    "window": 168,
+    "overlap": 24,
+    "screen": false,
+    "n2_prune_threshold_pct": 0.0,
+    "from_dispatch": null,
+    "from_network": "/tmp/plan-source/network.nc",
+    "from_external": null,
+    "from_external_loads": null,
+    "templates_overlay": null
+  },
+  "n1_severity_ac_pass": {
+    "hours_compared": 3,
+    "spearman_rho_dc_vs_ac": 0.5,
+    "worst_rank_gap_dc_vs_ac": 1,
+    "seconds": 0.2,
+    "hours": 3,
+    "hours_not_converged": []
+  },
+  "stages": [
+    "ingest",
+    "dispatch",
+    "ranking",
+    "loadflow",
+    "screening",
+    "handoff"
+  ],
+  "network": "pandapower case39_res, canonical names",
+  "hours": 3,
+  "k": 1,
+  "window": null,
+  "overlap": null,
+  "dispatch_source": {
+    "network": "/tmp/plan-source/network.nc",
+    "network_sha256": "140de4f85119f1fb59e045845a9c4f1e41ddc4c77ea2f07eff7f209dfc03546f",
+    "hours": 3,
+    "commitment": "from generators_t.status of the solved network"
+  },
+  "mip_rel_gap": 0.01,
+  "selected_hours": [
+    0,
+    2
+  ],
+  "converged_hours": [
+    0,
+    2
+  ],
+  "non_converged_hours": [],
+  "load_consistency": "per-snapshot loads artifact (increment 2)",
+  "artifacts": {
+    "dc_sensitivities": "dc_sensitivities.npz",
+    "dispatch": "dispatch.csv",
+    "lf_0_bus": "lf_0_bus.csv",
+    "lf_2_bus": "lf_2_bus.csv",
+    "loads": "loads.csv",
+    "manifest": "manifest.json",
+    "metrics": "metrics.csv",
+    "raw_0": "case39_h0.raw",
+    "raw_2": "case39_h2.raw",
+    "selected": "selected.csv"
+  },
+  "ledger": [
+    "q_mvar=0 in dispatch table: gens are PV nodes, Q is an LF result (assumed)",
+    "LOAD_SHAPE is a synthetic 24 h profile, peak hour 19, valley hour 3 (assumed)",
+    "ext_grid modelled as 3000 MW import at 80 EUR/MWh marginal cost (assumed)",
+    "case39 exported at f_hz=60.0 (60 Hz system)",
+    "loads q_mvar scaled at constant power factor from case39's native Q/P per bus, held fixed across all hours (assumed)",
+    "SUPERSEDES the 24 h LOAD_SHAPE entry above: the year study drives demand from year_load_shape(hours), not the increment-1 24 h LOAD_SHAPE; the daily shape is the same but hour 19 is no longer the only peak (assumed)",
+    "year_load_shape: synthetic per-unit demand profile (assumed) \u2014 24 h DAILY_SHAPE (peak hod 19, valley hod 3) x weekend factor 0.85 (Sat/Sun) x seasonal 1 + 0.12*cos(2pi*(day-15)/365), normalised to max 1.0; day 0 = 1 January = Monday, day = hour//24, hod = hour%24",
+    "wind_cf: synthetic wind capacity factor (assumed) \u2014 0.35 + 0.25*sin(2pi*hour/72 + 1.3) + 0.15*cos(2pi*day/365), a 72 h synoptic cycle over an annual term, clipped to [0.02, 0.95]; no site data, no correlation between the wind sites",
+    "solar_cf: synthetic solar capacity factor (assumed) \u2014 zero outside hod 6..18, otherwise sin(pi*(hod-6)/12)^1.5 x (0.75 + 0.25*cos(2pi*(day-172)/365)); clear-sky, no weather, no latitude/tilt model, daylight window fixed all year",
+    "RES sites and capacities are invented, not sourced (assumed) \u2014 W_BUS_33 at BUS_33 600 MW wind; W_BUS_35 at BUS_35 600 MW wind; W_BUS_37 at BUS_37 600 MW wind; S_BUS_34 at BUS_34 500 MW solar; S_BUS_36 at BUS_36 500 MW solar",
+    "unit H params: 0 measured, 10 datasheet, 0 assumed (templates/data/case39_units.yaml)",
+    "rolling UC solved to mip_rel_gap=0.01: an OPTIMALITY tolerance only \u2014 min up/down times, p_min_pu and the hourly energy balance stay hard constraints at any gap",
+    "snapshot ranking sorts on inertia_excl_equiv_mws, which excludes the aggregated interconnection equivalent G_BUS_39 (h = 500 s); inertia_mws is the absolute figure to quote",
+    "selection is the UNION of the k most extreme hours under each criterion, so it holds between k and 5k hours, never exactly k",
+    "max_n1_severity ranks on n1_severity_ac: the AC N-1 screen (branch and unit outages, overload depth plus voltage excursion) run at EVERY hour of the year on the same contingency set the selected hours are screened with (follow-ups F2); n1_severity_dc is the DC proxy kept for the year-wide comparison \u2014 measured this run: Spearman rho = 0.50, worst rank gap 1 over 3 hours, AC pass 0.2 s",
+    "n1_severity_dc: per hour, bus injections from the dispatch and loads tables, DC branch flows PTDF @ P, single-outage flows by LODF, and the worst outage's overload depth sum max_k sum_l max(0, |f'_l|/rating_l - 1); ISLANDING outages excluded \u2014 a topology fact identical in every hour would be a constant floor",
+    "DC sees no voltage and underestimates loading on the critical branch (task 5); measured against task 4's AC severity over 15 synthetic hours on case39_res (load factor 0.6-1.0 x RES capacity factor 0.1-0.6, slack balancing): Spearman rho = 1.00, worst rank gap 0 of 15 (2026-09-05) \u2014 the sample is monotone scalings dominated by the same three base-case overloads, so it does not exercise the reordering the blind spot could cause; re-measure on the UC-dispatched year's selected hours (task 13). This is the dc_severity_blind_spot the ledger README declares",
+    "since follow-ups F2 the ranking's max_n1_severity reads the AC screen's n1_severity_ac, not this DC column; n1_severity_dc stays in metrics.csv as the proxy whose year-wide rank agreement with AC the manifest reports",
+    "unit contingencies exclude kind=ext_grid: outaging the slack leaves the pocket without a reference bus, which is an islanding study with its own frequency question, not an N-1 contingency (assumed scope)"
+  ]
+}

@@ -271,6 +271,19 @@ describe('GridspinePanel', () => {
     expect((await screen.findByTestId('study-error')).textContent).toContain('aborted during dispatch')
   })
 
+  it('names what the study does not carry of its source project, and says nothing when there is nothing', async () => {
+    const note = "storage unit 'BESS' on BUS_16 (50 MW) has no solved power in the saved project. "
+      + 'The study leaves out its fault contribution and its outage.'
+    api.status.mockResolvedValue({ ...completed, source_notes: [note] })
+    const view = renderPanel()
+    expect((await screen.findByTestId('source-notes')).textContent).toContain(note)
+    view.unmount()
+    api.status.mockResolvedValue({ ...completed, source_notes: [] })
+    renderPanel()
+    await screen.findByTestId('stage-dispatch')
+    expect(screen.queryByTestId('source-notes')).toBeNull()
+  })
+
   it('explains a capacity-expansion project instead of erroring, on the 409 the backend returns', async () => {
     api.status.mockRejectedValue({ response: { status: 409, data: { detail: 'not planning' } } })
     renderPanel()

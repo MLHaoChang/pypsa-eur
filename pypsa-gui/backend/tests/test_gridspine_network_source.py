@@ -180,3 +180,32 @@ def test_the_study_runs_from_the_projects_network_and_the_source_is_exclusive(us
     # … and "generate" clears both
     out = gs.set_dispatch_source(db, study, "generate", user=user)
     assert out["from_network"] is None and out["from_dispatch"] is None
+
+
+def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_and_db, study, solved):
+    """Load shedding as the app solves it: priced generators at the loads, taken
+    out again before the network is saved, so the tables miss their power."""
+    from services.solver.assumptions import _apply_modelling_assumptions
+    from services.solver_service import SolverConfig
+
+    n = build_ieee39()
+    n.set_snapshots(n.snapshots[16:19])
+    n.generators["committable"] = False
+    n.generators["p_min_pu"] = 0.0
+    n.generators["p_nom"] *= 0.5
+    restore, captured = _apply_modelling_assumptions(n, SolverConfig(voll=10_000.0), lambda _m: None)
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    restore()
+    assert captured["lost_load_total_mwh"] > 1 and not n.generators.index.str.startswith("__voll").any()
+    n.export_to_netcdf(_nc(solved))
+
+    db, user = user_and_db
+    gs.set_dispatch_source(db, study, {"from_project": "Solved 39"}, user=user)
+    with pytest.raises(HTTPException) as exc:
+        gs.run_pipeline(db, study, queued=False)
+    assert exc.value.status_code == 422
+    status = gs.get_stage_status(study)
+    assert status["status"] == "failed" and status["error"]["stage"] == "dispatch"
+    cause = status["error"]["cause"]
+    assert "does not balance at hour" in cause and "gap -" in cause
+    assert "edited after the solve" in cause and "load shedding" in cause

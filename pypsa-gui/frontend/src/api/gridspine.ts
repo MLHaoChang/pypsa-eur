@@ -82,6 +82,9 @@ export interface StageStatus {
   selected_hours: number[]
   converged_hours: number[]
   bundles: Record<string, string>
+  // What the run's dispatch does not carry of the project it came from, one
+  // sentence each. Absent on a status written before the field.
+  source_notes?: string[]
   // `elapsed_s`: seconds since the running stage began, on the running stage
   // only, and only when the run recorded its start (pio/08).
   stages: Record<StageName, { state: StageState; done: number; total: number; elapsed_s?: number }>

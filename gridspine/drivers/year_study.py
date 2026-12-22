@@ -52,6 +52,8 @@ from gridspine.ingest.synthetic_profiles import (
 )
 from gridspine.producers.pypsa_nodal import (
     DEFAULT_MIP_REL_GAP,
+    check_balance,
+    left_out,
     load_solved_network,
     run_uc_rolling,
     tables_from_network,
@@ -261,6 +263,7 @@ def dispatch_year(outdir, hours: int = 8760, window: int = 168, overlap: int = 2
             on_start=lambda total: progress.begin("dispatch", total),
         ))
         dispatch.to_csv(outdir / "dispatch.csv", index=False)
+        _write_balance(outdir, _table_gap(dispatch, loads), [])
         return net, registry, dispatch, loads
     except Exception as exc:
         StageError(stage=stage, element_ids=[], cause=repr(exc)).write(outdir)
@@ -269,6 +272,58 @@ def dispatch_year(outdir, hours: int = 8760, window: int = 168, overlap: int = 2
 
 def _sha256(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances and what the
+#: source project had that they do not carry. It holds both digests, so a record
+#: left by another run is never read as this pair's.
+BALANCE_JSON = "dispatch_balance.json"
+
+
+def _table_gap(dispatch, loads) -> dict:
+    """The largest hourly gap between two tables, without any allowance for
+    losses, which the tables do not record."""
+    gap = (dispatch.groupby("hour")["p_mw"].sum() - loads.groupby("hour")["p_mw"].sum()).abs()
+    return {"checked": False, "largest_gap_mw": round(float(gap.max()), 6), "hour": int(gap.idxmax())}
+
+
+def _write_balance(outdir: Path, balance: dict, notes: list) -> dict:
+    record = {
+        "balance": balance,
+        "notes": notes,
+        "dispatch_sha256": _sha256(outdir / "dispatch.csv"),
+        "loads_sha256": _sha256(outdir / "loads.csv"),
+    }
+    (outdir / BALANCE_JSON).write_text(json.dumps(record, indent=2))
+    return {"balance": balance, "notes": notes}
+
+
+def _source_balance(src: Path, dispatch, loads) -> tuple:
+    """`(balance, notes)` of the run whose tables are being reused.
+
+    From its record; else, for a run made before the record existed, from its
+    manifest. A dispatch generated here (`dispatch_source` null) or a client's
+    own tables never came from a project, so nothing can be missing from them.
+    """
+    try:
+        record = json.loads((src / BALANCE_JSON).read_text())
+        if all(record[f"{t}_sha256"] == _sha256(src / f"{t}.csv") for t in ("dispatch", "loads")):
+            return dict(record["balance"]), list(record["notes"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    gap = _table_gap(dispatch, loads)
+    try:
+        source = json.loads((src / "manifest.json").read_text())["dispatch_source"]
+        if source is None or "external" in source:
+            return gap, []
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return gap, [
+        "The run this dispatch comes from has no balance record: it was made before the "
+        "study checked for batteries, stores and process links, so some may be missing "
+        f"from it. The largest gap between generation and load is {gap['largest_gap_mw']:.1f} MW, "
+        f"at hour {gap['hour']}, which may be grid losses. Run the source study again to check it."
+    ]
 
 
 def resume_from_dispatch(
@@ -308,6 +363,7 @@ def resume_from_dispatch(
                 f"resume_from_dispatch: dispatch covers {len(d_hours)} hours, loads {len(l_hours)}; "
                 f"they must be the same hours ({sorted(d_hours ^ l_hours)[:5]} differ)"
             )
+        balance, notes = _source_balance(src, dispatch, loads)
         for name in ("dispatch.csv", "loads.csv"):
             (outdir / name).write_bytes((src / name).read_bytes())
         dispatch_source = {
@@ -315,6 +371,7 @@ def resume_from_dispatch(
             "dispatch_sha256": _sha256(src / "dispatch.csv"),
             "loads_sha256": _sha256(src / "loads.csv"),
             "hours": len(d_hours),
+            **_write_balance(outdir, balance, notes),
         }
         net = load_case39_res()
         registry = registry_from_net(net)
@@ -358,11 +415,14 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
             "network_sha256": _sha256(src),
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
             "commitment": commitment,
+            **_write_balance(
+                outdir, check_balance(n, net, dispatch, loads), left_out(n, net)
+            ),
         }
         progress.tick("dispatch", 1, 1)
         return net, registry, dispatch, loads, dispatch_source
     except Exception as exc:
-        StageError(stage=stage, element_ids=[], cause=repr(exc)).write(outdir)
+        StageError(stage=stage, element_ids=getattr(exc, "element_ids", []), cause=repr(exc)).write(outdir)
         raise
 
 
@@ -461,6 +521,7 @@ def dispatch_from_external(dispatch_src, loads_src, outdir, *, progress=NULL_PRO
             load_buses=_demand_buses(net),
         )
         _write_stage_tables(outdir, loads, dispatch)
+        _write_balance(outdir, _table_gap(dispatch, loads), [])
         progress.tick("dispatch", 1, 1)
         return net, registry, dispatch, loads, dispatch_source
     except Exception as exc:
@@ -515,6 +576,7 @@ def study_dispatch(
     outdir.mkdir(parents=True, exist_ok=True)
     art = {"loads": outdir / "loads.csv", "dispatch": outdir / "dispatch.csv"}
     lf_results = {}
+    source_notes = (dispatch_source or {}).get("notes", [])
     n_hours = int(pd.Series(dispatch["hour"]).nunique())
     stage = "ranking"
     try:
@@ -664,7 +726,7 @@ def study_dispatch(
                     f"the ranking reads the AC column)"
                 ),
             }
-            ledger = _ledger(unit_params, screen=True, ac_pass=ac_pass)
+            ledger = [*_ledger(unit_params, screen=True, ac_pass=ac_pass), *source_notes]
             stage = "handoff"
             for i, hour in enumerate(hours_selected, start=1):
                 apply_snapshot(net, dispatch, loads, hour=hour, registry=registry)
@@ -724,7 +786,7 @@ def study_dispatch(
             ],
             "load_consistency": "per-snapshot loads artifact (increment 2)",
             "artifacts": {name: p.name for name, p in sorted(art.items())},
-            "ledger": _ledger(unit_params, screen=screen, ac_pass=ac_pass),
+            "ledger": [*_ledger(unit_params, screen=screen, ac_pass=ac_pass), *source_notes],
         }, indent=2))
         return StudyResult(
             selected=selection, artifacts=art, lf_results=lf_results,
