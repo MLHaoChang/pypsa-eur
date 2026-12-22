@@ -28,6 +28,7 @@ const context = async (auth, scheme, mode) => {
   page.on('pageerror', e => problems.push(`${scheme} ${mode}: page error: ${e.message}`))
   await page.goto(`${BASE}/`); await page.waitForLoadState('networkidle')
   const resume = page.getByRole('link', { name: /Resume project/ })
+  await resume.first().waitFor({ timeout: 8000 }).catch(() => {}) // absent when the project opens by itself
   if (await resume.count()) { await resume.first().click(); await page.waitForURL(u => !u.pathname.startsWith('/projects')); await page.waitForLoadState('networkidle') }
   await page.waitForTimeout(2000)
   return { ctx, page }
@@ -53,6 +54,7 @@ const mcShots = async (auth, stage, payload = null) => {
     if (payload) await page.route(u => u.pathname === '/api/results/mc', async r => {
       const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), ...payload } })
     })
+    await page.setViewportSize({ width: 1440, height: 2600 }) // the panel and its table, clear of the app's bars
     await tab(page, 'adequacy')
     await page.getByTestId('mc-toggle').click()
     await page.getByTestId('engine-comparison').waitFor()
@@ -60,11 +62,11 @@ const mcShots = async (auth, stage, payload = null) => {
     await page.waitForFunction(() => document.querySelector('[data-testid="cmp-value-copt"]')?.textContent !== '—')
     await page.evaluate(() => { for (const n of document.querySelectorAll('div[style*="z-index: 9999"]')) n.style.visibility = 'hidden' })
     await page.getByTestId('mc-panel').evaluate(n => n.scrollIntoView({ block: 'start' }))
-    await page.waitForTimeout(300)
+    await page.waitForTimeout(1500) // the assets and the figures load after the table's frame
     const top = await page.getByTestId('mc-panel').boundingBox()
     const table = await page.getByTestId('engine-comparison').boundingBox()
     const bottom = table.y + table.height + 10
-    if (bottom > 1500) throw new Error(`${stage}: the notice and the table do not fit one view (${bottom})`)
+    if (bottom > 2500) throw new Error(`${stage}: the notice and the table do not fit one view (${bottom})`)
     await page.screenshot({ path: path.join(OUT, `${stage}-${scheme}.png`), clip: { x: top.x - 10, y: Math.max(0, top.y - 10), width: Math.min(1200, top.width + 20), height: bottom - Math.max(0, top.y - 10) } })
     await ctx.close()
   }
@@ -97,6 +99,7 @@ const views = async (auth, stage, { several = false } = {}) => {
 
 try {
   const owner = await browser.newContext()
+  await owner.route(u => ['http:', 'https:'].includes(u.protocol) && u.hostname !== '127.0.0.1', r => r.abort())
   const login = await owner.newPage()
   await login.goto(`${BASE}/login`)
   const c = devCredentials()
