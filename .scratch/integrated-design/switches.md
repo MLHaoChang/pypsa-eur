@@ -149,10 +149,19 @@ Each is one PR of about 1,500 lines or fewer, tests first, with mutation checks.
 | 4 | Investment and optimiser | `campus_invest.py`, `campus_milp.py` | 3 |
 | 5 | PowerFactory, PSS/E, EMT workbook; closes GC-01q for campus switches | `handoff/*` | 2 |
 | 6 | Draft from an imported open coupler | `producers/campus.py`, `ingest/dgs_import.py` | #3074, #3075 |
-| 7 | Editor: list, add, change, remove; position, control and assumed values visible | **`CampusSwitchesSection.tsx`**, `campusFileForm.ts`; one line in `CampusElectricalPanel.tsx` | 3, #3037, UX |
-| 8 | One-line diagram, read-only, position by shape and word, not by colour alone | **`CampusOneLine.tsx`** | 7, UX |
+| 7 | Editor, as a group of the campus file form, and the Guided line; see below | **`CampusSwitchesGroup.tsx`**, `CampusFileForm.tsx`, `campusFileForm.ts` | 3, #3037, source labels (SOURCE-FLAG-1), UX on words and sketch |
+| 8 | One-line diagram, read-only, position by shape and word, not by colour alone | **`CampusOneLine.tsx`** | 7, the plan of P9a and P9b, so that there is one diagram, UX |
 
 Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 changes how the campus file follows a solve: it must keep `switches` and `interlocks` as entered. I agree that with its session before slice 2.
+
+### Slice 7, agreed with UX as direction (words and sketch still to come)
+
+- Same Save and "not saved" state as the form it sits in. Guided shows one line, "2 switches · 1 normally open, 1 normally closed", with "Edit in Expert" and the way back; none without switches. A refusal shows in Guided too.
+- Boards are lists with name and voltage; the second offers only boards at the same voltage and says so.
+- First view: boards, position, control, minutes when manual. Ratings and failure data in a fold with the number of assumed values. Changing control swaps the fields and leaves no hidden value behind.
+- "Chance that it does not operate when needed", in %. No field keys. Label of the remote time: "Time from the fault until supply is back".
+- A missing rating reads "Not entered", with "Without it, this switch's rating is not checked."
+- Interlocks are editable here. A position one forbids is refused at the field, naming it and its members. Removing a member says which interlock it belongs to.
 
 ## Tests
 
@@ -178,6 +187,6 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 
 ## Questions
 
-1. **One-line diagram.** None exists. Recommended: a simple read-only one in slice 8, after the editor. Alternative: leave it out of this package.
+1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
 2. **For the planning lead:** are the field names and the functions right for P3b, P4, P5 and P7? Sequence and interlock checks at each step (condition 19) are P3b's; is `allowed_positions` enough for it?
 3. **Remote switching time.** 0.1 s is right for an automatic scheme with fast transfer. Two cases it does not cover: a scheme that waits for the voltage to decay or for a generator to start takes longer, and an operator who switches from a control room needs minutes to decide. Under the owner's rule neither counts as an outage. Computer load without a UPS typically trips after about 20 ms without voltage (ITI curve). Recommended: keep the rule, define the remote time as "from the fault to the supply being back", and flag load without a UPS where that time is above 20 ms.
