@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Skip only when the line carries no `price_qty_mwh` either. Repro: `../repro/rev-a/r2_zero_difference_line.py`.
+Skip only when the line carries no `price_qty_mwh` either. Repro: `../repro/rev-a/r2_zero_difference_line.py.txt`.

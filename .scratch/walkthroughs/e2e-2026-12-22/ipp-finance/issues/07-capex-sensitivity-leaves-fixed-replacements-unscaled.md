@@ -10,4 +10,4 @@ The bar is about € 4.6 m too short on a case with € 10 m and € 30 m replac
 
 ## Suggested fix
 
-Scale the owner's `replacement_capex` too. Touches sensitivity code: after #3033. Repro: `../repro/rev-a/test_capex_fixed_repl.py`.
+Scale the owner's `replacement_capex` too. Touches sensitivity code: after #3033. Repro: `../repro/rev-a/test_capex_fixed_repl.py.txt`.

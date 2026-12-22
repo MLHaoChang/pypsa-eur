@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Refuse with `currency_mismatch`, as for a non-EUR asset. Repro: `../repro/rev-d/test_refs.py::test_gbp`.
+Refuse with `currency_mismatch`, as for a non-EUR asset. Repro: `../repro/rev-d/test_refs.py.txt::test_gbp`.

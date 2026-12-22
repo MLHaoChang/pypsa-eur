@@ -10,4 +10,4 @@ An hourly € 40/MWh series on 43.8 GWh shows 0.0 M; Compare › Economics shows
 
 ## Suggested fix
 
-Reuse `hourly_marginal_cost` from `services/compare/economics.py`. Repro: `../repro/rev-d/test_compare.py`.
+Reuse `hourly_marginal_cost` from `services/compare/economics.py`. Repro: `../repro/rev-d/test_compare.py.txt`.

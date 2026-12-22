@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Require the full count per window. Repro: `../repro/rev-d/test_series.py`.
+Require the full count per window. Repro: `../repro/rev-d/test_series.py.txt`.

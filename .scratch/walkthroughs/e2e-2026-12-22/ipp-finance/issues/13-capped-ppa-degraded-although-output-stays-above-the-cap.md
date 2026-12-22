@@ -10,4 +10,4 @@ Cap 50 GWh, output 159 GWh: revenue falls from 3.250 m to 3.163 m by 2039; it sh
 
 ## Suggested fix
 
-Repro: `../repro/rev-b/test_repro_cap.py`.
+Repro: `../repro/rev-b/test_repro_cap.py.txt`.

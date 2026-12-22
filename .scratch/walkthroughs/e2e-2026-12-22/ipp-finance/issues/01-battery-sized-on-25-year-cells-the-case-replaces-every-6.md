@@ -10,4 +10,4 @@ The IPP template sizes 32.24 MW / 64.5 MWh. The LP annuitises the cells over 25 
 
 ## Suggested fix
 
-Options: feed the cycling life back into the LP annuity (one iteration); or, first, a caveat naming both lives and the replacement years. Repro: `../repro/rev-a/test_tornado_life.py`. Engine and owner call.
+Options: feed the cycling life back into the LP annuity (one iteration); or, first, a caveat naming both lives and the replacement years. Repro: `../repro/rev-a/test_tornado_life.py.txt`. Engine and owner call.

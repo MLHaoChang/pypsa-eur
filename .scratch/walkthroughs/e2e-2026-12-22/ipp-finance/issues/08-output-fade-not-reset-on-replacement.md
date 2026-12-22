@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Restart the fade after a whole-asset replacement, or flag it. Repro: `../repro/rev-a/r3_fade_after_replacement.py`.
+Restart the fade after a whole-asset replacement, or flag it. Repro: `../repro/rev-a/r3_fade_after_replacement.py.txt`.

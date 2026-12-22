@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Keep every stated, not assumed, field. Repro: `../repro/rev-b/repro_keep_stated.py`.
+Keep every stated, not assumed, field. Repro: `../repro/rev-b/repro_keep_stated.py.txt`.

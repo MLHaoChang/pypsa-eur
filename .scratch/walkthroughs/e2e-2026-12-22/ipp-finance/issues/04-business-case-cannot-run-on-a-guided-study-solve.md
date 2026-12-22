@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Use `_ic_run()` as `post_investment_case` does. Repro: `../repro/rev-b/test_repro_more.py::test_D_study`.
+Use `_ic_run()` as `post_investment_case` does. Repro: `../repro/rev-b/test_repro_more.py.txt::test_D_study`.

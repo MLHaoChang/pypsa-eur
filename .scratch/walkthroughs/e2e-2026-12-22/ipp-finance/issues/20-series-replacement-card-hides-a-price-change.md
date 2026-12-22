@@ -10,4 +10,4 @@ Replacing € 50 with € 5,000 on the same hours gives identical cells (`harnes
 
 ## Suggested fix
 
-Add min, mean and max. Repro: `../repro/rev-d/test_series.py`.
+Add min, mean and max. Repro: `../repro/rev-d/test_series.py.txt`.

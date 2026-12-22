@@ -10,4 +10,4 @@ The refresh is booked in the new unit's first service year; `remaining_life_term
 
 ## Suggested fix
 
-Confirm the convention: `test_a_refreshed_capex_line_is_valued_from_the_refresh_the_case_pays` pins the present one. Repro: `../repro/rev-a/r1_refresh_terminal.py`.
+Confirm the convention: `test_a_refreshed_capex_line_is_valued_from_the_refresh_the_case_pays` pins the present one. Repro: `../repro/rev-a/r1_refresh_terminal.py.txt`.

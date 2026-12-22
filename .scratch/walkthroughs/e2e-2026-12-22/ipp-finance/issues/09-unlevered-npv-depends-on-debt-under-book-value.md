@@ -10,4 +10,4 @@ The levered book value (with interest during construction) is also used in the u
 
 ## Suggested fix
 
-Repro: `../repro/rev-a/r4_debt_leaks.py`.
+Repro: `../repro/rev-a/r4_debt_leaks.py.txt`.

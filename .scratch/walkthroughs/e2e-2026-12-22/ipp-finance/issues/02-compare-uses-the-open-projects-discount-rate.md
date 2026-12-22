@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Pass `_project_solver_config(src)` through the three summaries. The docstring calls the old behaviour deliberate; no owner decision found. Repro: `../repro/rev-d/test_compare.py`.
+Pass `_project_solver_config(src)` through the three summaries. The docstring calls the old behaviour deliberate; no owner decision found. Repro: `../repro/rev-d/test_compare.py.txt`.

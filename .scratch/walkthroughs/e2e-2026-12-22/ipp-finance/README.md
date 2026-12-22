@@ -4,6 +4,8 @@ Status: PART 1 of the walk. The stages under "Not reached" are not tested; a fre
 
 Master f11b1555. Real app (API :8000, Vite :5173), dev admin, 1440x900, Playwright, light theme, real solves. One project made from `eh_ipp_hybrid`, site 54.5 N 9.1 E, all other inputs as shipped. Fixes were written after the walk; the live app was not walked again with them.
 
+Repro scripts are stored as `.txt` (drop the suffix to run them); their paths name the scratch folder of this walk.
+
 ## Steps with evidence
 
 | stage | what was done | shown | same figure from the API, network or own calculation | result |
@@ -20,7 +22,7 @@ Sensitivity NPVs (M€, base 12.89): PPA price 8.29 / 17.49; capex 28.34 / 16.13
 
 ## Hand check of NPV and IRR
 
-`repro/hand_check_npv_irr.py` reads only the exported `CashflowLines` sheet and has its own NPV and bisection code:
+`repro/hand_check_npv_irr.py.txt` reads only the exported `CashflowLines` sheet and has its own NPV and bisection code:
 
 | figure | hand | app |
 |---|---|---|
@@ -31,7 +33,7 @@ Sensitivity NPVs (M€, base 12.89): PPA price 8.29 / 17.49; capex 28.34 / 16.13
 
 There is no debt in this case, so debt sizing, DSCR and LLCR were not hand-checked.
 
-The cash flows were then rebuilt from the solved network and the inputs (`repro/hand_check_lines.py`, plus arithmetic): capex 128.353 m with 5 % contingency; export 16,453,688.72; wholesale import 33,675.93; network charges 19,592.49; PPA settlement -376,700.26 in 2030 (negative-price hours suspended), and 2031 and 2039 with degradation; fixed O&M 1,530,816; variable O&M 85,895; 2030 tax 1.5716 m at 26.66 %; replacements 13.517 m (2035) and 8.243 m (2039); terminal value 63.63 m. All agree.
+The cash flows were then rebuilt from the solved network and the inputs (`repro/hand_check_lines.py.txt`, plus arithmetic): capex 128.353 m with 5 % contingency; export 16,453,688.72; wholesale import 33,675.93; network charges 19,592.49; PPA settlement -376,700.26 in 2030 (negative-price hours suspended), and 2031 and 2039 with degradation; fixed O&M 1,530,816; variable O&M 85,895; 2030 tax 1.5716 m at 26.66 %; replacements 13.517 m (2035) and 8.243 m (2039); terminal value 63.63 m. All agree.
 
 ## Guided and Expert on the same project
 
@@ -67,7 +69,7 @@ Rechecked findings of 2026-12-09: the Status lines of `finance/`, `finance-2/` a
 
 ## Not reached
 
-- Assistant: nothing was tested. The scripted provider (`smoke/stub_openai_endpoint.py`) was registered but no turn was sent. Live turns: the app has no key configured, and the brief rules out environment credentials the app does not read.
+- Assistant: nothing was tested, live or scripted. The scripted provider (`smoke/stub_openai_endpoint.py`) was registered but no turn was sent. Live turns are allowed under owner decision KEY-1 (the coordinator's correction to the brief arrived after this walk).
 - Business case with the IPP preset in the UI, and its P&L (the eight presets were not opened).
 - Commercial library in the UI: cost references, price imports.
 - Tariff and contract edits, and staleness markers after an edit, in the live app in either mode.

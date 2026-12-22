@@ -10,4 +10,4 @@ Area: IPP and investment (e2e walkthrough 2026-12-22)
 
 ## Suggested fix
 
-Write a status row on About and Summary. Repro: `../repro/rev-c/r.py`.
+Write a status row on About and Summary. Repro: `../repro/rev-c/r.py.txt`.
