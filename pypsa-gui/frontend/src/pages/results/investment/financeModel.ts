@@ -927,6 +927,7 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_not_established: v => `The comparison site is not established: ${v.replace(/_/g, ' ')}.`,
   counterfactual_bill_not_established: v => `The comparison site's bill is not established${inPeriod(v)}.`,
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
+  bought_energy_not_aged: v => `The case buys energy under contract “${v}” from a plant it does not own, and does not count that plant's ageing. The payment, the bill the energy saves and any export revenue stay at the level of the modelled year.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,

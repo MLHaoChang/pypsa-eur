@@ -690,6 +690,11 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
                 price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
                 changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
+            if stream_p2 == "ppa_energy" and not linked and c is not None and c.kind != "baseload" \
+                    and same_party(c.buyer, owner):
+                # Someone else's plant: the payment, what the energy earns and the bill it saves all
+                # stay at the modelled year's energy.
+                flags.append(f"bought_energy_not_aged:{c.id}")
             earned = (exported or {}).get((a.contract_id, None if k == "_" else int(k))) \
                 if stream_p2 == "ppa_energy" else None
             # Off for the seller, who receives the export revenue; the site that buys the energy
