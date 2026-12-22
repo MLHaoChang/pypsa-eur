@@ -1,8 +1,8 @@
 # A recording with a gap inside it is judged as a complete one
 
-Status: needs-triage
+Status: ready-for-agent
 Severity: major
-Review: GK A (the allowed gap needs a ruling)
+Review: GK A, high priority
 Area: grid (found in the second pass on PR #3061; older than that PR)
 
 ## What is wrong
@@ -15,6 +15,10 @@ Area: grid (found in the second pass on PR #3061; older than that PR)
 
 ## Fix
 
-A PASS that rests on a stretch without samples becomes unknown and names the stretch; a violation the record shows stays FAIL, as in issue 05.
+As GK A (68) ruled, below.
 
-Question for GK A: how long may a gap be? A solver with a variable step writes uneven samples in a sound record, so a multiple of the median step can refuse good files. A fixed time tied to the check (for example a share of the shortest limit the case is judged on) does not have that problem.
+## Comments
+
+GK A (68), 2026-12-22, on PR #3061, verbatim:
+
+File it, high priority. A gap is measured against what the check has to see, never against the median step, because a variable-step solver may take long steps when nothing happens. A pass needs samples dense enough, over the judged window, to resolve the shortest segment of the limit curve or the shortest time limit that check uses; otherwise the check is unknown and names the gap. A violation that was recorded stays FAIL. Say in this PR's body that gaps are not covered.

@@ -225,6 +225,16 @@ def test_the_worst_branch_is_the_one_that_cannot_be_judged(run_dir, tmp_path):
     assert summary["branches"]["worst"] == ["BUS_02", "BUS_03", "1"]
 
 
+@pytest.mark.parametrize("huge", ["1.7976931348623157e308", "-1.7976931348623157e308"])
+def test_the_largest_numbers_still_give_finite_errors(run_dir, tmp_path, huge):
+    """What is stored and sent must be a number JSON can carry."""
+    (tmp_path / "b.csv").write_text(GOOD_BUS.replace("0.9846", huge).replace("3.3", huge))
+    (tmp_path / "br.csv").write_text(GOOD_BRANCH.replace("120.5", huge).replace("-2.0", huge))
+    summary = read_back(run_dir / "bundle_h19", tmp_path / "b.csv", tmp_path / "br.csv")
+    assert summary["pass"] is False
+    json.dumps(summary, allow_nan=False)
+
+
 def test_a_figure_of_a_read_back_stored_with_a_blank_is_refused_by_name(run_dir, tmp_path):
     """Read-backs recorded before blanks were refused are still on disk."""
     b = run_dir / "bundle_h19"

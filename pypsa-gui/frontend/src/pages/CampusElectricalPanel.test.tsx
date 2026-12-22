@@ -481,6 +481,35 @@ describe('CampusElectricalPanel', () => {
     expect(g.textContent).not.toContain('N-1')
   })
 
+  it.each([
+    [true, 2, 'not confirmed', 'sized without 2 unsolved hours'],
+    [true, 1, 'not confirmed', 'sized without 1 unsolved hour'],
+    [false, 1, 'undersized', 'sized without 1 unsolved hour'],
+    [true, 0, 'adequate', null],
+  ])('a rating (adequate %s) with %i unsolved hour(s) reads %s', async (adequate, unconverged_hours, verdict, said) => {
+    const s = sized()
+    s.results!.transformers = [{ ...s.results!.transformers[0], adequate, unconverged_hours }]
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toBe(verdict)
+    const row = screen.getByTestId('trafo-GRID_IMPORT').textContent
+    if (said) expect(row).toMatch(new RegExp(`not confirmed: ${said}(?!s)`))
+    else expect(row).not.toContain('not confirmed')
+  })
+
+  it('does not call the drafted rating of a planned group adequate while an hour is unsolved', async () => {
+    const s = sized()
+    s.results!.transformers = [{ ...s.results!.transformers[0], adequate: true, unconverged_hours: 1 }]
+    s.results!.investment = [{ need: 'transformer GRID_IMPORT', library_id: 'TR_132_33_63', kind: 'transformer', units: 1,
+      length_km: null, invest_period: 2030, capex_eur: 1, opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false,
+      status: 'chosen', reason: null, action: 'buy', purchase: 1, build_year: 2030 }]
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
+    expect(v.textContent).toContain('drafted rating not confirmed; bought as 1 × TR 132 33 63')
+  })
+
   it('keeps the bare verdict when the run bought nothing', async () => {
     api.state.mockResolvedValue(sized())
     renderPanel()
