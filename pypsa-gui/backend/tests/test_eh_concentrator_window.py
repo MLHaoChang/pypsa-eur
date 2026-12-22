@@ -162,7 +162,12 @@ def test_the_year_option_builds_todays_network(year):
     from tests.test_energy_hub_template_staged import _without_technology
 
     # DC 21 M1: without the `eh_technology` label, today's digests.
-    assert _digests(_without_technology(year)) == YEAR_DIGESTS
+    # Integrated design, issue 28: the mills' start method is the only value changed since, "dol" to "vfd".
+    n = _without_technology(year).copy()
+    mills = list(_module()["MILLS"])
+    assert set(n.links.loc[mills, "start_method"]) == {"vfd"}
+    n.links.loc[mills, "start_method"] = "dol"
+    assert _digests(n) == YEAR_DIGESTS
 
 
 def test_the_window_has_no_weighted_start_cost(window):
