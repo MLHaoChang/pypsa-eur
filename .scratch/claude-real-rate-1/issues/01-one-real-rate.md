@@ -130,3 +130,12 @@ The rate of a project made from a template is corrected when the project is open
 - A project where a user set an inflation is not such a project: it keeps `annuity_rate_basis` "nominal".
 
 Merge lead is now (6), session_01G7qCukWLJoRyh4nHLDzqTs. The successor of the money-year session makes contact.
+
+## Owner decision REAL-RATE-3, 22 December (relayed by the coordinator): answers the open question above
+
+- A saved template project that still has 7 % and inflation 0 is corrected when opened: the inflation goes to the 2 % of the project's own finance inputs, the 7 % stays.
+- The project says so once, with old and new value. Anyone who sets it back is never corrected again.
+- Only where the finance inputs still have the template's rate and inflation. Any other rate or inflation is never touched.
+- REAL-RATE-2 stands for the rest. The words go to UX (66), session_01G7qCuo5vSsVxFTLKPHe9qg; what is stored and when goes to GK app (8). The plan GO of GK finance (3) and GK app (8) is still open.
+
+Ids changed: planning lead (6) session_01G7qCukW1hawXxkvn3ud7Yq (wants the PR number and full head at review, and word when it is on master); money year session_01G7qCumUGZ4zL6LJjeS2T5S; second pass (15) session_01G7qCumFoxMknDZ4qG1YRyL.
