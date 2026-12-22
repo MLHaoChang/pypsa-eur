@@ -299,6 +299,7 @@ def test_a_project_solved_again_holds_another_solve(
             "The study could not start: project 'Hub' was saved",
         ),
         (HTTPException(422, "no campus file"), "HTTPException: no campus file"),
+        (HTTPException(409, {"error_kind": "k"}), "HTTPException: {'error_kind': 'k'}"),
         (ValueError("bad table"), "ValueError: bad table"),
     ],
 )
@@ -679,13 +680,29 @@ def test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was(
     assert not changed - MAY_DIFFER, sorted(changed)
 
 
-def test_a_table_the_failed_solve_added_is_dropped():
+def test_what_the_failed_solve_added_is_dropped():
     n = hub_network(solved=False)
+    n.add("Generator", "late", bus="mv")
+    n.generators["p_nom_opt"] = 7.0
     tables = n.components["Link"].dynamic
     before = set(tables)
     with partial_dispatch.Watch(n):
         tables["extra_out"] = pd.DataFrame({"grid_import": [1.0]})
+        n.meta["new_record"] = {"rows": 1}
+        n.remove("Generator", "late")
+        n.generators["p_nom_opt"] = 0.0
     assert set(tables) == before
+    assert "new_record" not in n.meta
+    assert n.generators["p_nom_opt"].to_dict() == {"grid_supply": 7.0, "pv": 7.0}
+
+
+def test_clearing_the_dispatch_clears_the_mark():
+    from services.dispatch_status import clear_dispatch
+
+    n = hub_network(solved=True)
+    partial_dispatch.note_write(n)
+    assert clear_dispatch(n)
+    assert not partial_dispatch.is_partial(n)
 
 
 def test_a_power_flow_that_raises_leaves_no_current_dispatch(

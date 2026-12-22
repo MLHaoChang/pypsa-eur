@@ -151,7 +151,7 @@ class Watch:
         if self._complete or self.wrote:
             return
         n.meta.clear()
-        n.meta.update(copy.deepcopy(self._meta))
+        n.meta.update(self._meta)
         for key, value in self._attrs.items():
             if value is not _ABSENT:
                 setattr(n, key, value)

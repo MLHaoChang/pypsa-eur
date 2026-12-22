@@ -75,9 +75,9 @@ def require(project_dir, name: str = "") -> SavedRun:
     return run
 
 
-def unchanged(run: SavedRun | None, name: str, *read: str) -> None:
+def unchanged(run: SavedRun, name: str, *read: str) -> None:
     """Refuse when a sha256 the study ``read`` is not the network ``run`` judged."""
-    if run is not None and any(sha != run.network_sha256 for sha in read):
+    if any(sha != run.network_sha256 for sha in read):
         raise moved(name)
 
 

@@ -184,16 +184,19 @@ def moved(call):
     assert "Try again" in err.value.detail["message"]
 
 
-@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("when", ["before", "after", "read only"])
 def test_a_save_between_the_campus_check_and_its_load_is_refused(
     hub, monkeypatch, when
 ):
     real = ce.cs.prepare_campus
 
     def prepare(work, spec, nc, *args, **kw):
-        if when == "before":
+        judged_bytes = nc.read_bytes()
+        if when != "after":
             shift(nc)
         out = real(work, spec, nc, *args, **kw)
+        if when == "read only":  # the judged file is back, but the study read another
+            nc.write_bytes(judged_bytes)
         if when == "after":
             shift(nc)
         return out
