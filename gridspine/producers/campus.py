@@ -60,6 +60,8 @@ Translation, in the order the draft is built:
   is refused with its name, so the user can add it rather than have it
   silently become something else.
 * **StorageUnits** become ``bess``, with ``e_mwh = p_nom_opt * max_hours``.
+* **A unit's MVA** is its MW over ``INVERTER_PF`` or ``GENSET_PF``; with
+  island data, over the rated power factor its block states (``rated_mva``).
 * **Loads** are rated at their peak hour.
 * An asset the expansion built at 0 MW is skipped and listed in
   ``CampusDraft.skipped``.
@@ -88,7 +90,7 @@ from gridspine.schema.campus import (
     validate_pcc,
 )
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.island import ffr_sizing, preset_block
+from gridspine.schema.island import ffr_sizing, preset_block, validate_unit_island
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.static.campus_sc import default_lv_rating
 
@@ -247,6 +249,17 @@ def _preset_default(u, preset, skipped, uid):
     return block
 
 
+def rated_mva(unit) -> float:
+    """The MVA of a campus file unit: its MW over the rated power factor its
+    island block states (``cos_phi_r`` of a genset, ``pf_rated`` of a
+    converter), as the island plan rates it. A unit that states none, and a
+    UPS, whose block has none, keeps ``GENSET_PF`` or ``INVERTER_PF``."""
+    kind, block = unit["kind"], unit.get("island")
+    values = validate_unit_island("island", kind, block)["values"] if block else {}
+    pf = values.get("cos_phi_r", GENSET_PF) if kind == "genset" else values.get("pf_rated", INVERTER_PF)
+    return float(unit["p_mw"]["value"]) / pf
+
+
 def _retag(block, drop=()):
     """A validated island block (``schema/island.py``) back in the tagged
     file form, without the fields in ``drop``."""
@@ -290,6 +303,8 @@ def _attach_island(n, spec, island, pypsa_ids, skipped):
         if "island" not in u and u["kind"] in DEFAULT_ISLAND:
             block = _preset_default(u, preset, skipped, uid) if preset else None
             u["island"] = block if block is not None else _default_block(u["kind"])
+        if "island" in u and "s_mva" in u:
+            u["s_mva"] = _t(rated_mva(u))        # assumed also where the pf is stated: the MW is
     req = island["requirements"]
     out = _retag(req)
     out.update(scenarios=list(req["scenarios"]), linearised_uc=req["linearised_uc"],

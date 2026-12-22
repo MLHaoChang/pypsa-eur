@@ -18,7 +18,7 @@ The draft divides by a fixed 0.8 or 0.95; the island plan uses the stated value.
 
 Use the stated value in the draft; the fixed ones stay the assumed default.
 
-- [ ] Both engines give the same MVA; templates that state none are unchanged
+- [x] Both engines give the same MVA; templates that state none are unchanged
 
 ## Files
 
@@ -38,3 +38,16 @@ Plan GO, GridSpine gatekeeper, 2026-12-22. Conditions, verbatim:
 6. An existing campus file keeps its old MVA until it is drafted again. Say so in the release note.
 
 For all: each condition has a test that fails on master or when its guard is reverted, and the PR body names what is skipped.
+
+Built, 2026-12-22. What writes `pf_rated` or `cos_phi_r` in the campus file, and whether the MVA follows:
+
+| Writer | MVA follows |
+|---|---|
+| The draft (`draft_campus`, sidecar block, preset or default) | Yes, `rated_mva` |
+| `refresh_ratings` | It writes no power factor. The MVA is the new MW over the one the campus file holds |
+| Control strategy apply (`control_strategy.py` `_new_block`) | Keeps the block's power factor, so nothing to follow. A unit without a block gets the 0.95 its MVA was drafted at |
+| GFM tuning apply (`campus_island_tuning.py`, `WRITTEN`) | Writes no power factor |
+| The campus file editor and `campus_save_campus` | No. The file is saved as typed; a power factor changed by hand needs its `s_mva` changed too |
+| The island settings form, `patch_island`, preset select | They write `island_config.json` only. The campus file keeps its own pair until it is drafted again (issue 03) |
+
+The MVA stays tagged "assumed" also where the power factor is stated, because the MW is the expansion's.

@@ -185,7 +185,9 @@ def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
     in memory (with the project's DC 14 layout, as ``planned_draft`` does),
     copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
-    the solve newly built. An element split over several units is matched
+    the solve newly built. The MVA is the new MW over the rated power factor
+    the campus file holds, so the two agree in that file also while the
+    island settings state another one. An element split over several units is matched
     by campus id, so each split unit gets its own share-sized rating; a
     split the campus file and the layout draw differently is refused (422:
     draft the campus again). Saved (validated) only when something
@@ -232,8 +234,12 @@ def refresh_ratings(project) -> list[dict]:
                 if field not in unit:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
+                if field == "s_mva":     # over the power factor this file keeps, not the island settings'
+                    new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    target[field] = {**(target.get(field) or {}), "value": new}
+                    # a derived MVA is never a datasheet value, whatever the old one was
+                    target[field] = ({"value": new, "source": "assumed"} if field == "s_mva"
+                                     else {**(target.get(field) or {}), "value": new})
                     changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,
