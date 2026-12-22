@@ -140,6 +140,19 @@ def test_build_context_with_carry_flags_still_skips_chat_state():
 # ── 4. _save_evicted_ctx flushes chat_state after _save_context succeeds ────
 
 
+def test_save_evicted_ctx_says_whether_the_edits_are_safe(monkeypatch):
+    ctx = ProjectContext(pypsa.Network())
+    assert PyPSAService._save_evicted_ctx("p", ctx) is True  # nothing to protect
+    ctx.loaded_project = "p"
+    ctx.network.add("Bus", "b")
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("solving")
+
+    monkeypatch.setattr(projects_router, "_save_context", refuse)
+    assert PyPSAService._save_evicted_ctx("p", ctx) is False
+
+
 def test_save_evicted_ctx_calls_chat_flush_after_save(monkeypatch):
     """
     _save_evicted_ctx must call chat_service.flush_to_disk AFTER
