@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A queued solve started by the assistant keeps the project's finished Energy Hub study, the record of a market pack that was applied but not yet saved, and finance or business-case inputs edited while it waited. A contingency rule with common-cause groups now finds its groups.

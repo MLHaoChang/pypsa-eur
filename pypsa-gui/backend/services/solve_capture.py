@@ -65,9 +65,20 @@ def sidecars() -> tuple[str, ...]:
             TEMPLATE_FILE, grid_limits.SIDECAR_NAME)
 
 
+def captured_only() -> tuple[str, ...]:
+    """Files a capture holds that are no sidecar of the solve: the common-cause
+    groups a contingency rule names. They are a RAM input (GK A (55) Q2-4), so
+    no study basis and no write-back compare reads them from here; a rule that
+    uses them has them in the exact input fingerprint
+    (`contingency_dispatch.fingerprint_part`)."""
+    from services.adequacy.ram_inputs import CC_FILE
+    return (CC_FILE,)
+
+
 def solve_inputs() -> tuple[str, ...]:
-    """Every file a capture holds (C6b): the hydrate set and the sidecars."""
-    return HYDRATE_FILES + sidecars()
+    """Every file a capture holds (C6b): the hydrate set, the sidecars and the
+    files only a capture takes."""
+    return HYDRATE_FILES + sidecars() + captured_only()
 
 
 @contextlib.contextmanager
@@ -145,7 +156,7 @@ def capture(ctx, project_dir, solver_config_json: str | None) -> dict:
         identity = current(ctx, project_dir)
         (tmp / "metadata.json").write_text(json.dumps({"network_revision": identity["network_revision"]}))
         src = pathlib.Path(project_dir)
-        for name in sidecars():
+        for name in sidecars() + captured_only():
             path = _source(src, name)
             if path is not None:
                 (tmp / name).parent.mkdir(parents=True, exist_ok=True)

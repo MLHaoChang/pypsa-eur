@@ -1539,6 +1539,7 @@ class SolveQueue:
         project's."""
         from routers.projects import _hydrate_context_from_disk, _save_context
         from services import solve_capture
+        from services.commercial import market_packs
         from services.pypsa_service import PyPSAService
 
         def settle(applied, reason=None):
@@ -1567,6 +1568,7 @@ class SolveQueue:
             # the project's own directory, so `_save_context` keeps that
             # directory's settings table and study-fork owner keys.
             solved.storage_dir = str(project_dir)
+            solved.solver_state["eh_study"] = self._study_to_keep(probe, project_dir)
             try:
                 _save_context(solved, job.project_id, expect=job.project_id,
                               solver_config_override=config,
@@ -1575,7 +1577,16 @@ class SolveQueue:
                 settle(False, "write_back_failed")  # never read as the project's
                 raise
             if resident is not None:
+                unwritten = self._write_pending_pin(resident, project_dir, job.project_id)
+                settings = resident.solver_state["solver_config"]
                 _hydrate_context_from_disk(resident, project_dir, job.project_id)
+                # The open project keeps its own settings, as after an ordinary
+                # queued solve: a finance or business-case edit made while the
+                # job waited moves no identity field, and the file holds the
+                # job's config.
+                resident.solver_state["solver_config"] = settings
+                if unwritten is not None:  # the re-hydrate cleared it: the next save retries
+                    resident.solver_state[market_packs.PENDING_KEY] = unwritten
             # Sidecar writers (campus and island routes, the island-cuts apply
             # loop, grid limits) hold no context lock, so one may have landed
             # between the compare and the save: the result is then not the
@@ -1584,6 +1595,41 @@ class SolveQueue:
                 settle(False, "inputs_changed")
                 return
             settle(True)
+
+    @staticmethod
+    def _study_to_keep(probe, project_dir: pathlib.Path) -> dict | None:
+        """The project's finished Energy Hub study, for the save of a captured
+        solve: its private context holds none, and a save without it drops the
+        record from disk. While a study runs, the finished one on disk stays."""
+        from routers.compare import _saved_results_state
+        from services.study_state import finished_study_record, record_is_running
+
+        study = probe.solver_state.get("eh_study")
+        if record_is_running(study):
+            return _saved_results_state(project_dir).get("eh_study_record")
+        return finished_study_record(study)
+
+    @staticmethod
+    def _write_pending_pin(resident, project_dir: pathlib.Path, name: str) -> dict | None:
+        """Write the open project's pending market-pack pin beside the config a
+        captured solve just saved (SCU06B-PIN-1); the pin when it could not be
+        written, else None. The caller holds the solver lock since the identity
+        compare, which covers every commercial setting a pack writes, so the
+        saved config holds the values this pin names."""
+        from services import change_log_service
+        from services.commercial import market_packs
+
+        pending = resident.solver_state.get(market_packs.PENDING_KEY)
+        if not pending or pending["dir"] != str(project_dir):
+            return None
+        try:
+            market_packs.flush_pending(pending, project_dir)
+        except OSError as exc:
+            message = f"The market-pack pin could not be written ({exc}); it stays pending."
+            logger.warning("market-pack pin not written for %r", name, exc_info=True)
+            change_log_service.log("warn", "Project", name, message)
+            return pending
+        return None
 
     def _run_solve_job(self, job: SolveJob) -> None:
         """
