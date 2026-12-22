@@ -363,7 +363,7 @@ def test_a_not_ok_blocks_on_the_batch_and_on_a_member(hub, who):
     hub.blocked("BLOCKS: #1 is not fully reviewed", PREMERGE_WAIVE=waive)
 
 
-@pytest.mark.parametrize("path", ["docs/x.md", "gridspine/tests/x.py"])
+@pytest.mark.parametrize("path", ["docs/x.md", "tests/gridspine/x.py"])
 def test_a_commit_after_the_ok_of_a_member_blocks(hub, path):
     old = hub.member(1, {"gridspine/x.py": "x\n"})
     new = hub.push_member(1, {path: "y\n"}, old)
@@ -372,7 +372,7 @@ def test_a_commit_after_the_ok_of_a_member_blocks(hub, path):
 
 
 WORKFLOW_FILE = "".join(f"line {i}\n" for i in range(20))
-GATE_OK = ("GK", "SECURITY")
+GATE_OK = ("GK", "SECOND PASS", "SECURITY")
 
 
 def test_two_members_that_change_one_gate_file_block(hub):
@@ -402,7 +402,7 @@ def test_only_the_test_settings_of_pixi_toml_must_land_as_reviewed(hub):
     gap = "# gap\n" * 10
     hub.commit({"pixi.toml": task + gap + dep})
     one = hub.member(1, {"pixi.toml": "[tasks]\na = 'c'\n" + gap + dep}, ok=GATE_OK)
-    two = hub.member(2, {"pixi.toml": task + gap + dep.replace("1", "2")}, ok=())
+    two = hub.member(2, {"pixi.toml": task + gap + dep.replace("1", "2")})
     hub.batch(one, two)
     res = hub.premerge()
     assert res.returncode == 0, res.stdout + res.stderr
@@ -433,11 +433,11 @@ def test_a_waiver_names_its_member(hub):
 
 
 def test_a_waiver_never_covers_a_gate_file(hub):
-    one = hub.member(1, {".github/workflows/x.yaml": "x\n"}, ok=("SECURITY",))
+    one = hub.member(1, {".github/workflows/x.yaml": "x\n"}, ok=GATE_OK[1:])
     hub.batch(one)
     hub.blocked("#1 is not fully reviewed", PREMERGE_WAIVE="#1 GK: owner said so")
     hub.blocked("does not name a member", PREMERGE_WAIVE="#1 SECURITY: no")
-    hub.comments(1, f"GK OK @{one}: checked", f"SECURITY OK @{one}: checked")
+    hub.comments(1, *(f"{who} OK @{one}: checked" for who in GATE_OK))
     assert hub.premerge().returncode == 0
 
 
@@ -484,28 +484,82 @@ def test_the_evidence_comes_from_one_pull_request_run_of_the_batch(hub):
     hub.blocked("run 100 has not completed")
 
 
-@pytest.mark.parametrize("where", ["changed", "added"])
-def test_it_runs_only_from_master_s_scripts(hub, where):
-    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
-    name = "ci_required.py" if where == "changed" else "extra.py"
-    with (hub.clone / "scripts/coord" / name).open("a") as fh:
-        fh.write("\n")
-    hub.blocked("run this from a clean checkout of current master")
-
-
-def test_it_does_not_run_from_another_checkout_of_the_scripts(hub, tmp_path):
-    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
-    hub.premerge()  # writes GitHub's answers
-    other = shutil.copytree(hub.clone / "scripts/coord", tmp_path / "other")
+@pytest.mark.parametrize("folder", [".", "scripts", "scripts/coord"])
+def test_the_scripts_come_from_master_not_from_the_checkout(hub, folder):
+    """Changed, added and hidden changes in the checkout do not count."""
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}, ok=()))
+    hub.premerge()  # updates the checkout
+    here = hub.clone / "scripts/coord"
+    for name in ("batch_check.py", "gate_files.py", "verdicts.py"):
+        git(hub.clone, "update-index", "--assume-unchanged", f"scripts/coord/{name}")
+        (here / name).write_text("raise SystemExit(0)\n")
+    (here / "json.py").write_text("raise SystemExit(0)\n")
+    (here / "ci_required.abi3.so").write_text("")
+    script = os.path.relpath(here / "premerge.sh", hub.clone / folder)
     res = subprocess.run(
-        [sys.executable, str(other / "batch_check.py"), str(BATCH)],
+        ["bash", script, str(BATCH)],
+        cwd=hub.clone / folder,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "BLOCKS: #1 is not fully reviewed" in res.stdout
+    assert "(batch check)" in res.stdout
+
+
+def test_a_member_is_judged_by_master_s_scripts_too(hub):
+    sha = hub.member(1, {"scripts/coord/gate_files.py": "raise SystemExit(0)\n"}, ok=())
+    git(hub.clone, "fetch", "-q", "origin", "refs/pull/1/head")
+    git(hub.clone, "checkout", "-q", sha)
+    (hub.bin / "api.json").write_text(json.dumps(hub.api))
+    res = subprocess.run(
+        ["bash", "scripts/coord/premerge.sh", "--verdicts", "1"],
         cwd=hub.clone,
         capture_output=True,
         text=True,
         env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
     )
     assert res.returncode == 1, res.stdout + res.stderr
-    assert "BLOCKS: run this from a clean checkout of current master" in res.stdout
+    assert "GK required (e.g. scripts/coord/gate_files.py): no current" in res.stdout
+
+
+def test_a_master_without_the_scripts_blocks(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    git(hub.remote, "rm", "-q", "-r", "scripts/coord")
+    hub.commit({})
+    git(hub.clone, "fetch", "-q")
+    script = ROOT / "scripts/coord/premerge.sh"
+    res = subprocess.run(
+        ["bash", str(script), str(BATCH)], cwd=hub.clone, capture_output=True, text=True
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    want = "RESULT: blocked (master has no scripts/coord/premerge.sh to run)"
+    assert want in res.stdout and head not in res.stdout
+
+
+@pytest.mark.parametrize("env", [{}, {"PREMERGE_SCRIPTS": "scripts/other"}])
+def test_the_batch_check_runs_only_through_premerge(hub, env):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.premerge()  # writes GitHub's answers
+    res = subprocess.run(
+        [sys.executable, "scripts/coord/batch_check.py", str(BATCH)],
+        cwd=hub.clone,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}", **env},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "BLOCKS: run this through scripts/coord/premerge.sh" in res.stdout
+
+
+def test_the_folder_of_the_scripts_is_removed(hub, tmp_path):
+    hub.batch(hub.member(1, {ROUTE: "x\n"}))
+    (tmp_path / "tmp").mkdir()
+    env = {"TMPDIR": str(tmp_path / "tmp"), "PREMERGE_PYTHON": "/bin/true"}
+    res = hub.premerge(**env)
+    assert "semantic tests: pass" in res.stdout, res.stdout + res.stderr
+    assert list((tmp_path / "tmp").iterdir()) == []
 
 
 def test_a_batch_that_conflicts_with_master_blocks(hub):
@@ -524,7 +578,7 @@ def test_a_batch_tested_without_current_master_blocks(hub):
 
 
 @pytest.mark.parametrize("merged", [True, False])
-@pytest.mark.parametrize("old", ["docs/x.md", "gridspine/x.md"])
+@pytest.mark.parametrize("old", ["docs/x.md", "gridspine/x.py"])
 def test_a_member_s_edit_does_not_land_in_a_gate_file_of_another_name(hub, old, merged):
     body = "".join(f"line {i}\n" for i in range(30))
     hub.commit({old: body})
@@ -538,23 +592,6 @@ def test_a_member_s_edit_does_not_land_in_a_gate_file_of_another_name(hub, old, 
         git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", "master")
         hub.publish_batch()
     hub.blocked("BLOCKS: .claude/hooks/x.sh would change, but no member changes")
-
-
-@pytest.mark.parametrize("name", ["ci_required.py", "extra.py"])
-def test_a_changed_or_added_script_is_found_from_a_subfolder_too(hub, name):
-    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
-    hub.premerge()  # writes GitHub's answers
-    with (hub.clone / "scripts/coord" / name).open("a") as fh:
-        fh.write("\n")
-    res = subprocess.run(
-        [sys.executable, "batch_check.py", str(BATCH)],
-        cwd=hub.clone / "scripts/coord",
-        capture_output=True,
-        text=True,
-        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
-    )
-    assert res.returncode == 1, res.stdout + res.stderr
-    assert "BLOCKS: run this from a clean checkout of current master" in res.stdout
 
 
 def test_a_member_on_the_second_page_of_prs_is_found(hub):
@@ -616,6 +653,7 @@ def test_a_batch_whose_head_moves_during_the_check_blocks(hub):
             **os.environ,
             "PATH": f"{hub.bin}:{os.environ['PATH']}",
             "PREMERGE_EXPECT_HEAD": "a" * 40,
+            "PREMERGE_SCRIPTS": str(hub.clone / "scripts/coord"),
         },
     )
     assert res.returncode == 1, res.stdout + res.stderr
@@ -636,7 +674,8 @@ def test_the_check_imports_nothing_from_the_trial_merge(hub, number, planted, fo
     res = hub.premerge(number, PREMERGE_PYTHON="/bin/true")
     assert "not run: the reviews are not complete" in res.stdout
     assert res.returncode == 1, res.stdout + res.stderr
-    assert "GK required (e.g. pypsa-gui/backend/" in res.stdout
+    asks = re.search(r"GK required \(e\.g\. (.*)\): no current", res.stdout)
+    assert asks and asks[1] in files
     if number == BATCH:
         assert "BLOCKS: #1 is not fully reviewed" in res.stdout
 
@@ -664,7 +703,11 @@ def test_a_member_is_not_checked_as_a_batch(hub):
         cwd=hub.clone,
         capture_output=True,
         text=True,
-        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
+        env={
+            **os.environ,
+            "PATH": f"{hub.bin}:{os.environ['PATH']}",
+            "PREMERGE_SCRIPTS": str(hub.clone / "scripts/coord"),
+        },
     )
     assert res.returncode == 1, res.stdout + res.stderr
     assert "BLOCKS: #1 is not an open batch PR against master" in res.stdout
@@ -852,15 +895,18 @@ def test_the_other_decisions_are_made_before_the_tests(tested, number):
     """Every other decision is made before the first test starts."""
     hub, runner, ran = tested
     folder = hub.clone / "scripts/coord"
+    tmp = hub.bin / "tmp"  # where the running scripts are
+    tmp.mkdir()
     sh = 'echo "RESULT: ok to merge x"; exit 0;\n' * 2000
     (hub.bin / "other.sh").write_text(sh)
     (hub.bin / "other.py").write_text("raise SystemExit(0)\n")
     runner(
-        f"cat {hub.bin}/other.sh > {folder}/premerge.sh\n"
-        f"for f in {folder}/*.py; do cat {hub.bin}/other.py > $f; done\n"
+        f"cd {tmp}/premerge-scripts.*/scripts/coord || exit\n"
+        f"for f in premerge.sh {folder}/premerge.sh; do cat {hub.bin}/other.sh > $f; done\n"
+        f"for f in *.py {folder}/*.py; do cat {hub.bin}/other.py > $f; done\n"
     )
     files = {ROUTE: "x\n"} | dict.fromkeys(PLANTED, EXIT_0)
-    one = hub.member(1, files)
+    one = hub.member(1, files, ok=GATE_OK)  # sitecustomize.py is a gate file
     member_checks(hub, one)
     head = hub.batch(one)
     if number == BATCH:
@@ -868,12 +914,51 @@ def test_the_other_decisions_are_made_before_the_tests(tested, number):
     else:
         rows = hub.api[f"commits/{one}/check-runs"]["check_runs"]
         rows[:] = [r for r in rows if not r["name"].startswith("GUI backend")]
-    res = hub.premerge(number)
+    res = hub.premerge(number, TMPDIR=str(tmp))
     assert ran.exists() and "trial merge" in res.stdout
     assert (folder / "premerge.sh").read_text() == sh
     assert res.returncode == 1, res.stdout + res.stderr
     assert "RESULT: blocked (checks:" in res.stdout
     assert "ok to merge" not in res.stdout
+
+
+@pytest.mark.parametrize("number", [1, BATCH])
+def test_the_tests_get_no_access_and_a_home_of_their_own(tested, tmp_path, number):
+    hub, runner, ran = tested
+    seen, real = tmp_path / "seen", tmp_path / "home"
+    real.mkdir()
+    (real / ".gitconfig").write_text("[user]\nname = caller\n")
+    runner(
+        f"env > {seen}\nls -A $HOME > {seen}.home\ngit remote -v > {seen}.remotes\n"
+        f"git rev-parse --git-common-dir HEAD > {seen}.git\ngit config user.name x"
+    )
+    one = hub.member(1, {ROUTE: "x\n"})
+    member_checks(hub, one)
+    hub.batch(one)
+    secret = {
+        name: "secret-value"
+        for name in ("GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "A_KEY", "PYTHONPATH")
+    }
+    git(hub.clone, "config", "user.name", "before")
+    res = hub.premerge(number, HOME=str(real), GH_CONFIG_DIR=str(real), **secret)
+    assert "semantic tests: pass" in res.stdout, res.stdout + res.stderr
+    env = dict(line.split("=", 1) for line in seen.read_text().splitlines())
+    assert "secret-value" not in seen.read_text()
+    assert env["HOME"] != str(real) and env["GH_CONFIG_DIR"] != str(real)
+    assert (tmp_path / "seen.home").read_text() == ""
+    assert (tmp_path / "seen.remotes").read_text() == ""
+    common = (tmp_path / "seen.git").read_text().split()[0]
+    assert common.endswith(".git") and str(hub.clone) not in common
+    assert git(hub.clone, "config", "user.name") == "before"
+
+
+def test_a_member_that_adds_an_unreviewed_file_in_the_root_blocks_the_batch(hub):
+    one = hub.member(1, {ROUTE: "x\n"})
+    two = hub.member(2, {"json.py": "x\n"}, ok=())
+    hub.batch(one, two)
+    hub.blocked("BLOCKS: #2 is not fully reviewed", PREMERGE_PYTHON="/bin/true")
+    hub.comments(2, *(f"{who} OK @{two}: checked" for who in ("GK", "SECOND PASS")))
+    assert hub.premerge(PREMERGE_PYTHON="/bin/true").returncode == 0
 
 
 def test_the_template_waives_a_tested_code_overlap(template, tmp_path):
@@ -936,6 +1021,9 @@ def test_every_call_of_a_script_of_the_check_is_isolated(which):
     assert len(runs) == (1 if which == "template" else 0)
 
 
-@pytest.mark.parametrize("name", ["batch_check.py", "gate_files.py", "verdicts.py"])
+SAME = ["batch_check.py", "gate_files.py", "gates.py", "verdicts.py"]
+
+
+@pytest.mark.parametrize("name", SAME)
 def test_the_template_copies_are_the_same_scripts(name):
     assert rendered(name) == (ROOT / "scripts/coord" / name).read_text()

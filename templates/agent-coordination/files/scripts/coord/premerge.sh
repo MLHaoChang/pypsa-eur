@@ -8,8 +8,8 @@
 #
 # With batches_only=1 (project settings) only a batch PR (branch claude/batch-*, see
 # batch_check.py) can be merged: exit 0, "ok to merge". Any other PR gets at most
-# exit 3, "ready for batch". Run it from a clean checkout of the current base branch,
-# never from the PR's own branch.
+# exit 3, "ready for batch". It runs the scripts/coord of the current base branch,
+# whatever this checkout holds.
 #
 # This is the whole merge gate: one command, nothing checked by hand. It exits
 # non-zero on a conflict, a code-file overlap with the base branch, a failing
@@ -43,6 +43,7 @@ main() {
 
 usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
 only_verdicts=0
+args=("$@")
 if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
 pr=$1
@@ -55,6 +56,25 @@ gh_repo=${PREMERGE_REPO:-{{REPO}}}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+export GIT_NO_REPLACE_OBJECTS=1 # commits as they were pushed
+base_ref="refs/remotes/$remote/$base_branch"
+# This checkout may have changed since, by a test run or by hand: the scripts that decide
+# come from the base branch as it is now, in a folder of their own.
+if [[ ${PREMERGE_SCRIPTS:-} != "$script_dir" ]]; then
+  git fetch -q "$remote" "+refs/heads/$base_branch:$base_ref"
+  fresh=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/premerge-scripts.XXXXXX")" && pwd)
+  trap 'rm -rf "$fresh"' EXIT
+  if ! git archive "$base_ref" scripts/coord | tar -x -C "$fresh" ||
+    [[ ! -f $fresh/scripts/coord/premerge.sh ]]; then
+    echo "RESULT: blocked ($base_branch has no scripts/coord/premerge.sh to run)"
+    exit 1
+  fi
+  status=0
+  PREMERGE_SCRIPTS=$fresh/scripts/coord bash "$fresh/scripts/coord/premerge.sh" "${args[@]}" || status=$?
+  exit "$status"
+fi
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 
 # --- Project settings ----------------------------------------------------
 # Overlap in these paths is harmless when the merge itself is clean.
@@ -91,6 +111,9 @@ append_only_test_cmd=()
 # Leave empty to treat every non-docs overlap as code.
 overlap_tests_script=''
 overlap_test_cmd=(python3 -m pytest -q -p no:cacheprovider)
+# Variables the tests above need, as NAME=value: they run without the caller's
+# environment, with a home folder of their own.
+trial_env=()
 # 1: PRs are merged only in batches that ran the full test suite, and each member
 # needs its reviews (see "reviewer verdicts"). Your CI must then run everything on
 # branches named claude/batch-*; set the names of its checks and its workflow in
@@ -98,7 +121,6 @@ overlap_test_cmd=(python3 -m pytest -q -p no:cacheprovider)
 batches_only=0
 # -------------------------------------------------------------------------
 
-base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
 # The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
@@ -270,7 +292,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 }
 
 if verdicts=$(command -v gh >/dev/null &&
-  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 -I "$(dirname "$0")/verdicts.py"); then
+  gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' | python3 -I "$script_dir/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
@@ -382,9 +404,9 @@ if runs=$(command -v gh >/dev/null &&
     fi
     fail=1
     reasons+=("checks: none yet")
-  elif [[ -z $bad && -n $(python3 -I "$(dirname "$0")/ci_required.py" <<<"$runs") ]]; then
+  elif [[ -z $bad && -n $(python3 -I "$script_dir/ci_required.py" <<<"$runs") ]]; then
     # Quick checks green, but the main Test workflow has not created its check runs.
-    echo "  not created yet: $(python3 -I "$(dirname "$0")/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
+    echo "  not created yet: $(python3 -I "$script_dir/ci_required.py" <<<"$runs" | paste -sd, - | sed 's/,/, /g')"
     fail=1
     reasons+=("checks: Test workflow checks not created yet")
   elif [[ -n $bad ]]; then
@@ -461,10 +483,22 @@ else
   trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
     GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
     git commit-tree "$tree" -p "$base_sha" -p "$head" -m "premerge trial #$pr")
+  # A repository of its own: it reads this one's objects and has no remote, no settings and
+  # no branch of it.
   wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
+  test_home=$(mktemp -d "${TMPDIR:-/tmp}/premerge-home.XXXXXX")
+  trap 'rm -rf "$wt" "$test_home"' EXIT
+  git init -q "$wt"
+  echo "$common_dir/objects" >"$wt/.git/objects/info/alternates"
+  [[ ! -f $common_dir/shallow ]] || cp "$common_dir/shallow" "$wt/.git/shallow"
+  git -C "$wt" checkout -q --detach "$trial"
 
+  # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
+  # home folder of their own.
+  in_trial() {
+    env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" HOME="$test_home" \
+      GH_CONFIG_DIR="$test_home" PREMERGE=1 "${trial_env[@]}" "$@"
+  }
   echo "trial merge $trial"
 
   # The tests that exercise each code-overlap file; a file with none still blocks.
@@ -477,7 +511,7 @@ else
 
   if ((!need_sem)); then
     echo "not needed (no path matches semantic_re)"
-  elif (cd "$wt" && "${semantic_cmd[@]}"); then
+  elif (cd "$wt" && in_trial "${semantic_cmd[@]}"); then
     echo "semantic tests: pass"
     sem_ok=1
   else
@@ -486,7 +520,7 @@ else
     reasons+=("semantic tests failed")
   fi
   if ((${#append_overlap[@]})) && ((${#append_only_test_cmd[@]})); then
-    if (cd "$wt" && "${append_only_test_cmd[@]}"); then
+    if (cd "$wt" && in_trial "${append_only_test_cmd[@]}"); then
       echo "append-only manifest test: pass"
     else
       echo "append-only manifest test: FAIL"
@@ -516,7 +550,7 @@ if ((${#code_files[@]})); then
     else
       ok=1
       mapfile -t uniq_tests < <(printf '%s\n' "${overlap_tests[@]}" | sort -u)
-      (cd "$wt" && "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
+      (cd "$wt" && in_trial "${overlap_test_cmd[@]}" "${uniq_tests[@]}") || ok=0
       ((ok)) || echo "  the overlap tests failed on the trial merge, so the overlap blocks"
     fi
     ((ok)) && echo "  waived      code overlap (${#code_files[@]} file(s)): clean trial merge, semantic pass, ran: ${uniq_tests[*]}"

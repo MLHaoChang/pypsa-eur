@@ -494,3 +494,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A PR that changed only tests needed no review, although its tests decide what later PRs pass** (TEST-REVIEW-1).
   - Fix: a test file or `pixi.lock` needs the gatekeeper's OK, also on its own.
   - Lives in: `gate_files.py`.
+- **The rule named the folders that need a review, so a file anywhere else needed none.**
+  - Fix: every file needs the gatekeeper and a second pass, and the exceptions are named: tests in the test folders, and notes by file type.
+  - Lives in: `gate_files.py`.
+- **The merge check ran from a checkout that test runs share.**
+  - Fix: it takes its scripts from the base branch into a folder of their own, and the tests run in their own repository and home folder, without the caller's environment.
+  - Lives in: `premerge.sh`.

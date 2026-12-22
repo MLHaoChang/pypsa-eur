@@ -30,7 +30,7 @@ Requirements only; the reasons are in the review thread.
   - b. The rule covers its own files: `premerge.sh`, `ci_required.py`, `verdicts.py`, `batch_check.py` and `waivers.conf`. Test each by name.
   - c. `--no-renames` wherever the file list feeds this rule. Test a deletion and a move out.
   - d. An OK goes stale when a later commit changes one of these files. `verdict_carries` uses the same function; test it.
-  - e. The merge lead runs premerge and `batch_check.py` from a clean checkout of current master, never from the PR or batch branch. Write that in the steward and coordinator skills.
+  - e. The merge lead runs premerge from a checkout of current master, never from the PR or batch branch; it takes `scripts/coord` from current master itself. Write that in the steward and coordinator skills.
   - f. Update the "Required reviews" comment in `premerge.sh`, the template copy and `docs/agents/owner-decisions.md` (GATE-FILES-1 amends STRUCTURE-1).
 
 Roll-out: this PR lands as the live batch of one, and its member PR is the live refused member. Its gate files are checked by hand for the GK OK, because master's premerge does not ask for one yet.

@@ -6,7 +6,7 @@
 """
 Check a batch PR: reviewed PRs merged together, tested once by the full suite.
 
-    python3 scripts/coord/batch_check.py <batch-pr>          # premerge.sh runs this
+    scripts/coord/premerge.sh <batch-pr>                     # runs this check
     python3 scripts/coord/batch_check.py --kind <pr>         # prints batch or member
 
 A batch PR's branch starts with ``claude/batch-`` and is in this repository, the rule
@@ -22,8 +22,8 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
   both browser journeys, and all passed. A manual run does not count.
 
-Run it from a clean checkout of current master, never from the batch: a PR must not be
-judged by its own version of these scripts. It refuses to run otherwise.
+A PR must not be judged by its own version of these scripts, so premerge.sh takes them
+from current master into a folder of their own. This one refuses to run anywhere else.
 
 Environment: PREMERGE_REMOTE, PREMERGE_BASE and PREMERGE_REPO as in premerge.sh.
   PREMERGE_WAIVE       "#<pr> GK: <reason>; #<pr> SECOND PASS: <reason>": each waiver
@@ -86,15 +86,6 @@ def in_repo(pr):
 
 def is_batch(pr):
     return pr["head"]["ref"].startswith(BATCH_PREFIX) and in_repo(pr)
-
-
-def runs_from_master(master):
-    root = Path(git("rev-parse", "--show-toplevel").stdout.strip()).resolve()
-    if HERE != root / "scripts/coord":
-        return False
-    changed = git("diff", "--quiet", master, "--", ":/scripts/coord", check=False)
-    extra = git("ls-files", "--others", "--", ":/scripts/coord/*.py").stdout
-    return changed.returncode == 0 and not extra
 
 
 def member_pr(sha):
@@ -238,8 +229,8 @@ def ci_problems(runs, jobs_of, branch):
 def check(number):
     git("fetch", "-q", REMOTE, f"+refs/heads/{BASE}:refs/remotes/{REMOTE}/{BASE}")
     master = git("rev-parse", f"refs/remotes/{REMOTE}/{BASE}").stdout.strip()
-    if not runs_from_master(master):
-        return [f"run this from a clean checkout of current {BASE}"]
+    if Path(os.environ.get("PREMERGE_SCRIPTS", ".")).resolve() != HERE:
+        return ["run this through scripts/coord/premerge.sh"]
     batch = gh(f"pulls/{number}")
     head = batch["head"]["sha"]
     if not is_batch(batch) or batch["state"] != "open" or batch["base"]["ref"] != BASE:

@@ -13,7 +13,9 @@ coordinator and the merge lead; ``premerge.sh`` stays the gate. An OK on an
 older head reads "old ok" here: premerge decides whether it carries over a clean
 master merge. "builder fixes" means the NOT OK is on this head; "re-check this
 head" means the reviewer is up. A script cannot tell whether a PR touches a trust boundary, so a
-code PR with no security verdict says "security: settle", never "ready".
+code PR with no security verdict says "security: settle", never "ready". Neither do the
+file names show an executable or a link among the notes, which premerge.sh does not take
+for a note.
 """
 
 import argparse
@@ -71,7 +73,7 @@ def needs(files, states, ci):
             out.append("SECURITY: settle whether it is needed")
     if "SECURITY" not in need and any(is_partly_gate(f) for f in files):
         # premerge.sh compares the contents; the names alone cannot show it.
-        out.append("GK, SECURITY: needed if test settings in a .toml file changed")
+        out.append("SECURITY: needed if test settings or package sources changed")
     if ci != "ok":
         out.append(f"CI {ci}")
     return out

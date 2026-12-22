@@ -12,7 +12,7 @@
 # Only a batch PR (branch claude/batch-*, see batch_check.py) can be merged: exit 0,
 # "ok to merge". Any other PR gets at most exit 3, "ready for batch": only its affected
 # backend tests ran, so it is not mergeable alone (owner decision CI-FULL-1).
-# Run it from a clean checkout of current master, never from the PR's own branch.
+# It runs the scripts/coord of current master, whatever this checkout holds.
 #
 # This is the whole merge gate: one command, nothing checked by hand. It exits
 # non-zero on a conflict, a code-file overlap with master, a failing semantic
@@ -60,6 +60,7 @@ main() {
 
 usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
 only_verdicts=0
+args=("$@")
 if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
 pr=$1
@@ -72,6 +73,25 @@ gh_repo=${PREMERGE_REPO:-MLHaoChang/pypsa-eur}
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+export GIT_NO_REPLACE_OBJECTS=1 # commits as they were pushed
+base_ref="refs/remotes/$remote/$base_branch"
+# This checkout may have changed since, by a test run or by hand: the scripts that decide
+# come from master as it is now, in a folder of their own.
+if [[ ${PREMERGE_SCRIPTS:-} != "$script_dir" ]]; then
+  git fetch -q "$remote" "+refs/heads/$base_branch:$base_ref"
+  fresh=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/premerge-scripts.XXXXXX")" && pwd)
+  trap 'rm -rf "$fresh"' EXIT
+  if ! git archive "$base_ref" scripts/coord | tar -x -C "$fresh" ||
+    [[ ! -f $fresh/scripts/coord/premerge.sh ]]; then
+    echo "RESULT: blocked ($base_branch has no scripts/coord/premerge.sh to run)"
+    exit 1
+  fi
+  status=0
+  PREMERGE_SCRIPTS=$fresh/scripts/coord bash "$fresh/scripts/coord/premerge.sh" "${args[@]}" || status=$?
+  exit "$status"
+fi
+
 # Run from a worktree (e.g. wt-pm), $root has no node_modules; the main
 # checkout, which owns the shared .git, does.
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -132,7 +152,6 @@ tool_list_vitests=(
 # templates/agent-coordination/ (or run with PREMERGE_TEMPLATE_SYNC=skip).
 template_live_re='^(\.claude/skills/(steward|coordinator|retro)/|scripts/coord/|docs/agents/session-brief\.md$)'
 
-base_ref="refs/remotes/$remote/$base_branch"
 pr_ref="refs/premerge/pr-$pr"
 # The git proxy can serve a stale refs/pull/N/head; pass PREMERGE_HEAD_REF=refs/heads/<branch>.
 git fetch -q "$remote" \
@@ -269,10 +288,10 @@ echo "== reviewer verdicts"
 #
 # Required reviews (owner decision STRUCTURE-1; gate_files.py holds the rules, and
 # gates.py shows the same): a missing or stale OK blocks when the PR's own files need
-# that reviewer. Non-test code needs GK and SECOND PASS, a screen UX as well. A test
-# file or pixi.lock needs GK, also on its own (owner decision TEST-REVIEW-1).
-# Anything else (docs, .scratch) needs none. A reviewer of any of the four
-# kinds that has posted a verdict must have a current or carried OK, whatever the files.
+# that reviewer. Every file needs GK and SECOND PASS, a screen UX as well, except that a
+# test file or pixi.lock needs only GK (owner decision TEST-REVIEW-1) and a note none.
+# A reviewer of any of the four kinds that has posted a verdict must have a current or
+# carried OK, whatever the files.
 # PREMERGE_WAIVE="GK: <reason>" (or another kind, or "GK: ...; UX: ...") waives one,
 # and the waiver is printed.
 #
@@ -327,7 +346,7 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 
 if verdicts=$(command -v gh >/dev/null &&
   gh_pages "repos/$gh_repo/issues/$pr/comments" '.[] | {login: .user.login, body: .body}' \
-    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 -I "$(dirname "$0")/verdicts.py"); then
+    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 -I "$script_dir/verdicts.py"); then
   for who in GK UX "SECOND PASS" SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
@@ -524,13 +543,22 @@ else
   trial=$(GIT_AUTHOR_NAME=premerge GIT_AUTHOR_EMAIL=premerge@localhost \
     GIT_COMMITTER_NAME=premerge GIT_COMMITTER_EMAIL=premerge@localhost \
     git commit-tree "$tree" -p "$master" -p "$head" -m "premerge trial #$pr")
+  # A repository of its own: it reads this one's objects and has no remote, no settings and
+  # no branch of it.
   wt=$(mktemp -d "${TMPDIR:-/tmp}/premerge-$pr.XXXXXX")
-  trap 'git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
-  git worktree add -q --detach "$wt" "$trial"
+  test_home=$(mktemp -d "${TMPDIR:-/tmp}/premerge-home.XXXXXX")
+  trap 'rm -rf "$wt" "$test_home"' EXIT
+  git init -q "$wt"
+  echo "$common_dir/objects" >"$wt/.git/objects/info/alternates"
+  [[ ! -f $common_dir/shallow ]] || cp "$common_dir/shallow" "$wt/.git/shallow"
+  git -C "$wt" checkout -q --detach "$trial"
 
-  # Cloud containers export a PYTHONPATH naming the main checkout; replace it for the
-  # tests, so every import of theirs resolves inside the trial merge.
-  in_trial() { PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"; }
+  # Nothing of the caller's environment reaches the tests: no GitHub token, no proxy, and a
+  # home folder of their own.
+  in_trial() {
+    env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" HOME="$test_home" \
+      GH_CONFIG_DIR="$test_home" PREMERGE=1 PYTHONPATH="$wt/pypsa-gui/backend:$wt" "$@"
+  }
   echo "trial merge $trial, python $py"
 
   # The tests that exercise each code-overlap file; a file with none still blocks.

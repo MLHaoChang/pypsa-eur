@@ -95,6 +95,8 @@ def run(
     # The fake gh answers `workflows` for the actions/runs call, `comments`
     # (bodies) for the PR comments call and `runs` for everything else.
     env.setdefault("PREMERGE_WAIVE", WAIVE_REVIEWS)
+    # Judge by these scripts, not by master's: the fixture's master has none.
+    env.setdefault("PREMERGE_SCRIPTS", str(Path(script).parent))
     bin_dir = clone.parent / "bin"
     bin_dir.mkdir(exist_ok=True)
     if with_gh:
@@ -724,7 +726,7 @@ def test_a_waiver_is_printed_and_passes(repos):
 
 @pytest.mark.parametrize(
     "path",
-    ["doc/x.md", ".scratch/x/test_x.py"],
+    ["doc/x.md", ".scratch/x/test_x.md"],
 )
 def test_docs_need_no_review(repos, path):
     remote, clone = repos
@@ -950,6 +952,22 @@ GATE_FILES = [
     "pypsa-gui/frontend/vitest.setup.ts",
     "pypsa-gui/frontend/vitest.workspace.ts",
     "scripts/coord/umlaut-\u00e4.py",
+    "AGENTS.md",
+    "pypsa-gui/AGENTS.md",
+    ".claude/CLAUDE.md",
+    "docs/CLAUDE.md",
+    ".claude/agents/x.md",
+    ".claude/skills/steward/SKILL.md",
+    ".claude/skills/coordinator/SKILL.md",
+    ".pixi/config.toml",
+    "pypsa-gui/frontend/.npmrc",
+    "pypsa-gui/frontend/tsconfig.json",
+    "pypsa-gui/frontend/scripts/smoke-guided.mjs",
+    "pypsa-gui/backend/tools/run_pilot_evaluation.py",
+    "sitecustomize.py",
+    "tests/usercustomize.py",
+    "pypsa-gui/backend/x.pth",
+    "templates/agent-coordination/files/dot-claude/skills/steward/SKILL.md",
 ]
 
 
@@ -1006,7 +1024,7 @@ def test_code_needs_a_second_pass(repos, path):
 
 @pytest.mark.parametrize(
     "path",
-    ["gridspine/tests/x.py", "pypsa-gui/frontend/src/A.test.tsx", "docs/x.md"],
+    ["tests/gridspine/x.py", "pypsa-gui/frontend/src/A.test.tsx", "docs/x.md"],
 )
 def test_tests_and_docs_need_no_second_pass(repos, path):
     remote, clone = repos
@@ -1156,7 +1174,35 @@ def test_ungated_pr_prints_no_mutants_line(repos):
         ("pixi.toml", "", "[target.linux-64.activation.env]\nA = '1'\n", True),
         ("pixi.toml", "", "[feature.t.target.osx.activation.env]\nA = '1'\n", True),
         ("pixi.toml", "", "[dependencies]\na = '1'\n", False),
+        ("pixi.toml", "", "[dependencies]\na = {version = '1'}\n", False),
         ("pixi.toml", "", "not toml", True),
+        ("pixi.toml", "", "tasks = 1\nfeature = 2\n", True),
+        ("pixi.toml", "", "[workspace]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[project]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[workspace]\nchannel-priority = 'disabled'\n", True),
+        ("pixi.toml", "", "[workspace]\nname = 'x'\n", False),
+        ("pixi.toml", "", "[feature.test]\nchannels = ['x']\n", True),
+        ("pixi.toml", "", "[pypi-options]\nindex-url = 'https://x'\n", True),
+        ("pixi.toml", "", "[feature.t.pypi-options]\nindex-url = 'https://x'\n", True),
+        ("pixi.toml", "", "[pypi-dependencies]\na = {git = 'https://x'}\n", True),
+        ("pixi.toml", "", "[feature.t.dependencies]\na = {url = 'https://x'}\n", True),
+        ("pixi.toml", "", "[target.osx.pypi-dependencies]\na = {path = 'x'}\n", True),
+        ("pixi.toml", "", "[pypi-dependencies]\na = {index = 'https://x'}\n", True),
+        ("pixi.toml", "", "[dependencies]\na = {channel = 'x'}\n", True),
+        (
+            "pixi.toml",
+            "[feature.test.tasks]\na = 'b'\n",
+            "[feature.other.tasks]\na = 'b'\n",
+            True,
+        ),
+        ("pypsa-gui/frontend/package.json", "{}", '{"scripts": {"test": "x"}}', True),
+        (
+            "pypsa-gui/frontend/package.json",
+            "{}",
+            '{"dependencies": {"a": "1"}}',
+            False,
+        ),
+        ("pypsa-gui/frontend/package.json", "{}", "[]", True),
         ("pyproject.toml", "", "[tool.pytest.ini_options]\naddopts = '--co'\n", True),
         ("gridspine/pyproject.toml", "", "[tool.pytest]\naddopts = ['--co']\n", True),
         ("pyproject.toml", "", "[tool.ruff]\nline-length = 9\n", False),
@@ -1164,7 +1210,8 @@ def test_ungated_pr_prints_no_mutants_line(repos):
 )
 def test_test_settings_in_a_toml_file_are_gate_content(repos, path, old, new, gated):
     remote, clone = repos
-    commit(remote, {path: "# a comment\n" + old}, "before")
+    before = old if path.endswith(".json") else "# a comment\n" + old
+    commit(remote, {path: before}, "before")
     git(remote, "branch", "-f", "pr", "master")
     publish_pr(remote, {path: new})
     res = run(clone, comments=[], PREMERGE_WAIVE="")
@@ -1194,22 +1241,70 @@ def test_a_gate_list_that_cannot_be_read_blocks(
     assert "required reviews: not read" in res.stdout.split("RESULT: blocked")[1]
 
 
-@pytest.mark.parametrize(
-    "files",
-    [
-        ["gridspine/x.py"],
-        ["gridspine/tests/x.py"],
-        ["pypsa-gui/backend/m.py", "docs/a.md"],
-        ["pypsa-gui/frontend/src/A.tsx"],
-        ["pypsa-gui/frontend/src/A.test.tsx"],
-        ["pixi.lock", "docs/a.md"],
-        ["pypsa-gui/frontend/scripts/smoke-guided.mjs"],
-        ["scripts/coord/x.py"],
-        [".github/workflows/x.yaml", "gridspine/x.py"],
-        ["docs/a.md"],
-    ],
-)
-def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files):
+BOTH = ("GK", "SECOND PASS")
+GATED = (*BOTH, "SECURITY")
+REGISTER = ".scratch/library-gap-implementation/register/build_register.py"
+# The changed files -> the reviews they need. One list for the merge check and gates.py.
+REVIEWS = [
+    (["gridspine/x.py"], BOTH),
+    (["gridspine/handoff/test_battery.py"], BOTH),
+    (["tests/gridspine/x.py"], ("GK",)),
+    (["test/test_x.py"], ("GK",)),
+    (["pypsa-gui/backend/tests/data/a.json"], ("GK",)),
+    (["pypsa-gui/backend/tests/conftest.py"], ("GK", "SECURITY")),
+    (["pypsa-gui/backend/m.py", "docs/a.md"], BOTH),
+    (["pypsa-gui/backend/services/tests/x.py"], BOTH),
+    (["pypsa-gui/backend/routers/test_x.py"], BOTH),
+    (["pypsa-gui/frontend/src/A.tsx"], (*BOTH, "UX")),
+    (["pypsa-gui/frontend/src/test/seedRows.ts"], BOTH),
+    (["pypsa-gui/frontend/src/A.test.tsx"], ("GK",)),
+    (["services/A.test.ts"], BOTH),
+    (["pixi.lock", "docs/a.md"], ("GK",)),
+    (["scripts/coord/x.py"], GATED),
+    (["scripts/x.py"], BOTH),
+    ([".github/workflows/x.yaml", "gridspine/x.py"], GATED),
+    (["docs/a.md"], ()),
+    (["doc/a.rst", "doc/release-notes.d/x.md", "doc/img/a.svg"], ()),
+    ([".scratch/x/a.txt", ".scratch/x/shots/a.png", ".scratch/x/b.jpg"], ()),
+    (["README.md"], ()),
+    (["pypsa-gui/README.md"], BOTH),
+    (["json.py"], BOTH),
+    (["services/x.py"], BOTH),
+    (["tools/x.py"], BOTH),
+    (["rules/x.smk"], BOTH),
+    (["Snakefile"], BOTH),
+    (["docker/Dockerfile"], BOTH),
+    (["config/test/x.yaml"], BOTH),
+    ([".pre-commit-config.yaml"], BOTH),
+    (["sitecustomize.py"], GATED),
+    (["tests/sitecustomize.py"], ("GK", "SECURITY")),
+    (["pypsa-gui/backend/usercustomize.py"], GATED),
+    (["pypsa-gui/backend/x.pth"], GATED),
+    ([REGISTER], BOTH),
+    ([".scratch/x/run.sh"], BOTH),
+    ([".scratch/x/data.json"], BOTH),
+    (["docs/x.py"], BOTH),
+    (["doc/conf.py"], BOTH),
+    (["docs/agents/review-gk.md"], BOTH),
+    ([".claude/skills/tdd/SKILL.md"], BOTH),
+    ([".cursor/rules/x.mdc"], BOTH),
+    ([".cursor/skills/x.md"], BOTH),
+    (["AGENTS.md"], GATED),
+    (["docs/CLAUDE.md"], GATED),
+    ([".claude/skills/steward/SKILL.md"], GATED),
+    ([".claude/skills/coordinator/SKILL.md"], GATED),
+    ([".claude/commands/x.md"], GATED),
+    ([".pixi/config.toml"], GATED),
+    (["pypsa-gui/frontend/.npmrc"], GATED),
+    (["pypsa-gui/frontend/tsconfig.node.json"], GATED),
+    (["pypsa-gui/frontend/scripts/smoke-guided.mjs"], GATED),
+    (["pypsa-gui/frontend/scripts/a-shots.mjs"], BOTH),
+    (["pypsa-gui/backend/tools/run_pilot_evaluation.py"], GATED),
+]
+
+
+@pytest.mark.parametrize("files, want", REVIEWS, ids=lambda v: v[0] if v else "none")
+def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files, want):
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
     from gates import needs, review_states
 
@@ -1219,7 +1314,46 @@ def test_the_overview_asks_for_the_same_reviews(repos, monkeypatch, files):
     res = run(clone, comments=[], **env)
     left = needs(files, review_states([], "a" * 40), "ok")
     for who in ("GK", "SECOND PASS", "SECURITY", "UX"):
-        assert (f"{who}: first review" in left) is (f"{who} OK missing" in res.stdout)
+        assert (f"{who} OK missing" in res.stdout) is (who in want), res.stdout
+        assert (f"{who}: first review" in left) is (who in want)
+
+
+@pytest.mark.parametrize("kind", ["executable", "link", "no longer executable"])
+def test_an_executable_or_a_link_is_no_note(repos, kind):
+    remote, clone = repos
+    note = remote / "docs/x.md"
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("x\n")
+    note.chmod(0o755 if kind == "no longer executable" else 0o644)
+    commit(remote, {}, "before")
+    git(remote, "branch", "-f", "pr", "master")
+    git(remote, "checkout", "-q", "pr")
+    if kind == "link":
+        note.unlink()
+        note.symlink_to("../a.py")
+    else:
+        note.chmod(0o755 if kind == "executable" else 0o644)
+    git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "mode"))
+    git(remote, "checkout", "-q", "master")
+    res = run(clone, comments=[], PREMERGE_WAIVE="")
+    for who in BOTH:
+        assert f"{who} required (e.g. docs/x.md): no current" in res.stdout, res.stdout
+
+
+def test_a_script_changed_on_both_sides_runs_only_once_reviewed(repos, tmp_path):
+    """The register check of the trial merge runs build_register.py."""
+    remote, clone = repos
+    overlapping_register(repos)
+    head = publish_pr(remote, {REGISTER: "x\n"})
+    env = {"PREMERGE_PYTHON": fake_python(tmp_path, 0), "PREMERGE_WAIVE": ""}
+    res = run(clone, comments=[], **env)
+    assert res.returncode == 1
+    assert "not run: the reviews are not complete" in res.stdout
+    assert "build_register.py --root" not in res.stdout
+    oks = [f"{who} OK @{head}: checked" for who in BOTH]
+    res = run(clone, comments=oks, **env)
+    assert res.returncode == READY, res.stdout + res.stderr
+    assert "build_register.py --root" in res.stdout
 
 
 @pytest.mark.parametrize("old", ["gridspine/a.py", "pypsa-gui/backend/a.py"])
@@ -1229,7 +1363,7 @@ def test_code_moved_out_of_a_reviewed_folder_needs_its_reviews(repos, old):
     git(remote, "branch", "-f", "pr", "master")
     git(remote, "checkout", "-q", "pr")
     (remote / "docs").mkdir(exist_ok=True)
-    git(remote, "mv", old, "docs/a.py")
+    git(remote, "mv", old, "docs/a.md")
     git(remote, "update-ref", "refs/pull/7/head", commit(remote, {}, "move"))
     git(remote, "checkout", "-q", "master")
     res = run(clone, comments=[], PREMERGE_WAIVE="")

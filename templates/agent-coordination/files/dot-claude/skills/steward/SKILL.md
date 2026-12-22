@@ -39,14 +39,14 @@ You and your reviewers message each other directly: you send plan messages and r
 
 ## Merge gate
 
-The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. With `batches_only=1` only a batch PR (branch `claude/batch-*`) gets exit 0; `scripts/coord/batch_check.py` holds its rules. Premerge runs from a clean checkout of the current base branch, never from the PR's own branch. The script is the whole gate, and it is the one source for what gets checked:
+The coordinator merges a PR when `scripts/coord/premerge.sh <pr>` exits 0 and GitHub reports the PR mergeable. With `batches_only=1` only a batch PR (branch `claude/batch-*`) gets exit 0; `scripts/coord/batch_check.py` holds its rules. Premerge takes its scripts from the current base branch, whatever your checkout holds, so `scripts/coord/` has to be on that branch first. The script is the whole gate, and it is the one source for what gets checked:
 
 - every check run on the head SHA is success or skipped. A run in progress, an unreadable run or no runs yet all block;
 - no file **overlaps** what `{{BASE_BRANCH}}` changed since the PR's merge-base. Docs-only overlap is fine when the merge is clean, and so is a file identical on both sides. Where the project sets `overlap_tests_script`, a code overlap is waived too when the trial merge is clean, the semantic check passes and the tests that exercise each overlapping file pass; a file with no test, a conflict or a failing test still blocks;
-- reviews are read before anything of the PR runs: until they are complete, the tests below show as not run;
+- reviews are read before anything of the PR runs: until they are complete, the tests below show as not run. The tests run in a repository and a home folder of their own, without your environment (set `trial_env` for a variable they need);
 - a PR that touches a path in its `semantic_re` passes its `semantic_cmd` on a trial merge with current `{{BASE_BRANCH}}`.
 
-The latest `GK NOT OK` or `UX NOT OK` verdict comment on the PR must not be newer than that reviewer's last OK; missing and stale OKs are printed, not blocking. With `batches_only=1` they block when the PR's files need that review (`scripts/coord/gate_files.py`); a PR that changes only test files or `pixi.lock` needs the gatekeeper too.
+The latest `GK NOT OK` or `UX NOT OK` verdict comment on the PR must not be newer than that reviewer's last OK; missing and stale OKs are printed, not blocking. With `batches_only=1` they block when the PR's files need that review (`scripts/coord/gate_files.py`): the gatekeeper and a second pass for every file, except that a test file or `pixi.lock` needs only the gatekeeper and a note under `docs/`, `doc/` or `.scratch/` none.
 
 A PR that touches {{GATED_AREAS}} also needs the gatekeeper's OK on that exact head SHA, posted as a PR comment, `GK OK @<full sha>: <what was checked>` (or `GK NOT OK @<sha>: …`). Where the project has a UX reviewer (`docs/agents/roles.md`), a PR that changes UI also needs its OK on that SHA, checked against the project's approved workflow design.
 

@@ -75,7 +75,7 @@ These stay in this folder and are not copied:
 - After it runs, set the project-specific parts:
   - `.claude/hooks/session-start.sh`: install the project's dependencies.
   - `scripts/coord/premerge.sh`: `docs_only_re`, `semantic_re` and `semantic_cmd`. Point `semantic_cmd` at the interpreter the hook builds. To waive code overlaps that tests cover, write a script that maps a file to its tests and set `overlap_tests_script` and `overlap_test_cmd` (the contract is in the script's comments; this repo's `scripts/coord/overlap_tests.py` is an example).
-  - To merge only batches that ran the full suite, set `batches_only=1` in `scripts/coord/premerge.sh`, make your CI run everything on `claude/batch-*` branches of the repository itself, and set your own check names, workflow and test setup files in `ci_required.py`, `batch_check.py` (`WORKFLOW`, `JOURNEYS`) and `gate_files.py`.
+  - To merge only batches that ran the full suite, set `batches_only=1` in `scripts/coord/premerge.sh`, make your CI run everything on `claude/batch-*` branches of the repository itself, and set your own check names, workflow and test setup files in `ci_required.py`, `batch_check.py` (`WORKFLOW`, `JOURNEYS`) and `gate_files.py`, which also holds your test folders and what counts as a note.
   - `.claude/skills/coordinator/SKILL.md`: the model table and the known environment failures.
   - `AGENTS.md`: "Project notes".
   - `.gitignore`: if it ignores `.claude/hooks/*`, add exceptions for `block-dangerous-git.sh`, `context-guard.sh`, `coordinator-now.sh` and their `test-*.sh` files, or the guardrail files are never committed.
