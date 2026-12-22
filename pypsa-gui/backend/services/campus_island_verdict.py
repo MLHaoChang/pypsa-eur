@@ -24,6 +24,14 @@ import json
 import pandas as pd
 import yaml
 
+try:
+    from gridspine.drivers import campus_study as cs
+    from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
+    from gridspine.static import frequency as F
+except ImportError:  # a build without gridspine: ``judge`` answers 503
+    cs = F = ISLAND_HOURLY_CSV = None
+    SCENARIOS = ()
+
 #: The events in the words of the panel (``CampusIslandCutsSection``).
 EVENT_WORDS = {
     "E1": "grid opens (E1)",
@@ -203,13 +211,11 @@ def _table(run, name, title, columns, gaps) -> list[dict]:
 def _pickup_blocks(run, gaps) -> int | None:
     """How many blocks E4 picks up, from the campus file the run used; None,
     a gap, when it does not say."""
-    from gridspine.drivers.campus_study import CAMPUS_YAML
-
     try:
-        spec = yaml.safe_load((run / CAMPUS_YAML).read_text())
+        spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())
         blocks = [float(b) for b in spec["campus"]["island"]["pickup_blocks"]["value"]]
         if not blocks:
-            raise ValueError(CAMPUS_YAML)
+            raise ValueError(cs.CAMPUS_YAML)
         return len(blocks)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
         gaps.append(
@@ -269,10 +275,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
     """The run in ``run`` judged. ``proposed`` are its cuts and ``new`` those
     still to apply: a failing event is one a cut can fix only while its hour
     has one of those and no infeasible cut names the event."""
-    from gridspine.drivers import campus_study as cs
-    from gridspine.schema.island import ISLAND_HOURLY_CSV, SCENARIOS
-    from gridspine.static import frequency as F
+    from services.campus_electrical_service import require_engine
 
+    require_engine()
     gaps: list = []
     check = (
         cs.FREQ_SUMMARY_JSON,
