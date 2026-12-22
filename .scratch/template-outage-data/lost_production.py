@@ -25,10 +25,7 @@ logging.disable(logging.WARNING)
 import project_templates.eh_templates as T  # noqa: E402
 import test_energy_hub_critical_feeder as H  # noqa: E402
 from models import energy_hub as M  # noqa: E402
-from services.adequacy import (
-    mc,  # noqa: E402
-    sweep,  # noqa: E402
-)
+from services.adequacy import mc, sweep  # noqa: E402
 from services.adequacy.process_loss import expected_outage_loss  # noqa: E402
 
 tid = sys.argv[1] if len(sys.argv) > 1 else ""

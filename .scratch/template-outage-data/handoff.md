@@ -92,7 +92,11 @@ Before is PR 1's "after" column.
 
 The yearly outage of the connection rises from 17.5 to 18.4 h, so by formula the data centre goes from 35.6 to 36.5 h/yr. The lower figures above are chance: 2,000 draws hold few outages of 509 h. The long runs below are the better guide.
 
-One link against two separately drawn parts (`series.py`), hours short per year ± one standard error: hydrogen hub 3.79 ± 0.31 against 3.68 ± 0.31 (60,000 draws), and 3.40 ± 0.23 against 3.46 ± 0.23 (100,000 draws, another seed); ammonia 0.443 ± 0.029 against 0.442 ± 0.030 (40,000 draws).
+One link against two separately drawn parts (`series.py`), hours short per year ± one standard error: hydrogen hub 3.79 ± 0.31 against 3.68 ± 0.31 (60,000 draws), and 3.40 ± 0.23 against 3.46 ± 0.23 (100,000 draws, another seed); ammonia 0.443 ± 0.029 against 0.442 ± 0.030 (40,000 draws); concentrator 0 against 0 (8,000 draws).
+
+**Concentrator:** the plan builds 80 MWh of batteries in 2027, 95 MWh from 2030, and 101 MW of solar for a counted load of at most 3 MW. The batteries alone last about 25 to 30 h; with the solar recharging them the site gets through the whole modelled horizon without the grid, if they start full. No process unit is cut off by the outage, so there is no lost-production figure before or after (`lost_production.py`).
+
+`measure.py` repeated the whole study in every worker process until 22 December, 15:38Z. The single data centre run again afterwards gives an identical report; the other templates were not repeated.
 
 ### Measured before the owner's answer
 
