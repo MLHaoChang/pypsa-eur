@@ -462,8 +462,15 @@ def test_a_net_without_an_unmodelled_table_reads_it_as_empty():
 
 def test_an_unnamed_element_is_named_by_table_and_index():
     net, a, b = two_bus()
+    pp.create_sgen(net, b, p_mw=1.0)  # no name
+    pp.create_sgen(net, b, p_mw=1.0, name="")  # empty name
+    pp.create_sgen(net, b, p_mw=1.0, name="PV")
+    net.sgen.at[net.sgen.index[0], "name"] = None
     pp.create_sgen(net, b, p_mw=1.0)
-    assert list(NET.network_tables(net).injections["name"]) == ["G", "sgen 0"]
+    net.sgen.at[net.sgen.index[3], "name"] = 7  # not text
+    inj = NET.network_tables(net).injections
+    assert list(inj["name"]) == ["G", "sgen 0", "sgen 1", "PV", "sgen 3"]
+    assert list(inj["bus"]) == ["A", "B", "B", "B", "B"]
 
 
 def test_read_manifest_accepts_a_pack_with_the_network_and_refuses_a_changed_network_file(

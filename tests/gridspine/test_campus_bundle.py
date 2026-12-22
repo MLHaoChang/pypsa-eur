@@ -230,7 +230,7 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: DC 50 PR-1 (the EMT pack's network at the hour, emt/network/*.csv and emt/build_network.py)
 #: added six files and re-recorded emt/README.md, emt/manifest.json, emt/to_be_supplied.csv and
 #: manifest.json, recomputed from this branch on base origin/master 3cf79487; moving commits 8a25f1f2 (DC 50 PR-1,
-#: emt_network), 5b04f9a6 (review fixes) and the GK A (66) fix commit (rated transformer basis); every other entry is master's.
+#: emt_network), 5b04f9a6 (review fixes) and be364467 (GK A (66): rated transformer basis); every other entry is master's.
 MASTER_SHA256 = {
     "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
