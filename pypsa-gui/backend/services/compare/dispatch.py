@@ -22,6 +22,7 @@ from services.compare.support import (
     _to_pv_dict,
 )
 from services.results.load_frames import lp_scaled_load_frame
+from services.solver.process_uc import commitment_cost_t
 
 
 def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> DispatchComparison:
@@ -62,6 +63,17 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
         for p, v in weighted_pp.items():
             b["by_period"][p] = b["by_period"].get(p, 0.0) + v / 1000.0
 
+    def _accum_opex(opex_t) -> None:
+        opex_bucket["total"] += float(opex_t.sum()) / 1e6
+        for p, v in _per_period_groupby(opex_t, sns, is_multi).items():
+            opex_bucket["by_period"][p] = opex_bucket["by_period"].get(p, 0.0) + v / 1e6
+
+    def _accum_commitment(comp: str, name: str) -> None:
+        """What a committed unit pays beside its output: stand-by, starts and stops."""
+        cost = commitment_cost_t(n, comp, name)
+        if cost is not None:
+            _accum_opex(cost.reindex(sns).fillna(0.0) * cost_weights)
+
     gens = n.generators
     p_t = getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None
     if p_t is not None and not p_t.empty:
@@ -88,10 +100,8 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
             except (TypeError, ValueError):
                 mc = 0.0
             if _math.isfinite(mc) and mc > 0:
-                opex_t = series * mc * cost_weights
-                opex_bucket["total"] += float(opex_t.sum()) / 1e6
-                for p, v in _per_period_groupby(opex_t, sns, is_multi).items():
-                    opex_bucket["by_period"][p] = opex_bucket["by_period"].get(p, 0.0) + v / 1e6
+                _accum_opex(series * mc * cost_weights)
+            _accum_commitment("Generator", g)
 
     from services.solver.storage_inventory import results_splits, split_signed_ac_p
 
@@ -137,10 +147,7 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
             except (TypeError, ValueError):
                 mc = 0.0
             if _math.isfinite(mc) and mc > 0:
-                opex_t = series * mc * cost_weights
-                opex_bucket["total"] += float(opex_t.sum()) / 1e6
-                for p, v in _per_period_groupby(opex_t, sns, is_multi).items():
-                    opex_bucket["by_period"][p] = opex_bucket["by_period"].get(p, 0.0) + v / 1e6
+                _accum_opex(series * mc * cost_weights)
 
     # Link VOM — OPEX only, deliberately NOT added to the energy mix: a
     # link is conversion, and counting its p0 as dispatch would double-count
@@ -177,16 +184,14 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
                 mc = float(lks.at[l, "marginal_cost"]) if "marginal_cost" in lks.columns else 0.0
             except (TypeError, ValueError):
                 mc = 0.0
+            _accum_commitment("Link", l)
             if not _math.isfinite(mc) or mc <= 0:
                 continue
             try:
                 series = p0_t[l].reindex(sns).fillna(0.0).astype(float)
             except Exception:
                 continue
-            opex_t = series * mc * cost_weights
-            opex_bucket["total"] += float(opex_t.sum()) / 1e6
-            for p, v in _per_period_groupby(opex_t, sns, is_multi).items():
-                opex_bucket["by_period"][p] = opex_bucket["by_period"].get(p, 0.0) + v / 1e6
+            _accum_opex(series * mc * cost_weights)
 
     # Storage equivalent-cycles per carrier — fleet-level.
     # Cycle = (gross throughput) / (2 × total energy capacity).

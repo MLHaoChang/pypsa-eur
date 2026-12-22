@@ -972,8 +972,20 @@ def vom_of(ctx: Ctx, flow):
     return None if mc is None else _cost_wsum(ctx, flow.abs() * mc)
 
 
+def running_cost_of(ctx: Ctx, flow):
+    """`vom_of` plus what a committed Generator or Link pays beside its output: stand-by, starts and stops
+    (`process_uc.commitment_cost_t`)."""
+    from services.solver.process_uc import commitment_cost_t
+
+    vom = vom_of(ctx, flow)
+    committed = None if flow is None else commitment_cost_t(ctx.n, ctx.component_class, ctx.name)
+    if committed is None:
+        return vom
+    return (vom or 0.0) + _cost_wsum(ctx, committed.reindex(ctx.sns))
+
+
 def gen_vom(ctx: Ctx):
-    return vom_of(ctx, gen_p(ctx))
+    return running_cost_of(ctx, gen_p(ctx))
 
 
 def gen_fixed_cost(ctx: Ctx):
@@ -1520,7 +1532,7 @@ def link_output_revenue(ctx: Ctx):
 
 
 def link_vom(ctx: Ctx):
-    return vom_of(ctx, series_for(ctx, "p0"))
+    return running_cost_of(ctx, series_for(ctx, "p0"))
 
 
 def link_net_profit(ctx: Ctx):

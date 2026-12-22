@@ -1036,6 +1036,8 @@ export interface CarrierEconomics {
   lost_load_cost_meur?: CarrierPeriodValue
   capex_meur: CarrierPeriodValue
   dispatch_gwh: CarrierPeriodValue
+  // null without output (a cost per MWh does not exist, so never 0) and when
+  // opex_meur is null; a period without output has no entry in by_period.
   lcoe_eur_per_mwh: CarrierPeriodValue | null
   // Grid-to-process shortfall at its lost-production value: lost revenue, not
   // part of opex_meur. null when the carrier has none, or (flagged

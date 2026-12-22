@@ -434,6 +434,40 @@ def priced_start_cost(n, comp: str, name: str, attr: str, var: pd.Series | None)
     return float(v.sum() * cost)
 
 
+def commitment_cost_t(n, comp: str, name: str) -> pd.Series | None:
+    """What a committable unit pays in each snapshot beside output × marginal cost, in EUR: its stand-by cost
+    while it is on (a fuel curve's no-load fuel and O&M per running hour are one) and its starts and stops.
+
+    A reader multiplies it by the objective weight, as it does output × marginal cost, and gets what the solve
+    paid (`priced_start_cost`): a start the solve does not weight is divided by the snapshot weight here. None
+    for a unit that is not committed or has no such cost."""
+    df = {"Generator": n.generators, "Link": n.links}.get(comp)
+    if df is None or name not in df.index or not bool(committable_mask(df.loc[[name]]).iloc[0]):
+        return None
+    dyn = n.c[comp].dynamic
+
+    def price(attr: str) -> float:
+        v = pd.to_numeric(df.at[name, attr], errors="coerce") if attr in df.columns else 0.0
+        return 0.0 if pd.isna(v) else float(v)
+
+    out = None
+    hourly = dyn["stand_by_cost"] if "stand_by_cost" in dyn else pd.DataFrame()
+    rate = hourly[name].fillna(0.0) if name in hourly.columns else price("stand_by_cost")
+    on = dyn["status"]
+    if name in on.columns and np.any(rate):
+        out = on[name].fillna(0.0).astype(float) * rate
+    w = n.snapshot_weightings["objective"].astype(float)
+    for attr, var in UNWEIGHTED_COSTS.items():
+        cost = price(attr)
+        if not cost or name not in dyn[var].columns:
+            continue
+        term = dyn[var][name].fillna(0.0).astype(float) * cost
+        if not _term_covers(n, comp, name):
+            term = term / w.where(w > 0)
+        out = term if out is None else out + term
+    return None if out is None else out.fillna(0.0)
+
+
 #: Marks a start-up or shut-down frame `weight_starts` has weighted, so a view of a view keeps one weight.
 _WEIGHTED = "eh_starts_weighted"
 

@@ -37,7 +37,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
-    from services.compare.economics import hourly_marginal_cost, link_output_t, vom_t
+    from services.compare.economics import hourly_marginal_cost, link_output_t, running_cost_t
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -260,8 +260,10 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # convention).
         # Reports 12: an hourly VOM (`links_t.marginal_cost`) prices each hour as the LP does, the
         # static column otherwise; `vom_t` is the rule compare/economics.py applies too (a negative
-        # price is booked, a non-finite hour books nothing).
-        vom_series = vom_t(disp.abs(), hourly_marginal_cost(n, "links", name, sns), mc, weights)
+        # price is booked, a non-finite hour books nothing). `running_cost_t` adds a committed unit's
+        # stand-by, start and stop costs.
+        vom_series = running_cost_t(n, "links", name, disp.abs(), hourly_marginal_cost(n, "links", name, sns),
+                                    mc, weights)
         vom_cost = float(vom_series.sum())
 
         # Electricity input cost: bus0 marginal price × consume_t × weight.

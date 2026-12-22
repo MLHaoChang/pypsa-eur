@@ -812,7 +812,7 @@ export default function Economics() {
                  : kpis.charge_cost > 0
                  ? `VOM ${fmtCurrency(kpis.vom)} + charge ${fmtCurrency(kpis.charge_cost)}`
                  : 'Σ dispatch × marginal_cost'}
-               hint="Σ |p| × marginal_cost. For storage assets this also includes the cost of charging energy (charge_mwh × bus price) — the market price paid to fill the reservoir." />
+               hint="Σ |p| × marginal_cost, plus a committed unit's stand-by, start and stop costs. For storage assets this also includes the cost of charging energy (charge_mwh × bus price) — the market price paid to fill the reservoir." />
           <KPI label="Net profit"
                value={kpis.net != null ? fmtCurrency(kpis.net) : COST_UNAVAILABLE}
                {...(kpis.net == null && priceLimit ? withheld : {})}

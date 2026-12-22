@@ -20,6 +20,7 @@ from services.period_utils import (
     years_for_period,
 )
 from services.results.load_frames import corrected_marginal_prices
+from services.solver.process_uc import commitment_cost_t
 from services.solver_service import fom_per_horizon, periodized_capital_costs
 
 
@@ -50,7 +51,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
 
     For each asset, computes:
       • revenue       = Σ_t p_t × price_t × weight_t      (€)
-      • vom_cost      = Σ_t |p_t| × marginal_cost × weight_t  (€)
+      • vom_cost      = Σ_t |p_t| × marginal_cost × weight_t  (€), plus a
+        committed unit's stand-by, start and stop costs
       • fixed_cost    = (capital_cost + fom_cost) × p_nom_opt × Σ years
                         — capital_cost already annuitised by PyPSA; the sum
                         is PyPSA's `periodized_cost`, the coefficient the LP
@@ -104,7 +106,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
         re-measured: a number from one network is not an invariant, and the
         test is the durable form of the claim.
 
-      • Σ `vom_cost_eur` == `cost_breakdown.opex` EXACTLY. Nothing in the OPEX
+      • Σ `vom_cost_eur` == `cost_breakdown.opex` EXACTLY: a committed unit's
+        stand-by, start and stop costs are in it. Nothing in the OPEX
         walk is out of this endpoint's scope, which is why this one is
         unqualified where the first is not.
 
@@ -305,6 +308,10 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             fixed = 0.0
         return fixed, fom
 
+    def _commitment(comp: str, name: str, index) -> _pd.Series | float:
+        cost = commitment_cost_t(n, comp, name)
+        return 0.0 if cost is None else cost.reindex(index).fillna(0.0)
+
     def _accumulate_per_period(
         series: _pd.Series,
         weights: _np.ndarray,
@@ -390,7 +397,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             # vom = Σ p × marginal_cost × weight (€). For generators p is
             # non-negative, but use |p| anyway so a backed-out p_min_pu<0
             # asset (e.g. a Link-like generator) doesn't book negative VOM.
-            vom_series = p_series.abs() * mc_series
+            # What a committed unit pays beside its output (stand-by, starts, stops) is running cost too.
+            vom_series = p_series.abs() * mc_series + _commitment("Generator", g, p_series.index)
             vom_total, vom_per_p = _accumulate_per_period(vom_series, w_vals)
             # ENERGY (LCOE denominator) on the generators basis; revenue/VOM above on objective.
             energy_total, energy_per_p = _accumulate_per_period(p_series, w_vals_energy)
@@ -862,7 +870,8 @@ def compute_asset_economics(n, cfg, *, result_df, price_limit: str | None = None
             input_cost_total, input_cost_per_p = _accumulate_per_period(p0_series * price0, w_vals)
             # PyPSA charges a Link's marginal_cost against p0 (the input), not
             # the output — matching how the LP builds the objective.
-            vom_total, vom_per_p = _accumulate_per_period(p0_series.abs() * l_mc_series, w_vals)
+            vom_total, vom_per_p = _accumulate_per_period(
+                p0_series.abs() * l_mc_series + _commitment("Link", ln, p0_series.index), w_vals)
             # ENERGY = what leaves bus1. Using p0 here would overstate a
             # 70%-efficient electrolyser's product by 1/0.7 and understate its
             # unit cost by the same factor.

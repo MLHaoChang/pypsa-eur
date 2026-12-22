@@ -210,10 +210,13 @@ def overview_figures(n, cfg, lost_load: dict | None, result_df, *,
     ]
     lcoe: dict[str, tuple[float | None, dict[str, float | None]]] = {}
     for carrier in sorted(by_carrier):
-        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}
-        disp = _finite((by_carrier[carrier].get("dispatch_gwh") or {}).get("total"))
-        if not disp:
-            continue  # a carrier that served no energy has no LCOE row
+        cell = by_carrier[carrier].get("lcoe_eur_per_mwh") or {}  # None without output, or withheld
+        row = by_carrier[carrier]
+        # A carrier that cost nothing and served no energy has no row; one that was paid for has a row
+        # without a figure (E5-14).
+        if not any(_finite((row.get(k) or {}).get("total"))
+                   for k in ("dispatch_gwh", "capex_meur", "gen_cost_meur")):
+            continue
         lcoe[carrier] = (_finite(cell.get("total")),
                          {p: _finite((cell.get("by_period") or {}).get(p)) for p in periods})
     return OverviewFigures(periods, lines, lcoe, notes)
