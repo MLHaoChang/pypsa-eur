@@ -1,0 +1,67 @@
+Closes finding 08 of `.scratch/walkthroughs/e2e-2026-12-22/dc-expert` and the FMECA/COPT half of finding 02. The capacity tables of finding 02 are the next PR.
+
+## Changes proposed in this Pull Request
+
+After a study with no dispatch solve, the risk tables read the live network, where a unit the study built has no size. The FMECA and the COPT left `genset_new` out, and the workbook's FMEA sheet left out the study's top risk (the site transformer).
+
+- **One reader.** `services/study_solve.py` `read_pair` gives the FMECA, its xlsx, `/results/copt`, `/results/fmea_modes` and the assistant's COPT check one network and the config of the same solve. That is the finished study's own when the live network has no solve, else the live one. The user's own solve always wins. If the study, its report, the sweep or the edit counter moves during the read, the answer is discarded and read again once, then refused (409 `network_busy`).
+- **Workbook.** The state `fallback()` returns now carries the study's records, so the FMEA sheet lists the same rows as the FMEA tab, link outages included.
+- **"Left out" line.** When the network changed after the study, the figures follow the live network and name what they leave out: "Left out: Genset new (36.67 MW). The last study sized it, but the network has changed since. Run the study again to include it." The backend writes the sentence. It shows on the FMECA (Guided and Expert), the COPT chips and the live FMEA rows, once per page, and is also in `fmeca.xlsx` and the report's three reliability chapters. With more than five units the screen opens with a short sentence and "Show all"; files name every unit.
+- **Missing study rows.** When the study's own failure modes are not stored with it, the FMEA tab and the workbook say so instead of showing only generator outages in silence.
+- **Report wording.** The reliability chapters said "Read live from the project's open network" in every case. They now say when the figures come from the study's solve.
+- **Maintenance windows.** A window on a unit the network holds without a size was refused as "no longer in the network", which is false. The refusal now gives the reason, in the same words as the common-cause group refusal.
+
+## Readers of the live network under results and adequacy
+
+Readers that go through `_results_run()` already serve the study's solve and are not listed. Lines are at this PR's head.
+
+| Reader | Where | Class |
+|---|---|---|
+| `get_fmea_modes` | `routers/results.py:1329` | moved here |
+| `_fmeca_payload` (`/fmeca`, `fmeca.xlsx`, the report's reliability chapters) | `routers/results.py:1387` | moved here |
+| `get_copt` | `routers/results.py:2223` | moved here |
+| `source` (assistant's COPT check) | `harness/copt_calculations.py:157` | moved here |
+| `_fmea`, `_fmeca` (workbook) | `services/results_workbook/views_adequacy.py` | already on the run; now with the study's records |
+| `start_mc` | `services/adequacy/mc_loop_runner.py:139` | follow-up, issue 32 |
+| `get_mc_elcc_candidates` | `routers/results.py:2009` | follow-up, issue 32 |
+| `start_fmea_sweep` | `services/adequacy/fmea_sweep_runner.py:76` | follow-up, issue 32 (it pins an unsized unit at 0) |
+| `_served_run`, `list_assets` | `routers/asset_results.py:25`, `:38` | no study fallback; dispatch metrics need a fresh solve, so none are shown after a study |
+| `get_common_cause`, `put_common_cause`, `get_maintenance`, `put_maintenance` | `routers/results.py:1427`, `1484`, `1536`, `1613` | input editors: checked on the live network, since saving makes the study out of date |
+| `_results_run`, `_side_results`, `_solved_settings`, `get_objective_decomposition`, `_headline_cards` | `routers/results.py:412`, `390`, `319`, `615`, `4485` | the run selector, or its answer when there is no run |
+| `_ic_current_assumptions`, `post_investment_case` | `routers/results.py:3035`, `3141` | the study's run first, live only without one |
+| `_ics_base`, `post_business_case`, `get_eh_readiness` | `routers/results.py:3269`, `3799`, `4291` | model inputs, not run-derived |
+| `get_plausibility`, `get_business_case_options`, `_bc_read_solve`, `preview_billing` | `routers/results.py:262`, `3579`, `3719`, `4769` | refuse, or withhold the run's outputs, without a current live solve |
+| `get_results_workbook_views`, `get_results_workbook`, `get_energy_flows_csv` | `routers/results.py:3966`, `4126`, `4875` | read guard only; the content comes from `_results_run()` |
+| `start_front`, `_apply_rows`, `apply_front_point`, `start_frontier`, `start_margin_loop`, `start_coupling_loop`, `check_eh_study_start` | `services/adequacy/front_runner.py:201`, `337`, `431`, `frontier_loop_runner.py:94`, `margin_loop_runner.py:240`, `coupling_loop_runner.py:290`, `eh_study_runner.py:464` | start a study that sizes the units itself, or write inputs |
+| `_edited_since_solve`, `_live_network` | `services/adequacy/grid_readiness.py:3092`, `3499` | the live solve's stamp, and a copy of the inputs |
+| `PrivateStudy.network`, `_fill` | `services/adequacy/private_study.py:53`, `services/results_workbook/scenarios.py:176` | a study's private copy; a scenario's own context |
+
+## Known limits
+
+- **TO FIX BEFORE OPENING (see pr1-handoff.md).** A contingency sweep run after the study copies the live network, so its link outages are measured without the unit the study built. `/fmea_modes` then ranks them beside generator outages from the study's solve. Issue 32 covers the sweep.
+- **Reopening a project** does not restore the study's solve (`.scratch/template-e2e/issues/71`), so the risk tables read the live network and cannot name the unit left out.
+- When no unit is left to screen, `/copt` and `/fmea_modes` still answer 204, with no line.
+
+## Tests
+
+`tests/test_adequacy_reads_study_solve.py` drives the real routes, including a real study on the data-centre template. `LeftOutLine.test.tsx` covers the line in each place, Guided and Expert, with nothing left out, and "Show all".
+
+@@MUTANTS@@
+
+## Pictures
+
+In `.scratch/walkthroughs/e2e-2026-12-22/dc-expert/shots/left-out/`, light and dark: the FMECA and the COPT after a study, then after an edit with one unit left out and with several. They come from a real study; the "several" pictures swap in a longer unit list. `shoot.mjs` makes them.
+
+## Checklist
+
+**Required:**
+- [x] Changes are tested locally and behave as expected.
+- [x] Code and workflow changes are documented.
+- [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
+- [x] The description is AI-generated and marked as such below.
+
+Session: session_01G7qCukyiaRqDsbJsnGjHDM
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01G7qCukyiaRqDsbJsnGjHDM
