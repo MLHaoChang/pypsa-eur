@@ -785,3 +785,27 @@ def test_a_study_run_now_reads_current_on_a_project_with_a_sized_link(
     assert review["edited_since_study"] is False
     del record[S.CLASS_B_RULE_KEY]
     assert _both(client)[0]["edited_since_study_cause"] == RULE
+
+
+@pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])
+def test_a_record_that_cannot_tell_other_changes_says_so(install, tmp_path, study):
+    """A saved project's record from before the sidecar basis was recorded."""
+    import routers.results as R
+
+    record = install(study, True, False)
+    record["project_dir"] = str(tmp_path)
+    record.pop("sidecar_digests", None)
+    record[study_state.FRESHNESS_KEY] = study_state.FRESHNESS_STUDY_BASIS
+    assert study_state.edited_since(record, link_ranking=False) is None
+    assert study_state.edited_since(record) is True
+    unknown = f"{RULE}_rest_unknown"
+    assert study_state.edited_since_cause(record) == unknown
+    modes = R.get_fmea_modes()
+    if study == "fmea_sweep":
+        assert modes["edited_since_sweep_cause"] == unknown
+        return
+    assert modes["edited_since_study_cause"] == unknown
+    for read in (R.get_eh_study, R.get_eh_reference_design, R.get_eh_review):
+        body = read()
+        assert body["edited_since_study"] is True, read
+        assert body["edited_since_study_cause"] == unknown, read

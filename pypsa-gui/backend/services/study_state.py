@@ -184,6 +184,9 @@ def _storage_dir(ctx=None):
 #: Why ``edited_since`` reads True with no edit: the record's link ranking was
 #: made before ``sweep.CLASS_B_RULE`` (coherence issue 15).
 LINK_SWEEP_RULE_CHANGED = "link_sweep_rule_changed"
+#: The same, on a record that cannot say whether anything else changed: what it
+#: shows outside the link ranking reads as for ``edited_since`` None.
+LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN = "link_sweep_rule_changed_rest_unknown"
 
 
 def edited_since(
@@ -283,10 +286,14 @@ def edited_since(
 
 def edited_since_cause(record) -> str | None:
     """``LINK_SWEEP_RULE_CHANGED`` when that alone is why the active project's
-    ``record`` reads ``edited_since``; None otherwise, an edit included."""
-    if edited_since(record) and not edited_since(record, link_ranking=False):
-        return LINK_SWEEP_RULE_CHANGED
-    return None
+    ``record`` reads ``edited_since``, ``LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN``
+    when other changes cannot be told; None otherwise, an edit included."""
+    if not edited_since(record):
+        return None
+    rest = edited_since(record, link_ranking=False)
+    if rest is None:
+        return LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN
+    return None if rest else LINK_SWEEP_RULE_CHANGED
 
 
 def cause_field(key: str, record) -> dict:

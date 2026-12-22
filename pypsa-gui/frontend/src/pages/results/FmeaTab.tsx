@@ -39,7 +39,7 @@ import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, 
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
-import { LINK_SWEEP_RULE_CHANGED, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
+import { isLinkSweepRule, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { openVollField } from '../../layout/flowNavigation'
 
 const FIDELITY_TIP: Record<string, string> = {
@@ -273,7 +273,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
       )}
       {sweepRowsOutOfDate(modesPayload) && (
         <div data-testid="fmea-sweep-out-of-date">
-          <ResultState state="stale" reason={modesPayload?.edited_since_sweep_cause === LINK_SWEEP_RULE_CHANGED
+          <ResultState state="stale" reason={isLinkSweepRule(modesPayload?.edited_since_sweep_cause)
             ? SWEEP_RULE_TEXT : OUT_OF_DATE_REASON} />
         </div>
       )}

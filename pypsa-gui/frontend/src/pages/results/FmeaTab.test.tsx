@@ -224,14 +224,16 @@ it('a finished sweep edited since reads Out of date; a current one does not', as
   expect(box.textContent).toContain('Out of date')
   expect(box.textContent).toContain(OUT_OF_DATE_REASON)
   cleanup()
-  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
-    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true,
-    edited_since_sweep_cause: 'link_sweep_rule_changed' })
-  renderTab()
-  const rule = await screen.findByTestId('fmea-sweep-out-of-date')
-  expect(rule.textContent).toContain(SWEEP_RULE_TEXT)
-  expect(rule.textContent).not.toContain(OUT_OF_DATE_REASON)
-  cleanup()
+  // The changed check names itself, also when other changes cannot be told.
+  for (const edited_since_sweep_cause of ['link_sweep_rule_changed', 'link_sweep_rule_changed_rest_unknown']) {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+      per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true, edited_since_sweep_cause })
+    renderTab()
+    const rule = await screen.findByTestId('fmea-sweep-out-of-date')
+    expect(rule.textContent).toContain(SWEEP_RULE_TEXT)
+    expect(rule.textContent).not.toContain(OUT_OF_DATE_REASON)
+    cleanup()
+  }
   vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
     per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: false })
   renderTab()

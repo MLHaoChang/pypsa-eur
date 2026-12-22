@@ -443,6 +443,19 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.getByTestId('hub-results-source').textContent).not.toMatch(/out of date/i)
   })
 
+  it.each([false, true])('the check changed and other changes cannot be told (solved since: %s) → never current', async (stale) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed_rest_unknown' })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale }))
+    mount()
+    await screen.findByTestId('hub-results-verdict')
+    expect((await screen.findByTestId('hub-results-link-check-changed')).textContent).toBe(STUDY_RULE_TEXT)
+    expect(screen.queryByTestId('hub-results-edited')).toBeNull()
+    expect(screen.queryByTestId('hub-results-earlier-solve')).toBeNull()
+    // As for null: the unknown line, or the stale state once a later solve ran.
+    expect(screen.queryByTestId('hub-results-freshness-unknown')?.textContent).toBe(stale ? undefined : FRESHNESS_UNKNOWN_TEXT)
+    expect(screen.queryByTestId('hub-results-stale') !== null).toBe(stale)
+  })
+
   it('edited_since_study: false → current, no freshness line', async () => {
     mount()
     await screen.findByTestId('hub-results-verdict')

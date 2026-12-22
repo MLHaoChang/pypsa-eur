@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { editedSinceStudy, LINK_SWEEP_RULE_CHANGED, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from './linkSweepRule'
+import { editedSinceStudy, LINK_SWEEP_RULE_CHANGED, LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN, STUDY_RULE_TEXT, studyRuleChanged, SWEEP_RULE_TEXT } from './linkSweepRule'
 
 describe('a study made before the link-outage check changed (coherence issue 15)', () => {
   it('uses the reviewed sentences', () => {
     expect(STUDY_RULE_TEXT).toBe("The app's link-outage check has changed since this study: it now also covers links sized by the solver. The risks shown may be incomplete. Run the study again to refresh them.")
     expect(SWEEP_RULE_TEXT).toBe("The app's link-outage check has changed since this sweep: it now also covers links sized by the solver. The risks shown may be incomplete. Run the sweep again to refresh them.")
+  })
+
+  it('names the check but stays unknown when other changes cannot be told', () => {
+    const rest = { edited_since_study: true, edited_since_study_cause: LINK_SWEEP_RULE_CHANGED_REST_UNKNOWN }
+    expect([studyRuleChanged(rest), editedSinceStudy(rest)]).toEqual([true, null])
   })
 
   it('is not an edit; anything else passes through', () => {
