@@ -485,6 +485,10 @@ UNSUFFIXED_UNITS = {
     "va_degree": "deg",
     "step": "-",
     "max_step": "-",
+    "samples": "-",
+    "source_samples": "-",
+    "block_samples": "-",
+    "focus_file_samples": "-",
 }
 
 
