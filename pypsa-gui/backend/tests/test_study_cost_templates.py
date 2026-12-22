@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from services.adequacy import old_study_costs
 from tests.test_energy_hub_templates_e2e import _poll
 
 STAGES = ["apply_pack", "ens_solve", "assemble"]
@@ -94,6 +95,10 @@ def test_the_cost_per_mwh_of_a_site_that_only_uses_electricity(
     assert report["tea"]["lcoe_eur_per_mwh"] == pytest.approx(per_mwh, rel=1e-5)
     assert (report["tea"]["lcoe_status"], report["tea"]["lcoe_note"]) == ("ok", None)
     assert _unmet(client) == []
+    # Saved before the correction, the same plan keeps the figure on one period only.
+    old_study_costs.withhold({"eh_reference_design_report": report})
+    kept = report["tea"]["lcoe_eur_per_mwh"] is not None
+    assert kept is (report["period_basis"] == "single_period")
 
 
 @pytest.mark.live_solve

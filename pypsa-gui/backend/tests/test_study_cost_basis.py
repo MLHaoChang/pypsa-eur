@@ -467,6 +467,56 @@ def test_a_switched_off_load_is_no_demand_but_its_shed_still_counts():
     assert why is None and served == pytest.approx(490_560.0)
 
 
+def test_a_solved_site_with_a_switched_off_load_costs_49_12_per_mwh():
+    """The second pass's site: 3 and 5 years at 7 % real, F = 3 and 5 × 1.07⁻³ = 4.081489. Demand
+    5, 8 and 13 MW for 2,920 h each, 9 MW built, a 3 MW Load off. Served 7.081489 × 2,920 × (5 +
+    8 + 9) = 454,915 MWh. A year costs 40 × 64,240 + 9 × 65,096.53 EUR: 49.12 EUR per MWh.
+    Bite: count the 3 MW (34.86 EUR/MWh), or drop the shed of the Load that is off."""
+    from services.solver_service import run_simulation
+
+    n = pypsa.Network()
+    hours = pd.date_range("2027-01-01", periods=3, freq="h")
+    n.set_snapshots(
+        pd.MultiIndex.from_product([[2027, 2030], hours], names=["period", "timestep"])
+    )
+    n.investment_periods = [2027, 2030]
+    n.investment_period_weightings["years"] = [3.0, 5.0]
+    n.snapshot_weightings.loc[:, :] = 2920.0
+    n.add("Bus", "b", carrier="AC")
+    demand = pd.Series([5.0, 8.0, 13.0] * 2, index=n.snapshots)
+    n.add("Load", "el", bus="b", carrier="AC", p_set=demand)
+    n.add("Load", "off", bus="b", carrier="AC", p_set=3.0, active=False)
+    n.add(
+        "Generator",
+        "g",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=9.0,
+        capital_cost=65_096.53,
+        marginal_cost=40.0,
+        build_year=2027,
+        lifetime=30,
+    )
+    cfg = SolverConfig(
+        solver_name="highs",
+        voll=5000.0,
+        multi_investment_periods=True,
+        auto_discount_periods=True,
+        discount_rate=0.07,
+        inflation_rate=0.0,
+    )
+    sink: dict = {}
+    args = (cfg, n, threading.RLock(), threading.Event(), queue.SimpleQueue())
+    assert run_simulation(*args, state_update=lambda **k: sink.update(k))[0] == "ok"
+    served, _ = SB.served_electricity_mwh(n, sink["last_lost_load"])
+    cost, _ = SB.study_cost(n, sink["last_lost_load"])
+    assert served == pytest.approx(454_915.0, abs=1.0)
+    assert R.compute_tea(
+        cost_eur=cost, served_energy_mwh=served
+    ).lcoe_eur_per_mwh == pytest.approx(49.12, abs=0.001)
+
+
 def test_a_switched_off_product_load_leaves_the_cost_per_mwh():
     n = _staged()
     n.add("Bus", "h", carrier="H2")
@@ -547,6 +597,7 @@ def test_how_grave_an_unmet_product_reads(share, severity):
         [
             {
                 "product": "H2",
+                "bus": "p",
                 "loads": ["offtake"],
                 "unmet": share * 1e6,
                 "demand": 1e6,
@@ -556,6 +607,21 @@ def test_how_grave_an_unmet_product_reads(share, severity):
         ]
     )
     assert f["severity"] == severity
+
+
+def test_two_buses_short_of_one_product_are_two_findings_that_name_the_place():
+    """1 MWh/h missing on one hydrogen bus, 2 on the other."""
+    n = _hub(1.0)
+    n.add("Bus", "q", carrier="H2")
+    n.add("Load", "second", bus="q", carrier="H2", p_set=20.0)
+    n.add("Generator", "lost2", bus="q", p_nom=20.0, process_role="shortfall")
+    n.generators_t.p["lost2"] = 2.0
+    unmet = SB.unmet_products(n, {})
+    assert [u["name"] for u in unmet] == ["Hydrogen at p", "Hydrogen at q"]
+    found = _review(unmet)
+    assert [f["id"] for f in found] == ["unmet_product_H2_p", "unmet_product_H2_q"]
+    assert found[0]["title"].startswith("Hydrogen at p delivery not met: 70,080 MWh")
+    assert found[1]["title"].startswith("Hydrogen at q delivery not met: 140,160 MWh")
 
 
 def test_the_unmet_share_is_of_the_demand_the_solve_saw():
@@ -685,55 +751,6 @@ def test_levers_and_redundancy_say_why_their_options_have_no_cost():
         RD.select_redundancy_option({"options": [{**row, "meets_target": False}]})
 
 
-@pytest.mark.parametrize(
-    ("basis", "tea", "status"),
-    [
-        ("npv_multi_period", {}, "not_established"),
-        ("npv_multi_period", {"lcoh_eur_per_kg": 4.0}, "skipped"),
-        ("single_period", {"lcoa_eur_per_t": 900.0}, "skipped"),
-        ("single_period", {}, None),
-        ("single_period", {"lcoh_status": "skipped", "lcoa_status": "skipped"}, None),
-        ("single_period", {"lcoh_status": "not_established"}, "not_established"),
-        ("single_period", {"lcoa_status": "not_established"}, "not_established"),
-        ("npv_multi_period", {"lcoe_status": "ok"}, "ok"),
-    ],
-)
-def test_a_report_saved_before_keeps_only_a_cost_per_mwh_that_was_right(
-    basis, tea, status
-):
-    from routers.projects import _map_eh_study_mirror
-
-    block = {"lcoe_eur_per_mwh": 500.6, "notes": "LCOE = cost / energy", **tea}
-    report = {
-        "period_basis": basis,
-        "tea": block,
-        "sections": {"tea": {"status": "ok", "payload": dict(block), "note": None}},
-        "completeness": {"tea": "ok"},
-    }
-    state = {"eh_study_record": {"status": "done", "report": report}}
-    _map_eh_study_mirror(state)
-    got = state["eh_study"]["report"]["tea"]
-    assert got.get("lcoe_status") == status
-    assert got["lcoe_eur_per_mwh"] == (500.6 if status in (None, "ok") else None)
-    withheld = status in ("skipped", "not_established")
-    assert bool(got.get("lcoe_note")) is withheld
-    # The section and its completeness agree: the panel reads the reason there.
-    mapped = state["eh_study"]["report"]
-    section = mapped["sections"]["tea"]
-    assert section["payload"] == got
-    expected = "not_established" if status == "not_established" else "ok"
-    assert section["status"] == mapped["completeness"]["tea"] == expected
-    assert section["note"] == (got["notes"] if withheld else None)
-    if withheld:
-        assert got["notes"].startswith("Cost per MWh served ")
-
-
-def test_an_old_report_without_sections_still_loses_the_wrong_figure():
-    report = {"period_basis": "npv_multi_period", "tea": {"lcoe_eur_per_mwh": 500.6}}
-    SB.withhold_old_cost_per_mwh(report)
-    assert report["tea"]["lcoe_eur_per_mwh"] is None and "sections" not in report
-
-
 def test_a_missing_cost_is_one_finding_and_hides_no_other_section():
     def findings(note):
         return {
@@ -778,6 +795,7 @@ def test_a_tenth_of_a_percent_is_shown_as_such():
         [
             {
                 "product": "H2",
+                "bus": "p",
                 "loads": ["offtake"],
                 "unmet": 1e3,
                 "demand": 1e6,

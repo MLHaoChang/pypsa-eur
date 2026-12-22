@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { EhReferenceDesignReport, EhSizedAsset } from '../../api/simulation'
 import { SizedDesignTable } from './SizedDesignTable'
 import fixture from './__fixtures__/sized_design_parity.json'
-import { GRID_ROW as GRID, fmt1 } from './notCounted'
+import { GRID_ROW as GRID, fmt1, notCountedRows } from './notCounted'
 
 // No section 5 rows: each sized row carries its own unit.
 vi.mock('../../hooks/useProjectFlow', () => ({ useProjectFlow: () => ({ flow: null }) }))
@@ -165,6 +165,13 @@ describe('the not-counted cells set figures apart from sentences (UX 34)', () =>
     cleanup()
     render(<SizedDesignTable testId="t" mode="expert" report={report([], { grid_connection_mw: 40 })} />)
     expect(cellOf(0).className).toContain('font-mono')
+  })
+
+  it('a bought-in energy saved before it was corrected says why instead of a figure', () => {
+    const rows = notCountedRows({ grid_connection_mw: null, product_slacks: [
+      { name: 's', process_role: 'buy_in', carrier: 'NH3', p_nom: 30, energy: null, energy_note: 'Energy not established: run it again', unit: 'MW', energy_unit: 'MWh' }] })!
+    expect(rows[1]).toMatchObject({ label: 'Bought in, NH3 (not counted)', sentence: true,
+      value: '30.0 MW · Energy not established: run it again' })
   })
 
   it('warns on the connection row by its kind, never on a slack row', () => {

@@ -679,13 +679,14 @@ def _slack_rows(payload: dict) -> list[list[str]]:
     over = (f"over the horizon ({horizon})" if horizon else "over the horizon") + ", undiscounted"
     rows = []
     for s in payload.get("product_slacks") or []:
-        energy = s.get("energy")
-        if energy is None or abs(energy) < 1e-9:
+        energy, note = s.get("energy"), s.get("energy_note")
+        if not note and (energy is None or abs(energy) < 1e-9):
             continue
         rows.append([f"{words.get(s.get('process_role'), s.get('process_role'))}, "
                      f"{s.get('carrier') or s.get('name')} (not counted)",
                      f"{F.fmt_number(s.get('p_nom'), unit=s.get('unit'), digits=1)} · "
-                     f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}"])
+                     + (str(note) if note else
+                        f"{F.fmt_number(energy, unit=s.get('energy_unit'), digits=1)} {over}")])
     for line in payload.get("grid_supply_counted") or []:
         rows.append(["Grid supply counted", str(line)])
     return rows

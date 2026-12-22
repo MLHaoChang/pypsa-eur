@@ -203,12 +203,15 @@ def shadow_price(n, gc, name, mu) -> float | None:
     """EUR per t CO2, undiscounted, positive when tightening the cap costs money:
     the row's dual is in objective EUR per t of the row, and the objective
     discounts a period's operating cost by objective(p) / years(p). The factor
-    is the adequacy front's (`front._period_shadow_factor`, DC review 01)."""
+    is the adequacy front's (`front._period_shadow_factor`, DC review 01), on the
+    weights the network holds now: this solve's stamp is not written yet, and the
+    one it carries is the solve before's."""
     from services.adequacy.front import _period_shadow_factor
 
     if mu is None or not math.isfinite(mu):
         return None
-    return -mu * _period_shadow_factor(n, gc, name)
+    charged = n.investment_period_weightings["objective"].to_dict()
+    return -mu * _period_shadow_factor(n, gc, name, charged)
 
 
 def capture(n, limit: float, built: dict) -> dict:

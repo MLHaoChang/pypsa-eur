@@ -513,14 +513,22 @@ def _co2(n, names: list[str]) -> tuple[float | None, float | None, bool | None]:
     return t_per_yr, shadow, binding
 
 
-def _period_shadow_factor(n, gc, name: str) -> float:
+def _period_shadow_factor(n, gc, name: str, charged: dict | None = None) -> float:
+    """``years / F`` of the period a CO2 row covers; 1 on a row over the horizon and on
+    a solve without multi-investment, where PyPSA counts a period's cost and its tonnes once.
+    ``charged``: the weights ``{period: F}`` while the solve still holds them on the
+    network, before its stamp is written."""
     p = gc.at[name, "investment_period"] if "investment_period" in gc.columns else None
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return 1.0
     from services.adequacy.solve_basis import period_weights
     from services.period_utils import period_years_map
+    from services.solver.assumptions import solve_multi_investment
 
-    charged = period_weights(n)
+    if charged is None:
+        if solve_multi_investment(n) is False:
+            return 1.0
+        charged = period_weights(n)
     if charged is None:
         return math.nan
     try:

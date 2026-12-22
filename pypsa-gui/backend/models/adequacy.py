@@ -288,7 +288,8 @@ class MetricsBlock(BaseModel):
 # Why the cost axis has no value; in words in `services.adequacy.solve_basis`.
 CostNotEstablishedReason = Literal[
     "objective_not_finite", "solve_weights_unknown",
-    "objective_covers_last_period_only", "objective_covers_last_window_only"]
+    "objective_covers_last_period_only", "objective_covers_last_window_only",
+    "saved_before_the_correction"]
 
 
 class CostBlock(BaseModel):

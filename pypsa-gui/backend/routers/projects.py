@@ -38,6 +38,7 @@ from models.schemas import (
 from services import active_project, change_log_service
 from services import project_contents as PC
 from services import project_meta
+from services.adequacy import old_study_costs
 from services.atomic_io import (
     atomic_copy,
     atomic_write_bytes,
@@ -593,6 +594,9 @@ def _unwrap_results_state(raw: object) -> dict | None:
     and the legacy bare dict (pre-versioning saves). Returns None when the
     payload isn't a dict, or carries a schema version this build doesn't
     understand (forward-incompat) — callers skip rather than misread.
+
+    Study costs saved before their definition was corrected are withheld here, once
+    for every reader of the file (`old_study_costs`).
     """
     if not isinstance(raw, dict):
         return None
@@ -604,8 +608,13 @@ def _unwrap_results_state(raw: object) -> dict | None:
         if ver != _RESULTS_STATE_SCHEMA:
             return None  # unknown / newer version — skip, don't guess
         data = raw.get("data")
-        return data if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        if raw.get(old_study_costs.BASIS_KEY) != old_study_costs.BASIS:
+            old_study_costs.withhold(data)
+        return data
     # Legacy bare dict (pre-versioning): the result keys ARE the top level.
+    old_study_costs.withhold(raw)
     return raw
 
 
@@ -621,9 +630,6 @@ def _map_eh_study_mirror(state: dict) -> None:
     """
     rec = state.get("eh_study_record")
     if isinstance(rec, dict) and state.get("eh_study") is None:
-        from services.adequacy.solve_basis import withhold_old_cost_per_mwh
-
-        withhold_old_cost_per_mwh(rec.get("report"))
         state["eh_study"] = {**rec, "thread": None, "stop_event": None}
     state["eh_study_record"] = None
 
@@ -3504,7 +3510,8 @@ def _write_context(
     if any(v is not None for v in results_state.values()):
         # Versioned envelope so a future shape change can be detected on load
         # (see `_unwrap_results_state`). Legacy bare-dict bundles still load.
-        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state}
+        payload = {"__schema__": _RESULTS_STATE_SCHEMA, "data": results_state,
+                   old_study_costs.BASIS_KEY: old_study_costs.BASIS}
         _atomic_write_with(results_path, lambda p: p.write_bytes(pickle.dumps(payload)))
     elif results_path.exists():
         # A run that produced no result-side data (e.g. a fresh import

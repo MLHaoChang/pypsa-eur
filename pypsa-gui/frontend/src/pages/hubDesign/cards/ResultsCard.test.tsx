@@ -231,6 +231,16 @@ describe('ResultsCard body', () => {
     expect(screen.queryByTestId('hub-results-product-short')).toBeNull()
   })
 
+  it('names the place when one product runs short on two buses', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, sections: { ...REPORT.sections,
+      multi_energy: { status: 'ok', payload: { unmet_products: [
+        { product: 'H2', bus: 'p', name: 'Hydrogen at p', share: 0.05 },
+        { product: 'H2', bus: 'q', name: 'Hydrogen at q', share: 0.05 }] } } } }))
+    mount()
+    const lines = await screen.findAllByTestId('hub-results-product-short')
+    expect(lines.map(l => l.textContent!.split(' delivery')[0])).toEqual(['Hydrogen at p', 'Hydrogen at q'])
+  })
+
   it('a study without a cost keeps the tile, with the reason said once', async () => {
     vi.mocked(simulationApi.getStatus).mockResolvedValue({ running: false, dispatch: 'fresh', objective: 3.2e6 } as never)
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(study({ ...REPORT, cost_at_target_eur: null,

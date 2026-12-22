@@ -520,15 +520,17 @@ def review_report(report: dict, record: dict | None = None,
     me = (sections.get("multi_energy") or {}).get("payload") or {}
     for u in me.get("unmet_products") or []:
         name = u.get("name") or u["product"]
+        # The bus too: a product can run short in two places.
+        fid = f"unmet_product_{u['product']}_{u['bus']}"
         if u["share"] is None:
-            add(f"unmet_product_{u['product']}", "medium",
+            add(fid, "medium",
                 f"{name} delivery not known",
                 {"product": name, "loads": ", ".join(u["loads"])},
                 "The solve did not record whether this product ran short. Run the study again.")
             continue
         share = 100.0 * float(u["share"])
         shown = f"{share:.1f} %" if share >= 0.1 else "under 0.1 %"
-        add(f"unmet_product_{u['product']}", "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
+        add(fid, "high" if share >= 1.0 else "medium" if share >= 0.1 else "low",
             f"{name} delivery not met: {_fmt(u['unmet'], u['unit'], 0)} "
             f"short over the horizon ({shown} of demand)",
             {**{k: v for k, v in u.items() if k != "name"}, "product": name, "loads": ", ".join(u["loads"])},

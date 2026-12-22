@@ -27,6 +27,8 @@ ROLLING = "objective_covers_last_window_only"
 NO_ENERGY = "no_served_electricity"
 PRODUCT = "cost_covers_a_product"
 HEAT = "cost_covers_heat"
+#: A figure saved before its definition was corrected (`old_study_costs`).
+OLD_BASIS = "saved_before_the_correction"
 #: Left out by rule (STUDY-LCOE-2 and -3), not a gap.
 LEFT_OUT = (PRODUCT, HEAT)
 
@@ -53,6 +55,10 @@ REASON_TEXT = {
         "covers both"
     ),
     HEAT: "the site also supplies heat, and the study's cost covers both",
+    OLD_BASIS: (
+        "this result was saved before a correction to how the figure is worked out. "
+        "Run the study again to get it"
+    ),
 }
 
 
@@ -251,7 +257,7 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
     demand = _demand(n, products)
     shed = _shed(n, captured)
     sources = PP.shortfalls(n, captured)
-    out = []
+    out: list[dict[str, Any]] = []
     for bus, loads in n.loads.loc[products].groupby("bus"):
         want = float(demand[list(loads.index)].mul(w, axis=0).sum().sum())
         short = 0.0
@@ -278,6 +284,7 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
             out.append(
                 {
                     "product": product,
+                    "bus": str(bus),
                     "name": _product_name(n, product),
                     "loads": [str(x) for x in loads.index],
                     "unmet": short if known else None,
@@ -286,52 +293,8 @@ def unmet_products(n, captured: dict | None) -> list[dict[str, Any]]:
                     "unit": _size_unit(n, bus, stock=True),
                 }
             )
+    names = [u["name"] for u in out]
+    for u in out:
+        if names.count(u["name"]) > 1:  # the same product short in two places
+            u["name"] = f"{u['name']} at {u['bus']}"
     return out
-
-
-def withhold_old_cost_per_mwh(report: dict | None) -> None:
-    """Take the cost per MWh off a report saved before `lcoe_status` existed, where that
-    version got it wrong: a staged plan (the energy left the years out) and a site that
-    makes a product (STUDY-LCOE-2). A single-period electricity site's figure stands.
-    The report's own section and completeness say the same, as `eh_study` writes them."""
-    tea = (report or {}).get("tea")
-    if (
-        not isinstance(tea, dict)
-        or "lcoe_status" in tea
-        or tea.get("lcoe_eur_per_mwh") is None
-    ):
-        return
-    product = any(tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t"))
-    # Product plant without a cost per kg or tonne: the report does not say if it delivered.
-    unsure = any(
-        tea.get(k) == "not_established" for k in ("lcoh_status", "lcoa_status")
-    )
-    if product:
-        why = REASON_TEXT[PRODUCT]
-    elif report.get("period_basis") != "single_period":
-        why = (
-            "this study ran before the figure counted every year of the plan. "
-            "Run the study again to get it"
-        )
-    elif unsure:
-        why = (
-            "this study does not record whether its cost also covers a product. "
-            "Run the study again to get it"
-        )
-    else:
-        return
-    left = "left out" if product else "not established"
-    note = f"Cost per MWh served {left}: {why}"
-    tea.update(
-        lcoe_eur_per_mwh=None,
-        lcoe_status="skipped" if product else "not_established",
-        lcoe_note=f"{left.capitalize()}: {why}",
-        notes=note,
-    )
-    section = (report.get("sections") or {}).get("tea")
-    if isinstance(section, dict):
-        # The cost per kg or tonne is still the section's figure.
-        status = "ok" if product else "not_established"
-        section.update(status=status, payload=dict(tea), note=note)
-        if "tea" in (report.get("completeness") or {}):
-            report["completeness"]["tea"] = status
