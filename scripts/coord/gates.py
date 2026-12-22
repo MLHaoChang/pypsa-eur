@@ -31,9 +31,10 @@ from verdicts import verdicts
 REPO = "MLHaoChang/pypsa-eur"
 REVIEWS = ("GK", "SECOND PASS", "SECURITY", "UX")
 CODE = re.compile(r"^(gridspine/|pypsa-gui/|scripts/(?!coord/))")
-# Every file in the merge-rule folders, a test too, always need a GK OK (owner decision GATE-FILES-1).
+# Every gate file, a test too, always needs a GK OK (owner decision GATE-FILES-1).
 GATE = re.compile(
-    r"^(templates/agent-coordination/files/)?((\.|dot-)github/workflows/|scripts/coord/)"
+    r"^(templates/agent-coordination/files/)?"
+    r"((\.|dot-)github/(workflows|scripts)/|scripts/coord/|(\.|dot-)claude/(hooks/|settings\.json$))"
 )
 SCREEN = re.compile(r"^pypsa-gui/frontend/src/")
 TEST = re.compile(
@@ -69,7 +70,7 @@ def needs(files, states, ci):
     required = {"GK", "SECOND PASS"} if code else set()
     gate = any(GATE.match(f) for f in files)
     if gate:
-        required.add("GK")
+        required |= {"GK", "SECURITY"}
     if any(SCREEN.match(f) for f in code):
         required.add("UX")
     out = []
@@ -81,7 +82,7 @@ def needs(files, states, ci):
             out.append(f"{who}: re-check this head")
         elif state == "-" and who in required:
             out.append(f"{who}: first review")
-    if (code or gate) and states["SECURITY"] == "-":
+    if code and not gate and states["SECURITY"] == "-":
         out.append("SECURITY: settle whether it is needed")
     if ci != "ok":
         out.append(f"CI {ci}")

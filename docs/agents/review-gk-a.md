@@ -2,70 +2,7 @@
 
 Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process, IC/adequacy engine; owner decision GK-SPLIT-1), moved out of `review-gk.md` so each gatekeeper loads only its own area. Rules both gatekeepers apply stay in [`review-gk.md`](review-gk.md); read it first. New A rulings land here, newest last.
 
-The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`review-gk-a-2026-11-20-to-26.md`](review-gk-a-2026-11-20-to-26.md). They still apply; read that file too.
-
-## Standing rulings (GK A (39), recorded 2026-11-28)
-
-- A step sent to N shared plant controllers is ΔΣM/M_k on each controller's reference. Docs say "same reference MW", never "same MW" (GK A (39) ruling 1).
-- A guard the generated script runs (`SystemExit`) gets a test that executes the script's own statements with a fake `psspy`, not a string match (#2072 M1).
-- A pin of generated pack bytes or `data_hash` that differs between CI and local becomes a relative pin plus a report-level pin computed on master (#2062).
-
-## Standing rulings (GK A (41), recorded 2026-12-02)
-
-- A non-LP setting (a marker field the LP never reads) never enters `_network_input_fingerprint`. Its staleness goes on the stamp of the reader kind that consumes it (#2136 plan).
-- A create path that fills an omitted field builds the same project as the old prefilled form. A distinct "unset" state that readers treat differently (architecture: `behind_architecture(None)`) is a behaviour change, not provenance; the server fills the declared default as set (#2176 option C).
-- A value shown as "assumed" is recorded at write (the omitted fields), never inferred at read by equality with the current preset, which drifts. A legacy record with no list uses the named equality fallback and is never written back (#2176).
-- A live-progress callback from a worker writes only to the record captured at start, under the lock captured from the study's own context (never re-resolved from the active project), and only while that record is still the slot's current one (#2186 L1/L2).
-- A response that serves an alternate source resolves the run once per response, and labels the source only on a 2xx other than 204 that actually served that source (#2217 F1/F4).
-
-## Standing rulings (GK A2 (10), recorded 2026-12-03)
-
-- A resonance check on series capacitors is per capacitor and unit-free (D[k,k] = Z_par/(x_k+Z_par) against a literal margin), before and after an outage, never a whole-network condition number (#2291).
-- A writer that newly accepts an element refuses up front, or stages, so that no bundle is left half-written when a later writer still refuses it (#2292).
-- An importer that meets an unverified attribute name lists the element as unmapped; it never refuses the whole file (#2294).
-- Tests never read git refs (`git show origin/master`); a master reference is a literal or a self-contained equivalent (#2294).
-- Reasons on a row are joined, never one hiding another (#2300, restating GK A (36)).
-
-## Standing rulings (GK A (42), recorded 2026-12-03)
-
-- An "ignored" ledger row discloses an unread spec field; it does not model it. The issue says "disclosed as ignored", and a follow-up to model or remove the field is filed (#2284).
-- A step or credit scaled by workload kind dispatches on the known kinds explicitly. Any other kind keeps the conservative value, never 0 (#2299 C2).
-- A polled read path (flow or readiness) never takes the mutation lock or hashes the network before it knows there is something to judge (#2306 D1).
-
-## Standing rulings (GK A (43), recorded 2026-12-03)
-
-- A plan GO's conditions are recorded verbatim under `## Comments` in the issue file before review. Three of four PRs that session lacked them, and one GO had to be recovered from transcripts (#2310, #2311, #2304).
-- A guard that turns a library error into ours covers every solve path that can reach the library call, island and survival included, not only `run_simulation` (#2310 G1).
-- A setting read by only one reader (the sizing loop) never enters the shared network fingerprint. A plain solve that ignores it warns that it does (#2304 L1, applying GK A (41)).
-- A durable pin reader hashes afresh under a bounded acquire (`LOCK_TIMEOUT_SECONDS`), with a `held_here()` refusal; never the poll cache and never a bare `with mutation_lock` (#2306 B1, joint with GK B under READ-EPOCH-1).
-- An availability engine credits a unit at the same capacity the adequacy engines use: static `p_max_pu` folded in, and units with outages inside `p_max_pu` not credited as never-failing (#2311 R1).
-
-## Standing rulings (GK A (44), recorded 2026-12-04)
-
-- A read route judges the network through `ctx_read` (`services/network_read.py`), never a bare `ctx.network`, so a gated write during a read gives 409 `network_busy`, not a 500 or a mixed state (#2339).
-- Downsampling a measured series uses a block mean, which keeps the energy, and records the largest step it hides. A real trace is never clipped to a synthetic envelope; its max becomes the recorded top (#2345).
-- Cycle-life damage is rainflow counting (ASTM E1049) plus Miner's sum over the cycles, never N(mean DoD) (#2341 C1/C2).
-- A digest part is gated by the same predicate the consumer uses to act on it, never a parallel check. Over-reporting staleness is acceptable; under-reporting is not (#2341).
-- A result compared across project forks is ranked only when it is judged fresh against that fork's own saved inputs. "Unknown" freshness is not current (#2347 F1).
-- A default-on modelling change does not silently enter a feature whose own basis discloses it as not modelled. It stays out, and the follow-up is filed (#2341 → issue 58).
-
-## Standing rulings (GK A2 (11), recorded 2026-12-04)
-
-- A read-back that newly checks more files must not refuse packs master accepted. The writer hashes the bytes on disk with explicit UTF-8; older pack versions keep master's check behind a version gate (#2301, coordinator option 1).
-- A citation of a frozen set binds to a tracker freeze in state fresh. The freeze reads its inputs once, outside the lock, and derives both hashes from that read (#2313 G6/G7, #1345).
-- A pass with no numeric value (e.g. far-side "no resonance in band") requires every row to qualify, fails closed on missing columns, and never shows an empty note (#2314).
-- pandapower applies one K_G per (switch-fused) bus. The fault copy folds each generator's own K_G into its impedance, with a canary test pinning pandapower's behaviour clause by clause (#2321, #2327, #2330).
-- A polled staleness check may read a recorded hash lock-free when the metadata is the commit point written last and a missing or unreadable record reads stale (#2354).
-
-## Standing rulings (GK A (45), recorded 2026-12-04)
-
-- A safety cap or truncation in an enumeration never yields a claim of absence. The result reads "not established", and the payload says it was capped (#2367).
-- A check that can't judge a criterion returns "incomplete", never pass, and the worst limit is chosen among judged rows only (DC 46 P3).
-- Slicing a time series into intervals must not drop events at slice boundaries: detect changes over the whole series, then assign them to intervals (#2377).
-- A simulation over selected windows carries its state across adjacent windows, or refuses them. A per-window restart can hide ramp breaches and under-size energy (#2379).
-- A patch over a library bug fails loudly if the library's rows are missing or renamed, and is tested to leave out-of-scope units byte-identical (#2372 G1/G2).
-- When two constraint families share headroom (operating reserve and N-1), one unit of headroom never satisfies both: the requirement is added on the right-hand side (#2369 S1).
-- A preparation step that splits rates (common-cause β) refuses a second application, and every consumer that can't model the split fails closed (#2356).
+The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`review-gk-a-2026-11-20-to-26.md`](review-gk-a-2026-11-20-to-26.md). Those of 2026-11-28 to 2026-12-04 (GK A (39) to GK A (45)) are in [`review-gk-a-2026-11-28-to-12-04.md`](review-gk-a-2026-11-28-to-12-04.md). They still apply; read both files too.
 
 ## Standing rulings (GK A (46), recorded 2026-12-08)
 
@@ -217,7 +154,7 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 3. A per-period figure takes a connection's capacity from its energization schedule in that period, not its full rating (Staged availability, S1).
 4. A stored figure whose definition changes reads out of date after the change, even if its network fingerprint still matches (Staged availability, S7).
 
-## Standing rulings (GK A (68) to (71), recorded 2026-12-22)
+## Standing rulings (GK A (68) to (71) and GK A2 (2), recorded 2026-12-22)
 
 1. A hook on a live network acts only on that network and never travels with a copy (GridSpine 01, A1).
 2. A solve that writes nothing leaves every record of the kept run as it was, build-time records included. Test it with a whole-network comparison and a named list of exceptions (GridSpine 01, A2).
@@ -233,3 +170,6 @@ The rulings recorded 2026-11-20 to 2026-11-26 (GK A (32) to GK A (38)) are in [`
 12. A shortfall that follows from plain arithmetic stays a fail when the rest of the study was not checked, and the reason gives both (GK A (71), #3078).
 13. A change to how old saved results are read is tested with files that master wrote, opened on the branch and read through the routes (GK A (71), #3060).
 14. `n.meta` in an uploaded netCDF and every file in an imported project bundle are the user's: values and paths read from them are untrusted, and a PR that reads them needs the security review (GridSpine GK (2), #3074).
+15. A standalone power flow that raises may drop the last record, because it may already have written part of its result: an accepted, named limit (GK A2 (2), #3081).
+16. A run that reuses another run's dispatch is judged on the network recorded for that dispatch, not on what the source study is set to now (GK A2 (2), #3081).
+17. A path that arrives inside an imported project is never opened (GK A2 (2), #3081).
