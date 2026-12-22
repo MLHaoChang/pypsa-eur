@@ -1139,7 +1139,27 @@ def test_market_plus_premium_is_settled_again_in_every_year(reset_backend, bound
         assert paid(2030 + k) == pytest.approx(float((hourly * mwh).sum()) * bounds.get("share", 1.0))
     ln = _lines(case.templates[0])["contract:ppa1:ppa_energy"]
     assert ln.price is None                                   # the price solver goes on refusing it
-    assert (f"ppa_bounds_not_indexed:ppa1" in case.flags) is ("cap" in bounds)
+    assert ("ppa_bounds_not_indexed:ppa1" in case.flags) is ("cap" in bounds)
+
+
+@pytest.mark.live_solve
+def test_a_solve_that_charged_the_whole_output_gives_no_case_figure(reset_backend):
+    """E5-10: a contract for half the output, solved before the share entered the solve."""
+    from services.commercial import lp_bindings as L
+    from services.finance.cashflow import build_operating
+    from services.finance.timeline import build_timeline
+
+    n, cfg = _solve(_edge7(), _commercial(OWNED, contracts=[{**PPA, "share": 0.5}]))
+
+    def operating():
+        case = _case(n, cfg, _fin(annualise=True))
+        return build_operating(case, build_timeline(case))
+
+    key = "contract:ppa1:ppa_energy"
+    assert operating().lines[key] is not None
+    n.meta[L.META_LINKS]["lp_recipe"] = 6
+    op = operating()
+    assert op.lines[key] is None and f"line_not_established:{key}" in op.reasons["operating"]
 
 
 @pytest.mark.live_solve
