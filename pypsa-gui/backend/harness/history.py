@@ -745,6 +745,25 @@ def _project_chat_paths(project_name: str) -> tuple[Path | None, Path | None]:
     return _chat_paths_in(PROJECTS_DIR / project_name)
 
 
+def _remove_chat_files(directory) -> None:
+    for path in _chat_paths_in(directory):
+        path.unlink(missing_ok=True)
+
+
+def discard_overwritten_chat(ctx: ProjectContext, directory) -> None:
+    """
+    A network bound to no project was saved over the project in `directory`
+    ("Overwrite & Create"): that project's conversation goes with it.
+
+    Best-effort like the lineage helpers: logged, never raised.
+    """
+    with ctx.chat_state.lock:
+        try:
+            _remove_chat_files(directory)
+        except OSError as exc:
+            logger.exception("chat: discarding the overwritten chat failed: %s", exc)
+
+
 def handle_save_lineage(
     ctx: ProjectContext,
     target_name: str,
@@ -780,7 +799,7 @@ def handle_save_lineage(
     file. Errors are logged + swallowed — the user's project save must not
     fail because chat history could not be carried over.
     """
-    import shutil
+    from services.atomic_io import atomic_copy
 
     # Source can be passed explicitly when the caller rebinds ctx.loaded_project
     # BEFORE invoking the lineage hook (Save-As route handler does this — by
@@ -815,15 +834,15 @@ def handle_save_lineage(
             ):
                 # Always a COPY (owner decision CHAT-COPY-1): the source is a
                 # project other people may share, and the caller may only be
-                # allowed to read it. A chat already at the target belongs to
-                # the project being overwritten, so none of it may stay: a file
-                # the source lacks is removed there.
-                for src, dst in ((src_path, dst_path), (src_backup, dst_backup)):
-                    if src.exists():
-                        dst.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(str(src), str(dst))
-                    elif src.parent.is_dir():
-                        dst.unlink(missing_ok=True)
+                # allowed to read it. The target's own chat belongs to the
+                # project being overwritten: it goes first, so a copy that
+                # fails leaves less chat, never two projects' chats mixed.
+                if src_path.parent.resolve() != dst_path.parent.resolve():
+                    dst_path.parent.mkdir(parents=True, exist_ok=True)
+                    _remove_chat_files(dst_path.parent)
+                    for src, dst in ((src_path, dst_path), (src_backup, dst_backup)):
+                        if src.exists():
+                            atomic_copy(src, dst)
                 if mode == SAVE_LINEAGE_REBIND:
                     # The context now belongs to the target: the next
                     # `get_persist_path(ctx)` must resolve its directory.

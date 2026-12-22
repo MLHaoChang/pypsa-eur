@@ -9,6 +9,9 @@ shared project, a viewer included, took its chat history away from everyone.
 """
 
 import json
+import shutil
+import uuid
+from pathlib import Path
 
 import pytest
 
@@ -95,11 +98,7 @@ def test_overwriting_a_project_leaves_none_of_its_chat(
 ):
     for name in source_chat:
         (world["path"] / name).write_text(CHAT[name], encoding="utf-8")
-    first = client.post("/api/projects/overwritten", params={"rebind": False})
-    assert first.status_code == 200, first.text
-    target = _folder(world, "overwritten")
-    for name in CHAT:
-        (target / name).write_text("the overwritten project's own chat\n")
+    target = _overwritten(client, world)
 
     saved = client.post(
         "/api/projects/overwritten", params={"rebind": rebind, "force": True}
@@ -107,3 +106,88 @@ def test_overwriting_a_project_leaves_none_of_its_chat(
     assert saved.status_code == 200, saved.text
     left = {n: (target / n).read_text() for n in CHAT if (target / n).exists()}
     assert left == {n: CHAT[n] for n in source_chat}
+
+
+OLD = "the overwritten project's own chat\n"
+
+
+def _overwritten(client, world):
+    first = client.post("/api/projects/overwritten", params={"rebind": False})
+    assert first.status_code == 200, first.text
+    target = _folder(world, "overwritten")
+    for name in CHAT:
+        (target / name).write_text(OLD)
+    return target
+
+
+def test_overwrite_and_create_starts_without_the_old_chat(world, client):
+    """The New project dialog resets the network, then saves with force."""
+    target = _overwritten(client, world)
+    assert client.post("/api/network/reset").status_code == 200
+    saved = client.post("/api/projects/overwritten", params={"force": True})
+    assert saved.status_code == 200, saved.text
+    assert not [n for n in CHAT if (target / n).exists()]
+
+
+def test_saving_the_open_project_keeps_its_chat(world, client):
+    """Also after a reset, when the tab says which project it has open."""
+    source = world["path"]
+    for name, text in CHAT.items():
+        (source / name).write_text(text, encoding="utf-8")
+    url = f"/api/projects/{source_name(world)}"
+    assert client.get(url).status_code == 200
+    assert client.post(url).status_code == 200
+    assert client.post("/api/network/reset").status_code == 200
+    saved = client.post(url, params={"force": True, "expect": source_name(world)})
+    assert saved.status_code == 200, saved.text
+    for name, text in CHAT.items():
+        assert (source / name).read_text(encoding="utf-8") == text
+
+
+def source_name(world):
+    with world["session_local"]() as db:
+        return db.get(Project, uuid.UUID(str(world["project"]))).name
+
+
+@pytest.mark.parametrize("failing", list(CHAT))
+def test_a_failed_copy_never_leaves_the_overwritten_chat(
+    world, client, monkeypatch, failing
+):
+    source = world["path"]
+    for name, text in CHAT.items():
+        (source / name).write_text(text, encoding="utf-8")
+    target = _overwritten(client, world)
+    real = shutil.copy2
+
+    def flaky(src, dst, *args, **kwargs):
+        if Path(src).name == failing:
+            Path(dst).write_text("cut o")
+            raise OSError("disk full")
+        return real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", flaky)
+    saved = client.post(
+        "/api/projects/overwritten", params={"rebind": True, "force": True}
+    )
+    assert saved.status_code == 200, saved.text
+    assert not (target / failing).exists()
+    for name in set(CHAT) - {failing}:
+        assert not (target / name).exists() or (target / name).read_text() == CHAT[name]
+    assert {n: (source / n).read_text() for n in CHAT} == CHAT
+
+
+def test_a_lineage_step_onto_the_same_folder_keeps_the_chat(tmp_path):
+    from services import chat_service
+    from services.project_context import ProjectContext
+
+    (tmp_path / "chat.jsonl").write_text(CHAT["chat.jsonl"], encoding="utf-8")
+    chat_service.handle_save_lineage(
+        ProjectContext(network=None, loaded_project="A"),
+        "B",
+        chat_service.SAVE_LINEAGE_REBIND,
+        source_name="A",
+        source_dir=tmp_path,
+        target_dir=tmp_path,
+    )
+    text = (tmp_path / "chat.jsonl").read_text(encoding="utf-8")
+    assert text == CHAT["chat.jsonl"]

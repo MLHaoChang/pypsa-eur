@@ -105,6 +105,7 @@ from harness.history import (  # noqa: E402, F401 — moved (issue 08); re-expor
     SAVE_LINEAGE_COPY,
     SAVE_LINEAGE_SCENARIO_COPY,
     _project_chat_paths,
+    discard_overwritten_chat,
     handle_save_lineage,
     handle_rename_lineage,
     handle_snapshot_lineage,
