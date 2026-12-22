@@ -708,7 +708,6 @@ def test_a_study_from_before_the_look_for_split_connections_is_no_evidence(
     assert "rerun the campus study" in result["reason"]
 
 
-
 @pytest.mark.parametrize("check", run_actions.CONTINGENCY_CHECKS)
 def test_a_missing_row_is_no_evidence(hub, check):
     """CT-4."""

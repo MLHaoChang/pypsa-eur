@@ -235,6 +235,28 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def test_only_the_project_the_run_read_is_searched_for_open_links(tmp_path, monkeypatch):
+    """No file of the run, no project path, a project that is gone or changed since: each is reported on its own."""
+    monkeypatch.setattr(ce.cs, "run_unstated", lambda r: {"C1": ["a", "b"]})
+    nc = tmp_path / "network.nc"
+    nc.write_bytes(b"as the run read it")
+    read = {"network_path": str(nc), "network_sha256": ce._file_digest(nc)}
+
+    def asked(manifest):
+        if manifest is not None:
+            (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps(manifest))
+        ce._unstated_in_run.cache_clear()
+        return ce.unstated_not_recorded(tmp_path)
+
+    assert asked(None) is False
+    assert asked({}) is False
+    assert asked(read) is True
+    assert asked({**read, "network_path": str(tmp_path / "gone.nc")}) is False
+    nc.write_bytes(b"edited")
+    assert asked(read) is False
+    ce._unstated_in_run.cache_clear()
+
+
 def test_the_app_prepares_a_run_before_it_sizes_it(hub, monkeypatch):
     """So a run from before links that may be one connection were looked for is never sized as it is."""
     order = []

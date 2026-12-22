@@ -388,7 +388,8 @@ def proposal(project) -> dict:
     basis}``. ``state``: ``not_run`` (no strength table for the last campus run), ``unknown`` (the
     run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
-    the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
+    the PoC has no finite worst-case S_k'': ``missing`` names them, and ``not_judged`` is there
+    with the reason when two links may be one connection), or ``ready``."""
     ce.require_capacity_expansion(project)
     out = {
         "state": "not_run",
@@ -472,6 +473,8 @@ def proposal(project) -> dict:
             else f"No finite worst-case fault level at {', '.join(missing)}: the strength study "
             "did not judge these buses, so their control cannot be proposed",
         )
+        if why:
+            out["not_judged"] = why
         return out
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)
