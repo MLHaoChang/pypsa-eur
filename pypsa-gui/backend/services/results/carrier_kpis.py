@@ -46,6 +46,8 @@ def _is_renewable_carrier(name: str) -> bool:
 def _generator_curtailment(n) -> dict:
     """{("Generator", carrier): MWh over the horizon} of unused output, from the frame the Curtailment
     tab reads: PyPSA's own statistic counts a staged plant before it is built and after it retires."""
+    from pypsa.statistics import groupers
+
     from services.period_utils import snapshot_weights
     from services.results.curtailment import unused_output_frame
 
@@ -53,11 +55,8 @@ def _generator_curtailment(n) -> dict:
     if frame is None:
         return {}
     mwh = frame.mul(snapshot_weights(n, "generators", frame.index), axis=0).sum()
-    carrier = n.generators["carrier"].reindex(mwh.index).fillna("").astype(str)
-    # The names `n.statistics` groups by.
-    if "nice_name" in n.carriers.columns:
-        nice = n.carriers["nice_name"]
-        carrier = carrier.map(nice[nice.astype(bool)]).fillna(carrier)
+    # The names `n.statistics` groups by, so a plant has one row; "-" is its name for no carrier.
+    carrier = groupers.carrier(n, "Generator").reindex(mwh.index).fillna("-").astype(str)
     return {("Generator", str(c)): float(v) for c, v in mwh.groupby(carrier).sum().items()}
 
 

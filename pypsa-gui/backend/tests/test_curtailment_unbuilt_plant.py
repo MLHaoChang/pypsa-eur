@@ -157,3 +157,33 @@ def test_a_constant_availability_beside_a_profile_is_read_as_typed(
     frame = curtailment_frame(n)
     assert frame["geo"].tolist() == pytest.approx([curtailed] * HOURS)
     assert frame["pv"].tolist() == pytest.approx([0.0] * HOURS)
+
+
+def test_the_carrier_table_names_a_plant_as_the_statistics_do():
+    """One row per plant, with PyPSA's names: "-" without a carrier, the carrier itself without a display
+    name. Each hour stands for three."""
+    from services.results.carrier_kpis import compute_carrier_kpis
+
+    n = pypsa.Network()
+    n.set_snapshots(range(HOURS))
+    n.snapshot_weightings.loc[:, :] = 3.0
+    n.add("Carrier", ["solar", "wind"], nice_name=["Solar PV", ""])
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=1.5)
+    for k, (name, carrier) in enumerate(
+        (("pv", "solar"), ("wt", "wind"), ("plain", ""))
+    ):
+        n.add(
+            "Generator", name, bus="b", carrier=carrier, p_nom=1.0, marginal_cost=k + 1
+        )
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    out = compute_carrier_kpis(
+        n, result_df=lambda net, table, attr: getattr(net, table)[attr]
+    )
+    rows = {
+        r["carrier"]: r["curtailment_mwh"]
+        for r in out["rows"]
+        if r["component"] == "Generator"
+    }
+    assert set(rows) == {"Solar PV", "wind", "-"} and len(out["rows"]) == 3
+    assert rows["wind"] == pytest.approx(0.5 * HOURS * 3)
