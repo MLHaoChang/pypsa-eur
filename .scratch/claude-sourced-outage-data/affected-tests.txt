@@ -1,0 +1,24 @@
+# affected-tests 2026-12-22 12:59:48 130 files, 2 jobs
+tests/test_adequacy_critical_feeders_compose.py  PASS  25p 0f  26s
+tests/test_adequacy_bop.py  PASS  65p 0f  43s
+tests/test_adequacy_critical_feeders_rows.py  PASS  36p 0f  35s
+tests/test_adequacy_fmeca_http.py  PASS  21p 0f  29s
+tests/test_adequacy_lg13b_basis_refusal.py  PASS  80p 0f  54s
+tests/test_adequacy_link_supply.py  PASS  83p 0f  65s
+tests/test_adequacy_mc_sampled_fleet.py  PASS  40p 0f  39s
+tests/test_adequacy_maintenance_store.py  FAIL  120p 1f  77s
+tests/test_adequacy_ram.py  PASS  31p 0f  20s
+tests/test_adequacy_rbd.py  PASS  97p 0f  26s
+tests/test_adequacy_undrawn_pocket_bound.py  PASS  17p 0f  15s
+tests/test_adequacy_ram_inputs.py  FAIL  132p 1f  62s
+tests/test_asset_schema_units.py  PASS  29p 0f  23s
+tests/test_business_case_dc_preset_cells.py  PASS  5p 0f  34s
+tests/test_business_case_presets.py  PASS  91p 0f  38s
+tests/test_bess_requirement_pr2.py  PASS  107p 0f  116s
+tests/test_campus_du_draft.py  PASS  38p 0f  60s
+tests/test_catalogue_route.py  PASS  22p 0f  13s
+tests/test_contingency_dispatch_wiring.py  PASS  43p 0f  43s
+tests/test_campus_layout_pin.py  PASS  11p 0f  100s
+tests/test_dc21_gka64_fixes.py  PASS  40p 0f  34s
+tests/test_dc21_template_technology.py  PASS  7p 0f  13s
+tests/test_dc21_gka64_paths.py  PASS  12p 0f  37s
