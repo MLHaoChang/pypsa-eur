@@ -287,6 +287,21 @@ def test_a_project_file_of_another_shape_is_refused(hub, row, name, text):
     assert runs.UNREADABLE in err.value.detail["message"]
 
 
+def test_a_refusal_in_plain_text_while_the_project_is_read_is_the_same_409(
+    hub, row, monkeypatch
+):
+    def denied(*_a):
+        raise HTTPException(status_code=423, detail="a file is locked")
+
+    monkeypatch.setattr(runs, "saved_run_state", denied)
+    folder = project_registry.project_dir(row())
+    with pytest.raises(HTTPException) as err:
+        saved_solve.require(folder, "Hub")
+    assert err.value.detail["error_kind"] == "saved_solve_out_of_date"
+    check = {"state": "current", "network_sha256": "another", "solved": ["a", "b"]}
+    assert not saved_solve.same_solve(check, folder / "network.nc")
+
+
 def test_the_guided_studys_own_solve_is_recorded_as_current(tmp_path):
     """Its run stamp named the run, so the saved project is not judged; the file it read is recorded."""
     nc = tmp_path / ce.study_solve_file()
