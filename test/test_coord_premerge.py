@@ -68,7 +68,7 @@ GREEN = [
     ("completed", "success", "Unit"),
     ("completed", "skipped", "Docs"),
     ("completed", "success", "Changes"),
-    ("completed", "skipped", "GUI backend"),
+    ("completed", "success", "GUI backend"),
     ("completed", "skipped", "GUI frontend"),
 ]
 WORKFLOWS_DONE = [("Test", "completed", "success"), ("CodeQL", "completed", "success")]
@@ -638,6 +638,29 @@ def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
     res = run(clone, runs=[("completed", "success", "Unit")])
     assert res.returncode == 1
     assert "not created yet: Changes" in res.stdout
+
+
+@pytest.mark.parametrize(
+    "row, ok",
+    [
+        (("completed", "skipped", "GUI backend"), False),
+        (("completed", "success", "GUI backend (not run: changes unknown)"), False),
+        (
+            (
+                "completed",
+                "success",
+                "GUI backend (not run: no backend input changed)",
+            ),
+            True,
+        ),
+    ],
+)
+def test_a_backend_suite_that_did_not_run_is_no_pass(repos, row, ok):
+    remote, clone = repos
+    publish_pr(remote, {"a.py": "a2\n"})
+    res = run(clone, runs=[r for r in GREEN if r[2] != "GUI backend"] + [row])
+    assert (res.returncode == 0) is ok, res.stdout + res.stderr
+    assert ("not created yet: GUI backend" in res.stdout) is not ok
     assert "RESULT: blocked" in res.stdout
 
 

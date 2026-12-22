@@ -46,14 +46,34 @@ jobs:
             - 'pixi.toml'
             - 'pixi.lock'
             - '.github/workflows/test.yaml'
+          # Everything outside pypsa-gui/backend that the backend imports or its
+          # tests read. test/test_ci_backend_filter.py fails if one is missing,
+          # and names what is left out on purpose.
           gui_backend:
             - 'pypsa-gui/backend/**'
+            - 'gridspine/**'
+            - 'tests/gridspine/fixtures/**'
+            - 'pypsa-gui/.gitignore'
+            - 'pypsa-gui/CHATBOT.md'
+            - 'pypsa-gui/CONTEXT.md'
+            - 'pypsa-gui/build-macos.sh'
+            - 'pypsa-gui/gui-requirements.txt'
+            - 'pypsa-gui/pypsa-gui.spec'
+            - 'docs/superpowers/notes/2026-09-28-mvp1-s2-seed-rows-technology-data-v0.14.0.csv'
+            - 'docs/superpowers/research/2026-10-12-campus-asset-reference-costs.yaml'
+            - '.scratch/assistant-assurance/issues/22-workbook-mean-price-unweighted.md'
+            - '.scratch/assistant-assurance/issues/23-emissions-route-static-efficiency.md'
+            - '.scratch/gridspine-library-eu/build_dea_storage_battery.py'
+            - '.scratch/live-copilot/issues/08-release-evidence.md'
+            - '.scratch/live-copilot/issues/48-pending-delivery-report-undo-wire-rows.md'
+            - '.scratch/live-voice/application-coverage.md'
+            - '.scratch/live-voice/issues/05-workflow-validation.md'
+            - '.scratch/study-harness/issues/12c-readers.md'
             - '.scratch/library-gap-implementation/register/**'
             - '.scratch/library-gap-implementation/research/lg09_recipe.py'
             - '.scratch/library-gap-implementation/baseline/native-inventory.json'
             - '.scratch/gridspine-library-eu/source-register.json'
             - '.scratch/gridspine-library-research/terms/clearances.json'
-            - 'gridspine/templates/data/campus_assets.yaml'
             - 'pypsa-gui/tool-error-kinds.json'
             - 'pypsa-gui/tool-error-kinds.d/**'
             - 'pixi.toml'
@@ -66,6 +86,7 @@ jobs:
             - '.github/workflows/test.yaml'
           gui_journeys:
             - 'pypsa-gui/backend/**'
+            - 'gridspine/**'
             - 'pypsa-gui/frontend/**'
             - 'pixi.toml'
             - 'pixi.lock'
@@ -178,9 +199,11 @@ jobs:
   #                        (`--num-shards`/`--shard-id`, tests/_shard.py)
   #   gui-backend-qa       the pilot evaluation gate and the qa_*.py drivers,
   #                        once, beside the shards
-  #   gui-backend          "GUI backend", the check branch protection and the
-  #                        sessions look for: green only if every job above is,
-  #                        and green on its own when no backend file changed
+  #   gui-backend          "GUI backend", the check premerge.sh and the sessions
+  #                        look for: green only if every job above is. It has that
+  #                        name only when the suite ran. With no backend input
+  #                        changed it says "not run" instead of passing as a run
+  #                        (#3038 merged that way and broke master).
   gui-backend-tests:
     name: GUI backend shard ${{ matrix.shard }}/8
     needs: changes
@@ -289,7 +312,10 @@ jobs:
         pixi run gui-qa-drivers
 
   gui-backend:
-    name: GUI backend
+    name: >-
+      ${{ needs.changes.outputs.gui_backend == 'true' && 'GUI backend'
+      || needs.changes.outputs.gui_backend == 'false' && 'GUI backend (not run: no backend input changed)'
+      || 'GUI backend (not run: changes unknown)' }}
     needs: [changes, gui-backend-tests, gui-backend-qa]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -297,7 +323,7 @@ jobs:
     steps:
     - name: Skip - no backend changes
       if: needs.changes.result == 'success' && needs.changes.outputs.gui_backend != 'true'
-      run: echo "Skipping tests because no pypsa-gui/backend changes detected"
+      run: echo "Not run - this change touches no file the backend tests depend on"
 
     - name: Require every shard and the QA job
       if: needs.changes.result != 'success' || needs.changes.outputs.gui_backend == 'true'

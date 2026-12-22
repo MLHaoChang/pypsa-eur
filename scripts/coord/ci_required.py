@@ -15,6 +15,11 @@ must exist; once it has completed, "GUI backend" and "GUI frontend" must exist
 too (a job skipped for lack of changes still has a check run, and the Changes
 job's outputs are not in the check-runs API, so both are always required).
 
+"GUI backend" is that check's name only when the backend suite ran. When no
+backend input changed, the check says so in its name (``NOT_NEEDED``), and that
+is accepted in its place. A skipped "GUI backend" ran nothing, so it counts as
+missing.
+
     python3 scripts/coord/ci_required.py < runs.tsv
 """
 
@@ -22,6 +27,7 @@ import sys
 
 CHANGES = "Changes"
 AFTER_CHANGES = ("GUI backend", "GUI frontend")
+NOT_NEEDED = "GUI backend (not run: no backend input changed)"  # test.yaml's name
 
 
 def missing(runs):
@@ -34,7 +40,12 @@ def missing(runs):
         return [CHANGES]
     if by_name[CHANGES][0] != "completed":
         return list(AFTER_CHANGES)
-    return [n for n in AFTER_CHANGES if n not in by_name]
+    present = set(by_name)
+    if by_name.get("GUI backend", ("", "", ""))[1] == "skipped":
+        present.discard("GUI backend")
+    if NOT_NEEDED in present:
+        present.add("GUI backend")
+    return [n for n in AFTER_CHANGES if n not in present]
 
 
 def main():

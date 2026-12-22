@@ -49,6 +49,32 @@ def test_all_present():
     assert ci.missing(run("Changes", "GUI backend", "GUI frontend")) == []
 
 
+def test_a_skipped_backend_check_is_missing():
+    runs = run("Changes", "GUI frontend") + [("completed", "skipped", "GUI backend")]
+    assert ci.missing(runs) == ["GUI backend"]
+
+
+def test_a_failed_backend_check_is_present():
+    # premerge and ciwait report it as failed; it must not also read as missing.
+    runs = run("Changes", "GUI frontend") + [("completed", "failure", "GUI backend")]
+    assert ci.missing(runs) == []
+
+
+def test_not_needed_stands_in_for_the_backend_suite():
+    assert ci.missing(run("Changes", "GUI frontend", ci.NOT_NEEDED)) == []
+    unknown = "GUI backend (not run: changes unknown)"
+    assert ci.missing(run("Changes", "GUI frontend", unknown)) == ["GUI backend"]
+
+
+def test_the_template_copy_is_the_same_file():
+    copy = (
+        Path(__file__).parents[1] / "templates/agent-coordination/files/scripts/coord"
+    )
+    assert (copy / "ci_required.py").read_text() == (
+        COORD / "ci_required.py"
+    ).read_text()
+
+
 def test_cli_reads_tsv():
     out = subprocess.run(
         ["python3", str(COORD / "ci_required.py")],
