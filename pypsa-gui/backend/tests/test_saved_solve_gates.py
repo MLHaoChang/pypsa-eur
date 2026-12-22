@@ -13,7 +13,7 @@ import json
 import time
 import uuid
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pandas as pd
 import pypsa
@@ -525,7 +525,7 @@ def test_a_check_that_names_another_organizations_network_never_opens_it(
 ):
     """A check file can come in a bundle: naming another organization's network must not say whether it matches."""
     db, user = user_and_db
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     other = Organization(id=uuid.uuid4(), name="Other Org", created_at=now)
     db.add(other)
     db.flush()
