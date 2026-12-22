@@ -72,6 +72,17 @@ def test_real_assets_resolve(real_dist_client):
         assert real_dist_client.get(asset).status_code == 200, asset
 
 
+def test_real_assets_are_compressed_and_cached(real_dist_client):
+    """The build wrote the `.gz` files, and its names match the hash pattern."""
+    names = [p.name for p in (_REAL_DIST / "assets").iterdir() if p.suffix in (".js", ".css")]
+    assert names
+    for name in names:
+        r = real_dist_client.get(f"/assets/{name}", headers={"Accept-Encoding": "gzip"})
+        assert r.headers.get("content-encoding") == "gzip", name
+        assert r.content == (_REAL_DIST / "assets" / name).read_bytes(), name
+        assert "immutable" in r.headers["cache-control"], name
+
+
 def test_full_local_journey(real_dist_client):
     assert real_dist_client.get("/api/health").json()["auth_enabled"] is False
     assert real_dist_client.get("/api/projects/").status_code == 200

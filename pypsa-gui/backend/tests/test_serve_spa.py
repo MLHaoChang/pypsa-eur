@@ -14,12 +14,16 @@ frontend/dist: the real one has content-hashed asset names that change on every
 build, and depending on a build artifact would make these tests fail on a clean
 checkout.
 """
+import gzip
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
 import local_mode
 import main
 import settings as settings_module
+import static_gate
 
 
 @pytest.fixture
@@ -204,3 +208,192 @@ def test_entry_under_refuses_descending_through_a_file(dist):
 
 def test_head_is_supported(local_spa_client):
     assert local_spa_client.head("/projects").status_code == 200
+
+
+# ── Compressed and cached assets ────────────────────────────────────────────
+
+APP_JS = "/assets/spa-B7rHIZCa.js"
+SOURCE = b"console.log('app');" * 200
+YEAR = "public, max-age=31536000, immutable"
+
+
+def _vary(response) -> set[str]:
+    return {name.strip() for name in response.headers.get("vary", "").split(",")}
+
+
+@pytest.fixture
+def built(dist):
+    """The app script as the build leaves it: the file and its `.gz`."""
+    script = dist / APP_JS.lstrip("/")
+    script.write_bytes(SOURCE)
+    script.with_name(script.name + ".gz").write_bytes(gzip.compress(SOURCE))
+    return script
+
+
+@pytest.mark.parametrize("header, expected", [
+    ("gzip, deflate, br, zstd", True),
+    ("GZIP", True),
+    ("br;q=1.0, gzip;q=0.8", True),
+    ("*", True),
+    ("", False),
+    ("identity", False),
+    ("br", False),
+    ("gzip;q=0", False),
+    ("gzip; q=0.000", False),
+    ("*, gzip;q=0", False),
+    ("gzip;q=high", False),
+    ("x-gzipped", False),
+])
+def test_accepts_gzip(header, expected):
+    assert static_gate.accepts_gzip(header) is expected
+
+
+def test_the_compressed_file_is_served_to_a_browser_that_takes_it(local_spa_client, built):
+    r = local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip, deflate, br"})
+    assert r.status_code == 200
+    assert r.headers["content-encoding"] == "gzip"
+    assert int(r.headers["content-length"]) == len(gzip.compress(SOURCE))
+    assert r.content == SOURCE  # httpx decodes it, as a browser does
+    assert r.headers["content-type"].startswith("text/javascript")
+    assert "Accept-Encoding" in _vary(r)
+    assert r.headers["cache-control"] == YEAR
+
+
+@pytest.mark.parametrize("accept", ["identity", "br", "gzip;q=0"])
+def test_the_plain_file_is_served_to_any_other_client(local_spa_client, built, accept):
+    r = local_spa_client.get(APP_JS, headers={"Accept-Encoding": accept})
+    assert "content-encoding" not in r.headers
+    assert int(r.headers["content-length"]) == len(SOURCE)
+    assert r.content == SOURCE
+    # Without Vary here too, a shared cache would hand this copy to everyone.
+    assert "Accept-Encoding" in _vary(r)
+    assert r.headers["cache-control"] == YEAR
+
+
+def test_a_build_without_compressed_files_still_works(local_spa_client, built):
+    built.with_name(built.name + ".gz").unlink()
+    r = local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.content == SOURCE
+    assert "content-encoding" not in r.headers
+
+
+@pytest.mark.parametrize("accept", ["gzip", "identity"])
+def test_head_matches_get(local_spa_client, built, accept):
+    headers = {"Accept-Encoding": accept}
+    get = local_spa_client.get(APP_JS, headers=headers)
+    head = local_spa_client.head(APP_JS, headers=headers)
+    assert head.status_code == 200 and head.content == b""
+    for name in ("content-length", "content-type", "content-encoding", "etag", "vary", "cache-control"):
+        assert head.headers.get(name) == get.headers.get(name), name
+
+
+@pytest.mark.parametrize("accept", ["gzip", "identity"])
+def test_a_range_is_cut_from_the_file_a_full_request_gets(local_spa_client, built, accept):
+    stored = gzip.compress(SOURCE) if accept == "gzip" else SOURCE
+    with local_spa_client.stream(
+        "GET", APP_JS, headers={"Accept-Encoding": accept, "Range": "bytes=10-19"}
+    ) as r:
+        body = b"".join(r.iter_raw())
+    assert r.status_code == 206
+    assert body == stored[10:20]
+    assert r.headers["content-range"] == f"bytes 10-19/{len(stored)}"
+    assert r.headers.get("content-encoding") == ("gzip" if accept == "gzip" else None)
+    assert "Accept-Encoding" in _vary(r)
+
+
+def test_a_resumed_download_never_joins_the_two_files(local_spa_client, built):
+    """A client holding compressed bytes that then asks for the plain file's
+    rest gets the whole file, because the ETags differ."""
+    etag = local_spa_client.head(APP_JS, headers={"Accept-Encoding": "gzip"}).headers["etag"]
+    r = local_spa_client.get(
+        APP_JS, headers={"Accept-Encoding": "identity", "Range": "bytes=10-", "If-Range": etag}
+    )
+    assert r.status_code == 200 and r.content == SOURCE
+
+
+@pytest.mark.parametrize("accept", ["gzip", "identity"])
+def test_an_unchanged_asset_revalidates_to_304(local_spa_client, built, accept):
+    headers = {"Accept-Encoding": accept}
+    etag = local_spa_client.get(APP_JS, headers=headers).headers["etag"]
+    r = local_spa_client.get(APP_JS, headers={**headers, "If-None-Match": etag})
+    assert r.status_code == 304 and r.content == b""
+    assert "content-encoding" not in r.headers
+    assert "Accept-Encoding" in _vary(r) and r.headers["cache-control"] == YEAR
+
+
+def test_the_gz_file_is_not_a_page_of_its_own(local_spa_client, built):
+    assert local_spa_client.get(f"{APP_JS}.gz").status_code == 404
+
+
+def test_a_compressed_symlink_out_of_the_assets_is_refused(local_spa_client, built, tmp_path):
+    secret = tmp_path / "secret.gz"
+    secret.write_bytes(gzip.compress(b"secret"))
+    packed = built.with_name(built.name + ".gz")
+    packed.unlink()
+    packed.symlink_to(secret)
+    r = local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip"})
+    assert r.content == SOURCE and "content-encoding" not in r.headers
+
+
+def test_encoded_traversal_is_refused_with_gzip(local_spa_client, built, dist):
+    (dist.parent / "outside.js").write_bytes(SOURCE)
+    (dist.parent / "outside.js.gz").write_bytes(gzip.compress(SOURCE))
+    for path in ("/assets/%2e%2e/%2e%2e/outside.js", "/assets/..%2f..%2foutside.js"):
+        r = local_spa_client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert r.status_code == 404, path
+
+
+def test_only_hashed_names_are_kept_for_a_year(local_spa_client, dist):
+    for folder in ("fonts", "img"):
+        (dist / folder).mkdir()
+    (dist / "fonts" / "inter-latin-wght-normal.woff2").write_bytes(b"font")
+    (dist / "img" / "login-bg.jpg").write_bytes(b"image")
+    for path, expected in {
+        "/fonts/inter-latin-wght-normal.woff2": "no-cache",
+        "/img/login-bg.jpg": "no-cache",
+        "/brand.css": "no-store",
+        "/assets/spa.js": "no-store",
+    }.items():
+        r = local_spa_client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == expected, path
+        again = local_spa_client.get(path, headers={"If-None-Match": r.headers["etag"]})
+        assert again.status_code == 304, path
+
+
+def test_a_missing_asset_is_not_cached(local_spa_client):
+    r = local_spa_client.get("/assets/spa-AAAAAAAA.js", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 404 and "cache-control" not in r.headers
+
+
+def test_an_api_response_is_not_compressed(local_spa_client):
+    r = local_spa_client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and "content-encoding" not in r.headers
+
+
+def test_an_update_never_mixes_old_and_new_files(local_spa_client, built, dist):
+    """
+    A browser that used the old version comes back after an update. It may keep
+    only files whose names change with their content, so the page and brand.css
+    come from the new version, and the old script's name is gone, not reused.
+    """
+    page = dist / "spa.html"
+    page.write_text(f'<script src="{APP_JS}"></script>', encoding="utf-8")
+    old_css = local_spa_client.get("/brand.css")
+    for path in ("/", "/projects", "/brand.css"):
+        assert local_spa_client.get(path).headers["cache-control"] == "no-store", path
+
+    new_js = "/assets/spa-Zz_9-xY1.js"
+    built.unlink()
+    built.with_name(built.name + ".gz").unlink()
+    (dist / new_js.lstrip("/")).write_text("new", encoding="utf-8")
+    page.write_text(f'<script src="{new_js}"></script>', encoding="utf-8")
+    css = dist / "brand.css"
+    css.write_text("html{}", encoding="utf-8")  # the same length as before
+    stat = css.stat()
+    os.utime(css, (stat.st_atime, stat.st_mtime + 60))
+
+    html = local_spa_client.get("/projects").text
+    assert new_js in html and APP_JS not in html
+    r = local_spa_client.get("/brand.css", headers={"If-None-Match": old_css.headers["etag"]})
+    assert r.status_code == 200 and r.text == "html{}"
+    assert local_spa_client.get(APP_JS, headers={"Accept-Encoding": "gzip"}).status_code == 404

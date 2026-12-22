@@ -1,6 +1,6 @@
 # Compress and cache the frontend files
 
-Status: needs-triage
+Status: ready-for-human
 Type: task
 
 The server sends no compression and no `Cache-Control` for the built frontend (`pypsa-gui/backend/main.py:1736,1831,1845,1863`). The main script is 5.88 MB, or 1.69 MB with gzip.
@@ -27,6 +27,21 @@ API responses would shrink too: the largest goes from 1.92 MB to 0.45 MB for 10 
 ## Done when
 
 - A first load at 20 Mbit/s is under 1.5 s, and a load on the same machine is no slower than now.
+
+## Built
+
+Median of 7 loads of the project list, before and after in turn on one machine:
+
+| | Before | After |
+| --- | --- | --- |
+| Bytes, first load | 6.06 MB | 1.83 MB |
+| First load, 20 Mbit/s and 40 ms | 3.06 s | 1.24 s |
+| First load, same machine | 0.51 s | 0.49 s |
+| Repeat load, 20 Mbit/s and 40 ms | 0.50 s | 0.56 s |
+
+- The repeat load is slower because the page and `/brand.css` are now fetched every time. Before, a browser could keep both after an update.
+- `/brand.css` is `no-store`: with `no-cache`, the back button paired an updated page with the old styles (seen in Chromium).
+- A window left open across an update still fails to load a part it had not opened yet, as before. It never gets a new file in its place.
 
 Size: S.
 

@@ -25,6 +25,8 @@ code IS the backend — so the parameter collapses to `local_mode`.
 """
 from __future__ import annotations
 
+import re
+
 SPA = "spa.html"
 LOGIN = "index.html"
 
@@ -39,6 +41,41 @@ _ASSET_FILES = ("/brand.css",)
 ANON_SPA_PATHS = frozenset({"/set-password", "/reset-password"})
 
 Decision = tuple[str, str]
+
+IMMUTABLE = "public, max-age=31536000, immutable"
+NO_STORE = "no-store"
+
+# Vite's `[name]-[hash].[ext]`, whose hash is eight base64url characters.
+_HASHED_NAME = re.compile(r"-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$")
+
+
+def asset_cache_control(path: str) -> str:
+    """For a file under /assets: a year if its name changes with its content."""
+    return IMMUTABLE if _HASHED_NAME.search(path) else unhashed_cache_control(path)
+
+
+def unhashed_cache_control(path: str) -> str:
+    """
+    For a file that keeps its name across versions, such as /brand.css.
+
+    Styles and scripts must match the page, so they are never kept: on the back
+    button browsers reuse a `no-cache` copy without asking, which paired an
+    updated page with the old brand.css. Fonts, images and models are kept but
+    checked on every load.
+    """
+    return NO_STORE if path.endswith((".css", ".js")) else "no-cache"
+
+
+def accepts_gzip(accept_encoding: str) -> bool:
+    """Whether an Accept-Encoding header allows gzip. `gzip;q=0` refuses it."""
+    weights: dict[str, float] = {}
+    for item in accept_encoding.lower().split(","):
+        coding, _, weight = item.partition(";")
+        try:
+            weights[coding.strip()] = float(weight.strip().removeprefix("q=") or 1)
+        except ValueError:
+            weights[coding.strip()] = 0.0
+    return weights.get("gzip", weights.get("*", 0.0)) > 0
 
 
 def is_static_asset(path: str) -> bool:

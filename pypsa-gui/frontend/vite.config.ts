@@ -12,6 +12,7 @@ import { searchForWorkspaceRoot } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { authHtmlGatePlugin } from './vite.auth-gate'
+import { gzipAssetsPlugin } from './vite.gzip'
 import type { Plugin } from 'vite'
 
 /** Dev-only pause so a results walk can show each tab. Not part of the build. */
@@ -37,7 +38,7 @@ function pacePlugin(): Plugin {
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
-  plugins: [pacePlugin(), react(), tailwindcss(), authHtmlGatePlugin()],
+  plugins: [pacePlugin(), react(), tailwindcss(), authHtmlGatePlugin(), gzipAssetsPlugin()],
   appType: 'mpa',
   build: {
     rollupOptions: {
@@ -60,6 +61,7 @@ export default defineConfig({
       'src/**/*.test.ts',
       'src/**/*.test.tsx',
       'vite.auth-gate.test.ts',
+      'vite.gzip.test.ts',
       'brand.theme.test.ts',
     ],
   },
