@@ -4,7 +4,7 @@
 # Switches in the campus electrical model: plan
 
 Status: needs-triage (waiting for the GridSpine gatekeeper's GO)
-Owner rules: SWITCHING-1, -2 and **-3** (22 December). SWITCHING-3 is newer than `03-switching.md` @223eb022: its conditions 22, 23, N15 and N16 still say that a remote switch adds no interruption.
+Owner rules: SWITCHING-1, -2 and **-3** (22 December). The new text of conditions 22, 23, 26, N15 and N16 is proposed in `03-switching.md` @913724df and waits for both gatekeepers.
 Review: GK GridSpine, UX (editor), Security (file fields)
 Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
 
@@ -57,7 +57,7 @@ campus:
 
 - **Interlocks name transformers and cables too.** The usual rule is "two incomers and the coupler, never all three closed". A list of switches alone cannot say it. Allowed parallel operation is the absence of an interlock.
 - **A transfer switch is one element with two contacts** that are never closed together. In the net it is two bus-bus switches, `TS-1~1` and `TS-1~2`. Those names can be 14 characters long: no export may cut them so that the two become equal.
-- **Two optional fields per load** (SWITCHING-3), beside its power: `ride_through_s`, the longest interruption it survives, and `restart_time_h`, the name process units already use. Both carry a source. An empty restart time stays empty and is not counted.
+- **Three optional fields on units, not in the `switches` block** (SWITCHING-3): per load `ride_through_s`, the longest interruption it survives, and `restart_time_h`, the name process units already use; per battery `takes_over_without_gap`, true or false. The numbers carry a source. Left out, each stays missing: every interruption counts, restart is not counted, the battery does not bridge, and each is listed.
 - `ik_rated_ka` has the name the buses already use.
 - **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
 - **A missing test interval stays missing** in the file and in `campus.switches`. It is never stored as 0.
@@ -72,7 +72,7 @@ campus:
 | `switching_time_s`, remote | 0.1 s | ABB, 30 ms High Speed Transfer System, product description, p. 5: under 100 ms in total with conventional breakers and automatic transfer. The same document gives 30 ms for its fast system. |
 | `failure_rate_per_year`, `repair_time_h` | 0.0036 per year, 83 h | IEEE Std 493-1980 Table 24, the row `BOP_LIBRARY["mv_switchgear"]` holds. A test keeps the two equal. |
 | `manual_minutes`, offered by the editor | 60 min | engineering judgement: I could not open a public source |
-| `ride_through_s` of a load | 0.02 s | ITI (CBEMA) curve application note, section 3.6: an interruption "may last up to 20 milliseconds". It covers IT equipment on 120 V, 60 Hz systems, so for any other load or voltage it is carried over, and the label says so. Read in a reproduction on powerquality.blog, not at the publisher. |
+| `ride_through_s` of a load | none stored; the editor offers 0.02 s for computer load | ITI (CBEMA) curve application note, section 3.6: an interruption "may last up to 20 milliseconds". It covers IT equipment on 120 V, 60 Hz systems; the label says so. Read in a reproduction on powerquality.blog, not at the publisher. The file does not say which load is computer load, so the value is never filled in unasked. |
 
 | `monitored_share` | 0 | condition 16 |
 | `test_interval_years` | none | I have no sourced default. Condition 24 then uses a chance of 0.01 per demand, `bop.PROTECTION_FAIL_TO_TRIP_PROB`. |
@@ -90,7 +90,8 @@ Also refused, from the security review:
 - Counts, checked before any loop over names: more than 64 switches, 32 interlocks, or 32 members in one interlock.
 - A transfer switch whose `source_buses` are not two different buses, or include the load bus; a source bus named `open`.
 - `kind`, `control`, `normal_position` or a member that is not text (YAML reads an unquoted `on` or `no` as true or false); `max_closed` that is not a whole number, `true` and `2.0` included; an interlock name that fails the name check or is taken.
-- Times, rates and repair above an upper bound per field, so that rate x repair stays finite.
+- Times, rates, repair, test interval, ride-through and restart above an upper bound per field, so that rate x repair and rate x interval stay finite.
+- `sync_check` or `takes_over_without_gap` that is not true or false; a `control_group` that is not text or fails the name check.
 - A refusal names the field and shows a shortened value, never the whole input.
 
 A file without `manual_minutes` for a manual switch is refused; the editor fills in the 60 minutes, labelled, when the user picks manual. That satisfies both the owner (a labelled default) and the gatekeeper (never a silent 0).
@@ -100,7 +101,7 @@ A file without `manual_minutes` for a manual switch is refused; the editor fills
 - **Every switch that operates, remote or manual, interrupts the load that is dead or cut** for its switching time: from the fault until supply is back, a person's decision included. The time counts in hours and energy, and as one event in the outage frequency.
 - **Not counted:** an interruption no longer than the load's `ride_through_s`, and load that a UPS, or a battery that takes over without a gap, carries for the whole time.
 - **Restart is not included** unless entered, and the result says so. Very short interruptions are shown apart from long ones.
-- **What bridges a load, from data that exist:** a UPS names its loads (`it_load`). For a battery the file has no statement that it takes over without a gap. Until the gatekeepers rule, only a UPS counts as bridging.
+- **What bridges a load:** a UPS that names it (`it_load`), or a battery at its bus with `takes_over_without_gap: true`, each with power and energy for the whole time.
 - **Switch that fails to operate:** no relief. The state counts as without it.
 - **Two ways to fail, counted once:** out of service (under repair) and failing on demand while in service, by condition 24. Failures count as unnoticed until the next test or demand, except the monitored share.
 - **No unnoticed failures, no test interval needed:** with a failure rate of 0, or all failures monitored, the chance on demand is 0, and the result says so.
@@ -189,7 +190,7 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - No name or default of one site type in the code or the texts (GENERIC-1); one campus without a data centre in the tests.
 - Export and re-import: PowerFactory, PSS/E, campus file.
 - Condition 26 with 0.01 failures per year, one year and 50 h: 0.004983 on demand, 0.0050405 with the repair share. No interval: 0.01, never 0. Rate 0 or all monitored: 0 without an interval. Very small values stay exact.
-- A load without the new fields gives the same bytes as today; 0.02 s appears as an assumed value only when the campus has switches.
+- A load without the new fields gives the same bytes as today; the missing values are listed only when the campus has switches.
 - Every refusal by name. Every reader in the table with one closed and one open switch.
 
 ## Interface for the later packages
@@ -197,7 +198,7 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - `campus.switches`: one row per switch, the field names above, each number with its source.
 - `failure_on_demand(row)`, `out_of_service(row)`: see the library section.
 - `switching_time_h(row)`: one time in hours for remote and manual, so that no reader converts units itself.
-- `campus.load_interruption`: per load `ride_through_s` and `restart_time_h`, each with its source.
+- `campus.load_interruption`: per load `ride_through_s` and `restart_time_h`, each with its source, missing where not entered; and the batteries that take over without a gap.
 - `interlocks_hold(campus, position, out=())`: the test for one position, for each step of a sequence. The order of the steps is P3b's.
 - `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order. **All or a refusal, never a shortened list:** above 1,024 positions or 100,000 tried combinations it refuses, naming the campus, the limit and `max_operations` as the way out. A transfer switch counts as three positions.
 - `with_position(campus, position)`: a copy of the campus in that position, for the same load flow and fault level as the base.
@@ -209,6 +210,4 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 
 1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
 2. **Entered `failure_on_demand`** (GK GridSpine): condition 24 has no such case. Proposed: an entered value replaces only the chance on demand; the share of time under repair stays beside it.
-3. **Battery without a gap** (gatekeepers): is a grid-forming battery on the same board enough, or does the file need a field for it? Recommended: a field, false when left out, because grid-forming alone does not say that the board is separated from the fault fast enough.
-
 Answered: field names and interface (planning lead, 22 December); limits and values (Security, 22 December); remote switching time (SWITCHING-3, 22 December).
