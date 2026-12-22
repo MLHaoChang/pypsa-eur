@@ -254,7 +254,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const reliabilityLine = studyReliability != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
     ? [`${verdictWord(studyVerdict)}: ${studyReliability}${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}`,
-      solveReliability && `In the dispatch solve: ${solveReliability}`].filter(Boolean).join(' · ')
+      // With no dispatch solve of the project's own, the figure is the study's solve's.
+      solveReliability && `In ${fromStudy ? "the study's" : 'the dispatch'} solve: ${solveReliability}`].filter(Boolean).join(' · ')
     : solveReliability ?? studyReliability
 
   // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).

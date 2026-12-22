@@ -395,6 +395,20 @@ describe('the Summary card rows (W10 R1)', () => {
       .toMatch(/Not certified: .*44\.4 h\/yr.*goal 3 h\/yr.*In the dispatch solve: .*unserved of .* allowed/))
   })
 
+  // Expert audit 01: with no dispatch solve, the unserved energy is the study's solve's, and is named so.
+  it('names the study\'s solve as the source of the unserved energy under the verdict', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getStatus.mockResolvedValue({ status: 'completed', condition: 'optimal', objective: 7.7e6, solve_time: 3.4, dispatch: 'none' })
+    api.getObjectiveDecomposition.mockResolvedValue({ served_from: 'study' })
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false, summary: { verdict: 'fail', mc_lole_h_per_year: 44.42, target_lole_h: 3 } })
+    api.getAdequacy.mockResolvedValue({ target: { system: { achieved_ens_mwh: 0, cap_mwh: 382.44 } } })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toContain("In the study's solve: "))
+  })
+
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
     api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })
