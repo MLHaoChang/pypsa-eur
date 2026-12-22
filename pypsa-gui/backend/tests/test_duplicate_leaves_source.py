@@ -150,6 +150,27 @@ def test_saving_the_open_project_keeps_its_chat(world, client, params):
         assert (source / file).read_text(encoding="utf-8") == text
 
 
+@pytest.mark.parametrize("params", [{}, {"rebind": True}])
+def test_saving_an_imported_network_under_its_own_name_keeps_the_chat(
+    world, client, params
+):
+    """A file import unbinds the session, and Save then asks for a name."""
+    source, name = world["path"], source_name(world)
+    for file, text in CHAT.items():
+        (source / file).write_text(text, encoding="utf-8")
+    assert client.get(f"/api/projects/{name}").status_code == 200
+    exported = (source / "network.nc").read_bytes()
+    imported = client.post(
+        "/api/io/import/netcdf", files={"file": ("edited.nc", exported)}
+    )
+    assert imported.status_code == 200, imported.text
+    assert client.get("/api/network/meta").json()["loaded_project"] is None
+    saved = client.post(f"/api/projects/{name}", params=params)
+    assert saved.status_code == 200, saved.text
+    for file, text in CHAT.items():
+        assert (source / file).read_text(encoding="utf-8") == text
+
+
 def source_name(world):
     with world["session_local"]() as db:
         return db.get(Project, uuid.UUID(str(world["project"]))).name
