@@ -45,38 +45,40 @@ Order: PR 1 = E4-02 + E4-03 (GO), PR 2 = E4-01 (GO), PR 3 = E4-04 (send the plan
 - H4. Name the statistical method at 1 and 2 events. At most 5 % wrong certificates over 300 seeds; add a fleet with storage and one with a common cause.
 - H5. Words: "no shortfall seen, up to X hours possible"; a proven result says it is proven by the table.
 
-## State of PR 1
+## State of PR 1 (second hand-off, 22 December)
 
-Gatekeeper: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh. UX: UX (63).
+Gatekeeper: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh. UX: UX (63), session_01G7qCunPtuR2hUjVecTMxPV. No PR yet, no OKs.
 
-Engine, done: float64 sums, `MCInputs.step_h`, `step_clock`, F1's hazards, the step in every dispatch and chain, `baseline_key` (F9), `clock` on the MC, EH certification, front and both loop payloads, grid units, events and feeders named in the step note.
-**Engine, not done: the new count above.** The code still counts a short step whole (`mc.py` `_simulate_blocks` and `_dispatch`, `mc_zonal.py`), and `test_adequacy_mc_step_and_rounding.py` still expects 9 h for 40 MWh at 3 h.
+### Built
 
-The four 32-bit pins, shown to be rounding alone:
-- With only the float32 accumulators put back into the new code (five casts in `mc.py`, one in `mc_zonal.py`), all four tests pass on master's pins.
-- `test_adequacy_rbd`, `test_adequacy_common_cause`, `test_adequacy_profiled_units`: every value equals master's exactly, only the dtype differs. Master's digests are kept, taken on the values as float32, with a check that the cast loses nothing.
-- `b5` golden: every LOLE figure is equal; per-draw EUE moves by at most 1.7e-5 MWh, the trace sums by at most 6.1e-5. The JSON is written again.
-- `repro/e4/pinned_cases_dump.py` writes the arrays; run it on both trees and compare.
+- The count of a short step: `mc._hours_without_supply` (closed form, exact for the energies `_dispatch` gives), used by `_simulate_blocks`, `_PocketRun` and `mc_zonal`. Whole-hour axes (`step_h is None`) take the old code path. In the two-area engine the hub's and the grid's batteries count together, the grid's through the Link's headroom. Hub and pocket short in one step: the longer time, since both end with the step.
+- Hand-calculated tests for one store (8 h, 9 h, 7.5 h and 8 h cases), two stores against 1-minute steps, a mixed axis, efficiency, weights, pockets (single and two-area) and hub plus grid battery. `test_adequacy_mc_step_and_rounding.py` passed as a whole file.
+- `corrected_since_study` (with `corrected_since_text`) is its own field, sent only when true; `edited_since_study` is master's again. `study_state.corrected_since`, `corrected_since_field`; `engine_revision.CORRECTED_TEXT`, `corrected_fields`; `frontend/src/utils/correctedStudy.ts`. Readers changed: `/eh_study`, `/eh_front`, the export, the review (chat reads the same), `report_freshness`, FMEA rows, workbook FMEA note and verdict line, front words, grid readiness LOLE row, provenance graph, `run_gates`, project compare; screens: Results card, reliability tile, greeting, RamSummary, SummaryTab, FMEA tab, FrontView, Expert export line (now also shown when no later solve cleared the report).
+- Left on edits only, on purpose: what reads the study's own LP solve (`study_solve`, `studyEditedReason`, the Summary's study-solve line), which the correction does not touch; and MC, loop and `front` records, which live in memory only.
+- `test_a_weak_grid_study_on_a_network_with_an_import_link_reads_current`: cause found. Its record had no revision number and its Link has outage data, so it was rightly marked as unproven. The fixture stands for a study of today's runner, so it now carries the number; the file passes.
+- A1 to A3 are built. A2's second sentence is true: PyPSA's storage balance uses `snapshot_weightings.stores` as the step's hours.
 
-F6: `repro/e4/highs_sizes.py`, 58 random least-cost solves (29 simplex, 29 IPM, no storage): worst shortfall 0.0 MW, no run with LOLE. `SHORTFALL_TOL` stays.
-F7: other readers of the chains. `rbd.py`, `common_cause.py` (closed forms and RBD sampling on their own 1 h clock), `eh_stages.py`, `eh_study.py`, `mc_loop_runner.py` (the refusal check only). `dc_backup.py` uses none. `reduce_year`'s network is not sampled by any MC caller found.
-F8: `services/adequacy/engine_revision.py`. Only the EH study record is kept on disk (`eh_study_record`, with `eh_reference_design_report` and `eh_front` read beside it); MC, loop, frontier and front records and the campaign log live in memory. Not checked: saved report documents, workbook files, decision studies, run evidence, project snapshots beyond the same pickle.
+### To send to GK A2 (7) (not sent)
 
-UX (63)'s verdict, 22 December, not built yet (the screen has the words first proposed):
-- A1: "The time steps are 3 h long, so a step with any shortfall counts as 3 hours of lost load." This was written for the old count and needs new words for rule 6 above, agreed by GK A2 (7) and UX.
-- A2: "Batteries and repairs run in steps of 1 h here. The solve counted each step as 52 h for the batteries, so the two can differ." UX asks to check that the second sentence is true for the LP.
-- A3: "Repairs of “gen-1” and “gen-2” are shorter than the 3 h step. Each of their outages lasts at least one step here, and their total outage time is unchanged." One unit: "The repair of “gen-1” is shorter than the 3 h step. Each of its outages lasts at least one step here, and its total outage time is unchanged." Five names, then "and N more".
-- B1: "An app update corrected the reliability calculation after this study ran, so its verdict and expected shortfall may be wrong. Run the study again to refresh." If the design was chosen from these figures: "so its verdict, its expected shortfall and the design chosen from them may be wrong".
-- B2: "Out of date: an app update corrected the reliability calculation after the study ran. Run the study again for a current export. The JSON file notes this too." Only if the JSON carries the cause.
-- B3: "An app update corrected the reliability calculation after the study ran. Run the study again to refresh."
-- B4: "An app update corrected the reliability calculation after the last study ran. Run the study again in Hub design."
-- The cause is its own field; `edited_since_study` must NOT read true for a correction. The code does the opposite today (`study_state.edited_since` returns True), so the gates that refuse on it need the new field as well.
-- Every reader shows the right cause, or only "out of date": `EditedSinceStudyBanner`, `studyEditedReason` in `NotSolved.tsx`, `FrontView`, `RamSummary`, the FMEA source words, the Summary, `grid_readiness.py`, `views_adequacy.py`, the assistant's answers. Both true: show the correction, one line.
-- Stored MC and loop results: "An app update corrected the reliability calculation after this run, so its figures may be wrong. Run it again to refresh." A stored front: the same with "this study".
-- Tests: one per cause, both together, a study proved unaffected, one parity test of the sentence across UI, chat and export.
-- Shots (.small.png): MC panel with A1 and A3 (Expert, light); certification block with A1; Guided Results with B1 and the tile (light and dark); Expert study panel with B2.
+1. Random check, 150 cases of 1 to 3 stores, 12 h, against 1-minute steps (difference in LOLE h, mean / min / max). One store: 3 h and 15 min steps exact. Two stores: 3 h +0.078 / -0.085 / +2.000, 1 h +0.382 / 0 / +0.992, 15 min +0.009 / -0.003 / +0.130. Three stores: 3 h +0.152 / -0.092 / +1.367, 1 h +0.273 / -0.503 / +1.464, 15 min +0.010 / -0.014 / +0.075. EUE differs too, at 3 h by up to +2.8 (two) and +5.9 MWh (three). The cause is the dispatch order, fixed once per step, not the count: the count is exact for the energies given, but NOT an upper bound against finer steps (rule 4). Question: accept, or run steps with two or more stores in shorter parts.
+2. Readers of a count of short steps. `resolution_floor_h` is now the worth of one whole short step in one draw; a part step can leave less, so the gates that refuse below it are on the safe side. `event_hours` keeps its floor of one whole step at the heaviest weight, also on the safe side. `lole_verdict` and ELCC only compare hours. No event count or hours per event exists in the engine yet (PR 3). The text "the smallest shortfall it can show" in `eh_review` is strictly true only for whole steps.
 
-Tests: `affected-tests.txt` was taken while files were being edited. Of its 6 FAIL lines, the 3 pin files pass after their change (not run again as whole files), `test_lc06_d12_zonal_mc` passes on a rerun, `test_provenance_graph_eh_study::test_a_weak_grid_study_on_a_network_with_an_import_link_reads_current` still fails (a study with an import Link now reads stale; cause not looked at), and `test_lc40b_reader_stale` ran into a 110 s limit without a result. The benchmark, ELCC, loop, energy-hub and root adequacy tests need a run on the final code.
+### To send to UX (63) (not sent)
 
-Still to do: the above; new tests broken on purpose one by one; tests for the front, loop, certification, evidence and export fields and for `StepClockNote`; mutants; mp-code-review; release note; prepush; the PR.
-Overlap: RELIABILITY-NETWORK-1 wording (session_01G7qCunHm4bn8jtdip7svue, branch claude/reliability-network-wording) proposes to go first; it adds a field at the end of `MCInputs` and one key to the same result dicts.
+- New A1, for the new count: "The time steps are 3 h long. When a battery runs empty during a step, only the time after that counts as lost load."
+- B1 has one form only: no stage chooses the design from the Monte Carlo, and the front of an energy-hub study cannot be applied. The words for stored MC and loop results are not needed: those records are not kept on disk.
+- Both true: the correction is shown, one line. FMEA rows are marked as well, although PR 1 does not move them (class A follows with PR 2): keep or drop.
+
+### To do
+
+1. `test_eh_study_edited_since.py` and `test_lc40b_reader_stale.py` ran into a time limit of about 110 s without a failure shown: run them in the background. `test_reliability_engine_revision.py`, `test_provenance_graph_eh_study.py`, the nine changed vitest files and the type check pass.
+2. Tests still missing: the `clock` field on front, both loops, certification and evidence; `compare`, `run_gates`, `_workbook_verdict` and the workbook note with a corrected study.
+3. Benchmarks, ELCC, loop, energy-hub and root adequacy tests on the final code: `scripts/coord/affected-tests.py` from a separate worktree. `affected-tests.txt` in this branch is from the older code.
+4. Break-the-code checks, `mutants.py`, mp-code-review, release note, shots (.small.png: MC panel with A1 and A3, Expert, light; certification block with A1; Guided Results with B1 and the tile, light and dark; Expert study panel with B2), prepush, PR.
+
+### Earlier findings that stay
+
+- The four 32-bit pins are rounding alone. With only the float32 accumulators back, all four pass on master's pins. `test_adequacy_rbd`, `test_adequacy_common_cause`, `test_adequacy_profiled_units`: values equal, dtype differs. `b5` golden: LOLE equal, per-draw EUE within 1.7e-5 MWh, trace sums within 6.1e-5. `repro/e4/pinned_cases_dump.py` writes the arrays.
+- F6: `repro/e4/highs_sizes.py`, 58 random solves: worst shortfall 0.0 MW, no run with LOLE. `SHORTFALL_TOL` stays.
+- F7: other readers of the chains: `rbd.py`, `common_cause.py` (own 1 h clock), `eh_stages.py`, `eh_study.py`, `mc_loop_runner.py` (refusal check only). `dc_backup.py` none. `reduce_year`'s network is not sampled by any MC caller found.
+- F8: only `eh_study_record` is kept on disk, with `eh_reference_design_report` and `eh_front` beside it. Not checked: saved report documents, workbook files, decision studies, run evidence, project snapshots beyond the same pickle.

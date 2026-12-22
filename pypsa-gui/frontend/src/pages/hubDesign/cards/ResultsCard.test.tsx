@@ -432,7 +432,7 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
     expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
     expect(screen.queryByTestId('hub-results-earlier-solve')).toBeNull()
-    expect(screen.getByTestId('hub-results-reliability').textContent).toContain('Out of date')
+    expect(screen.getByTestId('hub-results-reliability-chart').textContent).toContain('Out of date')
   })
 
   it.each([false, null, undefined])('edited_since_study: %s → no edited banner', async (v) => {
