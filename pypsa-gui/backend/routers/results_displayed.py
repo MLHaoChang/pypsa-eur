@@ -795,8 +795,6 @@ def _campus_files(project) -> list:
     Every run output is a file directly under its run folder, and every
     profile one under the grid-codes folder, so those folders are listed
     rather than each part's file names."""
-    from gridspine.templates import grid_codes
-
     from services import campus_electrical_service as ce
     from services import campus_island_cuts as cic
     from services import campus_island_tuning as cit
@@ -820,8 +818,12 @@ def _campus_files(project) -> list:
         folder / "metadata.json",
         folder / "grid_readiness_limits.json",
         ce.effective_library(campus),
-        grid_codes._DEFAULT,
-        *_manifest_network(campus / "run" / ce.cs.CAMPUS_MANIFEST),
+        *_shipped_grid_codes(),
+        *(
+            _manifest_network(campus / "run" / ce.cs.CAMPUS_MANIFEST)
+            if ce.cs is not None
+            else []
+        ),
         *_listed(campus),
         *_listed(campus / "run"),
         *_listed(campus / "run_milp"),
@@ -829,6 +831,17 @@ def _campus_files(project) -> list:
         *_listed(campus / "contingency_list"),
         *_listed(ce.grid_codes_dir(project)),
     ]
+
+
+def _shipped_grid_codes() -> list:
+    """The shipped grid-code profiles the campus state reads; none where the
+    campus engine is not installed (the frozen app ships without it, and the
+    campus parts then refuse on their own)."""
+    try:
+        from gridspine.templates import grid_codes
+    except ImportError:
+        return []
+    return [grid_codes._DEFAULT]
 
 
 def _marker_source(folder) -> list:
