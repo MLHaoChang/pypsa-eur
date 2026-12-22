@@ -1225,6 +1225,15 @@ def test_a_file_master_edits_and_the_pr_moves_away_is_an_overlap(repos):
     assert "gridspine/a.py" in section, res.stdout
 
 
+def test_a_file_with_a_non_ascii_name_changed_on_both_sides_is_an_overlap(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/\u00e4.py": "one\n"})
+    commit(remote, {"gridspine/\u00e4.py": "two\n"}, "master adds it too")
+    res = run(clone)
+    section = res.stdout.split("== files changed on both sides")[1].split("\n== ")[0]
+    assert "code       gridspine/\u00e4.py" in section, res.stdout
+
+
 def test_a_file_the_pr_edits_and_master_moves_away_is_an_overlap(repos):
     remote, clone = repos
     text = "".join(f"line {i}\n" for i in range(20))

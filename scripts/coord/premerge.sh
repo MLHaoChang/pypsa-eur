@@ -194,8 +194,8 @@ code_files=()  # code overlap, waived if its tests pass on the trial merge (belo
 inv_overlap=()  # overlap files that pass if the trial merge, tests and inventory do
 reg_overlap=()  # register files that pass if the trial merge and register check do
 overlap=$(comm -12 \
-  <(git diff --name-only --no-renames "$mbase" "$master" | sort) \
-  <(git diff --name-only --no-renames "$mbase" "$head" | sort))
+  <(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$master" | sort) \
+  <(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$head" | sort))
 if [[ -z $overlap ]]; then
   echo "none"
 else

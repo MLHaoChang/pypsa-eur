@@ -33,12 +33,18 @@ PREFIXES = (
     "scripts/coord/",
     "pypsa-gui/frontend/scripts/template-journeys",
 )
+TESTS = "pypsa-gui/backend/tests"
 FILES = (
     ".claude/settings.json",
     ".claude/settings.local.json",
     ".mcp.json",
-    "pypsa-gui/backend/tests/_shard.py",
-    "pypsa-gui/backend/tests/run_qa_drivers.py",
+    f"{TESTS}/run_qa_drivers.py",
+    # What the conftest.py files load, before any test runs.
+    f"{TESTS}/__init__.py",
+    f"{TESTS}/_shard.py",
+    f"{TESTS}/_source_watch.py",
+    f"{TESTS}/assurance_acceptance/__init__.py",
+    f"{TESTS}/assurance_acceptance/support.py",
     "pypsa-gui/backend/tools/check_shards.py",
 )
 # In any folder: what decides which tests run.

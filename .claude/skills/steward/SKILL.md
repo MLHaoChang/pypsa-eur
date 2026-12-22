@@ -46,7 +46,7 @@ The merge lead merges only batch PRs (branch `claude/batch-*`; one PR alone is a
 - a **code** overlap is waived when the trial merge is clean, the semantic tests pass and the tests that exercise each overlapping file pass (`scripts/coord/overlap_tests.py` maps file to tests). A file with no test, a conflict or a failing test still blocks;
 - a PR that touches a path in its `semantic_re` passes the `semantic_tests` it lists on a trial merge with current master, plus the assistant inventory check when it touches `harness/catalogue*`. One that changes the tool list (`tool_list_re`) or the error-kind manifest also passes the ChatPanel tests that read them (`tool_list_vitests`), and a kind change the manifest tests (`kinds_tests`).
 - every reviewer (GK, SECOND PASS, SECURITY, UX) that has posted a verdict has an OK newer than their last NOT OK, on the head or carried over a clean master merge, and so has every review the changed files require: GK and SECOND PASS for non-test code, UX for screens, GK and SECURITY on the exact head for a gate file. Whether other code needs a security review nobody has posted yet is the merge lead's call;
-- a batch holds only clean merges of master and of open PRs at their current head, each of them fully reviewed, and its own full test run passed (`scripts/coord/batch_check.py`).
+- a batch holds current master and only clean merges of master and of open PRs at their current head, each of them fully reviewed, and its own full test run passed (`scripts/coord/batch_check.py`).
 
 It prints the head SHA, merge-base and how far behind the PR is, then one section per check, and exits non-zero when the PR is blocked.
 

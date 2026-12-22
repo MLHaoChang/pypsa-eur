@@ -25,6 +25,7 @@ spec = importlib.util.spec_from_file_location("affected_tests", SCRIPT)
 affected_tests = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(affected_tests)
 CONTRACT = set(affected_tests.CONTRACT_TESTS)
+import gate_files  # noqa: E402  (affected-tests.py puts its folder on the path)
 
 pytestmark = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("git") is None,
@@ -329,6 +330,31 @@ def test_the_number_of_jobs_follows_the_test_time(repo, tmp_path, seconds, jobs)
     commit(repo)
     output = select(repo, tmp_path)[3]
     assert output == f"count={jobs}\njobs={list(range(1, jobs + 1))}\n"
+
+
+def test_what_a_conftest_loads_from_the_tests_is_a_gate_file():
+    """Not followed into a ``test_*.py`` file: those are the tests themselves."""
+    backend = ROOT / BACKEND
+    todo, loaded = [*backend.rglob("conftest.py")], set()
+    while todo:
+        file = todo.pop()
+        text = file.read_text()
+        module = affected_tests.dotted(file.relative_to(backend).as_posix())
+        names = affected_tests.imports(file, module)
+        names |= set(re.findall(r"[\"'](tests\.[\w.]+)[\"']", text))
+        for parts in (n.split(".") for n in names if n.split(".")[0] == "tests"):
+            for i in range(1, len(parts) + 1):
+                path = backend.joinpath(*parts[:i])
+                for found in (path / "__init__.py", path.with_suffix(".py")):
+                    if found.is_file() and found not in loaded:
+                        loaded.add(found)
+                        if not found.name.startswith("test_"):
+                            todo.append(found)
+    helpers = {
+        f.relative_to(ROOT).as_posix() for f in loaded if not f.name.startswith("test_")
+    }
+    assert f"{BACKEND}/tests/_shard.py" in helpers
+    assert [h for h in sorted(helpers) if not gate_files.is_gate_file(h)] == []
 
 
 def test_the_contract_tests_are_prepush_s():

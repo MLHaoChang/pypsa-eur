@@ -41,8 +41,10 @@ data = json.loads((Path(__file__).parent / "api.json").read_text())
 if path not in data:
     sys.exit(f"no such path: {{path}}")
 answer = data[path]
-if page and page[1] != "1":
-    answer = [] if isinstance(answer, list) else {{k: [] for k in answer}}
+if page:
+    part = slice(int(page[1]) * 100 - 100, int(page[1]) * 100)
+    lists = isinstance(answer, list)
+    answer = answer[part] if lists else {{k: v[part] for k, v in answer.items()}}
 text = json.dumps(answer)
 if "--jq" in args:
     jq = ["jq", "-rc", args[args.index("--jq") + 1]]
@@ -511,6 +513,88 @@ def test_a_batch_that_conflicts_with_master_blocks(hub):
     hub.blocked("BLOCKS: the batch does not merge cleanly with master")
 
 
+def test_a_batch_tested_without_current_master_blocks(hub):
+    hub.commit({"gridspine/y.py": "def f(): pass\n"})
+    one = hub.member(1, {"gridspine/x.py": "from gridspine.y import f\n"})
+    hub.batch(one)
+    hub.commit({"gridspine/y.py": "def g(): pass\n"})
+    hub.blocked("BLOCKS: it does not hold current master")
+
+
+@pytest.mark.parametrize("merged", [True, False])
+@pytest.mark.parametrize("old", ["docs/x.md", "gridspine/x.md"])
+def test_a_member_s_edit_does_not_land_in_a_gate_file_of_another_name(hub, old, merged):
+    body = "".join(f"line {i}\n" for i in range(30))
+    hub.commit({old: body})
+    one = hub.member(1, {old: body + "more\n"})
+    hub.batch(one)
+    (hub.remote / ".claude/hooks").mkdir(parents=True)
+    git(hub.remote, "mv", old, ".claude/hooks/x.sh")
+    hub.commit({})
+    if merged:
+        git(hub.remote, "checkout", "-q", "claude/batch-x")
+        git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", "master")
+        hub.publish_batch()
+    hub.blocked("BLOCKS: .claude/hooks/x.sh would change, but no member changes")
+
+
+def test_a_changed_script_is_found_from_a_subfolder_too(hub):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.premerge()  # writes GitHub's answers
+    with (hub.clone / "scripts/coord/ci_required.py").open("a") as fh:
+        fh.write("\n")
+    res = subprocess.run(
+        [sys.executable, "batch_check.py", str(BATCH)],
+        cwd=hub.clone / "scripts/coord",
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{hub.bin}:{os.environ['PATH']}"},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "BLOCKS: run this from a clean checkout of current master" in res.stdout
+
+
+def test_a_member_on_the_second_page_of_prs_is_found(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    pulls = hub.api[f"commits/{one}/pulls"]
+    old = [{**pulls[0], "number": 1000 + i, "state": "closed"} for i in range(100)]
+    pulls[:0] = old
+    assert hub.premerge().returncode == 0
+
+
+def test_two_open_prs_with_one_head_block(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    notes = [f"{who} OK @{one}: checked" for who in ("GK", "SECOND PASS")]
+    hub.pull(2, "claude/pr-2", one, comments=notes)
+    hub.batch(one)
+    hub.blocked("is the current head of 2 open PRs against master, not 1")
+
+
+def test_another_batch_is_no_member(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.api[f"commits/{one}/pulls"].clear()
+    notes = [f"{who} OK @{one}: checked" for who in ("GK", "SECOND PASS")]
+    hub.pull(21, "claude/batch-y", one, comments=notes)
+    hub.batch(one)
+    hub.blocked("is the current head of 0 open PRs against master, not 1")
+
+
+def test_the_batch_s_own_head_ref_is_not_used_for_its_members(hub):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    res = hub.premerge(PREMERGE_HEAD_REF="refs/heads/claude/batch-x")
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+@pytest.mark.parametrize(
+    "other", [{"path": ".github/workflows/x.yaml"}, {"repo": "someone/pypsa-eur"}]
+)
+def test_a_run_of_another_workflow_or_repository_does_not_count(hub, other):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.replace_run(head, **other)
+    hub.blocked("no pull_request run of the Test workflow on this head")
+
+
 def test_a_draft_member_blocks(hub):
     hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
     hub.api["pulls/1"]["draft"] = True
@@ -577,7 +661,9 @@ def test_a_batch_pr_must_be_open_against_master(hub, change):
     hub.blocked(f"BLOCKS: #{BATCH} is not an open batch PR against master")
 
 
-@pytest.mark.parametrize("args", [[], ["x"], ["kind", "7"], ["--kind", "x"]])
+@pytest.mark.parametrize(
+    "args", [[], ["x"], ["7", "8"], ["kind", "7"], ["--kind", "x"]]
+)
 def test_other_arguments_only_print_the_usage(args):
     script = ROOT / "scripts/coord/batch_check.py"
     res = subprocess.run(

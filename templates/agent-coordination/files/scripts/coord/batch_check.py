@@ -16,7 +16,8 @@ test.yaml uses to run everything. One PR alone is a batch of one. This passes on
   of its two parents, so nothing was added by hand;
 - what each one merges is already in master, or is the current head of exactly one open
   PR against master (a member) that premerge.sh finds fully reviewed;
-- every gate file a member changes lands exactly as it was on that member's reviewed
+- it holds current master, so the tree its full run tested is the tree that lands;
+- every gate file that lands was changed by a member, exactly as on that member's reviewed
   head: two members, or a member and master, cannot combine into an unreviewed version;
 - the batch PR's own latest run of the Test workflow ran every shard, the QA job and
   both browser journeys, and all passed. A manual run does not count.
@@ -91,8 +92,8 @@ def runs_from_master(master):
     root = Path(git("rev-parse", "--show-toplevel").stdout.strip()).resolve()
     if HERE != root / "scripts/coord":
         return False
-    changed = git("diff", "--quiet", master, "--", "scripts/coord", check=False)
-    extra = git("ls-files", "--others", "--", "scripts/coord/*.py").stdout
+    changed = git("diff", "--quiet", master, "--", ":/scripts/coord", check=False)
+    extra = git("ls-files", "--others", "--", ":/scripts/coord/*.py").stdout
     return changed.returncode == 0 and not extra
 
 
@@ -159,15 +160,22 @@ def unreviewed_gate_files(members, head, master):
     if landed.returncode:
         return [f"the batch does not merge cleanly with {BASE}"]
     tree = landed.stdout.split("\n")[0]
-    problems = []
+    problems, changed = [], set()
     for pr in members:
         sha = pr["head"]["sha"]
-        base = git("merge-base", master, sha).stdout.strip()
+        own = gate_files(git("merge-base", master, sha).stdout.strip(), sha)
+        changed.update(own)
         problems += [
             f"#{pr['number']}: {name} would land in a version nobody reviewed"
-            for name in gate_files(base, sha)
+            for name in own
             if gate_part(tree, name) != gate_part(sha, name)
         ]
+    # A merge follows renames, so a member's edit can land under another name.
+    problems += [
+        f"{name} would change, but no member changes a file of that name"
+        for name in gate_files(master, tree)
+        if name not in changed
+    ]
     return problems
 
 
@@ -241,7 +249,13 @@ def check(number):
     git("fetch", "-q", REMOTE, head)
 
     print("== batch members")
+    holds = git("merge-base", "--is-ancestor", master, head, check=False)
     members, problems = read_history(head, master)
+    if holds.returncode:
+        problems.append(
+            f"it does not hold current {BASE}: merge {BASE} into the batch and let "
+            "the full run finish"
+        )
     problems += unreviewed_gate_files(members, head, master)
     numbers = {pr["number"] for pr in members}
     waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)

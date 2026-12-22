@@ -141,6 +141,7 @@ Verdicts stay on the member PRs; the batch PR needs no OK of its own. Premerge o
 - Every commit since master is a clean merge (its tree equals `git merge-tree` of its parents) of master or of the current head of one open PR against master.
 - Each member's verdicts are read from its own PR, on the exact SHA in the batch: GK and SECOND PASS for non-test code, UX for screens, and GK and SECURITY on the exact head for a gate file (`scripts/coord/gate_files.py`, owner decision GATE-FILES-1).
 - The batch PR's own latest Test run ran every shard, the QA job and both browser journeys, and all passed.
+- The batch holds current master. When master moved after the full run, merge master into the batch and let the full run finish again; so land one batch before you build the next.
 
 If a head moved, a verdict changed or an OK is missing, it refuses the batch: build a new one without that member. A waiver names one member, `PREMERGE_WAIVE="#<pr> GK: <reason>"`; it is printed, goes in the batch PR's body too, and never covers a gate file. A waiver for the whole batch is refused. A member from a fork needs `PREMERGE_ALLOW_FORK=<pr>`.
 
