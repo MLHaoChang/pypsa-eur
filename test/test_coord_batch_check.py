@@ -224,7 +224,7 @@ def test_a_batch_may_merge_master(hub):
 
 def test_a_member_alone_is_only_ready_for_a_batch(hub):
     sha = hub.member(
-        1, {"pypsa-gui/frontend/src/A.tsx": "a\n"}, ok=("UX", "SECOND PASS")
+        1, {"pypsa-gui/frontend/src/A.tsx": "a\n"}, ok=("GK", "UX", "SECOND PASS")
     )
     # A frontend change: its browser journeys run in the batch.
     checks = {"Changes": "success", "GUI frontend": "success"}
