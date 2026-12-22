@@ -180,6 +180,13 @@ def test_another_orgs_file_stays_a_404(
     assert theirs.body.replace(b"private", b"nowhere") == missing.body
 
 
+def test_another_orgs_handoff_bundle_stays_a_404(study, other_org_client, connections):
+    theirs = read_slowly(
+        other_org_client, "/api/gridspine/Router Study/bundles/7", connections
+    )
+    assert theirs.status == 404
+
+
 def test_the_bundle_holds_the_project(client, api_project):
     name = api_project("whole")
     got = client.get(f"/api/projects/{name}/bundle")

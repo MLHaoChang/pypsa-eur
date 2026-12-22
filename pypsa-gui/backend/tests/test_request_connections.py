@@ -73,6 +73,14 @@ def test_a_refused_write_gives_its_connection_back(world, as_user, connections):
     assert (connections.most, connections.held) == (1, 0)
 
 
+def test_a_write_whose_route_uses_the_database(world, client, connections):
+    url = f"/api/projects/{world['project']}/activate"
+    assert client.post(url).status_code == 200
+    connections.most = 0
+    assert client.post(url).status_code == 200
+    assert (connections.most, connections.held) == (1, 0)
+
+
 def test_a_write_check_that_raises_gives_its_connection_back(
     world, client, connections, monkeypatch
 ):
