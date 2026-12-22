@@ -264,3 +264,40 @@ def test_an_error_from_a_replaced_context_is_busy_not_its_own(monkeypatch):
 
     with pytest.raises(S.NetworkBusy):
         S.quiet_read(old, read)
+
+
+def test_a_replacement_counted_during_the_read_is_busy(monkeypatch):
+    """No registry slot names the context: the shared count alone sees it."""
+    ctx = _ctx()
+    ctx.write_epoch.replacements = 0
+    _clock(monkeypatch)
+
+    def read():
+        ctx.write_epoch.replacements += 1
+        return "old network"
+
+    with pytest.raises(S.NetworkBusy):
+        S.quiet_read(ctx, read)
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_only_the_published_context_is_read_at_all(monkeypatch, replaced):
+    from services.pypsa_service import PyPSAService
+
+    ctx = _ctx()
+    ctx.registry_key = "org:p"
+    slot = _ctx() if replaced else ctx
+    monkeypatch.setattr(PyPSAService, "get_context", classmethod(lambda cls, k: slot))
+    _clock(monkeypatch)
+    calls = []
+
+    def read():
+        calls.append(1)
+        return "read"
+
+    if replaced:
+        with pytest.raises(S.NetworkBusy):
+            S.quiet_read(ctx, read)
+    else:
+        assert S.quiet_read(ctx, read) == "read"
+    assert len(calls) == (0 if replaced else 1)

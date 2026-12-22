@@ -11,7 +11,6 @@ import pytest
 
 from services import study_chain
 from services.pypsa_service import PyPSAService
-from tests import test_viewer_role_gate as gate
 from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: F401
 
 
