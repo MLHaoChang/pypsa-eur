@@ -14,6 +14,7 @@ Written red first: the module did not exist.
 """
 from __future__ import annotations
 
+import json
 import math
 
 import pypsa
@@ -79,6 +80,25 @@ def test_a_battery_gets_the_packs_two_parts():
     assert row["capital_cost"] == pytest.approx(want, rel=1e-12)
     assert math.isnan(row["overnight_cost"]) and row["discount_rate"] == rate
     assert out["capital_cost"] == pytest.approx(want, rel=1e-12)
+
+
+def test_a_part_figure_the_pack_leaves_blank_is_returned_as_none():
+    """The pack prices no fixed O&M for the battery's energy part. The return is a disclosure that goes
+    out as JSON, so the figure is None there; the column keeps PyPSA's blank (NaN)."""
+    from services.library.defaults_pack.pricing import price_from_pack
+
+    n = _net()
+    out = price_from_pack(n, "storage_units", "s", "battery", version=VERSION)
+    assert out["inv_energy_fom_share"] is None
+    assert math.isnan(n.storage_units.at["s", "inv_energy_fom_share"])
+    assert out["inv_power_fom_share"] == _v("battery.power.fom_share")
+    json.dumps(out, allow_nan=False)
+    # The blank changes no money: these are the figures the return gave with NaN in it.
+    row = n.storage_units.loc["s"]
+    assert (out["capital_cost"], out["fom_cost"]) == (row["capital_cost"], row["fom_cost"])
+    assert out["annualised_cost_eur_per_mw_yr"] == row["capital_cost"] + row["fom_cost"]
+    assert (out["capital_cost"], out["fom_cost"]) == pytest.approx(
+        (95626.80260584055, 722.0066625000001), rel=1e-12)
 
 
 def test_an_unknown_technology_is_refused():

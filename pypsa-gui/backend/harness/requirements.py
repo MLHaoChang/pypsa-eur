@@ -381,6 +381,7 @@ def _undo_moves_horizon(p: dict) -> bool:
     import pypsa
 
     from services import undo_service
+    from services.pypsa_service import PyPSAService
 
     try:
         netcdf = undo_service.peek()
@@ -391,7 +392,8 @@ def _undo_moves_horizon(p: dict) -> bool:
             handle.write(netcdf)
         try:
             restored = pypsa.Network()
-            restored.import_from_netcdf(path)
+            with PyPSAService.get_netcdf_io_lock():
+                restored.import_from_netcdf(path)
         finally:
             path.unlink(missing_ok=True)
         return horizon_digest(restored) != p.get("digest")
