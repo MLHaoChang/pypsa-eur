@@ -8,7 +8,7 @@
 | finance/engine.py | 40 | 2 | 521 and 533: exactly at the tolerance of 1e-9 |
 | commercial/lp_bindings.py | 20 | 11 | the inflation is stored only on a network with periods (2379), so the guards at 2063, 2064 and 2104 repeat it |
 | excel_workbook.py | 8 | 0 | |
-| results/finance_case.py | 35 | 6 | 2341 (2): `_cycling` holds the same rule; 2348 (1 of 2): zero hours cannot be solved; 2363: a battery without a wear life, not tested; 2371: PyPSA always has the column |
+| results/finance_case.py | 35 | 5 | 2341 (2): `_cycling` holds the same rule; 2348 (1 of 2): zero hours cannot be solved; 2363: a battery without a wear life, not tested; 2371: PyPSA always has the column |
 | routers/results.py | 10 | 2 | the note's guards: the read returns an empty list either way |
 | asset_schema/derive.py, adequacy/redundancy.py, solver_service.py, network_crud.py, validation_service.py | 22 | 0 | |
 | routers/projects.py | 21 | 0 | |
