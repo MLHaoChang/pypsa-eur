@@ -995,6 +995,13 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # Microgrid walkthrough issue 04: the island rows read the project's island settings, the applied cuts and the
+    # campus frequency, all outside the network and the config. Appended only when the rows are on.
+    from services.solver.island import fingerprint_part as _island_part
+    part = _island_part(ctx.solver_state["solver_config"], getattr(ctx, "storage_dir", None))
+    if part is not None:
+        both("island-rows/1")
+        both(part)
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]

@@ -247,6 +247,27 @@ def load_applied_cuts(storage_dir) -> list[dict]:
         raise IslandRefusal(f"{CUTS_FILE} is not valid: {exc}") from exc
 
 
+def fingerprint_part(cfg, storage_dir) -> str | None:
+    """What the input fingerprint appends for the island rows: None while they
+    are off (every digest stays byte-identical); else what they read outside
+    the network and the config, as JSON: the sidecar and the applied cuts as
+    written, and the campus frequency. A file a solve would refuse hashes as
+    its refusal."""
+    if not getattr(cfg, "island_constraints", False) or getattr(cfg, "mode", "lopf") != "lopf":
+        return None
+    if not storage_dir:
+        return json.dumps(None)             # an unsaved project has no sidecar
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    sidecar = pathlib.Path(storage_dir) / SIDECAR_NAME
+    try:
+        inputs = {"island": json.loads(sidecar.read_text()) if sidecar.is_file() else None,
+                  "cuts": load_applied_cuts(storage_dir), "f_hz": campus_f_hz(storage_dir)}
+    except (ValueError, IslandRefusal) as exc:
+        return json.dumps({"invalid": str(exc)})
+    return json.dumps(inputs, sort_keys=True)
+
+
 _UNSET = object()
 
 
