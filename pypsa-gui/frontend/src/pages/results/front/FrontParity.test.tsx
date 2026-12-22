@@ -181,10 +181,11 @@ describe('front parity', () => {
 
   it.each([['expert', renderExpert, 'front-view'], ['guided', renderGuided, 'hub-front-view']] as const)(
     '%s: after Apply, the ruling text, the chosen point and a re-solve offer', async (_m, renderIt, id) => {
-      serve(record({ applied: { index: 2, network_revision: 8 }, edited_since_study: true }))
+      serve(record({ applied: { index: 2, network_revision: 8, left_out: ['wind', 'battery'] }, edited_since_study: true }))
       await renderIt()
       const notice = screen.getByTestId(`${id}-out-of-date`)
       expect(notice.textContent).toContain(OUT_OF_DATE_TEXT)
+      expect(notice.textContent).toContain('This design does not build wind, battery: set to inactive in the network.')
       expect(within(notice).getByRole('button', { name: 'Run the solve' })).toBeTruthy()
       expect(screen.getByTestId(`${id}-row-2`).getAttribute('data-chosen')).toBe('true')
       expect(screen.getByTestId(`${id}-key-chosen`)).toBeTruthy()

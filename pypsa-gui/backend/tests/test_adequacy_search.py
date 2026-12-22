@@ -578,6 +578,6 @@ def test_an_unclear_solve_is_repeated_only_when_it_can_be(offered, stopped, call
 
     if offered:
         solve.without_presolve = solve
-    run_coupling_loop(solve, World(STEP).evaluate, target_lole_h=2.0, eps0=100.0, max_solves=calls,
-                      stop_event=stop)
+    run_coupling_loop(solve, World(STEP).evaluate, target_lole_h=2.0, eps0=100.0, max_solves=8,
+                      tightest=100.0, stop_event=stop)
     assert asked == [100.0] * calls

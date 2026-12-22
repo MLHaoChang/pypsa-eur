@@ -96,7 +96,8 @@ TOOLS = [
     _t(
         "apply_front_point",
         "Use one design from the front study: set each asset the run sizes to "
-        "that point's size (nominal = size, extendable off) as ONE undo step, "
+        "that point's size (nominal = size, extendable off; an asset it does not "
+        "build is set inactive and named in `left_out`) as ONE undo step, "
         "the panel's 'Use this design'. Read get_multi_objective_front first "
         "and copy the chosen row exactly: `index`, `level`, `co2_cap`, `cost`, "
         "`currency` and `built` from the row, `source` and `network_revision` (as "

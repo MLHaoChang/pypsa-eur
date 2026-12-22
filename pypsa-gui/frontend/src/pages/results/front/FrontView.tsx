@@ -356,6 +356,11 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5">
               <StatePill state="stale" />
               <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
+              {!!record.applied?.left_out?.length && (
+                <p className="text-[11px] text-text">
+                  This design does not build {record.applied.left_out.join(', ')}: set to inactive in the network.
+                </p>
+              )}
               {appliedHere
                 ? <StateAction action={{ label: 'Run the solve', onClick: requestRunSolve }} />
                 : runStudy && <StateAction action={runStudy} />}

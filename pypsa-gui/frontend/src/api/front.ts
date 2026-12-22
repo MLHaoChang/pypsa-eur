@@ -90,7 +90,7 @@ export interface FrontRecord {
   edited_since_study?: boolean | null
   finished_at?: number | null
   /** The point last put on the network ("Use this design"), Expert study only. */
-  applied?: { index: number; network_revision: number } | null
+  applied?: { index: number; network_revision: number; left_out?: string[] } | null
   /** Set by the reader: which route the record came from. */
   source: FrontSource
   /** Whether a point can be applied from this record (the Expert study only). */
@@ -118,7 +118,7 @@ export const frontApi = {
   start: (body: FrontStartBody) => client.post('/results/front', body, quiet).then(r => r.data),
   abort: () => client.post('/results/front/abort').then(r => r.data),
   apply: (index: number, expectedRevision: number) =>
-    client.post<{ applied: number; fixed: number; network_revision: number }>(
+    client.post<{ applied: number; fixed: number; left_out?: string[]; network_revision: number }>(
       '/results/front/apply', { index, expected_revision: expectedRevision }, quiet,
     ).then(r => r.data),
 }

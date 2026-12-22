@@ -11,6 +11,9 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 | E8-07 | the answer depends on the size of the network (a fixed 1 MWh floor) | same rows and same answer at 100 kW, 100 MW and 10 GW |
 | E8-08 | the margin loop can report a margin far above the one needed | narrows between a miss and a pass, and names the next lower margin and its result |
 | E8-09 | "unreachable" without solving the largest margin | the largest margin is solved once, and the verdict gives its result |
+| E8-32 | each run of the margin loop on its own kept result makes the plan bigger: 26,280 EUR to 340,959 EUR after six runs | a second and third run change neither setting, sizes nor cost. One shared test for both loops |
+| E8-31 | after a loop keeps its plan, the status bar shows the cost of the run before | shows what solving by hand gives; no cost when the closing solve gives no plan |
+| E8-30 | after "Use this design" with an asset left unbuilt, every solve is refused | the asset is set inactive, its limits stay, and the page and the assistant name it |
 
 **Rules**
 - The user's own cap or margin is the start and is never loosened. If it passes, the search stops there.
@@ -33,6 +36,8 @@ The two reliability loops look for the loosest energy cap, or the lowest reserve
 The gate's stored copies hold no rows, so it cannot tell whether an old `unreachable` had solved the strictest value. All of them ask for a new run.
 
 **Pictures** (`.scratch/reliability-search-loops/shots/`) show stored answers of real loops. Filled in by hand: the unclear first answer in `cap-again-*`; its second solve is real.
+
+**The closing solve** (E8-31) is one function for both loops, `private_study.closing_solve`. It publishes the way a normal run does: old results and cost go first, then status, cost and solve time, and the project counts as having unsaved results.
 
 **Changed tests**
 - `test_adequacy_coupling.py`: the first infeasible solve bounds the search; a miss under 1 MWh is tightened; the search goes on after a repeated plan; three clamp tests became `tightest` tests in the new `test_adequacy_search.py`; the result has the keys `start`, `proof`, `bracket`.

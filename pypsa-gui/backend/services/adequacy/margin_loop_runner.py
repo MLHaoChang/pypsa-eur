@@ -129,7 +129,6 @@ def start_margin_loop(
         raise HTTPException(422, _no_location)
 
     import dataclasses
-    import queue as _queue
     import time
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
@@ -147,6 +146,7 @@ def start_margin_loop(
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
+        closing_solve,
         FINAL_WITHHELD,
         RESTORE_NOT_NEEDED,
         enter_private_study,
@@ -722,7 +722,6 @@ def start_margin_loop(
         (`final_apply_allowed`); otherwise it is withheld (`FINAL_WITHHELD`).
         """
         from services.adequacy.sweep import restore_is_clean
-        from services.solver_service import run_simulation
 
         # `unneeded`: as the coupling loop's twin.
         use_final = restore == "final" and met and (m_star is not None or unneeded)
@@ -752,9 +751,7 @@ def start_margin_loop(
                     # LC-40 hold (see `dirty_state.hold`).
                     dirty_state.hold(record, study_ctx)
             try:
-                status, condition = run_simulation(
-                    final_cfg, live_n, shared_lock, _threading.Event(),
-                    _queue.SimpleQueue(), state_update=state_update)
+                word = closing_solve(final_cfg, live_n, shared_lock, state_update)
             except Exception as exc:                          # noqa: BLE001
                 logger.exception(
                     "margin loop: The final re-solve failed: the network is "
@@ -764,7 +761,6 @@ def start_margin_loop(
                 return False
         # The CONDITION, through the shared predicate — see the coupling
         # loop's twin for why the status is the wrong half to read.
-        word = str(condition or status)
         _restore_word[0] = word
         if not restore_is_clean(word):
             logger.warning(

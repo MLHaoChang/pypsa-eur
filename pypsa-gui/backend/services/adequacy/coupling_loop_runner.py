@@ -223,7 +223,6 @@ def start_coupling_loop(
         raise HTTPException(422, _no_location)
 
     import dataclasses
-    import queue as _queue
     import time
 
     from services.adequacy.coupling import MAX_LOOP_SOLVES, run_coupling_loop
@@ -234,6 +233,7 @@ def start_coupling_loop(
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
     from services.adequacy.private_study import (
+        closing_solve,
         RESTORE_NOT_NEEDED,
         enter_private_study,
         final_apply_allowed,
@@ -599,7 +599,6 @@ def start_coupling_loop(
         (`final_apply_allowed`); otherwise it is withheld (`FINAL_WITHHELD`).
         """
         from services.adequacy.sweep import restore_is_clean
-        from services.solver_service import run_simulation
 
         # `unneeded`: the plan without a cap is the answer. The live network is
         # re-solved as the user configured it and nothing is written.
@@ -636,14 +635,7 @@ def start_coupling_loop(
                     # LC-40 hold (see `dirty_state.hold`).
                     dirty_state.hold(record, study_ctx)
             try:
-                status, condition = run_simulation(
-                    final_cfg,
-                    live_n,
-                    shared_lock,
-                    _threading.Event(),
-                    _queue.SimpleQueue(),
-                    state_update=state_update,
-                )
+                word = closing_solve(final_cfg, live_n, shared_lock, state_update)
             except Exception as exc:  # noqa: BLE001
                 logger.exception(
                     "coupling loop: The final re-solve failed: the network "
@@ -662,7 +654,6 @@ def start_coupling_loop(
         # it was found there first (12e shipped-code review, S1); this is the
         # same defect in the two loops, fixed the same way and through the same
         # one predicate rather than a fourth copy of the vocabulary.
-        word = str(condition or status)
         _restore_word[0] = word
         if not restore_is_clean(word):
             logger.warning(

@@ -287,6 +287,10 @@ def _class_of(table: str) -> str:
     raise HTTPException(422, f"capacities of {table} cannot be applied")
 
 
+#: At or under this size (MW or MWh) a design does not build the asset.
+_UNBUILT = 1e-6
+
+
 def _apply_rows(
     record: dict | None, index: int, expected_revision: int, expect: dict | None = None
 ) -> dict:
@@ -371,15 +375,18 @@ def _apply_rows(
         rows.setdefault(_class_of(table), []).append(
             {
                 "name": key.split(":", 1)[1],
-                "updates": {nom: float(size), f"{nom}_extendable": False},
+                # A fixed size of 0 is refused by every later solve. An asset
+                # the design leaves out keeps its limits and is set inactive.
+                "updates": {nom: float(size), f"{nom}_extendable": False}
+                if size > _UNBUILT
+                else {nom: 0.0, "active": False},
             }
         )
     return rows
 
 
 def _snapshot_rows(n, rows: dict) -> list:
-    """The current nominal and extendable values of every row the apply
-    writes, to put back if a later class's bulk edit refuses."""
+    """The current values of every cell the apply writes, to put back if a later class's bulk edit refuses."""
     from services.network_bulk import _COMPONENT_ATTRS
 
     saved = []
@@ -408,7 +415,7 @@ def apply_front_point(
     state_update=None,
 ) -> dict:
     """Fix every extendable asset at the point's size (nominal = size,
-    extendable off), through the bulk edit and its validators, as ONE undo
+    extendable off), and set one the point does not build inactive, through the bulk edit and its validators, as ONE undo
     step and ONE revision bump. All or nothing: every check runs under the
     mutation lock before the first write (``refuse_busy``, the study mesh,
     under the solver-state lock as `_publish_study` takes it); an undo step
@@ -453,13 +460,22 @@ def apply_front_point(
             raise
         finally:
             dirty_state.bump_inputs()
+        left_out = [
+            r["name"] for rs in rows.values() for r in rs if "active" in r["updates"]
+        ]
         # The chosen point, read by both results surfaces (Guided §10 and
         # Expert): which design was put on the network, at which revision.
-        record["applied"] = {"index": index, "network_revision": rev, "at": time.time()}
+        record["applied"] = {
+            "index": index,
+            "network_revision": rev,
+            "at": time.time(),
+            "left_out": left_out,
+        }
     if cleared and state_update is not None:
         state_update(status="idle", condition=None, objective=None, solve_time=None)
     return {
         "applied": index,
-        "fixed": sum(len(r) for r in rows.values()),
+        "fixed": sum(len(r) for r in rows.values()) - len(left_out),
+        "left_out": left_out,
         "network_revision": rev,
     }

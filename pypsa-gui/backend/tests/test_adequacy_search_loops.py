@@ -383,3 +383,77 @@ def test_a_spent_budget_offers_more_solves_only_when_there_are_more(solves, more
     assert "Caps between 25‱ and 50‱ were not all tried." in text
     assert ("A run may take up to 8 solves." in text) is more
     assert "max_solves" not in text
+
+
+# ── a loop that keeps its result ────────────────────────────────────────────
+
+KEPT = [
+    (MARGIN, {"target_lole_h": 0.0006}, "reserve_margin", lambda: _firm_network()),
+    (MARGIN, {"target_lole_h": 10.0}, "reserve_margin", lambda: _firm_network()),
+    (COUPLING, {"target_lole_h": 2.0}, "ens_cap_permyriad", lambda: _network()),
+    (COUPLING, {"target_lole_h": 300.0}, "ens_cap_permyriad", lambda: _network()),
+]
+
+
+def _left(client, session_ctx) -> dict:
+    """What a loop leaves behind: the settings, the plan and its cost."""
+    n = session_ctx(client).network
+    cfg = client.get("/api/simulation/solver_config").json()
+    return {
+        **{k: cfg[k] or 0.0 for k in ("reserve_margin", "ens_cap_permyriad")},
+        **n.generators["p_nom_opt"].to_dict(),
+        "cost": client.get("/api/results/cost_breakdown").json()["total"],
+        "run cost": client.get("/api/simulation/status").json()["objective"],
+    }
+
+
+@pytest.mark.parametrize("url, body, lever, network", KEPT, ids=["margin", "no-margin", "cap", "no-cap"])
+def test_a_loop_run_again_on_its_own_result_changes_nothing(
+        loop, client, session_ctx, url, body, lever, network):
+    """E8-32: each repeat started above the setting the last one had kept."""
+    first = loop(network(), url, restore="final", **body)
+    assert first["status"] == "met" and first["base_restored"], first["verdict"]
+    left = _left(client, session_ctx)
+    for _ in range(2):
+        r = client.post(url, json={**DRAWS, **body, "restore": "final"})
+        assert r.status_code == 200, r.text
+        while (again := client.get(url).json())["status"] == "running":
+            time.sleep(0.05)
+        assert again["status"] == "met", again["verdict"]
+        assert _left(client, session_ctx) == pytest.approx(left, rel=1e-6, abs=1e-4)
+
+
+@pytest.mark.parametrize("url, body, lever, network", KEPT, ids=["margin", "no-margin", "cap", "no-cap"])
+def test_the_run_cost_is_the_kept_plans(loop, client, url, body, lever, network):
+    """E8-31: the status bar kept the cost of the solve before the loop. It
+    must read what solving the kept settings by hand gives."""
+    out = loop(network(), url, restore="final", **body)
+    assert out["status"] == "met", out["verdict"]
+    status = client.get("/api/simulation/status").json()
+    assert (status["status"], status["condition"]) == ("completed", "optimal")
+    assert status["solve_time"] is not None
+    assert client.post("/api/simulation/run").status_code == 200
+    while (by_hand := client.get("/api/simulation/status").json())["running"]:
+        time.sleep(0.05)
+    assert status["objective"] == pytest.approx(by_hand["objective"], rel=1e-6)
+
+
+@pytest.mark.parametrize("ends", ["infeasible", "raises"])
+def test_a_closing_solve_that_gives_no_plan_leaves_no_cost(ends):
+    from services.adequacy import private_study
+    import services.solver_service as solver
+
+    def run(*args, **kw):
+        if ends == "raises":
+            raise RuntimeError("no solver")
+        return "warning", "infeasible"
+
+    state = {"objective": 26_280.0, "last_eh_dispatch": "old"}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(solver, "run_simulation", run)
+        if ends == "raises":
+            with pytest.raises(RuntimeError):
+                private_study.closing_solve(None, None, None, lambda **kw: state.update(kw))
+        else:
+            assert private_study.closing_solve(None, None, None, lambda **kw: state.update(kw)) == "infeasible"
+    assert (state["status"], state["objective"]) == ("failed", None)
