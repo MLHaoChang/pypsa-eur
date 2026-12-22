@@ -364,7 +364,7 @@ def test_a_generating_plant_shows_no_reactive_band_of_demand_sites(net, projects
     state["results"]["requirement"]["generating_plant"] = True
     monkeypatch.setattr(ce, "get_state", lambda p: state)
     ws = _wb(_build(net, ["grid_code"], project_for=projects.project_for))[TITLES["grid_code"]]
-    assert _key(ws, label, HORIZON) is None
+    assert _key(ws, label, HORIZON) == "not_established"
     assert _key(ws, "P_ref", HORIZON) == state["results"]["requirement"]["p_ref_mw"]
 
 
