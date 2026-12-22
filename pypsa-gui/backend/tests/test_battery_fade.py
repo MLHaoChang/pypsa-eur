@@ -137,8 +137,16 @@ def test_the_storage_part_of_every_export_line_fades_and_year_one_is_unchanged()
     assert got["battery_charging:bess"].degrades_with == "bess"
     assert got["battery_charging_base:bess"].amount == pytest.approx(30.0)
     assert got["battery_charging_base:bess"].degrades_with is None
-    # The variable cost follows it, the fixed cost and the bill do not.
-    assert got["asset:opex:StorageUnit:bess"].degrades_with == "bess"
+    # The variable cost: 40, of which the exported half follows the capacity. The line itself fades
+    # in full, as the discharge under the storage cost does; the pair gives the other half back.
+    om = got["asset:opex:StorageUnit:bess"]
+    kept, base = got["battery_vom:asset:opex:StorageUnit:bess"], got["battery_vom_base:asset:opex:StorageUnit:bess"]
+    assert (om.amount, kept.amount, base.amount) == (-40.0, pytest.approx(20.0), pytest.approx(-20.0))
+    assert (om.degrades_with, kept.degrades_with, base.degrades_with) == ("bess", "bess", None)
+    assert {(ln.stream, ln.esc_class) for ln in (om, kept, base)} == {("vom", "opex")}
+    # At 60 % of the capacity: 40 x (0.5 x 0.6 + 0.5) = 32.
+    assert 0.6 * (om.amount + kept.amount) + base.amount == pytest.approx(-32.0)
+    # The fixed cost and the bill do not.
     assert got["fom:bess"].degrades_with is None and got["bill:energy"].degrades_with is None
     assert sum(ln.amount for ln in got.values()) == pytest.approx(sum(ln.amount for ln in _lines()))
     assert flags == []
@@ -157,6 +165,17 @@ def test_an_export_part_that_is_not_known_is_not_faded_and_says_so(sy, over):
     assert got["export_price:export_price:pv"].amount == 700.0
     assert not any(":battery:" in key for key in got)
     assert flags == ["battery_fade_export_not_established:bess"]
+    # A cost fades only as far as the income it earns: here not at all.
+    assert not any(key.startswith("battery_charging") for key in got)
+    om = [got[k].amount for k in got if k.endswith("asset:opex:StorageUnit:bess") and got[k].degrades_with]
+    assert sum(om) == pytest.approx(0.0)
+    assert got["battery_vom_base:asset:opex:StorageUnit:bess"].amount == pytest.approx(-40.0)
+
+
+def test_a_battery_that_only_exports_fades_its_variable_cost_in_full():
+    got, _ = _split(dataclasses.replace(SY, exported_share=1.0))
+    assert got["asset:opex:StorageUnit:bess"].degrades_with == "bess"
+    assert not any(key.startswith("battery_vom") for key in got)
 
 
 def test_what_is_not_faded_is_flagged():

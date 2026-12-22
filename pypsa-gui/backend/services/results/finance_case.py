@@ -2211,10 +2211,11 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
 
     * export: the part of every export price line that the storage adds (`StorageYear.export_value`)
       becomes a line of its own that fades with it; the rest is the site's export without it;
-    * charging from the grid: a pair like the bill effect's (`_c5_pair`), for the share of its
-      discharge that is exported. The avoided bill is not faded (its own ticket), so the energy
-      behind it is not either;
-    * its variable cost.
+    * its costs fade only as far as the income they earn: by the share of its discharge that is
+      exported, and not at all where that income does not fade. The avoided bill has its own ticket;
+    * charging from the grid: a pair like the bill effect's (`_c5_pair`);
+    * its variable cost: the line fades in full, as the discharge under the LCOS does, and a pair
+      gives back the rest in the cash.
 
     `shared`: the export belongs to several owners, so which part of this owner's lines is the
     storage's is not known: not faded, flagged. `avoided`: the owner is compared with a bill
@@ -2236,8 +2237,15 @@ def _battery_fade_lines(lines: list[TemplateLine], storage: dict[str, StorageYea
             flags.append(f"battery_fade_bill_not_faded:{a}")
         if a in fees or any(ln.stream == "ancillary" for ln in out):
             flags.append(f"battery_fade_fee_not_faded:{a}")
-        if sy.charge_import_cost and sy.exported_share:
-            v = sy.charge_import_cost * sy.exported_share
+        share = sy.exported_share if known and sy.export_value is not None and not shared else 0.0
+        for ln in [x for x in out if x.key in sy.om_keys and x.stream == "vom" and x.amount]:
+            if share < 1.0:
+                back = ln.scaled(share - 1.0)
+                out += [dataclasses.replace(back, key=f"battery_vom:{ln.key}"),
+                        dataclasses.replace(back.scaled(-1.0), key=f"battery_vom_base:{ln.key}",
+                                            degrades_with=None)]
+        if sy.charge_import_cost and share:
+            v = sy.charge_import_cost * share
             common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
                           source_id=a, period=k, money_year=base_year)
             out += [TemplateLine(key=f"battery_charging:{a}", amount=-v, degrades_with=a, **common),

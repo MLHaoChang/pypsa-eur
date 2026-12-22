@@ -1507,7 +1507,7 @@ export interface HeadlineCard {
   detail: string | null
   /** LCOE card only (guided-results 04): the year whose money the real LCOE is in; null when not stated. */
   money_year?: number | null
-  /** LCOE card only: its basis line, e.g. "investment case · real basis, 2024 EUR". */
+  /** LCOE card only: its basis line, e.g. "investment case · per MWh generated, after tax · real basis, 2024 EUR". */
   basis?: string
   /** LCOE card only (te-24, LCOE-CAVEAT-1): one sentence when the figure is above the owner's
    *  bound, e.g. "Above € 300/MWh, high for a hospital: …"; null at or below it. */
