@@ -1206,7 +1206,10 @@ def test_frequency_judged_under_an_earlier_rule_is_no_evidence(hub, monkeypatch,
     task = _campus_step(hub, monkeypatch, summary)
     g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
     assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
-    assert "earlier rule for which gensets count. Run the campus study again" in g["reason"]
+    assert (
+        "earlier rule for which gensets count. Run the campus study again"
+        in g["reason"]
+    )
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):

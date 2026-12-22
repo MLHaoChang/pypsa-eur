@@ -182,7 +182,9 @@ def test_the_first_number_of_units_that_passes_is_named():
     rows = rows_(gen=0.0)
     got = F._keep_options(camp, rows, {"GEN1"})
     # 1, 2, 3 and 4 units, each at its own minimum load of 30 %
-    assert [(more, g, n) for more, _, g, n in got] == [(n, "GEN1", n) for n in (1, 2, 3, 4)]
+    assert [(more, g, n) for more, _, g, n in got] == [
+        (n, "GEN1", n) for n in (1, 2, 3, 4)
+    ]
     assert [mw for _, mw, _, _ in got] == pytest.approx([0.75, 1.5, 2.25, 3.0])
 
 
@@ -197,14 +199,23 @@ def test_the_fewest_units_more_come_first_whichever_genset_they_belong_to():
     s = several(gen2=True)
     s["campus"]["units"]["GEN2"]["island"]["unit_mw"] = t(5.0)
     got = F._keep_options(build_campus(s), rows_(gen=0.0, gen2=0.0), {"GEN1", "GEN2"})
-    assert [(more, g) for more, _, g, _ in got][:4] == [(1, "GEN1"), (1, "GEN2"), (2, "GEN1"), (2, "GEN2")]
+    assert [(more, g) for more, _, g, _ in got][:4] == [
+        (1, "GEN1"),
+        (1, "GEN2"),
+        (2, "GEN1"),
+        (2, "GEN2"),
+    ]
 
 
 @pytest.mark.parametrize("tie_open", [(HOUR,), ()])
 def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study(tie_open):
     s, rows = one_unit_holds()
     camp, st = study(s, rows, tie_open=tie_open)
-    assert base(st).at["E3", "trips"] == ("1 of 3 units trips" if tie_open else "1 of 3 units carrying the output trips · 4 units run in all")
+    assert base(st).at["E3", "trips"] == (
+        "1 of 3 units trips"
+        if tie_open
+        else "1 of 3 units carrying the output trips · 4 units run in all"
+    )
     hourly = rows.assign(period=HOUR[0], hour=HOUR[1])
     ctx = {}
     for event, r in base(st).iterrows():
@@ -219,8 +230,19 @@ def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study(tie
 
 
 def genset(p0=9.0, p_n=12.0, unit_mw=3.0, name="G", **kw):
-    return F.Unit(name, "genset", p0, p_n, s_n=1.25 * p_n, r=0.04, h=1.5, step_mw=0.5 * p_n,
-                  ramp_mw_per_s=0.2 * p_n, unit_mw=unit_mw, **kw)
+    return F.Unit(
+        name,
+        "genset",
+        p0,
+        p_n,
+        s_n=1.25 * p_n,
+        r=0.04,
+        h=1.5,
+        step_mw=0.5 * p_n,
+        ramp_mw_per_s=0.2 * p_n,
+        unit_mw=unit_mw,
+        **kw,
+    )
 
 
 def bess(p0, p_n=20.0, name="B"):
@@ -230,23 +252,39 @@ def bess(p0, p_n=20.0, name="B"):
 def test_one_of_three_running_units_loses_a_third_of_the_output():
     """9 MW on 3 x 3 MW, the tie open: 3 MW lost, 6 MW on two units of 3 MW stay."""
     trip = F.unit_out(genset(p_n=9.0), True)
-    assert (trip.mw, trip.rating_mw, trip.trips) == (pytest.approx(3.0), 3.0, "1 of 3 units trips")
+    assert (trip.mw, trip.rating_mw, trip.trips) == (
+        pytest.approx(3.0),
+        3.0,
+        "1 of 3 units trips",
+    )
     left = trip.left
-    assert [left.p0, left.p_n, left.s_n, left.step_mw, left.ramp_mw_per_s] == pytest.approx([6.0, 6.0, 7.5, 3.0, 1.2])
+    assert [
+        left.p0,
+        left.p_n,
+        left.s_n,
+        left.step_mw,
+        left.ramp_mw_per_s,
+    ] == pytest.approx([6.0, 6.0, 7.5, 3.0, 1.2])
     assert left.h == 1.5 and left.k() == pytest.approx(6.0 / (0.04 * 50.0))
 
 
 def test_with_the_tie_closed_the_loss_is_over_the_units_that_carry_the_output():
     """6 MW on 4 x 3 MW joined: two units carry it, so 3 MW go, not 1.5; three units stay."""
     trip = F.unit_out(genset(p0=6.0), False)
-    assert trip.mw == pytest.approx(3.0) and trip.trips == "1 of 2 units carrying the output trips · 4 units run in all"
+    assert (
+        trip.mw == pytest.approx(3.0)
+        and trip.trips == "1 of 2 units carrying the output trips · 4 units run in all"
+    )
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((3.0, 9.0))
 
 
 def test_one_unit_carrying_the_output_of_four_names_both_numbers():
     """Beside "whole genset trips, 4 units" a bare "1 of 1 unit trips" would read as a genset of one unit."""
     trip = F.unit_out(genset(p0=2.0), False)
-    assert (trip.mw, trip.trips) == (pytest.approx(2.0), "1 of 1 unit carrying the output trips · 4 units run in all")
+    assert (trip.mw, trip.trips) == (
+        pytest.approx(2.0),
+        "1 of 1 unit carrying the output trips · 4 units run in all",
+    )
     assert (trip.left.p0, trip.left.p_n) == pytest.approx((0.0, 9.0))
 
 
@@ -265,11 +303,13 @@ def test_a_genset_of_unknown_unit_size_goes_as_a_whole_and_says_so():
 
 
 def test_the_source_that_loses_most_in_one_trip_is_chosen_not_the_largest_total():
-    units = [genset(), bess(4.0)]                         # 9 MW in all, but 3 MW a unit
+    units = [genset(), bess(4.0)]  # 9 MW in all, but 3 MW a unit
     assert F.largest_trip(units, True).name == "B"
     assert F.largest_trip([genset(unit_mw=math.nan), bess(4.0)], True).name == "G"
     assert F.largest_trip([genset(), bess(-4.0)], True).name == "B"
-    assert F.largest_trip([bess(3.0, 20.0), genset(p_n=9.0)], True).name == "B"   # the larger rating at a tie
+    assert (
+        F.largest_trip([bess(3.0, 20.0), genset(p_n=9.0)], True).name == "B"
+    )  # the larger rating at a tie
     assert F.largest_trip([F.Unit("U", "ups", 9.0, 9.0)], True) is None
 
 
@@ -284,12 +324,22 @@ def test_the_study_trips_one_unit_and_shows_the_whole_genset_beside_it():
     camp, st = study(several(), rows)
     row, whole = e3(st)
     assert (row["unit"], row["trips"]) == ("GEN1", "1 of 3 units trips")
-    i4, isl = F._island_start(camp, rows, F.units_from_campus(camp, rows, online=F.built(rows), cold=set()), set(), True)
+    i4, isl = F._island_start(
+        camp,
+        rows,
+        F.units_from_campus(camp, rows, online=F.built(rows), cold=set()),
+        set(),
+        True,
+    )
     g, b = (next(u for u in isl if u.name == n) for n in ("GEN1", "BESS1"))
     assert row["dp_mw"] == pytest.approx(g.p0 / 3.0)
     m = 2.0 / 3.0 * g.h * g.s_n + b.tau_f * b.p_n / (2.0 * b.r)
-    assert row["rocof0_hz_per_s"] == pytest.approx(-row["dp_mw"] * 50.0 / (2.0 * m), rel=1e-6)
-    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and whole["event"].tolist() == ["E3"]
+    assert row["rocof0_hz_per_s"] == pytest.approx(
+        -row["dp_mw"] * 50.0 / (2.0 * m), rel=1e-6
+    )
+    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and whole[
+        "event"
+    ].tolist() == ["E3"]
     assert whole.at[0, "dp_mw"] == pytest.approx(g.p0)
     assert whole.at[0, "nadir_hz"] < row["nadir_hz"]
 
@@ -300,7 +350,10 @@ def test_with_the_tie_closed_one_unit_of_four_decides_and_the_whole_genset_stand
     s["campus"]["units"]["BESS1"].update(p_mw=t(1.0), s_mva=t(1.2))
     _, st = study(s, rows_(load=12.8, pv=10.0, gen=2.4, bess=0.4), tie_open=())
     row, whole = e3(st)
-    assert (row["unit"], row["trips"]) == ("GEN1", "1 of 1 unit carrying the output trips · 4 units run in all")
+    assert (row["unit"], row["trips"]) == (
+        "GEN1",
+        "1 of 1 unit carrying the output trips · 4 units run in all",
+    )
     assert whole["trips"].tolist() == ["whole genset trips, 4 units"]
     assert F.passed(row["ok"]) and F.failed(whole.at[0, "ok"])
 
@@ -310,10 +363,27 @@ def test_a_genset_of_unknown_size_keeps_the_whole_trip_and_has_one_row():
     camp, st = study(spec_(), rows)
     row, whole = e3(st)
     assert row["trips"] == F.WHOLE_GENSET and whole.empty
-    isl = F._island_start(camp, rows, F.units_from_campus(camp, rows, online=F.built(rows), cold=set()), set(), True)[1]
+    isl = F._island_start(
+        camp,
+        rows,
+        F.units_from_campus(camp, rows, online=F.built(rows), cold=set()),
+        set(),
+        True,
+    )[1]
     limits, _ = F._limits(camp)
-    by_hand = F.metrics(F.e3_unit_trip(isl, "GEN1", t_end=20.0, dt=1e-3, floor=F.trip_floor(limits, F.equipment(camp))))
-    assert row["dp_mw"] == next(u.p0 for u in isl if u.name == "GEN1") and row["nadir_hz"] == by_hand.nadir_hz
+    by_hand = F.metrics(
+        F.e3_unit_trip(
+            isl,
+            "GEN1",
+            t_end=20.0,
+            dt=1e-3,
+            floor=F.trip_floor(limits, F.equipment(camp)),
+        )
+    )
+    assert (
+        row["dp_mw"] == next(u.p0 for u in isl if u.name == "GEN1")
+        and row["nadir_hz"] == by_hand.nadir_hz
+    )
 
 
 def test_one_running_unit_has_one_row():
@@ -334,11 +404,19 @@ def test_the_loss_of_the_whole_genset_decides_nothing(tmp_path):
     out = D.island_frequency_campus(run, every_hour=False)
     events = pd.read_csv(run / D.FREQ_EVENTS_CSV)
     unit = events[events["event"] == "E3"].iloc[0]
-    assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units trips") and F.passed(unit["ok"])
+    assert (unit["unit"], unit["trips"]) == ("GEN1", "1 of 3 units trips") and F.passed(
+        unit["ok"]
+    )
     whole = pd.read_csv(run / D.FREQ_WHOLE_GENSET_CSV)
-    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and F.failed(whole.at[0, "ok"])
+    assert whole["trips"].tolist() == ["whole genset trips, 3 units"] and F.failed(
+        whole.at[0, "ok"]
+    )
     # the hour passes: no list, no cut and no "keep running" knows of the separate case
-    assert out["failing_hours"] == [] and out["keep_running"] == [] and out["not_viable_hours"] == []
+    assert (
+        out["failing_hours"] == []
+        and out["keep_running"] == []
+        and out["not_viable_hours"] == []
+    )
     (run / D.FREQ_E1_HOURLY_CSV).write_text(",".join(F.E1_HOURLY_COLUMNS) + "\n")
     assert D.cuts_campus(run).empty
 
@@ -500,14 +578,19 @@ def _q8_reruns_fail(monkeypatch):
         base_, reruns, traces = real(*a, **k)
         assert reruns
         return base_, [{**r, "ok": False} for r in reruns], traces
+
     monkeypatch.setattr(F, "_start_events", failing)
 
 
-def test_a_rerun_at_another_current_limit_neither_asks_for_advice_nor_refuses_it(monkeypatch):
+def test_a_rerun_at_another_current_limit_neither_asks_for_advice_nor_refuses_it(
+    monkeypatch,
+):
     _q8_reruns_fail(monkeypatch)
-    _, st = study(spec_(), alone())                      # E3 fails, and GEN1 kept running mends it
+    _, st = study(spec_(), alone())  # E3 fails, and GEN1 kept running mends it
     assert st.keep_running["unit"].tolist() == ["GEN1"]
-    _, st = study(spec_(), rows_(load=12.0, pv=8.0, gen=3.0, bess=1.0))      # only the reruns fail
+    _, st = study(
+        spec_(), rows_(load=12.0, pv=8.0, gen=3.0, bess=1.0)
+    )  # only the reruns fail
     assert not base(st)["ok"].map(F.failed).any() and st.keep_running.empty
 
 
@@ -525,6 +608,7 @@ def _start_with(monkeypatch, change):
         i4, isl = real(*a, **k)
         calls.append(1)
         return (i4, isl) if len(calls) == 1 else (i4, change(isl))
+
     monkeypatch.setattr(F, "_island_start", start)
 
 
@@ -535,10 +619,17 @@ def test_a_genset_with_which_the_island_does_not_form_is_not_advised(monkeypatch
 
 
 @pytest.mark.parametrize("short_mw, advised", [(0.005, True), (0.3, False)])
-def test_a_genset_the_island_flow_pushes_below_its_minimum_load_is_not_advised(monkeypatch, short_mw, advised):
+def test_a_genset_the_island_flow_pushes_below_its_minimum_load_is_not_advised(
+    monkeypatch, short_mw, advised
+):
     """GEN1 of 10 MW: 0.1 % of it, 0.01 MW, is rounding."""
-    _start_with(monkeypatch, lambda isl: [
-        F.dataclasses.replace(u, p0=u.p0 - short_mw) if u.name == "GEN1" else u for u in isl])
+    _start_with(
+        monkeypatch,
+        lambda isl: [
+            F.dataclasses.replace(u, p0=u.p0 - short_mw) if u.name == "GEN1" else u
+            for u in isl
+        ],
+    )
     camp, st = study(spec_(), alone())
     assert camp.units.at["GEN1", "p_mw"] == 10.0
     assert (st.keep_running["unit"].tolist() == ["GEN1"]) is advised
@@ -561,12 +652,23 @@ def test_a_closed_tie_hour_without_a_former_has_no_current_limit_reruns():
     assert not st.losses["i4_viable"].any() and st.events["i_max_pu"].isna().all()
 
 
-@pytest.mark.parametrize("tie_open, scenarios, named", [
-    (True, ("seamless",), [[2030, 0]]), (False, ("seamless",), []), (True, ("ups_bridged",), [])])
-def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(tmp_path, tie_open, scenarios, named):
+@pytest.mark.parametrize(
+    "tie_open, scenarios, named",
+    [
+        (True, ("seamless",), [[2030, 0]]),
+        (False, ("seamless",), []),
+        (True, ("ups_bridged",), []),
+    ],
+)
+def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(
+    tmp_path, tie_open, scenarios, named
+):
     # a dead-bus start needs a genset: GEN1 is there, and stands still
-    s, rows = (_no_former(scenarios=scenarios) if scenarios == ("seamless",)
-               else (spec_(former=False, scenarios=scenarios), rows_(pv=0.0, bess=20.0)))
+    s, rows = (
+        _no_former(scenarios=scenarios)
+        if scenarios == ("seamless",)
+        else (spec_(former=False, scenarios=scenarios), rows_(pv=0.0, bess=20.0))
+    )
     run = driver_run(tmp_path, s, rows, tie_open=(tie_open, False, False))
     summary = D.island_frequency_campus(run, every_hour=False)
     assert [e[:2] for e in summary["not_viable_hours"]] == named
@@ -678,10 +780,14 @@ def test_a_check_made_under_another_rule_proposes_nothing(tmp_path, stored):
     assert not (run / D.FREQ_CUTS_CSV).exists()
 
 
-def test_what_responds_at_an_open_tie_hour_is_the_running_units_and_the_batteries(tmp_path):
+def test_what_responds_at_an_open_tie_hour_is_the_running_units_and_the_batteries(
+    tmp_path,
+):
     """2 MW on units of 2.5 MW: one of four responds, whatever is built; hour 1, its tie closed, is left out."""
     run = driver_run(tmp_path / "run", several(), rows_(gen=2.0))
-    assert D.responding_mw(run, [HOUR, (2030, 1)]) == {HOUR: {"GEN1": (2.5, 10.0), "BESS1": (20.0, 20.0)}}
+    assert D.responding_mw(run, [HOUR, (2030, 1)]) == {
+        HOUR: {"GEN1": (2.5, 10.0), "BESS1": (20.0, 20.0)}
+    }
     run = driver_run(tmp_path / "off", several(), rows_(gen=0.0))
     assert D.responding_mw(run, [HOUR])[HOUR]["GEN1"] == (0.0, 10.0)
     assert D.responding_mw(run, []) == {}
@@ -690,6 +796,8 @@ def test_what_responds_at_an_open_tie_hour_is_the_running_units_and_the_batterie
 def test_what_responds_reads_the_commitment_of_the_run(tmp_path, monkeypatch):
     run = driver_run(tmp_path, spec_(), rows_())
     real, seen = F._hour_units, []
-    monkeypatch.setattr(F, "_hour_units", lambda c, h, iu, *a: seen.append(iu) or real(c, h, iu, *a))
+    monkeypatch.setattr(
+        F, "_hour_units", lambda c, h, iu, *a: seen.append(iu) or real(c, h, iu, *a)
+    )
     D.responding_mw(str(run), {HOUR})
     assert len(seen) == 1 and {"unit_id", "online"} <= set(seen[0].columns)

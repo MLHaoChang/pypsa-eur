@@ -234,7 +234,10 @@ def _stopped_early(events, blocks) -> dict:
             reached.setdefault(_hour(row), set()).add(row["block"])
             if failed(row["pickup_complete"]):
                 unsettled.add(_hour(row))
-    words = {hour: f"{EVENT_WORDS['E4']} did not settle after its last block" for hour in unsettled}
+    words = {
+        hour: f"{EVENT_WORDS['E4']} did not settle after its last block"
+        for hour in unsettled
+    }
     return words | {
         hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {blocks}"
         for hour, done in reached.items()
@@ -242,7 +245,9 @@ def _stopped_early(events, blocks) -> dict:
     }
 
 
-def _not_covered(scenarios, island_hours, events, sweep, planned, steps, losses) -> list[str]:
+def _not_covered(
+    scenarios, island_hours, events, sweep, planned, steps, losses
+) -> list[str]:
     """What the run should have checked and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
 
@@ -304,7 +309,9 @@ def idle_growth_end(idle) -> str:
     """Why the loop ends when every hour that still fails is one of ``idle``."""
     hours = {key[:2] for key in idle}
     one = len(hours) == 1
-    units = _list([f"“{u}”" for u in sorted({g[0] for grown in idle.values() for g in grown})])
+    units = _list(
+        [f"“{u}”" for u in sorted({g[0] for grown in idle.values() for g in grown})]
+    )
     return (
         f"the solve met the cut{'' if len(idle) == 1 else 's'} by enlarging {units}, but what it added does not run "
         f"{_at(hours)}, so the check still fails there. Keep a unit running in {'that hour' if one else 'those hours'} "
@@ -519,7 +526,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
                     _add(as_island, because, hour)
 
     if not unreadable:
-        gaps += _not_covered(scenarios, island_hours, events, sweep, planned, steps, losses)
+        gaps += _not_covered(
+            scenarios, island_hours, events, sweep, planned, steps, losses
+        )
         if not results:
             gaps = [NO_EVENT]
         elif not island_hours:
