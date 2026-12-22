@@ -697,8 +697,8 @@ def offered(n) -> list[str]:
 NOT_RECORDED = "not recorded: the planning table predates the mix figures"
 #: A staged design's availability stored before it was worked out per period.
 ALL_PERIODS_FIGURE = (
-    "out of date: worked out for all investment periods at once, not for each "
-    "one; run the fork again"
+    "out of date: its availability was not worked out for each investment "
+    "period. Run this option again."
 )
 CFE_GRID_ASSUMED = "assumed: the grid counted as not carbon-free"
 

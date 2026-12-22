@@ -101,15 +101,16 @@ def _periods(ex: Mapping) -> str:
         f"{p['period']} {p.get('reason') or format(p['availability'], '.4%')}"
         for p in check["periods"]
     )
-    said = [f"worst period {check['period']} ({each})"]
+    said = [f"worst period {check['period']}", f"availability {each}"]
     if got["cover_period"] is not None:
-        said.append(f"firm cover from {got['cover_period']}, k from {got['k_period']}")
+        said.append(f"firm cover from {got['cover_period']}")
+        said.append(f"units assumed out from {got['k_period']}")
     if got["derate_periods"]:
         rows = ", ".join(f"{g} {p}" for g, p in got["derate_periods"].items())
         said.append(f"derates from {rows}")
     if got["not_derated"]:
         said.append(f"no derate for {', '.join(got['not_derated'])}")
-    return ", " + "; ".join(said)
+    return " · " + " · ".join(said)
 
 
 def _skip_reason(check: Mapping) -> str:

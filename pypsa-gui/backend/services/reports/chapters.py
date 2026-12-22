@@ -1204,13 +1204,14 @@ def ram_record_lines(src: dict | None) -> list[str]:
     per = rec.get("by_period")
     listed = lists_periods(per)
     if not listed and "staged" in src and src["staged"] is None:
-        out.append("Not checked for investment periods: the project is not open. If it has them, run the RAM "
-                   "stage again.")
+        out.append("Not checked: the project is not open, so the report cannot tell whether it has investment "
+                   "periods. If it has, run the RAM stage again.")
     elif not listed and src.get("staged"):
         out.append("Out of date: its availability was not worked out for each investment period. Run the RAM "
                    "stage again.")
     elif listed and per.get("not_derated"):
-        out.append(f"No derate (in service only where there is no critical load): {_record_value(per['not_derated'])}")
+        names = ", ".join(_stored(g) for g in _items(per["not_derated"]))
+        out.append(f"No derate, because in service only in periods without critical load: {names}.")
     for key, label in _RAM_RECORD_KEYS:
         v = rec.get(key)
         form = "" if key == "target_availability" or v is None or isinstance(v, dict) \

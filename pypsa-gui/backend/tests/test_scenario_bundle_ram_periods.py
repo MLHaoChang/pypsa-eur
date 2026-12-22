@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from services import project_meta, study_chain
+from services.adequacy import ram_exchange as X
 from services.reports import chapters as C
 from services.study_chain import availability as AV
 from services.study_chain import bundle as B
@@ -83,13 +84,25 @@ def test_missing_outage_data_is_named_with_its_period(made, monkeypatch):
 def test_periods_without_a_diagram_skip_the_stage_by_name(made, monkeypatch):
     rec, _ = run_ram(made, monkeypatch, _unsupplied(staged(), 2030, 2035), 0.99)
     assert rec["reason"] == (
-        "No firm floor is held: there is no reliability diagram for 2030, 2035."
+        "No firm floor is held: there is no reliability diagram for 2030 and 2035."
     )
     got = rec["by_period"]["periods"]
     assert [p["period"] for p in got] == list(PERIODS)
     assert got[0]["availability"] > 0.99 and "reason" not in got[0]
     for p in got[1:]:
         assert p["availability"] is None and p["reason"] == AV.NO_DIAGRAM_REASON
+
+
+def test_the_skip_reasons_list_the_years_in_words():
+    assert BC._no_floor_in(
+        {
+            2030: f"{X.FLEET_ALL_OUT} (no outage data for g1)",
+            2035: X.FLEET_ALL_OUT,
+        }
+    ) == (
+        "No firm floor is held: in 2030 (no outage data for g1) and 2035, every "
+        "unit in the diagram would have to be assumed out to meet the target."
+    )
 
 
 def test_no_load_in_any_period_lists_them_and_reads_as_current(made, monkeypatch):
@@ -173,10 +186,13 @@ def test_the_report_says_an_old_record_is_out_of_date(staged_network):
     src = {"record": rec, **({"staged": True} if staged_network else {})}
     said = any(line.startswith("Out of date:") for line in C.ram_record_lines(src))
     assert said is staged_network
-    new = {**rec, "by_period": {"periods": [{}], "not_derated": ["g9"]}}
+    new = {**rec, "by_period": {"periods": [{}], "not_derated": ["g8", "g9"]}}
     lines = C.ram_record_lines({**src, "record": new})
     assert not any(line.startswith("Out of date:") for line in lines)
-    assert any("g9" in line for line in lines)
+    assert (
+        "No derate, because in service only in periods without critical load: g8, g9."
+        in lines
+    )
 
 
 @pytest.mark.parametrize("by_period", [{}, {"periods": None}, {"periods": []}, 3])
@@ -189,7 +205,9 @@ def test_a_malformed_period_list_is_out_of_date(by_period):
 def test_a_record_of_a_project_that_is_not_open_says_it_was_not_checked():
     rec = {"run_id": "r1", "artefact_id": "a", "check": {}, "floor": {}}
     lines = C.ram_record_lines({"record": rec, "staged": None})
-    assert any(line.startswith("Not checked for investment periods:") for line in lines)
+    assert any(
+        line.startswith("Not checked: the project is not open") for line in lines
+    )
     new = {**rec, "by_period": {"periods": [{}]}}
     for src in ({"record": rec}, {"record": new, "staged": None}):
         assert not any("Not checked" in line for line in C.ram_record_lines(src))
@@ -236,9 +254,9 @@ def test_the_chain_feedback_judges_the_worst_period():
     assert got["ok"] is False
     assert got["value"] == pytest.approx(0.962848, abs=1e-6)
     for said in (
-        "worst period 2035 (2027 no critical load in this period, 2030 99.2926%, "
-        "2035 96.2848%)",
-        "firm cover from 2035, k from 2035",
+        " · worst period 2035 · availability 2027 no critical load in this period, "
+        "2030 99.2926%, 2035 96.2848% · firm cover from 2035 · units assumed out "
+        "from 2035 · derates from ",
         "genset_new_2035 2035",
         "no derate for genset_1, genset_2, genset_3, genset_4",
     ):

@@ -231,13 +231,14 @@ def _no_floor_in(refused: Mapping) -> str:
     """The skip reason naming every period that refuses the firm floor, and
     the units whose missing outage data caused it."""
     from services.adequacy import ram_exchange as X
+    from services.reports.evidence import _and
 
     said = []
     for p, why in refused.items():
         rest = str(why)[len(X.FLEET_ALL_OUT) :].strip()
         said.append(f"{p} {rest}" if rest else str(p))
     return (
-        f"{NO_FLOOR_HELD}: in {', '.join(said)}, every unit in the diagram "
+        f"{NO_FLOOR_HELD}: in {_and(said)}, every unit in the diagram "
         "would have to be assumed out to meet the target."
     )
 
@@ -253,6 +254,7 @@ def _run_ram(r: StageRun) -> None:
     )
     from services.adequacy.activity import period_blocks
     from services.adequacy.rbd import PeriodDiagramError, period_rbds
+    from services.reports.evidence import _and
     from services.study_chain import availability as AV
 
     target, judged = _ram_target(r)
@@ -278,7 +280,7 @@ def _run_ram(r: StageRun) -> None:
         models = period_rbds(n)
     except PeriodDiagramError as exc:
         logger.info("RAM stage skipped, no reliability diagram: %s", exc)
-        years = ", ".join(str(p) for p in exc.causes)
+        years = _and([str(p) for p in exc.causes])
         return skip(
             f"{NO_FLOOR_HELD}: there is no reliability diagram for {years}.",
             AV.undrawn_periods(labels, exc.models, exc.causes, target=target),
