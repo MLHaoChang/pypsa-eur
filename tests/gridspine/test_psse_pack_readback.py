@@ -10,6 +10,7 @@ back through ``readback.pack.judge_pack`` with hand-written result CSVs under
 """
 
 import csv
+import hashlib
 import json
 
 import numpy as np
@@ -340,6 +341,32 @@ def test_a_listed_name_outside_the_pack_is_refused(fresh, name):
     (fresh / "manifest.json").write_text(json.dumps(m))
     with pytest.raises(ContractError, match="not a file inside the pack"):
         judge_pack(fresh, PROFILE, RATINGS)
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        ("run_extra.py", "states no system cases, but the pack holds 'run_extra.py'"),
+        ("dp_peak.raw", "states no system cases, but the pack holds 'dp_peak.raw'"),
+        ("x" * 256, "not a file inside the pack"),
+        # an ordinary file, whatever its name begins or ends with
+        ("run_notes.txt", None),
+        ("tool.py", None),
+        ("dp_notes.txt", None),
+        ("x" * 255, None),
+    ],
+)
+def test_only_a_system_cases_file_is_refused_as_one(fresh, name, why):
+    m = json.loads((fresh / "manifest.json").read_text())
+    if len(name) <= 255:  # the file system's own limit
+        (fresh / name).write_bytes(b"x")
+    m["files"][name] = hashlib.sha256(b"x").hexdigest()
+    (fresh / "manifest.json").write_text(json.dumps(m))
+    if why is None:
+        assert name in read_manifest(fresh)["files"]
+        return
+    with pytest.raises(ContractError, match=why):
+        read_manifest(fresh)
 
 
 @pytest.mark.parametrize(

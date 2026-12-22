@@ -917,6 +917,7 @@ def test_a_name_the_pack_already_has_is_refused(tmp_path, direct):
             [1],
             "dispatch_rows must map each dispatch point to its DispatchHour, got list",
         ),
+        ({"peak": rows()}, "dispatch point peak: DataFrame is not a DispatchHour"),
         (
             {"peak": hour_of(rows().iloc[1:])},
             "dispatch point peak: the hour has no row .*DC_LOAD",
