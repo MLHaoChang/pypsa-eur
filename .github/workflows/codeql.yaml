@@ -23,6 +23,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run would otherwise store a database of about 530 MB in the Actions cache, to
+# speed up runs on pull requests, which we do not have. They pushed out the data that
+# the Integration tests need.
+env:
+  CODEQL_OVERLAY_DATABASE_MODE: none
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
