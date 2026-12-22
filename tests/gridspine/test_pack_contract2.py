@@ -479,6 +479,37 @@ def test_a_violation_seen_before_the_cut_stays_fail(tmp_path, took, end, trip, c
     assert status_counts(j)["fail"] == 1
 
 
+@pytest.mark.parametrize(
+    "case, channels, end",
+    [
+        (FAULT, _recovering(0.03), 0.30),  # before the fault clears at 0.35 s
+        (P_STEP, _p_step(18.0), 0.28),  # no room for the end-of-record mean
+    ],
+    ids=["fault", "step"],
+)
+def test_a_trip_in_a_record_too_short_to_judge_stays_fail(
+    tmp_path, case, channels, end
+):
+    got = _cut(tmp_path / "a", case, channels, end, trip=0.25)["cases"][0]
+    assert got["status"] == "fail"
+    assert [(r["check"], r["at_s"]) for r in got["rows"]] == [
+        ("stays_connected", pytest.approx(0.25))
+    ]
+    assert f"record ends at {end:g} s" in got["detail"]
+    for name, trip in (("after", 0.5), ("never", None)):
+        got = _cut(tmp_path / name, case, channels, end, trip)["cases"][0]
+        assert (got["status"], got["rows"]) == ("unknown", [])
+        assert f"record ends at {end:g} s" in got["detail"]
+
+
+def test_a_voltage_held_past_the_cut_is_not_a_violation(tmp_path):
+    """0.3 pu is allowed until the cut; only the held sample would leave the curve."""
+    ch = _recovering(0.03)
+    ch["v_poc_pu"] = ("pu", np.where(T < 0.2, 1.0, 0.3))
+    got = _cut(tmp_path, FAULT, ch, 0.30)["cases"][0]
+    assert (got["status"], got["rows"]) == ("unknown", [])
+
+
 def test_a_recovery_limit_one_sample_past_the_cut_is_unknown(tmp_path):
     case = _cut(tmp_path, FAULT, _recovering(2.0), 0.599)["cases"][0]
     assert _rows(case)["active_power_recovery"]["status"] == "unknown"

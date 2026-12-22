@@ -131,8 +131,10 @@ def test_the_invest_re_check_refuses_when_nothing_solves(tmp_path, monkeypatch):
     monkeypatch.setattr(campus_invest, "solve_cases", lost)
     with pytest.raises(
         ContractError, match="no selected hour has a load-flow solution"
-    ):
+    ) as exc:
         cs.invest_campus(run)
+    for hour in cs.selected_hours(run)["hour"]:
+        assert f"(2030, {int(hour)})" in str(exc.value)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
 
@@ -150,14 +152,15 @@ def test_the_sizing_counts_an_unsolved_outage_only_when_it_sizes_from_it(
     assert got["unconverged_hours"] == count
 
 
-def test_a_cable_loading_that_misses_an_outage_is_unknown():
+@pytest.mark.parametrize("case", ["N-1:TR1", "intact"])
+def test_a_cable_loading_that_misses_a_case_is_unknown(case):
     camp = build_campus(campus_spec())
     light = rows(hour={"DC_LOAD": -5.0, "BESS1": 0.0, "PV1": 0.0, "GEN1": 0.0})
     req = ReactiveRequirement(1e3, "c", "code", 100.0)
     study = campus_invest._study(
         camp,
-        [(2030, 7)],
-        {(2030, 7): light},
+        [(2030, 7), (2030, 8)],
+        {(2030, 7): light, (2030, 8): light},
         {2030: {"DC_LOAD", "BESS1", "PV1"}},
         req,
         SizingCriteria(),
@@ -176,9 +179,9 @@ def test_a_cable_loading_that_misses_an_outage_is_unknown():
         "pass",
         "pass",
     )
-    study.flows[(2030, 7)]["N-1:TR1"].converged = False
+    study.flows[(2030, 7)][case].converged = False
     assert (cable()["status_as_is"], cable()["status_with_measures"]) == (
         "unknown",
         "unknown",
     )
-    assert "(2030, 7) N-1:TR1" in cable()["detail"]
+    assert f"(2030, 7) {case}" in cable()["detail"]

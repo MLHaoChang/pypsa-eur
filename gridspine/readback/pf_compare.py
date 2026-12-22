@@ -51,6 +51,22 @@ def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> None:
             raise ContractError(f"{label}: {col} at {where} (data row {bad[0] + 1}) is {what}{more}")
 
 
+def check_pf_buses(pf: pd.DataFrame, label: str) -> None:
+    """``check_pf_rows`` for a bus export, which also lists each bus once and
+    gives none a voltage of 0. Buses are named as the file names them."""
+    check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
+    if "bus_name" not in pf.columns:
+        return
+    twice = pf["bus_name"][pf["bus_name"].duplicated()].unique()
+    if len(twice):
+        raise ContractError(f"{label}: bus_name {', '.join(map(str, twice))} is listed more than once")
+    if "vm_pu" not in pf.columns:
+        return
+    zero = pf["bus_name"][pf["vm_pu"] == 0]
+    if len(zero):  # the relative error has no value there
+        raise ContractError(f"{label}: vm_pu at {zero.iloc[0]} is 0: a de-energised bus cannot be compared")
+
+
 def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
     # A diverged LF carries an empty bus frame, which would otherwise surface
     # below as a bus-set mismatch and blame the fixture.
@@ -62,15 +78,8 @@ def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
         # A hand-exported CSV with the wrong header otherwise fails as a bare
         # KeyError naming only the first column pandas happened to reach.
         raise ContractError(f"PowerFactory CSV missing required columns: {missing}")
-    label = _label(pf_csv)
-    check_pf_rows(pf, ["bus_name"], BUS_VALUES, label)
+    check_pf_buses(pf, _label(pf_csv))
     pf = pf.set_index("bus_name")
-    twice = pf.index[pf.index.duplicated()].unique()
-    if len(twice):
-        raise ContractError(f"{label}: bus_name {', '.join(map(str, twice))} is listed more than once")
-    zero = pf.index[pf["vm_pu"] == 0]
-    if len(zero):  # the relative error has no value there
-        raise ContractError(f"{label}: vm_pu at {zero[0]} is 0: a de-energised bus cannot be compared")
     if set(pf.index) != set(lf.bus.index):
         raise ContractError(
             f"bus set mismatch: only-pandapower={sorted(set(lf.bus.index) - set(pf.index))} "

@@ -146,6 +146,23 @@ def test_a_name_the_dgs_never_wrote_is_refused(case, tmp_path):
         read_back(case, bus_csv)
 
 
+@pytest.mark.parametrize("fault, words", [("twice", "more than once"), ("zero", "is 0")])
+def test_a_refused_dgs_export_names_the_file_and_the_terminal_as_exported(
+    case, tmp_path, fault, words
+):
+    bus_csv, _ = _pf_exports(case, tmp_path)
+    pf = pd.read_csv(bus_csv)
+    terminal = pf.loc[1, "bus_name"]
+    if fault == "twice":
+        pf = pd.concat([pf, pf.iloc[[1]]])
+    else:
+        pf.loc[1, "vm_pu"] = 0.0
+    pf.to_csv(bus_csv, index=False)
+    with pytest.raises(ContractError, match=words) as exc:
+        read_back(case, bus_csv)
+    assert "pf_bus_in.csv" in str(exc.value) and terminal in str(exc.value)
+
+
 BG = "order,u_h_pct_p95\n5,2.0\n7,0.9\n"
 
 

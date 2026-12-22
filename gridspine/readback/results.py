@@ -30,7 +30,7 @@ import pandas as pd
 from gridspine.readback.pf_compare import (
     BRANCH_KEY,
     BRANCH_VALUES,
-    BUS_VALUES,
+    check_pf_buses,
     check_pf_rows,
     compare_branch_flows,
     compare_lf,
@@ -149,7 +149,7 @@ def _dgs_keyed(bundle_dir: Path, lf: BundleLF, bus_csv, branch_csv):
         return lf, bus_csv, branch_csv, None
     bus_map, branch_map = dgs_name_map(pd.read_csv(names_path, dtype=str, keep_default_na=False))
     pf = read_pf_csv(bus_csv, dtype={"bus_name": str})  # a DGS name like "001" stays text
-    check_pf_rows(pf, ["bus_name"], BUS_VALUES, Path(bus_csv).name)
+    check_pf_buses(pf, Path(bus_csv).name)
     bus = lf.bus
     if "bus_name" in pf.columns:
         key = pf["bus_name"].astype(str).str.strip()
