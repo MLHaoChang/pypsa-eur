@@ -77,6 +77,9 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     n.storage_units.loc["bess_new", "p_nom_extendable"] = False
     assert cells() == []
     n.storage_units.loc["bess_new", "p_nom_extendable"] = True
+    n.storage_units.loc["bess_new", "carrier"] = "H2"
+    assert cells() == []  # a tank has no cells
+    n.storage_units.loc["bess_new", "carrier"] = "battery"
     n.storage_units.loc["bess_new", "p_nom_opt"] = 0.0
     assert cells() == []  # nothing was built
 
