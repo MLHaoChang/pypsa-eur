@@ -37,16 +37,28 @@ _GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import"
 #: ``baseline_targets_left_out:<ids>`` (E1-16; ``baseline.climate_targets``).
 _TARGETS = {"co2_limit": "CO2 limit", "renewable_share": "minimum renewable share",
             "clean_energy_share": "minimum clean energy share"}
-_TARGETS_TEXT = ("The site as it stands today is not held to the project's {targets}. The comparison assumes that "
-                 "it may legally go on as it is.")
+_TARGETS_TEXT = ("The {targets} of the project {do} not apply to the site as it stands today. The comparison assumes that the "
+                 "site may go on as it is.")
 #: ``baseline_shed:<cause>:<MWh a year>:<EUR a year>``: what today's site cannot serve and why.
 _SHED_CAUSE = {"connection": "its grid connection is full in those hours",
                "supply": "its existing plant and grid supply are too small in those hours"}
-_SHED_TEXT = ("The site as it stands today cannot serve up to {mwh} MWh a year that the project serves: {cause}. "
-              "The case counts this as {eur} EUR a year at the value of lost load.")
+_SHED_TEXT = ("The site as it stands today can't serve up to {mwh} MWh a year that the project serves, because {cause}. The "
+              "case counts this in favour of the project: {eur} a year at the project's value of lost load, {voll}/MWh.")
 #: ``project_sheds_more:<MWh a year>:<EUR a year>``: load the plan leaves unserved and today's site serves.
 _PROJECT_SHED_TEXT = ("The project leaves up to {mwh} MWh a year unserved that the site as it stands today serves. The "
-                      "case counts this against the project, as {eur} EUR a year at the value of lost load.")
+                      "case counts this against the project: {eur} a year at the project's value of lost load, {voll}/MWh.")
+#: Case flags whose sentence is information, not a caution (UX): shown muted.
+PLAIN_NOTES = ("baseline_targets_left_out", "project_sheds_more")
+
+
+def _shed_figures(mwh: str, eur: str, currency: str) -> dict[str, str]:
+    from services.reports.chapters import MONEY_SYMBOL, fmt_money_short
+
+    voll = float(eur) / float(mwh)
+    return {"mwh": f"{float(mwh):,.0f}", "eur": fmt_money_short(float(eur), currency),
+            "voll": f"{MONEY_SYMBOL.get(currency, currency)}\u00a0{voll:,.0f}"}
+
+
 #: ``start_size_not_charged:<asset>:<size>`` (E1-14).
 _START_TEXT = ("{size} of “{a}” is already on the site, so the case charges only the size that is added. Its upkeep "
                "counts on both sides. Its replacement at the end of its life counts on neither.")
@@ -76,13 +88,14 @@ def flag_text(flag: str, currency: str = "EUR") -> str | None:
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)
     if code == "baseline_targets_left_out":
-        return _TARGETS_TEXT.format(targets=" and ".join(_TARGETS.get(t, t) for t in asset.split(",")))
+        ids = asset.split(",")
+        return _TARGETS_TEXT.format(targets=" and the ".join(_TARGETS.get(t, t) for t in ids),
+                                    do="do" if len(ids) > 1 else "does")
     if code == "baseline_shed":
         cause, mwh, eur = asset.split(":")
-        return _SHED_TEXT.format(cause=_SHED_CAUSE.get(cause, cause), mwh=f"{float(mwh):,.0f}", eur=f"{float(eur):,.0f}")
+        return _SHED_TEXT.format(cause=_SHED_CAUSE.get(cause, cause), **_shed_figures(mwh, eur, currency))
     if code == "project_sheds_more":
-        mwh, eur = (f"{float(v):,.0f}" for v in asset.split(":"))
-        return _PROJECT_SHED_TEXT.format(mwh=mwh, eur=eur)
+        return _PROJECT_SHED_TEXT.format(**_shed_figures(*asset.split(":"), currency))
     if code == "start_size_not_charged":
         name, _sep, size = asset.rpartition(":")
         return _START_TEXT.format(a=name, size=size)

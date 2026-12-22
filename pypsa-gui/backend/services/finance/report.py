@@ -608,7 +608,7 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
                          "the owner is the site party): incremental = total"}
     lines = [ln for t in case.counterfactual for ln in t.lines]
     site_today = "counterfactual_basis:site_today" in result.flags
-    from services.finance.baseline_text import NO_LOAD_BASIS, flag_text, start_size_rows
+    from services.finance.baseline_text import NO_LOAD_BASIS, PLAIN_NOTES, flag_text, start_size_rows
 
     no_load = next((b for f, b in NO_LOAD_BASIS.items() if f in result.flags), None)
 
@@ -622,6 +622,8 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         "no_load_basis": no_load,
         "basis": BASIS_TEXT[no_load or _basis_key(result.flags, site_today)],
         "notes": [t for t in (flag_text(f, case.inputs.currency) for f in result.flags) if t],
+        # Of them, those that inform rather than caution.
+        "plain_notes": [flag_text(f, case.inputs.currency) for f in result.flags if f.startswith(PLAIN_NOTES)],
         # The start sizes the case asks about or was told are there (E1-14); their notes are in `notes` too.
         "start_sizes": start_size_rows(result.flags, case.inputs.currency),
         # The template starts: one per period, plus one at each listed CO2

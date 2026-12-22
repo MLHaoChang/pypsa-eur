@@ -184,7 +184,9 @@ describe('InvestmentCaseView', () => {
     const project = rep.sections!.project!.payload as Record<string, unknown>
     project.counterfactual = { present: true, counterfactual_basis: 'site_today',
       basis: 'compared with the site as it stands today (existing assets kept, new builds removed, re-solved)',
-      notes: ['pv has no typed cost; treated as a new investment. Type overnight 0 if it already exists.'] }
+      notes: ['pv has no typed cost; treated as a new investment. Type overnight 0 if it already exists.',
+        'The CO2 limit of the project does not apply to the site as it stands today.'],
+      plain_notes: ['The CO2 limit of the project does not apply to the site as it stands today.'] }
     api.getReport.mockResolvedValue(rep)
     renderView()
     await screen.findByTestId('ic-report')
@@ -193,6 +195,8 @@ describe('InvestmentCaseView', () => {
       'Compared with the site as it stands today (existing assets kept, new builds removed, re-solved).')
     expect(basis.getAttribute('data-basis')).toBe('site_today')
     expect(screen.getByTestId('ic-cf-notes').textContent).toMatch(/pv has no typed cost/)
+    const plain = within(screen.getByTestId('ic-cf-notes')).getByText(/does not apply to the site/)
+    expect(plain.className).toContain('text-muted')
   })
 
   it('states the island-capability break-even beside the NPV (owner decision 2026-10-15)', async () => {

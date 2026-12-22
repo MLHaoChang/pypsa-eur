@@ -6,7 +6,6 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -199,12 +198,20 @@ def test_the_shed_names_a_full_connection_only_when_it_is_full(flow, cause):
 def test_the_notes_say_what_is_left_out_and_what_the_shed_costs():
     left = B.flag_text("baseline_targets_left_out:co2_limit,clean_energy_share")
     assert (
-        "CO2 limit and minimum clean energy share" in left and "legally go on" in left
+        "The CO2 limit and the minimum clean energy share of the project do not apply"
+        in left
     )
+    assert "may go on as it is" in left
     shed = B.flag_text("baseline_shed:connection:4171.15:20855750")
     assert (
         "4,171 MWh" in shed
-        and "20,855,750 EUR" in shed
-        and "connection is full" in shed
+        and "€\xa021\xa0m a year" in shed
+        and "€\xa05,000/MWh" in shed
     )
-    assert np.isclose(4171.15 * 5_000, 20_855_750)
+    assert "connection is full" in shed and "in favour of the project" in shed
+    own = B.flag_text("project_sheds_more:635.24:3176200", "USD")
+    assert (
+        "635 MWh" in own
+        and "$\xa03.2\xa0m a year" in own
+        and "against the project" in own
+    )

@@ -204,7 +204,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
     {breakeven && <p data-testid="ic-island-breakeven">{breakeven}</p>}
     {cf && cf.notes.length > 0 && (
       <ul role="note" className="text-warn pl-3 list-disc" data-testid="ic-cf-notes">
-        {cf.notes.map(n => <li key={n}>{n}</li>)}
+        {cf.notes.map(n => <li key={n} className={cf.plain.has(n) ? 'text-muted' : undefined}>{n}</li>)}
       </ul>
     )}
     <PartyNpvBlock report={report} />

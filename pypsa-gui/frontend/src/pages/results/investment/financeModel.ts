@@ -510,13 +510,14 @@ export function baselineCaveats(report: InvestmentCaseReportPayload): string[] {
  *  baseline's notes (owner decision 2026-10-15); null when the report says
  *  nothing about it. */
 export function counterfactualBasis(report: InvestmentCaseReportPayload):
-  { basis: string; text: string; notes: string[] } | null {
+  { basis: string; text: string; notes: string[]; plain: ReadonlySet<string> } | null {
   const cf = payloadOf(report, 'project').counterfactual
   if (!isObj(cf) || typeof cf.basis !== 'string' || !cf.basis) return null
   const sentence = cf.basis.charAt(0).toUpperCase() + cf.basis.slice(1)
   return {
     basis: typeof cf.counterfactual_basis === 'string' ? cf.counterfactual_basis : 'analytic',
     text: sentence.endsWith('.') ? sentence : `${sentence}.`,
+    plain: new Set(Array.isArray(cf.plain_notes) ? cf.plain_notes.filter((x): x is string => typeof x === 'string') : []),
     // A start size has its own block with the buttons (`StartSizeQuestion`).
     notes: (Array.isArray(cf.notes) ? cf.notes.filter((x): x is string => typeof x === 'string') : [])
       .filter(x => !startSizes(report).some(r => r.note === x)),
