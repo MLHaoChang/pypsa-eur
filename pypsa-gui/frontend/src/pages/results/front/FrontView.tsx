@@ -358,7 +358,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               <p className="text-[11px] text-text">{OUT_OF_DATE_TEXT}</p>
               {!!record.applied?.left_out?.length && (
                 <p className="text-[11px] text-text">
-                  Not built in this design, so set to inactive in the network: {record.applied.left_out.join(', ')}.
+                  Not built in this design, so set to inactive in the network: {record.applied.left_out.join(', ')}. Undo brings {record.applied.left_out.length > 1 ? 'them' : 'it'} back.
                 </p>
               )}
               {appliedHere

@@ -385,6 +385,15 @@ def _apply_rows(
     return rows
 
 
+def _left_out_size(row: dict) -> list[str]:
+    """The solved-size column of an asset the design leaves out, else none. A
+    solve skips an inactive asset, so the last plan's size would stay there
+    and count in every reader of the solved sizes."""
+    if "active" not in row["updates"]:
+        return []
+    return [f"{next(c for c in row['updates'] if c != 'active')}_opt"]
+
+
 def _snapshot_rows(n, rows: dict) -> list:
     """The current values of every cell the apply writes, to put back if a later class's bulk edit refuses."""
     from services.network_bulk import _COMPONENT_ATTRS
@@ -393,7 +402,7 @@ def _snapshot_rows(n, rows: dict) -> list:
     for cls, cls_rows in rows.items():
         df = getattr(n, _COMPONENT_ATTRS[cls])
         for r in cls_rows:
-            for col in r["updates"]:
+            for col in [*r["updates"], *_left_out_size(r)]:
                 saved.append((df, r["name"], col, df.at[r["name"], col]))
     return saved
 
@@ -426,7 +435,7 @@ def apply_front_point(
     produced; ``state_update`` then resets the solve status."""
     from services import dirty_state
     from services.dispatch_status import clear_dispatch
-    from services.network_bulk import apply_bulk_update
+    from services.network_bulk import _COMPONENT_ATTRS, apply_bulk_update
     from services.network_undo import push_undo_snapshot
 
     lock = PyPSAService.get_lock()
@@ -446,6 +455,12 @@ def apply_front_point(
         try:
             for cls, cls_rows in rows.items():
                 apply_bulk_update({"component_class": cls, "rows": cls_rows})
+            # The bulk edit takes inputs only, and a solved size is a result.
+            for cls, cls_rows in rows.items():
+                df = getattr(n, _COMPONENT_ATTRS[cls])
+                for r in cls_rows:
+                    for col in _left_out_size(r):
+                        df.at[r["name"], col] = 0.0
             rev = dirty_state.bump_revision()
             dirty_state.mark_dirty()
             cleared = clear_dispatch(n)

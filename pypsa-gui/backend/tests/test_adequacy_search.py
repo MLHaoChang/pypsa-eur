@@ -431,6 +431,34 @@ def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
     assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
 
 
+@pytest.mark.parametrize("broken", [(2,), (2, 3)])
+def test_a_solve_that_did_not_finish_does_not_end_the_steps_to_tighter_values(broken):
+    """Only a cap of 1 or less meets the goal. The search goes on below the
+    value that did not finish, not back between it and the miss."""
+    res = search(World([(1.0, 1.0), (math.inf, 9.0)], broken=broken))
+    assert res["status"] == "met" and 0.9 < res["eps_star"] <= 1.0
+
+
+def test_a_cheaper_stricter_answer_states_no_bracket():
+    """The loosest pass is dearer than a stricter one, so what lies next to
+    the loosest pass is not next to the answer."""
+
+    class Dearer(World):
+        def solve_at(self, eps):
+            row = super().solve_at(eps)
+            return {**row, "cost_eur": 5000.0 if 40.0 < eps < 90.0 else 1000.0}
+
+    from services.adequacy.loop_words import CAP, next_looser_copy
+
+    res = search(
+        Dearer([(40.0, 1.0), (60.0, 1.33), (math.inf, 4.04)]), eps0=30.0, loosest=100.0
+    )
+    passes = [r for r in res["iterations"] if r["mc"]["goal"]["verdict"] == "pass"]
+    assert res["eps_star"] < max(r["eps_permyriad"] for r in passes)
+    assert res["status"] == "met" and res["bracket"] is None
+    assert next_looser_copy(CAP, res["bracket"], res["iterations"], 2.0, None) == ""
+
+
 class LooserWide(World):
     """GK A2's case: hours rise while the cap tightens. A cap of 100 or more
     gives 3.2 h (2.7 to 3.7), a tighter one 4.0 h (3.6 to 4.4)."""

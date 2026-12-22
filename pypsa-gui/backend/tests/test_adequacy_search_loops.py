@@ -750,6 +750,20 @@ def test_a_closing_solve_that_gives_no_plan_leaves_no_cost(ends):
     assert {key: state[key] for key in cleared} == cleared, "the old run's results"
 
 
+def test_a_failed_closing_solve_never_shows_an_earlier_plans_cost(monkeypatch):
+    import services.solver_service as solver
+    from services.adequacy import private_study
+
+    network = _network()
+    network._objective, network._objective_constant = 100.0, 5.0
+    monkeypatch.setattr(
+        solver, "run_simulation", lambda *a, **kw: ("warning", "infeasible")
+    )
+    state = {"objective": 105.0}
+    private_study.closing_solve(None, network, None, lambda **kw: state.update(kw))
+    assert (state["status"], state["objective"]) == ("failed", None)
+
+
 def test_a_closing_solve_leaves_unsaved_results(client, install_network, monkeypatch):
     import services.solver_service as solver
     from services import dirty_state
