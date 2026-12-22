@@ -20,3 +20,18 @@ Area: E4, Monte Carlo
 **Cause.** `mc_loop_runner.start_mc` builds its fleet with `link_supply.assemble_fleet`, which has no grid side. The study adds the second area in `eh_stages.scope_fleet`.
 
 **Fix.** The run reads both sides through `eh_stages.scope_fleet`, so that the tab, the study and the screening count the same units. Check the loops that share `assemble_fleet`.
+
+## The same run calls a goal met without the feeders of loads that must stay on
+
+Rank A: a false pass. Run on master `5e64adbe`, `repro/e13/test_goal_met_without_the_feeder.py`, goal 1 h/yr, seed 1:
+
+| Plan | The tab's run | Its verdict | Left out: site transformer | Hub study |
+|---|---|---|---|---|
+| Data centre | 0.50 h (0 to 1.21), 2,000 draws | **pass**: "at or under the 1 h/yr goal" | 43.8 h/yr | 44.45 h/yr |
+| Data centre, staged (18 years) | 0 h (0 to 0), 500 draws | **pass** | at most 43.8 h/yr | 47.66 h/yr |
+
+The run has a note that it "does not sample the feeders of must-stay-on buses", but the verdict does not use it.
+
+**Cause.** `mc_loop_runner._goal_block` judges the sampled hours alone. The study adds the feeders through `critical_feeders` first.
+
+**Fix.** The run adds the feeders as the study does, before the verdict. The screening adds the same hours, and its sentence `feeder_not_counted` goes. Test: data centre, goal 1 h/yr, not met.
