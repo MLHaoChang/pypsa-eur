@@ -83,8 +83,6 @@ def solve(network, pf) -> tuple[object, list[dict]]:
 
 def _copy_outputs(source, target) -> None:
     for c in target.components:
-        if c.list_name == "sub_networks":
-            continue
         d = c.defaults
         for attr in d.index[
             d["status"].astype(str).str.startswith("Output") & d["varying"].astype(bool)
