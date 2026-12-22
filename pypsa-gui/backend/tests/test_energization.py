@@ -142,11 +142,12 @@ def test_run_simulation_applies_the_schedule_and_undoes_it():
 
 
 def test_readiness_reports_the_firm_import_beside_the_rating():
-    from services.adequacy.eh_readiness import _import_firm_mw
+    from services.adequacy.eh_readiness import _import_firm
 
     n = _staged()
-    assert _import_firm_mw(n, ["grid_import"]) == pytest.approx(SCHEDULE[2027])
-    assert _import_firm_mw(T.BUILDERS["eh_datacenter"](), ["grid_import"]) is None
+    assert _import_firm(n, ["grid_import"]) == {
+        "import_firm_mw": pytest.approx(SCHEDULE[2027]), "import_firm_period": "2027"}
+    assert _import_firm(T.BUILDERS["eh_datacenter"](), ["grid_import"]) == {"import_firm_mw": None}
 
 
 def test_the_island_study_solves_its_copies_with_the_schedule_applied():
