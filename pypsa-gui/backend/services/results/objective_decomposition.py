@@ -84,6 +84,7 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
                    − nonextendable_fixed_cost_eur
                    + period_weighting_adjustment_eur
                    − reserve_revenue_eur      (DC 06; present only with reserves)
+                   + battery_wear_eur         (REAL-RATE issue 05; present only where charged)
                    + residual_gap_eur
 
       * ``nonextendable_fixed_cost_eur`` — fixed cost of assets the LP could
@@ -153,6 +154,10 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
     from services.solver.reserve_products import objective_revenue
 
     reserve = objective_revenue(n)
+    # The cells' cost above their stated life at the use they get: in the objective, no payment, in no component.
+    from services.solver.battery_wear import charged
+
+    wear = sum(w["objective_eur"] for w in charged(n))
     cb_total = float(cost_breakdown["total"])
     # U2 WP10 removed the decision study's `demand_charge_eur` term (F1-B4):
     # a site demand charge is an Investment Case commercial term, which
@@ -163,11 +168,12 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
     return {
         "nonextendable_fixed_cost_eur": nonext_reported,
         "period_weighting_adjustment_eur": lp_basis - (cb_total - nonext_reported),
-        "lp_basis_total": lp_basis - reserve,
+        "lp_basis_total": lp_basis - reserve + wear,
         "is_multi_period": is_mp,
         "discount": (UNKNOWN if stamp == UNKNOWN else None if disc is None
                      else {"ref_year": disc["ref_year"], "real_rate": disc["real_rate"]}),
         **({"reserve_revenue_eur": reserve} if reserve else {}),
+        **({"battery_wear_eur": wear} if wear else {}),
     }
 
 
@@ -296,6 +302,8 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
             out["discount"] = b["discount"]
             if "reserve_revenue_eur" in b:
                 out["reserve_revenue_eur"] = b["reserve_revenue_eur"]
+            if "battery_wear_eur" in b:
+                out["battery_wear_eur"] = b["battery_wear_eur"]
             residual = out["lp_total"] - b["lp_basis_total"]
             out["residual_gap_eur"] = residual
             if abs(b["lp_basis_total"]) > 1e-9:

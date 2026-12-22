@@ -224,6 +224,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
+from services.solver import battery_wear
 from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
@@ -2331,7 +2332,9 @@ def short_lived_cells(n, cfg) -> list[dict]:
     """The owner's batteries whose size the solve chose with a longer cell life than the finance step gives them:
     `{"asset", "part", "sizing_years", "finance_years"}` each, read from the solved network, so a stored case says
     it too. The sizing annuitises the cells over their stated life (the config's default when blank); the finance
-    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. Empty
+    step (`degradation.apply`, the rule used here) replaces them when the solved cycling has worn them out. A solve
+    that charged the wear (`solver.battery_wear`) sized them with the life it charged; a difference of up to a year
+    is the finance step's whole years. Empty
     under `replacement_rule` `fixed` and for cells the owner does not buy again. The caller holds the network lock."""
     from models.finance import FinanceInputs
 
@@ -2355,11 +2358,19 @@ def short_lived_cells(n, cfg) -> list[dict]:
     cods, _flags = _asset_cods(n, fin, owned)
     case = FinanceCase(inputs=fin, owner=owner, base_year=templates[0].first_year, cod=min(cods.values()),
                        templates=tuple(templates), assets=assets, asset_cod=cods)
+    charged: dict[str, float] = {}
+    for w in battery_wear.charged(n):
+        if w["life_years"] is not None:
+            charged[w["asset"]] = min(w["life_years"], charged.get(w["asset"], math.inf))
     out = []
     for d in apply_degradation(case)[0].degradation:
         stated = d.stated_life_years
         sizing = stated if stated is not None and math.isfinite(stated) else float(cfg.default_lifetime)
         worn = d.cycling_life_years
+        if d.asset in charged:
+            sizing = charged[d.asset]
+            if worn is not None and sizing <= worn + 1:
+                continue
         if d.scheduled and worn is not None and worn < sizing:
             out.append({"asset": d.asset, "part": d.part, "sizing_years": sizing, "finance_years": float(worn)})
     return out

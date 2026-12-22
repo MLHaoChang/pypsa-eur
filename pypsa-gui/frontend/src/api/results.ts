@@ -50,7 +50,7 @@ export const getEhStudyWhy = (figure: EhStudyWhyFigure): Promise<EhStudyWhy> =>
 
 /** `GET /results/objective_decomposition`: why the LP objective and the reported total system cost differ
  *  (template-e2e 18). `lp_total = cost_breakdown_total − nonextendable_fixed_cost_eur +
- *  period_weighting_adjustment_eur − reserve_revenue_eur + residual_gap_eur`; the bridge fields are null under
+ *  period_weighting_adjustment_eur − reserve_revenue_eur + battery_wear_eur + residual_gap_eur`; the bridge fields are null under
  *  myopic foresight and rolling horizon (no single LP total), and every field may be null. */
 export interface ObjectiveDecomposition {
   n_objective: number | null
@@ -65,6 +65,8 @@ export interface ObjectiveDecomposition {
   nonextendable_fixed_cost_eur: number | null
   period_weighting_adjustment_eur: number | null
   reserve_revenue_eur?: number
+  /** The sizing's charge for cells that wear out before their stated life; no payment. Only where charged. */
+  battery_wear_eur?: number
   residual_gap_eur: number | null
   /** The auto period discount the solve applied (its stamp); null when it applied none, "unknown" for a
    *  result solved before the stamp. */

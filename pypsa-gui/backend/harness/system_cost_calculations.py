@@ -263,8 +263,9 @@ def _objective_scale(ctx):
 
 
 def _extra_terms(ctx):
-    """Objective terms in no component: PCS/STATCOM sizes, reserve revenue, committed commercial terms."""
+    """Objective terms in no component: PCS/STATCOM sizes, reserve revenue, battery wear, committed commercial terms."""
     from services.commercial.cost_rows import commercial_cost_terms
+    from services.solver.battery_wear import charged
     from services.solver.pcs_statcom import cost_terms
     from services.solver.reserve_products import objective_revenue
 
@@ -274,6 +275,7 @@ def _extra_terms(ctx):
     return bool(
         any(v for v in cost_terms(n).values())
         or objective_revenue(n)
+        or any(w["objective_eur"] for w in charged(n))
         or commercial.get("items")
     )
 

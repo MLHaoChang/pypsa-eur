@@ -6,6 +6,7 @@ import dataclasses
 import time
 
 from services.results.finance_case import short_lived_cells
+from services.solver import battery_wear
 
 
 def _wait(client, url):
@@ -22,6 +23,8 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
 ):
     from services.finance import engine
 
+    # A result from before the sizing charged the wear of the cells.
+    monkeypatch.setattr(battery_wear, "batteries", lambda n, cfg: {})
     cases, run_case = [], engine.run_case
     monkeypatch.setattr(
         engine,
@@ -84,3 +87,21 @@ def test_the_battery_the_sizing_gave_longer_lived_cells_is_named_with_both_lives
     n.storage_units.loc["bess_new", "p_nom_opt"] = 1.0
     out = client.get("/api/results/investment_case").json()
     assert out["report"]["stale"] is True and "short_lived_cells" not in out
+
+
+def test_a_battery_sized_with_its_wear_is_not_named(client, session_ctx):
+    r = client.post(
+        "/api/projects/from_template/eh_microgrid", params={"name": "worn"}
+    )
+    assert r.status_code in (200, 201), r.text
+    assert client.post("/api/simulation/run").status_code == 200
+    assert _wait(client, "/api/simulation/status")["status"] == "completed"
+    ctx = session_ctx(client)
+    n, cfg = ctx.network, ctx.solver_state["solver_config"]
+    (wear,) = (w for w in battery_wear.charged(n) if w["asset"] == "bess_new")
+    assert wear["mwh"] > 1 and wear["life_years"] < 20  # built, and worn before 25
+    assert short_lived_cells(n, cfg) == []
+    del n.meta[battery_wear.META_KEY]  # the same result, had the sizing not charged it
+    (named,) = short_lived_cells(n, cfg)
+    assert named["sizing_years"] == 25.0
+    assert abs(named["finance_years"] - wear["life_years"]) < 2

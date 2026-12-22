@@ -106,6 +106,15 @@ def test_measure(client):
             )
             u = float(up[a])
             out["overnight"][f"{f}:{a}"] = None if math.isnan(u) else u
+    try:
+        from services.solver.battery_wear import charged
+    except ImportError:  # before issue 05
+        out["wear"] = None
+    else:
+        out["wear"] = charged(n)
+    from services.results.finance_case import short_lived_cells
+
+    out["short_lived"] = short_lived_cells(n, cfg)
     ll = _state.get("last_lost_load")
     out["constant"] = float(getattr(n, "objective_constant", 0) or 0)
     fr = ll.get("lost_load_t") if isinstance(ll, dict) else None
