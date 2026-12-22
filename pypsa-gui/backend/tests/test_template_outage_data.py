@@ -187,3 +187,36 @@ def test_no_template_marks_a_link_it_does_not_have():
         for item, r in _rows(tid).items():
             if re.search(r"_(outage_rate|mttr)$", item) and r["component"] == "Link":
                 assert r["entity"] in links, (tid, item)
+
+
+@pytest.mark.parametrize(
+    "tid, item, text",
+    [
+        ("eh_datacenter", "site_transformer_outage_rate", "0.00207 p.u. (FOR)"),
+        ("eh_microgrid", "hospital_feeder_outage_rate", "0.000222 p.u. (FOR)"),
+        ("eh_datacenter", "grid_supply_outage_rate", "0.00000751 p.u. (FOR)"),
+        ("eh_datacenter", "grid_import_outage_rate", "0.002 p.u. (FOR)"),
+    ],
+)
+def test_an_outage_rate_shows_three_figures_and_binds_them_all(tid, item, text):
+    from services import flow_service
+    from services.study_chain import data_gaps
+
+    meta = T.template_meta(tid)
+    row = _rows(tid)[item]
+    [flow] = [i for i in flow_service._assumed_items(meta) if i["code"] == f"assumed_{item}"]
+    assert f"{row['label']}: {text} (assumed)" in flow["message"]
+    # The acknowledgement is bound to the full value, not to the text.
+    assert flow["_value"] == str(row["value"])
+    [table] = data_gaps._ledger_rows([row], frozenset())
+    assert table["shown"] == text
+
+
+def test_other_rows_keep_their_digits():
+    from services.study_chain import data_gaps
+
+    row = _rows("eh_datacenter")["site_transformer_mttr"]
+    [table] = data_gaps._ledger_rows([row], frozenset())
+    assert table["shown"] == "1,178 h"  # the table's own four figures
+    assert data_gaps.outage_rate_text(None) is None
+    assert data_gaps.outage_rate_text(float("nan")) is None

@@ -141,14 +141,14 @@ def _unreadable(source: str, stage: str, why: str) -> dict:
     }
 
 
-def _plain_4sf(value: float) -> str:
-    """4 significant figures, thousands grouped, never an exponent (12345.6 -> "12,350")."""
+def _plain_4sf(value: float, digits: int = 4) -> str:
+    """``digits`` significant figures, thousands grouped, never an exponent (12345.6 -> "12,350")."""
     if value != value or value in (float("inf"), float("-inf")):
         return str(value)
-    r = float(f"{value:.4g}")
+    r = float(f"{value:.{digits}g}")
     if r == 0:
         return "0"
-    places = max(0, 3 - math.floor(math.log10(abs(r))))
+    places = max(0, digits - 1 - math.floor(math.log10(abs(r))))
     return f"{r:,.{places}f}".rstrip("0").rstrip(".") if places else f"{r:,.0f}"
 
 
@@ -161,6 +161,14 @@ def _shown(value: Any, unit: Any = None) -> str:
     else:
         text = str(value)
     return f"{text} {unit}" if unit else text
+
+
+def outage_rate_text(value: Any) -> str | None:
+    """A forced-outage rate as a ledger row shows it: 3 significant figures, since it comes from a
+    survey average at best (OUTAGE-DATA-1). None when the value is not a finite number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return _plain_4sf(float(value), 3)
 
 
 def _sentence(label: str) -> str:
@@ -187,7 +195,10 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
                 "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
                 "stage": "inputs",
                 "label": _sentence(str(r.get("label") or r.get("item") or "")),
-                "shown": _shown(r.get("value"), r.get("unit")),
+                "shown": _shown(
+                    (r.get("field") == "outage_rate_value" and outage_rate_text(r.get("value"))) or r.get("value"),
+                    r.get("unit"),
+                ),
                 "provenance": r.get("source") if prov != _GAP else prov,
                 "status": r.get("status"),
                 **_moves(
