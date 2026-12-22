@@ -4,6 +4,7 @@
 # Switches in the campus electrical model: plan
 
 Status: needs-triage (waiting for the GridSpine gatekeeper's GO)
+Owner rules: SWITCHING-1, -2 and **-3** (22 December). SWITCHING-3 is newer than `03-switching.md` @223eb022: its conditions 22, 23, N15 and N16 still say that a remote switch adds no interruption.
 Review: GK GridSpine, UX (editor), Security (file fields)
 Read with: `../reliability-network/issues/03-switching.md` (agreed conditions 16 to 26, N15 to N17) and `packages.md`, on `claude/reliability-network-spec` @223eb022.
 
@@ -31,7 +32,7 @@ campus:
       to_bus: MV-B
       normal_position: open        # required
       control: remote              # optional; left out = remote, listed as assumed
-      switching_time_s:   {value: 0.1,     source: assumed}   # remote only
+      switching_time_s:   {value: 0.1,     source: assumed}   # remote only: from the fault until supply is back
       failure_rate_per_year: {value: 0.0036, source: assumed} # all its failures
       repair_time_h:      {value: 83,      source: assumed}
       test_interval_years: {value: 2,      source: datasheet} # time between two tests
@@ -56,6 +57,7 @@ campus:
 
 - **Interlocks name transformers and cables too.** The usual rule is "two incomers and the coupler, never all three closed". A list of switches alone cannot say it. Allowed parallel operation is the absence of an interlock.
 - **A transfer switch is one element with two contacts** that are never closed together. In the net it is two bus-bus switches, `TS-1~1` and `TS-1~2`.
+- **Two optional fields per load** (SWITCHING-3), beside its power: `ride_through_s`, the longest interruption it survives, and `restart_time_h`, the name process units already use. Both carry a source. An empty restart time stays empty and is not counted.
 - `ik_rated_ka` has the name the buses already use.
 - **Test interval and switching time are two things** and never share a name: how often the switch is tested, and how long it takes to act.
 - **A missing test interval stays missing** in the file and in `campus.switches`. It is never stored as 0.
@@ -69,7 +71,8 @@ campus:
 |---|---|---|
 | `switching_time_s`, remote | 0.1 s | ABB, 30 ms High Speed Transfer System, product description, p. 5: under 100 ms in total with conventional breakers and automatic transfer. The same document gives 30 ms for its fast system. |
 | `failure_rate_per_year`, `repair_time_h` | 0.0036 per year, 83 h | IEEE Std 493-1980 Table 24, the row `BOP_LIBRARY["mv_switchgear"]` holds. A test keeps the two equal. |
-| `manual_minutes`, offered by the editor | 60 min | The 1.0 h switching time of the Billinton and Allan test system. **From memory, not opened yet:** confirmed in slice 1, else labelled engineering judgement. |
+| `manual_minutes`, offered by the editor | 60 min | engineering judgement: I could not open a public source |
+| `ride_through_s` of a load | 0.02 s | ITI (CBEMA) curve application note, section 3.6: an interruption "may last up to 20 milliseconds". It covers IT equipment on 120 V, 60 Hz systems, so for any other load or voltage it is carried over, and the label says so. Read in a reproduction on powerquality.blog, not at the publisher. |
 
 | `monitored_share` | 0 | condition 16 |
 | `test_interval_years` | none | I have no sourced default. Condition 24 then uses a chance of 0.01 per demand, `bop.PROTECTION_FAIL_TO_TRIP_PROB`. |
@@ -86,8 +89,10 @@ A file without `manual_minutes` for a manual switch is refused; the editor fills
 
 ### Rules stored with the data (glossary and `gridspine/schema/switches.py`)
 
-- **Remote switch that operates:** no outage in the reliability figures. Its switching time is shown beside the result.
-- **Manual switch:** interrupts the load that is dead or cut for its minutes, except load that a UPS or battery at that bus carries for the whole time.
+- **Every switch that operates, remote or manual, interrupts the load that is dead or cut** for its switching time: from the fault until supply is back, a person's decision included. The time counts in hours and energy, and as one event in the outage frequency.
+- **Not counted:** an interruption no longer than the load's `ride_through_s`, and load that a UPS, or a battery that takes over without a gap, carries for the whole time.
+- **Restart is not included** unless entered, and the result says so. Very short interruptions are shown apart from long ones.
+- **What bridges a load, from data that exist:** a UPS names its loads (`it_load`). For a battery the file has no statement that it takes over without a gap. Until the gatekeepers rule, only a UPS counts as bridging.
 - **Switch that fails to operate:** no relief. The state counts as without it.
 - **Two ways to fail, counted once:** out of service (under repair) and failing on demand while in service, by condition 24. Failures count as unnoticed until the next test or demand, except the monitored share.
 - **No unnoticed failures, no test interval needed:** with a failure rate of 0, or all failures monitored, the chance on demand is 0, and the result says so.
@@ -159,6 +164,7 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - Same Save and "not saved" state as the form it sits in. Guided shows one line, "2 switches · 1 normally open, 1 normally closed", with "Edit in Expert" and the way back; none without switches. A refusal shows in Guided too.
 - Boards are lists with name and voltage; the second offers only boards at the same voltage and says so.
 - First view: boards, position, control, minutes when manual. Ratings and failure data in a fold with the number of assumed values. Changing control swaps the fields and leaves no hidden value behind.
+- Per load: "Longest interruption it rides through" and "Restart time", empty restart reading "Not entered".
 - "Chance that it does not operate when needed", in %. No field keys. Label of the remote time: "Time from the fault until supply is back".
 - A missing rating reads "Not entered", with "Without it, this switch's rating is not checked."
 - Interlocks are editable here. A position one forbids is refused at the field, naming it and its members. Removing a member says which interlock it belongs to.
@@ -173,12 +179,15 @@ Slices 1 to 5 touch no file of #3037, #3064, #3074 or #3075. GridSpine 02 change
 - Transfer switch: both sources never closed together.
 - Export and re-import: PowerFactory, PSS/E, campus file.
 - Condition 26 with 0.01 failures per year, one year and 50 h: 0.004983 on demand, 0.0050405 with the repair share. No interval: 0.01, never 0. Rate 0 or all monitored: 0 without an interval. Very small values stay exact.
+- A load without the new fields gives the same bytes as today; 0.02 s appears as an assumed value only when the campus has switches.
 - Every refusal by name. Every reader in the table with one closed and one open switch.
 
 ## Interface for the later packages
 
 - `campus.switches`: one row per switch, the field names above, each number with its source.
 - `failure_on_demand(row)`, `out_of_service(row)`: see the library section.
+- `switching_time_h(row)`: one time in hours for remote and manual, so that no reader converts units itself.
+- `campus.load_interruption`: per load `ride_through_s` and `restart_time_h`, each with its source.
 - `allowed_positions(campus, out=(), max_operations=None)`: every position the interlocks allow with the named elements out, with the operations it needs. Deterministic order.
 - `with_position(campus, position)`: a copy of the campus in that position, for the same load flow and fault level as the base.
 - `position_fault_levels(campus, installed)`: the fault level table per position.
@@ -189,4 +198,6 @@ A new switch as an invest candidate is the same block added to a copy of the fil
 
 1. **One-line diagram.** None exists. UX: its own PR, after the pages P9a and P9b are planned, so that both share one diagram. Open: whether it stays in this package.
 2. **For the planning lead:** are the field names and the functions right for P3b, P4, P5 and P7? Sequence and interlock checks at each step (condition 19) are P3b's; is `allowed_positions` enough for it?
-3. **Remote switching time.** 0.1 s is right for an automatic scheme with fast transfer. Two cases it does not cover: a scheme that waits for the voltage to decay or for a generator to start takes longer, and an operator who switches from a control room needs minutes to decide. Under the owner's rule neither counts as an outage. Computer load without a UPS typically trips after about 20 ms without voltage (ITI curve). Recommended: keep the rule, define the remote time as "from the fault to the supply being back", and flag load without a UPS where that time is above 20 ms.
+3. **Battery without a gap** (gatekeepers): is a grid-forming battery on the same board enough, or does the file need a field for it? Recommended: a field, false when left out, because grid-forming alone does not say that the board is separated from the fault fast enough.
+
+Answered: remote switching time (SWITCHING-3, 22 December).
