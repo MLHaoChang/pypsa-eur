@@ -162,7 +162,7 @@ export default function ProductsTab() {
                 })}
                 {isHydrogen(p) && (h2Kg != null && Number.isFinite(h2Kg)
                   ? <CostTile testId={`products-${p.bus}-cost`} kg={h2Kg} multiPeriod={multiPeriod} />
-                  : <Kpi testId={`products-${p.bus}-cost`} label="Hydrogen cost" value="" state={lcohFailed ? 'unavailable' : 'not_modelled'}
+                  : <Kpi testId={`products-${p.bus}-cost`} label="Hydrogen cost" value="" state={lcohFailed ? 'read_failed' : 'not_modelled'}
                       reason={lcohFailed
                         ? 'The hydrogen cost (LCOH) could not be read. Try again in a moment.'
                         : 'The solve has no hydrogen produced by an electrolyser, so no cost per kg.'} />)}
@@ -170,7 +170,7 @@ export default function ProductsTab() {
                   ? <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value={perTonne.value} state="ready"
                       basis="whole horizon" hint={LCOA_HINT} />
                   : <Kpi testId={`products-${p.bus}-cost`} label="Cost of ammonia" value=""
-                      state={lcoaFailed ? 'unavailable' : 'not_modelled'} reason={perTonne.reason} hint={perTonne.detail} />)}
+                      state={lcoaFailed ? 'read_failed' : 'not_modelled'} reason={perTonne.reason} hint={perTonne.detail} />)}
               </div>
               {!isHydrogen(p) && !perTonne && (
                 <p data-testid={`products-${p.bus}-no-cost`} className="mt-2 text-[11px] text-muted">
