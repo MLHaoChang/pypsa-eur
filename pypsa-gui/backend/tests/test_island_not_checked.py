@@ -460,6 +460,37 @@ def test_the_fuel_line_says_what_the_study_found(tmp_path, fuel, verdict, words)
     assert row["verdict"] == verdict and words in row["note"]
 
 
+def test_a_study_without_the_scenario_is_no_study_of_it(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    (d / "campus_electrical").mkdir()
+    stored = {"variants": {"baseline": {"status": "ok", "condition": "optimal"}}}
+    (d / "campus_electrical" / "island_study.json").write_text(json.dumps(stored))
+    ride = _rows(G.grid_readiness(d, n, PROFILE))["ride_through:ups_bridged"]
+    assert (ride["verdict"], ride["note"]) == ("unknown", f"{G.NO_ISLAND_STUDY}.")
+
+
+def test_a_failed_case_without_a_reason_gives_its_status(tmp_path):
+    ride, _ = _card(tmp_path, {"status": "infeasible"})
+    assert ride["verdict"] == "fail" and ride["note"].endswith(
+        "case: infeasible. The study is the stored one, re-run it after a network edit."
+    )
+
+
+def test_checked_facts_without_a_fuel_record_are_no_fuel_pass(tmp_path):
+    ride, fuel = _card(tmp_path, _with(fuel=None))
+    assert (ride["verdict"], fuel["verdict"]) == ("pass", "unknown")
+
+
+@pytest.mark.parametrize("source, assumed", [("datasheet", False), ("assumed", True)])
+def test_the_fuel_line_says_whether_the_hours_are_assumed(tmp_path, source, assumed):
+    d, n = _project(tmp_path, "eh_datacenter")
+    config = json.loads((d / "island_config.json").read_text())
+    config["requirements"]["fuel_autonomy_h"]["source"] = source
+    (d / "island_config.json").write_text(json.dumps(config))
+    row = _rows(G.grid_readiness(d, n, PROFILE))["fuel_on_site"]
+    assert row["assumed"] is assumed
+
+
 def test_the_fuel_line_without_a_study_is_unknown(tmp_path):
     ride, fuel = _card(tmp_path, None)
     assert ride["note"] == fuel["note"] == f"{G.NO_ISLAND_STUDY}."
@@ -1138,7 +1169,8 @@ def test_only_a_tank_the_study_sized_counts_as_enlarged():
     """A fixed tank that is too small is the study's own shortfall, and no fuel record is no shortfall."""
     fixed = {"status": "fail", "need_mwh": 300, "have_mwh": 100, "solved": True}
     assert I.fuel_enlarged({"fuel": {"status": "fail", "buses": {"f": fixed}}}) is None
-    for facts in (None, {}, {"fuel": None}):
+    no_buses = {"fuel": {"status": "row", "unchecked": []}}
+    for facts in (None, {}, {"fuel": None}, no_buses):
         assert I.fuel_enlarged(facts) is None and I.fuel_not_held(facts) is None
 
 
