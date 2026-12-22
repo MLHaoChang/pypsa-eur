@@ -305,7 +305,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 #: The keys of ``campus_freq_summary.json``, in order (plan I6c).
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
-                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule",
+                     "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule",
                      "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
@@ -486,16 +486,16 @@ def _tie_open_hours(pcc) -> set:
     return {(int(p), int(h)) for p, h, o in zip(pcc["period"], pcc["hour"], pcc["tie_open"]) if o}
 
 
-def _check_running_rule(run_dir):
-    """Refuse to build on a frequency check made under another rule for which
-    gensets count (``frequency.RUNNING_RULE``): its events are not the ones a
-    rebuild would run."""
+def _check_rules(run_dir):
+    """Refuse to build on a frequency check made under another rule
+    (``frequency.rule_changed``): its events are not the ones a rebuild would
+    run, or not judged as it would judge them."""
     from gridspine.static import frequency as F
 
     path = run_dir / FREQ_SUMMARY_JSON
-    stored = json.loads(path.read_text()).get("running_rule") if path.is_file() else None
-    if stored != F.RUNNING_RULE:
-        raise ContractError("the run's frequency check was made under an earlier rule for which gensets count; "
+    changed = F.rule_changed(json.loads(path.read_text()) if path.is_file() else {})
+    if changed:
+        raise ContractError(f"the run's frequency check was made under an earlier rule for {changed}; "
                             "run island_frequency_campus again")
 
 
@@ -596,6 +596,7 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "tie_open_hours": [list(h) for h in sorted(open_hours)],
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE,
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])
@@ -652,7 +653,7 @@ def cuts_campus(run_dir, workers=1, should_stop=None) -> pd.DataFrame:
     events_path, sweep_path = run_dir / FREQ_EVENTS_CSV, run_dir / FREQ_E1_HOURLY_CSV
     if not events_path.is_file() or not sweep_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)
@@ -690,7 +691,7 @@ def gfm_settings_campus(run_dir, *, allow_i_max: bool = False, max_sims: int = 4
     events_path = run_dir / FREQ_EVENTS_CSV
     if not events_path.is_file():
         raise ContractError("the run has no frequency check (campus_freq_events.csv); run island_frequency_campus first")
-    _check_running_rule(run_dir)
+    _check_rules(run_dir)
     campus = load_run_campus(run_dir)
     tables = _island_tables(run_dir)
     hourly, pcc = campus_tables(run_dir)

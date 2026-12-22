@@ -2137,10 +2137,10 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    if isinstance(summary, dict) and summary.get("running_rule") != ce.RUNNING_RULE:
+    if isinstance(summary, dict) and (changed := ce.rule_changed(summary)):
         return {
             "state": "old_rule",
-            "reason": "the campus run judged the frequency under an earlier rule for which gensets count. "
+            "reason": f"the campus run judged the frequency under an earlier rule for {changed}. "
             "Run the campus study again",
         }
     try:

@@ -1191,10 +1191,10 @@ def _campus_step(hub, monkeypatch, summary, revision=7, files_match=True):
 
 
 def _summary(**over):
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE
 
     base = {k: [] for k in run_actions.MG_FREQUENCY_LISTS}
-    return {**base, "running_rule": RUNNING_RULE, **over}
+    return {**base, "running_rule": RUNNING_RULE, "event_rule": EVENT_RULE, **over}
 
 
 @pytest.mark.parametrize("rule", [None, "an earlier rule"])
@@ -1210,6 +1210,16 @@ def test_frequency_judged_under_an_earlier_rule_is_no_evidence(hub, monkeypatch,
         "earlier rule for which gensets count. Run the campus study again"
         in g["reason"]
     )
+
+
+def test_frequency_judged_over_the_first_window_only_is_no_evidence(hub, monkeypatch):
+    """E3-01: a clean summary that read the rate of change over the first window passes nothing."""
+    summary = _summary()
+    del summary["event_rule"]
+    task = _campus_step(hub, monkeypatch, summary)
+    g = _gate(hub, "mg.island.frequency", op="le", value=0, task=task)
+    assert g["verdict"] == "not_evaluated" and g["facts"][0]["value"] == "old_rule"
+    assert "earlier rule for how fast the frequency changes" in g["reason"]
 
 
 def test_frequency_counts_each_failing_hour_once_and_names_it(hub, monkeypatch):

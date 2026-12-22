@@ -36,7 +36,7 @@ from services.solver.island import CUTS_FILE, IslandRefusal, campus_f_hz, cut_es
 #: gridspine's frozen contract (``frequency.CUT_COLUMNS``,
 #: ``campus_study.FREQ_CUTS_CSV``).
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit",
-               "binding", "derivation", "heuristic", "feasible", "note")
+               "binding", "derivation", "heuristic", "feasible", "note", "outcome")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
 LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
@@ -182,10 +182,10 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     from services import campus_island_verdict
     from services.campus_electrical_service import campus_dir
 
-    if campus_island_verdict.old_rule(campus_dir(project) / "run"):
+    if old := campus_island_verdict.old_rule(campus_dir(project) / "run"):
         raise HTTPException(status_code=422, detail={
             "error_kind": "campus_cuts_out_of_date",
-            "message": f"The proposed cuts are out of date: {campus_island_verdict.OLD_RULE}. Run the campus study "
+            "message": f"The proposed cuts are out of date: {old}. Run the campus study "
                        "again."})
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)

@@ -43,7 +43,8 @@ def _row(kind="inertia", required=25.0, current=12.5, hour=0, period=2030, scena
             "delta": (required - current) if feasible else float("inf"),
             "unit": {"inertia": "MW·s", "droop_gain": "MW/Hz"}.get(kind, "MW"),
             "binding": "transition RoCoF", "derivation": "rocof: f0·ΔP/RoCoF_max",
-            "heuristic": kind != "droop_gain", "feasible": feasible, "note": note}
+            "heuristic": kind != "droop_gain", "feasible": feasible, "note": note,
+            "outcome": "cut" if feasible else "not_fixable"}
 
 
 def _event(event="E1", hour=0, period=2030, scenario="seamless", ok=False, i_max_pu=None):
@@ -94,7 +95,8 @@ def _propose(project, rows, events=None, bridge=(), planned=(), sweep=(), losses
                                  (D.PCC_CSV, pcc, ("period", "hour", "tie_open"))):
         pd.DataFrame(table, columns=list(columns)).to_csv(run / name, index=False)
     (run / D.FREQ_SUMMARY_JSON).write_text(json.dumps({
-        "scenarios": sorted(scenarios), "island_hours": hours, "running_rule": F.RUNNING_RULE}))
+        "scenarios": sorted(scenarios), "island_hours": hours, "running_rule": F.RUNNING_RULE,
+        "event_rule": F.EVENT_RULE}))
     (run / D.CAMPUS_YAML).write_text(json.dumps({"campus": {"island": {      # JSON is YAML
         "pickup_blocks": {"value": list(blocks), "source": "template"}}}}))
 
@@ -366,30 +368,35 @@ def test_a_last_block_that_never_settles_fails_without_a_ups(saved):
 # ── a run made under an earlier rule ────────────────────────────────────────
 
 
-def _under_an_earlier_rule(project):
+RULES = [("running_rule", "which gensets count"), ("event_rule", "how fast the frequency changes")]
+
+
+def _under_an_earlier_rule(project, rule="running_rule"):
     path = ce.campus_dir(project) / "run" / D.FREQ_SUMMARY_JSON
-    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "running_rule"}))
+    path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != rule}))
 
 
-def test_a_run_of_an_earlier_rule_is_never_a_pass(saved):
+@pytest.mark.parametrize("rule, words", RULES)
+def test_a_run_of_an_earlier_rule_is_never_a_pass(saved, rule, words):
     _propose(saved, [_row()])
     script = After(saved)
     real = script.rerun
-    script.rerun = lambda project: (real(project), _under_an_earlier_rule(project)) and None
+    script.rerun = lambda project: (real(project), _under_an_earlier_rule(project, rule)) and None
     out = _loop(saved, script)
-    why = "his campus run was judged under an earlier rule for which gensets count"
+    why = f"his campus run was judged under an earlier rule for {words}"
     assert (out["trials"][0]["verdict"], out["stopped"]) == (f"not judged. T{why}", f"t{why}")
 
 
-def test_the_cuts_of_an_earlier_rule_are_not_applied(saved):
+@pytest.mark.parametrize("rule, words", RULES)
+def test_the_cuts_of_an_earlier_rule_are_not_applied(saved, rule, words):
     _propose(saved, [_row()])
-    _under_an_earlier_rule(saved)
+    _under_an_earlier_rule(saved, rule)
     with pytest.raises(HTTPException) as exc:
         cic._cuts_to_apply(saved, [])
     assert exc.value.status_code == 422 and exc.value.detail == {
         "error_kind": "campus_cuts_out_of_date",
-        "message": "The proposed cuts are out of date: this campus run was judged under an earlier rule for which gensets "
-                   "count. Run the campus study again."}
+        "message": f"The proposed cuts are out of date: this campus run was judged under an earlier rule for {words}. "
+                   "Run the campus study again."}
 
 
 # ── a cut met by units that do not run ──────────────────────────────────────
@@ -450,7 +457,7 @@ def test_a_summary_that_is_no_record_says_nothing_of_the_rule(saved):
     (run / D.FREQ_SUMMARY_JSON).write_text("[]")
     from services import campus_island_verdict
 
-    assert campus_island_verdict.old_rule(run) is False
+    assert campus_island_verdict.old_rule(run) is None
 
 
 def test_a_new_genset_that_does_not_run_counts_as_enlarged_from_zero(saved, monkeypatch):

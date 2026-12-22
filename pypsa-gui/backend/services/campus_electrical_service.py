@@ -122,7 +122,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
-    from gridspine.static.frequency import RUNNING_RULE
+    from gridspine.static.frequency import EVENT_RULE, RUNNING_RULE, rule_changed
     from gridspine.static.parallel import Stopped
 
     CAMPUS_AVAILABLE = True
@@ -131,7 +131,8 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = None
+    RUNNING_RULE = EVENT_RULE = rule_changed = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""
@@ -1419,22 +1420,25 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
-        *_running_rule_pins(d / "run"),
+        *_check_rule_pins(d / "run"),
     ])
 
 
-def _running_rule_pins(run: Path) -> list[Pin]:
-    """The rule for which gensets count in the island checks, against the one
-    applied now: a pin for each summary the run wrote, stale when it was made
-    under another rule, or names none, or cannot be read."""
+def _check_rule_pins(run: Path) -> list[Pin]:
+    """The rules of the island checks (which gensets count; for the frequency
+    also how an event is judged), against the ones applied now: a pin for each
+    summary the run wrote, stale when it was made under another rule, or names
+    none, or cannot be read."""
     pins = []
-    for name in (cs.FREQ_SUMMARY_JSON, cs.ISLAND_STATIC_SUMMARY_JSON):
+    for name, rules in ((cs.FREQ_SUMMARY_JSON, {"running_rule": RUNNING_RULE, "event_rule": EVENT_RULE}),
+                        (cs.ISLAND_STATIC_SUMMARY_JSON, {"running_rule": RUNNING_RULE})):
         if (run / name).is_file():
             try:
-                stored = json.loads((run / name).read_text()).get("running_rule")
+                summary = json.loads((run / name).read_text())
+                stored = {k: summary.get(k) for k in rules}
             except (OSError, ValueError, AttributeError):
                 stored = None
-            pins.append(Pin(name, stored, lambda: RUNNING_RULE))
+            pins.append(Pin(name, stored, lambda rules=rules: rules))
     return pins
 
 

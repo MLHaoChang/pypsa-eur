@@ -550,3 +550,31 @@ def test_settle_run_reports_the_horizon_it_ran_when_it_never_settles():
         return run(us, t_end)
     tr, t = F._settle_run(counting, [gen(t_g=1e12)], 10.0)
     assert calls == [10.0, 20.0, 40.0, 80.0, 160.0] and t == 160.0 and tr.t[-1] == pytest.approx(160.0)
+
+
+def test_a_cut_row_says_whether_a_cut_was_found_none_was_found_or_none_can_fix_it(monkeypatch):
+    camp, ih, iu, st = study_for()
+    failing = st.events[st.events["i_max_pu"].isna()].assign(ok=False)
+    cases = [(("inertia", 1.0, "b", F.BISECTION, True, ""), "cut"),
+             (("inertia", math.inf, "b", F.BISECTION, False, ""), "none_found"),
+             (("inertia", math.inf, "b", F.BISECTION + "; on the event with B's range lifted", False, ""), "none_found"),
+             (("inertia", math.inf, "b", F.RERUN, False, ""), "none_found"),
+             (("inertia", 1e6, "b", F.BISECTION, True, ""), "not_fixable"),          # beyond the cap
+             (("inertia", math.inf, F.COLLAPSE, "collapse", False, ""), "not_fixable")]
+    for row, outcome in cases:
+        monkeypatch.setattr(F, "cuts_for_event", lambda *a, row=row, **k: [row])
+        cuts = F.propose_cuts(camp, hourly(), failing, island_hourly=ih, island_unit_hourly=iu)
+        trip = cuts["event"] == "E3"
+        assert trip.any() and (cuts[trip]["outcome"] == "not_fixable").all()         # no cut on the total covers a trip
+        assert len(cuts[~trip]) and (cuts[~trip]["outcome"] == outcome).all()
+        assert (cuts["feasible"] == (cuts["outcome"] == "cut")).all()
+
+
+def test_the_inertia_cut_that_is_offered_is_one_the_engine_ran_and_passed():
+    """Run once more with the cut added: every transient limit holds, and 1 % less fails."""
+    g, run, limits = gen(), step_run(4.0), lim(rocof=1.0)
+    dm = kinds(F.cuts_for_event([g], run, limits))["inertia"][1]
+
+    def rocof(m):
+        return abs(F.metrics(run([g, F.Unit("~i", "inertia", 0.0, 0.0, 1.0, h=m)], 20.0)).rocof_window_hz_per_s)
+    assert rocof(dm) <= 1.0 < rocof(0.99 * dm)

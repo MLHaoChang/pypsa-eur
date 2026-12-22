@@ -14,7 +14,7 @@ sensitivity: named, never a failure.
 E4 writes a row for each pickup block it reached and stops at one that does
 not settle, so its rows are counted against the blocks of the run's campus
 file; ``pickup_complete`` says whether the last one settled. A run made under
-another rule for which gensets count (``RUNNING_RULE``) is not judged.
+another rule (``frequency.rule_changed``) is not judged.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ CALCULATION_FAILED = (
     "This is a problem of the calculation, not proof of a fault on the site."
 )
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
-OLD_RULE = "this campus run was judged under an earlier rule for which gensets count"
+OLD_RULE = "this campus run was judged under an earlier rule for {}"
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
 #: name what breaks a limit (voltage, overload) are shown as they are.
@@ -323,17 +323,18 @@ def idle_growth_end(idle) -> str:
     )
 
 
-def old_rule(run) -> bool:
-    """Whether the run's frequency check was made under another rule for which
-    gensets count; a summary that is missing or cannot be read says nothing."""
+def old_rule(run) -> str | None:
+    """That the run's frequency check was made under another rule, in words,
+    or None; a summary that is missing or cannot be read says nothing."""
     from services.campus_electrical_service import require_engine
 
     require_engine()
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
     except (OSError, ValueError):
-        return False
-    return isinstance(summary, dict) and summary.get("running_rule") != F.RUNNING_RULE
+        return None
+    changed = F.rule_changed(summary) if isinstance(summary, dict) else None
+    return OLD_RULE.format(changed) if changed else None
 
 
 def judge(run, proposed=(), new=()) -> Judgement:
@@ -355,8 +356,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
     )
     if not any((run / name).is_file() for name in check):
         return Judgement(set(), [], [NO_FREQUENCY_CHECK], [], [], 0, [])
-    if old_rule(run):
-        return Judgement(set(), [], [OLD_RULE], [], [], 0, [])
+    if old := old_rule(run):
+        return Judgement(set(), [], [old], [], [], 0, [])
     try:
         summary = json.loads((run / cs.FREQ_SUMMARY_JSON).read_text())
         scenarios = set(summary["scenarios"])

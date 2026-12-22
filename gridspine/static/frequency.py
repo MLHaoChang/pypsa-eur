@@ -62,6 +62,20 @@ from gridspine.static import parallel
 #: GRID-DIESEL-RUNNING-1). A stored summary that does not name this rule was
 #: judged under an earlier one and is out of date.
 RUNNING_RULE = "running-gensets-1"
+#: How an event is judged (E3-01: the steepest rate of change over any window
+#: of the event, not over its first one). In the frequency summary only.
+EVENT_RULE = "rocof-steepest-window-1"
+
+
+def rule_changed(summary):
+    """What a stored frequency ``summary`` judged by an earlier rule than the
+    ones applied now, as the words after "an earlier rule for"; None when it
+    names both rules."""
+    if summary.get("running_rule") != RUNNING_RULE:
+        return "which gensets count"
+    return None if summary.get("event_rule") == EVENT_RULE else "how fast the frequency changes"
+
+
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
 F0 = 50.0
@@ -1756,9 +1770,14 @@ def campus_frequency_study(campus, hourly, hours, island_unit_hourly=None, load_
 #: I7, contract agreed with pypsa-gui's I7). ``required = current + delta``;
 #: ``current`` is the hub LP's own value from I3a; ``feasible`` False
 #: (``required`` inf) when no cut fixes the event, or the cut is beyond
-#: ``CUT_CAP`` times ``current``.
+#: ``CUT_CAP`` times ``current``. ``outcome`` says which: ``cut`` (the only
+#: feasible one), ``none_found`` (a search ended without one, which is no
+#: proof that none exists), ``not_fixable``.
 CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "current", "delta", "unit", "binding",
-               "derivation", "heuristic", "feasible", "note")
+               "derivation", "heuristic", "feasible", "note", "outcome")
+#: The derivations of a search on re-runs of the event.
+BISECTION = "engine bisection on a pure-inertia increment, response held"
+RERUN = "re-run"
 CUT_KINDS = {"inertia": "MW·s", "headroom_up": "MW", "headroom_down": "MW", "droop_gain": "MW/Hz"}
 #: The scenarios whose cuts map onto the hub's 0⁺ rows (pypsa-gui's I7 has
 #: them for ``seamless`` only; ``planned`` gives none, E6 being its event).
@@ -1880,7 +1899,7 @@ def cuts_for_event(units, run, limits, f0=F0, equipment_=(), window_ms=500.0, t_
         out = _response_cuts(units, run, tr, m, v, t_end, limits, f0, equipment_, window_ms)
     if not out and failing is not None:
         at = ", ".join(x for x in (where, f"run to {t_set:g} s") if x)
-        out.append(("droop_gain" if _steady(failing) else "inertia", math.inf, failing, "re-run", False,
+        out.append(("droop_gain" if _steady(failing) else "inertia", math.inf, failing, RERUN, False,
                     f"re-run passes; not reproduced at {at}"))
     return out
 
@@ -1966,8 +1985,8 @@ def _response_cuts(units, run, trace, m, v, t_end, limits, f0, equipment_, windo
             vv = judge(metrics(trace, window_ms), limits, f0, equipment_)
             return not any(fixable(f) for f in vv.failures)
         dm = _bisect(passes, CUT_CAP * max(m_now, 1.0))
-        out.append(("inertia", dm, target[0], "engine bisection on a pure-inertia increment, response held",
-                    dm < math.inf, "" if dm < math.inf else f"no increment up to {CUT_CAP:g} x M passes"))
+        out.append(("inertia", dm, target[0], BISECTION,
+                    dm < math.inf, "" if dm < math.inf else f"no cut found: no increment up to {CUT_CAP:g} x M passes"))
     return out
 
 
@@ -2061,7 +2080,7 @@ def _event_cuts(c, r):
         return [{"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": "inertia",
                  "required": math.inf, "current": math.nan, "delta": math.inf, "unit": CUT_KINDS["inertia"],
                  "binding": r.get("binding"), "derivation": "island flow of the running units", "heuristic": True,
-                 "feasible": False, "note": "the running units need a grid former, not a cut"}]
+                 "feasible": False, "note": "the running units need a grid former, not a cut", "outcome": "not_fixable"}]
     units, run, (dt, t_end) = built_
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     ih_row = None
@@ -2076,6 +2095,7 @@ def _event_cuts(c, r):
             where=f"dt {dt:g} s, t_end {t_end:g} s"):
         current, cnote = _i3a_current(kind, scenario, units, ih_row, urows, f0)
         heuristic = kind != "droop_gain" or fw or note.startswith("at a limit")
+        searched = derivation.startswith((BISECTION, RERUN)) and delta == math.inf
         if scenario not in CUT_SCENARIOS:
             feasible, note = False, f"{scenario}: no 0+ row in the hub for this scenario"
         elif event == "E3" and feasible:
@@ -2085,11 +2105,13 @@ def _event_cuts(c, r):
             feasible, note = False, (f"{delta:.4g} {CUT_KINDS[kind]} is beyond {CUT_CAP:g} x the current "
                                      f"{ref:.4g}: not offered as a cut")
         notes = "; ".join(n for n in (note, cnote) if n)
+        open_ = searched and scenario in CUT_SCENARIOS and event != "E3"      # those get no cut, whatever a search finds
         out.append({"period": period, "hour": hour, "scenario": scenario, "event": event, "kind": kind,
                     "required": current + delta if feasible else math.inf, "current": current,
                     "delta": delta if feasible else math.inf, "unit": CUT_KINDS[kind], "binding": binding,
                     "derivation": derivation,
-                    "heuristic": heuristic, "feasible": bool(feasible), "note": notes})
+                    "heuristic": heuristic, "feasible": bool(feasible), "note": notes,
+                    "outcome": "cut" if feasible else "none_found" if open_ else "not_fixable"})
     return out
 
 
