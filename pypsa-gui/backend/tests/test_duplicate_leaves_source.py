@@ -316,6 +316,48 @@ def test_a_forced_save_card_names_the_project_the_server_has_open(
     assert kept == (closed != "before")
 
 
+@pytest.mark.parametrize(
+    ("tool", "decision", "refusals"),
+    [
+        ("save_project", "approve", ["confirmation_revoked"]),
+        ("save_project", "deny", ["confirmation_denied"]),
+        ("delete_component", "approve", []),
+    ],
+)
+def test_a_rename_while_the_card_waits_revokes_only_an_approved_save(
+    world, client, assistant, tool, decision, refusals
+):
+    """A rename leaves the saved rules alone, so only the open project's name
+    tells that the save's card no longer holds."""
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+
+    name = source_name(world)
+    assert client.get(f"/api/projects/{name}").status_code == 200
+    assert "B1" in [b["name"] for b in client.get("/api/network/buses").json()]
+    args = {
+        "save_project": {"name": name, "force": True},
+        "delete_component": {"component_class": "Bus", "name": "B1"},
+    }[tool]
+    session, frames, cards = ChatSession(), [], 0
+    call = {"id": "s1", "name": tool, "input": args}
+    for event, data in dispatch_tool_call(session, call, [], guided=False):
+        frames.append((event, data))
+        if event == "tool_pending_confirmation":
+            cards += 1
+            renamed = client.post(
+                f"/api/projects/{name}/rename", json={"new_name": "renamed"}
+            )
+            assert renamed.status_code == 200, renamed.text
+            session.record_decision(data["confirmation_token"], decision)
+    assert cards == 1
+    assert [d["error_kind"] for e, d in frames if e == "tool_error"] == refusals, frames
+    with world["session_local"]() as db:
+        assert db.query(Project).filter_by(name=name).count() == 0
+    if tool == "delete_component":
+        assert "B1" not in [b["name"] for b in client.get("/api/network/buses").json()]
+
+
 def test_the_assistant_is_told_that_force_replaces_the_chat():
     from harness.catalogue import TOOLS
 
