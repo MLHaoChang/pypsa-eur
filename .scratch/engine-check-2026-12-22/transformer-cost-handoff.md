@@ -75,6 +75,10 @@ and at 10,000 EUR/MVA a year.
 
 ## People
 
-- #3059's builder, session_01G7qCumLuZ17r3wJXkyysNH: asked whether it edits the same functions; no answer yet.
+- #3059's builder, session_01G7qCumLuZ17r3wJXkyysNH: this fix merges before #3059; message it when the fix is on
+  master. Asked whether it edits the same functions; not answered yet. Run its test once on the fix (do not merge its
+  branch): `claude/dc32-feedback-frozen-cost-test` at c1f5bd970135301e02d78a15ab8b0e15349aba63,
+  `tests/test_chain_feedback_template.py -k test_a_larger_frozen`. It suggests p_nom = 0; keep p_nom as entered
+  instead, so built capacity is not charged again.
 - Loop checker, session_01G7qCun9cReBDbkyQmPUEMW: send it the head for the e8 cases, and run them yourself first.
 - e8-10 (time limit read as finished): the sizing loop is not affected, by reading `sizing_loop._solved`.
