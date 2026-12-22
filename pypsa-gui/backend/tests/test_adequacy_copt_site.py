@@ -711,6 +711,14 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     assert rows["copt"]["caveat"].startswith("screening only")
 
 
+def test_five_feeders_are_all_named():
+    from services.adequacy.scope_statements import _feeders
+
+    pocket = {"buses": ["b"], "h_per_year": None, "known": "no"}
+    said = str(_feeders([{**pocket, "feeders": [f"f{i}"]} for i in range(5)]))
+    assert "“f4”" in said and " more" not in said
+
+
 def test_the_report_says_once_what_the_screening_counts():
     from services.adequacy.study_report import _disclosures
 
