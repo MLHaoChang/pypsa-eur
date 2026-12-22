@@ -36,18 +36,25 @@ Known, not filed again: the server process ended when a report was made while a 
 
 **Order in Guided and Expert.** Guided has Start, Site, Goal, Results, Improve. Only Improve is closed until the study has run; Results opens and says "not run yet" (`frontend/src/pages/hubDesign/flow.ts`, read, not clicked). Expert's ten sections (`services/flow_sections.py`) are all open; the first eight show complete, warning or not needed. In both, the refusals in the table above do the stopping.
 
-## (b) Hand-offs that hold, checked with numbers from the runs
+## (b) Hand-offs, in the order of the owner's integrated design
 
-| Quantity | From, to | Both sides |
-|---|---|---|
-| Unit sizes, MW and MWh | solve, campus file | Every built unit, load, tie and feeder of the microgrid (11 of 13) and data centre (12 of 15) is there with its size. Left out: the supply behind the connection (it is the grid itself) and units built at 0 MW |
-| Battery energy | solve, campus file | 7.519 MW x 4 h = 30.077 MWh; UPS 40 MW, 10 MWh |
-| Sizes and connection | solve, hub study | 27.0 MW and 0 MW off grid; 80.667 MW and 40 MW |
-| Yearly cost | solve, hub study | 3 473 806.33 and 49 382 975.22 EUR on both |
-| First investment | solve, investment case | 122 241 220 x 1.05 contingency = 128 353 281 EUR (money year: E7-04) |
-| Revenue and O&M, first year | solve, investment case | export 16 453 689, contract settlement -376 700, O&M 1 507 537 + 23 278 + 85 895 = 1 616 710 EUR |
-| NPV and IRR | cash flow lines, headline | by hand 12 888 499 EUR, 7.987 %; 36 181 600 EUR, 9.581 % |
-| Grid equipment | grid run, investment case | 6 800 100 EUR on both |
+Goal, design, investment, grid check, one result. "Holds" means both sides gave the same number in the runs.
+
+| Stage | Quantity | From, to | Both sides | Verdict |
+|---|---|---|---|---|
+| 1 Goal | Outage goal 3 h/yr | goal, hub study | 3.0 h/yr, marked "default" | holds |
+| 1 Goal | Outage hours against the goal | plan, screening | microgrid 0.0 shown, 138.55 right | **E7-02, A** |
+| 1 Goal | Shortfall back to the plan | hub study, planning loops | microgrid: neither loop helps; data centre: "met" at 1.25 h/yr beside 44.4 h/yr | **E7-06, C**; asset-investment 09 |
+| 2 Design | Sizes and connection | solve, hub study | 27.0 MW and 0 MW off grid; 80.667 MW and 40 MW | holds |
+| 2 Design | Yearly cost | solve, hub study | 3 473 806.33 and 49 382 975.22 EUR | holds |
+| 3 Investment | First investment | solve, investment case | 122 241 220 x 1.05 contingency = 128 353 281 EUR | amount holds; money year: **E7-04, A** (owner decisions MONEY-YEAR-2 and -3, being built) |
+| 3 Investment | Revenue and O&M, first year | solve, investment case | export 16 453 689, contract settlement -376 700, O&M 1 507 537 + 23 278 + 85 895 = 1 616 710 EUR | holds |
+| 3 Investment | NPV and IRR | cash flow lines, headline | by hand 12 888 499 EUR and 7.987 %; 36 181 600 EUR and 9.581 % | holds |
+| 4 Grid check | Unit sizes | solve, campus file | every built unit, load, tie and feeder of the microgrid (11 of 13) and data centre (12 of 15); left out are the supply behind the connection and units built at 0 MW | holds; sources: **E7-07, B** |
+| 4 Grid check | Battery energy | solve, campus file | 7.519 MW x 4 h = 30.077 MWh; UPS 40 MW, 10 MWh | holds |
+| 4 Grid check | Grid equipment | grid run, investment case | 6 800 100 EUR | holds; lost in copies: **E7-05, B** |
+| 5 One result | A change, then every step again | all | equals a new project, every figure | holds; mark: **E7-03, B** |
+| 5 One result | Power flow after a solve | solve, workbook | a crash marks the good solve failed | **E7-01, C** |
 
 After grid equipment is bought: the data centre's NPV, after-tax IRR and cost per MWh go blank until a write-off class is set per item; the power producer's whole case is refused (2025 against 2030 money). Both say why.
 
