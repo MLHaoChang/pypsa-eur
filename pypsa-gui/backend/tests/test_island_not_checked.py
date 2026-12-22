@@ -422,6 +422,11 @@ def _sized(have, solved=True):
             "unknown",
             "the size of the project's own fuel tank. Run the study again",
         ),
+        (
+            {"status": "row", "buses": {"f": _sized(None)}, "unchecked": []},
+            "unknown",
+            "the size of the project's own fuel tank. Run the study again",
+        ),
         (  # stored before the study recorded whether the project was solved
             {
                 "status": "row",
