@@ -2652,7 +2652,7 @@ def _psse_bundles(run_dir: Path, project) -> None:
     A data-centre project's packs also carry its load playback, and those of a
     project with a study chain the record they are tied to (``emt_playback.read``,
     DC 50), read once for all bundles; the status says what they carry
-    (``emt_playback``, ``chain_record``) or why not."""
+    (``emt_playback``, ``chain_record``) or why not, and nothing of it when the bundles were refused."""
     from services import emt_playback
 
     path = run_dir / PSSE_STATUS_FILE
@@ -2678,10 +2678,11 @@ def _psse_bundles(run_dir: Path, project) -> None:
                                          filter_branches=branches, **emt.kwargs)
                 status = {"bundles": [b.path.name for b in bundles], **status}
             status.update(_filter_status(branches, record))
+            status.update(emt.status)  # what the packs carry, so only beside packs that were written
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
         status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
-    path.write_text(json.dumps({**status, **emt.status}))
+    path.write_text(json.dumps(status))
 
 
 #: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.

@@ -464,6 +464,35 @@ def test_a_smoothing_run_on_another_load_is_not_used(site, by, differs):
         ) == ("", PLAY.SMOOTHED)
 
 
+@pytest.mark.parametrize(
+    "by, differs", [(2.5e-6, True), (-2.5e-6, True), (1.5e-6, False), (float("nan"), True)]
+)
+def test_a_window_whose_load_is_not_poc_plus_battery_keeps_the_generated_load(site, by, differs):
+    """One changed battery cell: the README's "load = POC + battery" would no longer hold for the window."""
+    _generate(site)
+
+    def change(rows):
+        load, poc, bess = (rows[0].index(c) for c in ("load_mw", "poc_mw", "bess_mw"))
+        rows[-1][bess] = f"{float(rows[-1][load]) - float(rows[-1][poc]) + by:.9f}"
+
+    _edit_window(site, 1, change)
+    if differs:
+        _assert_unsmoothed(site, E.SUM_DIFFERS, windows=(1,))
+    else:
+        assert "unsmoothed" not in _bundles(site)["emt_playback"]
+
+
+def test_refused_bundles_claim_no_playback_and_no_record(site, monkeypatch):
+    _generate(site)
+    assert _bundles(site)["emt_playback"]["windows"] > 0
+
+    def refuse(*args, **kwargs):
+        raise ce.ContractError("the pack was refused")
+
+    monkeypatch.setattr(ce.cs, "psse_campus", refuse)
+    assert _bundles(site) == {"error": "the pack was refused"}
+
+
 def test_a_smoothing_series_with_fewer_samples_is_on_another_load(site):
     _generate(site)
     _edit_window(site, 0, lambda rows: rows.pop())
@@ -609,11 +638,12 @@ def test_a_smoothing_folder_that_links_out_of_the_project_is_not_followed(
 
 
 def test_a_window_the_pack_refuses_stops_the_playback_not_the_bundles(site):
-    """A stored battery power that is not finite: the pack's own refusal is the reason."""
+    """A stored battery power the pack cannot write as a number: the pack's own refusal is the reason."""
     _generate(site)
 
     def spoil(rows):
-        rows[3][rows[0].index("bess_mw")] = "nan"
+        k = rows[0].index("bess_mw")
+        rows[3][k] = " " + rows[3][k]
 
     _edit_window(site, 0, spoil)
     _assert_no_playback(

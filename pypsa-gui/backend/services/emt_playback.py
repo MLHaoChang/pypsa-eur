@@ -56,6 +56,8 @@ logger = logging.getLogger(__name__)
 LAST_STAGE = "dispatch"
 #: How far a stored 07 load may sit from the 06 window's: its CSV holds 6 decimals.
 LOAD_TOLERANCE_MW = 1e-6
+#: How far load may sit from POC + battery: each of the three is rounded to 6 decimals, so 1.5e-6 at most.
+SUM_TOLERANCE_MW = 2e-6
 #: The largest stored 07 series opened. An hour at 0.02 s is 180,000 rows, about 8 MB.
 MAX_CSV_BYTES = 64 * 2**20
 _WINDOW_CSV = re.compile(r"window-[0-9a-f]{16}-\d+\.csv")
@@ -79,6 +81,7 @@ RAMP_UNKNOWN = (
 )
 RAMP_ISLANDED = "the project has no grid connection"
 LOAD_DIFFERS = "the smoothing run's load is not the generated load profile's"
+SUM_DIFFERS = "the smoothing run's load is not the sum of its POC and battery power"
 HOUR_MISSING = "the smoothing run holds no window at {}"
 HOUR_TWICE = (
     "more than one stored window is at {}, so its smoothing series cannot be told apart"
@@ -369,9 +372,20 @@ def _window_parts(d: pathlib.Path, runs: _Runs, w) -> dict:
                 abs(float(a) - b) <= LOAD_TOLERANCE_MW
                 for a, b in zip(cols["load_mw"], load)
             ):
-                return cols
-            why = LOAD_DIFFERS
+                if _sums(cols):
+                    return cols
+                why = SUM_DIFFERS
+            else:
+                why = LOAD_DIFFERS
     return {"load_mw": tuple(map(repr, load)), "source_reason": why}
+
+
+def _sums(cols: dict) -> bool:
+    """Whether every sample's load is its POC plus its battery power, as the pack's README says."""
+    return all(
+        abs(float(load) - float(poc) - float(bess)) <= SUM_TOLERANCE_MW
+        for load, poc, bess in zip(*(cols[c] for c in SERIES), strict=True)
+    )
 
 
 def _window_file(runs: _Runs, w) -> tuple[object, str]:
