@@ -201,6 +201,48 @@ def test_a_fixed_link_and_its_fixed_steps_are_held_to_the_schedule_together():
     assert en.scheduled_groups(n, n.snapshots) == []
 
 
+@pytest.mark.parametrize(
+    "periods,bounds,steps",
+    [(None, True, False), ([2030, 2040], False, False), ([2030, 2040], True, True)],
+)
+def test_only_size_limits_in_a_network_with_periods_split_a_link(
+    periods, bounds, steps
+):
+    n = network(periods=periods)
+    if bounds:
+        n.meta["vintage_bounds"] = {
+            "Link": {LINK: {"2030": {"p_nom_min": 0.0, "p_nom_max": 60.0}}}
+        }
+    assert en.built_in_steps(n, LINK) is steps
+
+
+def test_a_fixed_link_of_no_size_keeps_its_own_limit():
+    n = network(p_nom_extendable=False, p_nom=0.0)
+    en.apply_energization(n)
+    assert LINK not in n.links_t.p_max_pu.columns
+
+
+def test_a_mixed_integer_solve_holds_the_schedule_and_has_no_shadow_price():
+    n = network(p_nom_min=100.0)
+    n.generators["committable"] = [False, True]
+    fn = en.wrap_lp(n, None)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=fn)
+    assert status == "ok" and n.links_t.p0[LINK].max() == pytest.approx(30.0)
+    en.add_schedule_duals(n)
+    mu = n.links_t.mu_upper
+    assert LINK not in mu.columns or (mu[LINK] == 0.0).all()
+
+
+def test_a_network_not_solved_yet_has_no_shadow_price_to_add():
+    n = network()
+    en.add_schedule_duals(n)
+    n.optimize.create_model()
+    en.schedule_rows(n, n.snapshots)
+    assert f"{en.ROW}-{LINK}" in n.model.constraints
+    en.add_schedule_duals(n)
+    assert n.links_t.mu_upper.empty
+
+
 def test_a_rolling_run_holds_the_schedule_in_every_window():
     e = np.tile([30.0, 45.0], 12)
     n = network(e, p_nom_extendable=False, p_nom=100.0)
