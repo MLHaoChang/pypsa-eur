@@ -158,6 +158,13 @@ def test_an_overload_of_the_equipment_in_place_fails_although_a_larger_size_exis
     assert check(cases(spec(sn=80.0)), "lower", "transformer_loading")["status"] == "pass"
 
 
+def test_the_profiles_own_campus_band_replaces_the_code_band():
+    own = {**PROFILE, "campus_voltage": {"v_min": 0.97, "v_max": 1.02, "source": "assumed", "clause": "own"}}
+    out = load_pf_cases(spec(sn=80.0), table(), METRICS, SELECTION, WIDE, own, k=1)
+    assert (check(out, "lower", "campus_voltage")["limit"], check(out, "unity", "campus_voltage")["limit"]) == (0.97, 1.02)
+    assert check(out, "lower", "campus_voltage")["status"] == "fail"
+
+
 def test_the_unity_case_reads_the_high_voltage_side_and_what_the_site_feeds_in():
     out = cases()
     nets = [n for h in (2, 3) for n in solved(h, 1.0)]
