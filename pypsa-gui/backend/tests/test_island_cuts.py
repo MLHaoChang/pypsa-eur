@@ -311,7 +311,7 @@ def test_the_cut_kinds_have_the_panels_names():
 
 
 @pytest.mark.parametrize("mw, words", [
-    (0.0, "0.00 MW"), (0.004, "0.004 MW"), (0.1, "0.1 MW"), (0.75, "0.75 MW"), (1.0, "1.00 MW"), (1234.5, "1,234.50 MW")])
+    (0.0, "0.00 MW"), (0.004, "0.004 MW"), (0.0125, "0.0125 MW"), (0.1, "0.10 MW"), (0.75, "0.75 MW"), (1.0, "1.00 MW"), (1234.5, "1,234.50 MW")])
 def test_a_small_site_reads_its_megawatts(mw, words):
     from services.solver.island import _mw_words
 

@@ -297,8 +297,8 @@ def shortfall_line(sh: dict) -> str:
 
 
 def _mw_words(mw: float) -> str:
-    """Two decimals, or three significant digits below 1 MW, so a site of 100 kW does not read 0.00."""
-    return f"{mw:,.2f} MW" if mw >= 1 or mw <= 1e-9 else f"{mw:.3g} MW"
+    """Two decimals, or three significant digits below 0.1 MW, so a site of 100 kW does not read 0.00."""
+    return f"{mw:,.2f} MW" if mw >= 0.1 or mw <= 1e-9 else f"{mw:.3g} MW"
 
 
 def shortfall_sentence(sh: dict) -> str:

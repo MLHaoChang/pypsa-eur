@@ -154,7 +154,7 @@ def test_a_committed_gensets_headroom_is_scaled_by_its_availability():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 9.20 MW" in hint and "0.80 MW is missing" in hint
+    assert "only 9.20 MW" in hint and "charge at 0.80 MW or more" in hint
 
 
 def test_linearised_uc_counts_the_committed_inertia_in_rocof():
@@ -185,7 +185,7 @@ def test_linearised_uc_counts_the_committed_mva_at_the_instant():
     assert _status(n).to_numpy() == pytest.approx([2 / 3] * 4, abs=TOL)
     hint = _infeasible_hint(case(), island, delta_p_plus=0.0)
     assert "Island-e2-up: the largest load step is 10.00 MW" in hint
-    assert "at most 7.75 MW" in hint and "2.25 MW is missing" in hint
+    assert "only 7.75 MW" in hint and "charge at 2.25 MW or more" in hint
 
 
 def test_a_committed_genset_takes_its_minimum_load_from_pypsa_not_the_spinning_row():

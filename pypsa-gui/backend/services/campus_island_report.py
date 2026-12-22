@@ -245,9 +245,10 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
     other values as they are, then one ``ledger`` row per ledger line."""
     rows = []
     for key in keys:
-        if key in ("label", "ledger", "models") or key not in summary:
+        # a run from before the rule was recorded names none, which says that it used an earlier one
+        if key in ("label", "ledger", "models") or key not in summary and key != "running_rule":
             continue
-        value = summary[key]
+        value = summary.get(key)
         if key in _SUMMARY_TEXT.get(group, ()):
             value = _SUMMARY_TEXT[group][key](value)
         elif isinstance(value, list) and all(isinstance(e, list) for e in value):
@@ -354,7 +355,7 @@ def _static_tables(run_dir, missing) -> list:
 
 
 #: An older run has no such table: never read as "the site holds it".
-WHOLE_GENSET_MISSING = "Loss of a whole genset at once (not calculated in this run: run the campus study again)"
+WHOLE_GENSET_MISSING = "loss of a whole genset at once (not calculated in this run: run the campus study again)"
 WHOLE_GENSET_NOTE = "Shown for comparison with the unit trip. It does not change the verdict."
 
 #: The every-hour E1 table shows at most this many failing rows (grid-to-process 10).

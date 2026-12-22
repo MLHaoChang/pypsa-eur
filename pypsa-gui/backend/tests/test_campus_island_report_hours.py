@@ -456,8 +456,10 @@ def test_the_note_on_the_check_stands_only_where_a_genset_is_named(saved):
     assert "note" not in _tables(island_report(saved))["freq_summary"]
 
 
-def test_a_summary_of_an_earlier_rule_says_so(saved):
-    _freq(_run_dir(saved), summary={"running_rule": "older"})
+@pytest.mark.parametrize("summary", [{"running_rule": "older"}, {"failing_hours": []}])
+def test_a_summary_of_an_earlier_rule_says_so(saved, summary):
+    """A run from before the rule was recorded names none."""
+    _freq(_run_dir(saved), summary=summary)
     assert _item(saved, "running_rule") == (
         "This run used an earlier rule for which gensets count. Run the campus study again.")
 
@@ -482,7 +484,7 @@ def test_the_loss_of_a_whole_genset_is_shown_and_in_an_older_run_not_calculated(
     (run / cs.FREQ_WHOLE_GENSET_CSV).unlink()
     report = island_report(saved)
     assert "freq_whole_genset" not in _tables(report)
-    assert "Loss of a whole genset at once (not calculated in this run: run the campus study again)" in report["missing"]
+    assert "loss of a whole genset at once (not calculated in this run: run the campus study again)" in report["missing"]
 
 
 def test_a_run_before_the_unit_trip_names_what_it_lacks(saved):

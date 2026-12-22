@@ -940,7 +940,7 @@ export interface IslandTable {
    *  shown as the whole line; present only when a cable has `r_basis`
    *  (LG-05, GK A R3). */
   cable_r_basis?: string
-  /** A sentence on how to read the table, shown above it. */
+  /** A sentence on how to read the table, shown above it (below a summary). */
   note?: string
 }
 

@@ -196,11 +196,13 @@ describe('island section: the report', () => {
     const long = 'With the tie open, the load step, unit trip and PV loss count only the genset units that run in that hour.'
     const table = { ...REPORT.tables[1], assumed_rows: [] }
     renderReport({ ...REPORT, tables: [
-      { ...table, id: 'freq_summary', columns: ['item', 'value'], rows: [['running_rule', long]] },
+      { ...table, id: 'freq_summary', note: 'Below.', columns: ['item', 'value'], rows: [['running_rule', long]] },
       { ...table, id: 'freq_events', columns: ['event', 'trips'], rows: [['E3', long]] }] })
     const summary = within(await screen.findByTestId('island-table-freq_summary')).getByText(long)
     expect(summary.className).toContain('whitespace-normal')
     expect(summary.className).not.toContain('truncate')
+    const box = screen.getByTestId('island-table-freq_summary')
+    expect(within(box).getByTestId('island-table-scroll').nextElementSibling).toBe(within(box).getByTestId('island-table-note'))
     const events = screen.getByTestId('island-table-freq_events')
     expect(within(events).getByText(long).className).toContain('truncate')
     expect(events.textContent).toContain('What trips')

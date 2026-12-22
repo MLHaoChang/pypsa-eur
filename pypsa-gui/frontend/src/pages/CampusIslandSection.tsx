@@ -152,6 +152,9 @@ function cell(v: unknown): string {
 
 function ReportTable({ table }: { table: IslandTable }) {
   const assumed = new Set(table.assumed_rows)
+  // A summary's note speaks of its last sentences, so it stands below them.
+  const noteBelow = table.id.endsWith('_summary')
+  const note = table.note && <p className="text-[11px] text-muted my-1" data-testid="island-table-note">{table.note}</p>
   return (
     <div data-testid={`island-table-${table.id}`} className="mb-4">
       <h4 className="text-[12.5px] font-semibold">{table.title}</h4>
@@ -162,7 +165,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           {table.cable_r_basis}
         </p>
       )}
-      {table.note && <p className="text-[11px] text-muted mb-1" data-testid="island-table-note">{table.note}</p>}
+      {!noteBelow && note}
       {table.id === 'binding' && (
         <p className="text-[11px] text-muted mb-1" data-testid="island-binding-note">
           Each limit's cost is its marginal value, so the costs do not add up to the cost of island capability.
@@ -200,6 +203,7 @@ function ReportTable({ table }: { table: IslandTable }) {
           </tbody>
         </table>
       </div>
+      {noteBelow && note}
     </div>
   )
 }
