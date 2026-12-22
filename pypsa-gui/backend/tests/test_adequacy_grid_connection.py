@@ -506,3 +506,67 @@ def test_many_batteries_are_cut_with_their_true_number():
     assert len(whole["a"][0]["batteries"]["uses"]) == 30
     small = {"batteries": {"uses": [uses[0].as_payload()]}}
     assert shortened(small) is small
+
+
+def test_the_note_says_what_the_range_covers_only_where_it_covers_both():
+    from services.adequacy.grid_connection import with_range_note
+
+    held = {"battery": "b", "use": "unknown"}
+    base = {
+        "uses": [held],
+        "connection_unknown": [{"cause": "no_link"}],
+        "notes": ["first", "last"],
+    }
+    assert (
+        with_range_note(base) is base
+    )  # the run was stopped, or both results are equal
+    got = with_range_note({**base, "beside": {"id": "battery_help"}})["notes"]
+    one = "The range goes from the result with the battery's help to the result without it."
+    assert got == ["first", one, "last"]
+    two = with_range_note(
+        {**base, "beside": {"id": "battery_help"}, "uses": [held, held]}
+    )["notes"][1]
+    assert two == one.replace("battery's", "batteries'")
+    known = {**base, "beside": {"id": "battery_help"}, "connection_unknown": []}
+    assert with_range_note(known) is known
+
+
+@pytest.mark.parametrize("use, one, two", [
+    ("held", "1 more battery is not counted at the grid connection either.",
+     "2 more batteries are not counted at the grid connection either."),
+    ("controlled", "1 more battery counts through its own automatic control.",
+     "2 more batteries count, each through its own automatic control."),
+])  # fmt: skip
+def test_the_batteries_past_the_tenth_are_counted_in_words(use, one, two):
+    from services.adequacy.grid_connection import BatteryUse, _notes
+
+    def notes(count):
+        return _notes(
+            [
+                BatteryUse(f"b{i}", use, None, "x", (), 0.1, "test")
+                for i in range(count)
+            ],
+            (),
+        )
+
+    assert (
+        one in notes(11)
+        and two in notes(12)
+        and not any(" more batter" in x for x in notes(10))
+    )
+
+
+def test_several_strange_or_left_out_names_read_in_the_plural():
+    from services.adequacy.grid_connection import _cause_text, check_protected
+
+    with pytest.raises(
+        ValueError, match="“x” and “y” are no grid connections of this site"
+    ):
+        check_protected(_site(), ["x", "y"])
+    n = _site(control={**STATED, "relief_protects": '["x", "y"]'})
+    assert (
+        "which are no grid connections of this site" in _fleet(n).battery_uses[0].reason
+    )
+    assert _cause_text("left_out", ["b", "c"], "") == (
+        "The study can't count “b” and “c” as grid connections, because their yearly energy is limited."
+    )

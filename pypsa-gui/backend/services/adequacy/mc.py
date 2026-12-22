@@ -60,7 +60,7 @@ import numpy as np
 import pandas as pd
 
 from services.adequacy.battery_relief import Relief, ReliefControl, Split
-from services.adequacy.grid_connection import battery_field, beside_helps
+from services.adequacy.grid_connection import battery_field, beside_helps, with_range_note
 
 logger = logging.getLogger(__name__)
 
@@ -2033,6 +2033,7 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                      ("lole_hours", "eue_mwh", "lole_ci", "eue_ci")):
                 del batteries["beside"]
                 batteries["matters"] = False
+            batteries = with_range_note(batteries)
 
     from services.adequacy.metrics import resolve_time_basis
 

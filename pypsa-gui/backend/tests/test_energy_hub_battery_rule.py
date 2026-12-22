@@ -194,6 +194,6 @@ def test_a_connection_with_a_yearly_energy_limit_is_named_as_left_out_not_as_wit
     )
     assert [c["cause"] for c in cert["batteries"]["connection_unknown"]] == ["left_out"]
     assert (
-        "The study leaves out “grid_import”, because its yearly energy is limited."
+        "The study can't count “grid_import” as a grid connection, because its yearly energy is limited."
         in cert["batteries"]["notes"]
     )

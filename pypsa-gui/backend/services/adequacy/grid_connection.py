@@ -247,7 +247,7 @@ def check_protected(n, value) -> None:
     ]
     if strange := [x for x in names if x not in known]:
         raise ValueError(
-            f"Connections it watches: {_quoted(strange)} is no grid connection of this site."
+            f"Connections it watches: {_quoted(strange)} {'are no grid connections' if len(strange) > 1 else 'is no grid connection'} of this site."
         )
 
 
@@ -299,7 +299,10 @@ def _statement(
         ), None
     strange = [x for x in protects if x not in known]
     if strange:
-        words = f"its control watches {_quoted(strange)}, which is no grid connection of this site."
+        what = (
+            "are no grid connections" if len(strange) > 1 else "is no grid connection"
+        )
+        words = f"its control watches {_quoted(strange)}, which {what} of this site."
         return held("control_incomplete", start + words, ["relief_protects"]), None
     # A name of one cable or transformer covers all of its Links (B7).
     covered = {groups[x] for x in protects if x in groups}
@@ -376,7 +379,12 @@ def _cause_text(cause: str, names, beside: str) -> str:
     if cause == NO_OUTAGE_DATA:
         return f"Enter the outage data of {_quoted(names)}: {'they have' if many else 'it has'} none."
     if cause == LEFT_OUT:
-        return f"The study leaves out {_quoted(names)}, because {'their' if many else 'its'} yearly energy is limited."
+        what = (
+            "grid connections, because their"
+            if many
+            else "a grid connection, because its"
+        )
+        return f"The study can't count {_quoted(names)} as {what} yearly energy is limited."
     if cause == NOT_SEPARATING:
         ways = f"{_quoted(names)} {'are not the only ways' if many else 'is not the only way'} from the grid to the site: "
         if beside:
@@ -415,10 +423,12 @@ def _notes(uses, causes) -> list[str]:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
         if counted[0].reason:
             return [
-                f"{counted[0].reason} The site is treated as off the grid, so {what} in full."
+                f"{counted[0].reason} The site is treated as off the grid, so {what} in full. "
+                "If the site has a grid connection, enter its capacity."
             ]
         return [
-            f"No grid connection found: treated as off the grid, so {what} in full."
+            f"No grid connection found: treated as off the grid, so {what} in full. "
+            "If the site has a grid connection, add it."
         ]
     controlled = [u for u in counted if u.use == CONTROLLED]
     notes = [
@@ -428,10 +438,9 @@ def _notes(uses, causes) -> list[str]:
     ]
     held = [u.reason for u in counted if u.use == HELD]
     notes += held[:NOTES_MAX]
-    if len(held) > NOTES_MAX:
-        notes.append(
-            f"{len(held) - NOTES_MAX} more batteries are not counted at the grid connection either."
-        )
+    if (more := len(held) - NOTES_MAX) > 0:
+        what = "1 more battery is" if more == 1 else f"{more} more batteries are"
+        notes.append(f"{what} not counted at the grid connection either.")
     for u in controlled[:NOTES_MAX]:
         notes.append(
             f"“{u.battery}” counts at the grid connection through its automatic control, which fails in "
@@ -439,9 +448,11 @@ def _notes(uses, causes) -> list[str]:
         )
         if not u.source:
             notes.append(f"No source is given for the control of “{u.battery}”.")
-    if len(controlled) > NOTES_MAX:
+    if (more := len(controlled) - NOTES_MAX) > 0:
         notes.append(
-            f"{len(controlled) - NOTES_MAX} more batteries count through their own automatic control."
+            "1 more battery counts through its own automatic control."
+            if more == 1
+            else f"{more} more batteries count, each through its own automatic control."
         )
     if controlled:
         notes.append(
@@ -534,6 +545,17 @@ def span_both(metrics: dict) -> dict:
         for label, row in metrics["by_period"].items()
     }
     return out
+
+
+def with_range_note(batteries: dict) -> dict:
+    """``batteries`` with the sentence on what the range covers, where it spans both figures (``span_both``)."""
+    if not batteries.get("beside") or not batteries.get("connection_unknown"):
+        return batteries
+    counted = [u for u in batteries["uses"] if u["use"] != NOT_COUNTED]
+    whose = "battery's" if len(counted) == 1 else "batteries'"
+    note = f"The range goes from the result with the {whose} help to the result without it."
+    first, *rest = batteries["notes"]
+    return {**batteries, "notes": [first, note, *rest]}
 
 
 def undecided(metrics: dict) -> bool:
