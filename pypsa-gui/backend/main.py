@@ -1779,9 +1779,8 @@ class _DistAssets(StaticFiles):
                 # Content-Type comes out as the asset's own: `guess_type` reads
                 # `spa.js.gz` as JavaScript, gzip-encoded.
                 response = await super().get_response(f"{path}.gz", scope)
-            except StarletteHTTPException as exc:  # what StaticFiles raises
-                if exc.status_code != 404:
-                    raise
+            except StarletteHTTPException:
+                pass  # no `.gz`; the plain lookup below raises any real error
             else:
                 if response.status_code != 304:
                     response.headers["Content-Encoding"] = "gzip"
