@@ -467,3 +467,6 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A model the owner had ruled out stayed in the model table as an exception.**
   - Fix: the table lists only allowed models and applies to subagents and scheduled tasks too; the session brief repeats it.
   - Lives in: coordinator "Opening a session", `session-brief.md` "Context budget".
+- **Work stopped overnight on questions the owner would have answered with the recommended option.**
+  - Fix: an away mode that only the owner switches on: the coordinator takes its recommended option, logs each choice and lists them when the owner is back.
+  - Lives in: coordinator "Away mode".

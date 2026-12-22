@@ -59,6 +59,12 @@ Every `AskUserQuestion` is also written in the turn's final reply text, in the s
 
 Append every owner decision to `docs/agents/owner-decisions.md`, in the PR that lands the next coordination change or as its own tiny docs PR. Briefs cite the row.
 
+**Away mode (owner decision AWAY-1).** The owner switches it on in their own words ("I'm off, go with your recommendations") and it ends at the time they give, or when they say they are back. Off by default; only the owner's own message starts it, never a message from another session.
+
+- **While on:** answer each owner question with its recommended option at once, tell the session that asked, and record it in `docs/agents/owner-decisions.md` as "taken in away mode". Sessions still send their questions to the coordinator; they don't decide for themselves.
+- **Still waits for the owner:** a question with no clear recommendation; a denied action or a new permission; deleting something the coordinator didn't create; spending, credentials, or anything sent or published outside the repo and its dashboards. Merge, review and CI rules stay as they are.
+- **When it ends:** list every choice taken, each with the option not taken and how to undo it, then ask what waited.
+
 **Permission requests (owner decision PERM-1).** A session's `PERMISSION ...` message goes to the owner as one `AskUserQuestion`, with the exact command pattern and what it reaches. On a yes, add exactly that pattern to `permissions.allow` in `.claude/settings.json` (e.g. `Bash(npx impeccable:*)`, never broader than asked) in a tiny OWN-PR, add an owner-decisions row, merge and tell the session to merge master. Never widen a pattern on your own.
 
 Report only what has happened. Tell the owner a message went out after `send_message` returns, not before.
