@@ -839,8 +839,11 @@ def links_of(element) -> tuple:
 
 def _branches(n, campus) -> dict:
     """``{id: the project Links it is}`` of the campus file's cables and
-    transformers. One without a project name (a file written by hand) may be
-    any Link between the same two buses that no other element names."""
+    transformers. One without a project name (a file written by hand), or
+    whose name the project does not have, may be any Link between the same two
+    buses that no other element names. When its buses carry no project name
+    either, two such elements between the same two campus buses may be any two
+    opposite Links that no element of the file stands for."""
     c, links = campus["campus"], n.links
     elements = {str(eid): (e, e.get(a), e.get(b)) for section, a, b in
                 (("transformers", "hv_bus", "lv_bus"), ("cables", "from_bus", "to_bus"))
@@ -848,12 +851,35 @@ def _branches(n, campus) -> dict:
     out = {eid: tuple(x for x in links_of(e) if x in links.index) for eid, (e, _, _) in elements.items()}
     named = {x for names in out.values() for x in names}
     bus = {str(b): (e or {}).get("pypsa_name") for b, e in (c.get("buses") or {}).items()}
-    bus[str(c["pcc"].get("bus"))] = c["pcc"].get("pypsa_name")
+    pcc = str(c["pcc"].get("bus"))
+    bus[pcc] = c["pcc"].get("pypsa_name") or bus.get(pcc)
+    project = {*links.index, *n.lines.index, *n.transformers.index}
+    unplaced = {}                     # {the two campus buses: the elements whose project buses are not both known}
     for eid, (e, a, b) in elements.items():
-        if not links_of(e):
+        if project.isdisjoint(links_of(e)):
             ends = {bus.get(str(a)), bus.get(str(b))}
-            out[eid] = tuple(x for x in links.index if x not in named and {links.at[x, "bus0"], links.at[x, "bus1"]} == ends)
+            if ends <= set(n.buses.index):
+                out[eid] = tuple(x for x in links.index if x not in named and {links.at[x, "bus0"], links.at[x, "bus1"]} == ends)
+            else:
+                unplaced.setdefault(frozenset((str(a), str(b))), []).append(eid)
+    placed = {x for names in out.values() for x in names}
+    free = {x: _direction(n, x) for x in links.index
+            if x not in placed and not _switched_off(links, x) and _rating(links, x) > 0
+            and all(_is_ac(n, links.at[x, end]) for end in ("bus0", "bus1"))}
+    opposite = [x for x, ends in free.items() if ends[::-1] in free.values()]
+    for ends, eids in unplaced.items():
+        if len(eids) > 1:
+            known = {bus.get(b) for b in ends} & set(n.buses.index)
+            out.update(dict.fromkeys(eids, tuple(x for x in opposite if known <= set(free[x]))))
     return out
+
+
+def _is_ac(n, bus) -> bool:
+    """The project Bus ``bus`` exists and is an electrical one."""
+    if bus not in n.buses.index:
+        return False
+    carrier = n.buses.at[bus, "carrier"] if "carrier" in n.buses.columns else "AC"
+    return pd.isna(carrier) or carrier in _AC
 
 
 def check_connections(n, campus) -> None:
