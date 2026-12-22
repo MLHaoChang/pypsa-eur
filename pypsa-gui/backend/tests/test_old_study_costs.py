@@ -147,7 +147,9 @@ def test_an_old_project_shows_no_wrong_figure_on_any_route(client, saved):
     saved(old=True)
     assert {k: v for k, v in _read(client).items() if v is not None} == {}
     compare = client.get("/api/projects/p/compare-state").json()["eh_study"]
-    assert compare["cost_reason"] == WHY and WHY.endswith("Run the study again to get it")
+    assert compare["cost_reason"] == WHY and WHY.endswith(
+        "Run the study again to get it"
+    )
     report = client.get("/api/results/eh_reference_design").json()
     assert report["tea"]["lcoe_note"] == f"Not established: {WHY}"
 
@@ -204,7 +206,11 @@ def test_the_study_cost_stands_only_where_nothing_was_shed_or_one_period(kw, sta
         report = _withheld(_report(**kw))
     cost = report["sections"]["cost"]
     if stands:
-        assert report["cost_at_target_eur"] == 1e6 == cost["payload"]["total_system_cost_eur"]
+        assert (
+            report["cost_at_target_eur"]
+            == 1e6
+            == cost["payload"]["total_system_cost_eur"]
+        )
         assert cost["status"] == report["completeness"]["cost"] == "ok"
         return
     assert report["cost_at_target_eur"] is None
@@ -265,8 +271,14 @@ def test_the_adequacy_reports_cost(kw, reason):
         ({"periods": FLAT}, None),
         ({"ens": 0.0}, "not_established"),  # the energy left the years out
         ({"periods": FLAT, "others": {"heat": 0.0}}, "not_established"),  # heat
-        ({"periods": FLAT, "others": {}}, "not_established"),  # hydrogen, no cost per kg
-        ({"periods": FLAT, "tea": {"lcoh_status": "not_established"}}, None),  # idle plant
+        (
+            {"periods": FLAT, "others": {}},
+            "not_established",
+        ),  # hydrogen, no cost per kg
+        (
+            {"periods": FLAT, "tea": {"lcoh_status": "not_established"}},
+            None,
+        ),  # idle plant
         ({"periods": FLAT, "others": {}, "tea": {"lcoh_eur_per_kg": 4.0}}, "skipped"),
         ({"others": {}, "tea": {"lcoa_eur_per_t": 900.0}}, "skipped"),
         # A Load the old reader missed: not cost ÷ served energy.
@@ -282,7 +294,9 @@ def test_the_cost_per_mwh(kw, status):
     # The section and its completeness agree: the panel reads the reason there.
     assert section["payload"] == tea
     assert section["status"] == report["completeness"]["tea"]
-    assert section["status"] == ("not_established" if status == "not_established" else "ok")
+    assert section["status"] == (
+        "not_established" if status == "not_established" else "ok"
+    )
     if status:
         words = {
             "skipped": f"left out: {SB.REASON_TEXT[SB.PRODUCT]}",
@@ -310,7 +324,10 @@ def test_an_old_report_without_sections_loses_the_figure():
     ("report", "left"),
     [
         (_report(), [None, 900.0]),  # the second option shed nothing
-        (_report(others={"hydrogen": 0.0}), [None, None]),  # a row hides a product's shed
+        (
+            _report(others={"hydrogen": 0.0}),
+            [None, None],
+        ),  # a row hides a product's shed
         (_report(periods=FLAT), [900.0, 900.0]),
         (None, [None, None]),  # no report says what the plan was
     ],
@@ -326,12 +343,16 @@ def test_an_old_report_without_sections_loses_the_figure():
 def test_the_compared_options(key, rows, report, left):
     state = {
         key: {rows: [_option(5.0), _option(0.0)]},
-        "eh_study_record": None if report is None else {"report": copy.deepcopy(report)},
+        "eh_study_record": None
+        if report is None
+        else {"report": copy.deepcopy(report)},
     }
     O.withhold(state)
     got = state[key][rows]
     assert [o["cost_at_target_eur"] for o in got] == left
-    assert [o.get("cost_reason") for o in got] == [WHY if c is None else None for c in left]
+    assert [o.get("cost_reason") for o in got] == [
+        WHY if c is None else None for c in left
+    ]
 
 
 def test_the_reports_own_tables_and_what_was_read_off_them():
@@ -344,7 +365,9 @@ def test_the_reports_own_tables_and_what_was_read_off_them():
     planning = {"contingencies": [_option(5.0)]}
     report["sections"].update(
         levers=_section(levers),
-        redundancy=_section({"options": [_option(5.0)], "selection": {"selected_id": "a"}}),
+        redundancy=_section(
+            {"options": [_option(5.0)], "selection": {"selected_id": "a"}}
+        ),
         dtc=_section({"mode": "stress+planning", "stress": {}, "planning": planning}),
     )
     report["completeness"]["levers"] = "ok"
@@ -356,7 +379,9 @@ def test_the_reports_own_tables_and_what_was_read_off_them():
     red = sections["redundancy"]["payload"]
     assert red["selection"] is None and WHY in red["selection_error"]
     assert planning["contingencies"][0]["cost_at_target_eur"] is None
-    report["sections"]["dtc"] = _section({"mode": "planning", "contingencies": [_option(5.0)]})
+    report["sections"]["dtc"] = _section(
+        {"mode": "planning", "contingencies": [_option(5.0)]}
+    )
     only = _withheld(report)["sections"]["dtc"]["payload"]["contingencies"]
     assert only[0]["cost_at_target_eur"] is None
 
@@ -364,7 +389,10 @@ def test_the_reports_own_tables_and_what_was_read_off_them():
 def test_the_pick_holds_when_only_an_option_that_misses_the_target_lost_its_cost():
     good = _option(0.0, scenario_id="good")
     bad = _option(50.0, scenario_id="bad", meets_target=False)
-    table = {"options": [bad, good], "selection": {"selected_id": "good", "losers": [dict(bad)]}}
+    table = {
+        "options": [bad, good],
+        "selection": {"selected_id": "good", "losers": [dict(bad)]},
+    }
     O.withhold(
         {
             "eh_redundancy_comparison": table,
@@ -378,7 +406,10 @@ def test_the_pick_holds_when_only_an_option_that_misses_the_target_lost_its_cost
 def _curve(*ens) -> dict:
     return {
         "points": [
-            {"status": "ok", "point": {"total_system_cost_eur": 1.0, "achieved_ens_mwh": e}}
+            {
+                "status": "ok",
+                "point": {"total_system_cost_eur": 1.0, "achieved_ens_mwh": e},
+            }
             for e in ens
         ],
         "knee_index": 1,
@@ -392,7 +423,11 @@ def test_the_curve_loses_its_shed_points_and_its_knee():
     report["sections"]["frontier"] = _section(_curve(9.0, 0.0, 0.0))
     section = _withheld(report)["sections"]["frontier"]
     curve = section["payload"]
-    assert [p["status"] for p in curve["points"]] == ["cost_not_established", "ok", "ok"]
+    assert [p["status"] for p in curve["points"]] == [
+        "cost_not_established",
+        "ok",
+        "ok",
+    ]
     first = curve["points"][0]
     assert first["point"]["total_system_cost_eur"] is None
     assert (first["reason"], first["cost_reason"]) == (SB.OLD_BASIS, WHY)
@@ -451,8 +486,18 @@ def test_bought_in_energy_says_to_run_again_in_the_report():
 
     def slacks():
         return [
-            {"process_role": "buy_in", "carrier": "NH3", "p_nom": 30.0, "energy": 58_067.0},
-            {"process_role": "shortfall", "carrier": "NH3", "p_nom": 9.0, "energy": 0.0},
+            {
+                "process_role": "buy_in",
+                "carrier": "NH3",
+                "p_nom": 30.0,
+                "energy": 58_067.0,
+            },
+            {
+                "process_role": "shortfall",
+                "carrier": "NH3",
+                "p_nom": 9.0,
+                "energy": 0.0,
+            },
         ]
 
     report = _report(ens=0.0, others={})
@@ -463,4 +508,6 @@ def test_bought_in_energy_says_to_run_again_in_the_report():
 
     flat = _report(periods=FLAT, others={})
     flat["sections"]["sizing"] = _section({"product_slacks": slacks()})
-    assert _withheld(flat)["sections"]["sizing"]["payload"]["product_slacks"] == slacks()
+    assert (
+        _withheld(flat)["sections"]["sizing"]["payload"]["product_slacks"] == slacks()
+    )

@@ -12,7 +12,7 @@
   | Ammonia plant, staged | 71.7 €/MWh | left out |
   | Copper concentrator, staged | 352.0 €/MWh | left out |
 
-  The study cost of these templates does not change. Run a stored study again to get the new figures.
+  The study cost of these templates does not change. A project saved before this change no longer shows the figures that were wrong (study cost, cost per MWh, the front's yearly cost and CO₂ price, bought-in energy): each says to run the study again.
 
 * Fix(pypsa-gui): On a staged plan, product bought in or not delivered is counted over every year of each period (the staged ammonia plant buys in 580,667 MWh, not 58,067), and the report says these energies are undiscounted. The cost and reliability front's yearly cost and CO₂ price, and the knee of the cost of reliability curve, use the solve's own discounting.
 

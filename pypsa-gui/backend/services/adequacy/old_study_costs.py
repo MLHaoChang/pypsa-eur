@@ -88,7 +88,9 @@ def _withhold(state: dict) -> None:
 def _none(mwh: Any) -> bool:
     """True only for a recorded shed of nothing; a shed not recorded is not none."""
     return (
-        isinstance(mwh, (int, float)) and math.isfinite(mwh) and abs(float(mwh)) <= _DUST
+        isinstance(mwh, (int, float))
+        and math.isfinite(mwh)
+        and abs(float(mwh)) <= _DUST
     )
 
 
@@ -97,7 +99,9 @@ def _staged(period_basis: Any, target: Any) -> bool:
     "single_period": its target then has a row per period, a flat one the row ``ALL``."""
     system = (target or {}).get("system") or {}
     rows = system.get("by_period") or []
-    return period_basis != "single_period" or any(r.get("period") != "ALL" for r in rows)
+    return period_basis != "single_period" or any(
+        r.get("period") != "ALL" for r in rows
+    )
 
 
 def _payload(report: dict, section: str) -> dict:
@@ -150,7 +154,9 @@ def _report(report: dict) -> None:
         )
         if not (_none(ens) and others):
             report["cost_at_target_eur"] = None
-            _payload(report, "cost").update(total_system_cost_eur=None, reason=OLD_BASIS)
+            _payload(report, "cost").update(
+                total_system_cost_eur=None, reason=OLD_BASIS
+            )
             _set_section(
                 report, "cost", "not_established", f"Study cost not established: {_WHY}"
             )
@@ -175,7 +181,9 @@ def _tea(report: dict, staged: bool, product: bool) -> None:
     tea = report.get("tea")
     if not isinstance(tea, dict) or tea.get("lcoe_eur_per_mwh") is None:
         return
-    delivers = any(tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t"))
+    delivers = any(
+        tea.get(k) is not None for k in ("lcoh_eur_per_kg", "lcoa_eur_per_t")
+    )
     if delivers:
         left, why, status = "left out", REASON_TEXT[PRODUCT], "skipped"
     elif staged or product or not _divided_by_the_demand(report, tea):
@@ -256,7 +264,9 @@ def _frontier(report: dict, staged: bool, product: bool) -> None:
             product or not _none(point.get("achieved_ens_mwh"))
         ):
             point["total_system_cost_eur"] = None
-            row.update(status="cost_not_established", reason=OLD_BASIS, cost_reason=_WHY)
+            row.update(
+                status="cost_not_established", reason=OLD_BASIS, cost_reason=_WHY
+            )
             hit = True
     if hit:
         # The knee weighed these costs against their shed.

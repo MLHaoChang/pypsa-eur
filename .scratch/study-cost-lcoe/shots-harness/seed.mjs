@@ -3,6 +3,7 @@
 import { session } from './prep.mjs'
 const {b,p,api}=await session()
 for (const [name,tid,cut] of [['Hydrogen hub 2','eh_h2_hub_staged',true],['Data centre 2','eh_datacenter_staged',false]]) {
+  if (process.env.ONLY && process.env.ONLY!==name) continue
   const e=encodeURIComponent(name), t0=Date.now()
   await api('POST',`/projects/from_template/${tid}`,undefined,{name}).catch(async err=>{ if(!/409|400/.test(err.message)) throw err; console.log(err.message)})
   const a=(await api('GET',`/projects/${e}/eh_template`)).recommended_archetype

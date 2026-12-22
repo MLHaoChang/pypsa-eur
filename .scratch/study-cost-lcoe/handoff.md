@@ -1,39 +1,32 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: study cost and cost per MWh, PR #3060 (2026-12-22, fourth session)
+# Hand-off: study cost and cost per MWh, PR #3060 (2026-12-22, fifth session)
 
-Branch `claude/study-cost-lcoe-1222`. All three reviewers answered on 9c24f14c with NOT OK (read their PR comments). No OK yet. `definition.md` holds the definition and the owner's decisions.
+Branch `claude/study-cost-lcoe-1222`, master merged (clean). No OK yet. Everything GK A (69), the second pass and UX (59) asked is built. `definition.md` holds the definition and the owner's decisions.
 
-## Done on this branch since 9c24f14c
+## Done this session
 
-- **Second pass (session_01G7qCun7XQgjHit5wYjwtUv), asks 1 to 4 and the first "smaller" one:** switched-off Loads left out of demand and products (their shed still counts); an old report's `tea` section and completeness corrected with the block; tests for the snapshot column of each term and for the ENS the sweep gives the knee. Not changed: `study_cost` with no shed record at all returns the full objective (as on master; no screen reaches it).
-- **UX (59, session_01G7qCunjy9oL7wbeRWj5SV8), asks 1 to 7**, with new shots. The 3-* shots use mocked answers, the 4-* shots a real study. `shots-harness/run.sh` retakes them.
-- A bug of my own, found in the shots and fixed: code comments showed as text in Guided's cost tile.
-- `test_study_cost_templates`, `test_energy_hub_report_p5` and `test_energy_hub_lcoa` passed on ebf07a2e, before the UX changes. After them, `test_study_cost_basis`, `test_adequacy_frontier`, `test_eh_study_cost_not_established`, `tsc` and the vitest files of the changed panels passed. `prepush.sh` has not run.
+- **Old saved figures (GK A asks 1 and 2):** new `services/adequacy/old_study_costs.py`, called once in `routers/projects._unwrap_results_state`, which every reader of `results_state.pkl` uses (load, background context, snapshot restore, bundle import, results bundle, Compare). A save writes `cost_basis: 1` in the envelope; a file without it is old. Its docstring states the one rule. Covers `adequacy_report`, both report copies, the redundancy, lever and DtC planning tables, `eh_front`, and the bought-in energy in the sizing section. A staged report that can't tell whether it shed is withheld. Tests: `test_old_study_costs.py` (save, reopen and read each route, old and new; heat; hydrogen without a cost per kg), and one line in `test_study_cost_templates`.
+- A single-period cost per MWh stays only if it equals cost ÷ (demand of the ENS target − ENS): the old reader missed a fixed Load beside one with a series.
+- **CO2 price with multi-investment off (ask 3):** 80 EUR/t, tested. The loose cap is filed as `issues/02-…`.
+- **Two buses short of one product (ask 4):** bus in the finding's id, place in the name ("Hydrogen at p"), which Guided's line reads too.
+- **49.12 EUR/MWh** pinned on a real solve (454,915 MWh, as the second pass had it; the prices are mine, chosen to give 49.12).
+- **A bug this branch had, not in any review:** the CO2 limit goal (`solver/co2_cap.py`) read the solve's stamp before it was written: its price was NaN on a first staged solve, or on the previous solve's rate. It now reads the weights the network holds. Two tests in `test_dc_co2_cap` failed before and pass now. Say so in the PR body and to GK A.
+
+Ran and passed: `test_old_study_costs`, `test_dc_co2_cap`, `test_report_evidence`, `test_compare_eh_study`, `test_study_cost_basis` in parts (whole file once before the last test edits, which then ran by name), the period and discount tests of `test_adequacy_front`, the template test on eh_datacenter, eh_microgrid, eh_site and eh_microgrid_staged, `tsc`, the two vitest files changed. Not run: the other templates, `prepush.sh`.
 
 ## Left
 
-### 1. GK A (69, session_01G7qCumcsyvQK4kVA28TtBb): four asks, none built
+1. Mutants, below. Commit before a run: `mutants.py` refuses a changed file.
+2. Shots of an old project: `ONLY="Data centre 2" SHOTS_DIR=<dir> .scratch/study-cost-lcoe/shots-harness/run.sh seed 5-` (about 5 min; the `5-*` part is new and has not run through yet). Look at them, commit the `.small` copies (`scripts/coord/shots.sh`).
+3. `prepush.sh`, push, then ask GK A (70) session_01G7qCujuKtYkpsvjzAaDyB6, second pass session_01G7qCun7XQgjHit5wYjwtUv and UX (60) session_01G7qCukjttFaB8nNhbF5H8w for the same head.
+4. PR body: `Session:` line (still an older id), Mutants section, drop the "Not in this PR" line about stored staged reports, name what is mocked in the shots. Remove this note and `mutant_shard.py`.
+5. All OKs current: `ready for batch <sha>` to Merge lead (3) session_01G7qCuiejXLJ1vjkHp5zzjq (BATCH-TEST-1, no full CI run of your own).
 
-1. **Old cost per MWh in both stored copies.** `_map_eh_study_mirror` corrects `eh_study_record["report"]` only; `/results/eh_reference_design` serves `eh_reference_design_report`. Test by save, reopen and read the route.
-2. **Other old stored figures withheld too.** Test one old and one new record per kind. The plan I had, not built:
-   - Every reader of `results_state.pkl` goes through `routers/projects.py::_unwrap_results_state` (load, background context, results bundle, `compare._saved_results_state`). Correct there, once. The save (about line 3507) adds a marker such as `"cost_basis": 1` to the envelope; an envelope without it is old. Don't raise `__schema__`: other builds would drop the results. Move `withhold_old_cost_per_mwh` into a new module with the rest.
-   - A new reason code in `solve_basis.REASON_TEXT` and in the `CostNotEstablishedReason` literal (`models/adequacy.py`), with the words "run the study again".
-   - Staged = `period_basis == "npv_multi_period"` of the report or of `adequacy_report.cost`. The redundancy, lever and DtC tables and `eh_front` do not carry a period basis, so take it from those siblings.
-   - The old error also came from product shed (h2 09), and `achieved_ens_*` counts electricity only. For the report read `multi_energy.payload.ens_by_carrier_mwh` too; for `adequacy_report` read `last_lost_load["lost_load_cost_eur"]`. The option rows do not show product shed, so withhold them on every staged product site.
-   - Report: headline, `cost` section and completeness, `tea`, frontier points and knee, the `levers` (also `base_cost_eur`), `redundancy` and `dtc` payloads (`planning` nested under "stress+planning"). Then the same tables under their own keys, and `eh_front` (capex, opex, total, CO₂ price) on staged plans.
-   - Product and heat sites: a `multi_energy` section that is present and not `skipped` means the site has non-electrical Loads. If it is `skipped`, the old single-period figure was right, even with an idle electrolyser.
-   - The PR body's "Not in this PR" line about stored staged reports then goes.
-3. **CO₂ price with multi-investment off:** `front._period_shadow_factor` returns 1 when `assumptions.solve_multi_investment(n) is False`. Test: the hand case in `test_adequacy_front` (about line 972), 80 EUR/t. `apply_co2_cap` makes the cap 10 times too loose there: older, file it as `issues/02-…` or fix it.
-4. **Two buses short of the same product:** put the bus in the finding's id (`eh_review.py`, from `solve_basis.unmet_products`) and name the place in the title when a product appears more than once. `ResultsCard.productShortLines` needs the same place: it uses its text as React key.
-5. GK A also wants the second pass's hand figure of 49.12 EUR/MWh (switched-off 3 MW Load, two periods) pinned. My test pins the served energy of another hand case.
+## Mutants (L8)
 
-### 2. Mutants (L8)
-
-By hand, all killed: GK A's three (discount dropped from the shed only, years dropped from the energy only, years instead of F), the three column swaps, the knee's ENS, three on switched-off Loads, the old section.
-
-`mutants.py`, each module against one test file:
+`python .scratch/study-cost-lcoe/mutant_shard.py <worktree> pypsa-gui/backend/<module> pypsa-gui/backend/tests/<test> <i> <k>` runs every k-th mutant from i in its own git worktree, so shards run side by side. New: `old_study_costs` × `test_old_study_costs` (197 mutants, about 12 s each): 4 run, 4 killed. `co2_cap` × `test_dc_co2_cap`: not run. `levers`: not run. The earlier results:
 
 | Module | Test | Killed | Survived | State |
 | --- | --- | --- | --- | --- |
@@ -51,14 +44,11 @@ Survivors to argue or test:
 - `solve_basis.py` (lines of ebf07a2e): 124 finite objective, 126 `captured or {}`, 152 and 237 early return without products, 190 no Loads. 152 and 237 look like shortcuts only; 124 and 190 need a test or an argument.
 - `assumptions.py:140` `meta or {}`: not judged.
 
-### 3. Then
-
-Remaining reviewer-free checks: `prepush.sh`; mutants section, "Not in this PR" and the shots' mocked data in the PR body; the release note still fits. Push once, ask GK A (69), the second pass and UX (59) for that head, CI green, `premerge.sh 3060`, `premerge ok <sha>` to the merge lead session_01G7qCuixbp3yC9TzrepRJZs. Remove this note before the merge.
-
 ## Known limits
 
-- `issues/01-weights-read-after-the-solve.md`: `energy_cost_rows` and `objective_decomposition`.
-- Compare runs the hour figures together (older; UX: file it). The 610 to 1,105 h/yr range is #3056's.
+- Word reports generated earlier (`reports/<id>/v<N>.json`) keep the text and figures they were issued with.
+- `issues/01-…` (two readers of restored weights) and `issues/02-…` (loose cap).
+- Compare runs the hour figures together (older; UX: file it).
 - React warns of two children with one key when the front panel renders the `degenerateRecord` fixture. Not looked into.
 
 BC-LCOE-1 (GK B) is a separate session.

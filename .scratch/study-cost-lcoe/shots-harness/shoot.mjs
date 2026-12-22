@@ -30,10 +30,13 @@ const J=[
  ['3-frontier-cost-not-established',D,'frontier','light',true,null],
  ['3-front-cost-not-established',D,'front','light',true,null],
  ['3-summary-cost-not-established',D,'summary','light',true,null],
+ ['5-guided-old-project',D,'results','light',false,'hub-results-headline'],
+ ['5-expert-old-project',D,'eh','light',false,null],
 ]
 for (const [name,proj,c,theme,mock,tid] of J) {
-  if (only && !name.startsWith(only)) continue
+  if (only ? !name.startsWith(only) : name.startsWith('5-')) continue
   await api('POST',`/projects/${ids[proj]}/activate`)
+  if (name.startsWith('5-')) await api('GET',`/projects/${encodeURIComponent(proj)}`)  // read the file again
   await p.unrouteAll()
   if (mock) {
     await p.route(/\/api\/results\/(eh_study|eh_reference_design)(\?.*)?$/, async r=>{const x=await r.fetch();const j=await x.json(); noCost(j?.report??j); await r.fulfill({response:x,json:j})})
