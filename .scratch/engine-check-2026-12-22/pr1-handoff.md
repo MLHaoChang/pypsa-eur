@@ -18,8 +18,9 @@ Delete this file and `pr1-body-draft.md` before the PR opens. No PR exists yet; 
 - GK A2 (7) had no objection to the three points beyond C1 to C9, from the description only. Its extra test is
   `test_a_schedule_holds_in_every_hour_of_a_run_on_a_set_capacity`. E8-12 has rank A, as it asked.
 - #3059: its test passes on this fix (run before the last commit). The other feedback files pass on a trial merge once
-  its `run_queued` resolves the later checks on an untagged copy of the network; its builder has the change and the
-  merge resolution.
+  its `run_queued` resolves the later checks on an untagged copy of the network; its builder has made that change
+  (c48bbc5c on `claude/dc32-feedback-frozen-cost-test`; not run on a trial merge) and holds it until PR 1 is on master.
+  Message session_01G7qCumLuZ17r3wJXkyysNH then, or before if `project_inputs` or the `rating_assumed` line changes.
 
 Last run, on the last commit's code: 273 passed (campus_control_settings_sheet, sizing_loop, sizing_loop_runner,
 intent_table, bess_requirement_pr2); 93 frontend tests; `tsc` clean.
