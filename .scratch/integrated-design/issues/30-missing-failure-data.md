@@ -18,7 +18,14 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 2. **Data without a source:** gensets (3 %, 24 h), diesels (5 %, 48 h), electrolysers (4 %, 48 h), fuel cells (5 %, 36 h), batteries (2 %, 24 h).
 3. Per value: document, table or page, what was measured, unit it holds for, failures a year and hours to repair apart from planned stops, and whether it is per machine or per site.
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
-5. No good source: say so. The result then stays "not decided"; no value is made up.
+5. **Machines and stores without published failure data: a low and a high value (ASSUMED-RANGE-1).** Decided 22 December by the coordinator under the owner's night rule; the owner has yet to confirm and may change it. Keep it a separate, small change, last in the order.
+   - Allowed only if each end rests on a cited published figure for a comparable machine class or a design target, with the reason why it is comparable. Marked "assumed", editable by the user. Without such a figure the unit stays missing and the result "not decided".
+   - Failure rate and repair time each have their own ends. All bad ends run together across the machines, and all good ends.
+   - Planned stops stay separate. A plant's design availability only checks the bad end.
+   - The ends are fixed and committed before any template's result with them is seen.
+   - "Reached" shows "rests on assumed failure data for ..." beside it, not only "Validated".
+   - The ends disagree: "not decided", naming the machine that decides.
+   - GK A2 chooses the ends and may widen them, never invents one.
 6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
 
 ## What each template lacks (22 December 2026)
@@ -49,4 +56,4 @@ Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid co
   | 2.71 %, 158 h | 1 %, 72 h (made up, to test) | 2.8 (2.7 to 2.9) |
 
   So both ends of the surveys give the same answer: reached. The factor of nine between them does not matter here. The margin is small: a shared switchgear (0.30) is not in it and would bring it to about 3.1.
-- **Order:** solar and wind first (all nine), then the public grid, then the stores, then crusher, mills and flotation.
+- **Order:** the grid connection's PR, then the values already read (solar, wind, public grid, ammonia synthesis), then the machines and stores of point 5.
