@@ -1228,7 +1228,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
 
     ``boundary``: the EH study's gated hub boundary (``hub_fleet_scope``).
     """
-    from services.adequacy.scope_statements import rounding_statements, scope_statements
+    from services.adequacy.scope_statements import scope_statements, with_rounding
 
     if import_model not in ("auto", "sampled_unit", "firm_block"):
         raise ValueError(f"unknown import_model {import_model!r}")
@@ -1287,7 +1287,7 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
             try:
                 exact = exact_import_metrics(snap.zonal_inputs)
                 snap.copt_metrics = exact_headline(snap.copt_metrics, exact)
-                said += rounding_statements(exact)
+                said = with_rounding(said, exact)
             except Exception as exc:  # noqa: BLE001 — disclosed, not fatal
                 logger.exception("EH exact import metric failed")
                 snap.copt_metrics["import_exact"] = {

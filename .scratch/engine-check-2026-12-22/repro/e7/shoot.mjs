@@ -49,7 +49,7 @@ try {
     p.on('pageerror', e => console.log(name, 'pageerror', String(e).slice(0, 300)))
     await p.route(/:\d+\/api\//, r => r.fulfill({ status: 404, json: { detail: 'mock' } }))
     await p.goto(`${url}?view=${view}&theme=${theme}&mode=${mode}${fmea ? '&fmea=1' : ''}`)
-    try { await p.waitForSelector(fmea ? '[data-testid=fmea-table]' : '[data-testid=copt-site]', { timeout: 90000 }) }
+    try { await p.waitForSelector(fmea ? '[data-testid=fmea-table]' : '[data-testid=copt-scope]', { timeout: 90000 }) }
     catch (e) { console.log(name, String(e).slice(0, 200), (await p.locator('body').innerText()).slice(0, 600)) }
     await p.waitForTimeout(700)
     await p.locator('#frame').screenshot({ path: path.join(OUT, `${name}.png`) })
@@ -60,6 +60,8 @@ try {
     shoot('link-open-expert', 'open', 'light', 'expert', false),
     shoot('link-not-marked-dark', 'unmarked', 'dark', 'expert', false),
     shoot('several-years-with-failure-modes', 'years', 'light', 'expert', true),
+    shoot('most-sentences-guided', 'longest', 'dark', 'guided', false),
+    shoot('most-sentences-with-failure-modes', 'longest', 'light', 'expert', true),
   ])
   await b.close()
 } finally { vite?.kill(); fs.rmSync(html, { force: true }); fs.rmSync(tsx, { force: true }) }

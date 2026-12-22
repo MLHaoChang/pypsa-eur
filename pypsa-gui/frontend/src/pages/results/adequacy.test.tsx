@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
-import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
+import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, worstStage, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 
@@ -95,21 +95,32 @@ describe('CoptChips — the screening row', () => {
   })
   it('says what the figure counts, beside it', () => {
     const statements: ScopeStatement[] = [
-      { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
-      { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
       { id: 'link_unmarked', text: '“tie” looks like the grid connection.', names: ['tie'] },
+      { id: 'link_more', text: 'And 1 more link.', names: [] },
+      { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
+      { id: 'link_more', text: 'And 2 more links.', names: [] },
+      { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
+      { id: 'mc_differs', text: 'The Monte Carlo run on this tab differs.', names: [] },
       { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
     ]
     useUIStore.setState({ uiMode: 'expert' })
     render(<CoptChips copt={coptPayload({ scope: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
     const line = screen.getByTestId('copt-scope')
-    expect(line.textContent).toBe(statements.slice(0, 3).map(s => s.text).join(' '))
-    expect(line.querySelector('[data-statement="link_unmarked"]')!.className).toBe('text-warn')
-    expect(line.querySelector('[data-statement="link_counted"]')!.className).toBe('')
+    // The warnings stand in a paragraph of their own above the explanation.
+    const paragraphs = (el: HTMLElement) => [...el.querySelectorAll('p')].map(p => [p.className, p.textContent])
+    const said = (list: ScopeStatement[]) => list.map(s => s.text).join(' ')
+    expect(paragraphs(line)).toEqual([
+      ['text-warn', said(statements.slice(0, 2))], ['text-muted', said(statements.slice(2, 6))]])
     expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
     // The failure modes' own tab says how they are ranked too.
     render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
-    expect(screen.getByTestId('fmea-scope').textContent).toBe(statements.map(s => s.text).join(' '))
+    expect(paragraphs(screen.getByTestId('fmea-scope'))).toEqual([
+      ['text-warn', said(statements.slice(0, 2))],
+      ['text-muted', said(statements.slice(2).filter(s => s.id !== 'mc_differs'))]])
+    render(<ScopeStatements lines={statements.slice(0, 1)} testId="only-warning" />)
+    expect(paragraphs(screen.getByTestId('only-warning'))).toEqual([['text-warn', statements[0].text]])
+    render(<ScopeStatements lines={statements.slice(4, 5)} testId="no-warning" />)
+    expect(paragraphs(screen.getByTestId('no-warning'))).toEqual([['text-muted', statements[4].text]])
     act(() => useUIStore.setState({ uiMode: 'guided' }))
     expect(screen.getByTestId('copt-scope').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
     expect(displayName('grid_import')).not.toBe('grid_import')
@@ -125,6 +136,21 @@ describe('CoptChips — the screening row', () => {
     expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon' })).toBeNull()
     expect(yearlyAverage(0.0264, 'h', { time_basis: 'hours_per_horizon', horizon_years: 2 }, '< '))
       .toBe('< 0.0132 h/yr on average (< 0.0264 h over 2 years)')
+  })
+  it('names the worst stage of a staged plan, which the average can hide', () => {
+    const metrics = (by_period: Record<string, { lole_hours: number; eue_mwh: number; years?: number }>) =>
+      ({ ...coptPayload().metrics, lole_hours: 43.8, time_basis: 'hours_per_horizon', horizon_years: 15, by_period })
+    const stage = (lole_hours: number, years?: number) => ({ lole_hours, eue_mwh: 1, years })
+    const staged = metrics({ 2030: stage(0, 5), 2035: stage(43.8, 10) })
+    render(<CoptChips copt={coptPayload({ metrics: staged })} proxyEnsMwh={null} />)
+    expect(screen.getByText('LOLE 2.92 h/yr on average (43.8 h over 15 years)')).toBeTruthy()
+    expect(screen.getByTestId('copt-worst-stage').textContent).toBe('Worst stage 2035: 4.38 h/yr')
+    // By hours per year, not by the stage's total.
+    expect(worstStage(metrics({ 2030: stage(20, 2), 2035: stage(43.8, 10) }))).toBe('2030: 10 h/yr')
+    expect(worstStage(metrics({ ALL: stage(43.8, 15) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(0, 5), 2035: stage(0, 10) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(1), 2035: stage(43.8) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(14.6, 5), 2035: stage(29.2, 10) }))).toBeNull()
   })
   it('says nothing about the site on a payload from before', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)
