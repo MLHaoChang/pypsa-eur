@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
+# ruff: noqa: F811 - pytest fixtures imported by name
 """
 ``provenance_graph.runs.saved_run_state``, case by case (GridSpine coherence
 issue 01): what makes a saved solve out of date, not verified or current, and

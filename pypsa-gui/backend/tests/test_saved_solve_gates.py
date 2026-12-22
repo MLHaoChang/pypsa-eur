@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
+# ruff: noqa: F811 - pytest fixtures imported by name
 """
 A study that reads a project's SAVED solve refuses one that no longer matches the
 project's inputs (GridSpine coherence issue 01): the campus study (draft, queue,
