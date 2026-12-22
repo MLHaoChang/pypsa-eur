@@ -3,7 +3,7 @@
 
 # Where every engine input comes from, and how to change it
 
-Status: needs-triage (plan, no code; waits for GK GridSpine and UX)
+Status: needs-triage (plan, no code; UX GO for PR 1 with conditions, waits for GK GridSpine)
 
 Owner decision SOURCE-FLAG-1, 22 December 2026: "Make sure that if an engine uses data outside of the results of the previous engine that produced some of the results, then flag them as default or flag them as calculated using reasonable assumptions or industry data or library or calculation or whatever makes sense. For example, reactive power can be set from industry standard from grid code, and then you just calculate that, right? […] Flag them as calculated, or flag them, but give the options so that they can be updated."
 
@@ -53,18 +53,20 @@ Three faults follow from this:
 |---|---|---|
 | `result` (new) | Result of <step> | no |
 | `measured` | Measured | no |
-| `user` | Typed by you | no |
+| `user` | Entered by hand | no |
 | `imported` | From a file | no |
-| `code` (new) | Grid code, or Standard | no; yes while a limit read from an uploaded code is not confirmed |
-| `library` | Library, or Datasheet | library yes; datasheet no |
+| `code` (new) | Grid code; Standard | no; yes while a limit read from an uploaded code is not confirmed |
+| `library` | Library; Datasheet | library yes; datasheet no |
 | `calculated` (new) | Calculated | when any input is |
-| `research` (new) | Research or industry figure | yes |
-| `assumed` | Default without a source | yes |
+| `research` (new) | Research; Industry figure | yes |
+| `assumed` | Default, no source; Source not recorded | yes |
+
+Where a row has two words, the record decides which one shows. "Default, no source" is a known app default; "Source not recorded" is an old or unknown record. The step's name is the one the study flow shows.
 
 A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `kept` (Confirmed) or `given`.
 
 - Existing rulings stand: library failure rates count and are marked assumed (REL-NET-DATA-1), and a limit from a profile whose own source is `assumed` stays assumed.
-- **Keeping** a default changes its label to Confirmed and its source stays visible. It never turns an assumed limit into a code limit.
+- **Keeping** a default makes it read "Library · confirmed", without a chip. It never turns an assumed limit into a code limit.
 
 **Weakest source.** From strong to weak: measured, typed, file, code, datasheet, library, research, default without a source. A calculated value stores its formula and its direct inputs. It is assumed when any of them is, and names them: "Calculated from peak load and an assumed power factor of 0.98". An input with no recorded source counts as the weakest.
 
@@ -86,6 +88,7 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 ```
 { value, unit,
   source,                      an id from (b)
+  source_word,                 where the id has two words
   standing,                    assumed | kept | given
   reference: { text, edition, clause, year, url },
   formula, inputs: [ids],      calculated values only
@@ -102,7 +105,7 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 
 ## (d) One chip and one "Change" control
 
-**Chip.** `AssumedChip` gains the source id. "Assumed" remains the only word shown as a coloured chip; every other source is plain text beside the value (rule (bk) in `review-ux.md`). No chip on a value that is not known (rule (bx)). The data centre answers keep "Same as assumed".
+**Chip.** `AssumedChip` gains the source id. "Assumed" remains the only word shown as a coloured chip; every other source is plain text beside the value (rule (bk) in `review-ux.md`). A calculated value has no chip: its sentence says "assumed" and links to the input that has the chip. Cards that show "Stated" today keep it until PR 3. No chip on a value that is not known (rule (bx)). The data centre answers keep "Same as assumed".
 
 **Change control**, the same component in Guided and Expert, opened in place on the value's own row. Figures below are for a connection of 100 MW:
 
@@ -110,18 +113,20 @@ A second field, `standing`, holds what `AssumedChip` shows today: `assumed`, `ke
 Reactive power at the connection                     Change
 ±48 Mvar · Grid code, DCC Art. 15(1)(a)
 
-  (•) Grid code requirement        ±48.0 Mvar   EU network codes, DCC Art. 15(1)(a)
-  ( ) Power factor in your agreement  [0.95]   ±32.9 Mvar
-  ( ) Your own value               [      ] Mvar
-  Document or clause (optional)    [                    ]
-  Back to the suggested value                    Save
+  (•) Grid code requirement (suggested)  ±48 Mvar   DCC Art. 15(1)(a)
+  ( ) Power factor in your agreement     [0.95]     ±32.9 Mvar
+  ( ) Your own value                     [    ] Mvar
+  Document or clause (optional)          [                 ]
+  Save   Cancel
 ```
 
-- The value of each choice is shown before it is chosen, and follows the number being typed.
+- The value of each choice is shown before it is chosen, and follows the number being typed. No more digits than the source; both ends when a range is not symmetric.
 - A choice with no data is left out. If the user would expect it, one line says why, for example "No library value for this load type."
-- "Back to the suggested value" names the value it returns to, as `resetTarget` in `ConnectionLimits.tsx` does.
-- After saving, the steps that use the value read "Out of date" through the existing pins (`provenance_graph.pin_stale`). Nothing re-runs by itself.
-- Viewers without edit rights see the choices without Save, with the reason as text.
+- Choosing the entry marked "(suggested)" is the way back to the suggested value. There is no separate button.
+- "Document or clause (optional)" shows only for the agreement and the user's own value.
+- In a table the control opens as a full-width row below. One is open at a time. Escape cancels, and focus returns to "Change".
+- After saving: "Saved. The campus study is out of date. Run it again." The steps that use the value read out of date through the existing pins (`provenance_graph.pin_stale`). Nothing re-runs by itself.
+- Without edit rights: "You can view this project but not change it."
 
 ## (e) What verdicts and exports say
 
@@ -131,13 +136,13 @@ One backend helper returns the assumed inputs behind a figure or verdict; every 
 |---|---|
 | Verdict on an assumed limit | "Pass (assumed limit)", as SAGC-ASSUMED-1 and its gatekeeper conditions 10 to 16 rule. Built by the data centre answers session; this plan uses its helper |
 | Verdict on a real limit with assumed inputs | Owner question 1 |
-| Result cards | "Rests on 2 assumed values: load power factor, grid fault level", with a link to each value |
+| Result cards | "Rests on 2 assumed values: load power factor, grid fault level", with a link to each value; at most five names, then "and N more" |
 | Report | the study inputs table gets the shared words, the reference and "Calculated from"; limitations list assumed values that move the result |
 | Workbook | the same table as a sheet, and an assumed count beside each verdict |
 | Chat | the read tools return source, standing and reference; answers that quote such a figure name the assumed input. A change goes through a confirmation card with the same choices |
 | Files that leave the project (PSS/E, PowerFactory, EMT) | the list of assumed values travels in the pack's notes |
 
-A list that could not be read says so. It never reads as "no assumed values".
+A list that could not be read says "The list of assumed values could not be read." It never reads as "no assumed values".
 
 ## (f) The order
 
@@ -163,17 +168,18 @@ What PR 1 builds, in two stacked slices because the areas have different reviewe
 - `reactive_need` and sizing are otherwise unchanged. Projects that change nothing give the same numbers.
 
 **1b, screens and exports (UX, GK for the report)**
-- Chip and Change control on the Connection card in Guided, and in "Grid code and PCC" in Expert in place of the text field.
+- Reactive power: one closed line on the Connection card in Guided, under the grid code select; in Expert in "Grid code and PCC", in place of the text field.
+- Load power factor: beside the load in both modes. When some loads have their own value: "Applies to 3 of 4 loads. 1 has its own value."
 - Compliance table, equipment schedule, report, workbook and chat read the shared words.
 
 Tests that must fail first:
 1. A typed 0.95 on 100 MW gives ±32.87 Mvar tagged `user`; the default gives ±48 tagged `code`; the US and generic profiles stay `assumed`.
-2. Changing the requirement after a run marks the campus results out of date; "back to the suggested value" makes them current again.
+2. Changing the requirement after a run marks the campus results out of date; choosing the suggested entry makes them current again.
 3. A typed load power factor survives re-solve, run, copy, export and import, including one typed equal to the default.
-4. A 100 MW load at 0.98 reads 20.3 Mvar, "Calculated from peak load and an assumed power factor of 0.98"; at a typed 0.95 it reads 32.9 Mvar and loses the chip.
+4. A 100 MW load at 0.98 reads 20.3 Mvar, "Calculated from peak load and an assumed power factor of 0.98"; the row has no chip and links to the power factor, which has it. At an entered 0.95 it reads 32.9 Mvar, and neither row says "assumed".
 5. Guided and Expert start a run with the same requirement.
 6. A damaged setting file is refused by name and never read as the default.
-7. An unknown source word reads as assumed.
+7. An unknown source word reads as assumed, "Source not recorded".
 
 ### Later PRs
 
@@ -202,15 +208,12 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 ## Questions for the reviewers
 
 **GK GridSpine**
-1. A typed agreement power factor moves from `assumed` to `user`, so its pass becomes a plain pass. Is that right without a named document, or should it say "typed, no document named"?
+1. A typed agreement power factor moves from `assumed` to `user`, so its pass becomes a plain pass. Is that right without a named document, or should it say "Entered by hand, no document named"?
 2. Is it right that a step's result does not pass "assumed" on, and shows a linked count instead?
 3. May a typed Mvar or power factor be wider or narrower than the code's range? Proposed: both allowed, with one line when it is narrower than the code's.
 4. The order of strength in (b).
 
-**UX**
-1. The words in (b), and one word for a typed value: "Typed by you" as text, with "Stated" kept as the chip's state?
-2. The Change control in place on the row, against a drawer.
-3. The place in Guided: the Connection card, under the grid code select.
+UX has answered its three questions; see the conditions below.
 
 ## Questions for the owner (sent through the coordinator)
 
@@ -226,4 +229,37 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 
 ## Reviewers' conditions
 
-None yet. They are added here word for word.
+GK GridSpine: not answered yet.
+
+### UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, on 1fe08f61: GO for PR 1 (word for word)
+
+UX (68) on the value-sources plan @1fe08f61: GO for PR 1, with these conditions. I read the spec, not a screen.
+
+**1. Words**
+- Typed value: "Entered by hand", not "Typed by you". A colleague, or a reader of the report, is not the one who typed it. Use the same words on screen, in the report, workbook and chat. The older "Typed by you" and "Set by you" texts change in PR 3.
+- Never "or" on screen. The record decides between "Grid code" and "Standard", "Library" and "Datasheet", "Research" and "Industry figure".
+- "Default, no source" for a known app default; "Source not recorded" for an old or unknown record. These are two different facts.
+- "Result of <step>" uses the step's name as the study flow shows it. "Measured", "From a file" and "Calculated" are fine.
+- "Assumed" is the only chip on the new rows. No "Stated" or "Confirmed" chip there: a typed value reads "Entered by hand", a kept default "Library · confirmed". Cards that show "Stated" today keep it until PR 3.
+- No chip on a calculated value. Its sentence carries the word: "Calculated from peak load and an assumed power factor of 0.98", with a link to that input, which has the chip. Please adjust test 4.
+
+**2. The Change control: in place on the row, no drawer**
+- In a table it opens as a full-width row below. One is open at a time. It has "Save" and "Cancel"; Escape cancels; focus returns to "Change".
+- Its accessible name includes the value: "Change reactive power at the connection".
+- Mark the suggested choice "(suggested)" and leave out "Back to the suggested value": choosing it is the same action.
+- "Document or clause (optional)" shows only for the agreement and for your own value.
+- No more digits than the source: ±48 Mvar, ±32.9 Mvar. If the code's range is not symmetric, show both ends.
+- Narrower than the code: "Narrower than the grid code's range (±48 Mvar)."
+- After saving, name the steps: "Saved. The campus study is out of date. Run it again."
+- Without edit rights: "You can view this project but not change it."
+
+**3. Place in Guided**
+- Reactive power: on the Connection card, under the grid code select, as one closed line. No new card.
+- Load power factor: beside the load, not on the Connection card. If some loads have their own value, say how many the change reaches: "Applies to 3 of 4 loads. 1 has its own value."
+
+**Section (e)**
+- "Rests on 2 assumed values: ..." is right. At most five names, then "and N more".
+- If the list cannot be read: "The list of assumed values could not be read."
+- Owner question 1: I support your recommendation.
+
+**Pictures for PR 1b:** the row closed, open, and with your own value typed; Guided and Expert; one dark; at most 800 px wide.
