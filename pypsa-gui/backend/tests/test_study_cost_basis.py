@@ -920,9 +920,12 @@ def test_a_solve_that_recorded_no_shed_costs_its_objective():
     n = _staged()
     n._objective = 100.0
     assert SB.study_cost(n, None) == (100.0, None)
+    assert SB.study_cost(n, {"lost_load_cost_eur": None}) == (100.0, None)
     # A shed cost whose energy was not kept cannot be taken off.
     lost = {**_capture(n), "lost_load_t": pd.DataFrame()}
     assert SB.study_cost(n, lost) == (None, SB.WEIGHTS_UNKNOWN)
+    unpriced = {**_capture(n), "voll_eur_per_mwh": None}
+    assert SB.study_cost(n, unpriced) == (None, SB.WEIGHTS_UNKNOWN)
 
 
 def test_a_site_that_asks_for_no_electricity_has_no_cost_per_mwh():
@@ -984,3 +987,21 @@ def test_a_table_lists_each_reason_once_and_reads_past_plain_items():
     assert [r for r in rows if r[0] == "Cost not established"] == [
         ["Cost not established", "why"]
     ]
+
+
+def test_a_product_source_with_no_dispatch_yet_is_not_known_never_zero():
+    n = _hub(2.0)
+    n.generators_t.p = pd.DataFrame(index=n.snapshots)
+    (u,) = SB.unmet_products(n, {})
+    assert u["unmet"] is None and u["share"] is None
+
+
+def test_solver_dust_is_judged_against_the_demand():
+    # 0.7 MWh short of 1.4 million is dust, though far from zero.
+    assert SB.unmet_products(_hub(1e-5), {}) == []
+
+
+def test_a_finding_without_a_name_uses_the_product():
+    (u,) = SB.unmet_products(_hub(2.0), {})
+    (f,) = _review([{**u, "name": None}])
+    assert f["title"].startswith("H2 delivery not met")

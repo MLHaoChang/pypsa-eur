@@ -180,6 +180,22 @@ def test_an_unreadable_old_record_is_dropped_and_the_rest_still_loads():
     }
 
 
+def test_every_kind_of_study_record_is_dropped_when_one_cannot_be_read():
+    kinds = (
+        "adequacy_report",
+        "eh_reference_design_report",
+        "eh_study_record",
+        "eh_redundancy_comparison",
+        "eh_lever_comparison",
+        "eh_dtc_planning",
+        "eh_front",
+    )
+    state = dict.fromkeys(kinds, {"cost_at_target_eur": 1.0})
+    state["eh_reference_design_report"] = {"sections": 3}
+    O.withhold(state)
+    assert state == dict.fromkeys(kinds)
+
+
 # ── the study cost ───────────────────────────────────────────────────────
 
 
@@ -540,7 +556,12 @@ def test_the_curve_of_a_site_with_a_product_loses_every_cost():
 
 def test_blocks_saved_as_null_do_not_cost_the_rest_of_the_record():
     report = {**_report(), "sections": None, "completeness": None}
-    adequacy = {**_adequacy(), "target": None, "reserve_margin": None}
+    adequacy = {
+        **_adequacy(),
+        "target": None,
+        "reserve_margin": None,
+        "energy": None,
+    }
     front = {"points": None}
     state = {
         "eh_reference_design_report": report,
