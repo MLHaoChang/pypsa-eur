@@ -1,6 +1,6 @@
 # Glossary: the process terms in CONTEXT.md
 
-Status: done (PR pending)
+Status: done (#337; the entries still cite the design section, not file:line)
 Type: task
 Blocked by: none
 Gated: no

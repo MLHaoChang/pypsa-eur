@@ -1,6 +1,6 @@
 # Project sidebar is an unlabelled landmark and the page has no navigation landmark
 
-Status: ready-for-agent
+Status: done (#2451; the asides are labelled, no nav landmark was added)
 Severity: minor
 Area: ux-general (walkthrough e2e-2026-12-09)
 

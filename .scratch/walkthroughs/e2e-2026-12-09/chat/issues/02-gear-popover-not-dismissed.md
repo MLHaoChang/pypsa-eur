@@ -1,6 +1,6 @@
 # Chat ⚙ popover ignores Escape and outside click
 
-Status: ready-for-agent
+Status: done (#2434)
 Severity: minor
 Area: chat (walkthrough e2e-2026-12-09)
 

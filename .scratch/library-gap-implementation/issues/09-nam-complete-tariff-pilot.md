@@ -3,7 +3,7 @@
 
 # LG-09: Add one complete US C&I tariff and stage Canadian/Mexican coverage
 
-Status: in-progress (PR for the LIPA 284 Secondary user-scoped pilot; no value ships; Canada/Mexico staged as written follow-ups)
+Status: done (#2952; user-scoped only per LG09-LIPA, no US value ships)
 Type: research-and-implementation
 Priority: P1
 Group: R3

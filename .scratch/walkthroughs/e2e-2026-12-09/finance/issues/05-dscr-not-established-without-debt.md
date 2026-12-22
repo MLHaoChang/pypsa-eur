@@ -1,6 +1,6 @@
 # All-equity case shows DSCR, LLCR, PLCR as 'not established'; the business case says 'n/a: there is no debt'
 
-Status: done (rechecked 2026-12-22 on f11b1555: seen in the app)
+Status: done (#2459; rechecked 2026-12-22 on f11b1555: seen in the app)
 Severity: minor
 Area: finance (e2e walkthrough 2026-12-09)
 
