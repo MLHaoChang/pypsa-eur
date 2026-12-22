@@ -580,7 +580,11 @@ def test_run_again_keeps_the_jobs_kind(
     response = client.post(f"/api/simulation/queue/{job.id}/requeue")
     if kind in sq.CHAINED_KINDS:
         assert response.status_code == 409
-        assert response.json()["detail"]["error_kind"] == "requeue_not_supported"
+        # The chain feedback loop is refused first, under its own kind (DC 32).
+        refused = {sq.KIND_CHAIN_FEEDBACK: "chain_feedback_requeue"}
+        assert response.json()["detail"]["error_kind"] == refused.get(
+            kind, "requeue_not_supported"
+        )
         assert asked == []
     else:
         assert response.status_code == 200, response.text
