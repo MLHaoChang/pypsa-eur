@@ -63,6 +63,7 @@ from services.solver.envelope_floors import _flagged, floors_from_envelope
 from services.solver.load_smoothing_store import floors_with_smoothing
 from services.solver.pcs_statcom import pcs_statcom_tags, solution
 from services.solver.runtime import _AbortWatcher
+from services.solver.stopped import judge, stop_words
 from services.solver.torsional_bands import ASSUMED_INPUTS
 from services.solver.vintage_store import _frozen_vintage_store
 
@@ -245,10 +246,14 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
         out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
                           f"{_plural(len(stops), 'solve')}. The basis note names each.")
     last = out.get("final") or {}
+    who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
     if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
-        who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
         out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
+    elif out.get("status") == "failed" and last.get("status") == "warning" and (words := stop_words(last.get("condition"))):
+        # `words` ends with the limit's name: "hit the time limit", "stopped at a solver limit".
+        out["verdict"] = (f"Failed: {who} {words} before it finished, so it has no result. Raise or remove the "
+                          f"{' '.join(words.split()[-2:])} in the solver settings and run the sizing loop again.")
     if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
         out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
                           "linearised, not binary.")
@@ -693,6 +698,9 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         from services.solver.objective import _rescale_results_for_objective
 
         _rescale_results_for_objective(n)
+        if info["uc"] != UC_BINARY:
+            # E8-10: the MIP time limit reaches a linearised solve too, and a stopped LP is no round.
+            status, condition = judge(n, status, condition)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info}
         status, condition = _classify_mip(n, cfg, condition, info)

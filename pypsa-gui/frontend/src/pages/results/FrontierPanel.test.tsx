@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
-  FrontierPanel, curveIsFlat, kneeMessage,
+  FrontierPanel, curveIsFlat, kneeMessage, noPointWords,
   type FrontierPayload, type FrontierRow,
 } from './FrontierPanel'
 
@@ -39,6 +39,20 @@ const row = (target: number, ens: number, cost: number): FrontierRow => ({
     total_system_cost_eur: cost, engine: 'lp_proxy',
     fidelity: 'deterministic_scenario',
   },
+})
+
+describe('noPointWords', () => {
+  it('says that no plan exists only for an infeasible solve (E8-10)', () => {
+    expect(noPointWords('infeasible')).toBe('no plan meets this target (infeasible)')
+    expect(noPointWords('operational_window_failed: window 2: infeasible')).toMatch(/^no plan meets/)
+    expect(noPointWords('infeasible_or_unbounded'))
+      .toBe('no result: the solver found no plan, and did not prove that none exists')
+    expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit')
+    expect(noPointWords('terminated_by_limit (gap 0.31)'))
+      .toBe('no result: the solve stopped at a solver limit, and the cheapest plan may cost up to 31 % less than the one it had found')
+    expect(noPointWords('no_report')).toBe('no result: the solve reported no reliability figures')
+    expect(noPointWords('cost_not_established')).toBe('no result: the cost is not established')
+  })
 })
 
 describe('kneeMessage', () => {
@@ -128,6 +142,36 @@ async function openPanel() {
   await user.click(screen.getByRole('button', { name: /cost vs availability/i }))
   return user
 }
+
+describe('FrontierPanel — targets without a result (E8-10)', () => {
+  afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+  const shown = async (...statuses: string[]) => {
+    vi.spyOn(resultsApi, 'getFrontier').mockResolvedValue({
+      ...DONE, knee: null,
+      points: [row(300, 30, 1000),
+        ...statuses.map((status, i) => ({ target_permyriad: i + 1, status, point: null }))],
+    })
+    await openPanel()
+    return (await screen.findByText(/^\d targets? ha(s|ve) no result\./)).textContent
+  }
+  const LIMIT = ' Raise or remove the limit in the solver settings and run the cost curve again.'
+
+  it('names one stopped target and what to do', async () => {
+    expect(await shown('time_limit')).toBe(
+      '1 target has no result. That says nothing about whether a plan can meet it.' + LIMIT)
+  })
+
+  it('counts several, and leaves out a proven one', async () => {
+    expect(await shown('time_limit', 'no_report', 'infeasible')).toBe(
+      '2 targets have no result. That says nothing about whether a plan can meet them.' + LIMIT)
+  })
+
+  it('does not name a limit that was not the cause', async () => {
+    expect(await shown('infeasible_or_unbounded')).toBe(
+      '1 target has no result. That says nothing about whether a plan can meet it.')
+  })
+})
 
 describe('FrontierPanel — aborting a sweep', () => {
   afterEach(() => { cleanup(); vi.clearAllMocks() })

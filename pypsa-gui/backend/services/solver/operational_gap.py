@@ -26,6 +26,8 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import stopped
+
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
 VERSION = 1
@@ -89,7 +91,10 @@ GAP_DEFINITION = (
 WINDOWS_DEFINITION = (
     "total: the windows the horizon is cut into; solved: the windows that solved "
     "ok; failed: the windows that did not (the run stops at the first one); "
-    "failed_index: the 0-based index of the failed window, or None."
+    "failed_index: the 0-based index of the failed window, or None; stopped: the "
+    "solved windows that a limit stopped at a feasible plan before their optimum, "
+    "left out when there are none. The gap then includes how far those plans are "
+    "from their optimum."
 )
 
 
@@ -169,7 +174,10 @@ def reference(n, **optimize_kwargs) -> dict:
     overwrite them."""
     saved = copy.deepcopy(dict(n.meta))
     try:
-        status, condition = n.optimize(n.snapshots, **optimize_kwargs)
+        # E8-10: the gap is measured against an optimum, so any stop is none.
+        status, condition = stopped.optimum_only(
+            *n.optimize(n.snapshots, **optimize_kwargs)
+        )
         out = {"status": str(status), "condition": str(condition)}
         out["metrics"] = metrics(n) if status == "ok" else None
     finally:
@@ -204,6 +212,8 @@ def record(
     """The ``n.meta[GAP_KEY]`` record of an operational run: its key, the
     windows counted, the reference's status and metrics, and the operational
     metrics (None after a failed window)."""
+    kept = sum(1 for w in windows
+               if w.get("status") == "ok" and stopped.is_stopped(w.get("condition")))
     return {
         "version": VERSION,
         "key": {
@@ -217,6 +227,7 @@ def record(
             "solved": sum(1 for w in windows if w.get("status") == "ok"),
             "failed": 0 if failed is None else 1,
             "failed_index": None if failed is None else failed["index"],
+            **({"stopped": kept} if kept else {}),
         },
         "reference": None
         if ref is None

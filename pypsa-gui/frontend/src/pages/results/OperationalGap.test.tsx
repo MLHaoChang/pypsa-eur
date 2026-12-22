@@ -67,6 +67,33 @@ function renderIt() {
   return render(<QueryClientProvider client={client}><OperationalGap /></QueryClientProvider>)
 }
 
+describe('windows that a limit stopped (E8-10)', () => {
+  it('says how many, and that the gap may come from it', async () => {
+    api.get.mockResolvedValue(payload({ windows: { total: 12, solved: 12, failed: 0, failed_index: null, stopped: 2 } }))
+    renderIt()
+    expect(text(await screen.findByTestId('operational-gap-stopped')))
+      .toMatch(/stopped 2 of 12 windows at a plan that is not proven the cheapest\. Part of the gap may come from that\.$/)
+  })
+
+  it('does not speak of a gap when the card shows none', async () => {
+    api.get.mockResolvedValue(payload({
+      flag: 'reference_not_solved', metrics: null,
+      windows: { total: 4, solved: 4, failed: 0, failed_index: null, stopped: 1 },
+      reference: { status: 'warning', condition: 'terminated_by_limit' },
+    }))
+    renderIt()
+    expect(text(await screen.findByTestId('operational-gap-stopped')))
+      .toMatch(/stopped 1 of 4 windows at a plan that is not proven the cheapest\.$/)
+  })
+
+  it('says nothing when every window reached its optimum', async () => {
+    api.get.mockResolvedValue(payload())
+    renderIt()
+    await screen.findByTestId('operational-gap-lead')
+    expect(screen.queryByTestId('operational-gap-stopped')).toBeNull()
+  })
+})
+
 beforeEach(() => {
   useUIStore.setState({ currentProject: 'p', uiMode: 'expert', flowReturn: null, solverBlockRequest: null })
   sim.getStatus.mockResolvedValue({ running: false, status: 'ok', condition: 'optimal', objective: 1, solve_time: 1 })

@@ -13,6 +13,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { rowSolveWords } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
@@ -614,9 +615,7 @@ export function LoopPanel() {
                         data-testid={`loop-iter-${i}`}>
                       <td className="py-0.5 pr-3 text-right">{compact(r.eps_permyriad)}</td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r.solve_status, r.condition)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{r.binding ?? '—'}</td>
                       <td className="py-0.5 pr-3 text-right"

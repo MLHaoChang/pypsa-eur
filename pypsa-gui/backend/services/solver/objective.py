@@ -16,6 +16,7 @@ import math
 import pandas as pd
 import pypsa  # noqa: F401 — resolves the `"pypsa.Network"` annotations below
 
+from services.solver import stopped
 from services.solver.runtime import _safe_log
 
 
@@ -740,8 +741,9 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
     (e.g. "time_limit"), and the objective is then not finite. That is no
     solution: return status "warning" with the solver's condition, so the run
     is a failure (`classify_failure` names the limit) and never reads as
-    completed. A stop WITH an incumbent (finite objective) keeps its status
-    and its condition, so the record still says it is not proven optimal."""
+    completed. A stopped LP is the same, with a finite objective that no plan
+    has (`stopped.judge`). A MIP stopped WITH an incumbent keeps its status and
+    its condition, so the record still says it is not proven optimal."""
     if status not in ("ok", "optimal") or str(condition) in ("ok", "optimal"):
         return status, condition
     try:
@@ -749,7 +751,12 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
     except (TypeError, ValueError, AttributeError):
         objective = math.nan
     if math.isfinite(objective):
-        return status, condition
+        # E8-10: a stopped LP's objective is finite and still no plan's cost.
+        judged, _ = stopped.judge(network, status, condition)
+        if judged != status:
+            phase(f"Solver stopped ({condition}) before the optimum. A linear problem has no "
+                  "feasible plan to show at that point, so there is no result.")
+        return judged, condition
     phase(f"Solver stopped ({condition}) without a feasible solution — there is no result.")
     return "warning", condition
 

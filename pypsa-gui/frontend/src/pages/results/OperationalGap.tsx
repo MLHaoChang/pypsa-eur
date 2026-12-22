@@ -69,6 +69,7 @@ export const REFERENCE_CONDITION_WORDS: Record<string, string> = {
   unbounded: 'has no bounded answer',
   time_limit: 'hit the time limit',
   iteration_limit: 'hit the iteration limit',
+  terminated_by_limit: 'stopped at a solver limit',
   suboptimal: 'did not converge',
   numeric: 'did not converge',
 }
@@ -160,6 +161,12 @@ export function OperationalGapCard({ payload }: { payload: OperationalGapPayload
         Operation{settings} against a full-horizon dispatch on the same sizes
         {w ? ` · ${w.solved} of ${w.total} windows solved` : ''}
       </p>
+      {w?.stopped ? (
+        <p className="text-[11px] text-warn" data-testid="operational-gap-stopped">
+          A solver limit stopped {w.stopped} of {w.total} windows at a plan that is not proven the
+          cheapest.{payload.flag === 'fresh' && payload.metrics ? ' Part of the gap may come from that.' : ''}
+        </p>
+      ) : null}
       {payload.flag === 'stale' ? (
         <ResultState state="stale"
           reason="The inputs, the window settings or the weightings changed since the operational run. Run it again to update the gap."

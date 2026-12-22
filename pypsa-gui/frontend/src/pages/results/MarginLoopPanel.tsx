@@ -12,6 +12,7 @@ import { hasTarget, NO_GOAL, ReliabilityGoalSummary, ZERO_TARGET } from '../../c
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import { rowSolveWords } from './solveWords'
 import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
@@ -486,9 +487,7 @@ export function MarginLoopPanel() {
                         {leverPct(r.lever_value, leverUnit)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">
-                        {r.solve_status}
-                        {r.condition && r.condition !== r.solve_status
-                          ? ` (${r.condition})` : ''}
+                        {rowSolveWords(r.solve_status, r.condition)}
                       </td>
                       <td className="py-0.5 pr-3 font-sans">{bindingLabel(r.binding)}</td>
                       <td className="py-0.5 pr-3 text-right"

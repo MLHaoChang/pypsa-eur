@@ -19,6 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
+from services.adequacy.coupling import nothing_solved_copy
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
@@ -951,6 +952,9 @@ def start_margin_loop(
                     "already evaluated are shown; the study ran on a copy, so "
                     "your network is unchanged.")
         if status == "budget_exhausted":
+            unsolved = nothing_solved_copy(rows, max_solves)
+            if unsolved is not None:
+                return unsolved
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target "

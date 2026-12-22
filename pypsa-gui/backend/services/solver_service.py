@@ -94,6 +94,7 @@ from services.validation_service import has_errors, validate_for_run
 from services.solver import fixed_sizes as _fixed_sizes
 from services.solver import operational as _operational
 from services.solver import operational_gap as _operational_gap
+from services.solver import stopped as _stopped
 from services.solver import assumptions as _assumptions
 from services.solver.adequacy import (  # noqa: F401
     _prm_margin,
@@ -1494,6 +1495,10 @@ def run_simulation(
                             phase(f"Operational run: {len(_windows)} window(s) solved; "
                                   f"stitched opex {_operational_report['opex']:.6g}.")
                             status, condition = "ok", "optimal"
+                            _kept = [w["condition"] for w in _windows if _stopped.is_stopped(w["condition"])]
+                            if _kept:
+                                condition = _stopped.part_condition(_kept[0], len(_kept), len(_windows), "window")
+                                phase(f"Operational run: {condition}. Those windows keep the best plan found so far.")
                     elif use_rolling:
                         # PyPSA's rolling-horizon returns the network itself
                         # (not a (status, condition) tuple) and, on a non-ok
@@ -1509,14 +1514,15 @@ def run_simulation(
                         _roll_logger = logging.getLogger("pypsa.optimization.abstract")
                         _roll_logger.addHandler(_roll_catcher)
                         try:
-                            network.optimize.optimize_with_rolling_horizon(
-                                horizon=H,
-                                overlap=O,
-                                solver_name=config.solver_name,
-                                extra_functionality=extra_fn,
-                                **proc_uc_kwargs,
-                                **merged_solver_options,
-                            )
+                            with _stopped.judged_windows(network) as _judged:
+                                network.optimize.optimize_with_rolling_horizon(
+                                    horizon=H,
+                                    overlap=O,
+                                    solver_name=config.solver_name,
+                                    extra_functionality=extra_fn,
+                                    **proc_uc_kwargs,
+                                    **merged_solver_options,
+                                )
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
@@ -1530,8 +1536,14 @@ def run_simulation(
                                 "failed."
                             )
                             status, condition = _fst, _fcond
+                            if _judged.failed and _fcond == _judged.failed[0][1]:
+                                condition = f"{_fcond}: window {_judged.failed[0][0]} of {_judged.windows}"
                         else:
                             status, condition = "ok", "optimal"
+                            if _judged.kept:
+                                condition = _stopped.part_condition(
+                                    _judged.kept[0][1], len(_judged.kept), _judged.windows, "window")
+                                phase(f"Rolling-horizon: {condition}. Those windows keep the best plan found so far.")
                     else:
                         # Auto-scale the secant loss tolerance so small-r lines
                         # don't trip the spurious flow-cap bug (see
@@ -1820,7 +1832,10 @@ def run_simulation(
                 # The lost-production capture (grid-to-process ticket 08) rides in the
                 # same record (`captured["lost_production"]`): saved, reloaded and
                 # handed to every reader with it.
-                if captured.get("lost_load_t") is not None or captured.get("lost_production"):
+                # Only of a solve that gave a plan: a stopped LP (E8-10) fills the
+                # slack columns with its last iterate, which no plan sheds.
+                if status in ("ok", "optimal") and (
+                        captured.get("lost_load_t") is not None or captured.get("lost_production")):
                     try:
                         # Keyed to the network as restored, so a later edit reads it stale.
                         _lost_production.stamp(network, captured)
@@ -1866,6 +1881,10 @@ def run_simulation(
                     network, _co2, _co2_lhs, config.solver_name,
                     getattr(config, "solver_options", None) or {}))
                 phase(_co2["refusal"]["message"])
+            if _co2 is not None and status not in ("ok", "optimal"):
+                # E8-10: a stopped LP writes the duals of its last iterate.
+                _co2 = dict(_co2, rows=[dict(r, mu=None, shadow_price_eur_per_t=None)
+                                        for r in _co2["rows"]])
             _emit_state(last_co2_cap=_co2)
 
             # Post-process — PyPSA already populates the result DataFrames in
@@ -1970,7 +1989,9 @@ def run_simulation(
                     # and there's no way to tell from the status card alone
                     # that Stage 2 followed). Mirrors the standalone trigger
                     # in routers/simulation.py which uses the same string.
-                    condition = "lopf+ac_pf_ok"
+                    # Not over a stop: that LP result is still unproven (E8-10).
+                    condition = ("lopf+ac_pf_ok" if str(condition) in ("optimal", "ok")
+                                 else f"{condition}; ac_pf_ok")
                 except Exception as exc:
                     # Push the full traceback so the user can diagnose a
                     # PF failure (singular-matrix slack, bad bus voltage,

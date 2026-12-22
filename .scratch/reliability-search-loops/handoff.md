@@ -5,6 +5,12 @@
 
 Findings, numbers and harness: branch `claude/engine-check-e8-loops`, `.scratch/engine-check-2026-12-22/`. All five reproduce on master `05ac647b`.
 
+## Third session (2026-12-22): stacked on E8-10
+
+- `claude/time-limited-solves` @c12a7db6 is merged in. In `run_coupling_loop` this branch's search won both conflicts: it claims no proof once any solve failed, which replaces the `unsolved` flag. Merge that branch again: it has since gained `unsolved_end` and the record field `unsolved`.
+- `test_adequacy_coupling.py` and `test_adequacy_search.py` pass (55). Three tests of `test_time_limited_solves.py` FAIL here: `..._after_an_unsolved_one_proves_nothing`, `test_a_miss_after_an_unsolved_value_restores_the_proof`, `test_a_search_that_stops_early_...`. Their scripted list of outcomes runs out because the new search asks for other values. Make the outcome depend on the value asked for, and keep what each asserts. The second one expects "unreachable" after an early failure, which this search never says (A12): decide it with the gatekeeper and name the change in the PR body.
+- A13, reading sent to GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd, no answer yet, not built: on `infeasible_or_unbounded` the loop solves the same value once more with presolve off, as its own row and counted in the solves. A clear "infeasible" is a wall. Anything else is a solve that did not finish, so the run ends as `budget_exhausted` with the E8-10 verdict that names the condition. No new status word. `_is_infeasible` must stop counting `infeasible_or_unbounded`.
+
 ## State of this branch (2026-12-22, second session)
 
 Done: the controller, its tests (`tests/test_adequacy_search.py`, new; the seven old tests rewritten in `tests/test_adequacy_coupling.py`) and the coupling runner with its route tests (`tests/test_adequacy_search_loops.py`, new). The new tests fail on master's code. Items 1 and 3 below are done for the coupling loop; its words are a draft for UX.

@@ -49,6 +49,7 @@ from services.adequacy import eh_stages as stages_mod
 # Spec decision 14 / P2 — the note is owned by ``eh_stages`` and re-exported
 # here for the tests and callers that import it from the driver.
 from services.adequacy.eh_stages import FMEA_TOP_LINK_PRIMARY_NOTE
+from services.adequacy.sweep import refuse_stopped
 
 logger = logging.getLogger("pypsa_gui.eh_study")
 
@@ -270,6 +271,7 @@ def _stage_ens_solve(st: _Study) -> None:
         st.cfg, st.network, st.lock, st.stop_event, st.log_queue,
         state_update=lambda **kw: sink.update(kw),
     )
+    status, condition = refuse_stopped(st.network, status, condition, sink)
     st.solves += 1
     if status not in ("ok", "optimal") and st.stop_event.is_set():
         st.mark("ens_solve", "aborted",
