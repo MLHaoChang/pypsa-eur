@@ -297,6 +297,7 @@ export default function LoadFlow() {
   // leaves v_mag_pu at its default (1.0) so showing it for source='lopf' would
   // be misleading; the parent query is `enabled: acPfAvailable` so this is
   // automatically gated.
+  const assumedBuses = useMemo(() => new Set(acPfStatus?.notes?.single_buses ?? []), [acPfStatus])
   const busVoltageStats = useMemo(() => {
     const stats = computeMinMaxAvg(voltagesTS as TSPayload | null, range)
     if (!stats) return null
@@ -305,9 +306,11 @@ export default function LoadFlow() {
       ...s,
       v_nom: byName.get(s.name)?.v_nom ?? 0,
       carrier: byName.get(s.name)?.carrier ?? '',
+      // Only links reach it: the flow sets its voltage and calculates nothing.
+      assumed: assumedBuses.has(s.name),
     }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voltagesTS, buses, range.from, range.to])
+  }, [voltagesTS, buses, assumedBuses, range.from, range.to])
 
   // Per-snapshot per-bus voltage rows for the chart. Same shape as topChart
   // (Recharts wants {snapshot, busA, busB, ...} rows). Caps at 8 buses to keep
@@ -317,7 +320,8 @@ export default function LoadFlow() {
     if (!tsV || !busVoltageStats) return null
     // Sort buses by largest deviation from 1.0 (|max-1| + |1-min|) so the most
     // interesting voltages render first.
-    const ranked = [...busVoltageStats].sort((a, b) => {
+    const calculated = busVoltageStats.filter(b => !b.assumed)
+    const ranked = [...calculated].sort((a, b) => {
       const da = Math.abs(a.max - 1) + Math.abs(1 - a.min)
       const db = Math.abs(b.max - 1) + Math.abs(1 - b.min)
       return db - da
@@ -341,7 +345,7 @@ export default function LoadFlow() {
       }
       rows.push(obj)
     }
-    return { cols, rows, busTotal: tsV.columns.length }
+    return { cols, rows, busTotal: calculated.length }
   }, [voltagesTS, busVoltageStats, range.from, range.to])
 
   // Per-bus stats: mean marginal price (LOPF), voltage angle (PF — populated
@@ -465,7 +469,15 @@ export default function LoadFlow() {
     <div data-testid="results-view-loadflow" className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm [&>*]:shrink-0">
       {acPfStatus?.failed && (
         <section>
-          <p className="text-[11px] text-danger">The AC power flow failed: {acPfStatus.failed}. There are no AC results. The optimisation&apos;s results are not affected.</p>
+          <p className="text-[11px] text-danger">
+            {acPfStatus.failed_internally
+              ? 'The AC power flow stopped on an internal error, so there are no AC results. '
+              : `The AC power flow failed: ${acPfStatus.failed.replace(/\.$/, '')}. There are no AC results. `}
+            The optimisation&apos;s results are not affected.{' '}
+            {acPfStatus.failed_internally
+              ? 'Run it again; if it fails again, the solver log names the cause.'
+              : 'Correct the cause and run it again.'}
+          </p>
         </section>
       )}
 
@@ -507,7 +519,7 @@ export default function LoadFlow() {
             </div>
           )}
         </div>
-        <BranchLoading from={win.from} to={win.to} enabled={winValid} />
+        <BranchLoading from={win.from} to={win.to} enabled={winValid} acPfFailed={!!acPfStatus?.failed} />
       </section>
 
       {/* ── Time-series view mode (weekly / monthly / full timeframe) ─────── */}
@@ -1024,7 +1036,7 @@ export default function LoadFlow() {
           {acPfText.note && (
             <p className="text-[11px] text-muted mt-2">{acPfText.note}</p>
           )}
-          <FlowNotes notes={acPfStatus.notes} />
+          <FlowNotes notes={acPfStatus.notes} lossesModelled={lossesLopf?.enabled === true} />
           {/* List of non-converged snapshots — clickable to jump the canvas's
               snapshot picker there so the user can inspect the LP fallback. */}
           {(() => {
@@ -1101,7 +1113,8 @@ export default function LoadFlow() {
                 if (!busVoltageStats) return
                 downloadCSV('results_bus_voltage.csv',
                   ['name', 'carrier', 'v_nom_kV', 'min_pu', 'max_pu', 'mean_pu'],
-                  busVoltageStats.map(b => [b.name, b.carrier, b.v_nom, b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)]),
+                  busVoltageStats.map(b => [b.name, b.carrier, b.v_nom,
+                    ...(b.assumed ? ['', '', ''] : [b.min.toFixed(5), b.max.toFixed(5), b.mean.toFixed(5)])]),
                 )
                 toast.success(`Exported ${busVoltageStats.length} rows`)
               }}
@@ -1122,6 +1135,16 @@ export default function LoadFlow() {
               </thead>
               <tbody>
                 {busVoltageStats.map((b, i) => {
+                  if (b.assumed) return (
+                    <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
+                      <td className="px-2 py-1 font-mono text-[11px]">{b.name}</td>
+                      <td className="px-2 py-1 text-[11px] text-muted">{b.carrier}</td>
+                      <td className="px-2 py-1 font-mono text-[11px] text-right">{b.v_nom}</td>
+                      <td colSpan={3} className="px-2 py-1 font-mono text-[11px] text-right text-muted">
+                        {b.mean === 1 ? '1.0' : b.mean.toFixed(4)} (assumed)
+                      </td>
+                    </tr>
+                  )
                   const outOfBand = b.min < 0.95 || b.max > 1.05
                   return (
                     <tr key={b.name} className={i % 2 === 0 ? 'bg-bg' : 'bg-panel'}>
@@ -1463,7 +1486,7 @@ type LossHours = NonNullable<Awaited<ReturnType<typeof resultsApi.getLosses>>>['
 function LossHoursNote({ hours }: { hours: LossHours }) {
   if (hours == null || hours.solved === hours.total) return null
   if (hours.solved === 0) {
-    return <p className="text-[11px] text-danger mt-1.5">No loss figures: the AC power flow found no solution for any of the {hours.total} snapshots.</p>
+    return <p className="text-[11px] text-danger mt-1.5">No loss figures: the AC power flow found no solution for any of the {hours.total} snapshots. Check the resistance, reactance and rated voltage of the lines and transformers.</p>
   }
   const left = hours.total - hours.solved
   const shown = hours.left_out.slice(0, 5)
@@ -1483,29 +1506,39 @@ const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}
 /** What the AC power flow did that the optimisation did not. */
 const LIST_FOLD = 5
 
-function FlowNotes({ notes }: { notes?: AcPfNotes | null }) {
+const quoted = (name: string) => `“${name}”`
+
+function FlowNotes({ notes, lossesModelled }: { notes?: AcPfNotes | null; lossesModelled: boolean }) {
   const [showAll, setShowAll] = useState(false)
   if (notes == null) return null
+  // A generator above its limit is one line, with what it adds to the plan.
+  const above = new Set(notes.above_rating.map(g => g.generator))
   const lines = [
-    ...notes.above_rating.map(g => ({
-      key: `above ${g.generator}`, tone: 'text-danger',
-      text: `${g.generator} runs above its limit in ${snapshotsText(g.hours)}: ${mw(g.worst_mw)} MW, limit ${mw(g.limit_mw)} MW. It balances the network, so it also supplies the losses.`,
-    })),
+    ...notes.above_rating.map(g => {
+      const added = notes.balancing.find(b => b.generator === g.generator)?.max_mw ?? 0
+      return {
+        key: `above ${g.generator}`, tone: 'text-danger',
+        text: `${quoted(g.generator)} runs above its limit in ${snapshotsText(g.hours)}: ${mw(g.worst_mw)} MW, limit ${mw(g.limit_mw)} MW. `
+          + `It balances the network and also supplies the losses${added > 0 ? `, which add up to ${mw(added)} MW to the optimised plan` : ''}. `
+          + (lossesModelled ? 'Give it a higher limit.'
+            : 'Switch on transmission losses in the solver settings and solve again, or give it a higher limit.'),
+      }
+    }),
     ...(notes.unserved ? [{
       key: 'unserved', tone: 'text-muted',
       text: `The optimisation left load unserved in ${snapshotsText(notes.unserved.hours)}, up to ${mw(notes.unserved.peak_mw)} MW. The flow carries only the load that was served.`,
     }] : []),
-    ...notes.balancing.map(g => ({
+    ...notes.balancing.filter(g => !above.has(g.generator)).map(g => ({
       key: `balancing ${g.generator}`, tone: 'text-muted',
-      text: `${g.generator} balances the flow: ${g.max_mw > 0 ? '+' : '−'}${mw(Math.abs(g.max_mw))} MW against the optimisation at most.`,
+      text: `${quoted(g.generator)} balances the flow: ${g.max_mw > 0 ? '+' : '−'}${mw(Math.abs(g.max_mw))} MW against the optimisation at most.`,
     })),
     ...notes.without_generator.map(p => ({
       key: `part ${p.bus}`, tone: 'text-muted',
-      text: `The ${p.buses} buses around ${p.bus} have no generator of their own. The flow balances them at ${p.bus}, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`,
+      text: `The ${p.buses} buses around ${quoted(p.bus)} have no generator of their own. The flow balances them at ${quoted(p.bus)}, with up to ${mw(p.max_mw)} MW that the optimisation did not plan.`,
     })),
     ...(notes.single_buses.length > 0 ? [{
       key: 'single', tone: 'text-muted',
-      text: `Only links reach ${notes.single_buses.slice(0, LIST_FOLD).join(', ')}${notes.single_buses.length > LIST_FOLD ? ` and ${notes.single_buses.length - LIST_FOLD} more` : ''}. The flow assumes 1.0 p.u. there, it does not calculate it.`,
+      text: `Only links reach ${notes.single_buses.slice(0, LIST_FOLD).map(quoted).join(', ')}${notes.single_buses.length > LIST_FOLD ? ` and ${notes.single_buses.length - LIST_FOLD} more` : ''}. The flow assumes the voltage there (1.0 p.u. unless the bus has a set point), it does not calculate it.`,
     }] : []),
   ]
   const shown = showAll ? lines : lines.slice(0, LIST_FOLD)

@@ -31,12 +31,16 @@ _FAILED = "; ac_pf_failed: "
 AC_PF_FAILED = f"optimal{_FAILED}"
 
 
+#: The reason that names no cause: the pages then point to the log.
+INTERNAL_ERROR = "an internal error; the solver log has the details"
+
+
 def flow_error(exc: BaseException) -> str:
     """The flow's failure in words for a user. Any other exception's text is code (a KeyError's is the missing key)."""
     text = str(exc)
     if isinstance(exc, (RuntimeError, ValueError)) and text:
         return text
-    return "an internal error; the solver log has the details"
+    return INTERNAL_ERROR
 
 
 def failure_reason(state: dict) -> str | None:

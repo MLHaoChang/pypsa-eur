@@ -2112,6 +2112,8 @@ export const resultsApi = {
     available: boolean
     // Why the last flow gave no result; absent when it did not fail.
     failed?: string
+    // `failed` names no cause: the log does.
+    failed_internally?: boolean
     slack_bus_used?: string | null
     stripped_voll_slacks?: string[]
     // Shifting transformers that made lpf() seed the flow (DGS-SEED-1); empty = flat start.

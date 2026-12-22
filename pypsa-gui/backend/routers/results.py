@@ -891,7 +891,8 @@ def get_ac_pf_status():
 
     `available=False` ⇒ Stage 2 hasn't run since the last `/run` or
     `/run_ac_pf` invocation, so the frontend hides the result-source toggle.
-    ``failed`` then says why, when the last flow raised.
+    ``failed`` then says why, when the last flow raised;
+    ``failed_internally``: the reason names no cause.
     `available=True` ⇒ both `_state['lopf_results']` and `_state['ac_pf_results']`
     are populated; the toggle is enabled and the canvas can switch between
     them.
@@ -911,10 +912,12 @@ def get_ac_pf_status():
     available = (s.get("ac_pf_results") is not None
                  and s.get("ac_pf_convergence") is not None)
     if not available:
-        from services.run_grid_pf import failure_reason
+        from services.run_grid_pf import INTERNAL_ERROR, failure_reason
 
         why = failure_reason(s)
-        return {"available": False} if why is None else {"available": False, "failed": why}
+        if why is None:
+            return {"available": False}
+        return {"available": False, "failed": why, "failed_internally": why == INTERNAL_ERROR}
     return {
         "available": True,
         "slack_bus_used": s.get("ac_pf_slack_bus_used"),

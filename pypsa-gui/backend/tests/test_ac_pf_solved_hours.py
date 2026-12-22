@@ -296,6 +296,8 @@ def test_a_flow_that_fails_leaves_the_solve_as_it_was(
 ):
     _solved_in(client, _line_network(), "failflow", site)
     before = client.get("/api/simulation/status").json()
+    box = client.get("/api/results/loadflow-view?source=ac_pf").json()
+    assert box["message"].startswith("No AC power flow has run yet. Switch it on")
     with bound_ctx(client):
         fresh = workflow_tools.solve_freshness(PyPSAService.get_active_context())
     book = client.get("/api/results/workbook.xlsx")
@@ -313,7 +315,10 @@ def test_a_flow_that_fails_leaves_the_solve_as_it_was(
     assert client.get("/api/results/ac_pf/status").json() == {
         "available": False,
         "failed": "an internal error; the solver log has the details",
+        "failed_internally": True,
     }
+    box = client.get("/api/results/loadflow-view?source=ac_pf").json()
+    assert box["message"].startswith("The AC power flow failed: an internal error")
 
     # The same solve can be tried again, and a flow that works clears the failure.
     monkeypatch.undo()

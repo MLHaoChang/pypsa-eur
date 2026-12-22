@@ -6,4 +6,4 @@
 
 * Fix(pypsa-gui): Every figure from the AC power flow (asset cards, bus voltages, Dispatch, emissions, saved results) leaves out the snapshots without a solution, and the asset card, Dispatch and Load Flow say how many. Before, they counted PyPSA's last trial values, so a bus card could show a wrong lowest or mean voltage.
 
-* Fix(pypsa-gui): An AC power flow that fails no longer marks the optimisation as failed. Its results and the workbook stay available, and Load Flow says why the flow failed.
+* Fix(pypsa-gui): An AC power flow that fails no longer marks the optimisation as failed. Its results and the workbook stay available, and Load Flow says why the flow failed and what to do.
