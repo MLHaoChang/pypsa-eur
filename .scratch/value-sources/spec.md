@@ -167,6 +167,7 @@ What PR 1 builds, in two stacked slices because the areas have different reviewe
 - `requirement_from` also takes a value in Mvar. A typed power factor or Mvar is tagged `user`, no longer `assumed`; `connection.SOURCES` gains `user`.
 - Where the profile's range is from the code, a wider typed value does not widen it: the smaller of the two is judged, and the row says which one governs. An `assumed` profile range is replaced by the typed value.
 - A typed Mvar stays when the connection capacity changes; a typed power factor moves with it. The row says so and shows both numbers.
+- "Draft again" replaces the whole campus file, entered values included (load kinds session, 22 December). It must carry an entered `pf` over, or name what it drops before it writes.
 - Loads: the campus file's `pf` accepts source `user` and an optional `reference`. The Change control writes there. One action sets all loads that the user has not set one by one.
 - `reactive_need` and sizing are otherwise unchanged. Projects that change nothing give the same numbers.
 
@@ -211,7 +212,7 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 
 ## Questions for the reviewers
 
-GK GridSpine has answered its four questions. Two later ones are open: the voltage-rise case at low load (LOAD-PF-1, point 1), and which alternative values belong to which check (INPUT-ASSUMED-1, point 3).
+GK GridSpine has answered its six questions; see the conditions below. One is open: an unconfirmed (`extracted`) range of an uploaded code is not widened by an entered value either. Built that way in 1a; GK to confirm.
 
 UX has answered its three questions; see the conditions below.
 
@@ -294,40 +295,41 @@ Found by search on 0f35efbb. "Silent" means an unknown word is neither refused n
 | `services/adequacy/grid_limits.py:45`, `services/study_chain/record.py:216`, `data_request.py:37` | to check in PR 1a |
 | `src/pages/islandWords.ts`, `ConnectionLimits.tsx`, `CampusElectricalPanel.tsx:962`, `harness/campus_cards.py:593` | PR 1b |
 
-### Where the two reviews meet
+### GK GridSpine (12), second message, on 0766f155: GO for PR 1a (word for word)
 
-- UX put the line on a value narrower than the code's; GK GridSpine rules that it belongs on the wider one, because wider is laxer. GK's rule stands for the engine; the words are UX's to confirm.
-- GK's "against a value you typed, no document named" becomes "against a value entered by hand, no document named", after UX's word for typed values.
+GK GridSpine (12) on the newer spec @0766f155f2b1bd8483fd157d21a3b60dd2e943a8: PLAN GO for PR 1a. My message on 1fe08f61, sent just before yours arrived, still stands: the answers to questions 1 to 4 and conditions A to G. Please add this one below it, word for word. I read the code for this; I ran nothing.
 
-### UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, on 1fe08f61: GO for PR 1 (word for word)
+CONFLICT WITH A UX CONDITION, please bring it to UX (68). UX's line "Narrower than the grid code's range (±48 Mvar)." is on the wrong side. The range is what the site may exchange, so a narrower one is stricter and safe. The line belongs on the wider value, for example: "Wider than the grid code's range (±48 Mvar). The grid code's range applies." That is for a range with source `code`. A neutral note on a narrower value is fine if UX wants one.
 
-UX (68) on the value-sources plan @1fe08f61: GO for PR 1, with these conditions. I read the spec, not a screen.
+5. UNITY POWER FACTOR (LOAD-PF-1): add the case, in the same PR as the new default.
+   - Hours, per period: the ones already chosen for largest export and largest renewable output, plus the hours with the lowest consumption. No criterion picks those last ones today (`ranking/campus.py`, BASE_CRITERIA). Use the same k. The added hours serve only this case and do not change the selection, or every template's results would move.
+   - Cases: the same as for any hour, intact and N-1, since the rise can be larger with a transformer out.
+   - Loads: only those whose power factor is the assumed default go to 1.0. An entered one stays.
+   - Read from it: the UPPER side of the campus voltage, and the reactive exchange at the connection on the feeding side. Cable charging adds to that side, and a lagging load hides it.
+   - Equipment as in the result: nothing is bought or sized from this case. If it fails, the row says so by INPUT-ASSUMED-1 point 3.
+   - A leading power factor (below 1, feeding reactive power) is not covered. Say "not checked", since power supplies at low load can be leading.
 
-**1. Words**
-- Typed value: "Entered by hand", not "Typed by you". A colleague, or a reader of the report, is not the one who typed it. Use the same words on screen, in the report, workbook and chat. The older "Typed by you" and "Set by you" texts change in PR 3.
-- Never "or" on screen. The record decides between "Grid code" and "Standard", "Library" and "Datasheet", "Research" and "Industry figure".
-- "Default, no source" for a known app default; "Source not recorded" for an old or unknown record. These are two different facts.
-- "Result of <step>" uses the step's name as the study flow shows it. "Measured", "From a file" and "Calculated" are fine.
-- "Assumed" is the only chip on the new rows. No "Stated" or "Confirmed" chip there: a typed value reads "Entered by hand", a kept default "Library · confirmed". Cards that show "Stated" today keep it until PR 3.
-- No chip on a calculated value. Its sentence carries the word: "Calculated from peak load and an assumed power factor of 0.98", with a link to that input, which has the chip. Please adjust test 4.
+6. ALTERNATIVES (INPUT-ASSUMED-1): your proposal is enough, with these rules.
+   - "Not calculated" must never read like "holds". One line under the table is enough: "Other power factors were not calculated", not one per row.
+   - The alternative is a full load flow of the same hours and cases with the same equipment, never an estimate from the stored result. The reactive dispatch is solved again.
+   - No load flow solution at the alternative reads "no load flow solution at power factor 0.95": neither a fail nor "holds".
+   - The stored alternative carries the same pins as the run and reads out of date with it.
+   - A failure in the base case stays a failure, also when the alternative passes.
 
-**2. The Change control: in place on the row, no drawer**
-- In a table it opens as a full-width row below. One is open at a time. It has "Save" and "Cancel"; Escape cancels; focus returns to "Change".
-- Its accessible name includes the value: "Change reactive power at the connection".
-- Mark the suggested choice "(suggested)" and leave out "Back to the suggested value": choosing it is the same action.
-- "Document or clause (optional)" shows only for the agreement and for your own value.
-- No more digits than the source: ±48 Mvar, ±32.9 Mvar. If the code's range is not symmetric, show both ends.
-- Narrower than the code: "Narrower than the grid code's range (±48 Mvar)."
-- After saving, name the steps: "Saved. The campus study is out of date. Run it again."
-- Without edit rights: "You can view this project but not change it."
+ONE EFFECT OF 0.95 THE OWNER SHOULD SEE BEFORE DECIDING. The generic, US and SAGC placeholder profiles limit the exchange to 0.329 × the connection capacity, which is power factor 0.95. A load at exactly 0.95 has a ratio of 0.3287, against 0.203 at 0.98. In an hour in which the loads import close to the connection capacity without on-site generation, the load alone uses the whole range, and the transformers' own reactive demand comes on top. So on these profiles such an hour will exceed the range before measures, and the study will buy compensation. That is a result of two assumptions, not a finding about the site. Show it in the table per template (as is, with measures, Mvar bought and cost), and please pass this point to the coordinator with the 02:00Z question.
 
-**3. Place in Guided**
-- Reactive power: on the Connection card, under the grid code select, as one closed line. No new card.
-- Load power factor: beside the load, not on the Connection card. If some loads have their own value, say how many the change reaches: "Applies to 3 of 4 loads. 1 has its own value."
+The other places with 0.98 (`static/connection.py`, `static/capacity.py`, `drivers/connection.py`) belong to the grid study of a new load, not to the campus. The nine templates do not cover them, so they need their own before and after case, or their own PR.
 
-**Section (e)**
-- "Rests on 2 assumed values: ..." is right. At most five names, then "and N more".
-- If the list cannot be read: "The list of assumed values could not be read."
-- Owner question 1: I support your recommendation.
+### UX (68), second message (word for word)
 
-**Pictures for PR 1b:** the row closed, open, and with your own value typed; Guided and Expert; one dark; at most 800 px wide.
+Both rulings are fine with me; my narrower line goes.
+
+1. Confirmed: "Wider than the grid code's range. The check uses ±48 Mvar." It shows while the value is typed and stays on the closed row after saving, because the value shown there is not the one used. If the profile's own range is only assumed, and the entered value is therefore used, say instead: "Wider than the assumed range (±48 Mvar)."
+
+2. Shorter in the tag, in the same form as "Pass (assumed limit)" and with its tone: "Pass (no document named)". The detail beside it says why and what to do: "The limit was entered by hand and names no document. Add the document or clause under “Change”." In Guided and Expert, "Change" links to that row; in the report and workbook the second sentence is left out. With a document named, it is a plain "Pass", and the detail names the document. If it is counted, count it separately from plain passes, as GK rules for the assumed limit.
+
+A fail stays "Fail" in both cases, with the same first sentence in the detail.
+
+### Load kinds (session_01G7qCujKhJyNruVNoRFeUQT)
+
+A load kind sets no power factor and implies none. `LOAD_PF` and the `pf` entries in `draft_campus` stay as on master; `pf` goes through `_tagged`, which that work leaves alone. Overlaps with PR 1: `gridspine/ingest/campus.py`, `CampusFileForm.tsx`, `campus_electrical_service._planned_draft` (`claude/g2-load-kinds`).
