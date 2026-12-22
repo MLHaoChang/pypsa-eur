@@ -223,7 +223,7 @@ def test_a_report_by_the_old_link_capacity_rule_is_never_current(project, monkey
     seen: list = []
     answers = iter([True, False])
 
-    def moves(network):
+    def moves(network, _solver_config):
         seen.append(network)
         return next(answers)  # exhausted on the third read: unreadable
 

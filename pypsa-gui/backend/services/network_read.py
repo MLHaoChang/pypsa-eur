@@ -37,8 +37,7 @@ class NetworkBusy(HTTPException):
 
 
 def ctx_read[T](ctx: Any, fn: Callable[[Any], T], *, wait_s: float = WAIT_S) -> T:
-    """`fn(ctx.network)`, read while no gated write ran on `ctx`. `wait_s` 0: a
-    write running now is `NetworkBusy` at once (a status read must not wait)."""
+    """`fn(ctx.network)`, read while no gated write ran on `ctx`."""
     epoch = ctx.write_epoch
     if epoch.held_here():
         # The gated write's own thread (a handler that reads durably): waiting
@@ -57,3 +56,11 @@ def ctx_read[T](ctx: Any, fn: Callable[[Any], T], *, wait_s: float = WAIT_S) -> 
         if epoch.value == e0:
             return out
     raise NetworkBusy()
+
+
+def ctx_read_now[T](ctx: Any, fn: Callable[[Any], T]) -> T:
+    """`ctx_read` for a status read, which must not wait: a write running now
+    is `NetworkBusy` at once. A context without an epoch has no gated writes."""
+    if getattr(ctx, "write_epoch", None) is None:
+        return fn(ctx.network)
+    return ctx_read(ctx, fn, wait_s=0)

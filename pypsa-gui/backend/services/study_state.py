@@ -36,7 +36,7 @@ from services.project_context import (
 )
 from services.adequacy import activity
 from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
-from services.network_read import ctx_read
+from services.network_read import ctx_read_now
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -325,7 +325,7 @@ def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=No
 
     try:
         # A status read never waits for a write: one running now reads None.
-        return read(network) if network is not None else ctx_read(ctx, read, wait_s=0)
+        return read(network) if network is not None else ctx_read_now(ctx, read)
     except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
         return None
 

@@ -50,7 +50,7 @@ from services.adequacy import activity
 from services.adequacy.private_study import RULE_STAMPS
 from services.finance.cashflow import STREAM_CLASS
 from services.finance.investment_case_runner import json_digest
-from services.network_read import ctx_read
+from services.network_read import ctx_read_now
 
 logger = logging.getLogger(__name__)
 
@@ -335,7 +335,7 @@ def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, ctx) -> bo
     if getattr(ctx, "network", None) is None:
         return None
     try:
-        return ctx_read(ctx, lambda n: activity.link_steps_move(n, links), wait_s=0)
+        return ctx_read_now(ctx, lambda n: activity.link_steps_move(n, links))
     except Exception:  # noqa: BLE001 - an unreadable network cannot vouch for it
         return None
 
