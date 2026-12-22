@@ -2326,17 +2326,20 @@ def can_degrade(n, comp: str, name: str) -> bool:
     return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
 
 
-def running_costs_recipe(n) -> str | None:
-    """How the case counts start-up costs (weighted like the objective, E5-06) and the opex sensitivity moves a
-    generator's running costs (E5-05), or None for a network with neither. Never raises; the caller holds the
-    network lock."""
+def network_rules(n) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `running_costs` 1: the case counts start-up costs weighted like the objective (E5-06) and the opex
+    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). Never raises (a network
+    it cannot read is version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
     try:
-        return "2" if counts_starts(n) or running_costs(n) else None
-    except Exception as exc:                        # noqa: BLE001 — a key part never raises
-        return type(exc).__name__
+        return {"running_costs": 1} if counts_starts(n) or running_costs(n) else {}
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        return {"running_costs": 0}
 
 
 def degradation_digest(n, commercial) -> str | None:

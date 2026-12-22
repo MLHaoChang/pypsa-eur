@@ -157,28 +157,48 @@ def test_the_investment_case_reads_the_weighted_starts(monkeypatch):
 # ── a figure stored before the weight reads out of date ───────────────────────
 
 
+#: The rule and its version in the case key, for a network it reaches.
+COUNTED = {"running_costs": 1}
+
+
 def test_only_a_network_with_weighted_starts_or_running_costs_changes_the_case_key():
     from services.finance.investment_case_runner import assumptions_digest
-    from services.results.finance_case import running_costs_recipe
+    from services.results.finance_case import network_rules
 
     n = _net(**START)
-    assert running_costs_recipe(n) == "2"
+    assert network_rules(n) == COUNTED
     n.generators.at["g", "start_up_cost"] = 0.0
-    assert running_costs_recipe(n) is None
+    assert network_rules(n) == {}
     for col in ("fuel_price", "om_cost_per_run_hour", "stand_by_cost"):
         m = n.copy()
         m.generators.loc["g", col] = 5.0
-        assert running_costs_recipe(m) == "2", col
+        assert network_rules(m) == COUNTED, col
     n.generators_t.stand_by_cost = pd.DataFrame({"g": [1.0, 2.0]}, index=n.snapshots)
-    assert running_costs_recipe(n) == "2"
+    assert network_rules(n) == COUNTED
     n.generators.drop("g", inplace=True)
-    assert running_costs_recipe(n) is None
-    assert running_costs_recipe(None) == "AttributeError"
+    assert network_rules(n) == {}
+    assert network_rules(None) == {"running_costs": 0}
 
     base = dict(finance=None, commercial=None, dispatch="d", packs={})
-    assert assumptions_digest(**base) == assumptions_digest(**base, running_costs=None)
-    new, parts = assumptions_digest(**base, running_costs="2")
-    assert new != assumptions_digest(**base)[0] and parts["running_costs"] == "2"
+    assert assumptions_digest(**base) == assumptions_digest(**base, network_rules={})
+    new, parts = assumptions_digest(**base, network_rules=COUNTED)
+    assert new != assumptions_digest(**base)[0] and parts["case_rules"] == COUNTED
+
+
+def test_a_link_with_a_stand_by_cost_changes_the_case_key():
+    """The opex step moves it too: an electrolyser's stored opex bar must read as out of date."""
+    from services.results.finance_case import network_rules
+
+    n = _net(**START)
+    n.generators.at["g", "start_up_cost"] = 0.0
+    n.add("Bus", "h2")
+    n.add("Link", "ely", bus0="b", bus1="h2", p_nom=10.0, committable=True)
+    assert network_rules(n) == {}
+    hourly = n.copy()
+    n.links.at["ely", "stand_by_cost"] = 50.0
+    assert network_rules(n) == COUNTED
+    hourly.links_t.stand_by_cost = pd.DataFrame({"ely": [0.0, 5.0]}, hourly.snapshots)
+    assert network_rules(hourly) == COUNTED
 
 
 def test_the_case_key_of_the_open_project_carries_the_recipe():
@@ -190,12 +210,12 @@ def test_the_case_key_of_the_open_project_carries_the_recipe():
     parts = _ic_assumptions(
         SolverConfig(), n, lock=threading.RLock(), result_df=lambda *a: None
     )[1]
-    assert parts["running_costs"] == "2"
+    assert parts["case_rules"] == COUNTED
     n.generators.at["g", "start_up_cost"] = 0.0
     parts = _ic_assumptions(
         SolverConfig(), n, lock=threading.RLock(), result_df=lambda *a: None
     )[1]
-    assert "running_costs" not in parts
+    assert "case_rules" not in parts
 
 
 def test_an_operational_gap_stored_before_the_weight_is_stale():
