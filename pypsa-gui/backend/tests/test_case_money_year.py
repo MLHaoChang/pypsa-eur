@@ -651,7 +651,7 @@ def test_the_money_part_reads_upkeep_only_where_there_is_some(ipp, monkeypatch):
     fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
     owners = [{"component": "Generator", "asset_id": "wind_farm"}]
     commercial = {"value_flows": {"asset_owners": owners}}
-    monkeypatch.setattr(case_money, "json_digest", lambda d: d)
+    monkeypatch.setattr("services.finance.investment_case_runner.json_digest", lambda d: d)
 
     def names():
         return [c[2] for c in case_money.money_years_digest(n, commercial, fin)["costs"]]
