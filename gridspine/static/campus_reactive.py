@@ -154,8 +154,10 @@ def requirement_from(profile: dict, p_ref_mw: float, pf: float | None = None, *,
         q = _entered("reactive power", q_mvar)
         words = f"{q:g} Mvar at any connection capacity"
     if code["source"] != "assumed" and q > of_code.q_limit_mvar:
-        return dataclasses.replace(of_code, clause=f"{of_code.clause}. This range governs: the entered value "
-                                                   f"({words}) is wider")
+        clause = f"{of_code.clause}. This range governs: the entered value ({words}) is wider"
+        if code["source"] == "extracted":
+            clause += ". Nobody has confirmed this range against the uploaded code yet"
+        return dataclasses.replace(of_code, clause=clause)
     document = (document or "").strip() or None
     return ReactiveRequirement(q, f"{words}, entered by hand, {document or 'no document named'}", "user", p_ref_mw,
                                document)

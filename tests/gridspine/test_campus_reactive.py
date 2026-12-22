@@ -108,10 +108,24 @@ def test_an_entered_value_replaces_a_range_the_profile_only_assumes():
     assert (req.q_limit_mvar, req.source) == (60.0, "user")
 
 
-def test_an_unconfirmed_range_of_an_uploaded_code_is_not_widened_either():
-    profile = {"q_range_demand": {"value": 0.4, "clause": "TSO 3.2", "source": "extracted"}}
-    req = requirement_from(profile, 100.0, q_mvar=60.0)
-    assert (req.q_limit_mvar, req.source) == (pytest.approx(40.0), "extracted")
+def _range(source):
+    return {"q_range_demand": {"value": 0.4, "clause": "TSO 3.2", "source": source}}
+
+
+@pytest.mark.parametrize("source", ["code", "extracted", "a word nobody knows"])
+def test_only_an_assumed_range_can_be_widened(source):
+    req = requirement_from(_range(source), 100.0, q_mvar=60.0)
+    assert (req.q_limit_mvar, req.source) == (pytest.approx(40.0), source)
+    assert "This range governs" in req.clause
+    inside = requirement_from(_range(source), 100.0, q_mvar=30.0)
+    assert (inside.q_limit_mvar, inside.source) == (30.0, "user")
+    assert "governs" not in inside.clause
+
+
+def test_an_unconfirmed_range_that_governs_says_that_nobody_confirmed_it():
+    words = "Nobody has confirmed this range against the uploaded code yet"
+    assert words in requirement_from(_range("extracted"), 100.0, q_mvar=60.0).clause
+    assert words not in requirement_from(_range("code"), 100.0, q_mvar=60.0).clause
 
 
 def test_power_factor_one_means_no_exchange():
