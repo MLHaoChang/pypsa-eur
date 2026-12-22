@@ -33,11 +33,12 @@ Scripts in `repro/`. One core, 500 draws of one week.
 
 | Template | Draw-hours | Distinct (outage state, hour) pairs | AC load flow | Worst loading | Lowest voltage |
 |---|---|---|---|---|---|
-| Data centre | 84,000 | 1,260 | 1,223 pairs in 45 s, 99.96 % of draw-hours | 87 % | 0.951 pu |
-| Hydrogen hub | 84,000 | 246 | all in 6 s | 42 % | 0.987 pu |
+| Data centre | 84,000 | 1,260 | 1,093 pairs in 45 s, 99.68 % of draw-hours | 87 % | 0.951 pu |
+| Hydrogen hub | 84,000 | 246 | 168 pairs in 6 s, 99.90 % of draw-hours | 42 % | 0.987 pu |
 
 - No solved state of these two breaks a limit. Their drafted transformers are rounded up to the next standard size, so that is expected.
-- States with the grid connection out (130 and 78 pairs) were not solved: they need the island load flow. The prototype sets inverter reactive power to 0 and leaves out the island settings.
+- Corrected after GK GridSpine's review: an earlier version counted pairs with the grid connection out as solved. They were not (130 and 78 pairs): they need the island load flow.
+- The pairs hold unit states only: no branch outages and no battery power. S4 will have more, and measures again. The prototype sets inverter reactive power to 0 and leaves out the island settings.
 - The microgrid is not measured: its import Link has no outage data, so the simulation never takes it out.
 - **Consequence 1:** on a campus, AC for every distinct state is affordable. A linear flow is not needed as a filter.
 - **Consequence 2:** a transformer fails about 0.0062 times a year (`bop.BOP_LIBRARY`). 500 one-week draws hold 9.6 years, so they would see 0.06 failures. Drawing branches would show nothing most of the time and would repeat E4-04.
