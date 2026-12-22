@@ -53,3 +53,9 @@ S9 The period view must be a real test, not the code against itself. Compare eac
 S10 In the PR body, a before/after table for all shipped staged templates and the modified case. If the diff passes about 1,500 lines, split it: engine, mix, RAM and DC 32 first, then FMECA and its readers.
 
 The PR needs a second pass, because it changes a headline figure. It needs no security review, unless a route's input or a file path changes.
+
+**2026-12-22 · Slice 1 is #3080; left for slice 2** (ruling B, S8, the FMECA part of S3, GK A2 (2) F1 on #3080).
+
+- [ ] The FMECA and the RBD panels still read `template_rbd(n)`. On a staged project they show the all-periods figure.
+- [ ] On a flat project with an inactive asset they still count that asset, while the mix and the RAM stage leave it out: 0.9945 against 0.8798 with `grid_supply` inactive on the flat data centre. On a flat network every availability figure must come from the same assets. Check that a stored common-cause group or maintenance window naming an inactive unit is still handled.
+- [ ] Test: the mix, RAM and FMECA figures of a flat network with one inactive unit are equal.

@@ -261,3 +261,17 @@ def test_the_chain_feedback_judges_the_worst_period():
         "no derate for genset_1, genset_2, genset_3, genset_4",
     ):
         assert said in got["source"], got["source"]
+
+
+def test_the_chain_feedback_names_a_unit_assumed_failed_in_any_period():
+    """The worst period is 2035; the floor and ``genset_1``'s derate rest on
+    2027, where it is assumed failed."""
+    from services.study_chain import feedback_template as FT
+
+    n = staged()
+    n.generators.loc["genset_1", "carrier"] = "unknown"
+    n.generators.loc["genset_1", "outage_rate_value"] = float("nan")
+    t = SimpleNamespace(network=n, caps={}, target=0.9, run_id="t")
+    source = FT.Template.ram(t, {}, {"round": 1})["source"]
+    assert " · worst period 2035 · " in source and "firm cover from 2027" in source
+    assert "genset_1 failed in 2027 for want of outage data" in source

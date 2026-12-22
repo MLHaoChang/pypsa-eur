@@ -77,14 +77,27 @@ def firm_row(firm: Mapping | None, run: str) -> tuple:
     return (row,)
 
 
-def _assumed(model) -> str:
-    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or ""."""
-    a = getattr(model, "assumptions", None) or {}
+def _assumed(models: Mapping) -> str:
+    """The ``(assumed <param>)`` note for a RAM result that rests on assumed values (GK A F10), or "".
+
+    ``models`` is an ``rbd.period_rbds``. Every period counts, not only the
+    worst: the floor and the derates can come from another one, so a unit
+    assumed failed is named with its periods."""
+    from services.reports.evidence import _and
+
+    failed: dict[str, list[str]] = {}
+    library = False
+    for period, model in models.items():
+        a = getattr(model, "assumptions", None) or {}
+        for name in a.get("assumed_failed") or []:
+            failed.setdefault(name, []).append(str(period))
+        library = library or bool(a.get("balance_of_plant"))
     params = [
-        f"{name} failed for want of outage data"
-        for name in a.get("assumed_failed") or []
+        f"{name} failed{'' if periods == ['ALL'] else f' in {_and(periods)}'}"
+        " for want of outage data"
+        for name, periods in failed.items()
     ]
-    if a.get("balance_of_plant"):
+    if library:
         params.append("balance-of-plant and protection library values")
     return f" (assumed {'; '.join(params)})" if params else ""
 
@@ -225,12 +238,10 @@ class Template:
             }
         ex = X.constraints_out_by_period(n_fixed, models, self.target, run)
         check = ex["check"]
-        # The headline's own diagram: a staged network's worst period.
-        model = models[check.get("period", "ALL")]
         out = {
             "ok": bool(check.get("meets_target")),
             "evaluated": 1,
-            "source": f"RAM run {run}{_periods(ex)}{_assumed(model)}",
+            "source": f"RAM run {run}{_periods(ex)}{_assumed(models)}",
             "derates": {
                 r["target"]: r["value"] for r in ex["rows"] if r["key"] == R.DERATE
             },
