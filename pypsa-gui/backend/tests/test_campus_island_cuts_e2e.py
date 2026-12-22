@@ -26,6 +26,7 @@ import threading
 import pandas as pd
 import pypsa
 import pytest
+import yaml
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
@@ -108,6 +109,7 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
 
     out = _loop(hub, rerun=lambda p: cic._rerun(p, SETTINGS))
     assert out["stopped"] == "no cut can fix what still fails"
+    assert out["note"] is None                                       # every size followed the solve
     (trial,) = out["trials"]
     bess = {r["field"]: r for r in trial["refreshed"] if r.get("unit") == "BESS"}
     assert bess["p_mw"]["from"] == pytest.approx(10.0) and bess["p_mw"]["to"] > 300.0
@@ -117,14 +119,19 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
     assert trial["verdict"] == "fails at 1 hour"
 
 
-def test_without_the_refresh_the_loop_does_not_get_there(hub, monkeypatch):
-    """The re-solved hub grows the BESS, but the campus file keeps 10 MW:
-    the rerun fails as before, so the loop proposes the same cuts again and
-    spends its trials."""
-    monkeypatch.setattr(cic, "refresh_ratings", lambda project: [])
+def test_a_typed_size_keeps_the_loop_from_getting_there_and_is_named(hub):
+    """The re-solved hub grows the BESS, but its 10 MW was typed in the campus
+    file and stays (owner decision CAMPUS-RATING-1): the rerun fails as
+    before, and the loop says which size the checks used."""
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    spec["campus"]["units"]["BESS"]["p_mw"] = {"value": 10.0, "source": "datasheet"}
+    ce.save_campus(hub, yaml.safe_dump(spec, sort_keys=False))
     out = _loop(hub, rerun=lambda p: cic._rerun(p, SETTINGS))
-    assert out["trials"][0]["refreshed"] == []
+    (kept,) = [r for r in out["trials"][0]["refreshed"] if r["unit"] == "BESS" and "kept" in r]
+    assert kept["kept"] == 10.0 and kept["solve"] > 300.0
     assert out["stopped"] != "all pass"
+    assert "“BESS” is 10 MW" in out["note"]
     left = cic.get_cuts(hub)["proposed"]
     assert {r["hour"] for r in left} == {0, 1}                      # nothing fixed in the campus check
     assert any(r["applicable"] for r in left)                       # the same cuts, again

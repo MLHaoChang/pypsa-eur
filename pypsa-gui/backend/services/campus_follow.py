@@ -194,6 +194,8 @@ def _changes(notes) -> list:
             out.append({"unit": x["id"], "added": True})
         elif x["what"] == "updated" and x["field"] in ("p_mw", "s_mva", "e_mwh"):
             out.append({"unit": x["id"], "field": x["field"], "from": x["from"], "to": x["to"]})
+        elif x["what"] == "kept" and x["field"] == "p_mw":
+            out.append({"unit": x["id"], "field": "p_mw", "kept": x["from"], "solve": x["to"]})
     return out
 
 
@@ -333,6 +335,39 @@ def _added(x, spec) -> str:
     return f"Added from the latest solve: {word} {who}. {_TYPICAL[kind]}"
 
 
+def _tie(x) -> str | None:
+    """A normally open branch: the file cannot say it is open."""
+    who = f"{'transformer' if x['section'] == 'transformers' else 'cable'} “{x['name']}”"
+    if x["what"] == "left_open":
+        return (
+            f"Left out of the campus file: the {who}, because it is normally open in the latest solve. The checks do "
+            "not cover the site with it closed."
+        )
+    if x["what"] == "counted_closed":
+        return (
+            f"The {who} is normally open in the latest solve, but the checks count it as closed. Remove it from the "
+            "campus file to check the site with it open."
+        )
+    return None
+
+
+def kept_ratings(changes) -> str | None:
+    """Why a cuts trial can keep failing: the sizes a typed value kept below
+    what the solve built for the cuts."""
+    short = [c for c in changes if "kept" in c and c["kept"] < c["solve"]]
+    if not short:
+        return None
+    each = "; ".join(
+        "“{}” is {}, the latest solve built {}".format(c["unit"], *_pair(c["kept"], c["solve"], "MW")) for c in short
+    )
+    one = len(short) == 1
+    return (
+        f"The checks used your {'size' if one else 'sizes'} from the campus file: {each}. That can be why they still "
+        f"fail. To check what the solve built, enter {'its size' if one else 'its sizes'} there and run the grid checks "
+        "again."
+    )
+
+
 def _lines(done, *, no_record, unreadable, spec) -> list:
     out = []
 
@@ -369,6 +404,9 @@ def _lines(done, *, no_record, unreadable, spec) -> list:
                 "changed with the latest solve. Check it in the campus file.",
                 True,
             )
+    for x in done.notes:
+        if text := _tie(x):
+            line(x["what"], text, True)
     for text in done.balance:
         line("balance", f"{text[0].upper()}{text[1:]}.", True)
     for group in updated:
@@ -395,6 +433,12 @@ def joined(earlier, lines) -> list:
 
 def write_lines(run_dir, lines) -> None:
     (run_dir / NOTES_FILE).write_text(json.dumps({"lines": lines}, ensure_ascii=False))
+
+
+def run_texts(project) -> list:
+    """The sentences of the project's last run, for every reader that prints
+    its verdicts."""
+    return [x["text"] for x in read_lines(ce.campus_dir(project) / "run")]
 
 
 def read_lines(run_dir) -> list:

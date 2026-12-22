@@ -19,7 +19,10 @@ TOOLS = [
         "critical hours. Returns {campus_yaml (the campus description, every "
         "value tagged measured|datasheet|assumed, or null before a draft), "
         "skipped (what the draft left out), profiles (grid codes a study can use), "
-        "settings, results, stale}. results is null before a run, else "
+        "settings, results, campus_follow, stale}. campus_follow is what the "
+        "campus file took from the latest solve at the last run and what it kept "
+        "of the user's typed values ([{kind, check, text}]): give the user every "
+        "text with check true before you quote a verdict. results is null before a run, else "
         "{selection (critical hours per investment period with their reasons), "
         "transformers (per group: unit rating now, peak S intact and N-1, "
         "required and recommended unit MVA, adequate), compensation "
@@ -76,9 +79,12 @@ TOOLS = [
         "neither bought nor costed: ask the user who owns it before assuming. "
         "pcc_tap_control (campus|grid_operator, default campus) says who moves "
         "the on-load taps of the transformers at the PCC; with grid_operator "
-        "they stay at the campus file's position. "
-        "422 without a campus file or a saved network, or for a bad "
-        "setting. Safety: execution_long_running.",
+        "they stay at the campus file's position. The run first brings the "
+        "campus file up to the latest solve and keeps what the user typed "
+        "(campus_get_study's campus_follow says what changed). "
+        "422 without a campus file or a saved network, for a bad setting, or "
+        "campus_file_behind when the file cannot follow the solve: its message "
+        "names the element and the way out. Safety: execution_long_running.",
         {
             "project_id": {"type": "string"},
             "k": {"type": "integer"},
@@ -233,9 +239,10 @@ TOOLS = [
         "campus_apply_island_cuts",
         "Apply a hub project's proposed frequency cuts as a background loop of "
         "at most 3 trials: each writes the cuts the hub solve reads, re-solves "
-        "and saves the hub through the solve queue, refreshes the sizes of the "
-        "extendable units in the campus file (p_mw, s_mva, e_mwh; every other "
-        "edit kept), and reruns the campus study, until nothing fails, nothing "
+        "and saves the hub through the solve queue, brings the campus file up "
+        "to the new solve (a value the user typed stays, a size too: the job's "
+        "note then says it can be why the checks still fail), and reruns the "
+        "campus study, until nothing fails, nothing "
         "more can be cut, or 3 trials. Returns the job record; read progress "
         "and the trials with campus_island_cuts. Show the user the proposed "
         "cuts and their estimates (campus_island_cuts) before you call it. 422 "

@@ -217,7 +217,20 @@ def island_payload(source: dict | None) -> dict | None:
         out["gfm"] = {"state": gfm.get("state"), "reason": gfm.get("reason")}
         if applied:                       # only with a record: other reports keep their evidence hash
             out["gfm"]["applied"] = applied
+    _campus_file(source, out)
     return out
+
+
+def _campus_file(source: dict, payload: dict) -> None:
+    """The campus run's sentences on its file and the solve. Only when there
+    are some, so a report without them keeps its evidence hash."""
+    lines = [x for x in source.get("campus_follow") or [] if isinstance(x, str)]
+    if lines:
+        payload["campus_follow"] = lines
+
+
+def _campus_file_disclosures(payload: dict) -> list[str]:
+    return [f"Campus file — {x}" for x in payload.get("campus_follow") or []]
 
 
 def island_tables(payload: dict, source_path: str) -> dict:
@@ -290,7 +303,7 @@ def island_disclosures(payload: dict) -> list[str]:
     elif isinstance(applied, dict):
         out.append("Islanding and control — the recommended settings were applied to the island data; "
                    "island constraints are off, so the hub solve does not read them.")
-    return out
+    return out + _campus_file_disclosures(payload)
 
 
 # ── the grid-readiness scorecard (DC grid readiness 02) ────────────────────
@@ -331,6 +344,7 @@ def grid_readiness_payload(source: dict | None) -> dict | None:
     # it keeps its evidence hash.
     if isinstance(source.get("dc_layout"), dict):
         payload["campus_layout"] = dict(source["dc_layout"])
+    _campus_file(source, payload)
     return payload
 
 
@@ -450,7 +464,7 @@ def grid_readiness_disclosures(payload: dict) -> list[str]:
             out.append(f"{head} — the campus layout is not shown: {lay['error']}.")
         elif lay.get("n1_words"):
             out.append(f"{head} — {lay['n1_words']}")
-    return out
+    return out + _campus_file_disclosures(payload)
 
 
 # ── template assumptions (metadata, never a measurement) ──────────────────

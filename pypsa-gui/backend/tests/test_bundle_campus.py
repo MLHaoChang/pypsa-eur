@@ -14,9 +14,13 @@ import zipfile
 
 from routers.projects import _BUNDLE_CAMPUS_FILES
 from services import campus_electrical_service as ce
+from services import campus_follow
 
 CAMPUS_FILES = {
     "campus_electrical/campus_input.yaml": "campus:\n  pcc: {bus: GRID}\n",
+    "campus_electrical/campus_drafted.json": '{"campus": {"pcc": {"bus": "GRID"}}}',
+    "campus_electrical/campus_input_before_update.yaml": "campus:\n  pcc: {bus: OLD}\n",
+    "campus_electrical/run/campus_follow.json": '{"lines": []}',
     "campus_electrical/campus_assets.yaml": "discount_rate: {value: 0.05, source: assumed}\n",
     "campus_electrical/run/campus_assets_used.yaml": "discount_rate: {value: 0.05, source: assumed}\n",
     "campus_electrical/run/campus_investment.csv": "need,status\ntransformer T,chosen\n",
@@ -75,6 +79,8 @@ def test_the_tuple_names_the_services_files():
         assert f"{campus_dir}/{ce.CONTINGENCY_DIR}/{name}" in _BUNDLE_CAMPUS_FILES, name
     assert f"{campus_dir}/{ce.LAYOUT_DRAFTED_FILE}" in _BUNDLE_CAMPUS_FILES
     assert f"{campus_dir}/run/{ce.LAYOUT_USED_FILE}" in _BUNDLE_CAMPUS_FILES
+    for name in (campus_follow.RECORD_FILE, campus_follow.BACKUP_FILE, f"run/{campus_follow.NOTES_FILE}"):
+        assert f"{campus_dir}/{name}" in _BUNDLE_CAMPUS_FILES, name
     assert set(_BUNDLE_CAMPUS_FILES) == set(CAMPUS_FILES)
 
 

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import RunGridChecks from './RunGridChecks'
 import { DEFAULT_SETTINGS } from '../CampusElectricalPanel'
+import { useUIStore } from '../../store/uiStore'
 
 const api = vi.hoisted(() => ({ state: vi.fn(), draft: vi.fn(), run: vi.fn() }))
 vi.mock('../../api/campusElectrical', async () => {
@@ -46,6 +47,17 @@ describe('RunGridChecks', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Run grid checks' }))
     expect(await screen.findByRole('button', { name: 'Run the solve' })).toBeTruthy()
     expect(api.run).not.toHaveBeenCalled()
+  })
+
+  it('a campus file that cannot follow the solve links to the file', async () => {
+    const message = 'The grid checks did not run. The latest solve built “genset_new” (30 MW), but it was removed from the campus file. Add it there.'
+    api.state.mockResolvedValue({ campus_yaml: 'campus: {}', settings: null })
+    api.run.mockRejectedValue({ response: { status: 422, data: { detail: { error_kind: 'campus_file_behind', message } } } })
+    mount()
+    await userEvent.click(screen.getByRole('button', { name: 'Run grid checks' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(message)
+    await userEvent.click(screen.getByTestId('campus-follow-link'))
+    expect(useUIStore.getState().panelSectionRequest).toMatchObject({ section: 'campus_file' })
   })
 
   it('any other refusal is shown as the backend said it', async () => {

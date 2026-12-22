@@ -94,11 +94,15 @@ def test_an_unchanged_hub_refreshes_nothing_when_only_the_island_settings_moved(
     assert cic.refresh_ratings(drafted_at_08) == []
 
 
-def test_a_refreshed_mva_does_not_keep_the_tag_of_the_value_it_replaces(drafted_at_08):
+def test_a_typed_mva_is_kept_with_its_size_and_tag(drafted_at_08):
+    """Owner decision CAMPUS-RATING-1: the refresh keeps a typed rating, and
+    the difference is named."""
     path = ce.campus_dir(drafted_at_08) / ce.CAMPUS_FILE
     spec = yaml.safe_load(path.read_text())
     spec["campus"]["units"]["BESS"]["s_mva"] = {"value": 13.0, "source": "datasheet"}
     ce.save_campus(drafted_at_08, yaml.safe_dump(spec, sort_keys=False))
     _resolve(drafted_at_08, bess=20.0)
-    cic.refresh_ratings(drafted_at_08)
-    assert _campus(drafted_at_08)["units"]["BESS"]["s_mva"]["source"] == "assumed"
+    refreshed = cic.refresh_ratings(drafted_at_08)
+    bess = _campus(drafted_at_08)["units"]["BESS"]
+    assert bess["s_mva"] == {"value": 13.0, "source": "datasheet"} and bess["p_mw"]["value"] == 10.0
+    assert {"unit": "BESS", "field": "p_mw", "kept": 10.0, "solve": 20.0} in refreshed

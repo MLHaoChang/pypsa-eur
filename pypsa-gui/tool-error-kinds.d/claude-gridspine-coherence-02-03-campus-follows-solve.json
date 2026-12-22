@@ -1,0 +1,3 @@
+{"kinds": {
+  "campus_file_behind": {"surface": "inline", "why": "The grid checks update the campus file from the latest solve before they run, and this file cannot take the update (a unit the user deleted, a bus it lacks, data typed for something the solve no longer builds, or a changed layout). No study ran; the message names each element and what to do in the campus file, so the assistant relays it."}
+}}

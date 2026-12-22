@@ -170,8 +170,9 @@ def refresh_ratings(project, lines: list | None = None) -> list[dict]:
     """Bring the campus file up to the re-solved hub as a campus run does
     (``campus_follow``): what the app wrote follows, what the user typed
     stays, a rating too (owner decision CAMPUS-RATING-1). Returns the unit
-    sizes that changed, ``{unit, field, from, to}`` each, and ``{unit, added:
-    True}`` per new unit; ``lines`` takes the sentences on all of it."""
+    sizes that changed, ``{unit, field, from, to}`` each, ``{unit, added:
+    True}`` per new unit, and ``{unit, field, kept, solve}`` per typed size
+    that stayed; ``lines`` takes the sentences on all of it."""
     from services import campus_electrical_service as ce
     from services import campus_follow
 
@@ -240,6 +241,8 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     read the cuts and the campus YAML (both solve inputs), they stay, and so
     does trial N, unfinished, in the history; a rerun's YAML stays with the
     campus results made from it."""
+    from services import campus_follow
+
     state = _state(project)
     new = _new_cuts(_proposed_rows(project), state["cuts"])
     if not new:
@@ -284,7 +287,9 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
         if stop_event.is_set():
             stopped = "stopped by the user"
             break
-    return {"trials": trials, "stopped": stopped, "applied": state["cuts"], "refused": refused}
+    failing = stopped in ("N reached", "no cut can fix what still fails")
+    note = campus_follow.kept_ratings(trials[-1]["refreshed"]) if failing else None
+    return {"trials": trials, "stopped": stopped, "applied": state["cuts"], "refused": refused, "note": note}
 
 
 def remove_cut(project, *, period, hour, kind, scenario="seamless") -> dict:
@@ -400,7 +405,7 @@ def _run_job(project, user_id, settings, record, project_id) -> None:
             else:
                 record.update(state="cancelled" if out["stopped"] == "stopped by the user" else "done",
                               finished_at=time.time(), stopped=out["stopped"],
-                              trials=len(out["trials"]), message=out["stopped"])
+                              trials=len(out["trials"]), message=out["stopped"], note=out["note"])
     except Exception as exc:                                    # noqa: BLE001 - recorded on the job
         logger.exception("campus island cuts job failed")
         detail = getattr(exc, "detail", None) or str(exc) or type(exc).__name__

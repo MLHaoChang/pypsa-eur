@@ -58,9 +58,15 @@ GRID_CODE_UNKNOWN = (
 
 
 def judged_against_run(project, tables: list[Table]) -> list[Table] | OutOfDate:
-    """``tables`` of the latest campus run, or ``OutOfDate`` with every cause. Raises when it cannot be told."""
+    """``tables`` of the latest campus run, or ``OutOfDate`` with every cause. Raises when it cannot be told.
+    What the campus file took from the solve, and what it kept, is one more table."""
     from services import campus_electrical_service as ce
+    from services import campus_follow
 
+    if tables and (lines := campus_follow.run_texts(project)):
+        tables = [*tables, Table(table_id="campus_file", columns=["Campus file and the latest solve"],
+                                 rows=[[x] for x in lines],
+                                 caption="What this campus run took from the solve, and what it kept of the campus file")]
     changes = ce.run_changes(project)
     if not changes:
         return tables

@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
 import { Play } from 'lucide-react'
 import { campusApi, errorText } from '../../api/campusElectrical'
+import { CampusFileLink, isCampusFileRefusal } from '../CampusFollowLines'
 import { CAMPUS_KEY, DEFAULT_SETTINGS } from '../CampusElectricalPanel'
 import { isNotSolvedRefusal, NotSolvedRefusal } from '../results/NotSolved'
 
@@ -38,6 +39,7 @@ export default function RunGridChecks({ project, again, disabled }: {
       {refusal && (isNotSolvedRefusal(refusal)
         ? <NotSolvedRefusal what="The grid checks" refusal={refusal} bare />
         : <p className="text-[11.5px] text-danger" role="alert">{refusal}</p>)}
+      {isCampusFileRefusal(refusal) && <p className="text-[11.5px]"><CampusFileLink /></p>}
     </div>
   )
 }

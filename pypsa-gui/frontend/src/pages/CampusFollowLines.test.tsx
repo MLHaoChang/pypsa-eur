@@ -57,3 +57,15 @@ it('knows the refusal, also inside a failed run’s sentence', () => {
   expect(isCampusFileRefusal('The last run failed: no solution')).toBe(false)
   expect(isCampusFileRefusal(null)).toBe(false)
 })
+
+it('one line over the cap reads (1 more), in the block and on the tile', () => {
+  render(<CampusFollowBlock lines={lines.slice(0, 6)} />)
+  expect(screen.getByRole('button', { name: '(1 more) Show all' })).toBeTruthy()
+  render(<CampusFollowTile lines={lines.slice(1)} />)
+  expect(screen.getAllByRole('button', { name: '(1 more) Show all' })).toHaveLength(2)
+})
+
+it('at the cap there is nothing to unfold', () => {
+  render(<><CampusFollowBlock lines={lines.slice(0, 5)} /><CampusFollowTile lines={lines.slice(2, 4)} /></>)
+  expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull()
+})

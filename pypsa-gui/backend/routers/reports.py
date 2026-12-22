@@ -702,6 +702,11 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         except Exception as exc:                            # noqa: BLE001 - stated as not established
             logger.info("reports: grid readiness not read: %s", exc)
             out["grid_readiness"] = {}
+    if followed := _campus_file_lines(d, project):
+        # once: in the scorecard's chapter, or the island's where there is no scorecard
+        chapter = next((out[k] for k in ("grid_readiness", "island") if out.get(k)), None)
+        if chapter is not None:
+            chapter["campus_follow"] = followed
     risk = _grid_risk_source(project, d)
     if risk is not None:
         out["grid_risk"] = risk
@@ -718,6 +723,18 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     if network is not None:
         out["network"] = network
     return out
+
+
+def _campus_file_lines(d: pathlib.Path, project: AuthorizedProject) -> list[str]:
+    """What the last campus run took from the solve and what it kept of the campus file (GridSpine coherence 02)."""
+    if not (d / "campus_electrical" / "run").is_dir():
+        return []
+    from types import SimpleNamespace
+
+    from services import campus_follow
+
+    return campus_follow.run_texts(SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
+                                                   org_id=project.org_id, id=project.uuid))
 
 
 def _grid_risk_source(project: AuthorizedProject, d: pathlib.Path) -> dict | None:

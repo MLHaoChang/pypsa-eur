@@ -35,7 +35,8 @@ const num = (v: number | 'inf' | null | undefined, digits = 4) =>
 const cost = (v: number | null) => (v === null ? '' : v.toLocaleString('en-US', { maximumFractionDigits: 0 }))
 /** One line per refreshed rating or added unit (owner: each trial lists them). */
 const refreshedText = (r: RefreshedRating) =>
-  'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
+  'kept' in r ? `${r.unit} kept at your ${num(r.kept)} MW (the solve built ${num(r.solve)} MW)`
+    : 'field' in r ? `${r.unit} ${r.field} ${num(r.from)} → ${num(r.to)}`
     : r.added ? `${r.unit} added` : `${r.unit} not added: ${r.reason}`
 /** Scenario ids in the user's words, as the island Scenarios checkboxes name them. */
 export const scenarioWords = islandScenarioLabel
@@ -152,6 +153,7 @@ export default function CampusIslandCutsSection({ name, mode = 'all', shown }: {
               : `The loop ${job.data.state === 'cancelled' ? 'was cancelled' : 'ended'}: ${job.data.stopped ?? ''}`}
         </p>
       )}
+      {job.data?.note && !isRunning && <p className="text-[12px] text-warn mt-1" data-testid="cuts-kept">{job.data.note}</p>}
 
       {data && read && data.trials.length > 0 && (
         <div className="mt-3">

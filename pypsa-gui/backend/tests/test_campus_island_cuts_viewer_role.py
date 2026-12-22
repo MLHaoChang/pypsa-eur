@@ -188,7 +188,7 @@ def _job(saved, monkeypatch, on_solve, user_id):
     _ready(saved)
     script = Script(saved, on_solve)
     monkeypatch.setattr(cic, "_queue_solve", lambda p, u, stop: script.solve(p))
-    monkeypatch.setattr(cic, "_rerun", lambda p, settings: script.rerun(p))
+    monkeypatch.setattr(cic, "_rerun", lambda p, settings, may_write: script.rerun(p))
     cic.start_apply_job(saved, user_id=user_id)
     return _wait_done(saved)
 

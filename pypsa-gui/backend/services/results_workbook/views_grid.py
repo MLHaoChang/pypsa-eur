@@ -267,6 +267,7 @@ def _grid_code(run, project) -> ViewData | None:
                         "hours, not a compliance certificate.", NO_PERIODS])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus changed since this study ran.")
+    d.notes += [x["text"] for x in state.get("campus_follow") or []]
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -313,6 +314,7 @@ def _electrical_design(run, project) -> ViewData | None:
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
         d.notes.append(f"{run.name}: the campus changed since this study ran.")
+    d.notes += [x["text"] for x in state.get("campus_follow") or []]
     cost = res.get("cost") or []
     if cost:
         periods = {str(p) for p in _periods(n)}
