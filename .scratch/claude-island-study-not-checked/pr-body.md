@@ -18,7 +18,7 @@
   "Solved" reads the saved objective and the dispatch, because a saved network drops a tank whose solved size is 0.
 - Report, Word report, workbook, Guided Control tile and the Island & ride-through table say "Not checked" with the reason and leave the cost empty. Guided's Dynamics stage is not done when no scenario was checked (M5).
 - Staged projects: `GET /island` carries `study_refusal`; the Expert run button is disabled with the sentence beside it; the run answers 422 with `error_kind: island_study_multi_period_unsupported` in the same sentence. A study stored before the project was staged no longer shows its cost.
-- In a staged project's own solve, the fuel need of each period is that period's own critical peak. Before, a tank of 2030 had to hold the load of 2035.
+- In a staged project's own solve, the fuel need is met in each period, by the tanks there in that period and for its own critical peak. Master counted all tanks together against the highest peak, so 2030 could be left short of fuel (engine gatekeeper's two-period case: 0 and 300 MWh sized on master, 100 and 200 MWh here).
 - Follow-ups filed in `.scratch/claude-island-study-not-checked/issues/`: 01, the study of a fixed plan runs the survival check (M6); 02, a critical load that is switched off still counts in the island limits (same on master).
 
 ### Before and after, every shipped template with an island sidecar
@@ -43,6 +43,7 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 
 - Staleness after a network edit is the next PR (M9). The reactive range at solved size 0 is its own PR (M7).
 - The new "Fuel on site" row is also a warning gate of the data-centre run. Where no autonomy is asked for, that gate reads "no evidence", as "Grid-forming ability" does today.
+- A critical load that is switched off still counts at its full demand in the island limits, as on master: follow-up 02.
 - Only refusals that start with a limit's engine name are reworded. Other refusals keep the engine's sentence, some with a field name in it.
 
 ### Tests
@@ -58,8 +59,8 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [ ] The description is human-written and any AI-generated content is marked. (AI-generated)
 
-Session: session_01G7qCuo1ssPUbB3Ea5rAFCs
+Session: session_01G7qCunRZ8PwwLSzTjMufqy
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCuo1ssPUbB3Ea5rAFCs
+https://claude.ai/code/session_01G7qCunRZ8PwwLSzTjMufqy
