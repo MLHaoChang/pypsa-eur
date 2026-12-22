@@ -241,3 +241,32 @@ def test_the_data_centre_s_proof_and_stress_do_not_see_a_split_connection():
     assert proofs[0] == ("fail", pytest.approx(54.6, abs=0.1))
     assert proofs[1] == ("fail", pytest.approx(proofs[0][1]))
     assert years[1] == pytest.approx(years[0]) and years[0] > 1000
+
+
+def _record(*tables, **kw):
+    payload = dict(tables[0])
+    if len(tables) == 2:
+        payload = {"mode": "stress+planning", "stress": tables[0], "planning": tables[1]}
+    return {"study": "eh_study", "report": {"sections": {"dtc": {"status": "ok", "payload": payload}}}, **kw}
+
+
+def _table(*links):
+    return {"contingencies": [{"contingency": x, "critical_unserved_mwh": 0.0} for x in links]}
+
+
+def test_a_study_from_before_that_left_a_connection_in_service_is_out_of_date():
+    """Also one without Monte Carlo figures, and one made after the correction before this one."""
+    from services.adequacy import engine_revision as R
+
+    one, two = _weak_network(), _split()
+    for made_with in ({}, {R.ENGINE_KEY: 2}):
+        assert R.outdated(_record(_table(*LINKS), **made_with), two)
+        assert R.outdated(_record(_table("import_poc"), _table(*LINKS), **made_with), two)
+        assert R.outdated(_record(_table("import_poc"), **made_with), two)  # the other link was left out
+        assert R.outdated(_record(_table("import_poc"), **made_with), _split(export=True))
+        assert R.outdated(_record(_table("import_poc"), **made_with), None)
+        assert not R.outdated(_record(_table("import_poc"), _table("import_poc"), **made_with), one)
+        assert not R.outdated({**_record(_table()), **made_with}, two)
+    assert not R.outdated(_record(_table(*LINKS), **{R.ENGINE_KEY: R.ENGINE_REVISION}), two)
+    skipped = {"study": "eh_study", "report": {"sections": {"dtc": {"status": "skipped", "payload": None}}}}
+    assert not R.outdated(skipped, two)

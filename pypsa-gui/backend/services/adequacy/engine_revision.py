@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""Which correction of the Monte Carlo a stored study was made with.
+"""Which correction of the reliability figures a stored study was made with.
 
 A study saved before a correction may hold wrong figures although nobody
 edited the network. The energy-hub study is the one study record a project
@@ -13,13 +13,18 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 3 (E4-15): the off-grid stress and sizing take out every grid
+connection at once; before, one import Link at a time. A record from before it
+that holds either is spared only when the one Link it cut is, on that network,
+the whole grid connection.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 3
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -36,8 +41,8 @@ _MC_STAGES = ("mc_certify", "front")
 
 
 def outdated(record, n=None) -> bool:
-    """Whether the energy-hub study ``record`` holds Monte Carlo figures that a
-    later correction may change. ``n`` is the network the study read
+    """Whether the energy-hub study ``record`` holds figures that a later
+    correction may change. ``n`` is the network the study read
     (``study_state.corrected_since`` checks that it still is); None when it is
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
@@ -45,9 +50,45 @@ def outdated(record, n=None) -> bool:
     made_with = record.get(ENGINE_KEY)
     if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
         return False
-    if not _has_mc_figures(record.get("report")):
+    report = record.get("report")
+    if not (isinstance(made_with, int) and made_with >= 2):
+        if _has_mc_figures(report) and not _unaffected(n):
+            return True
+    return _cut_part_of_the_grid(report, n)
+
+
+def _cut_part_of_the_grid(report, n) -> bool:
+    """Whether the off-grid stress or sizing of ``report`` may have left a grid
+    connection in service: it cut several Links one at a time, or one that is
+    not the whole grid connection of ``n``."""
+    cut = _links_cut(report)
+    if not cut:
         return False
-    return not _unaffected(n)
+    if len(cut) > 1 or n is None:
+        return True
+    from services.adequacy.dtc import islanding_cases
+
+    try:
+        cases = islanding_cases(n, cut)
+        return [c.links for c in cases if c.kind == "grid_loss"] != [tuple(cut)]
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
+def _links_cut(report) -> list[str]:
+    """The contingencies of a report's off-grid stress and sizing, which were
+    Link names before revision 3."""
+    if not isinstance(report, dict):
+        return []
+    section = (report.get("sections") or {}).get("dtc")
+    payload = section.get("payload") if isinstance(section, dict) else None
+    tables = [payload, *(payload.get(k) for k in ("stress", "planning"))] if isinstance(payload, dict) else []
+    names = [
+        str(row.get("contingency"))
+        for table in tables if isinstance(table, dict)
+        for row in table.get("contingencies") or [] if isinstance(row, dict)
+    ]
+    return list(dict.fromkeys(names))
 
 
 def corrected_fields(payload) -> dict:
