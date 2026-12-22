@@ -26,6 +26,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.readback import pack as RB
 from gridspine.readback.pack import read_manifest
 from gridspine.schema.contracts import QUOTED_CHARS, ContractError, quoted
+from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
 from gridspine.static.parallel import Stopped
 from tests.gridspine.test_campus_island_frequency_driver import campus_spec, write_run
 from tests.gridspine.test_campus_psse_driver import PLANT, THREE
@@ -420,6 +421,17 @@ def test_the_run_writes_the_cases_from_its_own_hours_and_they_read_back(tmp_path
     # no path and no project of the run is in any file of the pack
     for f in (b0.path / PP.SUBDIR).iterdir():
         assert str(tmp_path) not in f.read_text(encoding="utf-8"), f.name
+
+
+def test_an_hour_carries_the_runs_island_rows_when_it_has_them(tmp_path):
+    """They say which gensets run in the hour (``cold_gensets``)."""
+    run = _run(tmp_path)
+    hourly = pd.read_csv(run / "campus_hourly.csv", dtype={"unit_id": str})
+    got = D._dispatch_hours(run, {"b": (2030, 1)}, hourly)["b"].unit_rows
+    assert set(got["hour"]) == {1} and list(got["unit_id"]) == ["GEN1", "UPS1"]
+    for table in (ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV):
+        (run / table).unlink()
+    assert D._dispatch_hours(run, {"b": (2030, 1)}, hourly)["b"].unit_rows is None
 
 
 def _tree(root):
