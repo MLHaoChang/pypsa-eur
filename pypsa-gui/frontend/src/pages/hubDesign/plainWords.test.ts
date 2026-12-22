@@ -169,4 +169,9 @@ describe('plainReason (issue 19, RAW-NAMES-1)', () => {
     // a name the reader must type stays as written
     expect(plainReason('Type `reserve_margin` or "p_nom_max" in the field')).toBe('Type `reserve_margin` or "p_nom_max" in the field')
   })
+  it('reads the links the sweep leaves out (coherence issue 15)', async () => {
+    const { plainReason } = await import('./plainWords')
+    expect(plainReason('no Class-B Link evaluated; not evaluated: grid_import (no capacity in this plan: the solve built none, or it has not been solved); Old tie (not active in any period); spare (no capacity entered)'))
+      .toBe('no links that carry the outage risk evaluated; not evaluated: Grid import (no capacity in this plan: the solve built none, or it has not been solved); Old tie (not active in any period); spare (no capacity entered)')
+  })
 })
