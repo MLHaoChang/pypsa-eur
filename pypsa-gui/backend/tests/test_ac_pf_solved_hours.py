@@ -99,6 +99,25 @@ def test_reading_does_not_change_the_record():
     pd.testing.assert_frame_equal(state["ac_pf_results"]["lines_t.p0"], before)
 
 
+@pytest.mark.parametrize(
+    "rows", [None, "ab", [{"ok": True}], [{"ok": True}] * 3, {0: 1, 1: 2}]
+)
+def test_a_record_that_does_not_fit_the_hours_counts_as_not_solved(rows):
+    snaps = pd.RangeIndex(2)
+    state = {"ac_pf_convergence_list": rows}
+    table = pd.DataFrame({"L": [1.0, 2.0]})
+    assert solved_hours.mask(table, "lines_t.p0", state, snaps)["L"].isna().all()
+    assert solved_hours.summary(state, snaps) == {
+        "total": 2,
+        "solved": 0,
+        "left_out": [],
+    }
+
+
+def test_what_is_not_a_table_is_handed_back():
+    assert solved_hours.mask(None, "lines_t.p0", {}, pd.RangeIndex(2)) is None
+
+
 def test_the_optimisations_own_tables_keep_every_hour():
     n = _two_buses([60, 120], 2)
     state = _solve(n)

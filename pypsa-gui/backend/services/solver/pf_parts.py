@@ -83,7 +83,7 @@ def solve(network, pf) -> tuple[object, list[dict]]:
 
 def _copy_outputs(source, target) -> None:
     for c in target.components:
-        if c.static.empty or c.list_name == "sub_networks":
+        if c.list_name == "sub_networks":
             continue
         d = c.defaults
         for attr in d.index[

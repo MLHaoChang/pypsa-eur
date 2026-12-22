@@ -40,11 +40,7 @@ def flags(state, snapshots) -> np.ndarray:
 
 def mask(df, key: str, state, snapshots):
     """The AC table ``key`` ('lines_t.p0') with the hours without a solution missing."""
-    if (
-        not isinstance(df, pd.DataFrame)
-        or df.empty
-        or key.rpartition(".")[2] in _NOT_THE_FLOWS
-    ):
+    if not isinstance(df, pd.DataFrame) or key.rpartition(".")[2] in _NOT_THE_FLOWS:
         return df
     ok = flags(state, snapshots)
     if ok.all():
