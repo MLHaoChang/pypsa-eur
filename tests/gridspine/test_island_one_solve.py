@@ -284,6 +284,16 @@ def test_a_relay_on_a_branch_without_a_source_behind_it_sees_nothing():
     assert r.bypass_ka == pytest.approx(r.fault_total_ka, rel=1e-9) and "away" not in r.detail
 
 
+def test_a_relay_in_a_part_the_fault_does_not_reach_sees_nothing():
+    camp = build_campus(feeder([relay("R", "F2", "A", 0.01)]))
+    net = copy.deepcopy(camp.net)
+    net.line.loc[net.line["name"] == "F1", "in_service"] = False      # B and C, with the battery at B, on their own
+    r = the_relay(dataclasses.replace(camp, net=net))
+    own = 22.0 / (SQ3 * UN)
+    assert r.relay_ka == 0.0 and r.verdict == BLIND
+    assert r.fault_total_ka == pytest.approx(own, rel=1e-9) and r.bypass_ka == pytest.approx(own, rel=1e-9)
+
+
 def test_in_a_loop_the_direction_is_named_as_not_judged():
     spec = feeder([relay("R", "F1", "C", 0.1)], b_unit=None)["campus"]
     spec["cables"]["F3"] = cable("A", "C", 1.0)
