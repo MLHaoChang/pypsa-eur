@@ -36,7 +36,7 @@ def _first(words: list[str], every: bool = False) -> str:
 
 def number(v: float) -> str:
     """"1,234.5": thousands separated, at most two decimals (more for an amount below 1)."""
-    if v and abs(v) < 1:
+    if abs(v) < 1:
         return f"{v:.3g}"
     return f"{v:,.2f}".rstrip("0").rstrip(".")
 
