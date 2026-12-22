@@ -74,6 +74,7 @@ unsolved network, a description that does not build, and bad settings are
 """
 import contextlib
 import contextvars
+import functools
 import io
 import hashlib
 import json
@@ -1399,6 +1400,32 @@ def _grid_code_changed(project, d: Path) -> bool:
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
+#: The note of a result from before two links that may be one connection were looked for.
+UNSTATED_NOT_RECORDED = ("The project does not say whether two of its links are one connection, and this campus run is "
+                         "from before that was checked: rerun the campus study.")
+
+
+@functools.lru_cache(maxsize=64)
+def _unstated_in_run(run: Path, network_sha256: str, campus_sha256: str) -> bool:
+    """``cs.run_unstated`` found a pair; kept per run, network and campus file (the two digests)."""
+    with _netcdf_lock():
+        return bool(cs.run_unstated(run))
+
+
+def unstated_not_recorded(run: Path) -> bool:
+    """The run has two links that may be one connection and does not say so: its results are from before the
+    check, so a pass among them does not count. Reads the project once per run."""
+    if not (run / cs.CAMPUS_MANIFEST).is_file():
+        return False
+    m = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+    if m.get(cs.UNSTATED) or not m.get("network_path"):
+        return False
+    nc = Path(m["network_path"])                           # a changed or missing project is out of date by itself
+    if not nc.is_file() or _file_digest(nc) != m.get("network_sha256"):
+        return False
+    return _unstated_in_run(run, m["network_sha256"], m.get("campus_sha256"))
+
+
 def _stale(project, d: Path) -> bool:
     manifest = d / "run" / cs.CAMPUS_MANIFEST
     campus = d / CAMPUS_FILE
@@ -1418,7 +1445,7 @@ def _stale(project, d: Path) -> bool:
         *_background_pins(project, d),
         *_contingency_pins(project, d),
         _layout_pin(project, d),
-    ])
+    ]) or unstated_not_recorded(manifest.parent)
 
 
 def _layout_record(path: Path) -> str:

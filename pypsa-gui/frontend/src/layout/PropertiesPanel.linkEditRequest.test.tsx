@@ -81,3 +81,19 @@ describe('a Link edit asked for before the schema loads', () => {
     expect(screen.queryByTestId('link-edit-loading')).toBeNull()
   })
 })
+
+describe("a Link's Physical connection", () => {
+  it('offers the texts the other links have, once each, and not its own', async () => {
+    schemaState.ready = true
+    useUIStore.setState({ currentProject: 'Demo' })
+    useUIStore.getState().requestPropertiesEdit({ type: 'Link', name: 'grid_import' })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    const link = (name: string, physical_connection: string | null) => ({ ...(LINK as object), name, physical_connection })
+    qc.setQueryData(nk('Demo', 'links'), [link('grid_import', 'mine'), link('a', 'cable 2'), link('b', ' cable 1'),
+      link('c', 'cable 1'), link('d', null), link('e', '')])
+    render(<QueryClientProvider client={qc}><LinkCard link={LINK} mode="detail" onRename={() => {}} /></QueryClientProvider>)
+    const field = await screen.findByLabelText(/Physical connection/) as HTMLInputElement
+    const offered = document.getElementById(field.getAttribute('list')!)!
+    expect([...offered.querySelectorAll('option')].map(o => o.value)).toEqual(['cable 1', 'cable 2'])
+  })
+})

@@ -21,6 +21,9 @@ from gridspine.drivers.campus_study import (
     COMPLIANCE_INVESTED_CSV,
     INVESTED_YAML,
     PLANNING_CSV,
+    SPLIT_CHECKS,
+    SPLIT_FAIL_NOTE,
+    SPLIT_FAULT_NOTE,
     STRENGTH_CSV,
     UNSTATED,
     draft_from_project,
@@ -28,6 +31,7 @@ from gridspine.drivers.campus_study import (
     planning_campus,
     prepare_campus,
     rank_campus,
+    run_unstated,
     size_campus,
     strength_campus,
 )
@@ -40,8 +44,10 @@ from gridspine.producers.campus import (
     draft_campus,
     links_of,
     unstated_connections,
+    unstated_reason,
 )
 from gridspine.schema.contracts import ContractError
+from gridspine.static.contingency_set import unit_contingencies
 
 ONE = "grid connection"
 
@@ -76,6 +82,7 @@ def plant(texts=(ONE, ONE), site_kv=110.0, load=0.0):
 
 def run(tmp_path, n, spec=None):
     """Prepare, rank and size ``n``'s campus; the draft's own when ``spec`` is None."""
+    tmp_path.mkdir(exist_ok=True)
     nc = tmp_path / "network.nc"
     n.export_to_netcdf(str(nc))
     spec = spec or draft_from_project(nc).spec
@@ -139,7 +146,8 @@ def test_one_text_on_links_between_different_buses_is_refused_by_name():
     n.add("Bus", "far", v_nom=110.0)
     n.add("Link", "other", bus0="poi", bus1="far", p_nom=5.0)
     n.links.loc["other", PHYSICAL_CONNECTION] = ONE
-    with pytest.raises(ContractError, match="grid_import.*grid_export.*other.*same two electrical buses"):
+    with pytest.raises(ContractError, match="“grid_import”, “grid_export” and “other” have the same “Physical connection”, "
+                                            "“grid connection”, but do not join the same two electrical buses"):
         draft_campus(n)
 
 
@@ -180,8 +188,19 @@ def test_the_open_tie_rating_counts_one_connection_once():
 def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
     d = draft_campus(plant(texts))
     assert len(d.spec["campus"]["cables"]) == 2
-    (line,) = [s for s in d.skipped if "opposite directions" in s]
-    assert "grid_export" in line and "grid_import" in line and "Physical connection" in line
+    assert [s for s in d.skipped if "opposite directions" in s] == [
+        "The project does not say whether the links “grid_export” and “grid_import” are one connection. They join the "
+        "same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If "
+        "they are two, give each a different text. Then select “Draft again” under Campus file."]
+
+
+@pytest.mark.parametrize("pairs", [2, 5, 6])
+def test_the_reason_names_five_pairs_once_each_and_counts_the_rest(pairs):
+    found = {f"{side}{i}": [f"a{i}", f"b{i}"] for i in range(pairs) for side in "xy"}
+    why = unstated_reason(found)
+    assert why.count("does not say whether") == min(pairs, 5) and why.startswith("the project does not say whether")
+    assert ("And 1 more. The links of each pair join" in why) == (pairs == 6)
+    assert why.count("“a1” and “b1”") == 1 and ("“a5”" in why) is False
 
 
 def test_opposite_links_stated_as_two_connections_and_parallel_links_are_taken_as_drawn():
@@ -197,15 +216,17 @@ def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
     check_connections(plant(("a", "b")), two)
     check_connections(plant(), one)
     check_connections(plant(texts=None), two)             # an old project and its old file
-    with pytest.raises(ContractError, match="as one connection.*draft the campus again"):
+    with pytest.raises(ContractError, match="“grid_import” and “grid_export” the same “Physical connection”, but the campus file "
+                                            "draws them as separate connections: “.*” and “.*”. Select “Draft again” under"):
         check_connections(plant(), two)
     for texts in (("a", "b"), None):
-        with pytest.raises(ContractError, match="no longer gives them the same 'Physical connection'.*draft the campus again"):
+        with pytest.raises(ContractError, match="“grid_import” and “grid_export” as one connection, “GRID_CONNECT”, but the "
+                                                "project no longer gives them the same “Physical connection”. Select"):
             check_connections(plant(texts), one)
 
 
 def test_a_run_of_an_out_of_date_campus_file_is_refused(tmp_path):
-    with pytest.raises(ContractError, match="draft the campus again"):
+    with pytest.raises(ContractError, match="Select “Draft again” under Campus file"):
         run(tmp_path, plant(), spec=draft_campus(plant(("a", "b"))).spec)
 
 
@@ -249,22 +270,66 @@ def test_a_site_without_a_load_gets_its_strength(tmp_path):
     assert table["islanding_outages"].astype(str).str.contains("GRID").all()     # its one connection
 
 
+REASON = "the project does not say whether the links “grid_export” and “grid_import” are one connection"
+
+
 @pytest.mark.parametrize("kv", [110.0, 20.0])
 @pytest.mark.parametrize("load", [0.0, 5.0])
-def test_a_connection_that_may_be_two_halves_is_not_judged(tmp_path, kv, load):
+def test_no_case_passes_on_a_connection_that_may_be_two_halves(tmp_path, kv, load):
     """The same two links without the field, as in every project saved before it."""
-    out = run(tmp_path, plant(texts=None, site_kv=kv, load=load))
-    s = planning_campus(out)
-    got = verdicts(out)
-    # The flow splits over the two in every case: on the 20 MW cable the loss of a unit would "fail", over
-    # two transformers "pass" on half the flow. Neither says anything of the site.
-    assert len(got) == 4 and set(map(tuple, got.values())) == {("not_judged",)}
-    assert (s["verdict"], s["failures"]) == ("incomplete", 0)
-    assert sorted(r["contingency_id"] for r in s["not_judged"]) == sorted(got)
-    assert all("Physical connection" in r["reason"] for r in s["not_judged"])
+    drawn, stated = run(tmp_path / "a", plant(texts=None, site_kv=kv, load=load)), run(
+        tmp_path / "b", plant(("a", "b"), site_kv=kv, load=load))
+    s, two = planning_campus(drawn), planning_campus(stated)
+    a, b = pd.read_csv(drawn / PLANNING_CSV), pd.read_csv(stated / PLANNING_CSV)
+    assert len(a) == len(b) and set(a["verdict"]) <= {"fail", "not_judged"}
+    # each fail of the same campus stated as two stays a fail, each pass is not judged; both say why
+    assert (a["verdict"] == b["verdict"].replace("pass", "not_judged")).all()
+    fails = a["verdict"] == "fail"
+    assert a.loc[~fails, "note"].str.startswith(f"Not judged: {REASON}").all()
+    assert a.loc[fails, "note"].str.contains(f"may cause this fail: {REASON}").all()
+    assert (s["failures"], s["not_judged"]) == (two["failures"], int((~fails).sum()))
+    assert s["verdict"] == ("fail" if fails.any() else "incomplete") and REASON in s[UNSTATED]["reason"]
+    assert s[UNSTATED]["links"] == ["grid_export", "grid_import"]
+    assert not {"not_judged", UNSTATED} & set(two)
     json.dumps(s)
-    table = pd.read_csv(out / PLANNING_CSV)
-    assert table.loc[table["verdict"] == "not_judged", "note"].str.contains("opposite directions").all()
+
+
+def import_plant(texts, kv):
+    """GK's case: a load of 140 MW, wind of 60 MW, an import of 80 MW over links of 90 and 100 MW."""
+    n = plant(texts, site_kv=kv, load=140.0)
+    n.links.loc[["grid_import", "grid_export"], "p_nom"] = [90.0, 100.0]
+    n.generators_t.p["wind"], n.storage_units_t.p["bess"] = 60.0, 0.0
+    n.generators_t.p["market"] = 80.0
+    n.links_t.p0["grid_import"], n.links_t.p0["grid_export"] = 80.0, 0.0
+    n.links_t.p1 = -n.links_t.p0
+    return n
+
+
+@pytest.mark.parametrize("kv", [110.0, 20.0])
+@pytest.mark.parametrize(("texts", "verdict"), [(None, "not_judged"), ((ONE, ONE), "fail"), (("a", "b"), "pass")])
+def test_the_loss_of_the_wind_farm_never_passes_on_two_halves(tmp_path, kv, texts, verdict):
+    """140 MW on one connection of 100 MW fails; on two halves it "passes" with the backup of one half by the other."""
+    out = run(tmp_path, import_plant(texts, kv))
+    planning_campus(out)
+    assert verdicts(out)["WIND"] == [verdict]
+
+
+def test_an_imported_list_passes_no_case_on_two_halves(tmp_path):
+    out = run(tmp_path, plant(texts=None, site_kv=20.0))
+    listed = unit_contingencies(pd.DataFrame({"kind": ["res"], "bus": ["POI"]}, index=["WIND"])).assign(contingency_id="TSO_1")
+    s = planning_campus(out, contingencies=listed)
+    assert set(verdicts(out)) == {"TSO_1"} and "pass" not in verdicts(out)["TSO_1"] and s["verdict"] != "pass"
+
+
+def test_a_run_prepared_before_the_pair_was_recorded_is_not_judged_either(tmp_path):
+    out = run(tmp_path, import_plant(None, 20.0))
+    m = json.loads((out / CAMPUS_MANIFEST).read_text())
+    recorded = m.pop(UNSTATED)
+    (out / CAMPUS_MANIFEST).write_text(json.dumps(m))
+    assert run_unstated(out) == recorded
+    size_campus(out)
+    assert loading(out)[0]["status_as_is"] == "unknown"
+    assert planning_campus(out)["not_judged"]
 
 
 def test_two_connections_stated_as_two_are_judged_as_drawn(tmp_path):
@@ -279,17 +344,31 @@ def loading(out, name=COMPLIANCE_CSV):
 
 
 def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(tmp_path):
-    """Each half carries part of the one unit's flow, so its loading is no evidence; the other rows stay judged."""
-    out = run(tmp_path, plant(texts=None, site_kv=20.0))
+    """Each half carries part of the one unit's flow, so its loading is no evidence, nor is any row that rests on it."""
+    out = run(tmp_path, import_plant(None, 20.0))
     row, rest = loading(out)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
     assert "Physical connection" in row["detail"]
-    assert (rest["status_as_is"] == "pass").any()
+    judged = rest.index.difference(SPLIT_CHECKS)
+    assert set(judged) == {"pcc_voltage", "switchgear"} and rest.at["pcc_voltage", "status_as_is"] == "pass"
+    assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_as_is"])
+    assert SPLIT_FAULT_NOTE in rest.at["switchgear", "detail"]
     invest_campus(out)
     row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
     assert "Physical connection" in row["detail"] and "Physical connection" in row["detail_with_measures"]
-    assert (rest["status_with_measures"] == "pass").any()
+    assert rest.at["pcc_voltage", "status_with_measures"] == "pass"
+    assert "pass" not in set(rest.loc[rest.index.intersection(SPLIT_CHECKS), "status_with_measures"])
+
+
+def test_an_overload_of_a_possible_half_stays_a_fail_with_the_reason(tmp_path):
+    n = plant(texts=None, site_kv=20.0)
+    spec = draft_campus(n).spec
+    for tr in spec["campus"]["transformers"].values():
+        tr["sn_mva"]["value"] = 16.0
+    row, _ = loading(run(tmp_path, n, spec=spec))
+    assert row["status_as_is"] == "fail" and row["detail"].startswith(f"{SPLIT_FAIL_NOTE}{REASON}")
+    assert row["status_with_measures"] != "pass"
 
 
 @pytest.mark.parametrize("texts", [(ONE, ONE), ("a", "b")])

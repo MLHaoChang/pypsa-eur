@@ -218,6 +218,23 @@ def test_a_run_from_before_the_q_curve_table_says_it_was_not_computed(hub):
     assert ce.get_state(hub)["results"]["ibr_q_curve_not_computed"] is False
 
 
+def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeypatch):
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    run = ce.campus_dir(hub) / "run"
+    assert not ce.get_state(hub)["stale"] and not ce.unstated_not_recorded(run)
+    pair = {"C1": ["grid_export", "grid_import"]}
+    asked = []
+    monkeypatch.setattr(ce.cs, "run_unstated", lambda r: asked.append(r) or pair)
+    ce._unstated_in_run.cache_clear()
+    assert ce.get_state(hub)["stale"] and ce.get_state(hub)["stale"]
+    assert asked == [run]                                     # the project is read once per run
+    m = json.loads((run / ce.cs.CAMPUS_MANIFEST).read_text())
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({**m, ce.cs.UNSTATED: pair}))
+    assert not ce.get_state(hub)["stale"]                     # it says so itself: its passes are already "not judged"
+    ce._unstated_in_run.cache_clear()
+
+
 def test_results_turn_stale_when_the_campus_changes(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     ce.run(hub, {"k": 1})

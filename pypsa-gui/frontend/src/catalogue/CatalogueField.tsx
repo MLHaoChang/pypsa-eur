@@ -184,12 +184,14 @@ export interface CatalogueFieldProps {
   depth?: CatalogueDepth
   /** The asset type's plain name, for "Unusual for <asset type>". */
   typeName?: string
+  /** Texts a text field offers while typing. */
+  suggest?: readonly string[]
   /** The derived value as stored (a derived field is shown, never typed). */
   derivedValue?: unknown
 }
 
 export function CatalogueField({
-  spec, entry, fs, set, carriers, buses, provenance, series, onCheck, depth, typeName, derivedValue,
+  spec, entry, fs, set, carriers, buses, provenance, series, onCheck, depth, typeName, derivedValue, suggest,
 }: CatalogueFieldProps) {
   const k = spec.key
   const label = entry?.plain_name ?? spec.label
@@ -216,7 +218,7 @@ export function CatalogueField({
     : spec.kind === 'bus' ? <BusSelect k={k} fs={fs} set={set} buses={buses} tip={help} label={label} badge={entry ? badge : undefined} />
     : spec.kind === 'carrier' ? <CarrierGroupSelect k={k} fs={fs} set={set} carriers={carriers} tip={help}
         label={entry?.plain_name} badge={entry ? badge : undefined} />
-    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} />
+    : spec.kind === 'text' ? <TxtInput label={label} k={k} fs={fs} set={set} tip={help} badge={entry ? badge : undefined} suggest={suggest} />
     : spec.kind === 'enum' ? <EnumInput spec={spec} label={label} help={help} plain={entry?.options_plain} fs={fs} set={set} badge={badge} />
     : <NumInput label={s ? `Constant ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} k={k} fs={fs} set={set}
         unit={visibleUnit(spec.unit_display)}

@@ -935,6 +935,10 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
 
   const { data: carriers = [] } = useQuery({ queryKey: nk(currentProject, 'carriers'), queryFn: networkApi.getCarriers, staleTime: 60_000 })
   const { data: buses = [] }    = useQuery({ queryKey: nk(currentProject, 'buses'),    queryFn: networkApi.getBuses,    staleTime: 30_000 })
+  const { data: links = [] } = useQuery({ queryKey: nk(currentProject, 'links'), queryFn: networkApi.getLinks })
+  // The other links' Physical connection texts: the same text on two links makes them one connection.
+  const connections = [...new Set((links as Link[]).filter(l => l.name !== link.name)
+    .map(l => (l.physical_connection ?? '').trim()).filter(Boolean))].sort()
   // template-e2e 02: the import links as the server selects them for the connection limit (any rule).
   const importLinkNames = new Set(useConnectionLimit()?.links ?? [])
   // S1c: the fields come from the asset schema (services/asset_schema/fields.py).
@@ -1126,7 +1130,7 @@ export function LinkCard({ link, onRename, mode = 'card', title }: {
         <AssetFieldsEdit suggestions
           schema={schema} fs={form} set={setForm} current={asset} provenance={provenance} series={series}
           focusField={focusField}
-          carriers={carriers as Carrier[]} buses={buses as Bus[]}
+          carriers={carriers as Carrier[]} buses={buses as Bus[]} suggest={{ physical_connection: connections }}
           onCheck={{ p_nom_extendable: autofillNomMin('p_nom', 'p_nom_min') }}
           after={{
             // template-e2e 02: one value, two views.

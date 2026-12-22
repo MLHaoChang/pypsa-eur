@@ -87,10 +87,11 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
 
-it('a cable that stands for several links lists each by name, never by its file key', () => {
+it('a cable that stands for several links names them on one line that is not edited, never by its file key', () => {
   const tree = { campus: { cables: { GRID: { from_bus: 'GRID', pypsa_names: ['grid_import', 'grid_export'] } } } }
-  render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
-  expect(screen.getByText('Links of this connection')).toBeTruthy()
-  expect((screen.getByLabelText('Link 2') as HTMLInputElement).value).toBe('grid_export')
+  const { container } = render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('grid_import, grid_export').closest('p')!.textContent).toBe('Links of this connection: grid_import, grid_export')
+  expect(container.querySelectorAll('input')).toHaveLength(1)
+  expect(screen.queryByRole('button')).toBeNull()
   expect(document.body.textContent).not.toMatch(/pypsa_names/)
 })

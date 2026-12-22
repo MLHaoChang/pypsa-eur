@@ -435,10 +435,10 @@ LINK: tuple[FieldSpec, ...] = (
               "process_flexible (it can stop and catch up from inventory) or deferrable (it shifts within the "
               "day).", kind="enum", options=("safety", "process_critical", "process_flexible", "deferrable"),
               reveal_when={"eh_process": True}),
-    FieldSpec("physical_connection", "identity", "Physical connection", "The cable or transformer this link is part "
-              "of. Links with the same text are one connection, such as the import and the export link of one grid "
-              "connection: the campus is drafted with one cable for them, and an outage takes them all. Give each "
-              "link a text of its own when they are separate connections. The solve does not read this.",
+    FieldSpec("physical_connection", "identity", "Physical connection", "The cable or transformer that this link is "
+              "part of. Links with the same text are one connection, for example the import and the export link of one "
+              "grid connection. The campus is drafted with one cable for them, and an outage takes them all. Give links "
+              "that are separate connections a different text each. This does not change the solve.",
               kind="text"),
     FieldSpec("p_nom", "size", "Capacity", "Rating on the input side (bus0). With extendable ticked, the existing "
               "capacity the optimiser starts from.", "MW", "MW", depth="essentials"),

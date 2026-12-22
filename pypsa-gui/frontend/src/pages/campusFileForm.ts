@@ -35,7 +35,6 @@ const LABELS: Record<string, string> = {
 const SINGULAR: Record<string, string> = {
   buses: 'Bus', cables: 'Cable', lines: 'Line', transformers: 'Transformer', units: 'Unit', loads: 'Load',
   compensation: 'Compensation device', series_capacitors: 'Series capacitor', params: 'Parameter',
-  pypsa_names: 'Link',
 }
 export const itemLabel = (listKey: string, index: number): string => `${SINGULAR[listKey] ?? 'Item'} ${index + 1}`
 

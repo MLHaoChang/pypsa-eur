@@ -180,7 +180,7 @@ import yaml
 from gridspine.ingest.campus import Campus, build_campus
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, check_connections, draft_campus, is_solved, period_weightings, rated_mva,
-    unit_id_by_pypsa_name, units_by_pypsa_name, unstated_connections,
+    unit_id_by_pypsa_name, units_by_pypsa_name, unstated_connections, unstated_reason,
 )
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
@@ -227,6 +227,12 @@ CAMPUS_YAML = "campus.yaml"
 CAMPUS_MANIFEST = "campus_manifest.json"
 #: Its key for ``unstated_connections``, written only when there are any.
 UNSTATED = "unstated_connections"
+#: The compliance checks whose result rests on how the flow splits over the two links of such a pair.
+SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor")
+#: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
+UNJUDGED_NOTE = "Not judged: "
+SPLIT_FAIL_NOTE = "The split of the flow over two links may cause this fail: "
+SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
 DEFAULT_K = 3
@@ -391,22 +397,46 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     return {"periods": periods, "units": manifest["units"], "hours_per_period": manifest["hours_per_period"]}
 
 
-def _loading_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
-    """The compliance table with ``transformer_loading`` unknown when the run
-    has a transformer that may be half of a connection (``unstated_connections``):
-    each half carries part of the flow of the one real unit."""
-    unstated = json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text()).get(UNSTATED, {})
-    trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
-    why = "; ".join(dict.fromkeys(w for eid, w in unstated.items() if eid in trafos))
-    if not why:
+def run_unstated(run_dir) -> dict:
+    """The run's ``unstated_connections``, the one answer every stage uses:
+    what the run recorded, else (a run prepared before it was recorded) what
+    the project it was prepared from says. {} when there is none."""
+    run_dir = Path(run_dir)
+    recorded = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text()).get(UNSTATED)
+    if recorded:
+        return recorded
+    try:
+        n = _unchanged_project(run_dir)
+    except ContractError:                     # changed since: the run is out of date, and the stages that need it refuse
+        return {}
+    return unstated_connections(n, _run_campus_spec(run_dir))
+
+
+def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
+    """The compliance table with no pass that rests on how the flow splits
+    over two links that may be one connection (``run_unstated``): such a pass
+    reads "unknown" with the reason, a fail stays with the reason added.
+    ``transformer_loading`` rests on it when a transformer may be a half;
+    ``pcc_voltage`` does not (the grid source holds that bus), nor does
+    ``switchgear`` (two in parallel give the higher fault level)."""
+    unstated = run_unstated(run_dir)
+    if not unstated:
         return compliance
-    out = compliance.copy()
-    row = out["check"] == "transformer_loading"
-    for side in ("", "_with_measures"):
-        status, detail = f"status{side or '_as_is'}", f"detail{side}"
-        out.loc[row, status] = "unknown"
-        if detail in out:
-            out.loc[row, detail] = why
+    trafos = _run_campus_spec(run_dir)["campus"].get("transformers") or {}
+    out, why = compliance.copy(), unstated_reason(unstated)
+    judged = out["check"].isin(c for c in SPLIT_CHECKS if c != "transformer_loading" or set(unstated) & set(trafos))
+    both = ["status_as_is", "status_with_measures"]
+    # The table as is has one detail for both statuses; the invested one has a detail for each.
+    details = {"detail": both[:1], "detail_with_measures": both[1:]} if "detail_with_measures" in out else {"detail": both}
+    for detail, statuses in details.items():
+        out[detail] = out[detail].fillna("").astype(object)
+        for i in out.index[judged | (out["check"] == "switchgear")]:
+            was, said = set(compliance.loc[i, statuses]), out.at[i, detail]
+            if not judged[i]:
+                out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
+            elif was & {"pass", "fail"}:
+                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why} {said}".strip()
+    out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
 
 
@@ -928,7 +958,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
     )
-    compliance = _loading_not_judged(run_dir, compliance)
+    compliance = _compliance_not_judged(run_dir, compliance)
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1065,7 +1095,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
                  pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
                  period_years=manifest.get("period_weightings"), **hooks)
     build_campus(out["spec"])                                # the invested file must build before it is written
-    out["compliance"] = _loading_not_judged(run_dir, out["compliance"])
+    out["compliance"] = _compliance_not_judged(run_dir, out["compliance"])
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
@@ -2073,8 +2103,8 @@ STRENGTH_GROUPS_CSV = "campus_strength_groups.csv"
 IBR_KINDS = ("pv", "wind", "fuel_cell", "bess", "ups")
 #: Per-case verdicts in ``campus_planning.csv``.
 PLANNING_CASE_FAIL, PLANNING_CASE_PASS = "fail", "pass"
-#: A case of a campus the check cannot judge as drawn
-#: (``producers.campus.unstated_connections``): neither a pass nor a fail.
+#: A case that would pass on a campus with two links that may be one
+#: connection (``run_unstated``): neither a pass nor a fail.
 PLANNING_CASE_NOT_JUDGED = "not_judged"
 #: Summary verdicts: "not_evaluated" when nothing was screened, and
 #: "incomplete" when a contingency was left out or not judged; neither is a pass.
@@ -2171,9 +2201,11 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     elements (with their line numbers) are carried into the summary, and the
     verdict is then never "pass" (fail closed). ``source`` names the list in
     the summary's ``source``. While the project does not say whether opposite
-    links are one connection (``unstated_connections``), the flow splits over
-    the two in every case, so every case reads "not_judged" with the reason,
-    listed in the summary's ``not_judged``."""
+    links are one connection (``run_unstated``), the flow splits over the two
+    in every case: a case that would pass reads "not_judged" with the reason
+    in its note (their count is the summary's ``not_judged``), a fail stays a
+    fail with the reason added, and the summary's ``unstated_connections``
+    holds the ``reason`` and the first pair's ``links``."""
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static.contingency import BaseCaseNotConverged
     from gridspine.static.contingency_set import branch_contingencies, unit_contingencies
@@ -2181,8 +2213,9 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
 
     run_dir = Path(run_dir)
     grid_code = load_grid_code(profile, extra_dirs=profile_dirs)
-    unstated = unstated_connections(_unchanged_project(run_dir), _run_campus_spec(run_dir))
-    why = "; ".join(dict.fromkeys(unstated.values()))
+    _unchanged_project(run_dir)
+    unstated = run_unstated(run_dir)
+    why = unstated_reason(unstated) if unstated else ""
     campus = load_run_campus(run_dir)
     hourly, _ = campus_tables(run_dir)
     if isinstance(contingencies, Path):
@@ -2196,7 +2229,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     excluded = list(getattr(contingencies, "excluded", []) or [])
     periods = sorted(int(x) for x in hourly["period"].unique())
     rows, notes, not_converged, unscreened = [], [], [], []
-    emergency, not_judged = False, {}
+    emergency = False
     for period, hours in _gc03_hours(run_dir, periods).items():
         if isinstance(hours, str):
             # the intact load flow failed at every hour: a violation, never a skip
@@ -2231,8 +2264,10 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
                                for t in res["note"]]
             res["verdict"] = [_gc03_case_verdict(r) for r in res.to_dict("records")]
             if why:
-                res = res.assign(verdict=PLANNING_CASE_NOT_JUDGED, note=why)
-                not_judged.update(dict.fromkeys(res["contingency_id"], why))
+                failed = res["verdict"] == PLANNING_CASE_FAIL
+                res["note"] = [f"{SPLIT_FAIL_NOTE if f else UNJUDGED_NOTE}{why} {t}".strip()
+                               for f, t in zip(failed, res["note"].fillna(""))]
+                res.loc[~failed, "verdict"] = PLANNING_CASE_NOT_JUDGED
             rows.append(res)
     table = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(
         columns=["period", "hour_kind", "contingency_id", "kind", "hour", "verdict"])
@@ -2241,6 +2276,7 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
     _write_text_atomic(run_dir / PLANNING_CSV, table.to_csv(index=False))
     cases = int(len(table))
     failures = int((table["verdict"] == PLANNING_CASE_FAIL).sum()) if cases else 0
+    not_judged = int((table["verdict"] == PLANNING_CASE_NOT_JUDGED).sum()) if cases else 0
     if not_converged or failures:
         verdict = "fail"
     elif cases == 0:
@@ -2258,8 +2294,8 @@ def planning_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), co
            "profile": grid_code.get("name"), "notes": notes}
     if imported:
         out["unmatched"] = unmatched
-    if not_judged:
-        out["not_judged"] = [{"contingency_id": cid, "reason": why} for cid, why in not_judged.items()]
+    if why:
+        out.update({"not_judged": not_judged, UNSTATED: {"reason": why, "links": list(next(iter(unstated.values())))}})
     return out
 
 

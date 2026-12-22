@@ -780,6 +780,12 @@ def _connection_of(links, name) -> str:
     return str(text).strip() if isinstance(text, str) else ""
 
 
+def _quoted(names) -> str:
+    """The names for a sentence: “a”, “b” and “c”."""
+    words = [f"“{x}”" for x in names]
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def _connection_groups(n, ac) -> dict:
     """``{link: [every link of its connection]}`` for each Link that shares
     its ``physical_connection`` text with another. Refused by name unless all
@@ -795,8 +801,8 @@ def _connection_groups(n, ac) -> dict:
             continue
         ends = {frozenset((links.at[x, "bus0"], links.at[x, "bus1"])) for x in members}
         if len(ends) != 1 or not next(iter(ends)) <= set(ac):
-            raise ContractError(f"links {members} have the same 'Physical connection' {text!r}, but they do not all join "
-                                "the same two electrical buses; correct the text or the buses")
+            raise ContractError(f"The links {_quoted(members)} have the same “Physical connection”, “{text}”, but do not "
+                                "join the same two electrical buses. Correct the text or the buses.")
         out.update(dict.fromkeys(members, members))
     return out
 
@@ -836,23 +842,24 @@ def check_connections(n, campus) -> None:
     for eid, names in _branches(campus).items():
         names = [x for x in names if x in text]
         if len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
-            raise ContractError(f"the campus file draws links {names} as the one connection {eid}, but the project no "
-                                f"longer gives them the same 'Physical connection'; draft the campus again")
+            raise ContractError(f"The campus file draws the links {_quoted(names)} as one connection, “{eid}”, but the "
+                                f"project no longer gives them the same “Physical connection”. {DRAFT_AGAIN}")
         for x in names:
             if text[x]:
                 drawn.setdefault(text[x], {}).setdefault(eid, []).append(x)
     for t, elements in drawn.items():
         if len(elements) > 1 and len({x for xs in elements.values() for x in xs}) > 1:
-            raise ContractError(f"the project states {sorted({x for xs in elements.values() for x in xs})} as one "
-                                f"connection ('Physical connection' {t!r}), but the campus file draws it as "
-                                f"{sorted(elements)}; draft the campus again")
+            links_drawn = dict.fromkeys(x for xs in elements.values() for x in xs)
+            raise ContractError(f"The project gives the links {_quoted(links_drawn)} the same “Physical connection”, but "
+                                f"the campus file draws them as separate connections: {_quoted(elements)}. {DRAFT_AGAIN}")
 
 
 def unstated_connections(n, campus) -> dict:
-    """``{element id: why}`` for each campus cable or transformer whose Link
+    """``{element id: [link, link]}`` for each campus cable or transformer whose Link
     has a counterpart in the opposite direction between the same two buses,
     drawn as another element, while not both say which connection they are:
-    the two may be one, so the loss of either cannot be judged."""
+    the two may be one, so no pass of a result that uses both counts
+    (``unstated_reason`` says it in words)."""
     links, out = n.links, {}
     drawn = {x: eid for eid, names in _branches(campus).items() for x in names if x in links.index}
     for x, eid in drawn.items():
@@ -861,17 +868,30 @@ def unstated_connections(n, campus) -> dict:
                 continue
             if _connection_of(links, x) and _connection_of(links, y):
                 continue
-            a, b = sorted((x, y))
-            out[eid] = UNSTATED_CONNECTION.format(a=a, b=b)
+            out[eid] = sorted((x, y))
             break
     return out
 
 
-#: What a draft and an outage check say of a pair ``unstated_connections`` finds.
-UNSTATED_CONNECTION = (
-    "links {a} and {b} join the same two buses in opposite directions, and the project does not say whether they are "
-    "one connection; give both the same text in 'Physical connection' if they are, or a different text each if they "
-    "are two, then draft the campus again")
+def unstated_reason(unstated) -> str:
+    """What the project does not say, in words, for ``unstated_connections``'
+    result: a sentence per pair, ``UNSTATED_SHOWN`` at most, then how to state it."""
+    pairs = list(dict.fromkeys(map(tuple, unstated.values())))
+    says = [f"the project does not say whether the links {_quoted(p)} are one connection."
+            for p in pairs[:UNSTATED_SHOWN]]
+    if len(pairs) > UNSTATED_SHOWN:
+        says.append(f"and {len(pairs) - UNSTATED_SHOWN} more.")
+    first, *rest = says
+    who = "They" if len(pairs) == 1 else "The links of each pair"
+    return " ".join([first, *(x[0].upper() + x[1:] for x in rest),
+                     f"{who} join the same two buses in opposite directions. If they are one, give both the same text in "
+                     f"“Physical connection”. If they are two, give each a different text. Then select “Draft again” "
+                     f"under Campus file."])
+
+
+#: How many pairs ``unstated_reason`` names before it counts the rest.
+UNSTATED_SHOWN = 5
+DRAFT_AGAIN = "Select “Draft again” under Campus file."
 
 
 def _open_tie_rating(n, pcc):
@@ -1141,7 +1161,9 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         del spec["cables"]
     if island is not None:
         _attach_island(n, spec, island, pypsa_ids, skipped)
-    skipped += dict.fromkeys(unstated_connections(n, {"campus": spec}).values())
+    for pair in dict.fromkeys(map(tuple, unstated_connections(n, {"campus": spec}).values())):
+        why = unstated_reason({"": pair})
+        skipped.append(why[0].upper() + why[1:])
     skipped += _balance_note(n, {"campus": spec}, [b for b in all_ac if b not in cut])
     return CampusDraft(spec={"campus": spec}, skipped=skipped)
 
