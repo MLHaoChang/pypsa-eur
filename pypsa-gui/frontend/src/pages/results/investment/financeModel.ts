@@ -436,6 +436,28 @@ export function gateLegs(report: InvestmentCaseReportPayload): Array<[string, st
     v == null ? NOT_ESTABLISHED : String(v)])
 }
 
+const percent = (v: number) => `${Number((v * 100).toFixed(4))} %`
+
+/** Why the sizing and the finance inputs count price rises differently (REAL-RATE-1), from the
+ *  record of the solve the case was built on; nothing when that record states no inflation. */
+export function inflationNotes(report: InvestmentCaseReportPayload): string[] {
+  const p = payloadOf(report, 'gates')
+  const block = isObj(p.wacc) ? p.wacc : p
+  const legs = isObj(block.legs) ? block.legs : {}
+  const values = isObj(block.values) ? block.values : {}
+  const sizing = values.lp_inflation_rate, finance = values.inflation
+  const out: string[] = []
+  if (legs.inflation === 'differs' && typeof sizing === 'number') {
+    out.push(typeof finance === 'number'
+      ? `Sizing used ${percent(sizing)} inflation and the finance inputs use ${percent(finance)}, so the two count price rises differently. Set both to the same value, then solve again.`
+      : `Sizing used ${percent(sizing)} inflation and the finance inputs state none, so the two count price rises differently. Set both to the same value, then solve again.`)
+  }
+  if (legs.annuity_basis === 'differs') {
+    out.push('These results were sized without taking inflation out of the discount rate. An app update changed how sizing counts inflation; this project keeps the earlier way until you change it beside the inflation rate and solve again.')
+  }
+  return out
+}
+
 /** The incremental-vs-counterfactual statement (plan C13) as the report
  *  states it, or null when it states none. */
 export function counterfactualStatement(report: InvestmentCaseReportPayload): string | null {

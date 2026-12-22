@@ -203,3 +203,91 @@ UX (67)'s answers to these three, 22 December:
 - (a) The notice stays until the user closes it, so the project stores that it was closed: a reload that loses the notice also loses the button. If GK app does not allow that, the way back stands permanently beside the inflation field in the finance or solver settings, and the notice says where. GK app has not been asked yet.
 - (b) After the first sentence, only when at least one battery changed: "The yearly cost of the batteries that still have the template's value was recalculated with it."
 - (c) The button puts both back. Text after it: "Inflation is 0 % again, and the battery costs are as before. The app will not change them again." Without the battery part when none changed; nothing about results. Whether old results then read as current is for GK app: right only if every input is exactly as it was at that solve. Test it.
+
+## State at the third hand-off, 22 December (replaces the "Not written" list above for PR A)
+
+Two PRs. **PR A** is this branch. **PR B** (correcting a saved project when opened) starts on master after #3079.
+
+Written since `10f17e10` (commit `f7cb3c0a` and the hand-off commit; prepush has not run on either):
+
+- `sizing_loop_runner._prepare` passes the inflation to the commercial layer; without it the sizing loop did not deflate a dispatch contract. Found while testing A2's condition 7.
+- `campus_electrical_service.run_island_study` solves without the cost fill, so it charged the nominal rate: `periodized_costs.make_rates_real` converts its throwaway network. The full fill is not used on purpose: it also scales costs to the modelled hours and would move results without an inflation (the 4-hour hand case).
+- Terminal value: words only ("at the stated discount rate"); its test pins that it does not move.
+- `tests/test_real_rate_paths.py`: config routes, refusals, battery create / edit / bundle import, P0 pin, copy of a filled network, sizing loop against project solve (transformer free and frozen), island study, two-period contract with gap 0, "nominal" basis, stored keys, terminal value. With `test_real_rate.py`, 65 tests passed.
+- `test_bess_roles.py`: the smoothing battery's pinned annual cost is now 40911.93 (was 46750.59 at 7 %).
+- Screen: `RatesForm.tsx` (UX's texts, "Sizing uses 4.90 %", the server's reason on a refusal, a button to the real rate for a project on the "nominal" basis), `inflationNotes` / `InflationNotes` in the investment case, the asset cost tooltip. 116 vitest tests and `tsc` pass. Solver settings show the two rates read-only without an explanation, so nothing was wrong there.
+
+Copies made inside a fill: a spy on `pypsa.Network.copy` saw none in the two real-rate files besides the test's own. The second batch of files did not run (a wrong file name: `test_process_uc.py` does not exist, it is `test_process_uc_solve_path.py`), so A2's condition 1 still needs that run over the solve paths.
+
+### Still to do for A
+
+1. Birth mark (GK app's answer below), one test per path. `template_id` is first written at `routers/projects.py:2575` (`_finish_created_project`); saves carry it in `_carried_settings` (3036). `excel_workbook.py:512` and `services/study` forks also write metadata; not checked.
+2. Excel workbook: GK GridSpine's five conditions below. GK finance has not answered whether it belongs in A, nor whether A may merge without B. My proposal to GK finance was yes to A alone, with the birth mark.
+3. Measured notes and ledger figures in the templates (GK finance 9): `eh_staged_hubs.py` 256 and 791, `eh_ammonia.py` 301-307 and 334. The notes give sizes and gaps from 7 % real. Also check that ledger rows on the discount rate name the inflation.
+4. Release note, mutants (A2 condition 9; GK finance 1 to 4 and 6), `mp-code-review`, the rest of the affected files, prepush, pictures for UX, PR body.
+5. The table (below): concentrator after and keep, ammonia keep, hybrid plant whole. Solver tolerance (HiGHS default) and equity NPV beside it. Grid study before and after, template rules, limits and island rows (GK finance 9) not started.
+
+UX must still see one deviation: their sentence 4 says results from before are out of date. They are not: the project keeps the "nominal" basis, so its results match its settings (GK finance condition 5). The notes in `RatesForm` and the investment case say that instead. They asked to be told.
+
+### Affected tests
+
+Run from a second worktree on `fdbe070b` (engine code of `10f17e10`), so without the changes above. `affected-tests.txt` holds the finished files. The one failure, `test_bess_roles.py`, was the old pinned cost; it passes on the new code.
+
+### Table, measured on master `05ac647b` against engine code `10f17e10`
+
+`python table/table.py <template> ...` prints it; `before`, `after` and `keep` (old sizes at the real rate) hold the figures, with NPVs and the rate check's legs. EUR m, investment undiscounted, NPV after tax at 7 %. Objectives before and after are not comparable (other rate); "extra" is keep minus after. No unserved energy and no hours of shortfall in any finished run.
+
+| Template | Investment before -> after | NPV before -> after | Extra cost of the old sizes |
+|---|---|---|---|
+| microgrid | 7.32 -> 7.32 | 1.65 -> 1.65 | 0.00 |
+| data centre | 21.32 -> 21.32 | -17.78 -> -17.78 | 0.00 |
+| hydrogen hub | 73.43 -> 79.56 | -1.84 -> -3.41 | 0.04 a year |
+| microgrid staged | 29.49 -> 29.49 | 25.20 -> 25.41 | 0.05 |
+| data centre staged | 12.62 -> 12.71 | -6.54 -> -6.55 | 0.01 |
+| hydrogen staged | 74.45 -> 131.45 | -7.28 -> -9.96 | 8.22 |
+| ammonia staged | 56.01 -> 63.81 | 40.95 -> 40.12 | not measured: pre-flight refused the run, reason not read |
+| concentrator staged | 60.03 -> not measured | 41.53 -> not measured | not measured |
+| hybrid plant | not measured | not measured | not measured |
+
+The investments agree with GK finance's figures. For hydrogen the finance step's NPV falls although the sizing's own cost falls; the owner should see why (the two count different things: the terminal value still uses 7 %, issue 02). That explanation is a guess, not checked.
+
+Battery check for the PR body, `bess_new` of the microgrid: 213,927.9 EUR/MW over 10 years plus 4 h x 189,861 EUR/MWh over 25 years gives 95,626 EUR/MW a year at 7 % and 80,929 at 4.902 %, 15 % less; the template stores 80,929.06.
+
+### GK app (9), 22 December: answers to three questions (from session_01G7qCunYJvhGRMABTaQyFGh)
+
+(8)'s 12 conditions stand except where 2 and 3 replace them.
+
+1. Birth mark in A: yes, `"real_rate": {"born": true}` in `metadata.json`. Write it wherever `template_id` is first written (list the places in the PR body, chat tool included), for every template, `eh_site` too, never the mark without the template's inflation or the reverse. It must survive save, autosave, Save As, Save a Copy, a forced Save As over another project (the source's mark, not the target's), duplicate, a scenario made from the project, export and import, restoring a saved version: one test each, in A. An old project gets no mark from a save, a copy or an import; test that too. For B only a missing key means "old"; a mark of the wrong type or unreadable metadata means: do not correct. The PR body says that nothing reads it yet and why it ships now.
+2. The notice stays until closed and that is stored; no permanent reset. It follows from the stored correction and `notice_closed`; the open responses carry it, and so does what the app calls on a page reload, which writes nothing. Closing writes only `real_rate` through `project_meta.update_key`: no network save, no edit counter, no lost sibling keys; test against a save running at the same moment. Closing needs edit rights and respects another person's lock; without them no button, and closing hides the notice only in that tab. Closed is for the whole project. A correction not saved yet lives in memory with its "closed" and goes out with the next save; test closing before that save. "Set inflation back to 0 %" is an ordinary settings change with all its refusals: in one step under the lock it sets the inflation, puts back only batteries that still have the corrected cost, and records it, so the project is never corrected again; offered only while the inflation still has the corrected value, checked again by the server. An inflation changed by hand after the correction stays. Old results: only the existing out-of-date check decides. New routes: run the route tests named in `review-gk.md`.
+3. Battery costs: rate and inflation exactly; the annual cost against the cost derived from its own parts at the old rate, relative tolerance 1e-9. GK finance's answer is open; wait for it before coding. Tests: the exact value; one last-digit step away (corrected); 1e-6 away and a value rounded to cents (untouched); 0 and NaN (untouched, no error). A rounded cost a template once shipped goes into the fixed table and is compared exactly.
+
+UX's words for B (with point 2):
+
+- All put back: "Inflation is 0 % again, and the battery costs are as before. The app will not change them again." No battery had changed: without the battery part, ending "The app will not change it again."
+- One edited since: "Inflation is 0 % again. The battery costs are as before, except for “bess_1”, which was edited since and keeps its cost. The app will not change them again." Several: "except for “A” and “B”, which were edited since and keep their costs"; five names, then "and N more".
+- All edited since: "Inflation is 0 % again. The battery costs were edited since and stay as they are. The app will not change it again."
+- View rights only, in place of the button: "Someone who can edit this project can set inflation back to 0 %." Another person holds the lock: the app's existing sentence for that lock.
+- Refused: "Inflation was not set back: a solve is running. Try again when it has finished." Same form for a study or another editor; in the notice, warning colour, clears at the next try.
+- "Results from before are out of date until you solve again." only while the out-of-date check says so. Inflation changed since: the notice stays, without the button.
+- Pictures: Guided and Expert (one dark), view rights only, a refused button, after the button with one battery edited since.
+
+### UX (67) on A, 22 December: GO with these done
+
+Texts 1 and 2 (rates form) and 3 (investment case) are built. Pictures: the Rates form, the solver settings, line 3 and line 4, in Guided and Expert where the place differs, one dark.
+
+### GK GridSpine (10) on the Excel workbook, 22 December: layout yes, five conditions
+
+`FORMAT_VERSION` stays 1; an added settings row is safe (found by the hidden key in column D).
+
+1. Always write the basis row. A workbook with an inflation other than 0 and no basis imports as "real" and the import report says so (`_solver_config_from_dict` would make it "nominal"). Any other basis text is refused by name, with a readable label.
+2. `workbook_rate` returns the workbook's `Rates`; `prepare` derives priced rows from it. Test: an asset with investment parts has the same capital cost before export and after import, at 7 % and 2 %, for both bases.
+3. The new row gets what `discount_rate` has: unit check, exact value (the branch `if key == "discount_rate"` in `excel_import.py`), and a refusal in `prepare`, before a project exists, when both leave no usable rate.
+4. No row, or an empty cell: figures as today, and the import report says "The workbook states no inflation rate; 0 % is assumed." The export always writes the row, also for 0 %.
+5. Update the `NOT_CARRIED` line and `SOLVER_KEYS`.
+
+Tests beyond 2: round trip of a template, of a "nominal" project and of one without inflation, each with an equal solver config; a workbook written by master imports with unchanged figures and the note. They review the workbook part; send them the head.
+
+### Order and ids
+
+- Issue 24 (session_01G7qCuknoW1ccGz6VELiHve, `claude/one-connection-checks`, no PR yet) adds the field `physical_connection` to GRID_IMPORT and GRID_EXPORT in `eh_ipp.py`, no price or rate. Whoever lands second keeps both.
+- Second pass: the brief names (16), session_01G7qCumiRrvodJQyEsPM9MB, who has been told. session_01G7qCujY1EzBBQPj3X8o9ft wrote that it is (17), replaces (12) and will review PR B. Ask the coordinator which one reviews A.

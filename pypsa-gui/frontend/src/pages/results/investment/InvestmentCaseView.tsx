@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
+  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs, inflationNotes,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -31,6 +31,7 @@ import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
+import { openSectionInExpert, openSectionInGuided } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
@@ -388,6 +389,19 @@ export function withUncertaintyWords(rows: CompletenessRow[]): CompletenessRow[]
     ? { ...r, statusText: 'sensitivities only', note: NOT_MODELLED } : r))
 }
 
+function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
+  const expert = useUIStore(s => s.uiMode === 'expert')
+  const notes = inflationNotes(report)
+  if (notes.length === 0) return null
+  return (
+    <div className="space-y-1 text-[11px] text-warn" data-testid="ic-inflation-notes">
+      {notes.map(note => <p key={note}>{note}</p>)}
+      <button type="button" className="underline"
+        onClick={() => (expert ? openSectionInExpert : openSectionInGuided)('commercial')}>Finance inputs &gt;</button>
+    </div>
+  )
+}
+
 function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload; sensitivities: Blocked }) {
   const rows = withUncertaintyWords(completenessRows(report))
   return (
@@ -399,6 +413,7 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <a href={financeApi.exportXlsxUrl()} download data-testid="ic-export-xlsx"
            className="text-[11px] underline">Export (xlsx)</a>
       </div>
+      <InflationNotes report={report} />
       <section className="space-y-1">
         <h3 className="text-[11px] font-semibold">Headline returns</h3>
         <p className={basisStatement(report) ? '' : 'text-muted'} data-testid="ic-basis">

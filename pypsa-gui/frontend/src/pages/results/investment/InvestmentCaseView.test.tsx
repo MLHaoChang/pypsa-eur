@@ -327,6 +327,27 @@ describe('InvestmentCaseView', () => {
     expect(gate.textContent).toMatch(/differs/)
   })
 
+  it('says which inflation the sizing and the finance inputs used, from the record of the solve', async () => {
+    const gates = (legs: object, values: object) => {
+      const rep = structuredClone(REPORT)
+      rep.sections = { ...rep.sections, gates: { status: 'ok', note: null, payload: { legs, values } } } as typeof rep.sections
+      api.getReport.mockResolvedValue(rep)
+      renderView()
+    }
+    gates({ inflation: 'differs', annuity_basis: 'ok' }, { inflation: 0.02, lp_inflation_rate: 0 })
+    expect((await screen.findByTestId('ic-inflation-notes')).textContent)
+      .toContain('Sizing used 0 % inflation and the finance inputs use 2 %')
+    expect(screen.getByRole('button', { name: 'Finance inputs >' })).toBeTruthy()
+    cleanup()
+    gates({ inflation: 'ok', annuity_basis: 'differs' }, { inflation: 0.02, lp_inflation_rate: 0.02 })
+    expect((await screen.findByTestId('ic-inflation-notes')).textContent)
+      .toContain('sized without taking inflation out of the discount rate')
+    cleanup()
+    gates({ inflation: null }, { inflation: 0.02, lp_inflation_rate: null })
+    await screen.findByTestId('ic-report')
+    expect(screen.queryByTestId('ic-inflation-notes')).toBeNull()
+  })
+
   it('a project section not established marks the cash table incomplete (review B2)', async () => {
     const rep = structuredClone(REPORT)
     rep.completeness = { ...COMPLETENESS, project: 'not_established' }

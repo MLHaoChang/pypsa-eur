@@ -1,0 +1,38 @@
+{
+ "tid": "eh_ammonia_staged",
+ "issues": [],
+ "solve_s": 0.6271350383758545,
+ "status": {
+  "status": "failed",
+  "condition": "validation_failed",
+  "objective": null
+ },
+ "cfg": {
+  "discount_rate": 0.07,
+  "inflation_rate": 0.02,
+  "annuity_rate_basis": "real",
+  "solver_options": {}
+ },
+ "objective": null,
+ "sizes": {
+  "links:electrolyser_new_2030": 0.0,
+  "links:electrolyser_new_2035": 0.0,
+  "stores:h2_storage": 0.0,
+  "stores:nh3_tank": 0.0
+ },
+ "build_year": {
+  "links:electrolyser_new_2030": 2030.0,
+  "links:electrolyser_new_2035": 2035.0,
+  "stores:h2_storage": 2027.0,
+  "stores:nh3_tank": 2027.0
+ },
+ "overnight": {
+  "links:electrolyser_new_2030": 1886001.9,
+  "links:electrolyser_new_2035": 1886001.9,
+  "stores:h2_storage": 60046.9,
+  "stores:nh3_tank": 211.8256
+ },
+ "unserved_mwh": 0.0,
+ "constant": 0.0,
+ "lost_load": null
+}

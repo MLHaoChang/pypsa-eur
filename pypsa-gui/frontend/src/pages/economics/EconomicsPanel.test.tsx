@@ -108,8 +108,18 @@ describe('the Finance tab (7d)', () => {
     expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
     cleanup()
     renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'nominal' })
-    fireEvent.click(screen.getByRole('button', { name: 'Take inflation off the yearly costs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Take inflation out of the yearly costs' }))
     await waitFor(() => expect(update).toHaveBeenCalledWith({ annuity_rate_basis: 'real' }))
+  })
+
+  it('shows the rate the sizing uses for the values in the form', () => {
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02 })
+    const rates = screen.getByTestId('economics-rates')
+    expect(rates.textContent).toContain('Sizing uses 4.90 %.')
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '0' } })
+    expect(rates.textContent).toContain('Sizing uses 7.00 %.')
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '9' } })
+    expect(rates.textContent).not.toContain('Sizing uses')
   })
 
   it('says why the server refused a rate', async () => {
