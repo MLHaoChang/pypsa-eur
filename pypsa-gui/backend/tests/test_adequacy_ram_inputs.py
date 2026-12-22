@@ -679,20 +679,13 @@ def _payload(n, groups=()):
 
 def test_fmeca_without_groups_is_unchanged(dc_network):
     from services.adequacy import rbd
+    from tests import _fmeca_master_pin as pin
 
-    import hashlib
-    import json
-
-    body = _payload(dc_network)
+    n = pin.recorded_network(dc_network)
+    body = _payload(n)
     # Recorded from master 5778188c on this exact call: no groups is master.
-    assert hashlib.sha256(
-        json.dumps(body, sort_keys=True, default=str).encode()
-    ).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
-    )
-    assert body["system_availability"] == rbd.availability(
-        rbd.template_rbd(dc_network).root
-    )
+    assert pin.digest(body) == pin.MASTER_SHA256
+    assert body["system_availability"] == rbd.availability(rbd.template_rbd(n).root)
 
 
 def test_fmeca_reads_the_groups(dc_network):
