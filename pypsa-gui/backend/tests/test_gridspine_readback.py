@@ -171,6 +171,56 @@ def test_an_imperfect_export_is_a_named_422_over_http_and_the_figure_still_answe
     assert got.status_code == 422 and "BUS_02" in got.json()["detail"] and "vm_pu" in got.json()["detail"]
 
 
+DGS_NAMES = """pp_table,pp_index,pp_name,dgs_class,dgs_name,from_bus,to_bus,ckt
+bus,0,BUS_01,ElmTerm,T 1,,,
+bus,1,BUS_02,ElmTerm,T 2,,,
+line,0,L1,ElmLne,L 1,BUS_01,BUS_02,1
+"""
+
+
+@pytest.mark.parametrize("dgs", [False, True], ids=["plain", "dgs"])
+def test_every_bad_file_is_a_422_over_http_and_the_read_back_survives(client, _auth_db, seeded_identity, dgs):
+    """Every compared column of both files, on both kinds of bundle."""
+    name = f"Bad Files {dgs}"
+    resp = client.post("/api/gridspine/projects", json={"name": name, "config": CONFIG})
+    assert resp.status_code == 200, resp.text
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        bundle = make_bundle(gs.run_dir(db.get(Project, uuid.UUID(resp.json()["id"]))))
+    bus, branch, branch_id = BUS_OK.decode(), BRANCH_OK.decode(), "BUS_01,BUS_02,1"
+    if dgs:
+        (bundle / "dgs_names.csv").write_text(DGS_NAMES)
+        bus, branch_id = bus.replace("BUS_0", "T "), "L 1"
+        branch = "branch_name," + branch.split("ckt,")[1].replace("BUS_01,BUS_02,1", "L 1")
+
+    def post(bus_text, branch_text):
+        return client.post(f"/api/gridspine/{name}/readback/19", files={
+            "bus": ("b.csv", bus_text.encode(), "text/csv"), "branches": ("br.csv", branch_text.encode(), "text/csv")})
+
+    good = post(bus, branch)
+    assert good.status_code == 200 and good.json()["pass"] is True, good.text
+    assert branch.splitlines()[1].startswith(branch_id + ",120.5,")
+    long = "x" * 100_000
+    bus_id = "T 2" if dgs else "BUS_02"
+    cases = [(bus.splitlines()[0] + "\n", branch, "b.csv has no rows"),
+             (bus, branch.splitlines()[0] + "\n", "br.csv has no rows"),
+             (bus.replace(",0.9846,", ",1e-320,"), branch, f"b.csv: vm_pu at {bus_id}")]
+    for bad in ("1234567890123456789012345", "123456789012345678901234567890", "9" * 400, "1000000000.0000002",
+                "1e308", "inf", "-inf", "nan", "", "abc", long):
+        cases += [(bus.replace(",0.9846,", f",{bad},"), branch, f"b.csv: vm_pu at {bus_id}"),
+                  (bus.replace(",1.0305,", f",{bad},").replace(",0.9846,", f",{bad},"), branch, "b.csv: vm_pu at "),
+                  (bus.replace(",-5.15", f",{bad}"), branch, f"b.csv: va_degree at {bus_id}"),
+                  (bus, branch.replace(",120.5,", f",{bad},"), "br.csv: p_from_mw at "),
+                  (bus, branch.replace(",11.0,", f",{bad},"), "br.csv: q_from_mvar at ")]
+    for bus_text, branch_text, words in cases:
+        assert (bus_text, branch_text) != (bus, branch)
+        got = post(bus_text, branch_text)
+        assert got.status_code == 422, (words, bus_text[:200], branch_text[:200], got.text[:300])
+        assert got.json()["detail"].startswith(words) and len(got.json()["detail"]) < 300
+    assert client.get(f"/api/gridspine/{name}/readback").json() == {"19": good.json()}
+    assert client.get(f"/api/gridspine/{name}/figures/19/branch_p").json()["available"] is True
+
+
 def test_the_read_back_route_caps_its_two_files_together(client, _auth_db, seeded_identity, monkeypatch):
     """Each CSV fits the cap alone; together they do not. One request, one cap."""
     import services.upload_guard as ug

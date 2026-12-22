@@ -669,7 +669,7 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
     <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
-        (drafted rating {verdict}; bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
+        (drafted rating {verdict} · bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
     </span>
   )
@@ -1013,8 +1013,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
                   <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA
-                    {t.unconverged_hours > 0 && <span className="block text-muted">
-                      not confirmed: sized without {t.unconverged_hours} unsolved hour{t.unconverged_hours === 1 ? '' : 's'}</span>}</td>
+                    {t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
+                      Not confirmed: {t.unconverged_hours === 1 ? '1 hour without a load-flow solution is'
+                        : `${t.unconverged_hours} hours without a load-flow solution are`} left out.</span>}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
                 </tr>
               ))}

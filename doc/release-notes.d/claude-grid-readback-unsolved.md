@@ -2,4 +2,4 @@
 
 * Fix(gridspine): An EMT or PSS/E recording that stops before the end of its test case no longer reads pass. Checks the recording cannot settle read unknown; a violation it shows still reads fail.
 
-* Fix(pypsa-gui): Reading back an imperfect PowerFactory CSV (a blank or non-numeric value, a bus listed twice, an empty file, a file that is not UTF-8) gives a message naming the file, the row and the column instead of a server error.
+* Fix(pypsa-gui): Reading back an imperfect PowerFactory CSV (a blank, non-numeric or absurdly large value, a bus listed twice, an empty file, a file with only its header, a file that is not UTF-8) gives a message naming the file, the row and the column instead of a server error.

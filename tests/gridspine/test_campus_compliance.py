@@ -508,7 +508,7 @@ def test_an_unsolved_case_withdraws_the_pass_of_the_checks_that_read_it(check, c
     row = report(**lose(case)).loc[check]
     want = "unknown" if check in unknown else "pass"
     assert (row["status_as_is"], row["status_with_measures"]) == (want, want)
-    assert (f"(2030, 2) {case}" in row["detail"]) == (check in unknown)
+    assert (f"period 2030 hour 2 {case}." in row["detail"]) == (check in unknown)
 
 
 def test_a_failure_the_solved_hours_show_stays_a_failure():
@@ -519,7 +519,7 @@ def test_a_failure_the_solved_hours_show_stays_a_failure():
     r = report(**s)
     checks = ["pcc_voltage", "campus_voltage", "transformer_loading", "pcc_reactive", "pcc_q_band"]
     assert set(r.loc[checks, "status_as_is"]) == {"fail"}
-    assert "(2030, 2) N-1:TR1" in r.at["campus_voltage", "detail"]      # and it is still named
+    assert "period 2030 hour 2 N-1:TR1" in r.at["campus_voltage", "detail"]      # and it is still named
 
 
 def test_not_rechecked_stays_not_rechecked():
@@ -527,11 +527,11 @@ def test_not_rechecked_stays_not_rechecked():
     assert report(**s).loc["campus_voltage"]["status_with_measures"] == "not_rechecked"
 
 
-@pytest.mark.parametrize("n_minus_1, words", [(True, ", sized without 1 unsolved case(s)"), (False, None)])
+@pytest.mark.parametrize("n_minus_1, words", [(True, ", sized without 1 unsolved case"), (False, None)])
 def test_a_recommended_size_says_what_it_leaves_out(n_minus_1, words):
     s = lose("N-1:TR1", sizing=inputs()["sizing"].assign(n_minus_1=n_minus_1))
     row = report(**s).loc["transformer_loading"]
-    assert "2 x 100 MVA recommended (now 40 MVA)" + (words or ";") in row["detail"]
+    assert "2 x 100 MVA recommended (now 40 MVA)" + (words or "") + ". No load-flow" in row["detail"]
     assert row["status_with_measures"] == "unknown"
 
 
@@ -543,7 +543,7 @@ def test_a_known_violation_whose_correction_fails_is_a_failure_as_is():
     row = r.loc["pcc_reactive"]
     assert (row["status_as_is"], row["status_with_measures"]) == ("fail", "unknown")
     assert row["value"] == 45.0 and (row["worst_period"], row["worst_hour"]) == (2030, 2)
-    assert "sized without 1 unsolved hour(s)" in row["detail"] and "reactive correction" in row["detail"]
+    assert "sized without 1 unsolved hour" in row["detail"] and "reactive correction" in row["detail"]
     band = r.loc["pcc_q_band"]
     assert (band["status_as_is"], band["status_with_measures"], band["value"]) == ("fail", "unknown", 45.0)
     assert r.loc["campus_voltage"]["status_as_is"] == "pass"           # every load flow itself has a solution
@@ -554,7 +554,8 @@ def test_no_known_exchange_in_any_hour_is_unknown_not_a_crash():
     s["reactive"] = s["reactive"].assign(converged=False, q0_mvar=math.nan, q_final_mvar=math.nan)
     row = report(**s).loc["pcc_reactive"]
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
-    assert "(2030, 1)" in row["detail"] and "(2030, 2)" in row["detail"]
+    assert row["detail"] == ("No reactive exchange is known. No load-flow solution in 2 cases: "
+                             "period 2030 hour 1 intact, period 2030 hour 2 intact.")
 
 
 def test_a_study_without_any_solved_hour_is_refused_by_its_hours():
@@ -562,7 +563,7 @@ def test_a_study_without_any_solved_hour_is_refused_by_its_hours():
     s["pcc"] = s["pcc"].assign(converged=False)
     with pytest.raises(ContractError) as exc:
         campus_compliance(**inputs(**s))
-    assert "(2030, 1), (2030, 2)" in str(exc.value) and "no selected hour" in str(exc.value)
+    assert "period 2030 hour 1, period 2030 hour 2" in str(exc.value) and "no selected hour" in str(exc.value)
 
 
 def test_only_the_first_unsolved_cases_are_named():
@@ -570,7 +571,7 @@ def test_only_the_first_unsolved_cases_are_named():
     more = pd.DataFrame([{"period": 2030, "hour": h, "case": "N-1:TR1", "converged": False} for h in range(3, 10)])
     s["pcc"] = pd.concat([s["pcc"], more], ignore_index=True)
     detail = report(**s).loc["campus_voltage"]["detail"]
-    assert "for 7 case(s)" in detail and "(2030, 7) N-1:TR1 and 2 more" in detail and "(2030, 8)" not in detail
+    assert "in 7 cases: " in detail and "period 2030 hour 7 N-1:TR1 and 2 more." in detail and "hour 8" not in detail
 
 
 def test_a_solved_campus_reads_byte_for_byte_as_before():
@@ -582,7 +583,7 @@ def test_a_solved_campus_reads_byte_for_byte_as_before():
 
 def test_an_unjudged_row_keeps_its_own_reason():
     row = report(**lose("intact", profile=PROFILE)).loc["pcc_q_band"]
-    assert row["status_as_is"] == "unknown" and "solution for" not in row["detail"]
+    assert row["status_as_is"] == "unknown" and "solution in" not in row["detail"]
 
 
 def test_an_exchange_missing_from_the_reactive_table_alone_is_unknown():
@@ -600,7 +601,7 @@ def test_the_detail_counts_the_hours_unknown_as_is_not_the_failed_corrections():
     s = lose("intact")
     s["reactive"].loc[0, ["converged", "q_final_mvar"]] = [False, float("nan")]
     detail = report(**s).loc["pcc_reactive", "detail"]
-    assert "no load-flow solution for 1 case(s): (2030, 2) intact" in detail
+    assert "No load-flow solution in 1 case: period 2030 hour 2 intact." in detail
 
 
 def test_a_failed_correction_in_the_first_hour_does_not_hide_a_later_violation():
@@ -629,7 +630,7 @@ def test_a_recommended_compensation_alone_leaves_the_voltage_unchecked_with_meas
     assert report(**s).loc["campus_voltage", "status_with_measures"] == "not_rechecked"
 
 
-@pytest.mark.parametrize("case, words", [("intact", ", sized without 1 unsolved case(s)"), ("N-1:TR1", ", sized without 1 unsolved case(s)"),
+@pytest.mark.parametrize("case, words", [("intact", ", sized without 1 unsolved case"), ("N-1:TR1", ", sized without 1 unsolved case"),
                                          ("N-1:TR9", "")])
 def test_a_size_leaves_out_only_the_cases_of_its_own_group(case, words):
     assert _sized_without("TR1+TR2", True, Unsolved(cases=((2030, 2, case),))) == words

@@ -452,15 +452,18 @@ def test_the_transformer_criterion_names_the_case_that_set_it(tmp_path, kw, flow
 @pytest.mark.parametrize(
     "kw, said",
     [
-        ({}, False),
-        ({"unconverged_hours": math.nan}, False),
-        ({"unconverged_hours": 2}, True),
+        ({}, None),
+        ({"unconverged_hours": math.nan}, None),
+        ({"unconverged_hours": 1}, "1 hour without a load-flow solution is left out."),
+        ({"unconverged_hours": 2}, "2 hours without a load-flow solution are left out."),
     ],
 )
 def test_a_size_that_leaves_out_unsolved_hours_says_so(tmp_path, kw, said):
     governing = _sizing(_run(tmp_path, rated=False), **kw)["governing"]
-    words = "; not confirmed: sized without 2 hour(s) that have an unsolved load flow"
-    assert governing.endswith(words) == said and ("not confirmed" in governing) == said
+    if said is None:
+        assert "not confirmed" not in governing.lower()
+    else:
+        assert governing.endswith(f". Not confirmed: {said}")
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,9 @@ BUS_VALUES = ("vm_pu", "va_degree")
 BRANCH_VALUES = ("p_from_mw", "q_from_mvar")
 #: How much of an uploaded cell, and how many names, a refusal repeats.
 QUOTED_CHARS, QUOTED_NAMES = 60, 5
+#: The largest magnitude a compared value may have: far above any real voltage,
+#: angle or flow, and far below where an error overflows.
+LARGEST = 1e9
 
 
 def _label(pf_csv) -> str:
@@ -29,10 +32,10 @@ def quoted(value) -> str:
 
 
 def listed(names) -> str:
-    """The first few of ``names`` (a triple is one name), and how many more there are."""
+    """The first few of ``names`` (a branch is its triple), and how many more there are."""
     names = sorted(names, key=str)
-    first = [tuple(map(quoted, n)) if isinstance(n, tuple) else quoted(n) for n in names[:QUOTED_NAMES]]
-    return f"{first}" + (f" and {len(names) - QUOTED_NAMES} more" if len(names) > QUOTED_NAMES else "")
+    first = ["{}→{} ({})".format(*map(quoted, n)) if isinstance(n, tuple) else quoted(n) for n in names[:QUOTED_NAMES]]
+    return ", ".join(first) + (f" and {len(names) - QUOTED_NAMES} more" if len(names) > QUOTED_NAMES else "")
 
 
 def _number(cell) -> float:
@@ -53,13 +56,14 @@ def read_pf_csv(pf_csv, **kw) -> pd.DataFrame:
     except pd.errors.EmptyDataError as exc:
         raise ContractError(f"{_label(pf_csv)} is empty") from exc
     except pd.errors.ParserError as exc:
-        raise ContractError(f"{_label(pf_csv)} is not a readable CSV: {exc}") from exc
+        raise ContractError(f"{_label(pf_csv)} could not be read as a CSV: check that every row has "
+                            "the same columns as the header.") from exc
 
 
 def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> pd.DataFrame:
     """``pf`` with the compared columns as floats. Refuses an export without
-    rows, a row without a name, or without a finite number in a compared
-    column, naming the file, the row and the column. A blank is refused, never
+    rows, a row without a name, or without a finite number up to ``LARGEST`` in
+    a compared column, naming the file, the row and the column. A blank is refused, never
     skipped: a quantity that was not exported was not compared. Columns that are
     absent are the caller's to refuse."""
     if pf.empty:
@@ -71,13 +75,15 @@ def check_pf_rows(pf: pd.DataFrame, key, values, label: str) -> pd.DataFrame:
             raise ContractError(f"{label}: {col} is blank in data row {blank[0] + 1}")
     for col in (c for c in values if c in pf.columns):
         number = pf[col].map(_number).astype(float)
-        bad = np.flatnonzero(~np.isfinite(number))
+        bad = np.flatnonzero(~(number.abs() <= LARGEST))  # NaN is bad too
         if bad.size:
             given = pf[col].iloc[bad[0]]
             where = ", ".join(quoted(pf[c].iloc[bad[0]]) for c in key if c in pf.columns)
-            what = "blank" if pd.isna(given) else f"{quoted(given)!r}, not a finite number"
+            what = (" is blank" if pd.isna(given) else
+                    f": “{quoted(given)}” is not a finite number" if not np.isfinite(number.iloc[bad[0]]) else
+                    f": “{quoted(given)}” is beyond ±{LARGEST:g}, which no real value reaches")
             more = f" (and {bad.size - 1} more)" if bad.size > 1 else ""
-            raise ContractError(f"{label}: {col} at {where} (data row {bad[0] + 1}) is {what}{more}")
+            raise ContractError(f"{label}: {col} at {where} (data row {bad[0] + 1}){what}{more}")
         pf[col] = number
     return pf
 
@@ -116,8 +122,8 @@ def compare_lf(lf, pf_csv, vm_tol=0.01, va_tol_deg=0.5) -> pd.DataFrame:
     pf = pf.set_index("bus_name")
     if set(pf.index) != set(lf.bus.index):
         raise ContractError(
-            f"bus set mismatch: only-pandapower={listed(set(lf.bus.index) - set(pf.index))} "
-            f"only-powerfactory={listed(set(pf.index) - set(lf.bus.index))}"
+            f"bus set mismatch: only-pandapower=[{listed(set(lf.bus.index) - set(pf.index))}] "
+            f"only-powerfactory=[{listed(set(pf.index) - set(lf.bus.index))}]"
         )
     out = pd.DataFrame(index=lf.bus.index.copy())
     out["vm_pu_pp"] = lf.bus["vm_pu"]
@@ -193,8 +199,8 @@ def compare_branch_flows(lf, pf_csv, p_tol=0.01, q_tol_mvar=5.0) -> pd.DataFrame
     pp_ = _branch_indexed(lf.branch_flow, "pandapower")
     if set(pf.index) != set(pp_.index):
         raise ContractError(
-            f"branch set mismatch: only-pandapower={listed(set(pp_.index) - set(pf.index))} "
-            f"only-powerfactory={listed(set(pf.index) - set(pp_.index))}"
+            f"branch set mismatch: only-pandapower=[{listed(set(pp_.index) - set(pf.index))}] "
+            f"only-powerfactory=[{listed(set(pf.index) - set(pp_.index))}]"
         )
     out = pd.DataFrame(index=pp_.index.copy())
     out["p_from_mw_pp"] = pp_["p_from_mw"]

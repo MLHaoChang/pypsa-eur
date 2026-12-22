@@ -454,7 +454,9 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
-        out.loc[at, "detail"] = out.loc[at, "detail"] + "; " + note
+        # after a sentence (the unsolved cases) the note is one too
+        out.loc[at, "detail"] = out.loc[at, "detail"].map(
+            lambda d: f"{d} {note[0].upper()}{note[1:]}" if d.endswith(".") else f"{d}; {note}")
     line = study.line
     if len(line):
         j = line["loading_pct"].astype(float).idxmax()

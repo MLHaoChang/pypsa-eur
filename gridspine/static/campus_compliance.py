@@ -139,9 +139,15 @@ def _finite(x) -> bool:
     return x is not None and math.isfinite(float(x))
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" + ("" if n == 1 else "s")
+
+
 def _named(cases) -> str:
+    """"2 cases: period 3 hour 7 intact, period 3 hour 7 N-1:TR1"."""
     more = f" and {len(cases) - NAMED_CASES} more" if len(cases) > NAMED_CASES else ""
-    return ", ".join(f"({p}, {h}) {case}" for p, h, case in cases[:NAMED_CASES]) + more
+    names = ", ".join(f"period {p} hour {h} {case}" for p, h, case in cases[:NAMED_CASES])
+    return f"{_count(len(cases), 'case')}: {names}{more}"
 
 
 def withdraw_unsolved(row, unsolved: Unsolved) -> dict:
@@ -155,8 +161,9 @@ def withdraw_unsolved(row, unsolved: Unsolved) -> dict:
             row[col] = "unknown"
     missing = as_is or after
     if missing:
-        what = "no load-flow solution" if as_is else "no solution with the reactive correction"
-        row["detail"] += f"; {what} for {len(missing)} case(s): {_named(missing)}"
+        what = "No load-flow solution" if as_is else "No solution with the reactive correction"
+        said = f"{row['detail'].rstrip('.')}. " if row["detail"] else ""
+        row["detail"] = f"{said}{what} in {_named(missing)}."
     return row
 
 
@@ -166,8 +173,8 @@ def require_solved(pcc) -> None:
     if len(intact) and not intact["converged"].astype(bool).any():
         hours = [(int(r.period), int(r.hour)) for r in intact.itertuples(index=False)]
         raise ContractError(
-            f"no selected hour has a load-flow solution, so nothing can be sized or checked: (period, hour) "
-            f"{', '.join(map(str, hours))}. Check the loads against the transformers and the grid connection")
+            f"no selected hour has a load-flow solution, so nothing can be sized or checked: "
+            f"{', '.join(f'period {p} hour {h}' for p, h in hours)}. Check the loads against the transformers and the grid connection")
 
 
 def _true(flag) -> bool:
@@ -215,7 +222,7 @@ def _sized_without(group, n_minus_1, unsolved) -> str:
     members = set(str(group).split("+"))
     n = sum(case == "intact" or (_true(n_minus_1) and case.removeprefix("N-1:") in members)
             for _, _, case in unsolved.cases)
-    return f", sized without {n} unsolved case(s)" if n else ""
+    return f", sized without {_count(n, 'unsolved case')}" if n else ""
 
 
 def _transformer_row(trafo, sizing, held=frozenset(), unsolved=Unsolved()):
@@ -396,14 +403,14 @@ def _reactive_row(reactive, comp, requirement, unsolved):
     as_known = reactive[_known(reactive)]
     if as_known.empty:
         return _unknown("pcc_reactive", "Mvar", requirement["clause"], requirement["source"],
-                        f"no reactive exchange is known: no solution for {_named(unsolved.after)}")
+                        f"No reactive exchange is known. No load-flow solution in {_named(unsolved.after)}.")
     i = as_known["q0_mvar"].abs().idxmax()
     as_is = "pass" if as_known["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
     cap, ind = float(comp.at["capacitive", "recommended_mvar"]), float(comp.at["inductive", "recommended_mvar"])
     detail = (f"inverters supply up to {as_known['q_inverters_mvar'].abs().max():.1f} Mvar; compensation recommended: "
               f"{cap:g} Mvar capacitive, {ind:g} Mvar inductive"
-              + (f", sized without {len(unsolved.after)} unsolved hour(s)" if unsolved.after else ""))
+              + (f", sized without {_count(len(unsolved.after), 'unsolved hour')}" if unsolved.after else ""))
     # a pass within Q_TOL above the band is said, so a value over the limit never reads as a silent pass
     passed = [*(ok["q_final_mvar"].abs() if after == "pass" else []),
               *(as_known["q0_mvar"].abs() if as_is == "pass" else [])]

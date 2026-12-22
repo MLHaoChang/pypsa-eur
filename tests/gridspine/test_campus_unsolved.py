@@ -78,14 +78,14 @@ def test_a_peak_whose_n_minus_1_cases_have_no_solution_passes_nothing_that_reads
     for check in ("pcc_voltage", "campus_voltage"):
         assert comp.at[check, "status_as_is"] == "unknown"
         assert (
-            f"(2030, {PEAK}) N-1:GRID_IMPORT, (2030, {PEAK}) N-1:TR_B"
+            f"No load-flow solution in 2 cases: period 2030 hour {PEAK} N-1:GRID_IMPORT, period 2030 hour {PEAK} N-1:TR_B."
             in comp.at[check, "detail"]
         )
     assert comp.at["pcc_reactive", "status_as_is"] == "fail"  # seen, on the intact hour
     row = comp.loc["transformer_loading"]
     assert (row["status_as_is"], row["status_with_measures"]) == ("fail", "unknown")
     assert (
-        "2 x 80 MVA recommended (now 40 MVA), sized without 2 unsolved case(s)"
+        "2 x 80 MVA recommended (now 40 MVA), sized without 2 unsolved cases"
         in row["detail"]
     )
     assert sizing["unconverged_hours"] == 1
@@ -96,7 +96,7 @@ def test_a_peak_without_any_solution_withdraws_the_exchange_too(tmp_path):
     assert (PEAK, "intact") in lost and sizing["unconverged_hours"] == 1
     row = comp.loc["pcc_reactive"]
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
-    assert f"(2030, {PEAK}) intact" in row["detail"]
+    assert f"No load-flow solution in 1 case: period 2030 hour {PEAK} intact" in row["detail"]
     assert "pass" not in set(comp["status_as_is"]) | set(comp["status_with_measures"])
 
 
@@ -108,7 +108,7 @@ def test_a_study_with_no_solved_hour_is_refused_before_it_writes(tmp_path):
     ) as exc:
         cs.size_campus(run)
     for hour in cs.selected_hours(run)["hour"]:
-        assert f"(2030, {int(hour)})" in str(exc.value)
+        assert f"period 2030 hour {int(hour)}" in str(exc.value)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
 
@@ -135,7 +135,7 @@ def test_the_invest_re_check_refuses_when_nothing_solves(tmp_path, monkeypatch):
     ) as exc:
         cs.invest_campus(run)
     for hour in cs.selected_hours(run)["hour"]:
-        assert f"(2030, {int(hour)})" in str(exc.value)
+        assert f"period 2030 hour {int(hour)}" in str(exc.value)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
 
 
@@ -185,7 +185,7 @@ def test_a_cable_loading_that_misses_a_case_is_unknown(case):
         "unknown",
         "unknown",
     )
-    assert f"(2030, 7) {case}" in cable()["detail"]
+    assert f"period 2030 hour 7 {case}." in cable()["detail"]
 
 
 def test_an_hour_without_an_intact_solution_is_counted_and_never_sized_from():

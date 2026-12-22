@@ -482,9 +482,9 @@ describe('CampusElectricalPanel', () => {
   })
 
   it.each([
-    [true, 2, 'not confirmed', 'sized without 2 unsolved hours'],
-    [true, 1, 'not confirmed', 'sized without 1 unsolved hour'],
-    [false, 1, 'undersized', 'sized without 1 unsolved hour'],
+    [true, 2, 'not confirmed', '2 hours without a load-flow solution are left out.'],
+    [true, 1, 'not confirmed', '1 hour without a load-flow solution is left out.'],
+    [false, 1, 'undersized', '1 hour without a load-flow solution is left out.'],
     [true, 0, 'adequate', null],
   ])('a rating (adequate %s) with %i unsolved hour(s) reads %s', async (adequate, unconverged_hours, verdict, said) => {
     const s = sized()
@@ -493,9 +493,11 @@ describe('CampusElectricalPanel', () => {
     renderPanel()
     const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
     expect(v.textContent).toBe(verdict)
+    const tone = { adequate: 'text-success', 'not confirmed': 'text-warn', undersized: 'text-danger' }[verdict]!
+    expect(v.firstElementChild!.className).toContain(tone)
     const row = screen.getByTestId('trafo-GRID_IMPORT').textContent
-    if (said) expect(row).toMatch(new RegExp(`not confirmed: ${said}(?!s)`))
-    else expect(row).not.toContain('not confirmed')
+    if (said) expect(row).toContain(`Not confirmed: ${said}`)
+    else expect(row).not.toMatch(/not confirmed/i)
   })
 
   it('does not call the drafted rating of a planned group adequate while an hour is unsolved', async () => {
@@ -507,7 +509,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue(s)
     renderPanel()
     const v = await screen.findByTestId('trafo-verdict-GRID_IMPORT')
-    expect(v.textContent).toContain('drafted rating not confirmed; bought as 1 × TR 132 33 63')
+    expect(v.textContent).toContain('drafted rating not confirmed · bought as 1 × TR 132 33 63')
   })
 
   it('keeps the bare verdict when the run bought nothing', async () => {

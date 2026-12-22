@@ -652,3 +652,10 @@ def test_one_step_short_is_not_cut_whatever_the_rounding(step):
         t = np.arange(n) * step
         frame = ChannelFrame(t, {"v": np.ones(n)}, {"v": "pu"})
         assert _truncated(frame, n * step) == ""
+
+
+def test_one_very_short_step_does_not_make_a_record_cut():
+    t = np.sort(np.append(np.arange(100) * 0.01, 0.5 + 1e-6))
+    frame = ChannelFrame(t, {"v": np.ones(t.size)}, {"v": "pu"})
+    assert _truncated(frame, 1.0) == ""
+    assert _truncated(frame, 1.02) != ""
