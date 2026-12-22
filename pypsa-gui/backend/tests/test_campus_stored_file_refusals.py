@@ -18,7 +18,7 @@ from services import campus_electrical_service as ce
 from services import campus_grid_code_service as gc
 from services import campus_island_cuts as cuts
 from services import campus_island_tuning as tuning
-from services import project_registry
+from services import control_strategy, project_registry
 from services.grid_compliance import tracker
 from services.solver import island
 from tests.test_campus_electrical_service import hub_network
@@ -256,3 +256,30 @@ def test_a_save_over_http_names_the_wrong_field(client, hub, wrong):
         assert r.status_code == 422, (path, r.text[:300])
         assert field in r.json()["detail"]
         assert len(r.text) < 1500
+
+
+def test_a_long_refusal_is_clipped_where_it_is_wrapped(hub, monkeypatch):
+    row, _d = hub
+
+    def refuse(*_a, **_k):
+        raise ce.ContractError("start " + "x" * 100_000 + " end")
+
+    texts = [
+        control_strategy._unreadable(ce.ContractError("x" * 100_000)).detail["message"],
+        control_strategy._rerun_failed(ce.ContractError("x" * 100_000)).detail[
+            "message"
+        ],
+    ]
+    monkeypatch.setattr(ce.cs, "units_by_pypsa_name", refuse)
+    with pytest.raises(HTTPException) as exc:
+        cuts.refresh_ratings(row)
+    assert exc.value.detail.startswith("refreshing the ratings: start ")
+    texts.append(exc.value.detail)
+    monkeypatch.setattr(control_strategy.island_schema, "ffr_sizing", refuse)
+    with pytest.raises(HTTPException) as exc:
+        control_strategy._new_block(
+            "BESS", {"p_mw": 10.0}, {}, {"mode": "gfl_fw"}, 5.0, []
+        )
+    assert exc.value.detail.startswith("unit BESS: start ")
+    texts.append(exc.value.detail)
+    assert all(3000 < len(t) < 4200 for t in texts)

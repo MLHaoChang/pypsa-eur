@@ -684,6 +684,8 @@ def build_campus(spec) -> Campus:
         pcc_kv = float(pcc["vn_kv"])
     except (TypeError, ValueError, OverflowError) as exc:
         raise ContractError(f"pcc.vn_kv must be a number, got {short(pcc['vn_kv'])}") from exc
+    if not is_finite_number(pcc_kv) or pcc_kv <= 0:
+        raise ContractError(f"pcc.vn_kv must be positive and finite, got {pcc_kv}")
     buses = {text_name("pcc", "bus", pcc["bus"]): pcc_kv}
     for key in ("buses", "transformers", "cables", "units"):
         if not isinstance(c.get(key) or {}, dict):
@@ -696,8 +698,8 @@ def build_campus(spec) -> Campus:
             vn = float(bspec["vn_kv"])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ContractError(f"buses.{b}: needs a numeric vn_kv") from exc
-        if not vn > 0:
-            raise ContractError(f"buses.{b}: vn_kv must be positive, got {vn}")
+        if not is_finite_number(vn) or vn <= 0:
+            raise ContractError(f"buses.{b}: vn_kv must be positive and finite, got {vn}")
         buses[str(b)] = vn
         for f in _BUS_OPTIONAL:
             if f in bspec:

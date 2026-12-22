@@ -184,7 +184,7 @@ def _check_library(data):
     if not isinstance(cur, str) or not cur:
         raise ContractError(f"library: currency must be a non-empty string, got {short(cur)}")
     year = data.get("price_year")
-    if isinstance(year, bool) or not isinstance(year, int) or year < 1:
+    if not is_finite_number(year) or not isinstance(year, int) or year < 1:
         raise ContractError(f"library: price_year must be a positive whole number, got {short(year)}")
     seen = {}
     for kind in KINDS:

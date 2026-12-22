@@ -288,3 +288,32 @@ def test_every_wrong_bus_name_is_listed_and_a_long_one_by_its_start():
     with pytest.raises(ContractError) as exc:
         validate_canonical(pd.Series([*names, "z" * 101, "y" * 100]), pd.Series(["U1"]))
     assert str(exc.value).endswith(str([*names, "y" * 100, "z" * 100 + "..."]))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf"), ".nan", 0, -110.0, 10**400],
+    ids=["nan", "inf", "-inf", "text", "zero", "negative", "401 digits"],
+)
+def test_a_nominal_voltage_that_is_no_positive_number_is_refused_by_name(value):
+    s = full_campus()
+    s["campus"]["pcc"]["vn_kv"] = value
+    with pytest.raises(ContractError, match=r"^pcc.vn_kv must be ") as exc:
+        build_campus(s)
+    assert len(str(exc.value)) < 200
+    s = full_campus()
+    bus = next(iter(s["campus"]["buses"]))
+    s["campus"]["buses"][bus]["vn_kv"] = value
+    with pytest.raises(ContractError, match=rf"^buses.{bus}: .*vn_kv") as exc:
+        build_campus(s)
+    assert len(str(exc.value)) < 200
+
+
+@pytest.mark.parametrize("year", [10**400, 10**2000, 0, -1, True, 2025.0, "2025"])
+def test_a_price_year_that_is_no_plain_whole_number_is_refused(tmp_path, year):
+    raw = yaml.safe_load(DEFAULT_PATH.read_text())
+    path = tmp_path / "library.yaml"
+    path.write_text(yaml.safe_dump({**raw, "price_year": year}))
+    with pytest.raises(ContractError, match="price_year must be a positive whole") as e:
+        load_asset_library(path)
+    assert len(str(e.value)) < 200

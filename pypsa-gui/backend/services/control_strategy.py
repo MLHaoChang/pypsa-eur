@@ -297,7 +297,7 @@ def _unreadable(exc) -> HTTPException:
             # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
             "error_kind": "control_strategy_input_unreadable",
             "message": "the campus file, the campus run or its strength results cannot be "
-            f"read: {exc}",
+            f"read: {ce.clip(exc)}",
         },
     )
 
@@ -308,7 +308,7 @@ def _rerun_failed(exc) -> HTTPException:
         status_code=422,
         detail={
             "error_kind": "control_strategy_rerun_failed",
-            "message": f"the short-circuit rerun failed: {exc}",
+            "message": f"the short-circuit rerun failed: {ce.clip(exc)}",
         },
     )
 
@@ -555,7 +555,7 @@ def _new_block(uid, unit, block, row, deadband_pct, lines) -> dict | None:
         try:
             sized = island_schema.ffr_sizing(rating)
         except ce.ContractError as exc:
-            raise HTTPException(status_code=422, detail=f"unit {uid}: {exc}")
+            raise HTTPException(status_code=422, detail=ce.clip(f"unit {uid}: {exc}"))
         plain = island_schema.PRESETS["fast_frequency_response"]["converter"]
         new = {
             "control": "gfl_fw",
