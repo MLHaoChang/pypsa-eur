@@ -1214,7 +1214,7 @@ def _proof(
     result names the genset fleet MW it dispatched. A critical unmet that
     cannot be read is ``not_shown``, never served."""
     from models.energy_hub import DtcConfig
-    from services.adequacy.dtc import run_dtc_stress
+    from services.adequacy.dtc import islanding_cases, run_dtc_stress
     from services.adequacy.site_peak import import_links
 
     nn = n.copy()
@@ -1261,8 +1261,10 @@ def _proof(
         outage_start=s,
         outage_snapshots=k,
     )
+    # The backup carries the site alone: the grid is gone, whatever number of connections it came by.
+    cases = [c for c in islanding_cases(nn, links) if c.kind == "grid_loss"]
     table = run_dtc_stress(
-        nn, cfg, lock=lock, stop_event=stop_event, log_queue=log_queue, dtc=dtc
+        nn, cfg, lock=lock, stop_event=stop_event, log_queue=log_queue, dtc=dtc, cases=cases
     )
     rows = table["contingencies"]
     solved = [r for r in rows if r.get("status") in ("ok", "optimal")]

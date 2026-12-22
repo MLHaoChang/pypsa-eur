@@ -124,3 +124,30 @@ def test_undoing_a_grid_loss_restores_every_link():
         undo()
         assert n.links[links.columns].equals(links)
         assert n.links_t.p_max_pu[series.columns].equals(series)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("cables", [{}, {"physical_connection": "Tie 1"}])
+@pytest.mark.parametrize("scale,verdict", [(1.0, "pass"), (0.95, "fail")])
+def test_the_backup_proof_cuts_every_connection(cables, scale, verdict):
+    """A 10 MW site on 4 hours of battery, its connection drawn as two of half the size: each alone would carry the
+    load, so a proof that cuts one at a time passes with any battery."""
+    import numpy as np
+    from services.adequacy import dc_backup
+
+    from tests.test_dc_backup import _bk, _flat_site, _run
+
+    n, island = _flat_site()
+    n.links.loc["imp", "p_nom"] = 15.0
+    n.add("Link", "imp_2", bus0="grid", bus1="site", p_nom=15.0, efficiency=1.0)
+    n.links["eh_role"] = "grid_import"
+    for column, text in cables.items():
+        n.links[column] = text
+    backup = _bk(autonomy_h=4.0, ride_through_s=0.0, bess={"depth_of_discharge": 0.8})
+    sizing = dc_backup.size_bess(np.full(24, 10.0), firm_genset_mw=0.0, backup=backup, redundancy="N", years=10)
+    window = dc_backup.outage_window(np.full(24, 10.0), np.ones(24), 4.0)
+    proof = dc_backup._proof(n, island, sizing, backup, window, energy_scale=scale, **_run())
+    assert [r["kind"] for r in proof["table"]["contingencies"]] == ["grid_loss"]
+    assert proof["verdict"] == verdict
+    if verdict == "fail":
+        assert proof["window_unserved_mwh"] == pytest.approx(0.05 * 40.0, rel=1e-3)

@@ -119,14 +119,19 @@ def apply_islanding_contingency(
     if isinstance(link_id, str):
         return _island_link(n, link_id, window)
     undos, applied = [], []
-    for x in link_id:
-        undo, mutation = _island_link(n, x, window)
-        undos.append(undo)
-        applied.append(mutation)
 
     def undo_all() -> None:
         for undo in reversed(undos):
             undo()
+
+    for x in link_id:
+        try:
+            undo, mutation = _island_link(n, x, window)
+        except DtcStressError:
+            undo_all()
+            raise
+        undos.append(undo)
+        applied.append(mutation)
 
     return undo_all, applied[0] if len(applied) == 1 else {
         **{k: v for k, v in applied[0].items() if k not in ("link", "restored_time_series")},
