@@ -209,3 +209,29 @@ def test_the_route_serves_inputs_freshness(client, install_network):
     finally:
         with runs._cache_lock:
             runs._cache.clear()
+
+
+def test_a_report_by_the_old_link_capacity_rule_is_never_current(project, monkeypatch):  # noqa: F811
+    """Adequacy-loops 05: the inputs did not move, the rule that reads a Link
+    built in steps did."""
+    from services import study_state
+    from services.adequacy.private_study import RULE_STAMPS
+
+    n, live, d = project
+    report = _run(n, live)
+    old = _record(d, front_runner.study_basis(d))
+    seen: list = []
+    answers = iter([True, False])
+
+    def moves(network):
+        seen.append(network)
+        return next(answers)  # exhausted on the third read: unreadable
+
+    [(key, stamp, subject, _moves)] = study_state._ENGINE_RULES
+    monkeypatch.setattr(study_state, "_ENGINE_RULES", ((key, stamp, subject, moves),))
+    reason = "link_capacity_rule_changed"
+    assert _fresh(report, old, live) == {"state": "stale", "reason": reason}
+    assert _fresh(report, old, live)["state"] == "current"
+    assert _fresh(report, old, live) == {"state": "unknown", "reason": reason}
+    assert all(net is live.network for net in seen) and len(seen) == 3
+    assert _fresh(report, {**old, **RULE_STAMPS}, live)["state"] == "current"

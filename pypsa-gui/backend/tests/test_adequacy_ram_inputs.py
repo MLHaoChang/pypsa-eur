@@ -536,6 +536,7 @@ def test_a_folderless_record_reads_its_own_contexts_folder(
     import types
 
     from services import dirty_state, study_state
+    from services.adequacy.private_study import RULE_STAMPS
     from services.pypsa_service import PyPSAService
 
     monkeypatch.setattr(dirty_state, "revision", lambda *_: 7)
@@ -545,6 +546,7 @@ def test_a_folderless_record_reads_its_own_contexts_folder(
         "network_revision": 7,
         "project_dir": None,
         study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
+        **RULE_STAMPS,
         "ram_inputs_basis": R.inputs_basis(R.StoredGroups(0, ())),
     }
     named_dir, active_dir = tmp_path / "named", tmp_path / "active"

@@ -227,6 +227,10 @@ def test_link_steps_move_only_where_a_period_reads_another_capacity():
     assert not A.link_steps_move(
         import_site(steps=((2030, 10.0, 30.0), (2030, 20.0, 30.0)))
     )
+    # Not yet built in 2030, by the row's own build year as by its one step.
+    n = import_site(steps=((2040, 30.0, 30.0),))
+    n.links.at["grid_import", "build_year"] = 2040
+    assert _caps(n) == [0.0, 30.0] and not A.link_steps_move(n)
     # Named Links only.
     assert A.link_steps_move(import_site(), ["grid_import"])
     assert not A.link_steps_move(import_site(), ["another"])
@@ -480,6 +484,9 @@ def test_an_old_business_case_report_that_the_rule_does_not_move_stays_current()
     assert R.capacity_rule_moved(old, raw, import_site(steps=None)) is False
     assert R.capacity_rule_moved(old, other, import_site()) is False
     assert R.capacity_rule_moved(old, None, import_site()) is False
+    # No Link priced: nothing to read on a network.
+    typed = {"inputs": {"lines": [{"quantity_source": None}]}}
+    assert R.capacity_rule_moved(old, typed, None) is False
     assert R.capacity_rule_moved({**old, **RULE_STAMPS}, raw, import_site()) is False
     assert R.capacity_rule_moved(old, raw, None) is None
     assert R.capacity_rule_moved(old, raw, BROKEN) is None
