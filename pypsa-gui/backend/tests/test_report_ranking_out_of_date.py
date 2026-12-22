@@ -120,8 +120,15 @@ def test_evidence_that_never_recorded_it_reads_unknown():
     _said(UNKNOWN, _captions(Evidence.model_validate(stored)))
 
 
-def test_no_ranking_no_sentence():
-    evidence = collect_evidence(study_report=None, eh_report={}, worksheet=None)
+@pytest.mark.parametrize(
+    "report",
+    [
+        {},
+        {"sections": {"fmea_top": {"status": "ok", "payload": {"top": []}}}},
+    ],
+)
+def test_no_ranking_no_sentence(report):
+    evidence = collect_evidence(study_report=None, eh_report=report, worksheet=None)
     doc = evidence_only_document(
         evidence, title="t", report_id="0123456789abcdef", figure_pngs={}
     )

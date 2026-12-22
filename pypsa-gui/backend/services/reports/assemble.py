@@ -539,9 +539,9 @@ def _right_columns(table_id: str, columns: list[str]) -> list[int]:
     return []
 
 
-def _dated(evidence: Evidence, caption: str | None) -> str:
+def _dated(evidence: Evidence, caption: str) -> str:
     """``caption`` of the failure-mode ranking, led by whether it is out of date."""
-    return f"{evidence.fmea_out_of_date} {caption or ''}".strip()
+    return f"{evidence.fmea_out_of_date} {caption}".strip()
 
 
 def _for_display(evidence: Evidence) -> Evidence:
