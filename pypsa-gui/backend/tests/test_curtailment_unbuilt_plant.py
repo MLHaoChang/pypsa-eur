@@ -220,4 +220,4 @@ def test_the_carrier_table_answers_for_a_plant_of_unlimited_size(monkeypatch):
     out = TestClient(app).get("/carrier_kpis")
     assert out.status_code == 200
     (row,) = [r for r in out.json()["rows"] if r["component"] == "Generator"]
-    assert not row["curtailment_mwh"] and row["energy_mwh"] == pytest.approx(20.0)
+    assert row["curtailment_mwh"] is None and row["curtailment_pct"] is None and row["energy_mwh"] == pytest.approx(20.0)

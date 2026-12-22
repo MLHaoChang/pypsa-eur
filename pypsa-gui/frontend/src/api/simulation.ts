@@ -1704,8 +1704,9 @@ export const resultsApi = {
         capacity_mw: number
         energy_mwh: number
         capacity_factor_pct: number
-        curtailment_mwh: number
-        curtailment_pct: number
+        // null where the row has no curtailment (storage, thermal plant, unlimited size).
+        curtailment_mwh: number | null
+        curtailment_pct: number | null
         // null (never 0) on an integer (MIP) solve: priced at bus prices
         // that are not prices — see price_limit.
         market_value_eur_per_mwh: number | null

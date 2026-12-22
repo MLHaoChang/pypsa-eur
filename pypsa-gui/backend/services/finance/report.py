@@ -915,6 +915,10 @@ def tax_note(reasons) -> str:
     for code in reasons or ():
         if code in _TAX_WORDS:
             words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:depreciation_class:"):
+            asset, _, why = code.split(":", 2)[2].partition(":")
+            words.append(f"the tax pack needs a depreciation class for {asset}{f' ({why})' if why else ''}: "
+                         "set it in Finance inputs")
         elif code.startswith("tax_input_missing:"):
             name = code.split(":", 1)[1].replace("_", " ")
             words.append(f"the tax pack needs {name}: set it in Finance inputs")

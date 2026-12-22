@@ -62,6 +62,14 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
       + 'value section needs a terminal value and a terminal-value method that can price Plant capex (its investment part).')
   })
 
+  it('names the asset and the rule a write-off lacks', () => {
+    const why = 'the tax pack does not hold the declining-balance rule for property bought before 2020-01-01'
+    expect(servedReasonText([item('tax', `tax_input_missing:depreciation_class:genset_1:${why}`)]))
+      .toBe(`Not established: the tax section needs a depreciation class for Genset 1 (${why}).`)
+    expect(servedReasonText([item('tax', 'tax_input_missing:depreciation_class:genset_1')]))
+      .toBe('Not established: the tax section needs a depreciation class for Genset 1.')
+  })
+
   it('says what to do first and where', () => {
     const kpis = { project_npv: NE, ebitda_margin_gross: { ...NE } }
     expect(firstFix(kpis, DC)).toEqual({

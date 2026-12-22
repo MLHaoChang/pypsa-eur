@@ -980,6 +980,9 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   lcoe_on_incremental_value: () => 'The LCOE is computed on the incremental cash against the comparison site.',
   lcos_not_established: v => `Levelised storage cost is not established: ${lcosReasonWords(v)}.`,
   meter_link_not_investment: v => `${sentenceStart(assetLabel(v))} is a meter link with no cost of its own, so it is not counted as an investment.`,
+  degressive_afa_elected: () => 'An asset without a depreciation class of its own is written off on the German declining balance, '
+    + 'because its acquisition date falls in a period that allows it. '
+    + 'To use straight-line instead, set its depreciation class in the finance inputs.',
   // A write-off closed for a purchase (backend tax_layers.write_off_words says the same).
   depreciation_class_closed: v => {
     const segs = v.split(':')      // an asset name may contain ':'

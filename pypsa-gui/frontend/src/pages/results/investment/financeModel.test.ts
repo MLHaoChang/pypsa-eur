@@ -420,6 +420,11 @@ it('says which write-off a later purchase takes when its own is closed (E5-07)',
   ])
 })
 
+it('says that the German declining balance was taken as a default, and how to change it', () => {
+  const [text] = projectFlagWords(['degressive_afa_elected'])
+  expect(text).toMatch(/German declining balance, because its acquisition date .+ set its depreciation class in the finance inputs\.$/)
+})
+
 describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('words every flag the data-centre case emits, with no raw code left', () => {
     const out = projectFlagWords(DC_FLAGS, statedFlags(siteToday))
