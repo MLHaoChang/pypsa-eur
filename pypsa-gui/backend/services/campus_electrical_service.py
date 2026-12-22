@@ -1140,21 +1140,25 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
 
 
 def _unsolved(run: Path) -> dict | None:
-    """The cases of the study's load flow without a solution: ``cases`` ``of``
-    how many, whether one has something ``out``, and ``older``: the run is
-    from before such a case kept its checks from passing, which its table
-    shows by a check that passes beside one. None when every case has one."""
-    from gridspine.static.campus_compliance import CASE_ROWS
+    """What the page says about cases without a load flow solution: ``out``,
+    the grid-code table it shows (after the measures, if there are any) names
+    one with equipment out; ``older``, the study had such a case and is from
+    before its table said so. None when there is nothing to say."""
+    from gridspine.static.campus_flow import NO_SOLUTION
 
-    if not (run / cs.LF_PCC_CSV).is_file():
-        return None
-    pcc = pd.read_csv(run / cs.LF_PCC_CSV)
-    lost = pcc[~pcc["converged"].astype(bool)]
-    if lost.empty:
-        return None
-    rows = pd.read_csv(run / cs.COMPLIANCE_CSV)
-    return {"cases": len(lost), "of": len(pcc), "out": bool((lost["case"] != "intact").any()),
-            "older": bool((rows["check"].isin(CASE_ROWS) & (rows["status_as_is"] == "pass")).any())}
+    def said(name, column="detail"):
+        return [d for d in pd.read_csv(run / name)[column].fillna("") if NO_SOLUTION in d]
+
+    lost = pd.Series(dtype=str)
+    if (run / cs.LF_PCC_CSV).is_file():
+        pcc = pd.read_csv(run / cs.LF_PCC_CSV)
+        lost = pcc.loc[~pcc["converged"].astype(bool), "case"]
+    as_is = said(cs.COMPLIANCE_CSV)
+    after = run / cs.COMPLIANCE_INVESTED_CSV
+    shown = said(after.name, "detail_with_measures") if after.is_file() else as_is
+    out = bool(shown) and (bool((lost != "intact").any()) or any("” out." in d for d in shown))
+    older = len(lost) > 0 and not as_is
+    return {"out": out, "older": older} if out or older else None
 
 
 def _results(run: Path):

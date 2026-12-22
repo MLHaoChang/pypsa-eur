@@ -1958,7 +1958,7 @@ def contingency(project, task, revision: int) -> dict:
             )
         detail = _text(row.get("detail")) or ""
         if row.get("status_as_is") != "pass" or "recommended" in detail:
-            measures.append({"check": check, "detail": detail})
+            measures.append({"check": check, "detail": _before_measures(detail)})
     if failing:
         return {"failing": failing, "measures": []}
     if waiting:
@@ -1967,6 +1967,16 @@ def contingency(project, task, revision: int) -> dict:
     if why is not None:
         return {"state": "cases", "reason": why}
     return {"failing": [], "measures": measures}
+
+
+def _before_measures(detail: str) -> str:
+    """The as-is ``detail`` as what the measures changed: a row that was not
+    judged for want of a load flow solution says when that was."""
+    from gridspine.static.campus_flow import NO_SOLUTION
+
+    if NO_SOLUTION in detail and detail.startswith("Not judged: "):
+        return "before them " + detail.removeprefix("Not judged: ")
+    return detail
 
 
 def _text(v):

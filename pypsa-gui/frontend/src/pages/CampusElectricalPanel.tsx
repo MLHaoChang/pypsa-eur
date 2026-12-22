@@ -671,12 +671,15 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
   )
   if (!bought) return <><Tag tone={t.adequate ? 'ok' : open ? 'neutral' : 'err'}>{verdict}</Tag>{unsolved}</>
   return (
-    <span className="whitespace-nowrap">
+    <>
+      <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
         (drafted rating {verdict}; bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
-    </span>
+      </span>
+      {unsolved}
+    </>
   )
 }
 

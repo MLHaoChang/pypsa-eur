@@ -378,9 +378,9 @@ export interface CampusResults {
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
-  /** The cases of the load flow without a solution, null when there is none. `out`: one of them has
-   *  equipment out. `older`: the run is from before such a case kept its checks from passing. */
-  unsolved?: { cases: number; of: number; out: boolean; older: boolean } | null
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]

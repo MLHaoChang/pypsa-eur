@@ -99,6 +99,12 @@ vi.mock('../api/flow', async (importOriginal) => ({
   getReliabilityGoal: (...a: unknown[]) => goalApi.getReliabilityGoal(...a),
 }))
 
+const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
+  need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
+  opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
+  action: 'buy', purchase: 1, build_year: 2030,
+})
+
 function renderPanel(Panel: typeof CampusElectricalPanel = CampusElectricalPanel) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}><Panel /></QueryClientProvider>)
@@ -460,11 +466,6 @@ describe('CampusElectricalPanel', () => {
     const s = sized()
     const site = { ...s.results!.transformers[0], group: 'SITE_TRANSFO', unit_rating_mva: 100, adequate: true,
                    n_minus_1: true, recommended_unit_mva: 50 }
-    const buy = (need: string, library_id: string, units: number): InvestmentRow => ({
-      need, library_id, kind: 'transformer', units, length_km: null, invest_period: 2030, capex_eur: 1,
-      opex_eur_per_a: 0, annualised_eur_per_a: 0, existing: false, status: 'chosen', reason: null,
-      action: 'buy', purchase: 1, build_year: 2030,
-    })
     api.state.mockResolvedValue({ ...s, results: { ...s.results!,
       transformers: [s.results!.transformers[0], site],
       investment: [buy('transformer SITE_TRANSFO', 'TR_33_11_25', 3), buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)],
@@ -497,11 +498,18 @@ describe('CampusElectricalPanel', () => {
     const why = 'The load flow found no solution in 2 hours, so this size is not checked there.'
     expect(v.textContent).toBe(`not judged${why}`)
     expect(screen.getByTestId('trafo-verdict-OVER').textContent).toBe(`undersized${why}`)
+    cleanup()
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t], cost: [], history: [], unresolved: [],
+      investment: [buy('transformer GRID_IMPORT', 'TR_132_33_63', 1)] } })
+    renderPanel()
+    const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
+    expect(bought).toContain('drafted rating not judged')
+    expect(bought).toContain(why)
   })
 
   it('says once what no solution can mean, and that an older run passed beside one', async () => {
     const s = sized()
-    const shown = async (unsolved: { cases: number, of: number, out: boolean, older: boolean } | null) => {
+    const shown = async (unsolved: { out: boolean, older: boolean } | null) => {
       cleanup()
       api.state.mockResolvedValue({ ...s, results: { ...s.results!, unsolved } })
       renderPanel()
@@ -509,8 +517,8 @@ describe('CampusElectricalPanel', () => {
       return [screen.queryByTestId('compliance-no-solution'), screen.queryByTestId('compliance-older-run')].map(e => e?.textContent ?? null)
     }
     expect(await shown(null)).toEqual([null, null])
-    expect(await shown({ cases: 1, of: 3, out: false, older: false })).toEqual([null, null])
-    expect(await shown({ cases: 1, of: 3, out: true, older: true })).toEqual([
+    expect(await shown({ out: false, older: false })).toEqual([null, null])
+    expect(await shown({ out: true, older: true })).toEqual([
       'No solution can mean that the remaining equipment cannot carry the load. It is not proof of it.',
       'This run is from before the app checked for hours without a solution. Run the campus study again.'])
   })

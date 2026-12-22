@@ -1687,18 +1687,36 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
     assert any("assumed" in s for s in out["skipped"])
 
 
-@pytest.mark.parametrize("case, solved, status, want", [
-    ("N-1:TR1", False, "unknown", {"cases": 1, "of": 2, "out": True, "older": False}),
-    ("N-1:TR1", False, "pass", {"cases": 1, "of": 2, "out": True, "older": True}),
-    ("intact", False, "unknown", {"cases": 1, "of": 2, "out": False, "older": False}),
-    ("N-1:TR1", True, "pass", None),
-])
-def test_a_run_says_which_cases_had_no_solution_and_whether_it_passed_beside_them(tmp_path, case, solved, status, want):
-    pcc = pd.DataFrame({"period": 2030, "hour": [0, 1], "case": ["intact", case], "converged": [True, solved]})
-    pcc.to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
-    # the fault level does not come from the load flow, so its pass says nothing about the age of the run
-    pd.DataFrame({"check": ["campus_voltage", "switchgear"], "status_as_is": [status, "pass"]}).to_csv(
-        tmp_path / ce.cs.COMPLIANCE_CSV, index=False)
-    assert ce._unsolved(tmp_path) == want
+def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_path):
+    first = "the load flow found no solution in 1 of 3 cases. First one: period 2030, hour 0, with “TR1” out."
+    hour = "the load flow found no solution in 2 of 3 cases. First one: period 2030, hour 0, intact."
+
+    def got(case, solved, as_is, invested=None):
+        pd.DataFrame({"case": ["intact", case], "converged": [True, solved]}).to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
+        for name, column, detail in ((ce.cs.COMPLIANCE_CSV, "detail", as_is),
+                                     (ce.cs.COMPLIANCE_INVESTED_CSV, "detail_with_measures", invested)):
+            (tmp_path / name).unlink(missing_ok=True)
+            if detail is not None:
+                pd.DataFrame({"check": ["campus_voltage", "switchgear"], column: [detail, None]}).to_csv(
+                    tmp_path / name, index=False)
+        return ce._unsolved(tmp_path)
+
+    assert got("N-1:TR1", True, "worst at MV") is None
+    assert got("N-1:TR1", False, first) == {"out": True, "older": False}
+    assert got("N-1:TR1", False, hour) == {"out": True, "older": False}
+    assert got("intact", False, hour) is None                                     # said, and nothing was out
+    assert got("N-1:TR1", False, "worst at MV") == {"out": False, "older": True}  # whatever its status was
+    # the page shows the table after the measures
+    assert got("N-1:TR1", False, first, "worst at MV") is None
+    assert got("N-1:TR1", True, "worst at MV", first) == {"out": True, "older": False}
     (tmp_path / ce.cs.LF_PCC_CSV).unlink()
-    assert ce._unsolved(tmp_path) is None
+    assert ce._unsolved(tmp_path) == {"out": True, "older": False}
+
+
+def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():
+    from services.run_actions import _before_measures
+
+    assert _before_measures("Not judged: the load flow found no solution in 1 of 3 cases. worst at MV") == (
+        "before them the load flow found no solution in 1 of 3 cases. worst at MV")
+    for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
+        assert _before_measures(other) == other
