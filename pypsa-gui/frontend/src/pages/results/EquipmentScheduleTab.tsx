@@ -62,7 +62,7 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
                 <td className="px-2 py-1">{r.location ?? (r.source === 'not sized' ? 'Not placed yet' : 'Not stated')}</td>
                 <td className={`px-2 py-1 whitespace-nowrap ${r.rating == null ? 'text-muted' : 'tabular-nums'}`}>{ratingText(r)}</td>
                 <td className="px-2 py-1 text-right tabular-nums">{qtyText(r)}</td>
-                <td className="px-2 py-1">{r.governing ? cap(r.governing) : 'Not evaluated'}</td>
+                <td className="px-2 py-1">{r.governing ? cap(r.links_note ?? r.governing) : 'Not evaluated'}</td>
                 <td className="px-2 py-1"><SourceChip source={r.source} /></td>
                 <td className="px-2 py-1 whitespace-nowrap">{declaredText(r)}</td>
                 <td className="px-2 py-1"><FlagCell row={r} /></td>
@@ -72,6 +72,9 @@ function ScheduleTable({ data }: { data: EquipmentSchedule }) {
           </tbody>
         </table>
       </ScheduleScroll>
+      {[...new Set(rows.map(r => r.links_reason).filter(r => r != null))].map(why => (
+        <p key={why} className="text-[11px] mt-2" data-testid="schedule-links-reason">{cap(why)}</p>
+      ))}
       <p className="text-[11px] mt-2 tabular-nums" data-testid="schedule-total">
         Capex total of the {priced.length} priced {priced.length === 1 ? 'row' : 'rows'}: {money(total, 'EUR')}
         {unpriced > 0 && <span className="text-muted"> · Without {unpriced} {unpriced === 1 ? 'item that has' : 'items that have'} no price</span>}

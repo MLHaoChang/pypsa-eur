@@ -223,10 +223,25 @@ function IcSourceLine({ state }: { state: CampusState }) {
   )
 }
 
+/** Nothing was found for the need, or it is not judged: no price, not a price of 0. */
+const unpriced = (x: InvestmentRow) => !!x.not_judged || (x.status === 'unresolved' && x.library_id == null)
+
 /** Owner decision 2026-10-13: the needs the run the case uses could not meet are passed to the
  *  investment case, which flags the case. Said only when there are any. */
-function IcUnresolvedLine({ count }: { count: number }) {
+function IcUnresolvedLine({ count, notJudged }: { count: number; notJudged: number }) {
   if (!(count > 0)) return null
+  if (notJudged > 0) {
+    const unresolved = count - notJudged
+    const parts = [
+      ...(unresolved > 0 ? [`${unresolved} unresolved need${unresolved === 1 ? '' : 's'}`] : []),
+      notJudged === 1 ? '1 need that is not judged' : `${notJudged} needs that are not judged`,
+    ]
+    return (
+      <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
+        {parts.join(' and ')} {count === 1 ? 'is' : 'are'} passed to the investment case as a flag: without {count === 1 ? 'it' : 'them'} the case is not shown to be compliant.
+      </p>
+    )
+  }
   return (
     <p data-testid="invest-ic-unresolved" className="text-[12px] text-warn mb-2">
       {count === 1
@@ -264,7 +279,7 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
           sources (source: literature) or assumed where none was found, not quotes.
         </p>
         <IcSourceLine state={state} />
-        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} />
+        <IcUnresolvedLine count={state.owner_assets_unresolved ?? 0} notJudged={state.owner_assets_not_judged ?? 0} />
         {r.cost_basis && <CostBasisLine basis={r.cost_basis} />}
         {r.scope && (
           <p data-testid="invest-scope" className="text-[12px] mb-2">{SCOPE_TEXT[r.scope.pcc_switchgear]}</p>
@@ -472,8 +487,8 @@ function InvestmentTable({ rows, testid = 'invest' }: { rows: InvestmentRow[]; t
               <td className="pr-3 tabular-nums">{x.units}</td>
               <td data-testid="invest-bought" className="pr-3 tabular-nums whitespace-nowrap">{boughtText(x)}</td>
               <td className="pr-3 tabular-nums">{x.library_id == null ? '—' : (x.invest_period ?? '—')}</td>
-              <td className="pr-3 tabular-nums text-right">{x.not_judged ? '—' : formatEur(x.capex_eur)}</td>
-              <td className="pr-3 tabular-nums text-right">{x.not_judged ? '—' : formatEur(x.annualised_eur_per_a)}</td>
+              <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.capex_eur)}</td>
+              <td className="pr-3 tabular-nums text-right">{unpriced(x) ? '—' : formatEur(x.annualised_eur_per_a)}</td>
               <td className="pr-3">{x.existing ? 'yes' : 'no'}</td>
               <td>{x.not_judged ? <Tag tone="neutral">not judged</Tag> : <Tag tone={STATUS_TONE[x.status]}>{STATUS_TEXT[x.status] ?? x.status}</Tag>}</td>
             </tr>

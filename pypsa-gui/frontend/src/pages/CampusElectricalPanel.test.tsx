@@ -471,14 +471,15 @@ describe('CampusElectricalPanel', () => {
     const s = sized()
     const why = 'the project does not say whether the links “a” and “b” are one connection.'
     const half = { ...s.results!.transformers[0], recommended_unit_mva: null }
-    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, links_reason: why, transformers: [
       { ...half, group: 'A', adequate: null, note: `Not judged: ${why}`, not_judged: why },
       { ...half, group: 'B', adequate: false, note: `The split of the flow over two links may be the only cause: ${why}` }] } })
     renderPanel()
     const a = await screen.findByTestId('trafo-verdict-A')
-    expect(a.textContent).toBe('not judged The project does not say whether the links “a” and “b” are one connection.')
+    expect(a.textContent).toBe('not judged Not judged: two links may be one connection.')
     expect(a.closest('tr')!.textContent).toContain('51.78 MVA—not judged')
-    expect(screen.getByTestId('trafo-verdict-B').textContent).toMatch(/^undersized The split of the flow .* “a” and “b”/)
+    expect(screen.getByTestId('trafo-verdict-B').textContent).toBe('undersized The split of the flow over two links may be the only cause.')
+    expect(screen.getByTestId('trafo-links-reason').textContent).toBe('The project does not say whether the links “a” and “b” are one connection.')
   })
 
   it('labels a transformer group the investment buys as planned, not as a bare verdict', async () => {

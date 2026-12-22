@@ -662,11 +662,12 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  investment buys the group anyway (for N-1, or because the drafted rating is
  *  a placeholder), the group is planned, and the verdict is shown as context. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  // Its transformers may be parts of one connection: the note says which links to settle.
+  // Its transformers may be parts of one connection: the reason below the table says which links to settle.
   if (t.note) return (
     <>
       {t.adequate === false ? <Tag tone="err">undersized</Tag> : <Tag tone="neutral">not judged</Tag>}{' '}
-      <span className="text-muted">{sentence(t.not_judged ?? t.note)}</span>
+      <span className="text-muted">{t.adequate === false
+        ? 'The split of the flow over two links may be the only cause.' : 'Not judged: two links may be one connection.'}</span>
     </>
   )
   const verdict = t.adequate ? 'adequate' : 'undersized'
@@ -1028,6 +1029,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
             </tbody>
           </table>
         </TableScroll>
+        {r.links_reason && r.transformers.some(t => t.note) && (
+          <p data-testid="trafo-links-reason" className="text-[12px] mt-2">{sentence(r.links_reason)}</p>
+        )}
       </PageSection>
 
       <PageSection title="Reactive compensation" hint="after the inverters' own headroom, sized to the worst hour">

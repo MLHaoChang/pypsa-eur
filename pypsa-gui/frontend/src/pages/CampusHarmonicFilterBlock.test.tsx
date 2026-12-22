@@ -75,13 +75,12 @@ describe('CampusHarmonicFilterBlock', () => {
     expect(screen.queryByTestId('filter-branches')).toBeNull()
   })
 
-  it('links that may be one connection: names them, says no filter is designed and where to state it', () => {
+  it('links that may be one connection: says no filter is designed, and leaves the reason to the scan above', () => {
     render(<CampusHarmonicFilterBlock filter={filter({
       state: 'not evaluated', rows: [row({ verdict: 'not evaluated', kind: null })], branches: [], scan: [], envelope: [],
       open_links: [['a', 'b'], ['c', 'd']],
     })} />)
-    expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: the project does not say whether the links “a” and “b”, '
-      + 'or “c” and “d” are one connection, so no filter is designed. State it on the links, then select “Draft again” under Campus file and run the study again.')
+    expect(screen.getByTestId('filter-line').textContent).toBe('Not judged: two links may be one connection, so no filter is designed.')
   })
 
   it('says out of date or not checked in words, never "stale" or a raw reason', () => {

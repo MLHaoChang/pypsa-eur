@@ -94,6 +94,9 @@ def test_every_reader_shows_the_open_question_and_none_reads_a_pass(open_run):
         assert ("not_judged" in r) == (status == "unknown" and LINKS in str(r.get("detail_with_measures", r["detail"])))
     assert {r["not_judged"] for r in rows if "not_judged" in r} == {ce.cs.unstated_reason({"": ["grid_export", "grid_import"]})}
     assert all(LINKS in u["not_judged"] for u in state["unresolved"] if LINKS in u["reason"])
+    whole = ce.get_state(project)
+    open_ = [u for u in state["unresolved"] if "not_judged" in u]
+    assert 0 < whole["owner_assets_not_judged"] == len(open_) <= whole["owner_assets_unresolved"]
     assert bought["not_judged"].str.startswith("the project does not say").all()
 
 
@@ -117,7 +120,11 @@ def test_the_equipment_schedule_sizes_and_prices_no_possible_half(open_run):
     schedule = es.for_project(project)
     rows = _pair(pd.DataFrame(schedule["rows"]), "asset")
     assert len(rows) >= 1                                     # shown, not left out
-    assert rows["rating"].isna().all() and rows["capex_eur"].isna().all() and rows["library_id"].isna().all()
+    for empty in ("rating", "quantity", "capex_eur", "library_id"):
+        assert rows[empty].isna().all()
+    assert set(rows["links_note"]) == {"Not judged: two links may be one connection."}
+    # the reason once: the app shows it below the table
+    assert {r["links_reason"] for r in schedule["rows"] if "links_note" in r} == {ce.cs.unstated_reason({"": ["grid_export", "grid_import"]})}
     assert set(rows["flag"]) == {"not_judged"} and rows["governing"].str.contains(LINKS).all()
     assert es.to_xlsx(schedule)
     # "none needed" is a pass on the same flow
@@ -141,6 +148,8 @@ def test_the_bays_at_two_halves_are_marked_as_drawn(open_run):
     marked = [r for r in said if r.get("bays_as_drawn")]
     assert marked and {f"switchgear {r['asset'].removesuffix(' switchgear')}" for r in marked} <= ends
     assert all(ce.cs.SPLIT_BAYS_NOTE in r["governing"] and LINKS in r["governing"] for r in marked)
+    assert all(r["links_note"].endswith("The normal current of a bay is not checked. Bays are counted for the links as "
+                                        "drawn; there can be fewer once this is stated.") for r in marked)
     assert not any(ce.cs.SPLIT_BAYS_NOTE in r["governing"] for r in said if r not in marked)
     assert "count the switchgear bays for the links as drawn" in str(V._electrical_design(RUN, project).notes)
 

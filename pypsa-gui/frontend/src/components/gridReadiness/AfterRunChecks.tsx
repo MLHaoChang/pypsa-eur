@@ -50,6 +50,8 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
           <p data-testid="gr-after-run-stale" className="text-[11px] text-warn">
             Out of date: the network changed since these checks ran. Run the campus study again.</p>
         )}
+        <p data-testid="gr-after-run-basis" className="text-[11px] text-muted">
+          {q.data?.results?.compliance_invested ? 'With the purchased assets, re-solved.' : 'With the recommended measures.'}</p>
         <ul className="mt-1 flex flex-col gap-0.5">
           {rows.map(r => {
             const status = r.status_with_measures

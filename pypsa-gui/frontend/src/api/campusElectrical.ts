@@ -759,6 +759,8 @@ export interface CampusState {
   /** How many needs that same run could not meet; they are passed to the investment case,
    *  which flags the case (owner decision 2026-10-13). */
   owner_assets_unresolved?: number
+  /** Those of them that are not judged, because two links may be one connection. */
+  owner_assets_not_judged?: number
   /** The joint optimisation's job and results (plan C12). */
   milp?: CampusMilp
   /** A study run is going on in the backend now (its own request, another
@@ -1418,6 +1420,9 @@ export interface EquipmentScheduleRow {
   rated_peak_ka?: number | null
   /** Switchgear only: the quantity counts two links that may be one connection. */
   bays_as_drawn?: boolean
+  /** Two links may be one connection: the row's short text in place of `governing`, and the reason, shown once. */
+  links_note?: string
+  links_reason?: string
 }
 export interface EquipmentScheduleAssumption {
   applies_to: string; name: string; label: string; value: unknown; unit: string; source: string

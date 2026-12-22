@@ -92,6 +92,14 @@ describe('Hand-off › Equipment schedule', () => {
     renderTab()
     expect((await screen.findByTestId('schedule-total')).textContent).toMatch(/ 2 priced rows: €.* · Without 2 items that have no price$/)
     cleanup()
+    const why = 'the project does not say.'
+    const short = { governing: `Not judged: ${why}`, links_note: 'Not judged: two links may be one connection.', links_reason: why }
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [{ ...open, ...short, quantity: null }, { ...open, ...short }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-row-0')).textContent).toMatch(/Not evaluatedNot judged: two links may be one connection\./)
+    expect(screen.getByTestId('schedule-row-0').textContent).not.toContain(why)
+    expect(screen.getAllByTestId('schedule-links-reason').map(e => e.textContent)).toEqual(['The project does not say.'])
+    cleanup()
     api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, rows: [{ ...priced, bays_as_drawn: true }] })
     renderTab()
     expect((await screen.findByTestId('schedule-total')).textContent)

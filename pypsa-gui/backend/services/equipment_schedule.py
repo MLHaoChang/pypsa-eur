@@ -779,43 +779,62 @@ def _filters(run: Path) -> tuple[list, list]:
     return out, [assumption]
 
 
+def _say_links(r: dict, before: str, note: str, unstated: dict) -> None:
+    """``governing`` with ``note`` and the reason, and ``links_note`` without it."""
+    r["governing"] = f"{before}{note}{cs.unstated_reason(unstated)}"
+    r["links_note"] = before + (
+        "Not judged: two links may be one connection."
+        if note == cs.UNJUDGED_NOTE
+        else f"{note.rstrip(': ')}."
+    )
+
+
 def _not_judged(run: Path, spec: dict, rows: list) -> list:
     """``rows`` with no rating or price on a transformer group or cable that
     may be part of one connection, as the run recorded it (``cs.UNSTATED``;
     a run from before it was recorded reads out of date). Compensation of
     0 Mvar is not judged either: "none needed" rests on the flow over the
     two; a size above 0 stays, with the reason. So does the switchgear at the
-    ends of the pair, whose bays count both links (``bays_as_drawn``)."""
+    ends of the pair, whose bays count both links (``bays_as_drawn``). Each
+    such row has ``links_note``, its ``governing`` without the reason, which
+    the app shows once below the table; the Excel file keeps ``governing``."""
     path = run / cs.CAMPUS_MANIFEST
     unstated = json.loads(path.read_text()).get(cs.UNSTATED) if path.is_file() else None
     ends = {f"{b} switchgear" for b in cs.split_buses(spec, unstated or {})}
     for r in rows if unstated else ():
         if r["asset"] in ends and r["kind"] == "switchgear" and r["rating"] is not None:
-            r["governing"] += f" {cs.SPLIT_BAYS_NOTE}{cs.unstated_reason(unstated)}"
             r["bays_as_drawn"] = True  # JSON only
+            _say_links(
+                r,
+                f"{r['governing']} The normal current of a bay is not checked. ",
+                cs.SPLIT_BAYS_NOTE,
+                unstated,
+            )
         # a group is its transformers' names joined by "+"
         pair = {x: unstated[x] for x in str(r["asset"]).split("+") if x in unstated}
         if r["kind"] == "reactive" and r["rating"] is not None:
-            why = cs.unstated_reason(unstated)
             if r["rating"] > 0:
-                r["governing"] += f". {cs.SPLIT_SIZE_NOTE}{why}"
+                _say_links(r, f"{r['governing']}. ", cs.SPLIT_SIZE_NOTE, unstated)
             else:
                 r.update(
                     rating=None,
                     quantity=None,
                     source="not sized",
                     flag="not_judged",
-                    governing=f"{cs.UNJUDGED_NOTE}{why}",
                 )
+                _say_links(r, "", cs.UNJUDGED_NOTE, unstated)
         if r["kind"] in ("transformer", "cable") and pair:
             r.update(
                 rating=None,
+                quantity=None,
                 library_id=None,
                 capex_eur=None,
                 source="not sized",
                 flag="not_judged",
-                governing=f"{cs.UNJUDGED_NOTE}{cs.unstated_reason(pair)}",
             )
+            _say_links(r, "", cs.UNJUDGED_NOTE, pair)
+        if "links_note" in r:
+            r["links_reason"] = cs.unstated_reason(unstated)
     return rows
 
 

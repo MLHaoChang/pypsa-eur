@@ -47,6 +47,7 @@ describe('AfterRunChecks', () => {
     mount('ready')
     await waitFor(() => expect(screen.getByTestId('gr-after-run-why').textContent).toBe('Re-solved.'))
     expect(screen.getByTestId('gr-after-run-pcc_voltage').textContent).toMatch(/not checked$/)
+    expect(screen.getByTestId('gr-after-run-basis').textContent).toBe('With the purchased assets, re-solved.')
   })
   it('an unknown check reads generically, not as its key', async () => {
     useUIStore.setState({ currentProject: 'P' })
@@ -54,5 +55,6 @@ describe('AfterRunChecks', () => {
     mount('ready')
     await waitFor(() => expect(screen.getByTestId('gr-after-run-x_new').textContent).toContain('Grid check'))
     expect(screen.getByTestId('gr-after-run-x_new').textContent).not.toContain('x_new')
+    expect(screen.getByTestId('gr-after-run-basis').textContent).toBe('With the recommended measures.')
   })
 })

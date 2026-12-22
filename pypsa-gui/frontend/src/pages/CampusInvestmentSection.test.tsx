@@ -902,6 +902,17 @@ describe('unresolved needs passed to the investment case', () => {
       .toBe('1 unresolved need is passed to the investment case as a flag: the case is not compliant without it.')
   })
 
+  it.each([
+    [3, 2, '1 unresolved need and 2 needs that are not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+    [3, 1, '2 unresolved needs and 1 need that is not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+    [1, 1, '1 need that is not judged is passed to the investment case as a flag: without it the case is not shown to be compliant.'],
+    [2, 2, '2 needs that are not judged are passed to the investment case as a flag: without them the case is not shown to be compliant.'],
+  ])('tells needs that are not judged from the unresolved ones (%i, %i)', async (all, open, says) => {
+    api.state.mockResolvedValue(stateWith(results(), { owner_assets_unresolved: all, owner_assets_not_judged: open }))
+    renderPanel()
+    expect((await screen.findByTestId('invest-ic-unresolved')).textContent).toBe(says)
+  })
+
   it('says it when the run bought nothing for the case', async () => {
     api.state.mockResolvedValue(stateWith(results(), {
       owner_assets_count: 0, owner_assets_method: null, owner_assets_unresolved: 1 }))
