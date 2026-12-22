@@ -1090,7 +1090,7 @@ def test_a_failed_status_is_never_rewritten():
 
 
 def test_the_window_judge_can_be_copied():
-    """copy and pickle look attributes up before `__init__` has set any."""
+    """Copy and pickle look attributes up before `__init__` has set any."""
     import copy
 
     from services.solver.stopped import WindowJudge

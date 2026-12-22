@@ -212,8 +212,11 @@ def record(
     """The ``n.meta[GAP_KEY]`` record of an operational run: its key, the
     windows counted, the reference's status and metrics, and the operational
     metrics (None after a failed window)."""
-    kept = sum(1 for w in windows
-               if w.get("status") == "ok" and stopped.is_stopped(w.get("condition")))
+    kept = sum(
+        1
+        for w in windows
+        if w.get("status") == "ok" and stopped.is_stopped(w.get("condition"))
+    )
     return {
         "version": VERSION,
         "key": {

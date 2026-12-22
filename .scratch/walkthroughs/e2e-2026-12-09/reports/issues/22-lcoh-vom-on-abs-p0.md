@@ -3,7 +3,7 @@
 
 # LCOH VOM is charged on |p0|; the LP charges signed p0
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still present (read in code))
 Severity: minor
 Area: reports / LCOH (results and Compare per-asset)
 Source: Reports 18 builder, from GK B (88) OK note on #2539
