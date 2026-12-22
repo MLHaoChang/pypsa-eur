@@ -438,6 +438,9 @@ def _reactive(run: Path) -> list:
             if _num(r.worst_period) is not None
             else ""
         )
+        lost = _text(
+            getattr(r, "no_solution", None)
+        )  # "the load flow found no solution in 1 of 4 hours"
         rows.append(
             _row(
                 kind="reactive",
@@ -447,11 +450,13 @@ def _reactive(run: Path) -> list:
                 unit="Mvar",
                 quantity=None if q is None else 1 if q > 0 else 0,
                 governing=(
-                    f"PCC reactive band: {NOT_EVALUATED}"
+                    f"PCC reactive band: {NOT_EVALUATED}{f'; {lost}' if lost else ''}"
                     if q is None
                     else f"PCC reactive band: {_fmt(r.required_mvar, '.1f', ' Mvar')} + {_fmt(r.margin, '.0%')} margin"
-                    f"{when}"
+                    f"{when}{f'; {lost}, so the size is not checked there' if lost else ''}"
                     if q > 0
+                    else f"none needed in the hours with a solution; {lost}"
+                    if lost
                     else "none needed: the PCC stays in its band"
                 ),
                 source="computed",

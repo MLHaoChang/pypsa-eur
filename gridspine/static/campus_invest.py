@@ -813,8 +813,9 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
     cap_need = float(comp.at["capacitive", "required_mvar"]) * (1 + criteria.margin)
     ind_need = float(comp.at["inductive", "required_mvar"]) * (1 + criteria.margin)
     cbus = compensation_bus(camp)
+    sized = math.isfinite(cap_need) and math.isfinite(ind_need)   # not without one hour that has a result
     needs.append(Need("reactive", "reactive", {"bus": cbus, "kv": kv[cbus], "cap": cap_need, "ind": ind_need},
-                      _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id), first))
+                      _reactive_candidates(library, kv[cbus], cap_need, ind_need, lib_by_id) if sized else [], first))
     over = study.line[study.line["loading_pct"].astype(float) > 100.0 + 1e-9]
     for name in dict.fromkeys(over["cable"]):
         needs.append(_cable_need(str(name), study, library, criteria, spec))
@@ -840,6 +841,8 @@ def _no_candidate(need):
         return (f"no library transformer at the group's voltages carries {t['s_tot']:.1f} MVA intact "
                 f"({t['s_n1']:.1f} MVA with a unit out) in 1 to {MAX_UNITS} units with the margin")
     if need.kind == "reactive":
+        if math.isnan(t["cap"]):
+            return "the compensation is not sized: no studied hour has a load flow result"
         return (f"no library combination at {t['kv']:g} kV covers {t['cap']:.1f} Mvar capacitive and "
                 f"{t['ind']:.1f} Mvar inductive")
     if need.kind == "cable":
