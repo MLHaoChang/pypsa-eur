@@ -95,7 +95,7 @@ it('shows the calculated site class with its reason and writes only the user\'s 
   render(<CampusFileForm tree={SAMPLE} siteClass={PLANT} onSet={onSet} onRemove={onRemove} />)
   const select = screen.getByLabelText('Site class') as HTMLSelectElement
   expect(screen.getByTestId('campus-form-campus.pcc').contains(select)).toBe(true)
-  expect([...select.options].map(o => o.text)).toEqual(['Calculated: generating plant', 'Generating plant', 'Demand site'])
+  expect([...select.options].map(o => o.text)).toEqual(['Generating plant (calculated)', 'Generating plant', 'Demand site'])
   expect(select.value).toBe('')
   expect(screen.getByTestId('campus-site-class').textContent).toContain(
     'Calculated as a generating plant: no electrical load in the campus file.')

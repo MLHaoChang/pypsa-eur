@@ -683,7 +683,7 @@ def _loads(units) -> list:
 
 
 #: How many loads a site class names before it counts the rest.
-NAMED_LOADS = 3
+NAMED_LOADS = 5
 
 
 @dataclasses.dataclass(frozen=True)
@@ -696,15 +696,15 @@ class SiteClass:
 
     @property
     def text(self) -> str:
-        """"calculated: ..." or "stated in the campus file ...", naming the
+        """"calculated: ..." or "set in the campus file ...", naming the
         load that decides the class or that a stated class contradicts."""
         if not self.stated:
             return "calculated: " + self.reason
         if self.generating_plant and self.loads:
-            return f"stated in the campus file, which also has electrical load: {self.named}"
+            return f"set in the campus file, although it has electrical load: {self.named}"
         if not self.generating_plant and not self.loads:
-            return "stated in the campus file, which has no electrical load"
-        return "stated in the campus file"
+            return "set in the campus file, although it has no electrical load"
+        return "set in the campus file"
 
     @property
     def reason(self) -> str:

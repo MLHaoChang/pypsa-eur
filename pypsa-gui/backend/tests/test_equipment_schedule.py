@@ -181,7 +181,7 @@ def test_the_reactive_rows_of_a_generating_plant_say_the_limit_is_not_its_own(tm
     ]
     comp.to_csv(run / cs.SIZING_COMP_CSV, index=False)
     cap, ind = _by(es.build(run)["rows"], "reactive")
-    assert "5.0 Mvar + 20% margin, period 2030 hour 7; " in cap["governing"]
+    assert "5.0 Mvar + 20% margin, period 2030 hour 7. " in cap["governing"]
     assert cap["governing"].endswith(SIZED_FOR_DEMAND)
     assert ind["governing"] == NONE_FOR_DEMAND  # never "the PCC stays in its band"
 

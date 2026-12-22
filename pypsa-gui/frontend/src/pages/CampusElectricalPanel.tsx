@@ -883,6 +883,8 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
   const r = state.results!
   const isDc = useIsDcProject(name)
   const req = r.requirement
+  // the grid code's band is a limit for demand sites: a generating plant has only a power factor stated for it
+  const demandOnly = !!req.generating_plant && req.pf == null
   // The investment's table re-solves every check with the assets in place; without it
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
   const invested = r.compliance_invested != null
@@ -952,6 +954,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                       ? (limitMin < 0
                         ? `${bandEdge(limitMin)} to ${bandEdge(limitMax)} ${c.unit ?? ''}`
                         : `${num(limitMin, 3)}–${num(limitMax, 3)} ${c.unit ?? ''}`).trim()
+                      : c.check === 'pcc_reactive' && demandOnly ? 'demand sites only'
                       : limit == null ? 'no limit set' : `${num(limit, 3)} ${c.unit ?? ''}`.trim()}
                   </td>
                     <td className="align-top min-w-[16rem]">
@@ -970,9 +973,9 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           </table>
         </TableScroll>
         <p className="text-[11px] text-muted mt-2">
-          {req.generating_plant && req.pf == null
-            ? 'No PCC reactive band: this site is a generating plant, and the band is a limit for demand sites'
-            : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause})</>}; P_ref {numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
+          {demandOnly
+            ? 'No reactive band at the connection point: the band is a limit for demand sites, and this site is a generating plant.'
+            : <>PCC reactive band {req.q_limit_mvar == null ? '—' : `±${numU(req.q_limit_mvar, 'Mvar')}`} ({req.clause});</>} P_ref {demandOnly && 'is '}{numU(req.p_ref_mw, 'MW')}, {req.p_ref_from}.
         </p>
         {rms.length > 0 && (
           <p data-testid="compliance-rms" className="text-[11px] text-muted mt-1">

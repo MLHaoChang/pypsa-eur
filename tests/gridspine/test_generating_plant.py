@@ -76,7 +76,7 @@ def test_a_generating_plant_neither_passes_nor_fails_the_demand_limit(q):
         row["detail"].startswith("Not judged: this site is a generating plant")
         and "4 Mvar capacitive" in row["detail"]
         and SIZED_FOR_DEMAND in row["detail"]
-        and f"The class is {why}." in row["detail"]
+        and f"a generating plant ({why})." in row["detail"]
     )
     demand = report(reactive=reactive).loc["pcc_reactive"]
     assert demand["status_as_is"] == ("pass" if q == 0.0 else "fail")
@@ -132,7 +132,7 @@ def test_a_generating_plant_is_not_judged_and_its_compensation_says_what_it_was_
     loads = [k for k, v in spec["campus"]["units"].items() if v["kind"] == "load"]
     # the override and the load it contradicts, both named
     assert stored["site_class"].startswith(
-        "stated in the campus file, which also has electrical load"
+        "set in the campus file, although it has electrical load"
     )
     assert loads[0] in stored["site_class"]
     invested = invest_campus(run)
@@ -286,18 +286,21 @@ def test_a_stated_power_factor_reaches_both_tables_of_a_generating_plant(tmp_pat
 def test_a_stated_demand_site_without_a_load_is_judged_and_says_who_stated_it():
     got = site_class({"w": u("wind")}, False)
     why = got.text
-    assert why == "stated in the campus file, which has no electrical load"
+    assert why == "set in the campus file, although it has no electrical load"
     req = {**inputs()["requirement"], **got.record()}
     row = report(requirement=req).loc["pcc_reactive"]
     assert row["status_as_is"] in ("pass", "fail")
-    assert f"Judged as a demand site. The class is {why}." in row["detail"]
+    assert f"Judged as a demand site ({why})." in row["detail"]
 
 
 def test_the_class_names_a_few_loads_and_counts_the_rest():
     units = {f"L{i}": u("load") for i in range(1, 8)}
     got = site_class(units)
     assert not got.generating_plant and not got.stated
-    assert got.reason == "electrical load in the campus file: L1, L2, L3 and 4 more"
+    assert (
+        got.reason
+        == "electrical load in the campus file: L1, L2, L3, L4, L5 and 2 more"
+    )
 
 
 def test_the_reference_capacity_says_export_when_the_largest_exchange_is_one(tmp_path):

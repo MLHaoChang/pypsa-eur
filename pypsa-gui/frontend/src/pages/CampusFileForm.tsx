@@ -75,7 +75,6 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 }
 
 const CLASS_PATH: Path = ['campus', 'pcc', 'generating_plant']
-const classWord = (plant: boolean) => (plant ? 'generating plant' : 'demand site')
 
 /** A demand site or a generating plant: calculated at each run, unless the file states it. "Calculated" removes
  *  the file's own answer. */
@@ -88,13 +87,15 @@ function SiteClassField({ stated, calculated, unsaved, onSet, onRemove }: FormEd
         Site class
         <select className={INPUT} value={stated === undefined ? '' : String(stated)}
                 onChange={e => (e.target.value === '' ? onRemove(CLASS_PATH) : onSet(CLASS_PATH, e.target.value === 'true'))}>
-          <option value="">{calculated ? `Calculated: ${classWord(calculated.generating_plant)}` : 'Calculated'}</option>
+          <option value="">
+            {calculated ? `${calculated.generating_plant ? 'Generating plant' : 'Demand site'} (calculated)` : 'Calculated'}
+          </option>
           <option value="true">Generating plant</option>
           <option value="false">Demand site</option>
         </select>
       </label>
       <p>
-        {calculated && `Calculated as a ${classWord(calculated.generating_plant)}: ${calculated.reason}.`}
+        {calculated && `Calculated as a ${calculated.generating_plant ? 'generating plant' : 'demand site'}: ${calculated.reason}.`}
         {unsaved && ' Save the file to calculate it again.'}
       </p>
     </div>

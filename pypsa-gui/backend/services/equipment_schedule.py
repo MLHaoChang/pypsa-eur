@@ -445,7 +445,7 @@ def _reactive(run: Path) -> list:
                     f"PCC reactive band: {NOT_EVALUATED}"
                     if q is None
                     else f"PCC reactive band: {_fmt(r.required_mvar, '.1f', ' Mvar')} + {_fmt(r.margin, '.0%')} margin"
-                    f"{when}{note and '; ' + note}"
+                    f"{when}{note and '. ' + note}"
                     if q > 0
                     else note or "none needed: the PCC stays in its band"
                 ),

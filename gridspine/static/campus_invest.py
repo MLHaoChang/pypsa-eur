@@ -1010,7 +1010,7 @@ def _reason(need):
     """What the rows of ``need`` say: why it is unresolved, and what it was
     sized for (``target["note"]``) when something is needed or bought."""
     sized = (need.unresolved or (need.choice and need.choice.items)) and need.target.get("note")
-    return "; ".join(x for x in (need.unresolved, sized) if x)
+    return ". ".join(x for x in (need.unresolved, sized) if x)
 
 
 def _escalate(need, check, direction, lib_by_id):

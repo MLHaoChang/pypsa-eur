@@ -100,8 +100,8 @@ class ReactiveRequirement:
 
 #: What a compensation row of a generating plant says when it was sized to the
 #: limit for demand sites (``ReactiveRequirement.sized_for_demand``).
-SIZED_FOR_DEMAND = "sized for the limit of demand sites, which does not apply to this site"
-NONE_FOR_DEMAND = "none needed for the limit of demand sites, which does not apply to this site"
+SIZED_FOR_DEMAND = "Sized for the limit of demand sites, which does not apply to this site."
+NONE_FOR_DEMAND = "None needed for the limit of demand sites, which does not apply to this site."
 
 
 @dataclasses.dataclass
