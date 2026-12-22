@@ -151,14 +151,16 @@ def market_premium_years(n, cfg, *, result_df, years, base_year: int, market_gro
     period's hours settled again (`contracts.settle`) for each of `years`: the reference price
     grown at `market_growth` from `base_year`, as the export price is; the premium at the
     contract's indexation; the floor and cap as typed (they are not indexed). A contract that
-    cannot be settled is left out."""
-    wanted = [c for c in cfg.contracts if c.type == "ppa" and c.pricing == "market_plus_premium"]
+    cannot be settled is left out. `cfg` is the solver config, whose `commercial` names the
+    site's meter: an `as_consumed_btm` contract pays for what does not pass it."""
+    commercial = _lp._parse(cfg.commercial)
+    wanted = [c for c in commercial.contracts if c.type == "ppa" and c.pricing == "market_plus_premium"]
     if not wanted or not years:
         return {}
     pq = physical_quantities(n, cfg, result_df=result_df)
     pq["result_df"] = result_df
     out: dict[tuple[str, int | None], dict[int, float]] = {}
-    for p, _sel, inputs in _settlement_periods(n, cfg, pq):
+    for p, _sel, inputs in _settlement_periods(n, commercial, pq):
         modelled = _K.modelled_year(inputs)
         for c in wanted:
             series, flags = inputs.references.get(c.id, (None, []))
