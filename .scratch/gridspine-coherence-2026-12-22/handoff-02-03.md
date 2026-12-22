@@ -5,9 +5,18 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
+## State (eighth session, 2026-12-22)
+
+Read this first. The survivors listed in the next section are closed (tests, or conditions without effect removed).
+
+- `test_the_campus_run_itself_is_unchanged` did not go with #3081 alone: `enqueue_run` plans the merge, so the `hub` fixture of `test_campus_run_queue.py` stands in for that too. That file was in no list and failed as well; both pass on a trial merge with #3081.
+- Reviewers: GK GridSpine (11) session_01G7qCumvtCyjPtUgEFCyGuu; GK A2 (14) session_01G7qCukHXsgV2UEkGxhWdJd; second pass (18) session_01G7qCuo2Nt1LAKgWndJ6jns; UX (67) as below. GOs and K1 to K5 stand.
+- New condition of GK GridSpine: a bus, transformer or cable that a switch or an interlock names (#3100) may not be removed by the merge. Whichever of the two PRs merges second adds the check.
+- Issue 24 (branch `claude/one-connection-checks`, 66deff55; a fresh session follows): `pypsa_names` is a set of two or more link names, never beside `pypsa_name`. The same element can go from one key to the other both ways, so the merge matches on any shared name. To decide: a file with two elements, one per link, where the new draft has one that shares a name with both. Whoever lands second teaches the merge.
+
 ## State (seventh session, 2026-12-22)
 
-Read this first; the older sections are history where they differ. No PR for 02, no OKs. The issue about the cut-off line of the Guided grid tile is 37 (34 to 36 are used by other branches) and has its own PR, #3102.
+The older sections are history where they differ. No PR for 02, no OKs. The issue about the cut-off line of the Guided grid tile is 37 (34 to 36 are used by other branches) and has its own PR, #3102.
 
 Done for 02:
 
