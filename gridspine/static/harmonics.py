@@ -64,6 +64,7 @@ DEFAULT_SPECTRA = {
     "thyristor-stack": {5: 25.0, 7: 12.0, 11: 8.0, 13: 6.0, 17: 4.0, 19: 3.0, 23: 2.5, 25: 2.0},
 }
 
+DECLARED_LINEAR = "declared linear"
 LABEL = "static screen; binding answer is a harmonic load-flow study with the grid's impedance"
 
 LEDGER = (
@@ -80,7 +81,7 @@ LEDGER = (
 )
 
 UNIT_COLUMNS = (
-    "poc", "unit", "rated_mva", "harmonic_source", "spectrum_source", "post_filter", "sk_mva",
+    "poc", "component", "unit", "rated_mva", "harmonic_source", "spectrum_source", "post_filter", "sk_mva",
     "u_h_pct", "thd_pct", "thd_limit_pct", "thd_margin_pct", "worst_order", "worst_u_h_pct",
     "worst_limit_pct", "failing_orders", "verdict", "note", "label",
 )
@@ -163,7 +164,7 @@ def unit_spectrum(topology, vendor) -> tuple[dict | None, str]:
     if spectrum:
         return spectrum, "vendor"
     if topology == "linear":
-        return {}, "declared linear"
+        return {}, DECLARED_LINEAR
     if topology:
         return dict(DEFAULT_SPECTRA[topology]), f"demo default ({topology})"
     return None, "no harmonic_source and no spectrum"
@@ -250,21 +251,31 @@ def check_units(units: pd.DataFrame, law: str) -> None:
     for col in ("unit", "poc", "rated_mva", "harmonic_source", "harmonic_spectrum"):
         if col not in units.columns:
             raise ContractError(f"units needs a {col!r} column")
-    if units["unit"].duplicated().any():
-        raise ContractError(f"duplicate unit(s): {sorted(units.loc[units['unit'].duplicated(), 'unit'])}")
+    twice = units.duplicated([c for c in ("component", "unit") if c in units.columns])
+    if twice.any():
+        raise ContractError(f"duplicate unit(s): {sorted(units.loc[twice, 'unit'])}")
+
+
+def unit_label(rec: dict) -> str:
+    """A unit's name in notes and lists: with its component when it has one,
+    since a Load and a Link may share a name."""
+    return f"{rec['component']} {rec['unit']}" if rec.get("component") else rec["unit"]
 
 
 def unit_inputs(rec: dict) -> tuple:
     """A unit record's ``(rated_mva or NaN, spectrum or None, spectrum
     source, missing inputs)``; ``missing`` empty means the unit can be
-    judged."""
+    judged. A unit declared linear needs no rating: it emits none at any size
+    (0 MVA is returned when none is given)."""
     spectrum, source = unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])
     try:
         mva = float(rec["rated_mva"])
     except (TypeError, ValueError):
         mva = math.nan
     missing = []
-    if not (math.isfinite(mva) and mva > 0):
+    if source == DECLARED_LINEAR and math.isnan(mva):
+        mva = 0.0
+    elif not (math.isfinite(mva) and mva > 0):
         missing.append("rated_mva")
     if spectrum is None:
         missing.append(source)
@@ -285,11 +296,11 @@ def harmonic_table(units: pd.DataFrame, sk_mva_by_poc: dict, limits: Limits,
 
     unit_rows, by_poc = [], {}
     for rec in units.to_dict("records"):
-        poc, name = rec["poc"], rec["unit"]
+        poc, name = rec["poc"], unit_label(rec)
         post = bool(rec.get("post_filter")) if pd.notna(rec.get("post_filter")) else False
         mva, spectrum, source, missing = unit_inputs(rec)
         sk = _sk_of(sk_mva_by_poc, poc)
-        row = {"poc": poc, "unit": name, "rated_mva": mva if math.isfinite(mva) else None,
+        row = {"poc": poc, "component": rec.get("component"), "unit": rec["unit"], "rated_mva": mva if math.isfinite(mva) and mva != 0 else None,
                "harmonic_source": rec["harmonic_source"] or "", "spectrum_source": source,
                "post_filter": post, "sk_mva": sk, "label": LABEL}
         entry = by_poc.setdefault(poc, {"known": [], "missing": [], "names": []})

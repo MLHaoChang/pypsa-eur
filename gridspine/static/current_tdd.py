@@ -215,13 +215,14 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
     by_poc = {}
     for rec in units.to_dict("records"):
         entry = by_poc.setdefault(rec["poc"], {"known": [], "missing": [], "names": [], "generation": []})
-        entry["names"].append(rec["unit"])
+        name = hm.unit_label(rec)
+        entry["names"].append(name)
         gen = rec.get("generation")
         if gen is not None and not (isinstance(gen, float) and math.isnan(gen)) and bool(gen):
-            entry["generation"].append(rec["unit"])
+            entry["generation"].append(name)
         mva, spectrum, _, missing = hm.unit_inputs(rec)
         if missing:
-            entry["missing"].append(rec["unit"])
+            entry["missing"].append(name)
         else:
             entry["known"].append((mva, spectrum))
 

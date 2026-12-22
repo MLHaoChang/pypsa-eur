@@ -30,7 +30,7 @@ PLAIN_Q0 = 15.273229190991174
 
 
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     d = harmonic_filter_campus(run)
     rows = pd.read_csv(run / HARMONIC_FILTER_CSV)
     assert list(rows.columns) == [*hf.COLUMNS, *BALANCE_COLUMNS] and len(rows) == len(
@@ -71,7 +71,7 @@ def test_a_passing_campus_writes_one_status_row(tmp_path):
 
 
 def test_the_chosen_mvar_enters_the_reactive_balance_of_the_sized_hours(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     rank_campus(run, k=1)
     c = harmonic_filter_campus(run).rows.set_index("verdict").loc["chosen"]
     assert c["balance_note"].startswith("residual compensation over")
@@ -83,7 +83,7 @@ def test_the_chosen_mvar_enters_the_reactive_balance_of_the_sized_hours(tmp_path
 def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     from gridspine.drivers.campus_study import campus_tables
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     campus = load_run_campus(run)
     hourly, _ = campus_tables(run)
     rows = hourly[
@@ -120,7 +120,7 @@ def test_no_transformer_in_service_gives_no_impedance():
 def test_a_missing_compensation_bus_is_refused(tmp_path, monkeypatch):
     import gridspine.static.campus_reactive as cr
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     monkeypatch.setattr(cr, "compensation_bus", lambda campus: "nowhere")
     with pytest.raises(ContractError, match="'nowhere' is not in the campus network"):
         harmonic_filter_campus(str(run))
@@ -134,7 +134,7 @@ def test_a_code_clearance_adds_no_note_and_no_converged_hour_leaves_no_balance(
     import gridspine.drivers.campus_study as cs
     import gridspine.static.harmonic_scan as hs
 
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     rank_campus(run, k=1)
     monkeypatch.setattr(
         hs, "clearance_from_profile", lambda code: (0.5, [{"source": "code"}])
@@ -269,7 +269,7 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
 
 
 def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
-    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    run, _ = _run(tmp_path, _hub(rated=(6.0, 2.0)))
     staged = tmp_path / "staged"
     staged.mkdir()
     design, basis = harmonic_filter_with_basis(str(run), out_dir=staged)

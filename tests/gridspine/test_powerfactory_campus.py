@@ -81,9 +81,9 @@ def test_the_process_units_carry_their_spectra_and_bare_converters_are_listed(ca
     )
     assert statuses["PUMP"] == "spectrum"
     assert statuses["PV"] == "no spectrum" and statuses["BESS"] == "no spectrum"
-    assert "DC_LOAD" not in statuses  # a plain load: nothing to list
+    assert hs.at["DC_LOAD", "spectrum_source"] == "declared linear"
     manifest = json.loads((case / "manifest.json").read_text())
-    assert manifest["no_spectrum"] == ["BESS", "PV"]
+    assert manifest["no_spectrum"] == ["BESS", "DC_LOAD", "PV"]
     dgs = read_dgs(case / f"{case.name}.dgs")
     by_id = {r["ID"]: r for r in dgs["TypHmccur"]}
     compressor = next(r for r in dgs["ElmLod"] if r["loc_name"] == "COMPRESSOR")
@@ -168,7 +168,7 @@ def test_the_background_adds_a_with_background_row_by_the_iec_sum(run, tmp_path)
     assert "PQ survey" in bg["note"] and "2026-09-30" in bg["note"]
     assert "no background measured at order(s) 11" in bg["note"]
     # PUMP has no rated MVA: the background row cannot pass either
-    assert bg["verdict"] in ("unknown", "fail") and "no input for pump" in bg["note"]
+    assert bg["verdict"] in ("unknown", "fail") and "no input for Link pump" in bg["note"]
     assert "with background" in (run / HARMONICS_CSV).read_text()
 
 
@@ -284,7 +284,7 @@ def test_a_failing_background_stays_fail_with_a_unit_missing(run):
     assert (
         bg["verdict"] == "fail"
     )  # a missing unit downgrades only a pass, never a fail
-    assert "worst order 5" in bg["note"] and "no input for pump" in bg["note"]
+    assert "worst order 5" in bg["note"] and "no input for Link pump" in bg["note"]
 
 
 def test_the_manifest_lists_exactly_its_files(case):
@@ -514,3 +514,20 @@ def test_a_campus_with_a_series_capacitor_writes_it_and_its_notes(tmp_path):
         "it in, coupler SC1~bypass open, as in steady state. A PowerFactory "
         "short-circuit run should close coupler SC1~bypass.",
     ]
+
+
+def test_the_export_matches_a_source_on_component_and_name(tmp_path):
+    """E6-03: a generator that shares the load's name never lends it its spectrum."""
+    n = _hub()
+    n.loads["harmonic_spectrum"], n.loads["rated_mva"] = "5:7", 40.0
+    n.add("Bus", "far", carrier="AC")
+    n.add("Generator", "dc_load", bus="far", carrier="tidal", p_nom=1.0)
+    n.generators.loc["dc_load", "harmonic_spectrum"] = "7:9"
+    units = harmonic_units(n, "x")
+    assert list(units.loc[units["unit"] == "dc_load", "component"]) == ["Load", "Generator"]
+    from gridspine.drivers.campus_study import _dgs_spectra
+
+    run, _ = _run(tmp_path, _hub())
+    harmonics, _, unmatched = _dgs_spectra(load_run_campus(run), units)
+    assert harmonics["DC_LOAD"]["spectrum"] == {5: 7.0}
+    assert "Generator dc_load" in unmatched and "Load dc_load" not in unmatched

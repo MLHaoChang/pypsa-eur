@@ -606,10 +606,13 @@ def check(
     if i_l is not None:
         i_l_source = str(poc.get("i_l_source") or "stated maximum demand")
     else:
-        i_l = (
-            sum(float(u["rated_mva"]) for u in table if u["rated_mva"] is not None)
-            or None
+        rated = [u["rated_mva"] for u in table]
+        # A linear unit may leave its rating out, but then the sum would miss its current.
+        unrated_linear = any(
+            u["rated_mva"] is None and u["spectrum_source"] == hm.DECLARED_LINEAR
+            for u in table
         )
+        i_l = None if unrated_linear else sum(float(r) for r in rated if r is not None) or None
         i_l_source = "the emission set's rated MVA (no maximum demand stated)"
         gaps.append(
             _gap(

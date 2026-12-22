@@ -1318,3 +1318,24 @@ def test_the_issue_example_lopf_solves(tmp_path):
     n = _issue_example(tmp_path).network
     status, condition = n.optimize(solver_name="highs")
     assert (status, condition) == ("ok", "optimal")
+
+
+def test_an_imported_load_spectrum_reaches_the_harmonic_screen(hand):
+    """E6-03: the import fills the harmonic fields on Loads, which the screen reads."""
+    from gridspine.ingest.harmonic_sources import harmonic_units
+    from gridspine.static import harmonics as hm
+
+    n = hand.network.copy()
+    units = harmonic_units(n, "P").set_index(["component", "unit"])
+    assert units.at[("Load", "Load"), "harmonic_spectrum"] == "5:20, 11:9"
+    assert ("Generator", "PV") not in units.index  # its switch is open
+
+    def load_row():
+        study = hm.harmonic_table(harmonic_units(n, "P"), {"P": 500.0}, hm.Limits(thd_pct=3.0))
+        assert study.pocs.iloc[0]["verdict"] != "pass"
+        return study.units.set_index(["component", "unit"]).loc[("Load", "Load")]
+
+    assert load_row()["note"].startswith("no input: rated_mva")  # the file gives a load no rating
+    n.loads.at["Load", "rated_mva"] = 10.0
+    # U_h = h * 10 MVA * pct / 500 MVA: 2 % at the 5th, 1.98 % at the 11th
+    assert load_row()["u_h_pct"] == pytest.approx({5: 2.0, 11: 1.98})

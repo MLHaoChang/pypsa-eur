@@ -461,6 +461,9 @@ INDICATIVE = (
     "indicative: the resonance is cleared; IEEE 519 and the harmonic duty are not evaluated "
     "(no harmonic spectrum); the duty covers the fundamental only"
 )
+#: Sources without inputs: the set is sized on the known ones, so its size and price are not final.
+KNOWN_ONLY = "covers the known harmonic sources only, so its size and price are not final: no input for "
+SMALLEST_KNOWN = "the smallest set that passes for the known sources, not a passing design"
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
 C2_SPEC = (
@@ -668,6 +671,7 @@ def design(site: Site) -> Design:
         )
 
     tdd_unknown = before["verdict"] == "unknown"
+    partial = list(before.get("no_input_units") or [])
     if not triggers:
         if tdd_unknown:
             return status(
@@ -701,6 +705,7 @@ def design(site: Site) -> Design:
             if tdd_unknown
             else []
         )
+        + ([KNOWN_ONLY + ", ".join(partial)] if partial else [])
     )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
@@ -708,7 +713,7 @@ def design(site: Site) -> Design:
     for k, branches in enumerate(sets):
         idx, vn, z_tr = where[branches[0].bus]
         row, b_rows, scan_rows, env = _judge(
-            k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw
+            k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, partial, scan_kw
         )
         row.update(
             orders=";".join(map(str, targets)),
@@ -723,9 +728,10 @@ def design(site: Site) -> Design:
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
         elif row["verdict"] == "unknown":
-            row["note"] += "; " + INDICATIVE
+            if tdd_unknown:
+                row["note"] += "; " + INDICATIVE
             if not any(r["verdict"] == "unknown" for r in rows):
-                row["note"] += "; " + SMALLEST_CLEARING
+                row["note"] += "; " + (SMALLEST_CLEARING if tdd_unknown else SMALLEST_KNOWN)
         if any(b.x_c2 is not None for b in branches):
             row["note"] += "; " + C2_SPEC
         rows.append(row)
@@ -808,7 +814,7 @@ def _tdd_block(t: dict) -> str:
     return f"IEEE 519 fails at {what}"
 
 
-def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw):
+def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, partial, scan_kw):
     """One candidate set's row, its branch rows, its re-scan rows and its nominal envelope."""
     from gridspine.static import harmonic_scan as hs
 
@@ -832,7 +838,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             t = tdd(grid_transfer(bc, hs_, f, vn, site.sk_mva, z_tr))
             if nominal_corner:
                 nominal_tdd = t
-            if t["verdict"] != "pass":
+            if t["verdict"] == "fail" or (t["verdict"] == "unknown" and not partial):
                 tdd_verdict = "fail"
                 blocking.append(f"{label}: {_tdd_block(t)}")
             use[label] = max(
@@ -964,7 +970,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "tdd_pct": None if nominal_tdd is None else nominal_tdd["tdd_pct"],
         "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
         "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
-        "tdd_verdict": "unknown" if tdd_unknown else tdd_verdict,
+        "tdd_verdict": "unknown" if tdd_unknown or (partial and tdd_verdict == "pass") else tdd_verdict,
         "h_p": h_p,
         "resonance_verdict": res_verdict,
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
@@ -980,7 +986,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "binding_corner": blocking[0].split(": ")[0]
         if failed
         else max(use, key=lambda lb: use[lb]),
-        "verdict": "reject" if failed else ("unknown" if tdd_unknown else "pass"),
+        "verdict": "reject" if failed else ("unknown" if tdd_unknown or partial else "pass"),
         "blocking": "; ".join(blocking),
         "assumed": True,
         "label": LABEL,

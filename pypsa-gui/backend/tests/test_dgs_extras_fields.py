@@ -312,7 +312,10 @@ def test_x3_the_new_inputs_make_no_process_unit():
         n.loads.loc["l", k] = v
     mask = process_mask(n.links)
     assert list(mask.index) == ["k"] and not mask.any()
-    assert harmonic_units(n, "b").empty
+    # they are harmonic sources though (E6-03), and still no process unit
+    assert harmonic_units(n, "b", process_only=True).empty
+    units = harmonic_units(n, "b")
+    assert list(zip(units["component"], units["unit"])) == [("Load", "l"), ("Generator", "g")]
 
 
 def test_x4_untouched_loads_and_generators_gain_no_column(tmp_path):

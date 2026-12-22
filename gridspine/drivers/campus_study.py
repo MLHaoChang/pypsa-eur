@@ -178,6 +178,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.harmonic_sources import HARMONIC_RULE, harmonic_units  # noqa: F401  (the GUI reads it here)
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
@@ -1100,27 +1101,6 @@ def _unchanged_project(run_dir: Path):
     return load_solved_network(network_path)
 
 
-def harmonic_units(n, poc: str) -> pd.DataFrame:
-    """The harmonic sources of a project network, all lumped at ``poc``: every
-    Link that is a process unit (``eh_process``) or names a
-    ``harmonic_source``. A unit with an input missing is kept (the screen says
-    "no input")."""
-    links = n.links
-    cols = ("rated_mva", "harmonic_source", "harmonic_spectrum", "spectrum_post_filter")
-
-    def col(name, default):
-        return links[name] if name in links.columns else pd.Series(default, index=links.index, dtype=object)
-
-    process = col("eh_process", False).map(lambda v: str(v).strip().lower() in ("true", "1", "1.0"))
-    source = col("harmonic_source", "").map(lambda v: "" if pd.isna(v) else str(v).strip())
-    chosen = links.index[process | (source != "")]
-    out = pd.DataFrame({"unit": list(chosen), "poc": poc}, columns=["unit", "poc"])
-    for c in cols:
-        values = col(c, None).reindex(chosen)
-        out[c if c != "spectrum_post_filter" else "post_filter"] = list(values)
-    return out
-
-
 def _screen_inputs(run_dir, profile, profile_dirs):
     """A prepared run's campus description, its project network (refused when
     it changed since the run was prepared) and the grid-code profile."""
@@ -1391,8 +1371,8 @@ def tdd_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), law: st
     (``harmonic_units``), S_sc is the PCC's minimum case with its source as in
     ``harmonics_campus``, and I_L is the rated campus load (``assumed``). The
     profile's ``current_tdd_standard`` names the limits; without it the row
-    is ``unknown``. A project's Links are process units, never generation, so
-    no unit is flagged ``generation`` here."""
+    is ``unknown``. A unit that feeds the AC side (``generation``) puts the
+    PCC on the table's strictest row."""
     from gridspine.static import current_tdd as td
 
     run_dir = Path(run_dir)
@@ -2542,27 +2522,35 @@ def _with_background(run_dir: Path, pocs: pd.DataFrame, limits, law: str) -> pd.
     return pd.concat([pocs, pd.DataFrame(rows, columns=pocs.columns)], ignore_index=True) if rows else pocs
 
 
+def _components_of(kind: str) -> list:
+    """The network components a campus unit of ``kind`` can stand for."""
+    from gridspine.producers.campus import _COMPONENT, _SERIES
+
+    return [_COMPONENT[table] for table, _, kinds in _SERIES if kind in kinds]
+
+
 def _dgs_spectra(campus: Campus, units: pd.DataFrame) -> tuple[dict, set, list]:
     """``(harmonics, converters, unmatched)`` for ``write_dgs``: the spectrum
-    of every network element whose unit (by ``pypsa_name``) is a harmonic
+    of every network element whose unit (by component and ``pypsa_name``) is a harmonic
     source of the project, as the harmonic screen reads it; the elements that
     should carry one; and the harmonic sources no network element stands for."""
     from gridspine.static import harmonics as hm
 
-    by_link = {}
+    by_unit = {}
     for rec in units.to_dict("records"):
         _, spectrum, source, _ = hm.unit_inputs(rec)
-        by_link[str(rec["unit"])] = {"spectrum": spectrum or {}, "source": source}
+        by_unit[(rec["component"], str(rec["unit"]))] = {"spectrum": spectrum or {}, "source": source}
     pypsa = campus.units["pypsa_name"].astype(str) if "pypsa_name" in campus.units.columns else pd.Series(dtype=str)
     harmonics, matched = {}, set()
-    for uid, link in pypsa.items():
-        if link in by_link:
-            harmonics[str(uid)] = by_link[link]
-            matched.add(link)
+    for uid, name in pypsa.items():
+        for component in _components_of(campus.units.at[uid, "kind"]):
+            if (component, name) in by_unit:
+                harmonics[str(uid)] = by_unit[component, name]
+                matched.add((component, name))
     converters = {str(u) for u, k in campus.units["kind"].items() if k in CONVERTER_KINDS}
     converters |= {str(c) for c, k in campus.compensation["kind"].items() if k == "statcom"}
     converters |= set(harmonics)
-    return harmonics, converters, sorted(set(by_link) - matched)
+    return harmonics, converters, [f"{c} {name}" for c, name in sorted(set(by_unit) - matched)]
 
 
 def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:

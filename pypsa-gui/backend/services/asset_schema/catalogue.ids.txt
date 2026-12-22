@@ -238,6 +238,8 @@ storage_unit.energy_part_lifetime
 storage_unit.energy_part_overnight_cost
 storage_unit.fixed_o_and_m_total
 storage_unit.forced_outage_rate
+storage_unit.harmonic_source
+storage_unit.harmonic_spectrum
 storage_unit.inflow
 storage_unit.initial_state_of_charge
 storage_unit.largest_size
@@ -250,6 +252,7 @@ storage_unit.power
 storage_unit.power_part_fixed_o_and_m
 storage_unit.power_part_lifetime
 storage_unit.power_part_overnight_cost
+storage_unit.rated_apparent_power
 storage_unit.running_cost
 storage_unit.smallest_size
 storage_unit.standing_loss

@@ -1,0 +1,106 @@
+"""The readiness card, the stored runs and the battery's fields after E6-03: every load, generator and
+battery that can emit harmonics is read, and one without its inputs never reads as 0 %."""
+import json
+import math
+
+import pytest
+from services import campus_electrical_service as ce
+from services.adequacy import grid_readiness as G
+from tests.test_campus_background_harmonics import _run, drafted, hub, user_and_db  # noqa: F401  (fixtures)
+from tests.test_grid_readiness import PROFILE, _harmonic_site, _rows
+
+
+def _site(**it):
+    n = _harmonic_site("linear", spectrum="")
+    n.add("Load", "it_load", bus="mv", p_set=38.0)
+    for col in ("rated_mva", "harmonic_source", "harmonic_spectrum"):
+        n.loads[col] = [math.nan if col == "rated_mva" else ""] * len(n.loads)
+    for col, v in it.items():
+        n.loads.at["it_load", col] = v
+    return n
+
+
+def _two(tmp_path, n):
+    rows = _rows(G.grid_readiness(tmp_path, n, PROFILE))
+    return rows["harmonic_distortion"], rows["current_distortion"]
+
+
+def test_a_six_pulse_load_no_longer_passes_at_zero(tmp_path):
+    thd, tdd = _two(tmp_path, _site(rated_mva=40.0, harmonic_source="6-pulse"))
+    by_hand = math.sqrt(sum((h * 40.0 * p / 1400.0) ** 2 for h, p in
+                            {5: 30, 7: 12, 11: 7, 13: 5, 17: 3, 19: 2.5, 23: 2.5, 25: 2}.items()))
+    assert thd["project_value"] == pytest.approx(by_hand) and thd["verdict"] == "warn"
+    assert tdd["verdict"] == "warn" and tdd["project_value"] > tdd["limit"]
+    for row in (thd, tdd):
+        assert row["target"]["component"] == "Load" and row["target"]["entity"] == "it_load"
+        assert "eclared linear, so counted as no emission: Link compressor" in row["note"]
+
+
+def test_a_load_without_inputs_reads_unknown_and_shows_no_figure(tmp_path):
+    for row in _two(tmp_path, _site()):
+        assert row["verdict"] == "unknown" and row["project_value"] is None
+        assert "Load it_load" in row["note"] and " 0 %" not in row["note"]
+        assert (row["target"]["component"], row["target"]["entity"]) == ("Load", "it_load")
+    for row in _two(tmp_path, _site(harmonic_source="linear")):
+        assert row["verdict"] == "pass"
+
+
+def test_a_fail_with_a_unit_missing_stays_a_fail_and_shows_its_figure(tmp_path):
+    n = _site(rated_mva=40.0, harmonic_source="6-pulse")
+    n.add("StorageUnit", "ups", bus="mv", carrier="battery", p_nom=5.0)
+    thd, tdd = _two(tmp_path, n)
+    for row in (thd, tdd):
+        assert row["verdict"] == "warn" and row["project_value"] > row["limit"]
+        assert "StorageUnit ups" in row["note"] and "t least" in row["note"]
+
+
+def test_a_generator_puts_the_site_on_the_strictest_row_and_is_named(tmp_path):
+    n = _site(harmonic_source="linear")
+    before = _two(tmp_path, n)[1]
+    n.add("Generator", "pv", bus="mv", carrier="solar", p_nom=5.0)
+    n.generators["harmonic_source"] = ["", "linear"]
+    after = _two(tmp_path, n)[1]
+    assert after["limit"] < before["limit"] and "Generator pv" in after["note"]
+    assert "because of generation" not in before["note"]
+
+
+def test_a_linear_unit_without_a_rating_leaves_the_summed_load_current_unknown(tmp_path):
+    n = _harmonic_site("linear", rated=math.nan)
+    n.add("Link", "mill", bus0="mv", bus1="nh3", p_nom=5.0)
+    n.links.loc["mill", ["eh_process", "rated_mva", "harmonic_source", "harmonic_spectrum"]] = [
+        True, 5.0, "12-pulse", ""]
+    n.links["eh_process"] = n.links["eh_process"].astype(bool)
+    n.links.at["grid_import", "p_nom"] = 0.0  # no connection rating: I_L comes from the process units
+    row = _two(tmp_path, n)[1]
+    assert row["verdict"] == "unknown"
+    assert row["target"]["entity"] == "compressor" and row["target"]["field"] == "rated_mva"
+
+
+@pytest.mark.parametrize("edit", [
+    lambda m: m.pop("harmonic_rule"), lambda m: m.update(harmonic_rule="process links only")])
+def test_a_run_screened_under_another_rule_reads_out_of_date(drafted, edit):  # noqa: F811
+    _run(drafted)
+    assert ce.get_state(drafted)["stale"] is False
+    path = ce.campus_dir(drafted) / "run" / ce.HARMONIC_EMISSION_META
+    meta = json.loads(path.read_text())
+    edit(meta)
+    path.write_text(json.dumps(meta))
+    assert ce.get_state(drafted)["stale"] is True
+    path.write_text("[")
+    assert ce.get_state(drafted)["stale"] is True
+
+
+def test_a_battery_takes_the_harmonic_fields_and_keeps_no_column_without_them(client, install_network):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b", carrier="AC")
+    install_network(n)
+    assert client.post("/api/network/storage_units", json={"name": "plain", "bus": "b"}).status_code == 201
+    assert "harmonic_source" not in n.storage_units.columns and "rated_mva" not in n.storage_units.columns
+    body = {"name": "ups", "bus": "b", "rated_mva": 2.0, "harmonic_source": "active-front-end"}
+    assert client.post("/api/network/storage_units", json=body).status_code == 201
+    assert n.storage_units.at["ups", "harmonic_source"] == "active-front-end"
+    assert n.storage_units.at["ups", "rated_mva"] == 2.0
+    r = client.put("/api/network/storage_units/ups", json={"name": "ups", "bus": "b", "harmonic_source": "24-pulse"})
+    assert r.status_code == 422 and n.storage_units.at["ups", "harmonic_source"] == "active-front-end"
