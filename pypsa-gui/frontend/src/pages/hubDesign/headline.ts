@@ -5,6 +5,7 @@
 import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { displayName } from '../../utils/displayName'
+import { plainIds } from './plainWords'
 import { verdictWord } from './verdictWords'
 import { sectionMeta } from '../../layout/flowSections'
 import { MAX_GOAL_DRAWS } from '../../hooks/useReliabilityGoal'
@@ -86,6 +87,7 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
     : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
       : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
   const pk = fb.pockets ?? []
+  if (!pk.length && fb.unbounded?.length) return `${expectedClause} ${fb.unbounded.map(plainIds).join('. ')}.`
   if (!pk.length) {
     return `${expectedClause} ${capitalised(withThe(fb.chained ?? []))} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound. A feeder straight from a supplied bus would settle it.`
   }

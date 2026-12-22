@@ -248,11 +248,16 @@ def review_report(report: dict, record: dict | None = None,
                "Not a failure: this upper bound leaves out the bus's own "
                "units, which the certification does not simulate behind its "
                "feeder. A")
-        add("certification_inconclusive", "medium", title,
-            {**ev, "feeder_bound": fb},
-            why + " second feeder, a lower outage rate on the feeder or "
-            "simulating the bus as its own area (the two-area treatment, "
-            "issue 09) settles it; more simulation draws do not.")
+        if fb.get("unbounded") and not pk:  # E4-06: nothing of the above applies
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                "Not a failure: " + ". ".join(map(str, fb["unbounded"])) + ".")
+        else:
+            add("certification_inconclusive", "medium", title,
+                {**ev, "feeder_bound": fb},
+                why + " second feeder, a lower outage rate on the feeder or "
+                "simulating the bus as its own area (the two-area treatment, "
+                "issue 09) settles it; more simulation draws do not.")
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The

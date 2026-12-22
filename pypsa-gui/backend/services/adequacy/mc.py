@@ -180,12 +180,20 @@ class PocketSpec:
     ``MCInputs.units`` / ``MCInputs.storage`` at the pocket's buses. While the
     pocket is cut off its load and its units leave the hub's balance, its
     stores dispatch for it alone, and it is short when its units and stores
-    cannot carry its load; connected, everything is one copper plate."""
+    cannot carry its load; connected, everything is one copper plate.
+
+    ``feeder_mw`` (E4-06): MW each feeder delivers per hour, in the order of
+    ``feeders``; inf where its size is not known, () for none known. Then the
+    pocket is also on its own in an hour the feeders that are in carry less
+    than its load less its units: the hub gives it what they carry and it
+    lacks the rest. Connected, its stores charge with at most what the feeders
+    have left. What a pocket sends to the hub is not limited."""
     name: str
     feeders: tuple
     load: np.ndarray
     units: tuple = ()
     stores: tuple = ()
+    feeder_mw: tuple = ()
 
     def __post_init__(self):
         # GK A C5: the units' own chain check for every feeder, and a load
@@ -205,6 +213,13 @@ class PocketSpec:
         if load.ndim != 1 or not np.all(np.isfinite(load)) or np.any(load < 0):
             raise ValueError(f"pocket {self.name}: load must be a finite, "
                              "non-negative (H,) series")
+        if self.feeder_mw and len(self.feeder_mw) != len(self.feeders):
+            raise ValueError(f"pocket {self.name}: {len(self.feeder_mw)} feeder "
+                             f"sizes for {len(self.feeders)} feeders")
+        for mw in self.feeder_mw:
+            if np.shape(mw) != load.shape or not np.all(np.asarray(mw) >= 0):
+                raise ValueError(f"pocket {self.name}: a feeder's size must be a "
+                                 "non-negative (H,) series")
 
 
 def _check_pockets(inputs) -> None:
@@ -247,12 +262,13 @@ def _check_pockets(inputs) -> None:
 _POCKET_STREAM_KEY = 0x0FEED28
 
 
-def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
+def _pocket_cuts(pockets, H, draws, seed, blocks, paths=None) -> list:  # noqa: N803
     """Per pocket, ``(H, draws)`` bool, hour-major: every feeder down. Each
     feeder runs ``_unit_chain`` on its own stream, under
     ``(_POCKET_STREAM_KEY, crc32(pocket name))`` from ``seed``'s sequence (the
     batch's own child) without advancing it: a pocket's draws do not depend
-    on the other pockets or on their order (GK A C1)."""
+    on the other pockets or on their order (GK A C1). ``paths`` (E4-06): a
+    sink, pocket name -> each feeder's own ``(H, draws)`` up path."""
     import zlib
     from types import SimpleNamespace
 
@@ -270,12 +286,14 @@ def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
         for name, q, mttr in p.feeders:
             stream = np.random.default_rng(next(streams))
             if float(q) <= 0.0:
-                cut[:] = False
-                continue
-            _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
-                                                mttr_hours=float(mttr)),
-                        H, draws, blocks, up)
+                up[:] = True
+            else:
+                _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
+                                                    mttr_hours=float(mttr)),
+                            H, draws, blocks, up)
             cut &= ~up
+            if paths is not None:
+                paths.setdefault(p.name, []).append(up.copy())
         cuts.append(cut)
     return cuts
 
@@ -1009,7 +1027,8 @@ def _active_storage(inputs: MCInputs, storage_enabled: bool, exclude_storage):
                  if i not in excl and s.name not in excl)
 
 
-def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
+def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
+              charge_room=None):
     """
     One hour of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
 
@@ -1026,6 +1045,8 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
     ``soc`` (S, draws) is mutated in place. Returns the post-storage deficit.
     ``p_nom`` is ``(S,)``, or ``(S, draws)`` when a store's power differs by
     draw (DC COH 28: a cut-off pocket's stores serve only the pocket).
+    ``charge_room`` (E4-06): ``(row, room)``, the row of ``room`` ``(R, draws)``
+    each store shares, MW its feeders leave for charging; ``room`` is used up.
     """
     n_store, n_draw = soc.shape
     cols = np.arange(n_draw)
@@ -1052,6 +1073,10 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
         headroom = np.maximum(e_nom[si] - cur, 0.0) / es
         pn = p_nom[si, cols] if per_draw else p_nom[si]
         take = np.minimum(np.minimum(pn, headroom), surplus)
+        if charge_room is not None:
+            row, room = charge_room
+            take = np.minimum(take, room[row[si], cols])
+            room[row[si], cols] -= take
         soc[si, cols] = cur + take * es
         surplus -= take
 
@@ -1117,12 +1142,17 @@ class _PocketRun:
     it alone (``dispatch``: zero power for the hub in those draws, their own
     power for the pocket, same SoC and order rule, no lookahead), and an hour
     it is short counts once in the LOLE with the hub's (``account``: the
-    union) and its unserved MWh in the EUE. Connected, it is copper plate."""
+    union) and its unserved MWh in the EUE. Connected, it is copper plate.
+    With ``PocketSpec.feeder_mw`` it is also on its own while the feeders that
+    are in cannot carry what it needs (E4-06)."""
 
-    def __init__(self, pockets, own_t, cuts):
+    def __init__(self, pockets, own_t, cuts, paths=None):
         self.pockets = tuple(pockets)
         self.own_t = own_t
         self.cuts = cuts
+        self.paths = paths or {}
+        self.alone: list = []
+        self.room: list = []
         self.own_def: list = []
         self.in_pocket = None
 
@@ -1139,8 +1169,12 @@ class _PocketRun:
                                         periods=periods, groups=groups,
                                         **shared)
         blocks = tuple(periods) if periods else (("ALL", 0, H),)
+        # Only passed when set, so a stand-in without the keyword still runs.
+        paths: dict = {}
+        sink = {"paths": paths} if any(p.feeder_mw for p in pockets) else {}
         return cap_t, cls(pockets, own_t,
-                          _pocket_cuts(pockets, H, draws, seed, blocks))
+                          _pocket_cuts(pockets, H, draws, seed, blocks, **sink),
+                          paths)
 
     def start_block(self, stores, start: int, end: int, *, any_series: bool):
         names = _block_store_names(stores, start, end, any_series=any_series)
@@ -1148,24 +1182,43 @@ class _PocketRun:
         self.in_pocket = np.array(
             [[nm in p.stores for nm in names] for p in self.pockets],
             dtype=bool).reshape(len(self.pockets), len(names))
+        # Which row of the charging room each store shares; the last: no limit.
+        self.room_of = np.where(self.in_pocket.any(axis=0),
+                                self.in_pocket.argmax(axis=0), len(self.pockets))
+
+    def _carried(self, k: int, h: int):
+        """MW the pocket's feeders deliver this hour, per draw; without sizes
+        no limit while one is in."""
+        p = self.pockets[k]
+        if not p.feeder_mw:
+            return np.where(self.cuts[k][h], 0.0, np.inf)
+        return sum(np.where(up[h], float(mw[h]), 0.0)
+                   for up, mw in zip(self.paths[p.name], p.feeder_mw))
 
     def split(self, h: int, deficit):
-        self.own_def = []
+        self.own_def, self.alone, self.room = [], [], []
         for k, p in enumerate(self.pockets):
-            cut = self.cuts[k][h]
+            carried = self._carried(k, h)
             gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
-            deficit = deficit + np.where(cut, -gap, 0.0)
-            self.own_def.append(np.where(cut, gap, 0.0))
+            alone = (carried <= 0.0) | (gap > carried + SHORTFALL_TOL)
+            deficit = deficit + np.where(alone, carried - gap, 0.0)
+            self.own_def.append(np.where(alone, gap - carried, 0.0))
+            self.alone.append(alone)
+            self.room.append(np.maximum(carried - gap, 0.0))
         return deficit
 
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
                  order):
-        mine = [self.in_pocket[k][:, None] & self.cuts[k][h][None, :]
+        mine = [self.in_pocket[k][:, None] & self.alone[k][None, :]
                 for k in range(len(self.pockets))]
         held = np.logical_or.reduce(mine) if mine else np.zeros_like(soc,
                                                                      dtype=bool)
+        limit = None
+        if self.paths and self.in_pocket.any():
+            limit = (self.room_of, np.array(
+                [*self.room, np.full(deficit.shape, np.inf)]))
         deficit = _dispatch(deficit, soc, np.where(held, 0.0, p_nom[:, None]),
-                            e_nom, eff_s, eff_d, order)
+                            e_nom, eff_s, eff_d, order, limit)
         for k, m in enumerate(mine):
             self.own_def[k] = _dispatch(self.own_def[k], soc,
                                         np.where(m, p_nom[:, None], 0.0),
@@ -1181,8 +1234,33 @@ class _PocketRun:
             return
         for k, p in enumerate(self.pockets):
             on = np.asarray(p.load, dtype=float) > 0.0
+            if p.feeder_mw:
+                self._count_states(p, sink)
+                continue
             sink[p.name] = sink.get(p.name, 0) + int(
                 np.count_nonzero(self.cuts[k][on]))
+
+    def _count_states(self, p, sink) -> None:
+        """E4-06: the cells per combination of feeders out that leaves less
+        than the pocket's load, under ``(name, feeders out)``, and their sum
+        under the name."""
+        names = [f[0] for f in p.feeders]
+        code = np.zeros(self.paths[p.name][0].shape, dtype=np.int32)
+        for j, up in enumerate(self.paths[p.name]):
+            code |= (~up).astype(np.int32) << j
+        n_state = 1 << len(names)
+        cells = np.zeros(n_state, dtype=np.int64)
+        carried = np.array([
+            sum((np.asarray(mw, dtype=float) for j, mw in enumerate(p.feeder_mw)
+                 if not c >> j & 1), np.zeros(len(p.load)))
+            for c in range(n_state)])
+        short = np.asarray(p.load, dtype=float)[None, :] - carried > SHORTFALL_TOL
+        for h in np.flatnonzero(short.any(axis=0)):
+            cells += np.bincount(code[h], minlength=n_state) * short[:, h]
+        for c in np.flatnonzero(short.any(axis=1)):
+            key = (p.name, tuple(x for j, x in enumerate(names) if c >> j & 1))
+            sink[key] = sink.get(key, 0) + int(cells[c])
+        sink[p.name] = sink.get(p.name, 0) + int(cells.sum())
 
     def account(self, short, eue, w_h):
         """``short`` with every pocket's short draws added (the union); adds
@@ -1341,6 +1419,14 @@ def _cov(mean: float, sem: float) -> float:
     return 0.0 if sem == 0.0 else float("inf")
 
 
+def _states_drawn(drawn: dict) -> dict:
+    out: dict = {}
+    for k, v in drawn.items():
+        if isinstance(k, tuple):
+            out.setdefault(k[0], []).append({"out": list(k[1]), "cells": v})
+    return out
+
+
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
                 cov_target: float = 0.05, max_draws: int = MAX_DRAWS,
                 batch: int = 250, stop_event=None, blocks_fn=None,
@@ -1484,7 +1570,12 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         "warning": MC_WARNING_V1,
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
-        **({"pocket_cut_cells_drawn": dict(drawn)} if drawn is not None else {}),
+        **({"pocket_cut_cells_drawn": {k: v for k, v in drawn.items()
+                                       if isinstance(k, str)}}
+           if drawn is not None else {}),
+        # E4-06: the same per combination of feeders out, where sizes are known.
+        **({"pocket_states_drawn": _states_drawn(drawn)}
+           if any(isinstance(k, tuple) for k in drawn or ()) else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
     }
