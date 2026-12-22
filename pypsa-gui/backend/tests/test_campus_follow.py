@@ -57,9 +57,10 @@ def texts(p, kind):
 
 def test_a_draft_records_what_it_wrote_and_an_edit_does_not(ext_hub):  # noqa: F811
     drafted = _campus(ext_hub)
-    assert cf.read_record(ext_hub) == (drafted, False)
+    record = {"campus": drafted, "left_out": {}}
+    assert cf.read_record(ext_hub) == (record, False)
     edit(ext_hub, size(12.0))
-    assert cf.read_record(ext_hub) == (drafted, False)
+    assert cf.read_record(ext_hub) == (record, False)
 
 
 DEEP = "[" * 20 + "]" * 20
@@ -70,7 +71,8 @@ DEEP = "[" * 20 + "]" * 20
     '{"campus": {"pcc": {}, "units": []}}', '{"campus": {"pcc": {}, "units": {"A": 1}}}',
     '{"campus": {"pcc": {}, "units": {"A": {"pypsa_name": ["x"]}}}}',
     '{"campus": {"pcc": {}, "units": {"A": {"island": 3}}}}',
-    '{"campus": {"pcc": {}, "x": %s}}' % DEEP, "[" * 200_000,
+    '{"campus": {"pcc": {}}, "left_out": []}', '{"campus": {"pcc": {}}, "left_out": {"units": "gen"}}',
+    '{"campus": {"pcc": {}}, "left_out": {"units": [["gen"]]}}', '{"campus": {"pcc": {}, "x": %s}}' % DEEP, "[" * 200_000,
 ])  # fmt: skip
 def test_a_record_that_is_no_campus_counts_as_none_and_the_run_says_so(ext_hub, text):  # noqa: F811
     record_of(ext_hub).write_text(text)
@@ -168,9 +170,16 @@ def test_a_normally_open_tie_is_named_in_words(ext_hub):  # noqa: F811
     assert cf.write(ext_hub, tie(1.0))
     assert "transformer “tie_b”" in _campus_added(ext_hub)
     assert texts(tie(0.0), "counted_closed") == [
-        "The transformer “tie_b” is normally open in the latest solve, but the checks count it as closed. Remove it "
-        "from the campus file to check the site with it open."
+        "The transformer “tie_b” is normally open in the latest solve, but the checks count it as closed. To check "
+        "the site with it open, remove it from the campus file in the Text view."
     ]
+
+    def without(c):
+        c["transformers"] = {i: t for i, t in c["transformers"].items() if t["pypsa_name"] != "tie_b"}
+
+    edit(ext_hub, without)
+    after = tie(0.0)  # as the line says: not refused, not put back
+    assert after.text == after.old and texts(after, "left_open") == texts(p, "left_open")
 
 
 def _campus_added(project):
@@ -183,11 +192,82 @@ def _campus_added(project):
     ([{"unit": "BESS", "field": "p_mw", "kept": 20.0, "solve": 10.0}], None),
     ([{"unit": "BESS", "field": "p_mw", "from": 10.0, "to": 20.0}], None),
     ([{"unit": "BESS", "field": "p_mw", "kept": 12.0, "solve": 20.0}],
-     "The checks used your size from the campus file: “BESS” is 12 MW, the latest solve built 20 MW. That can be why "
-     "they still fail. To check what the solve built, enter its size there and run the grid checks again."),
+     "The checks used your size from the campus file. “BESS” is 12 MW, and the latest solve built 20 MW. That can be "
+     "why some checks still fail. To check what the solve built, enter that size in the campus file and run the grid "
+     "checks again."),
+    ([{"unit": "BESS", "field": "p_mw", "kept": 12.0, "solve": 20.0},
+      {"unit": "genset_1", "field": "p_mw", "kept": 10.0, "solve": 15.0}],
+     "The checks used your sizes from the campus file. “BESS” is 12 MW, and the latest solve built 20 MW. “genset_1” "
+     "is 10 MW, and the latest solve built 15 MW. That can be why some checks still fail. To check what the solve "
+     "built, enter those sizes in the campus file and run the grid checks again."),
 ])  # fmt: skip
 def test_a_size_kept_below_the_solve_explains_a_failing_trial(changes, words):
     assert cf.kept_ratings(changes) == words
+
+
+@pytest.mark.parametrize("n, words", [
+    (5, None), (6, " and 1 more unit is also below what the solve built. That"),
+    (7, " and 2 more units are also below what the solve built. That"),
+])  # fmt: skip
+def test_the_trial_names_five_kept_sizes_and_counts_the_rest(n, words):
+    text = cf.kept_ratings([{"unit": f"G{i}", "field": "p_mw", "kept": 1.0, "solve": 2.0} for i in range(n)])
+    assert text.count("“G") == 5
+    assert words in text if words else "more unit" not in text
+
+
+def hub_with(project, *gensets, bus="mv"):
+    """The hub re-solved with more gensets, on a bus of its own when named."""
+    n = _ext_network()
+    if bus not in n.buses.index:
+        n.add("Bus", bus, v_nom=20.0, carrier="AC")
+        n.add("Line", "feeder", bus0="mv", bus1=bus, s_nom=20.0, r=0.1, x=0.2, length=2.0)
+    for name, mw in gensets:
+        n.add("Generator", name, bus=bus, carrier="diesel", p_nom=mw, p_nom_opt=mw)
+    n.export_to_netcdf(str(project_registry.project_dir(project) / "network.nc"))
+
+
+def test_a_project_without_a_record_names_what_its_draft_got_and_what_it_goes_without(ext_hub):  # noqa: F811
+    record_of(ext_hub).unlink()
+    hub_with(ext_hub, ("genset_new", 30.0))
+    p = plan(ext_hub)
+    assert texts(p, "added") == [
+        "Added with assumed typical data: “genset_new” (30 MW). Check its data in the campus file. The app has no "
+        "earlier record of this file, so it cannot tell whether you had removed it on purpose."
+    ]
+    hub_with(ext_hub, ("genset_new", 30.0), bus="b2")
+    p = plan(ext_hub)
+    assert p.text == p.old and texts(p, "left_out") == [
+        "The grid checks leave out “genset_new” (30 MW), the bus “b2” and the cable “feeder”, because they are not in "
+        "the campus file. To include them, add them in the Text view, or draft the file again, which replaces your "
+        "edits."
+    ]
+    assert cf.write(ext_hub, p)
+    assert cf.read_record(ext_hub)[0]["left_out"] == {"buses": ["b2"], "cables": ["feeder"], "units": ["genset_new"]}
+    second = plan(ext_hub)
+    assert second.text == second.old and second.lines == p.lines
+    hub_with(ext_hub)
+    assert not texts(plan(ext_hub), "left_out")
+
+
+def out_of_file(*names):
+    return [{"what": "left_out", "section": "units", "id": x, "name": x, "field": "p_mw", "from": None, "to": 3.0}
+            for x in names]  # fmt: skip
+
+
+def test_the_line_of_what_is_left_out_names_five_and_adds_up_a_split_unit():
+    assert cf._left_out(out_of_file("g")) == (
+        "The grid checks leave out “g” (3 MW), because it is not in the campus file. To include it, add it in the "
+        "Text view, or draft the file again, which replaces your edits."
+    )
+    assert "“a” (6 MW) and “b” (3 MW), because" in cf._left_out(out_of_file("a", "a", "b"))
+    assert "“d” (3 MW) and “e” (3 MW), because" in cf._left_out(out_of_file(*"abcde"))
+    assert "“d” (3 MW), “e” (3 MW) and 1 more, because they are" in cf._left_out(out_of_file(*"abcdef"))
+
+
+def test_a_tie_that_needs_no_action_comes_after_the_other_lines_to_check():
+    lines = [{"kind": k, "check": c, "text": k} for k, c in (("left_open", True), ("updated", False))]
+    more = [{"kind": k, "check": True, "text": k} for k in ("kept", "left_out")]
+    assert [x["text"] for x in cf.joined(lines, more)] == ["kept", "left_out", "left_open", "updated"]
 
 
 # ── a whole run ─────────────────────────────────────────────────────────────

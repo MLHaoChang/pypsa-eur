@@ -50,6 +50,15 @@ Texts
 8. This project was saved before the app recorded which values it wrote, so all of these were taken as the app's own. If you typed one of them, enter it again in the campus file. (Then each value, old and new, as in 1. Name the backup file only if the user can reach it from the app or an exported project.)
 9. The hub was solved with the earlier island settings. Solve it again, then run the grid checks again. (A state: it goes once the hub is solved again.)
 
+UX (63), 22 December: the exact words, checked as texts only. Built in `campus_follow` and `CampusIslandCutsSection`.
+
+- End of text 5: "The load flow uses the solve's power in those hours, and the fault levels use your rating."
+- Cuts loop that ended with something still failing and a kept size below the solve's: under "The loop ended: …", warning colour, Expert only. Over five units: five names, then "and N more units are also below what the solve built". It must not stand under a line that says all pass.
+- New open tie (text 3): a line to check, but the last of them. Branch the solve opens (text 4): remove it "in the Text view"; a test that the next run then neither refuses nor adds it back.
+- Units or buses the file never had (text 5): one line, five names, then "and N more"; before text 3; at every run while it holds; also in the report, the compliance pack and the assistant. Quote GK A2's ruling in the PR body.
+- The verdict of the cuts loop when no cut is proposed although failures remain (today "all pass") belongs to the separate PR.
+- More shots: the cuts text with one unit (Expert, light and dark), and one block with texts 3, 4 and 5.
+
 For 03: after an island edit `campus-results-stale` says "The island settings changed after this run. Run the study again before using these numbers." (or text 9 when it applies), and the Guided tile's reason names the same cause, returned by the route as data. Saving the island settings confirms "The campus file has the new values too.", or text 6 when a typed value was kept.
 
 Shots (`.small`, cropped): Expert block with every kind of line, light and dark; Guided tile; the refusal in both modes; the older-project block; for 03 the out-of-date line, the Guided tile after an island edit, and the save message.

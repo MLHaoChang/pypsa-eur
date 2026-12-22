@@ -75,3 +75,21 @@ Ruled on 216f8fca with small networks through `follow_solve` and `merge_campus`;
 - L2. A battery that becomes a UPS under the same name stays in the list, and the run ends in "names ['BESS'], which are not bess units". For these lists a unit that changed kind counts as removed and added.
 
 **`p_connection_mw` and `tie_normally_open` apart: OK** (read, not run). The kept connection capacity is still named when the draft gives another figure.
+
+### GK A2 (6), 22 December: files with fewer elements than the project
+
+R1-R10, T1-T7 and L1-L2 stand. The verdict on the PRs of 02 and 03 comes from GK A2.
+
+1. A record exists; the element is in the record but not in the file: the user deleted it. The run is refused, by name.
+2. A record exists; the element is neither in the record nor in its `left_out` list: it is new. Added and named as assumed, or refused when its bus is not in the file.
+3. No record, and the file is recognisably the app's draft: a missing unit whose bus is in the file is added and named. A missing bus, and any unit or branch on it, is left out and named.
+4. No record, and nothing in the file is recognisably the app's: everything missing is left out and named; nothing is added.
+5. What 3 and 4 leave out goes into the record as a list of names (`left_out`), apart from its elements. Later runs leave it out again and say the same line, until the user adds it to the file. The normally open ties of T3 are not in that list, so a tie is added once it conducts.
+
+- M1. "Recognisably the app's draft" needs at least one unit that `legacy_record` recognises by its whole rated group and its assumed tags. A standard transformer or a typical tie alone doesn't count: a hand-written file can hold one. Test exactly that file: it falls under 4 and nothing is added.
+- M2. The line for a unit added under 3 says that the file had no record, so the app can't tell whether it was removed on purpose.
+- M3. A refusal under 1 names both ways on: put the unit back, or draft the file again. Someone who removed a unit before the record existed gets it back once (3), removes it again, and then every run is refused (1). GK A2 recommends to leave such a unit out and name it; that departs from CAMPUS-NEW-UNIT-1, so the question went to the owner on 2026-12-22. Until the answer: the refusal.
+- M4. A name goes out of `left_out` when the file has the element or the project no longer does. A branch or unit that hangs on a left-out bus is in the list by its own name.
+- M5. The run names each left-out unit with its solved size, and the line is shown wherever the run's verdicts are (as R4: panel, chat, report, compliance pack).
+- M6. `left_out` comes from a file in the project, so a misshapen one counts as no record (R7d). A name in it that matches nothing is ignored.
+- Tests: each of 1 to 5; a second run writes nothing and says the same; under 4, a unit that a later solve adds follows 2.

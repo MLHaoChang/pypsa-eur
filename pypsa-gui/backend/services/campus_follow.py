@@ -9,7 +9,9 @@ campus_merge``): a value the app wrote follows, a value the user typed stays
 and is named (owner decisions CAMPUS-NEW-UNIT-1, CAMPUS-RATING-1).
 
 - ``campus_electrical/campus_drafted.json`` (``RECORD_FILE``) is what the app
-  last wrote: ``{"campus": <mapping>}``. A file that equals it was not typed.
+  last wrote: ``{"campus": <mapping>, "left_out": {section: names}}``. A file
+  that equals the mapping was not typed; ``left_out`` names what the project
+  has and the file goes without.
 - ``run/campus_follow.json`` (``NOTES_FILE``) holds the sentences of the run:
   ``{"lines": [{kind, check, text}]}``. They are written once, here; the panel,
   the reports, the compliance pack and the assistant print them.
@@ -43,6 +45,11 @@ MAX_RECORD_BYTES = 4 * ce.MAX_CAMPUS_BYTES
 MAX_DEPTH = 12
 SECTIONS = ("buses", "transformers", "cables", "units")
 
+#: The names one sentence lists before it counts the rest.
+MOST_NAMED = 5
+WORD = {"buses": "bus", "transformers": "transformer", "cables": "cable"}
+_LEFT_ORDER = ("units", "buses", "transformers", "cables")
+
 REFUSED = "The grid checks did not run."
 REDRAFT = "Or draft the campus file again, which replaces your edits."
 
@@ -54,7 +61,7 @@ class FollowRefused(ce.ContractError):
 @dataclass
 class Plan:
     """``old``: the campus file's text as read; ``text``: what it becomes
-    (``old`` itself when nothing changes); ``record``: the next record;
+    (``old`` itself when nothing changes); ``record`` and ``left_out``: the next record;
     ``lines``: the sentences; ``changes``: the cuts loop's list
     (``{unit, field, from, to}``, ``{unit, added: True}``)."""
 
@@ -62,6 +69,7 @@ class Plan:
     text: str
     spec: dict
     record: dict
+    left_out: dict
     lines: list
     changes: list
     first: bool
@@ -100,9 +108,16 @@ def _well_formed(campus) -> bool:
     return True
 
 
+def _well_named(left_out) -> bool:
+    return isinstance(left_out, dict) and all(
+        isinstance(names, list) and all(isinstance(x, str) for x in names) for names in left_out.values()
+    )
+
+
 def read_record(project) -> tuple[dict | None, bool]:
-    """``(record, unreadable)``. The file may come from an imported bundle, so
-    one that is not a campus mapping is no record at all."""
+    """``(record, unreadable)``, the record as ``{campus, left_out}``. The file
+    may come from an imported bundle, so one that holds anything else is no
+    record at all."""
     path = ce.campus_dir(project) / RECORD_FILE
     try:
         if path.stat().st_size > MAX_RECORD_BYTES:
@@ -112,13 +127,16 @@ def read_record(project) -> tuple[dict | None, bool]:
         return None, False
     except (OSError, ValueError, RecursionError):
         return None, True
-    campus = data.get("campus") if isinstance(data, dict) else None
-    return (campus, False) if _well_formed(campus) else (None, True)
+    if not isinstance(data, dict):
+        return None, True
+    record = {"campus": data.get("campus"), "left_out": data.get("left_out", {})}
+    return (record, False) if _well_formed(record["campus"]) and _well_named(record["left_out"]) else (None, True)
 
 
-def write_record(project, campus: dict) -> None:
+def write_record(project, campus: dict, left_out: dict | None = None) -> None:
     """The caller holds ``campus_lock``."""
-    atomic_write_text(ce.campus_dir(project) / RECORD_FILE, json.dumps({"campus": campus}))
+    text = json.dumps({"campus": campus, "left_out": left_out or {}})
+    atomic_write_text(ce.campus_dir(project) / RECORD_FILE, text)
 
 
 # ── the plan ────────────────────────────────────────────────────────────────
@@ -153,7 +171,14 @@ def plan(project, nc) -> Plan:
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     with ce._netcdf_lock():
         try:
-            done = ce.cs.follow_project(nc, record, spec, island=island, layout=layout)
+            done = ce.cs.follow_project(
+                nc,
+                record and record["campus"],
+                spec,
+                island=island,
+                layout=layout,
+                left_out=record and record["left_out"],
+            )
         except ce.cs.CampusMergeRefused as exc:
             raise FollowRefused(f"{exc} {REDRAFT}") from exc
         except ce.ContractError as exc:
@@ -166,7 +191,9 @@ def plan(project, nc) -> Plan:
             f"With the units of the latest solve the campus file would be larger than {ce.MAX_CAMPUS_BYTES} bytes."
         )
     lines = _lines(done, no_record=record is None, unreadable=unreadable, spec=merged)
-    return Plan(old, text, merged, done.record, lines, _changes(done.notes), first=record is None and changed)
+    return Plan(
+        old, text, merged, done.record, done.left_out, lines, _changes(done.notes), first=record is None and changed
+    )
 
 
 def write(project, p: Plan) -> bool:
@@ -181,7 +208,7 @@ def write(project, p: Plan) -> bool:
             atomic_write_text(d / BACKUP_FILE, p.old)
         if p.text != p.old:
             ce._write_campus(project, p.text)
-        write_record(project, p.record)
+        write_record(project, p.record, p.left_out)
     return True
 
 
@@ -308,8 +335,8 @@ def _kept(x, above) -> str:
         hours = "hour" if above["hours"] == 1 else "hours"
         text += (
             f" The solve runs {who} above your {a} in {above['hours']:,} {'' if above['of_year'] else 'modelled '}{hours}, "
-            f"by up to {_num(above['excess'])} MW. The load flow uses the solve's power in those hours; the fault "
-            "levels use your rating."
+            f"by up to {_num(above['excess'])} MW. The load flow uses the solve's power in those hours, and the "
+            "fault levels use your rating."
         )
     return text
 
@@ -321,6 +348,10 @@ _TYPICAL = {
     "tie": "Its current rating is the solve's; its length and impedance are assumed. Check them in the campus file.",
     "line": "Its length, impedance and current rating are the project's. Check them in the campus file.",
 }
+
+
+#: After an added element, when nothing says whether the file ever had it.
+NOT_KNOWN = " The app has no earlier record of this file, so it cannot tell whether you had removed it on purpose."
 
 
 def _added(x, spec) -> str:
@@ -345,10 +376,38 @@ def _tie(x) -> str | None:
         )
     if x["what"] == "counted_closed":
         return (
-            f"The {who} is normally open in the latest solve, but the checks count it as closed. Remove it from the "
-            "campus file to check the site with it open."
+            f"The {who} is normally open in the latest solve, but the checks count it as closed. To check the "
+            "site with it open, remove it from the campus file in the Text view."
         )
     return None
+
+
+def _listed(names) -> str:
+    """The names in a sentence: five at most, then how many more."""
+    more = len(names) - MOST_NAMED
+    names = [*names[:MOST_NAMED], *([f"{more} more"] if more > 0 else [])]
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
+def _left_out(notes) -> str | None:
+    """What the project has and the campus file goes without: units first, a
+    unit that the layout splits once."""
+    sizes = {}
+    for x in sorted((x for x in notes if x["what"] == "left_out"), key=lambda x: _LEFT_ORDER.index(x["section"])):
+        key = x["section"], x["name"]
+        sizes[key] = sizes.get(key, 0.0) + (x["to"] or 0.0)
+    if not sizes:
+        return None
+    names = [
+        f"“{name}” ({_value(mw, 'MW')})" if section == "units" else f"the {WORD[section]} “{name}”"
+        for (section, name), mw in sizes.items()
+    ]
+    one = len(names) == 1
+    return (
+        f"The grid checks leave out {_listed(names)}, because {'it is' if one else 'they are'} not in the campus file. "
+        f"To include {'it, add it' if one else 'them, add them'} in the Text view, or draft the file again, which "
+        "replaces your edits."
+    )
 
 
 def kept_ratings(changes) -> str | None:
@@ -357,14 +416,17 @@ def kept_ratings(changes) -> str | None:
     short = [c for c in changes if "kept" in c and c["kept"] < c["solve"]]
     if not short:
         return None
-    each = "; ".join(
-        "“{}” is {}, the latest solve built {}".format(c["unit"], *_pair(c["kept"], c["solve"], "MW")) for c in short
-    )
-    one = len(short) == 1
+    one, more = len(short) == 1, len(short) - MOST_NAMED
+    each = [
+        "“{}” is {}, and the latest solve built {}.".format(c["unit"], *_pair(c["kept"], c["solve"], "MW"))
+        for c in short[:MOST_NAMED]
+    ]
+    if more > 0:
+        each.append(f"and {more} more {'unit is' if more == 1 else 'units are'} also below what the solve built.")
     return (
-        f"The checks used your {'size' if one else 'sizes'} from the campus file: {each}. That can be why they still "
-        f"fail. To check what the solve built, enter {'its size' if one else 'its sizes'} there and run the grid checks "
-        "again."
+        f"The checks used your {'size' if one else 'sizes'} from the campus file. {' '.join(each)} That can be why some "
+        f"checks still fail. To check what the solve built, enter {'that size' if one else 'those sizes'} in the campus "
+        "file and run the grid checks again."
     )
 
 
@@ -391,7 +453,7 @@ def _lines(done, *, no_record, unreadable, spec) -> list:
     above = {x["id"]: x for x in done.above}
     for x in done.notes:
         if x["what"] == "added":
-            line("added", _added(x, spec), True)
+            line("added", _added(x, spec) + (NOT_KNOWN if no_record else ""), True)
     for group in _of_element(done.notes, "kept"):
         for x in group:
             line("kept", _kept(x, above.get(x["id"]) if x["field"] == "p_mw" else None), True)
@@ -404,17 +466,26 @@ def _lines(done, *, no_record, unreadable, spec) -> list:
                 "changed with the latest solve. Check it in the campus file.",
                 True,
             )
-    for x in done.notes:
-        if text := _tie(x):
-            line(x["what"], text, True)
+    ties = [(x["what"], text) for x in done.notes if (text := _tie(x))]
+    for what, text in ties:
+        if what == "counted_closed":
+            line(what, text, True)
+    if text := _left_out(done.notes):
+        line("left_out", text, True)
     for text in done.balance:
         line("balance", f"{text[0].upper()}{text[1:]}.", True)
+    for what, text in ties:
+        if what == LAST:
+            line(what, text, True)
     for group in updated:
         line("updated", _updated(group))
     for x in removed:
         line("removed", f"Removed, because the latest solve no longer builds it: “{x['name']}”.")
     return out
 
+
+#: The kind of line to check that comes after the others: a tie left out needs no action.
+LAST = "left_open"
 
 MOVED = {
     "kind": "moved",
@@ -428,7 +499,7 @@ def joined(earlier, lines) -> list:
     """The lines of an update and those of the run right after it, each once,
     the ones to check first."""
     out = list({x["text"]: x for x in [*earlier, *lines]}.values())
-    return sorted(out, key=lambda x: not x["check"])
+    return sorted(out, key=lambda x: (not x["check"], x["kind"] == LAST))
 
 
 def write_lines(run_dir, lines) -> None:

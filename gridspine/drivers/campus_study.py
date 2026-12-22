@@ -344,13 +344,13 @@ def draft_from_project(network_path, island=None, f_hz=None, layout=None) -> Cam
     return draft_campus(n, island=island, f_hz=f_hz, layout=layout)
 
 
-def follow_project(network_path, record, campus: dict, island=None, layout=None) -> Followed:
+def follow_project(network_path, record, campus: dict, island=None, layout=None, left_out=None) -> Followed:
     """The campus file ``campus`` merged with a new draft of the solved
     project at ``network_path`` (``campus_merge.follow_solve``)."""
     n = load_solved_network(network_path)
     if not is_solved(n):
         raise ContractError("the project is not solved; solve it and save, then run the campus study")
-    return follow_solve(n, record, campus["campus"], island=island, layout=layout)
+    return follow_solve(n, record, campus["campus"], island=island, layout=layout, left_out=left_out)
 
 
 def check_campus(spec: dict) -> None:

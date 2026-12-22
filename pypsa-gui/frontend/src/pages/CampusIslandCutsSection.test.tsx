@@ -133,12 +133,12 @@ describe('frequency cuts: the loop', () => {
   }, 15000)
 
   it('says that a size the user typed can be why the checks still fail', async () => {
-    const note = 'The checks used your size from the campus file: “BESS” is 12 MW, the latest solve built 20 MW.'
+    const note = 'The checks used your size from the campus file. “BESS” is 12 MW, and the latest solve built 20 MW.'
     api.islandCuts.mockResolvedValue({ ...CUTS, trials: [{ ...CUTS.trials[0], refreshed: [{ unit: 'BESS', field: 'p_mw', kept: 12, solve: 20 }] }] })
     api.islandCutsStatus.mockResolvedValue({ ...running, state: 'done', stopped: 'N reached', finished_at: 2, note })
     renderSection()
     expect((await screen.findByTestId('cuts-kept')).textContent).toBe(note)
-    expect((await screen.findByTestId('cuts-trials')).textContent).toContain('BESS kept at your 12 MW (the solve built 20 MW)')
+    expect((await screen.findByTestId('cuts-trials')).textContent).toContain('“BESS” kept at your 12 MW (the solve built 20 MW)')
   })
 
   it('cancels a running loop', async () => {

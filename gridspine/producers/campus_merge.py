@@ -21,6 +21,11 @@ Rules beyond that:
 * An element the solve newly built is added. Refused by name: one whose bus
   the file does not have, one the user deleted, and a branch beside one of
   the file that the project does not know (the path would count twice).
+* Without a record nothing says what is new. A file that holds a rating of the
+  app gets the units and branches whose buses it has; what it cannot take, and
+  everything a file without such a rating lacks, is left out and named at
+  every run. ``left_out`` keeps those names beside the record, until the file
+  has the element or the project no longer does.
 * The file cannot say that a branch is open, except for the whole connection
   (``pcc.tie_normally_open``). A new branch that never conducts is left out,
   of the record too, so it is added once it conducts; one of the file that
@@ -104,11 +109,13 @@ class CampusMerge:
     """``campus``: the merged mapping; ``record``: what to keep as the next
     record; ``notes``: ``{what, section, id, name, field, from, to}`` dicts.
     ``what``: ``updated``, ``added``, ``removed``, ``kept``, ``check`` (typed
-    data on an MVA that moved)."""
+    data on an MVA that moved), ``left_out``. ``left_out``: ``{section:
+    names}`` of the project's elements the file goes without."""
 
     campus: dict
     record: dict
     notes: list
+    left_out: dict
 
 
 class SplitMoved(ContractError):
@@ -238,6 +245,8 @@ def _merge_fields(mine, base, new, groups, note):
             continue
         if any(not _same(_get(mine, f), _get(base, f)) for f in moved):
             for f in moved:
+                if _same(_plain(_get(mine, f)), _plain(_get(new, f))):
+                    continue  # the user changed only its source
                 if f in PROJECT_FIELDS or not _same(_get(new, f), _get(base, f)):
                     note("kept", f, _get(mine, f), _get(new, f))
             continue
@@ -312,9 +321,10 @@ def _rated(el) -> bool:
     return "s_mva" in el and "p_mw" in el
 
 
-def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset()) -> CampusMerge:
+def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset(), left_out=None) -> CampusMerge:
     """See the module docstring. ``open_ties`` are the project's branches that
-    never conduct (``campus._never_conducts``). The inputs are not changed. Raises
+    never conduct (``campus._never_conducts``); ``left_out`` is the last merge's,
+    which goes with ``record``. The inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way."""
     out = copy.deepcopy(mine)
     new = _relabel(new, mine)
@@ -361,6 +371,10 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                     f"The latest solve no longer builds the {WORD[section]} “{_name(eid, el)}”, but you typed data "
                     "for it in the campus file. Remove it there."
                 )
+    if record is None:
+        leave = _unrecorded(new, base, out, known, open_ties)
+    else:
+        leave = _still_left_out(new, base, out, left_out or {})
     for section in SECTIONS:
         news, bases = _elements(new, section), _elements(base, section)
         shared = {
@@ -372,6 +386,9 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
         for eid, el in news.items():
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
+            if (section, eid) in leave:
+                note("left_out", "p_mw" if section == "units" else None, _MISSING, _get(el, "p_mw"))
+                continue
             if target is None:
                 deleted = record is not None and eid in bases
                 if _counts_as_closed(section, el, out, open_ties):
@@ -414,21 +431,41 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 for f in ON_RATING:
                     if f in target and f in el and not _same(target[f], el[f]):
                         note("check", f, target[f], el[f])
+    gone = {eid for s, eid in leave if s == "units"}
+    for section, eid in added:
+        block = _elements(out, section).get(eid, {}).get("island") or {}  # not there: refused above
+        if gone & set(block.get("it_load", ())):
+            block["it_load"] = [i for i in block["it_load"] if i not in gone]
+            new[section][eid]["island"]["it_load"] = list(block["it_load"])
+            if not block["it_load"]:
+                refusals.append(
+                    f"The latest solve built the UPS “{eid}”, which protects only loads that are not in the campus "
+                    "file. Add them there."
+                )
     units = [{eid for s, eid in ids if s == "units"} for ids in (added, removed)]
     _follow_lists(out, drafted, *units, refusals)
     _put(new, "island", _get(base, "island"))
     _follow_lists(new, drafted, *units, [])
     lost = (_reached(mine) - _reached(out)) & set(_elements(out, "buses"))
     if lost:
-        opens = [_elements(new, s)[eid] for s, eid in left_open]
-        ties = " and ".join(f"“{x['pypsa_name']}”" for x in opens if _ends(x) & lost)
-        buses = " and ".join(f"“{_name(b, out['buses'][b])}”" for b in sorted(lost))
-        refusals.append(
-            f"In the latest solve {f'only the normally open tie {ties}' if ties else 'no branch'} joins {buses} to the "
-            "rest of the campus. The campus file cannot state an open branch, so the checks cannot cover "
-            f"{buses}. Remove it from the campus file with everything on it."
+        ties, absent = (
+            " and ".join(f"“{_name(eid, x)}”" for s, eid in ids if _ends(x := _elements(new, s)[eid]) & lost)
+            for ids in (left_open, sorted(i for i in leave if i[0] in ("transformers", "cables")))
         )
-    for section, eid in left_open:
+        buses = " and ".join(f"“{_name(b, out['buses'][b])}”" for b in sorted(lost))
+        if absent:
+            refusals.append(
+                f"In the latest solve only {absent}, which is not in the campus file, joins {buses} to the rest of "
+                "the campus. Add it there."
+            )
+        else:
+            refusals.append(
+                f"In the latest solve {f'only the normally open tie {ties}' if ties else 'no branch'} joins {buses} to "
+                "the rest of the campus. The campus file cannot state an open branch, so the checks cannot cover "
+                f"{buses}. Remove it from the campus file with everything on it."
+            )
+    names = {s: sorted({_name(eid, _elements(new, s)[eid]) for x, eid in leave if x == s}) for s in SECTIONS}
+    for section, eid in [*left_open, *leave]:
         del new[section][eid]
     if refusals:
         raise CampusMergeRefused(" ".join(refusals))
@@ -437,7 +474,52 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
             out.pop(section, None)
     for f in ("f_hz", "name"):
         _put(new, f, _get(mine, f))
-    return CampusMerge(campus=out, record=new, notes=notes)
+    return CampusMerge(campus=out, record=new, notes=notes, left_out={s: x for s, x in names.items() if x})
+
+
+def _missing_ends(el, out) -> list:
+    buses = set(_elements(out, "buses")) | {out["pcc"]["bus"]}
+    return [el[r] for r in _BUS_REFS if r in el and el[r] not in buses]
+
+
+def _beside(el, out, known):
+    """``(section, id)`` of a branch of ``out`` between the same buses as
+    ``el`` that names no branch of the project."""
+    for s in ("transformers", "cables"):
+        for i, b in _elements(out, s).items():
+            if _ends(b) == _ends(el) and b.get("pypsa_name") not in known:
+                return s, i
+    return None
+
+
+def _unrecorded(new, base, out, known, open_ties) -> set:
+    """``(section, id)`` of what a file without a record goes without.
+    ``base`` is its ``legacy_record``: the file is the app's draft when a unit
+    in it holds the app's rating (a standard transformer may be typed)."""
+    drafted = any("p_mw" in u for u in _elements(base, "units").values())
+    lacks = {(s, i): el for s in SECTIONS for i, el in _elements(new, s).items() if i not in _elements(out, s)}
+    leave = set()
+    for (s, i), el in lacks.items():
+        if s == "buses" or _missing_ends(el, out):
+            leave.add((s, i))
+        elif not _counts_as_closed(s, el, out, open_ties):  # an open tie comes once it conducts
+            if not drafted or (s != "units" and _beside(el, out, known)):
+                leave.add((s, i))
+    for (s, i), el in lacks.items():
+        loads = (el.get("island") or {}).get("it_load")
+        if loads and all(("units", x) in leave for x in loads):
+            leave.add((s, i))  # a UPS of nothing in the file
+    return leave
+
+
+def _still_left_out(new, base, out, left_out) -> set:
+    """What was left out before, unless the file has it now or had it since."""
+    return {
+        (s, i)
+        for s in SECTIONS
+        for i, el in _elements(new, s).items()
+        if _name(i, el) in left_out.get(s, ()) and i not in _elements(out, s) and i not in _elements(base, s)
+    }
 
 
 def _counts_as_closed(section, el, out, open_ties) -> bool:
@@ -467,29 +549,21 @@ def _add(section, eid, el, deleted, known, out, note, refusals):
     if section == "buses":
         refusals.append(f"The project has {word}, which is not in the campus file. Add it there.")
         return
-    buses = set(_elements(out, "buses")) | {out["pcc"]["bus"]}
-    missing = [f"“{el[r]}”" for r in _BUS_REFS if r in el and el[r] not in buses]
+    missing = [f"“{x}”" for x in _missing_ends(el, out)]
     if missing:
         refusals.append(
             f"The latest solve built {word}, but its bus {' and '.join(missing)} is not in the campus file. Add "
             "the bus there."
         )
         return
-    if section != "units":
-        beside = [
-            (s, i, b)
-            for s in ("transformers", "cables")
-            for i, b in _elements(out, s).items()
-            if _ends(b) == _ends(el)
-        ]
-        for s, i, b in beside:
-            if b.get("pypsa_name") not in known:
-                refusals.append(
-                    f"The latest solve built {word} between the same buses as the {WORD[s]} “{i}” of the campus "
-                    "file, which names no branch of the project, so the path could count twice. If they are the "
-                    f"same, give “{i}” the pypsa_name {name}."
-                )
-                return
+    if section != "units" and (beside := _beside(el, out, known)):
+        s, i = beside
+        refusals.append(
+            f"The latest solve built {word} between the same buses as the {WORD[s]} “{i}” of the campus "
+            "file, which names no branch of the project, so the path could count twice. If they are the "
+            f"same, give “{i}” the pypsa_name {name}."
+        )
+        return
     out.setdefault(section, {})[eid] = copy.deepcopy(el)
     note("added", "p_mw" if section == "units" else None, _MISSING, _get(el, "p_mw"))
 
@@ -614,18 +688,23 @@ class Followed(CampusMerge):
     balance: list
 
 
-def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None) -> Followed:
+def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None, left_out=None) -> Followed:
     """``mine`` (the mapping under ``campus``) merged with the draft of ``n``
-    at the file's own frequency; ``record`` and the rest as in
+    at the file's own frequency; ``record``, ``left_out`` and the rest as in
     ``merge_campus`` and ``draft_campus``."""
     new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec["campus"]
     _check_splits(mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
-    merge = merge_campus(record, mine, new, open_ties=ties)
+    merge = merge_campus(record, mine, new, open_ties=ties, left_out=left_out)
     spec = {"campus": merge.campus}
     build_campus(spec)
     return Followed(
-        merge.campus, merge.record, merge.notes, above=_above(n, spec, merge.notes), balance=balance_note(n, spec)
+        merge.campus,
+        merge.record,
+        merge.notes,
+        merge.left_out,
+        above=_above(n, spec, merge.notes),
+        balance=balance_note(n, spec),
     )
 
 
