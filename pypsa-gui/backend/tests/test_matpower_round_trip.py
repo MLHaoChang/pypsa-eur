@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The MATPOWER export holds transformers and shunts: a network exported and read back has the same load flow."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+from fastapi import HTTPException
+
+from project_templates._build import build_ieee14
+from routers import io as io_router
+
+
+def _flow(n):
+    """Voltages (complex, per unit), by the position of the bus."""
+    n.lpf()
+    assert n.pf(use_seed=True).converged.all(axis=None)
+    v = n.buses_t.v_mag_pu.iloc[0] * np.exp(1j * n.buses_t.v_ang.iloc[0])
+    return v.reindex(n.buses.index).to_numpy()
+
+
+def _back(n):
+    """``n`` exported and read back, with what the file does not hold set again: injections and controls."""
+    m = pypsa.Network()
+    io_router._parse_matpower(m, io_router._matpower_text(n))
+    m.generators["p_set"] = n.generators["p_set"].fillna(0.0).to_numpy()
+    m.generators["q_set"] = n.generators["q_set"].fillna(0.0).to_numpy()
+    m.generators["control"] = n.generators["control"].to_numpy()
+    m.buses["v_mag_pu_set"] = n.buses["v_mag_pu_set"].to_numpy()
+    return m
+
+
+def _pair(**transformer):
+    """A 110/20 kV transformer with a line and a load behind it, and a shunt."""
+    n = pypsa.Network()
+    n.add("Bus", ["grid", "hv"], v_nom=110.0)
+    n.add("Bus", ["mv", "end"], v_nom=20.0)
+    n.add("Generator", "g", bus="grid", control="Slack", p_nom=100)
+    n.add("Line", "ohl", bus0="grid", bus1="hv", r=2.0, x=8.0, b=3e-5, s_nom=100)
+    given = {"x": 0.12, "r": 0.005, "s_nom": 40.0, "model": "pi"} | transformer
+    n.add("Transformer", "t", bus0="hv", bus1="mv", **given)
+    n.add("Line", "cable", bus0="mv", bus1="end", r=0.4, x=0.3, b=1e-4, s_nom=20)
+    n.add("Load", "d", bus="end", p_set=12.0, q_set=4.0)
+    n.add("ShuntImpedance", "cap", bus="mv", g=1e-4, b=0.01)
+    return n
+
+
+@pytest.mark.parametrize(
+    "transformer",
+    [
+        {},
+        {"tap_ratio": 0.95},
+        {"tap_ratio": 0.95, "tap_side": 1},
+        {"tap_ratio": 1.05, "phase_shift": 30.0},
+        {"tap_ratio": 1.05, "phase_shift": 30.0, "tap_side": 1},
+        {"g": 0.002, "b": -0.01, "tap_ratio": 0.95},
+        {"g": 0.002, "b": -0.01, "tap_ratio": 0.95, "tap_side": 1},
+        {"g": 0.002, "b": -0.01, "model": "t"},
+        {"type": "40 MVA 110/20 kV", "tap_position": 3},
+    ],
+)
+def test_a_transformer_comes_back_with_the_same_flow(transformer):
+    n = _pair(**transformer)
+    before = _flow(n)
+    m = _back(n)
+    assert len(m.transformers) == 1
+    np.testing.assert_allclose(_flow(m), before, atol=1e-6)
+    # A tap at bus1 is written from that side.
+    side = "p1" if transformer.get("tap_side") == 1 else "p0"
+    own = m.transformers_t[side].iloc[0, 0]
+    # The iron losses sit on the buses in the file, so the branch itself is short of them.
+    assert own == pytest.approx(n.transformers_t.p0.iloc[0, 0], abs=0.1)
+    if "g" not in transformer and "type" not in transformer:
+        assert own == pytest.approx(n.transformers_t.p0.iloc[0, 0], abs=1e-6)
+
+
+def test_the_14_bus_template_comes_back_in_one_piece():
+    n = build_ieee14()
+    n.set_snapshots(n.snapshots[:1])
+    m = _back(n)
+    assert (len(m.lines), len(m.transformers)) == (len(n.lines), len(n.transformers))
+    assert len(n.transformers) == 3 and len(m.shunt_impedances) == 1
+    # Its loads are time series, which the file names as left out.
+    for load, bus in n.loads["bus"].items():
+        p, q = (n.loads_t[a][load].iloc[0] for a in ("p_set", "q_set"))
+        m.add(
+            "Load", load, bus=f"bus_{n.buses.index.get_loc(bus) + 1}", p_set=p, q_set=q
+        )
+    p = n.get_switchable_as_dense("Generator", "p_set").iloc[0].fillna(0.0)
+    n.generators["p_set"], m.generators["p_set"] = p, p.to_numpy()
+    np.testing.assert_allclose(_flow(m), _flow(n), atol=1e-6)
+    m.determine_network_topology()
+    assert len(m.sub_networks) == 1
+
+
+def test_a_branch_that_is_off_comes_back_off():
+    n = _pair()
+    n.add("Line", "spare", bus0="grid", bus1="hv", r=1.0, x=5.0, s_nom=50, active=False)
+    n.add(
+        "Transformer", "t2", bus0="hv", bus1="mv", x=0.1, g=0.1, s_nom=40, active=False
+    )
+    n.add("ShuntImpedance", "off", bus="end", b=1.0, active=False)
+    m = pypsa.Network()
+    io_router._parse_matpower(m, io_router._matpower_text(n))
+    assert m.lines["active"].tolist() == [True, True, False]
+    assert m.transformers["active"].tolist() == [True, False]
+    (shunt,) = m.shunt_impedances.index
+    assert m.shunt_impedances.loc[shunt, ["g", "b"]].tolist() == pytest.approx(
+        [1e-4, 0.01]
+    )
+
+
+def test_the_export_leaves_the_live_network_alone():
+    n = _pair(type="40 MVA 110/20 kV")
+    before = {
+        c: n.static(c).copy() for c in ("Bus", "Line", "Transformer", "ShuntImpedance")
+    }
+    io_router._matpower_text(n)
+    for c, table in before.items():
+        pd.testing.assert_frame_equal(n.static(c), table)
+
+
+def test_a_type_of_the_users_own_is_read():
+    n = _pair()
+    n.add(
+        "LineType",
+        "mine",
+        f_nom=50,
+        r_per_length=0.1,
+        x_per_length=0.3,
+        c_per_length=10,
+        i_nom=0.5,
+    )
+    n.lines.loc["ohl", ["type", "length"]] = ["mine", 20.0]
+    n.transformer_types.loc["40 MVA 110/20 kV", "vsc"] = (
+        20.0  # a standard type, changed
+    )
+    n.transformers.loc["t", "type"] = "40 MVA 110/20 kV"
+    m = pypsa.Network()
+    io_router._parse_matpower(m, io_router._matpower_text(n))
+    assert m.lines.at["line_1", "x"] == pytest.approx(6.0)
+    assert m.transformers.at["transformer_1", "x"] == pytest.approx(0.2, abs=1e-3)
+
+
+def test_the_file_and_the_answer_say_what_is_left_out(client):
+    from services.pypsa_service import PyPSAService
+
+    n = _pair()
+    n.add("Transformer", "unsized", bus0="hv", bus1="mv", x=0.1, s_nom=0.0)
+    n.add("Link", "hvdc", bus0="grid", bus1="end", p_nom=5)
+    PyPSAService.set_network(n)
+    got = client.get("/api/io/export/matpower")
+    assert json.loads(got.headers["x-not-carried"]) == {"Link": 1, "Transformer": 1}
+    assert "%% Not in this file: Link (1), Transformer (1)\n" in got.text
+    assert "nan" not in got.text and "inf" not in got.text.replace("info", "")
+
+
+def test_a_file_that_holds_everything_says_nothing(client):
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(_pair())
+    got = client.get("/api/io/export/matpower")
+    assert (
+        json.loads(got.headers["x-not-carried"]) == {}
+        and "Not in this file" not in got.text
+    )
+
+
+def test_a_case_file_with_transformers_and_shunts_reads_as_published():
+    """MATPOWER's own form of a branch: 0 is a line, any ratio a transformer; no rating is the case's base."""
+    text = """mpc.baseMVA = 100;
+mpc.bus = [
+ 1 3 0 0 0 0 1 1 0 132 1 1.1 0.9;
+ 2 1 10 5 0 19 1 1 0 33 1 1.1 0.9;
+];
+mpc.branch = [
+ 1 2 0 0.2 0 0 0 0 0.978 0 1;
+ 1 2 0 0.4 0.02 50 0 0 0 -30 0;
+];"""
+    n = pypsa.Network()
+    io_router._parse_matpower(n, text)
+    assert n.lines.empty
+    a, b = n.transformers.loc["transformer_1"], n.transformers.loc["transformer_2"]
+    assert (a.s_nom, a.x, a.tap_ratio, a.phase_shift, a.active) == (
+        100,
+        0.2,
+        0.978,
+        0,
+        True,
+    )
+    assert (b.s_nom, b.x, b.tap_ratio, b.phase_shift, b.active) == (
+        50,
+        0.2,
+        1,
+        -30,
+        False,
+    )
+    assert b.b == pytest.approx(0.04)
+    assert n.shunt_impedances.at["shunt_2", "b"] * 33**2 == pytest.approx(19)
+
+
+def test_a_type_that_does_not_exist_is_refused_by_name():
+    n = _pair()
+    n.transformers.loc["t", "type"] = "gone"
+    with pytest.raises(HTTPException, match="gone"):
+        io_router._matpower_text(n)

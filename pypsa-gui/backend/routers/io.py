@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 BASE_DIR = pathlib.Path(__file__).parent.parent
+#: What the exported file leaves out, ``{class: rows}`` as JSON (the page says it beside the download).
+NOT_CARRIED_HEADER = "X-Not-Carried"
 
 
 def _build_summary(n, flagged: dict | None = None) -> ImportSummary:
@@ -259,17 +261,100 @@ def export_excel():
     )
 
 
-def _export_matpower_text() -> str:
+def _export_matpower() -> tuple[str, dict[str, int]]:
+    """The file and what it leaves out, of one state of the network."""
     # AA 39: the whole read goes through the context's write epoch.
-    content = ctx_read(PyPSAService.get_active_context(), _matpower_text)
+    out = ctx_read(PyPSAService.get_active_context(), lambda n: (_matpower_text(n), _matpower_left_out(n)))
     change_log_service.log("export", "Network", "network.m", "Exported network as MATPOWER (.m)")
-    return content
+    return out
+
+
+def _export_matpower_text() -> str:
+    return _export_matpower()[0]
+
+
+def _per_unit(n):
+    """The branches and shunts of ``n`` alone, on a new network, with PyPSA's own per-unit values on 1 MVA: types
+    resolved, a transformer's own base and T model converted. The live network stays as it is."""
+    import pypsa
+
+    m = pypsa.Network()
+    m.add("Bus", n.buses.index, v_nom=n.buses["v_nom"])
+    for cls in ("LineType", "TransformerType", "Line", "Transformer", "ShuntImpedance"):
+        table, defaults = n.static(cls), m.components[cls].defaults
+        # Not "starts with Input": PyPSA writes the status of a transformer's `model` with a space before it.
+        attrs = defaults.index[~defaults["status"].str.contains("Output")].intersection(table.columns)
+        if known := m.static(cls).index.tolist():  # the standard types, which the user may have changed
+            m.remove(cls, known)
+        if len(table):
+            m.add(cls, table.index, **{a: table[a] for a in attrs})
+    try:
+        m.calculate_dependent_values()
+    except ValueError as e:  # a line or transformer names a type that the network does not have
+        raise HTTPException(422, f"The branches' values cannot be read: {e}") from e
+    return m
+
+
+def _unsized(transformers):
+    """Which transformers have no size of their own or of a type: their impedance is per unit of it."""
+    return (transformers["type"] == "") & ~transformers["s_nom"].between(0, float("inf"), inclusive="neither")
+
+
+def _matpower_branches(n, bus_idx: dict, base_mva: float) -> tuple[list[dict], dict]:
+    """The branch rows, lines first, and what each bus has to earth, ``{bus: MW + j MVAr at 1 pu}``.
+
+    A transformer's ratio is at ``fbus`` in the format, so one with its tap at ``bus1`` is written from there. The
+    format has no column for a branch's conductance to earth (a transformer's iron losses): it is put on the buses at
+    its two ends, which is the same circuit."""
+    m = _per_unit(n)
+    rows, earth = [], {}
+    for _, row in m.shunt_impedances.iterrows():
+        if row["active"]:
+            earth[row["bus"]] = earth.get(row["bus"], 0.0) + complex(row["g_pu"], row["b_pu"])
+    for table, ratio in ((m.lines, False), (m.transformers[~_unsized(m.transformers)], True)):
+        for _, row in table.iterrows():
+            f, t, tap, angle = row["bus0"], row["bus1"], 1.0, 0.0
+            if ratio:
+                tap, angle = float(row["tap_ratio"]) or 1.0, float(row["phase_shift"])
+                if row["tap_side"] == 1:
+                    f, t, angle = t, f, -angle
+            if row["g_pu"] and row["active"]:
+                earth[f] = earth.get(f, 0.0) + row["g_pu"] / 2 / tap**2
+                earth[t] = earth.get(t, 0.0) + row["g_pu"] / 2
+            rows.append({
+                "fbus": bus_idx[f],
+                "tbus": bus_idx[t],
+                "r": float(row["r_pu"]) * base_mva,
+                "x": float(row["x_pu"]) * base_mva,
+                "b": float(row["b_pu"]) / base_mva,
+                "rateA": round(float(row["s_nom"]), 4),
+                "ratio": tap if ratio else 0,
+                "angle": angle,
+                "status": int(row["active"]),
+            })
+    return rows, earth
+
+
+#: What a MATPOWER case holds of a network; the types are in its values.
+_MATPOWER_CLASSES = ("Bus", "Load", "Generator", "Line", "Transformer", "ShuntImpedance", "LineType",
+                     "TransformerType", "SubNetwork")
+
+
+def _matpower_left_out(n) -> dict[str, int]:
+    """``{class: rows}`` that the file does not hold: what the format has no place for, transformers without a size,
+    and "series", the time series with values."""
+    out = {c: len(n.static(c)) for c in sorted(n.all_components) if c not in _MATPOWER_CLASSES and len(n.static(c))}
+    if unsized := int(_unsized(n.transformers).sum()):
+        out["Transformer"] = unsized
+    series = sum(not t.empty for c in n.all_components for t in n.dynamic(c).values())
+    return out | ({"series": series} if series else {})
 
 
 def _matpower_text(n) -> str:
     from jinja2 import Environment, FileSystemLoader
 
     bus_idx = {name: i + 1 for i, name in enumerate(n.buses.index)}
+    branches, earth = _matpower_branches(n, bus_idx, 100)
     control_map = {"Slack": 3, "PV": 2, "PQ": 1}
 
     buses = []
@@ -284,6 +369,8 @@ def _matpower_text(n) -> str:
             "type": control_map.get(getattr(row, "control", "PQ"), 1),
             "Pd": round(Pd, 4), "Qd": round(Qd, 4),
             "baseKV": float(row.get("v_nom", 1.0)),
+            "Gs": float(complex(earth.get(name, 0.0)).real),
+            "Bs": float(complex(earth.get(name, 0.0)).imag),
         })
 
     gens = []
@@ -296,18 +383,6 @@ def _matpower_text(n) -> str:
             "marginal_cost": round(float(row.get("marginal_cost", 0)), 4),
         })
 
-    branches = []
-    for name, row in n.lines.iterrows():
-        impedance_base = float(n.buses.at[row.bus0, "v_nom"]) ** 2 / 100
-        branches.append({
-            "fbus": bus_idx.get(row.bus0, 1),
-            "tbus": bus_idx.get(row.bus1, 2),
-            "r": float(row.get("r", 0)) / impedance_base,
-            "x": float(row.get("x", 0.01)) / impedance_base,
-            "b": float(row.get("b", 0)) * impedance_base,
-            "rateA": round(float(row.get("s_nom", 0)), 4),
-        })
-
     env = Environment(loader=FileSystemLoader(str(BASE_DIR / "templates")))
     tmpl = env.get_template("matpower.jinja2")
     content = tmpl.render(
@@ -316,16 +391,23 @@ def _matpower_text(n) -> str:
         buses=buses,
         gens=gens,
         branches=branches,
+        left_out=", ".join(f"{c} ({k})" for c, k in _matpower_left_out(n).items()),
     )
     return content
 
 
 @router.get("/export/matpower")
 def export_matpower():
+    import json
+
+    text, left_out = _export_matpower()
     return StreamingResponse(
-        io.StringIO(_export_matpower_text()),
+        io.StringIO(text),
         media_type="text/plain",
-        headers={"Content-Disposition": "attachment; filename=network.m"},
+        headers={
+            "Content-Disposition": "attachment; filename=network.m",
+            NOT_CARRIED_HEADER: json.dumps(left_out),
+        },
     )
 
 
@@ -610,6 +692,9 @@ def _parse_matpower(n, text: str) -> None:
         pd, qd = (float(row[2]) if len(row) > 2 else 0), (float(row[3]) if len(row) > 3 else 0)
         if pd or qd:
             n.add("Load", f"load_{bus_i}", bus=bus_name, p_set=pd, q_set=qd)
+        # Gs and Bs are MW drawn and MVAr given at 1 pu.
+        if len(row) > 9 and (row[4] or row[5]):
+            n.add("ShuntImpedance", f"shunt_{bus_i}", bus=bus_name, g=row[4] / row[9] ** 2, b=row[5] / row[9] ** 2)
 
     costs = _section("gencost")
     for i, row in enumerate(_section("gen")):
@@ -623,12 +708,23 @@ def _parse_matpower(n, text: str) -> None:
               p_nom=p_nom, p_min_pu=p_min / p_nom if p_nom else 0,
               marginal_cost=marginal_cost)
 
+    transformers = 0
     for i, row in enumerate(_section("branch")):
         fbus, tbus = int(row[0]), int(row[1])
+        ratio, angle = (row[8], row[9]) if len(row) > 9 else (0.0, 0.0)
+        active = row[10] > 0 if len(row) > 10 else True
+        if ratio or angle:
+            # A ratio, 1 included, is a transformer in the format; its impedance is on the case's base.
+            s_nom = row[5] or base_mva
+            transformers += 1
+            n.add("Transformer", f"transformer_{transformers}", bus0=bus_map[fbus], bus1=bus_map[tbus], model="pi",
+                  r=row[2] * s_nom / base_mva, x=row[3] * s_nom / base_mva, b=row[4] * base_mva / s_nom,
+                  s_nom=s_nom, tap_ratio=ratio or 1.0, phase_shift=angle, active=active)
+            continue
         impedance_base = float(n.buses.at[bus_map[fbus], "v_nom"]) ** 2 / base_mva
         n.add("Line", f"line_{i+1}",
               bus0=bus_map.get(fbus, f"bus_{fbus}"),
               bus1=bus_map.get(tbus, f"bus_{tbus}"),
               r=float(row[2]) * impedance_base, x=float(row[3]) * impedance_base,
               b=float(row[4]) / impedance_base if len(row) > 4 else 0,
-              s_nom=float(row[5]) if len(row) > 5 else 0.0)
+              s_nom=float(row[5]) if len(row) > 5 else 0.0, active=active)

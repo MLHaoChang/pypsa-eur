@@ -69,8 +69,16 @@ function classNoun(cls: string, n: number): string {
 /** What an export left out, in words (AA04-P11): "the MATPOWER format cannot hold 2 stores · 1 time series". Null when nothing. */
 export function notCarriedWords(block: ToolOutcomeBlock): string | null {
   if (toolOutcomeMark(block.outcome).outcome !== 'completed' || !block.notCarried) return null
-  const parts = Object.entries(block.notCarried).map(([cls, n]) => `${n} ${classNoun(cls, n)}`)
-  return `the MATPOWER format cannot hold ${parts.join(' · ')}`
+  return `the MATPOWER format cannot hold ${rowsInWords(block.notCarried)}`
+}
+
+/** The export pages' sentence about the same rows. Null when nothing is left out. */
+export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
+  return Object.keys(rows).length ? `The MATPOWER file does not hold ${rowsInWords(rows)}.` : null
+}
+
+function rowsInWords(rows: Record<string, number>): string {
+  return Object.entries(rows).map(([cls, n]) => `${n} ${classNoun(cls, n)}`).join(' · ')
 }
 
 /** The tools whose ordinary-turn result always carries `_outcome` (backend harness/outcomes.py JOB_TOOLS). */

@@ -1430,7 +1430,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     # The results pages read which solve they show and whether it is out of date (template-e2e 58).
-    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State"],
+    expose_headers=[security.REPLICA_HEADER, RESULTS_SOURCE_HEADER, "X-Results-State", io.NOT_CARRIED_HEADER],
 )
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])

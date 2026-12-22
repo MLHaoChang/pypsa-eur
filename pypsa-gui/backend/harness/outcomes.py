@@ -1929,11 +1929,14 @@ def _read_file(fmt: str, data: bytes, *, filename=None, export: bool = False):
     return n
 
 
-# MATPOWER (row AA04-P5) carries buses, their summed static loads, generators
-# and lines, rounded to 4 decimals; nothing else. `_matpower_holds` compares
+# MATPOWER (row AA04-P5) carries buses, their summed static loads and shunts,
+# generators, lines and transformers, sizes and powers rounded to 4 decimals;
+# nothing else. `_matpower_holds` compares
 # those fields of the parsed file with the live network, by position (the
 # file numbers buses 1..N in the live order), written apart from the exporter.
-MATPOWER_CLASSES = frozenset({"Bus", "Load", "Generator", "Line"})
+MATPOWER_CLASSES = frozenset(
+    {"Bus", "Load", "Generator", "Line", "Transformer", "ShuntImpedance"}
+)
 # Rows in every network, never content a file carries.
 _STANDARD_TYPES = frozenset({"LineType", "TransformerType"})
 # A field the file rounds to 4 decimals is within half a unit of the 4th
@@ -1955,6 +1958,44 @@ def _matpower_bus_types(text: str) -> list[int]:
         for line in table[1].splitlines()
     ]
     return [int(float(row[1])) for row in rows if row]
+
+
+def _transformer_without_size(live):
+    """Which transformers have neither a size nor a type that gives one: MATPOWER
+    cannot hold them, since their impedance is per unit of that size."""
+    import numpy as np
+
+    size = live.transformers.s_nom
+    return (live.transformers.type == "") & ~((size > 0) & np.isfinite(size))
+
+
+def _branch_circuits(n):
+    """The circuits of `n` on 1 MVA, by class, and what each bus has to earth.
+
+    `n` is a throwaway: PyPSA's own calculation (types, a transformer's own base,
+    T model) writes to it. A circuit is (bus on the tap's side, other bus,
+    impedance, charging, ratio, angle, on), so that a transformer with its tap at
+    either end reads the same. The iron losses count at the buses at its ends."""
+    n.calculate_dependent_values()
+    earth = dict.fromkeys(n.buses.index, 0j)
+    for shunt in n.shunt_impedances.itertuples():
+        if shunt.active:
+            earth[shunt.bus] += complex(shunt.g_pu, shunt.b_pu)
+    circuits = {"Line": [], "Transformer": []}
+    for cls, out in circuits.items():
+        for row in n.static(cls).itertuples():
+            ends, ratio, angle = (row.bus0, row.bus1), 1.0, 0.0
+            if cls == "Transformer":
+                ratio, angle = row.tap_ratio or 1.0, row.phase_shift
+                if row.tap_side:
+                    ends, angle = ends[::-1], -angle
+            if row.active:
+                earth[ends[0]] += row.g_pu / 2 / ratio**2
+                earth[ends[1]] += row.g_pu / 2
+            out.append(
+                (*ends, row.r_pu, row.x_pu, row.b_pu, ratio, angle, bool(row.active))
+            )
+    return circuits, earth
 
 
 def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
@@ -2020,14 +2061,44 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         if list(parsed.lines.index) != [f"line_{i + 1}" for i in range(len(lines))]:
             return False
         for i, line in enumerate(lines):
-            a, b = live.lines.loc[line], parsed.lines.loc[f"line_{i + 1}"]
-            if (
-                b.bus0 != name.get(a.bus0)
-                or b.bus1 != name.get(a.bus1)
-                or not all(same(b[k], a[k]) for k in ("r", "x", "b"))
-                or not rounded(b.s_nom, a.s_nom)
+            if not rounded(
+                parsed.lines.at[f"line_{i + 1}", "s_nom"], live.lines.at[line, "s_nom"]
             ):
                 return False
+        # The live network as it is: PyPSA's calculation works on copies.
+        ours, theirs = (n.copy(snapshots=n.snapshots[:0]) for n in (live, parsed))
+        ours.remove(
+            "Transformer", live.transformers.index[_transformer_without_size(live)]
+        )
+        (want_c, want_e), (got_c, got_e) = (
+            _branch_circuits(ours),
+            _branch_circuits(theirs),
+        )
+        if not all(
+            rounded(b, a)
+            for a, b in zip(
+                ours.transformers.s_nom, theirs.transformers.s_nom, strict=True
+            )
+        ):
+            return False
+        for cls, rows in want_c.items():
+            if len(rows) != len(got_c[cls]):
+                return False
+            for a, b in zip(rows, got_c[cls], strict=True):
+                if (
+                    b[:2] != (name.get(a[0]), name.get(a[1]))
+                    or b[-1] != a[-1]
+                    or not all(
+                        same(y, x) for x, y in zip(a[2:-1], b[2:-1], strict=True)
+                    )
+                ):
+                    return False
+        if not all(
+            same(got_e[name[bus]].real, value.real)
+            and same(got_e[name[bus]].imag, value.imag)
+            for bus, value in want_e.items()
+        ):
+            return False
     except (TypeError, ValueError, KeyError):
         return UNCOMPARABLE
     return True
@@ -2035,6 +2106,7 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
 
 def _matpower_not_carried(live) -> dict[str, int]:
     """{class: rows} MATPOWER cannot carry, and "series": the non-empty time series."""
+    unsized = int(_transformer_without_size(live).sum())
     out = {
         cls: len(live.static(cls))
         for cls in sorted(
@@ -2050,7 +2122,11 @@ def _matpower_not_carried(live) -> dict[str, int]:
         for cls in live.all_components
         for frame in live.dynamic(cls).values()
     )
-    return {**out, **({"series": series} if series else {})}
+    return {
+        **out,
+        **({"Transformer": unsized} if unsized else {}),
+        **({"series": series} if series else {}),
+    }
 
 
 def _rows(n) -> dict[str, set[str]]:
