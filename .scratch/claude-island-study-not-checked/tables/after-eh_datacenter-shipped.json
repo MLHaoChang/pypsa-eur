@@ -21,6 +21,13 @@
    "reason": null,
    "fuel": {
     "status": "not checked",
+    "unchecked": [
+     "genset_1",
+     "genset_2",
+     "genset_3",
+     "genset_4",
+     "genset_new"
+    ],
     "reason": "the gensets have no fuel bus"
    },
    "missing": {},
@@ -33,7 +40,7 @@
    "verdict": "pass",
    "project_value": "feasible",
    "limit": "bridge 600 s on \u201cBESS new\u201d",
-   "note": "The plan, sized with the island rows, is feasible. The study did not check the fuel, see the \u201cFuel on site\u201d line. The study is the stored one, re-run it after a network edit."
+   "note": "The plan, sized with the island rows, is feasible. The study is the stored one, re-run it after a network edit."
   },
   {
    "id": "fuel_on_site",

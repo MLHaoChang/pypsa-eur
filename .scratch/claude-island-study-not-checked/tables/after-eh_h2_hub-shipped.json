@@ -21,6 +21,7 @@
    "reason": null,
    "fuel": {
     "status": "not checked",
+    "unchecked": [],
     "reason": "no gensets"
    },
    "missing": {},

@@ -16,7 +16,7 @@
    "status": "not_checked",
    "condition": "optimal",
    "objective": null,
-   "reason": "every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d.",
+   "reason": "every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d and 1 more.",
    "fuel": null,
    "missing": null,
    "skipped": "dispatch-only: nothing the rows can size is extendable"
@@ -28,14 +28,14 @@
    "verdict": "unknown",
    "project_value": null,
    "limit": "bridge 600 s on \u201cIsland battery\u201d, \u201cBESS new\u201d",
-   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d."
+   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d and 1 more."
   },
   {
    "id": "fuel_on_site",
    "verdict": "unknown",
    "project_value": null,
    "limit": "24 h at the critical load's peak",
-   "note": "Not checked: every battery and generator the island limits could size has a fixed size, so the study applied no island limit. Let one of them be sized, then run the study again. Fixed: \u201cBESS new\u201d, \u201cDiesel 1\u201d, \u201cDiesel 2\u201d, \u201cDiesel 3\u201d, \u201cDiesel new\u201d, \u201cIsland battery\u201d."
+   "note": "Not checked: the island study applied no island limit. The \u201cIsland ride-through\u201d line says why."
   }
  ]
 }
