@@ -415,8 +415,21 @@ def plan(
     }
     on: dict[str, list[str]] = {}
     prices: dict[str, pd.Series] = {}
+    from services.study_chain.mix import NOT_BUILT, removed_names
+
+    gone = removed_names(
+        n
+    )  # names the fork's mix removed: not built, never refused (GK A R2)
+    not_built: dict[str, list[str]] = {}
+    kept: list[ReserveProduct] = []
     for p in products:
         named = list(p.storages) or sorted(eligible)
+        unbuilt = [s for s in named if s in gone and s not in n.storage_units.index]
+        if unbuilt:
+            not_built[p.id] = unbuilt
+            named = [s for s in named if s not in unbuilt]
+            if not named:
+                continue  # every storage it names is not built in this mix: no commitment
         bad = [s for s in named if s not in eligible]
         if bad or not named:
             raise ReserveRefusal(
@@ -465,6 +478,7 @@ def plan(
             )
         on[p.id] = named
         prices[p.id] = price
+        kept.append(p)
     used = sorted({s for names in on.values() for s in names})
     for s in used:
         floor = eligible[s]
@@ -508,14 +522,20 @@ def plan(
                     "snapshot), so its availability for a reserve is unknown; restore the hold"
                 ),
             )
-    return {
-        "products": products,
+    out = {
+        "products": kept if not_built else products,
         "on": on,
         "prices": prices,
         "floors": {s: eligible[s] for s in used},
         "storages": used,
         "strings": frozenset(s for s in used if s in strings),
     }
+    if not_built:
+        out["not_built"] = [
+            f"Reserve product \u201c{k}\u201d: {_names(v)}: {NOT_BUILT}"
+            for k, v in not_built.items()
+        ]
+    return out
 
 
 # ── the rows ─────────────────────────────────────────────────────────────────
@@ -920,6 +940,10 @@ def _wrap_with_reserve_products(
         return user_fn
     floors, strings = project_backup(network, cfg) if backup is _UNSET else backup
     the_plan = plan(network, products, floors, strings)
+    if not the_plan["products"]:  # every product's storage is not built in this mix
+        for note in the_plan.get("not_built", ()):
+            _safe_log(log_queue, f"[RESERVE] {note}")
+        return user_fn
     record = _Record(
         [p.id for p in products],
         inputs_digest(products, floors),
@@ -929,6 +953,9 @@ def _wrap_with_reserve_products(
 
     def emit(msg: str) -> None:
         _safe_log(log_queue, f"[RESERVE] {msg}")
+
+    for note in the_plan.get("not_built", ()):
+        emit(note)
 
     def reserve_products_fn(n, snapshots):
         if user_fn is not None:

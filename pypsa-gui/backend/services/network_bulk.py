@@ -430,6 +430,12 @@ def apply_bulk_update(body: dict) -> dict:
                         coerce_eh_value(component_class, col, value)
                     except ValueError as exc:
                         raise HTTPException(422, str(exc)) from exc
+        from services.study_chain.mix import TECHNOLOGY, technology_problem
+        for _targets, _up in ([([nm], up) for nm, up in pairs] if row_form
+                              else [(name_strs, updates)]):
+            if TECHNOLOGY in (_up or {}) and (problem := technology_problem(_up[TECHNOLOGY])):
+                raise HTTPException(422, f"{component_class} {', '.join(map(str, _targets[:3]))}"
+                                         f"{'…' if len(_targets) > 3 else ''}: {problem}.")
         for c in sorted(touched_cols):
             if c in _eh_cols:
                 ensure_eh_column(n, component_class, c)

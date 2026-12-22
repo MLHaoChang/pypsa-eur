@@ -149,10 +149,32 @@ def _fork_network(r: StageRun, *, notes: bool = True):
     try:
         said = B.apply_overrides(n, r.overrides, member=member, scenarios=scenarios)
         if notes:
-            r.notes += said
+            r.notes += said + _named_not_built(r, n)
     except B.BundleError as exc:
         raise StepRefused(exc.message) from exc
     return n, member
+
+
+def _named_not_built(r: StageRun, n) -> list[str]:
+    """DC 21 (GK A R2): the settings and sidecars that name an asset the mix
+    removed from ``n``, each as a run note."""
+    from services.study_chain import mix as M
+
+    if not M.removed_names(n):
+        return []
+    cfg = r.ctx.solver_state.get("solver_config")
+    dump = cfg.model_dump() if hasattr(cfg, "model_dump") else cfg
+    sources: dict[str, Any] = {"solver settings": dump or {}}
+    for name in M.NAMING_SIDECARS:
+        try:
+            sources[name] = json.loads(
+                (pathlib.Path(r.fork_dir) / name).read_text("utf-8")
+            )
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            sources[name] = None  # unreadable: its own reader says so
+    return M.named_not_built(n, sources)
 
 
 def _limits(r: StageRun, stage: str) -> dict[str, dict]:
@@ -354,6 +376,7 @@ def _run_planning(r: StageRun) -> None:
     solve path, and record its lifecycle cost as the planning record's table."""
     from services.pypsa_service import PyPSAService
     from services.study_chain import lifecycle_cost as LC
+    from services.study_chain import mix as M
 
     solve = r.solve
     if solve is None:
@@ -407,6 +430,9 @@ def _run_planning(r: StageRun) -> None:
     lc = LC.from_network(n, cfg)
     if lc is None:
         raise StepRefused("the solved network has no lifecycle cost")
+    # The planned design's availability, CO2 and CFE (DC chain 21): additive
+    # fields the mix comparison ranks on; the bundle's ranking ignores them.
+    figures = M.planned_figures(n, cfg, _ram_target(r)[0])
     artefact_id = f"{RESULT_FILE}#{r.run_id}"
     table = (
         pathlib.Path(r.fork_dir) / RESULT_FILE,
@@ -415,6 +441,7 @@ def _run_planning(r: StageRun) -> None:
                 "artefact_id": artefact_id,
                 "run_id": r.run_id,
                 "lifecycle_cost": lc.to_dict(),
+                "figures": figures,
                 "notes": r.notes,
             },
             indent=2,
@@ -447,14 +474,20 @@ STAGE_RUNNERS: dict[str, Callable[[StageRun], None]] = {
 
 
 def run_fork(
-    fork_dir, fork_name: str, run_id: str, stop_event: threading.Event, *, solve=None
+    fork_dir,
+    fork_name: str,
+    run_id: str,
+    stop_event: threading.Event,
+    *,
+    solve=None,
+    read_keys: tuple[str, ...],
 ) -> list[str]:
     """Run the chain on one fork (module docstring); the run notes."""
     from services import ic_sensitivity as ics
     from services import study_chain
     from services.provenance_graph import runs
 
-    overrides, problem = B.read_overrides(fork_dir)
+    overrides, problem = B.read_overrides(fork_dir, read_keys)
     if overrides is None:
         raise StepRefused(problem or "the scenario overrides cannot be read")
     try:

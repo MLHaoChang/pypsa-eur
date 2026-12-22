@@ -611,3 +611,212 @@ def rank_lifecycle_cost(figures: list[dict]) -> dict:
         "judged": len(have),
         "rows": rows + [{**f, "rank": None} for f in lacking],
     }
+
+
+# ── the mix comparison (DC chain 21) ──────────────────────────────────────
+
+BEST_MIX = "best_mix"
+#: Two figures are equal when they agree to this many significant figures:
+#: one rule for cost, availability, CO2 and CFE, transitive (it rounds, so
+#: a tie is never a chain of near-ties).
+SIG_FIGS = 6
+NOT_JUDGED = "availability not judged"
+#: A None criterion sorts after every value and is flagged on its row (M8).
+NO_CO2 = "CO2 not known"
+NO_CFE = "CFE not known"
+#: The Pareto flag of a row; it never feeds the rank.
+DOMINATED, UNDOMINATED, NOT_COMPARED = "dominated", "undominated", "not_compared"
+_FIGURE_KEYS = ("availability", "co2_t_per_yr", "cfe")
+
+
+def same(a: float, b: float) -> bool:
+    """``SIG_FIGS``'s equality, for two finite figures."""
+    return _q(a) == _q(b)
+
+
+def _q(x: float | None) -> float | None:
+    if x is None:
+        return None
+    return float(f"{x:.{SIG_FIGS - 1}e}")
+
+
+def mix_figures(forks: list[dict]) -> list[dict]:
+    """Each mix fork's cost (``bundle_figures``' rule and reasons) and the
+    planned design's availability, CO2 and CFE from the same planning table.
+    A fork with no current cost has no figure: they come from that table
+    alone. A table without the figures reads ``not recorded``."""
+    from services.study_chain import mix as M
+
+    out = []
+    for f, row in zip(forks, bundle_figures(forks)):
+        figs = (
+            ((f.get("result") or {}).get("figures"))
+            if row["cost"] is not None
+            else None
+        )
+        got = {}
+        for key in _FIGURE_KEYS:
+            fig = (figs or {}).get(key) if isinstance(figs, dict) else None
+            if row["cost"] is None:
+                got[key] = {"value": None, "reason": row["reason"]}
+            elif not isinstance(fig, dict):
+                got[key] = {"value": None, "reason": M.NOT_RECORDED}
+            else:
+                v = _finite(fig.get("value"))
+                got[key] = {
+                    **fig,
+                    "value": v,
+                    "reason": None
+                    if v is not None
+                    else (fig.get("reason") or "not recorded"),
+                }
+        avail = got["availability"]
+        meets = avail["value"] is not None and avail.get("meets_target") is True
+        # What the mix held, removed ("not built in this mix") or could not
+        # class, from the fork's run notes, so the row names them (GK A R4, M1d).
+        notes = (f.get("result") or {}).get("notes") or []
+        mix_notes = [
+            s
+            for s in notes
+            if isinstance(s, str)
+            and (s.startswith("mix ") or M.NOT_BUILT in s or "removed with " in s)
+        ]
+        out.append(
+            {
+                **row,
+                "mix": f.get("mix"),
+                "mix_notes": mix_notes,
+                "availability": avail,
+                "co2_t_per_yr": got["co2_t_per_yr"],
+                "cfe": got["cfe"],
+                "meets_target": meets,
+                "judged_availability": avail["value"] is not None
+                and avail.get("meets_target") is not None,
+            }
+        )
+    return out
+
+
+def _v(f: dict, key: str) -> float | None:
+    return f[key]["value"]
+
+
+def _order(f: dict) -> tuple:
+    """The tie rule: meeting the target first; then lowest cost; then higher
+    availability, lower CO2, higher CFE, each None after any value; then the
+    option id, for order only."""
+    a, c, e = _q(_v(f, "availability")), _q(_v(f, "co2_t_per_yr")), _q(_v(f, "cfe"))
+    return (
+        0 if f["meets_target"] else 1,
+        _q(f["cost"]),
+        a is None,
+        -(a or 0.0),
+        c is None,
+        c or 0.0,
+        e is None,
+        -(e or 0.0),
+    )
+
+
+def _dominates(a: dict, b: dict) -> bool:
+    ge = (
+        _q(a["cost"]) <= _q(b["cost"]),
+        _q(_v(a, "availability")) >= _q(_v(b, "availability")),
+        _q(_v(a, "co2_t_per_yr")) <= _q(_v(b, "co2_t_per_yr")),
+        _q(_v(a, "cfe")) >= _q(_v(b, "cfe")),
+    )
+    gt = (
+        _q(a["cost"]) < _q(b["cost"]),
+        _q(_v(a, "availability")) > _q(_v(b, "availability")),
+        _q(_v(a, "co2_t_per_yr")) < _q(_v(b, "co2_t_per_yr")),
+        _q(_v(a, "cfe")) > _q(_v(b, "cfe")),
+    )
+    return all(ge) and any(gt)
+
+
+def _flags(f: dict) -> list[str]:
+    """A row's flags: availability not judged, and each None criterion (M8)."""
+    flags = [] if f["judged_availability"] else [NOT_JUDGED]
+    if _v(f, "co2_t_per_yr") is None:
+        flags.append(NO_CO2)
+    if _v(f, "cfe") is None:
+        flags.append(NO_CFE)
+    return flags
+
+
+def _complete(f: dict) -> bool:
+    return f["cost"] is not None and all(_v(f, k) is not None for k in _FIGURE_KEYS)
+
+
+def rank_mixes(figures: list[dict]) -> dict:
+    """Rank the mixes by ``_order`` (equal ``_order`` shares a rank), with
+    ``rank_lifecycle_cost``'s too-few refusal. The recommended pick is rank 1
+    of the mixes that meet the availability target, and none when no mix
+    does, said by name. ``pareto`` is computed over the mixes with all four
+    figures and never feeds the rank."""
+    have = sorted(
+        (f for f in figures if f["cost"] is not None),
+        key=lambda f: (_order(f), f["option_id"]),
+    )
+    lacking = sorted(
+        (f for f in figures if f["cost"] is None), key=lambda f: f["option_id"]
+    )
+    if len(have) < 2:
+        names = ", ".join(_names(lacking)) or "none"
+        raise VariantError(
+            "mix_too_few_forks",
+            f"Fewer than 2 mixes have a current lifecycle cost to rank. Left out: {names}.",
+        )
+    complete = [f for f in have if _complete(f)]
+    rows, rank_no, prev = [], 0, None
+    for i, f in enumerate(have):
+        if _order(f) != prev:
+            rank_no, prev = i + 1, _order(f)
+        if not _complete(f):
+            pareto = NOT_COMPARED
+        elif any(_dominates(g, f) for g in complete if g is not f):
+            pareto = DOMINATED
+        else:
+            pareto = UNDOMINATED
+        rows.append({**f, "rank": rank_no, "pareto": pareto, "flags": _flags(f)})
+    meeting = [r for r in rows if r["meets_target"]]
+    pick = meeting[0]["option_id"] if meeting else None
+    tied = [r for r in meeting[1:] if r["rank"] == meeting[0]["rank"]]
+    tie = None
+    if tied:
+        first, *rest = _names([meeting[0], *tied])
+        tie = (
+            f"{first} is tied with {', '.join(rest)}; the pick goes to the "
+            "first by option id."
+        )
+    if pick is None:
+        no_pick = (
+            "No mix meets the availability target, so none is recommended. Not meeting it: "
+            + ", ".join(_names(rows))
+            + "."
+        )
+    else:
+        no_pick = None
+    rule = (
+        "Ranks the mixes that meet the availability target first, then by lifecycle "
+        "cost, lowest first; equal cost goes to higher availability, then lower CO2, "
+        f"then higher CFE. Figures equal to {SIG_FIGS} significant figures are equal. "
+        f"From each fork's own planning record. Judged {len(have)} of {len(figures)} mixes."
+    )
+    if lacking:
+        rule += (
+            " Mixes without a current lifecycle cost are listed last and not ranked."
+        )
+    return {
+        "variant": BEST_MIX,
+        "rule": rule,
+        "judged": len(have),
+        "recommended": pick,
+        "no_pick_reason": no_pick,
+        "tie": tie,
+        "rows": rows
+        + [
+            {**f, "rank": None, "pareto": NOT_COMPARED, "flags": [NOT_JUDGED]}
+            for f in lacking
+        ],
+    }

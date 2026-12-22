@@ -327,8 +327,10 @@ BUNDLE_OWNER_KEYS = ("owner_bundle_id", "owner_bundle_base")
 BUNDLE_SEPARATOR = "-future-"
 
 
-def bundle_fork_name(base_name: str, slot: int) -> str:
-    return f"{base_name}{BUNDLE_SEPARATOR}{int(slot)}"
+def bundle_fork_name(base_name: str, slot: int, separator: str = BUNDLE_SEPARATOR) -> str:
+    """``<base>-future-<slot>``; a mix comparison's fork (DC chain 21) passes
+    its own separator, ``<base>-mix-<slot>``."""
+    return f"{base_name}{separator}{int(slot)}"
 
 
 def is_bundle_owned(fork_row, *, bundle_id: str, base_uuid: str) -> bool:
@@ -360,7 +362,8 @@ def delete_bundle_fork(db, fork_row, *, bundle_id: str, base_uuid: str) -> bool:
 
 
 def create_bundle_fork(db, user_id, *, base_row, bundle_id: str, slot: int,
-                       overrides: dict, description: str):
+                       overrides: dict, description: str,
+                       separator: str = BUNDLE_SEPARATOR):
     """Create the fork ``<base>-future-<slot>``: a copy of the base's saved
     project (no marker, no results, no studies) owned by ``bundle_id``, with
     ``overrides`` as its scenario values. A project of that name is refused,
@@ -370,7 +373,7 @@ def create_bundle_fork(db, user_id, *, base_row, bundle_id: str, slot: int,
     from services.study_chain import bundle as B
 
     user = _user(db, user_id)
-    name = bundle_fork_name(base_row.name, slot)
+    name = bundle_fork_name(base_row.name, slot, separator)
     if project_registry.find_project(db, user, name) is not None:
         raise ForkError("fork_name_taken",
                         f"a project named '{name}' exists; rename it before creating the bundle")
