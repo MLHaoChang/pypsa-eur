@@ -378,14 +378,14 @@ class _Mapper:
                 hz = math.nan if "_" in str(f) else float(f)  # float("1_0") is 10
             except (ValueError, TypeError, OverflowError):
                 hz = math.nan
-            if math.isfinite(hz):
+            if math.isfinite(hz) and hz > 0:
                 grids.append((name, hz))
             else:
                 bad.append(f"{name}: {_short(str(f), 20)!r}")
         if bad:
             self.warnings.append(
-                "The file states a grid frequency that is not a finite number, so it "
-                f"is not read ({_first(bad)})."
+                "The file states a grid frequency that is not a finite number above "
+                f"0, so it is not read ({_first(bad)})."
             )
         if len({hz for _, hz in grids}) > 1:
             stated = _first([f"{name}: {f:g} Hz" for name, f in grids])

@@ -29,13 +29,14 @@ F_HZ, ASSUMED, IN_FILE = "f_hz", "f_hz_assumed", "f_hz_file"
 SUPPORTED = (50, 60)
 
 
-def _finite(value) -> bool:
-    """Whether ``value`` is a number a frequency can be compared with."""
+def _usable(value) -> bool:
+    """Whether ``value`` can be a frequency: a finite number above 0."""
     try:
         return (
             isinstance(value, numbers.Real)
             and not isinstance(value, bool)
             and math.isfinite(value)
+            and value > 0
         )
     except OverflowError:  # an integer beyond the float range
         return False
@@ -50,10 +51,11 @@ def set_frequency(n, value, *, assumed=False) -> str | None:
     """
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return None
-    if not _finite(value):
+    if not _usable(value):
         return (
-            "The file states a grid frequency that is not a finite number, so it is "
-            f"not read; a campus drafted from it assumes {SUPPORTED[0]} Hz."
+            f"The file states a grid frequency of {str(value)[:20]} Hz, which is not a "
+            "finite number above 0, so it is not read; a campus drafted from it "
+            f"assumes {SUPPORTED[0]} Hz."
         )
     if value in SUPPORTED:
         n.meta[F_HZ] = int(value)
@@ -79,7 +81,7 @@ def stored_frequency(meta) -> tuple[float | None, bool, bool]:
     """
     meta = meta if isinstance(meta, Mapping) else {}
     for key in (F_HZ, IN_FILE):
-        if _finite(meta.get(key)):
+        if _usable(meta.get(key)):
             return meta[key], key == F_HZ and bool(meta.get(ASSUMED)), False
     return None, False, F_HZ in meta or IN_FILE in meta
 
@@ -99,7 +101,7 @@ def network_frequency(meta) -> tuple[int, str | None]:
     value, assumed, unreadable = stored_frequency(meta)
     if isinstance(meta, Mapping) and F_HZ in meta:
         stored = meta[F_HZ]
-        if not _finite(stored) or stored not in SUPPORTED:
+        if stored not in SUPPORTED:
             raise ContractError(
                 f"the f_hz stored with the network must be 50 or 60, got {str(stored)[:40]!r}; "
                 "import the grid again"

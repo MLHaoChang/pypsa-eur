@@ -229,8 +229,13 @@ def _store_meta(_auth_db, project_id, meta, keep=False):
 
 @pytest.mark.parametrize(
     "meta",
-    [{"f_hz_file": "sixty"}, {"f_hz_file": [60]}, {"f_hz_file": None}],
-    ids=str,
+    [
+        {"f_hz_file": "sixty"},
+        {"f_hz_file": [60]},
+        {"f_hz_file": None},
+        {"f_hz_file": 10**400},
+    ],
+    ids=lambda m: str(m)[:24],
 )
 def test_a_project_file_with_an_unreadable_frequency_still_drafts(
     client, _auth_db, bound_ctx, tmp_path, meta
@@ -245,6 +250,8 @@ def test_a_project_file_with_an_unreadable_frequency_still_drafts(
         assert r.status_code == 200, r.text
         (note,) = [s for s in r.json()["skipped"] if s.startswith("f_hz")]
         assert word in note and "cannot be read" in note
+    _open(client, project_id)
+    assert client.get("/api/projects/Imported/workbook").status_code == 200
 
 
 @pytest.mark.parametrize("value", ["sixty", [60], None, {}], ids=str)
@@ -257,6 +264,8 @@ def test_a_project_file_with_an_unusable_f_hz_is_refused_in_words(
     base = f"/api/campus-electrical/{project_id}"
     r = client.post(f"{base}/draft", json={"overwrite": True})
     assert r.status_code == 422 and "must be 50 or 60" in r.json()["detail"]
+    _open(client, project_id)
+    assert client.get("/api/projects/Imported/workbook").status_code == 200
 
 
 def test_a_redraft_keeps_the_campus_files_frequency_over_an_unusable_one(

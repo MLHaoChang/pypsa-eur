@@ -65,7 +65,7 @@ def test_a_psse_case_without_a_frequency_reads_assumed(tmp_path):
 
 
 #: What the draft assumes for a stated frequency the studies cannot use.
-ODD = [("59.94", 60), ("16.7", 50), ("0.0", 50)]
+ODD = [("59.94", 60), ("16.7", 50)]
 
 
 @pytest.mark.parametrize("stated, used", ODD)
@@ -227,7 +227,7 @@ def test_a_workbook_frequency_the_studies_cannot_use_is_reported(tmp_path, bad):
 
 #: What an uploaded netCDF can hold in ``meta``: any JSON value.
 UNREADABLE = ["60", "x" * 10_000, [60], {"a": 60}, None, True, float("nan")]
-UNREADABLE += [float("inf"), 10**400]
+UNREADABLE += [float("inf"), 10**400, 0, -50]
 
 
 @pytest.mark.parametrize("key", ["f_hz", "f_hz_file"])
@@ -262,15 +262,15 @@ def test_a_stored_frequency_other_than_50_or_60_is_refused_unless_the_campus_fil
     assert "52.5 Hz" in kept_note(50, {"f_hz": 52.5})
 
 
-@pytest.mark.parametrize("value", [float("inf"), -float("inf"), 10**400])
+@pytest.mark.parametrize("value", [float("inf"), -float("inf"), 10**400, 0, -50.0])
 def test_a_frequency_that_is_not_finite_is_warned_and_not_recorded(value):
     n = X._network(False)
     warning = set_frequency(n, value)
-    assert "not a finite number" in warning and len(warning) < 300
+    assert "not a finite number above 0" in warning and len(warning) < 300
     assert dict(n.meta) == {}
 
 
-@pytest.mark.parametrize("text", ["inf", "nan", "1e999", "1_0", "9" * 5000])
+@pytest.mark.parametrize("text", ["inf", "nan", "1e999", "1_0", "0", "-50", "9" * 5000])
 def test_a_powerfactory_frequency_that_is_no_finite_number_is_warned(tmp_path, text):
     rows = {**D.ROWS, "ElmNet": [f"2;Grid;{text}"]}
     text = D.dgs_text(rows).replace("frnom(r)", "frnom(a:6000)")
@@ -298,3 +298,30 @@ def test_five_grids_that_disagree_are_all_named(tmp_path):
     res = _dgs(tmp_path, *grids)
     (w,) = [w for w in res.report.warnings if "frequenc" in w]
     assert "N0" in w and "N4" in w and "more" not in w
+
+
+@pytest.mark.parametrize(
+    "fmt, stated", [("psse", "0.0"), ("psse", "-60"), ("dgs", "0.0")]
+)
+def test_a_frequency_not_above_zero_is_warned_with_its_value_and_not_read(
+    tmp_path, fmt, stated
+):
+    if fmt == "psse":
+        head = f" 0, 100.00, 33, 0, 0, {stated}"
+        res = P._case(
+            tmp_path, head=head, BUS=P._BUSES, GENERATOR=[P._SWING], BRANCH=[LINE]
+        )
+    else:
+        res = _dgs(tmp_path, f"2;Grid;{stated}")
+        _keep_only_the_grid(res.network)
+    (w,) = [w for w in res.report.warnings if "frequency" in w]
+    assert str(float(stated)) in w and "not read" in w
+    assert dict(res.network.meta) == {}
+    campus, skipped = _campus(res.network, "A" if fmt == "psse" else "EHV")
+    assert campus["f_hz"] == 50
+    assert _assumed_lines(skipped) == ["f_hz 50 assumed (no frequency on the network)"]
+
+
+def test_the_assumed_mark_belongs_to_f_hz_alone():
+    note = kept_note(50, {"f_hz_file": 59.94, "f_hz_assumed": True})
+    assert "the imported network states 59.94 Hz" in note
