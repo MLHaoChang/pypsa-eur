@@ -400,7 +400,10 @@ def test_a_limit_taken_too_early_does_not_fix_the_p_and_q_the_source_holds():
     assert b.saturated == "current_limit"
     assert b.p_mw / b.q_mvar == pytest.approx(f.p_mw / f.q_mvar, rel=1e-4)
     assert abs(wrong.p_mw / wrong.q_mvar - f.p_mw / f.q_mvar) > 0.01
-    assert abs(first.df_hz - res.df_hz) > 0.01
+    assert first.df_hz == pytest.approx(-0.85742, abs=1e-4)
+    assert res.df_hz == pytest.approx(-0.80286, abs=1e-4)
+    # the damped pass takes no limit before the laws have settled
+    assert IF._solve(camp, r, None, IF.IslandSettings(), damped=True)[1:] == (True, False)
 
 
 def test_an_answer_on_an_early_limit_does_not_stand_when_the_second_pass_runs_out_of_rounds():
