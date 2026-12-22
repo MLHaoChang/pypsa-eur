@@ -32,11 +32,12 @@ def run(client, hub, project_row, monkeypatch):
     """Run one feedback job on the template project; ``at(round)`` is called during that round's plan."""
     name, directory = hub
     row = project_row(name)
-    request = _body(_defaults(client, name), "BC")["inputs"]
+    sent = _body(_defaults(client, name), "BC")["inputs"]
     monkeypatch.setattr(FT, "Template", FakeTemplate)
     monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
 
-    def go(at, *, rounds):
+    def go(at, *, rounds, leave_out=()):
+        request = {k: v for k, v in sent.items() if k not in leave_out}
         FakeTemplate.plans = [_plan(100.0 + k) for k in range(rounds)]
         FakeTemplate.check_results = [
             *[_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(rounds - 1)],
@@ -100,6 +101,22 @@ def test_a_goal_or_xr_change_ends_the_run(run, what, rounds):
             _set_goal(run.client) if what == "goal" else _set_xr(run.dir)
 
     _, log = run.go(change, rounds=rounds)
+    assert log["status"] == "inputs_changed" and len(log["rounds"]) == 1
+    stored = study_chain.project_meta.read_key(run.dir, study_chain.META_KEY)
+    assert "planning" not in (stored.get("records") or {})
+
+
+@pytest.mark.parametrize("leave_out", [(), ("ramp_mw_per_min",)])
+@pytest.mark.parametrize("rounds", [1, 3])
+def test_a_study_basis_change_ends_the_run(run, leave_out, rounds):
+    """The ramp limit is the basis's: it reaches the inputs when the request leaves it out, and the plan is judged
+    against the basis when the request gives it."""
+
+    def change(k):
+        if k == 1:
+            study_chain.override_criterion(run.dir, "poc_ramp", 9.0, "changed mid-run")
+
+    _, log = run.go(change, rounds=rounds, leave_out=leave_out)
     assert log["status"] == "inputs_changed" and len(log["rounds"]) == 1
     stored = study_chain.project_meta.read_key(run.dir, study_chain.META_KEY)
     assert "planning" not in (stored.get("records") or {})

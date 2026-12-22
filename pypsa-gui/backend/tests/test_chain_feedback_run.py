@@ -642,8 +642,8 @@ def test_a_lease_ends_at_its_own_instant(tmp_path, monkeypatch):
             tmp_path, "run-1", ROW, lease=FR.lease_for("job-1", ME, lambda: 50.0)
         )
     monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
-    assert FR._gone(S.read(tmp_path), clock=lambda: 49.9) is None
-    assert "lease expired" in FR._gone(S.read(tmp_path), clock=lambda: 50.0)
+    assert FR._gone(S.read(tmp_path), tmp_path, clock=lambda: 49.9) is None
+    assert "lease expired" in FR._gone(S.read(tmp_path), tmp_path, clock=lambda: 50.0)
 
 
 def test_a_renewed_lease_outlives_the_one_set_at_the_start(tmp_path, monkeypatch):
@@ -653,7 +653,7 @@ def test_a_renewed_lease_outlives_the_one_set_at_the_start(tmp_path, monkeypatch
     S.save_round(tmp_path, "run-1", ROW, lease=FR.lease_for("job-1", ME, lambda: 60.0))
     assert len(S.read(tmp_path)["rounds"]) == 1
     monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
-    assert FR._gone(S.read(tmp_path), clock=lambda: 60.0) is None
+    assert FR._gone(S.read(tmp_path), tmp_path, clock=lambda: 60.0) is None
 
 
 def test_the_job_status_is_the_queues_own(monkeypatch):
@@ -795,10 +795,12 @@ def test_only_a_converged_end_is_read_once_more(env):
 def test_a_lease_no_worker_sets_counts_as_expired(tmp_path, monkeypatch, until):
     monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
     log = {"settings": {"owner_replica_id": "far"}, "lease_until": until}
-    assert "lease expired" in FR._gone(log, clock=lambda: 1000.0)
+    assert "lease expired" in FR._gone(log, tmp_path, clock=lambda: 1000.0)
     furthest = 1000.0 + FR.LEASE_S + FR.CLOCK_MARGIN_S
-    assert FR._gone({**log, "lease_until": furthest}, clock=lambda: 1000.0) is None
-    assert FR._gone({**log, "lease_until": furthest + 1}, clock=lambda: 1000.0)
+    at = lambda until: FR._gone(  # noqa: E731
+        {**log, "lease_until": until}, tmp_path, clock=lambda: 1000.0
+    )
+    assert at(furthest) is None and at(furthest + 1)
 
 
 @pytest.mark.parametrize(
@@ -813,6 +815,9 @@ def test_a_lease_no_worker_sets_counts_as_expired(tmp_path, monkeypatch, until):
         {"run_id": None, "verdict": {}, "started_at": 3, "not_run": 4},
         {"status": ["running"]},
         {"extra": float("nan")},
+        {"started_at": "2020-01-01T00:00:00"},
+        {"rounds": [{"round": 1, "note": "\udfff"}]},
+        {"verdict": "\udfff", "not_run": ["\udfff"]},
     ],
 )
 def test_a_malformed_log_is_read_and_settled_without_its_bad_parts(
@@ -827,7 +832,7 @@ def test_a_malformed_log_is_read_and_settled_without_its_bad_parts(
         lambda st: {**st, "feedback": {**st["feedback"], **part}},
     )
     v = FR.view(tmp_path, "o:p")
-    json.dumps(v, allow_nan=False)
+    json.dumps(v, allow_nan=False, ensure_ascii=False).encode()  # as the route sends it
     assert v["run"]["rounds"] == [] and v["checked"]
     assert not v["state"]["converged"]
     if "status" not in part:
@@ -1116,3 +1121,280 @@ def test_a_job_that_failed_without_a_log_is_shown(monkeypatch, jobs, shown):
     monkeypatch.setattr(sq.solve_queue, "list_jobs", lambda: rows)
     got = FR._failed_without_log("o:p", {"settings": {"job_id": "logged"}})
     assert (got or {}).get("id") == shown
+
+
+# ── the second pass's asks: copies, refused ends, the lease everywhere ─────
+
+
+def test_a_copied_running_log_ends_in_the_copy_only(env, tmp_path_factory):
+    """The copy holds the same log while the source's job runs: whose process owns it does not matter."""
+    import shutil
+    import time
+
+    copies = [tmp_path_factory.mktemp("copy") for _ in range(2)]
+
+    def during(s):
+        for d in copies:
+            shutil.copy(env.dir / "metadata.json", d / "metadata.json")
+        far = copies[1]
+        study_chain.project_meta.update_key(
+            far,
+            study_chain.META_KEY,
+            lambda st: {
+                **st,
+                "feedback": {
+                    **st["feedback"],
+                    "lease_until": time.time() + 60,
+                    "settings": {
+                        **st["feedback"]["settings"],
+                        "owner_replica_id": "far",
+                    },
+                },
+            },
+        )
+        for d in copies:
+            assert S.read(d)["status"] == "running"
+            assert _attempt(d)["status"] == R.RUNNING
+            log = FR.settle(d)[0]
+            assert log["status"] == "interrupted" and "copied from" in log["verdict"]
+            assert _attempt(d)["status"] == R.FAILED
+        assert FR.settle(env.dir)[0]["status"] == "running"
+
+    FakeTemplate.during_plan = during
+    status, _ = env.run()
+    assert status == "completed" and S.read(env.dir)["status"] == "converged"
+
+
+def test_the_folder_name_is_the_same_under_another_projects_root(
+    tmp_path, monkeypatch
+):
+    import settings
+
+    names = set()
+    for root in (tmp_path / "a", tmp_path / "b"):
+        monkeypatch.setattr(
+            settings, "get_settings", lambda r=root: SimpleNamespace(projects_root=r)
+        )
+        names.add(FR._folder(root / "org" / "p"))
+        assert FR._folder(root / "org" / "q") not in names
+        assert FR._folder(str(root / "org" / "x" / ".." / "p")) in names
+    assert len(names) == 1
+
+
+def test_a_not_converged_run_that_loses_its_lease_at_the_end_fails_the_job(
+    env, monkeypatch
+):
+    real_finish = S.finish
+
+    def finish(*a, **kw):
+        env.job_state["status"] = "aborted"
+        return real_finish(*a, **kw)
+
+    monkeypatch.setattr(S, "finish", finish)
+    FakeTemplate.check_results = [_ok(cuts={"pst_rhs_mva": 5.0 - k}) for k in range(4)]
+    status, _ = env.run(env.make_job(max_rounds=2))
+    assert status == "failed" and "not written" in env.job_state["error"]
+    assert S.read(env.dir)["status"] == "running"
+    assert FR.settle(env.dir)[0]["status"] == "interrupted"
+
+
+def test_the_lease_is_renewed_well_inside_its_length():
+    """Two beats may fail before the lease ends."""
+    assert FR.RENEW_S * 3 < FR.LEASE_S
+
+
+def test_a_beat_that_finds_the_lock_busy_tries_again(env, monkeypatch):
+    calls = []
+    beaten = threading.Event()
+
+    def renew(sd, run_id, lease, until):
+        calls.append(until)
+        if len(calls) == 1:
+            raise TimeoutError("metadata lock busy")
+        beaten.set()
+
+    monkeypatch.setattr(FR, "RENEW_S", 0.02)
+    monkeypatch.setattr(S, "renew", renew)
+    FakeTemplate.during_plan = lambda s: beaten.wait(10)
+    status, _ = env.run(clock=lambda: 1000.0)
+    assert status == "completed" and len(calls) >= 2
+    assert set(calls) == {1000.0 + FR.LEASE_S}
+
+
+def test_the_beat_ends_after_a_lost_lease(monkeypatch):
+    calls = []
+
+    def lost(*a):
+        calls.append(1)
+        raise S.FeedbackSuperseded("lost")
+
+    monkeypatch.setattr(FR, "RENEW_S", 0.0)
+    monkeypatch.setattr(S, "renew", lost)
+    stop = threading.Event()
+    FR._heartbeat("sd", "run-1", None, threading.Event(), stop, lambda: 0.0)
+    assert stop.is_set() and calls == [1]
+
+
+def _expired(log):
+    raise S.FeedbackSuperseded("lease expired")
+
+
+def test_interrupt_ends_only_the_named_running_run_whose_condition_holds(tmp_path):
+    _running_log(tmp_path)
+    before = S.read(tmp_path)
+    assert S.interrupt(tmp_path, "run-0", "x") is None
+    seen = []
+    assert (
+        S.interrupt(tmp_path, "run-1", "x", when=lambda log: seen.append(log)) is None
+    )
+    assert seen == [before] and S.read(tmp_path) == before
+    out = S.interrupt(tmp_path, "run-1", "why", when=lambda log: True, now="then")
+    assert (out["status"], out["verdict"], out["ended_at"]) == (
+        "interrupted",
+        "why",
+        "then",
+    )
+    assert S.read(tmp_path) == out
+    assert S.interrupt(tmp_path, "run-1", "again") is None  # it has ended
+    assert S.read(tmp_path) == out
+    _running_log(tmp_path)
+    assert S.interrupt(tmp_path, "run-1", "why")["ended_at"]
+
+
+def test_a_run_renewed_just_before_it_would_be_settled_is_left(tmp_path, monkeypatch):
+    """`_settle` read an expired lease; the worker renewed it before the locked write, which reads it again."""
+    import time
+
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    _running_log(tmp_path, owner="far", until=1.0)
+    S.begin_attempt(tmp_path, "run-1")
+    real = S.interrupt
+
+    def renewed_first(*a, **kw):
+        S.renew(tmp_path, "run-1", None, time.time() + 60)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(S, "interrupt", renewed_first)
+    log, _ = FR.settle(tmp_path)
+    assert log["status"] == "running"
+    assert _attempt(tmp_path)["status"] == R.RUNNING
+
+
+def test_a_renewal_needs_the_lease(tmp_path):
+    _running_log(tmp_path, until=5.0)
+    with pytest.raises(S.FeedbackSuperseded):
+        S.renew(tmp_path, "run-1", _expired, 99.0)
+    assert "lease_until" not in S.read(tmp_path)
+
+
+@pytest.mark.parametrize("refused", ["round", "failed"])
+def test_a_persisted_runs_rounds_and_failed_end_need_the_lease(tmp_path, refused):
+    held = {"ok": True}
+
+    def lease(log):
+        if not held["ok"]:
+            _expired(log)
+
+    def driver(on_round):
+        held["ok"] = refused != "round"
+        on_round(ROW)
+        held["ok"] = False
+        raise RuntimeError("crashed")
+
+    want = S.FeedbackSuperseded if refused == "round" else RuntimeError
+    with pytest.raises(want):
+        S.run_and_persist(
+            tmp_path, "run-1", driver, network_fingerprint=FP, lease=lease
+        )
+    log = S.read(tmp_path)
+    assert log["status"] == "running"
+    assert len(log["rounds"]) == (0 if refused == "round" else 1)
+
+
+@pytest.mark.parametrize("what", ["save_round", "finish"])
+@pytest.mark.parametrize("busy", [2, 3])
+def test_a_round_or_an_end_waits_out_a_slow_writer(tmp_path, monkeypatch, what, busy):
+    """Two busy tries are waited out; a third gives up."""
+    left = [busy]
+    real = getattr(S, what)
+
+    def slow(*a, **kw):
+        if left[0]:
+            left[0] -= 1
+            raise TimeoutError("metadata lock busy")
+        return real(*a, **kw)
+
+    monkeypatch.setattr(S, what, slow)
+
+    def driver(on_round):
+        on_round(ROW)
+        return {"status": "not_converged", "verdict": "x"}
+
+    def go():
+        return S.run_and_persist(tmp_path, "run-1", driver, network_fingerprint=FP)
+
+    if busy == 3:
+        with pytest.raises(TimeoutError):
+            go()
+        return
+    assert go()["written"] is True
+    log = S.read(tmp_path)
+    assert log["status"] == "not_converged" and len(log["rounds"]) == 1
+
+
+def _boot(monkeypatch, rows):
+    import db.session as dbs
+    from services import solve_job_store as store
+
+    class _Db:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, *a):
+            return None
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(dbs, "SessionLocal", _Db)
+    monkeypatch.setattr(
+        store, "load_by_status", lambda st: rows if st == ("running",) else []
+    )
+    return store.reconcile_on_boot()
+
+
+def test_the_boot_sweep_settles_feedback_rows_only_and_one_failure_stops_no_other(
+    monkeypatch,
+):
+    seen = []
+
+    def settle(sd):
+        seen.append(sd)
+        if sd == "bad":
+            raise OSError("unreadable")
+
+    monkeypatch.setattr(FR, "settle", settle)
+    rows = [
+        {"id": uuid.uuid4(), "kind": kind, "storage_dir": sd}
+        for kind, sd in (
+            ("solve", "not-a-run"),
+            ("chain_feedback", None),
+            ("chain_feedback", "bad"),
+            ("chain_feedback", "good"),
+        )
+    ]
+    assert _boot(monkeypatch, rows) == (0, 0)
+    assert seen == ["bad", "good"]
+
+
+def test_a_start_time_without_a_zone_has_no_elapsed_time():
+    zone = {
+        "started_at": "2020-01-01T00:00:00+00:00",
+        "ended_at": "2020-01-01T00:01:30+00:00",
+    }
+    assert FR._elapsed(zone) == 90.0
+    assert FR._elapsed({**zone, "started_at": "2020-01-01T00:00:00"}) is None
+    assert FR._elapsed({"started_at": "2020-01-01T00:00:00"}) is None

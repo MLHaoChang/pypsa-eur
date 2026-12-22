@@ -244,6 +244,19 @@ def test_a_finished_run_is_not_run_again_from_the_queue(client, api_project, pau
     assert [j["id"] for j in _jobs(paused)] == [job["id"]]
 
 
+def test_a_finished_run_is_not_run_again_after_a_restart(client, api_project, paused):
+    """The job is only in the database then, and its row says its kind."""
+    name = api_project("cf-restart")
+    job = client.post(_url(name), json=BODY).json()["job"]
+    assert client.post(_url(name, "/abort")).status_code == 200
+    paused.reset_for_tests()
+    paused.pause()
+    assert _jobs(paused) == []
+    r = client.post(f"/api/simulation/queue/{job['id']}/requeue")
+    assert r.status_code == 409 and _kind(r) == "chain_feedback_requeue"
+    assert _jobs(paused) == []
+
+
 def test_an_imported_log_with_a_far_off_lease_does_not_block_a_start(
     client, api_project, paused, project_row
 ):
@@ -497,3 +510,223 @@ def test_a_log_the_run_could_not_end_is_settled_after_the_job(
         x for x in study_chain.chain_state(sd)["stages"] if x["stage"] == "planning"
     )
     assert stage["attempt"]["status"] == "failed"
+
+
+def test_a_failure_before_the_log_shows_beside_an_earlier_converged_run(
+    client, api_project, paused, project_row, monkeypatch
+):
+    from services import project_registry
+
+    name = api_project("cf-earlier")
+    sd = project_registry.project_dir(project_row(name))
+    row = {"round": 1, "plan": {"status": "converged", "cost_eur": 1.0}, "held": {}}
+    S.start(sd, "run-old", settings={"job_id": "job-old"})
+    S.save_round(sd, "run-old", row)
+    S.finish(sd, "run-old", "converged", "converged", network_fingerprint="fp")
+    assert client.get(_url(name)).json()["failed_job"] is None
+
+    job = client.post(_url(name), json=BODY).json()["job"]
+    monkeypatch.setattr(FR, "_row", lambda uid: None)
+    paused.resume()
+    _wait_terminal(paused, job["id"])
+    seen = client.get(_url(name)).json()
+    assert seen["run"]["run_id"] == "run-old" and seen["state"]["converged"]
+    assert seen["failed_job"]["id"] == job["id"]
+    assert seen["failed_job"]["error"] == "the project is gone"
+
+
+def test_a_save_as_copy_of_a_running_project_can_start_its_own_run(
+    client, api_project, paused, project_row, monkeypatch
+):
+    """The source's run goes on; the copy's log and planning attempt are not its own, so they end there."""
+    import threading
+
+    from services import project_registry
+
+    name, copy = api_project("cf-source"), "cf-source copy"
+    sd = project_registry.project_dir(project_row(name))
+    began, let_go = threading.Event(), threading.Event()
+
+    def body(job, stop):
+        S.start(
+            sd,
+            "run-src",
+            settings={
+                "owner_replica_id": FR._replica(),
+                "job_id": str(job.id),
+                "folder": FR._folder(job.storage_dir),
+            },
+        )
+        S.begin_attempt(sd, "run-src")
+        began.set()
+        let_go.wait(60)
+        return FR.RunEnd("completed")
+
+    monkeypatch.setattr(FR, "run_queued", body)
+    job = client.post(_url(name), json=BODY).json()["job"]
+    paused.resume()
+    try:
+        assert began.wait(30)
+        paused.pause()  # the copy's own job then stays queued
+        r = client.post(f"/api/projects/{copy}", params={"rebind": True})
+        assert r.status_code == 200, r.text
+        copied = project_registry.project_dir(project_row(copy))
+        assert S.read(copied)["status"] == "running"  # carried as it was
+        r = client.post(_url(copy), json=BODY)
+        assert r.status_code == 202, r.text
+        assert S.read(copied)["status"] == "interrupted"
+        stage = next(
+            x
+            for x in study_chain.chain_state(copied)["stages"]
+            if x["stage"] == "planning"
+        )
+        assert stage["attempt"]["status"] == "failed"
+        assert client.get(_url(name)).json()["state"]["status"] == "running"
+    finally:
+        let_go.set()
+    assert _wait_terminal(paused, job["id"])["status"] == "completed"
+
+
+def test_the_status_read_never_waits_on_the_run_lock(client, api_project, paused):
+    name = api_project("cf-nowait")
+    with FR._LOCK:
+        got = client.get(_url(name))
+    assert got.status_code == 200 and got.json()["checked"] is False
+
+
+def test_a_busy_metadata_lock_is_a_named_refusal(
+    client, api_project, paused, monkeypatch
+):
+    name = api_project("cf-metabusy")
+
+    def busy(*a, **kw):
+        raise TimeoutError("metadata lock busy")
+
+    monkeypatch.setattr(FR, "settle", busy)
+    monkeypatch.setattr(FR, "_settle", busy)
+    for r in (client.get(_url(name)), client.post(_url(name), json=BODY)):
+        assert r.status_code == 409 and _kind(r) == "project_metadata_busy"
+    assert _jobs(paused) == []
+
+
+def test_an_unreadable_store_is_a_named_refusal(
+    client, api_project, paused, monkeypatch
+):
+    name = api_project("cf-store")
+
+    def unreadable(*a, **kw):
+        raise study_chain.StudyChainStoreError("not readable")
+
+    monkeypatch.setattr(FR, "settle", unreadable)
+    monkeypatch.setattr(FR, "_settle", unreadable)
+    for r in (client.get(_url(name)), client.post(_url(name), json=BODY)):
+        assert r.status_code == 409 and _kind(r) == "chain_feedback_store"
+
+
+@pytest.mark.parametrize("which", ["inputs", "sizing", "value"])
+def test_inputs_that_do_not_resolve_are_refused_in_their_own_words(
+    client, api_project, paused, monkeypatch, which
+):
+    from services.adequacy.sizing_loop_runner import SizingLoopRefusal
+    from services.compare.intent_inputs import IntentInputsRefusal
+
+    exc = {
+        "inputs": IntentInputsRefusal("Grid link: none is marked"),
+        "sizing": SizingLoopRefusal("no units"),
+        "value": ValueError("bad"),
+    }[which]
+
+    def resolve(*a):
+        raise exc
+
+    name = api_project(f"cf-refuse-{which}")
+    monkeypatch.setattr(FR, "resolve_inputs", resolve)
+    r = client.post(_url(name), json=BODY)
+    assert r.status_code == 422 and _kind(r) == "chain_feedback_refused"
+    message = r.json()["detail"]["message"]
+    if which == "inputs":
+        assert message == str(exc)
+    else:
+        assert message == f"The feedback loop cannot run: {exc}"
+    assert _jobs(paused) == []
+
+
+# ── the queue's runner, called on its own ──────────────────────────────────
+
+
+@pytest.fixture
+def runner(monkeypatch):
+    """`_run_chain_feedback_job` with its claim, end, body and settle recorded."""
+    import uuid
+    from types import SimpleNamespace
+
+    q = solve_queue.solve_queue
+    seen = SimpleNamespace(claim="claimed", ran=[], ended=[], settled=[])
+    monkeypatch.setattr(q, "_claim", lambda job, stop, log: seen.claim)
+    monkeypatch.setattr(
+        q,
+        "_finish",
+        lambda job, status, error=None: seen.ended.append((status, error)),
+    )
+    monkeypatch.setattr(
+        FR,
+        "run_queued",
+        lambda job, stop: seen.ran.append(job) or FR.RunEnd("completed"),
+    )
+    monkeypatch.setattr(FR, "settle", seen.settled.append)
+
+    def go(storage_dir="sd"):
+        q._run_chain_feedback_job(
+            SimpleNamespace(id=uuid.uuid4(), project_id="p", storage_dir=storage_dir)
+        )
+        return seen
+
+    return SimpleNamespace(go=go, seen=seen)
+
+
+def test_a_parked_job_is_not_run_and_not_ended(runner):
+    """A desktop quit drains the queue: the job stays queued for the next boot."""
+    runner.seen.claim = "parked"
+    seen = runner.go()
+    assert seen.ran == [] and seen.ended == [] and seen.settled == []
+
+
+def test_a_job_cancelled_as_it_is_claimed_ends_aborted_unrun(runner):
+    runner.seen.claim = "cancelled"
+    seen = runner.go()
+    assert seen.ran == [] and seen.ended == [("aborted", None)]
+
+
+def test_a_job_without_a_storage_directory_fails_unrun(runner):
+    seen = runner.go(storage_dir=None)
+    assert seen.ran == [] and seen.settled == []
+    [(status, error)] = seen.ended
+    assert status == "failed" and "no authorized storage directory" in error
+
+
+def test_a_settle_that_raises_after_the_job_does_not_reach_the_worker(
+    runner, monkeypatch
+):
+    def raises(sd):
+        raise TimeoutError("busy")
+
+    monkeypatch.setattr(FR, "settle", raises)
+    assert runner.go().ended == [("completed", None)]
+
+
+def test_a_feedback_job_records_no_run_of_its_project(
+    client, api_project, paused, monkeypatch
+):
+    """Its solves are private copies, so it counts with the chained kinds."""
+    from services import run_evidence
+
+    recorded = []
+    for f in ("start_queue_run", "publish_queue_run"):
+        monkeypatch.setattr(
+            run_evidence, f, lambda job, f=f, **kw: recorded.append((f, job.kind))
+        )
+    monkeypatch.setattr(FR, "run_queued", lambda job, stop: FR.RunEnd("completed"))
+    job = client.post(_url(api_project("cf-evidence")), json=BODY).json()["job"]
+    paused.resume()
+    _wait_terminal(paused, job["id"])
+    assert recorded == []

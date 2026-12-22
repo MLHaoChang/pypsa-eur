@@ -53,6 +53,8 @@ FINAL = {
 INTERRUPTED = "interrupted"
 LOG_STATUSES = (RUNNING, *FINAL.values(), INTERRUPTED)
 ARTEFACT_PREFIX = "feedback#"
+#: How often a round or an end is tried while another writer holds the metadata lock (up to 5 s each).
+WRITE_TRIES = 3
 
 
 class FeedbackSuperseded(study_chain.StudyChainStoreError):
@@ -97,8 +99,8 @@ def _log_of(stored) -> dict | None:
 
 def _plain(value) -> bool:
     try:
-        json.dumps(value, allow_nan=False)
-    except (TypeError, ValueError, RecursionError):
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode()
+    except (TypeError, ValueError, RecursionError):  # half a surrogate pair included
         return False
     return True
 
@@ -437,6 +439,16 @@ def interrupt(
     return out
 
 
+def _patiently(write):
+    """``write()``, tried again while the metadata lock is busy: a long run is not lost to one slow writer."""
+    for _ in range(WRITE_TRIES - 1):
+        try:
+            return write()
+        except TimeoutError:
+            pass
+    return write()
+
+
 def run_and_persist(
     project_dir,
     run_id: str,
@@ -452,7 +464,11 @@ def run_and_persist(
     error named, finished rounds kept, and is raised again. ``written`` in the result says whether the end was."""
     start(project_dir, run_id, settings=settings, may_replace=may_replace)
     try:
-        out = driver(lambda row: save_round(project_dir, run_id, row, lease=lease))
+        out = driver(
+            lambda row: _patiently(
+                lambda: save_round(project_dir, run_id, row, lease=lease)
+            )
+        )
     except BaseException as exc:
         try:
             finish(
@@ -466,14 +482,16 @@ def run_and_persist(
             pass  # superseded, unreadable or busy: the log is left as it is, for ``interrupt``
         raise
     try:
-        logged = finish(
-            project_dir,
-            run_id,
-            out["status"],
-            out["verdict"],
-            not_run=out.get("not_run") or (),
-            network_fingerprint=network_fingerprint,
-            lease=lease,
+        logged = _patiently(
+            lambda: finish(
+                project_dir,
+                run_id,
+                out["status"],
+                out["verdict"],
+                not_run=out.get("not_run") or (),
+                network_fingerprint=network_fingerprint,
+                lease=lease,
+            )
         )
         out["verdict"] = logged["verdict"]
         out["written"] = True

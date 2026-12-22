@@ -13,9 +13,9 @@ planning record).
 
 **Bound inputs (F6, K4).** ``start`` binds the saved network's input fingerprint, and refuses when the open
 project differs from its save; the job binds a digest of everything ``resolve_inputs`` read (the solver settings
-with their reliability goal, the PoC X/R, the ramp limit, the envelope, the availability target), which the
-fingerprint does not cover, and resolves again to compare it at each check below. After each finished round (that round saved first) the live project is probed
-without waiting (``study_chain.network_probe``): a different fingerprint, or a changed save of a project that is
+with their reliability goal, the PoC X/R, the ramp limit, the envelope, the availability target) and of the study
+basis, which the fingerprint does not cover, and resolves again to compare it at each check below. After each
+finished round (that round saved first) the live project is probed without waiting (``study_chain.network_probe``): a different fingerprint, or a changed save of a project that is
 not open, stops the run ``inputs_changed``; a probe that cannot read (busy, no fingerprint) stops it
 ``inputs_unverified``. A converged end needs one more fresh probe equal to the bound fingerprint, else it ends the
 same way and writes no planning record. Either way the finished rounds stay, from the inputs at start.
@@ -25,7 +25,8 @@ heartbeat renews every ``RENEW_S``. A round, the end and each renewal are writte
 the log, the lease is unexpired, the job is running and the run is current, all read in the one locked change
 (``feedback_store``'s ``lease``). ``settle`` ends a running log ``interrupted`` when its own job is gone from this
 process, or, for another process's log, only once its lease has expired; a lease further ahead than any worker sets
-(an imported log can hold one) counts as expired.
+(an imported log can hold one) counts as expired. The log also names its project folder (``_folder``): a Save-As copy or
+an import carries the log of a run that never writes there, so in any other folder it ends at the next read or start.
 
 **Admission (F7, K3).** One job per project (``enqueue_unique``) is the exclusion within this process, whose queue it
 reads; ``_LOCK`` orders its start, settle and abort. Across processes the log is: a job never replaces a log that is
@@ -43,6 +44,7 @@ import dataclasses
 import hashlib
 import json
 import logging
+import pathlib
 import shutil
 import threading
 import time
@@ -172,9 +174,26 @@ def lease_for(job_id: str, owner: str, clock: Callable[[], float] = time.time):
 # ── status ──────────────────────────────────────────────────────────────────
 
 
-def _gone(log: Mapping, clock: Callable[[], float] = time.time) -> str | None:
-    """Why a running ``log`` is to end interrupted, or None while its worker may still move it (K2)."""
+def _folder(project_dir) -> str:
+    """The project folder as its log names it: a digest, since the log leaves with an export, of the path under the
+    projects root, which every process of the app shares."""
+    from settings import get_settings
+
+    path = pathlib.Path(project_dir).resolve()
+    root = pathlib.Path(get_settings().projects_root).resolve()
+    if path.is_relative_to(root):
+        path = path.relative_to(root)
+    return hashlib.sha256(path.as_posix().encode()).hexdigest()
+
+
+def _gone(
+    log: Mapping, project_dir, clock: Callable[[], float] = time.time
+) -> str | None:
+    """Why the running ``log`` in ``project_dir`` is to end interrupted, or None while its worker may still move it
+    (K2)."""
     st = _settings(log)
+    if st.get("folder") not in (None, _folder(project_dir)):
+        return "it is the run of the project this one was copied from"
     if st.get("owner_replica_id") == _replica():
         state = _job_status(st.get("job_id"))
         if state in ("queued", "running"):
@@ -185,9 +204,11 @@ def _gone(log: Mapping, clock: Callable[[], float] = time.time) -> str | None:
     return "its worker's lease expired (the app restarted or the worker stopped)"
 
 
-def _refuse_live(log: Mapping, clock: Callable[[], float] = time.time) -> None:
+def _refuse_live(
+    log: Mapping, project_dir, clock: Callable[[], float] = time.time
+) -> None:
     """``FS.start``'s check on a running log: one whose worker may still move it is not replaced."""
-    if _gone(log, clock) is None:
+    if _gone(log, project_dir, clock) is None:
         raise FS.FeedbackHeld(
             f"feedback run {log.get('run_id')} of this project is still running; it was not replaced"
         )
@@ -197,11 +218,14 @@ def _settle(project_dir) -> dict | None:
     log = FS.read(project_dir)
     if not log or log.get("status") != FS.RUNNING:
         return log
-    reason = _gone(log)
+    reason = _gone(log, project_dir)
     if reason is None:
         return log
     FS.interrupt(
-        project_dir, log.get("run_id"), reason, when=lambda now: _gone(now) is not None
+        project_dir,
+        log.get("run_id"),
+        reason,
+        when=lambda now: _gone(now, project_dir) is not None,
     )
     return FS.read(project_dir)
 
@@ -305,9 +329,9 @@ def _elapsed(log: Mapping) -> float | None:
             if log.get("ended_at")
             else dt.datetime.now(dt.UTC)
         )
+        return round((t1 - t0).total_seconds(), 1)
     except (KeyError, TypeError, ValueError):
-        return None
-    return round((t1 - t0).total_seconds(), 1)
+        return None  # a time without a zone cannot be subtracted (TypeError)
 
 
 # ── start and stop ─────────────────────────────────────────────────────────
@@ -523,12 +547,15 @@ def inputs_now(
     return "inputs_unverified"
 
 
-def _resolved_digest(config, inputs: Mapping) -> str:
-    """The digest of what ``resolve_inputs`` returned: every value the plans and checks take from the project."""
+def _resolved_digest(config, inputs: Mapping, basis: Mapping | None = None) -> str:
+    """The digest of what ``resolve_inputs`` returned, every value the plans and checks take from the project, and of
+    the study basis: a planning record is read against it, also where the request gave the value itself."""
     if dataclasses.is_dataclass(config):
         config = dataclasses.asdict(config)
     held = json.dumps(
-        {"config": config, "inputs": dict(inputs)}, sort_keys=True, default=str
+        {"config": config, "inputs": dict(inputs), "basis": basis},
+        sort_keys=True,
+        default=str,
     )
     return hashlib.sha256(held.encode()).hexdigest()
 
@@ -561,6 +588,7 @@ def run_queued(
     clock: Callable[[], float] = time.time,
 ) -> RunEnd:
     """The queue's body for one run; how the job ends."""
+    from services import study_chain
     from services.adequacy import front_runner
     from services.adequacy.sizing_loop_runner import SizingInputs
     from services.pypsa_service import PyPSAService
@@ -598,8 +626,11 @@ def run_queued(
                 row, sd, ctx.network, spec["request"], spec.get("grid_code")
             )
 
+        def basis():
+            return study_chain.study_basis(sd)["basis"]
+
         config, inputs = resolved()
-        digest = _resolved_digest(config, inputs)
+        digest = _resolved_digest(config, inputs, basis())
         resolved_on_snapshot = _sidecars(sd) == (sidecars0 or {})
         template = FT.Template(
             ctx.network,
@@ -620,7 +651,7 @@ def run_queued(
                 if changed:
                     return changed
                 # What the fingerprint leaves out (the reliability goal, the X/R, the ramp limit, the envelope).
-                same = _resolved_digest(*resolved()) == digest
+                same = _resolved_digest(*resolved(), basis()) == digest
                 return None if same else "inputs_changed"
             except Exception:  # noqa: BLE001 - a probe that fails cannot vouch for the inputs
                 logger.warning(
@@ -691,6 +722,7 @@ def run_queued(
         settings = {
             "job_id": job_id,
             "owner_replica_id": owner,
+            "folder": _folder(sd),
             "lease_until": clock() + LEASE_S,
             "max_rounds": spec["max_rounds"],
             "budget_s": spec["budget_s"],
@@ -703,7 +735,7 @@ def run_queued(
             network_fingerprint=bound,
             settings=settings,
             lease=lease,
-            may_replace=lambda log: _refuse_live(log, clock),
+            may_replace=lambda log: _refuse_live(log, sd, clock),
         )
         ended["final"] = out["status"]
         if out["status"] == F.FAILED:
