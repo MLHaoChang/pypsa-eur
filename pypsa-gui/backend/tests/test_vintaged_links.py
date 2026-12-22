@@ -503,6 +503,10 @@ def test_a_network_being_written_cannot_tell_and_is_not_waited_for(old):
     read = study_state.edited_since(old, revision=old["network_revision"], ctx=ctx)
     assert read is None
     assert time.monotonic() - begun < 1.0
+    stamped = {**old, **RULE_STAMPS}
+    assert _edited(stamped, None) is False
+    revision = old["network_revision"]
+    assert study_state.edited_since(stamped, revision=revision, ctx=ctx) is False
 
 
 @pytest.mark.parametrize("steps", [STEPS, None])

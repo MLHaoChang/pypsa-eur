@@ -183,8 +183,9 @@ def _storage_dir(ctx=None):
     return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None, ctx=None,
-                 network=None, solver_config=None) -> bool | None:
+def edited_since(
+    record, *, revision: int | None = None, ctx=None, network=None, solver_config=None
+) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -242,8 +243,9 @@ def edited_since(record, *, revision: int | None = None, ctx=None,
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    moved = engine_rules_moved(record, network=network, solver_config=solver_config,
-                               ctx=ctx)
+    moved = engine_rules_moved(
+        record, network=network, solver_config=solver_config, ctx=ctx
+    )
     if moved is not False:
         return moved
     # The study record itself, not a campaign log entry of the same study
@@ -297,17 +299,26 @@ def _link_steps_moved(n, solver_config) -> bool | None:
 #: moves the figures: ``(network, solver config)`` to True, False or None)``,
 #: one row per engine rule that changed what a stored study says without an edit.
 _ENGINE_RULES = (
-    (activity.CAPACITY_RULE_KEY, activity.CAPACITY_RULE,
-     _reads_link_capacity, _link_steps_moved),
+    (
+        activity.CAPACITY_RULE_KEY,
+        activity.CAPACITY_RULE,
+        _reads_link_capacity,
+        _link_steps_moved,
+    ),
 )
 
 
-def engine_rules_moved(record: dict, *, network=None, solver_config=None, ctx=None) -> bool | None:
+def engine_rules_moved(
+    record: dict, *, network=None, solver_config=None, ctx=None
+) -> bool | None:
     """Whether an engine rule ``record`` was not computed under moves its
     figures; None when the network cannot be read. Without ``network``
     or ``ctx`` the record is the active project's."""
-    checks = [moves for key, stamp, subject, moves in _ENGINE_RULES
-              if record.get(key) != stamp and subject(record)]
+    checks = [
+        moves
+        for key, stamp, subject, moves in _ENGINE_RULES
+        if record.get(key) != stamp and subject(record)
+    ]
     if not checks:
         return False
     if network is None:

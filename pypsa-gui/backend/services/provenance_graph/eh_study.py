@@ -520,7 +520,15 @@ def read(ctx=None) -> StudyRead:
         if lock is not None and not got:
             return StudyRead(record, True, revision)
         current, rows = _current(ctx, state, record)
-        return StudyRead(record, False, revision, current, rows, ctx.network, state.get("solver_config"))
+        return StudyRead(
+            record,
+            False,
+            revision,
+            current,
+            rows,
+            ctx.network,
+            state.get("solver_config"),
+        )
     finally:
         if got:
             lock.release()

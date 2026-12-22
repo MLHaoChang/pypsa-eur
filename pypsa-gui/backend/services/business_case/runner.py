@@ -317,7 +317,9 @@ def report_body(
 _LINK_CAPACITY = "linked:capacity.Link."
 
 
-def capacity_rule_moved(stored: dict | None, inputs_raw: dict | None, ctx) -> bool | None:
+def capacity_rule_moved(
+    stored: dict | None, inputs_raw: dict | None, ctx
+) -> bool | None:
     """Whether ``stored`` priced a Link's capacity before `activity.CAPACITY_RULE`
     and that Link is built in steps on ``ctx``'s network, so the report paid for its
     final size in every period. None when the network cannot be read now."""
