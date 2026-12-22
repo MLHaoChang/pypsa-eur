@@ -50,8 +50,10 @@ def case(run):
 
 @pytest.fixture
 def two_branch_case(tmp_path):
-    """The hub with a second transformer: an export can leave one branch out
-    and still hold a row."""
+    """
+    The hub with a second transformer: an export can leave one branch out
+    and still hold a row.
+    """
 
     def edit(spec):
         trafos = spec["campus"]["transformers"]

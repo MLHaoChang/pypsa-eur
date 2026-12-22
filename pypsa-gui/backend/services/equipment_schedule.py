@@ -378,8 +378,11 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
         )
         unsolved = _num(r.unconverged_hours)
         if unsolved:
-            left_out = "1 hour without a load-flow solution is" if unsolved == 1 else (
-                f"{unsolved:.0f} hours without a load-flow solution are")
+            left_out = (
+                "1 hour without a load-flow solution is"
+                if unsolved == 1
+                else (f"{unsolved:.0f} hours without a load-flow solution are")
+            )
             governing += f". Not confirmed: {left_out} left out."
         rated, units = _num(r.recommended_unit_mva), _num(r.units)
         units = int(units) if units is not None else None

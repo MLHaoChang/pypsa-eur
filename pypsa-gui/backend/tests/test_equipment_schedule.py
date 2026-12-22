@@ -455,7 +455,10 @@ def test_the_transformer_criterion_names_the_case_that_set_it(tmp_path, kw, flow
         ({}, None),
         ({"unconverged_hours": math.nan}, None),
         ({"unconverged_hours": 1}, "1 hour without a load-flow solution is left out."),
-        ({"unconverged_hours": 2}, "2 hours without a load-flow solution are left out."),
+        (
+            {"unconverged_hours": 2},
+            "2 hours without a load-flow solution are left out.",
+        ),
     ],
 )
 def test_a_size_that_leaves_out_unsolved_hours_says_so(tmp_path, kw, said):

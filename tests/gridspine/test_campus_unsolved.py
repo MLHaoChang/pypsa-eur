@@ -96,7 +96,10 @@ def test_a_peak_without_any_solution_withdraws_the_exchange_too(tmp_path):
     assert (PEAK, "intact") in lost and sizing["unconverged_hours"] == 1
     row = comp.loc["pcc_reactive"]
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
-    assert f"No load-flow solution in 1 case: period 2030 hour {PEAK} intact" in row["detail"]
+    assert (
+        f"No load-flow solution in 1 case: period 2030 hour {PEAK} intact"
+        in row["detail"]
+    )
     assert "pass" not in set(comp["status_as_is"]) | set(comp["status_with_measures"])
 
 

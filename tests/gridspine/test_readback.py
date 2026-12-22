@@ -318,6 +318,16 @@ def test_the_largest_numbers_still_give_finite_errors(bundle, tmp_path, huge):
     json.dumps(summary, allow_nan=False)
 
 
+@pytest.mark.parametrize("cell", ["1234567890123456789012345", "9" * 400, "1e308", "1e-320", "-1", "inf", "nan", "", "abc"])
+def test_a_loading_is_carried_whatever_it_says_and_never_judged(bundle, tmp_path, cell):
+    b, bus, branch, _ = bundle
+    (tmp_path / "b.csv").write_text(bus)
+    (tmp_path / "br.csv").write_text(with_cell(branch, "loading_percent", cell))
+    summary = read_back(b, tmp_path / "b.csv", tmp_path / "br.csv")
+    assert summary["pass"] is True
+    json.dumps([summary, readback_figure(b, "branch_p"), readback_figure(b, "branch_q")], allow_nan=False)
+
+
 @pytest.mark.parametrize("side", ["bus", "branch"])
 def test_an_export_with_only_its_header_is_refused_before_a_write(bundle, tmp_path, side):
     b, bus, branch, _ = bundle
