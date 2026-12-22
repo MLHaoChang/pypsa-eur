@@ -643,11 +643,14 @@ BALANCE_TOL_MW = 0.1
 #: was solved with that still counts as none (rounding in the saved file).
 DEMAND_TOL_MW = 0.001
 
+#: Elements a message names before it counts the rest.
+NAMED_AT_MOST = 5
+
 #: Component -> (what the user reads, the attribute that holds its size, unit).
 _UNMAPPED = {
-    "StorageUnit": ("storage unit", "p_nom", "MW"),
-    "Store": ("store", "e_nom", "MWh"),
-    "Link": ("link", "p_nom", "MW"),
+    "StorageUnit": ("Storage unit", "p_nom", "MW"),
+    "Store": ("Store", "e_nom", "MWh"),
+    "Link": ("Link", "p_nom", "MW"),
 }
 
 
@@ -696,7 +699,7 @@ def _unmapped_elements(n: pypsa.Network, net) -> list:
             if mw:
                 built = rec[f"{size_attr}_opt" if rec[f"{size_attr}_extendable"] else size_attr]
                 found.append({
-                    "name": str(name), "label": f"{kind} '{name}'", "mw": mw,
+                    "name": str(name), "label": f"{kind} “{name}”", "mw": mw,
                     "size": float(built), "unit": unit, "active": bool(rec["active"]),
                     "in_service": bool(in_service[name].any()),
                 })
@@ -723,10 +726,11 @@ def _refuse_unmapped(n: pypsa.Network, elements: list) -> None:
     if not said:
         return
     refusal = ContractError(
-        "the planning study cannot carry these elements of the project, and they "
-        "exchange power with the grid (largest value of each): "
-        + "; ".join(said)
-        + ". The study has generators and loads only. Without these elements their "
+        "The planning study cannot carry these elements of the project, which exchange "
+        "power with the grid. The largest value of each is given. "
+        + " ".join(f"{sentence}." for sentence in said[:NAMED_AT_MOST])
+        + (f" And {len(said) - NAMED_AT_MOST} more." if len(said) > NAMED_AT_MOST else "")
+        + " The study has generators and loads only. Without these elements their "
         "power would appear as import from the external grid. Study a project "
         "without them, solved and saved again."
     )
@@ -758,11 +762,15 @@ def _left_out(elements: list) -> list:
     return notes
 
 
+def _sentence_case(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _load_names(n: pypsa.Network, names: list) -> str:
     if len(names) == 1:
-        return f"Load '{names[0]}'"
+        return f"load “{names[0]}”"
     carriers = sorted({str(c) for c in n.loads.loc[names, "carrier"]} - {""})
-    shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    shown = ", ".join(f"“{name}”" for name in names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     return f"{len(names)} loads" + (f" of carrier {', '.join(carriers)}" if carriers else "") + f" ({shown})"
 
 
@@ -780,8 +788,8 @@ def _solved_demand(n: pypsa.Network) -> tuple:
     unsolved = sorted(set(n.loads.index[in_service.any()]) - set(n.loads_t.p.columns))
     if unsolved:
         refusal = ContractError(
-            f"the project is not solved for the load(s) {unsolved}: the saved solve holds no "
-            "demand for them. Solve the project again and save it."
+            f"The project is not solved for {_load_names(n, unsolved)}. The saved solve "
+            "holds no demand there. Solve the project again and save it."
         )
         refusal.element_ids = unsolved
         raise refusal
@@ -815,17 +823,17 @@ def _solved_demand(n: pypsa.Network) -> tuple:
         else:
             cause, remedy = "it was edited after the solve", "Solve the project again and save it."
         refusal = ContractError(
-            f"the project's demand is not the demand it was solved with, so {cause}"
-            f": load '{name}' states {s:.4g} MW at {hour_label(n, hour)} and was solved "
+            f"The project's demand is not the demand it was solved with, so {cause}. "
+            f"Load “{name}” states {s:.4g} MW at {hour_label(n, hour)} and was solved "
             f"with {d:.4g} MW{ratio}"
-            + (f" ({others} more load(s) differ)" if others else "")
+            + (f". {others} more load{'s differ' if others > 1 else ' differs'}" if others else "")
             + f". {remedy}"
         )
         refusal.element_ids = [str(c) for c in solved.columns[bad.any()]]
         raise refusal
     return solved, [
-        f"{_load_names(n, names)} in period {period}: the project was solved with {ratio} times the "
-        "stated demand. That is load growth, or a uniform change made after the solve; the saved "
+        f"{_sentence_case(_load_names(n, names))} in period {period}: the project was solved with {ratio} times the "
+        "stated demand. That is load growth, or a uniform change made after the solve. The saved "
         "file cannot tell them apart. The study uses the demand the project was solved with."
         for (period, ratio), names in grown.items()
     ]
@@ -887,7 +895,7 @@ def check_balance(n: pypsa.Network, net, dispatch: pd.DataFrame, loads: pd.DataF
     hour = int(np.where(np.isnan(gap), np.inf, np.abs(gap)).argmax())
     if bad.any():
         raise ContractError(
-            f"the saved project does not balance at {hour_label(n, hour)}: "
+            f"The saved project does not balance at {hour_label(n, hour)}: "
             f"generation {generation[hour]:.1f} MW, load {load[hour]:.1f} MW, grid "
             f"losses in the solve {round(losses[hour], 1) + 0.0:.1f} MW, gap {gap[hour]:+.1f} MW "
             f"({int(bad.sum())} of {len(hours)} hours do not balance; this is the largest "
@@ -903,8 +911,9 @@ def tables_from_network(n: pypsa.Network, net, registry):
     """Solved PyPSA network -> (DispatchTable, LoadsTable, record).
 
     The record is what the manifest keeps of the source: `commitment` (how it
-    was obtained), `balance` (`check_balance`) and `notes`, one sentence for
-    each thing the tables do not carry or carry differently from the project.
+    was obtained), `balance` (`check_balance`), `notes`, one for each thing the
+    tables do not carry or carry differently from the project, and `unchecked`,
+    what could not be checked about them.
 
     The spec's IDENTITY MAP, checked rather than assumed. Everything after the
     dispatch is the detailed grid `net`, so the network is a source exactly
@@ -961,9 +970,10 @@ def tables_from_network(n: pypsa.Network, net, registry):
     demand, notes = _solved_demand(n)
     dispatch, loads = to_dispatch_table(n), to_loads_table(n, net, demand)
     balance = check_balance(n, net, dispatch, loads)
+    unchecked = []
     if not balance["checked"]:
-        notes.append(
-            "The project was solved with grid losses, and the saved file does not hold them, so the "
+        unchecked.append(
+            "Not checked: the project was solved with grid losses, and the saved file does not hold them, so the "
             "study could not check that generation and load balance. At "
             f"{hour_label(n, balance['hour'])}, where the two differ most, generation is "
             f"{balance['largest_gap_mw']:.1f} MW above load."
@@ -972,4 +982,5 @@ def tables_from_network(n: pypsa.Network, net, registry):
         "commitment": _commitment_note(n),
         "balance": balance,
         "notes": _left_out(elements) + notes,
+        "unchecked": unchecked,
     }

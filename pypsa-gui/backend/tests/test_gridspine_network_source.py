@@ -265,7 +265,7 @@ def test_load_growth_per_carrier_is_studied_as_solved_and_named(tmp_path):
     assert record["balance"]["checked"] is True
     said = "\n".join(record["notes"])
     assert "2030" not in said and len(record["notes"]) == 3
-    assert f"Load '{first}' in period 2040: the project was solved with 1.05 times" in said
+    assert f"Load “{first}” in period 2040: the project was solved with 1.05 times" in said
     assert f"{len(rest)} loads of carrier AC (" in said and "in period 2040: the project was solved with 1.1 times" in said
     assert "21 loads of carrier AC, industry (" in said and "in period 2050" in said
     bus = n.loads.at[first, "bus"]

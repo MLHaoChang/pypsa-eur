@@ -271,12 +271,25 @@ describe('GridspinePanel', () => {
     expect((await screen.findByTestId('study-error')).textContent).toContain('aborted during dispatch')
   })
 
+  it('names the failed stage by the label its row has', async () => {
+    api.status.mockResolvedValue({
+      ...completed, status: 'failed',
+      error: { stage: 'dispatch', element_ids: ['BESS'], cause: 'The planning study cannot carry it.' },
+    })
+    renderPanel()
+    expect((await screen.findByTestId('study-error')).textContent).toBe('Unit commitment: The planning study cannot carry it.')
+  })
+
   it('names what the study does not carry of its source project, and says nothing when there is nothing', async () => {
-    const note = "storage unit 'BESS' on BUS_16 (50 MW) has no solved power in the saved project. "
+    const note = "Storage unit “BESS” on BUS_16 (50 MW) has no solved power in the saved project. "
       + 'The study leaves out its fault contribution and its outage.'
-    api.status.mockResolvedValue({ ...completed, source_notes: [note] })
+    api.status.mockResolvedValue({ ...completed, source_notes: [note], source_unchecked: ['Not checked: x.'] })
     const view = renderPanel()
-    expect((await screen.findByTestId('source-notes')).textContent).toContain(note)
+    const [first, second] = within(await screen.findByTestId('source-notes')).getAllByRole('listitem')
+    expect(first.textContent).toBe('Not checked: x.')
+    expect(first.className).toContain('text-warn')
+    expect(second.textContent).toBe(note)
+    expect(second.className).not.toContain('text-warn')
     view.unmount()
     api.status.mockResolvedValue({ ...completed, source_notes: [] })
     renderPanel()
