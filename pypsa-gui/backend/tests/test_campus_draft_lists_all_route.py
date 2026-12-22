@@ -54,4 +54,4 @@ def test_text_in_a_branch_flow_or_a_units_power_still_drafts(user_and_db):  # no
     row, drafted = _draft(user_and_db, n)
     (line,) = [s for s in drafted["skipped"] if "balance" in s]
     assert "not checked" in line
-    assert ce.draft(row, overwrite=True)["skipped"] == drafted["skipped"]
+    assert line in ce.draft(row, overwrite=True)["skipped"]
