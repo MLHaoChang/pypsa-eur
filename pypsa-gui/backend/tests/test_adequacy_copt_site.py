@@ -289,6 +289,12 @@ def test_the_study_says_the_same_beside_its_screening():
     assert said == _copt(n)["scope"]["statements"]
 
 
+@pytest.mark.parametrize("size, rounded", [(12.0, False), (12.5, True)])
+def test_a_link_that_never_fails_is_rounded_too(size, rounded):
+    said = _said(link=(size, 1.0, None), supply=[(30.0, 0.04)], grid_load=5.0)
+    assert ("import_rounded" in [s for s, _t, _n in said]) is rounded
+
+
 @pytest.mark.parametrize("more", [0, 1, 2])
 @pytest.mark.parametrize("marked", [True, False])
 def test_at_most_five_links_are_named(more, marked):
@@ -713,6 +719,14 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
     hub = _copt(T.BUILDERS["eh_h2_hub"]())
     rows = {r["id"]: r for r in _sections(lambda k: hub if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith("screening only")
+
+
+def test_five_feeders_are_all_named():
+    from services.adequacy.scope_statements import _feeders
+
+    pocket = {"buses": ["b"], "h_per_year": None, "known": "no"}
+    said = str(_feeders([{**pocket, "feeders": [f"f{i}"]} for i in range(5)]))
+    assert "“f4”" in said and " more" not in said
 
 
 def test_the_report_says_once_what_the_screening_counts():
