@@ -30,6 +30,8 @@ import queue
 import threading
 from typing import Any, Iterable
 
+import numpy as np
+
 from models.energy_hub import (
     DEFAULT_EH_BUDGET_SOLVES,
     DEFAULT_EH_FMEA_TOP_N,
@@ -415,6 +417,23 @@ def _max_mttr(frozen) -> float:
     return max(mttrs) if mttrs else 0.0
 
 
+def repair_note(inputs, max_mttr: float) -> str | None:
+    """What a repair longer than the hours one period models does to the figures, or None. The refusal above it compares
+    with the weighted horizon, so a week that stands for a year passes it (issue 32: a note, not a refusal)."""
+    n = np.asarray(inputs.residual).size
+    step = np.ones(n) if inputs.step_h is None else np.asarray(inputs.step_h, dtype=float)
+    blocks = inputs.periods or (("ALL", 0, n),)
+    modelled = min(float(step[a:b].sum()) for _label, a, b in blocks)
+    if max_mttr <= modelled:
+        return None
+    note = (f"The longest repair ({max_mttr:,.0f} h) is longer than the {modelled:,.0f} h modelled at a time. "
+            "It is cut off at the end")
+    if inputs.storage:
+        return (note + ", and batteries and tanks start full again. The hours without supply can come out too low; "
+                       "a full year avoids this.")
+    return note + ". The yearly hours stay right on average."
+
+
 def min_draws_to_resolve(resolution_floor_h, n_samples,
                          target_h) -> int | None:
     """The fewest MC draws whose resolution floor is at or under ``target_h``
@@ -742,6 +761,7 @@ def _stage_mc_certify(st: _Study) -> None:
         "fidelity": ("sequential_mc_two_area" if zonal is not None
                      else "sequential_mc"),
         **disclosure,
+        "repair_note": repair_note(inputs, max_mttr),
         "verdict": verdict,
         "met_on_mean": met,
         "confident": confident,

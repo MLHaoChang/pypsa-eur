@@ -10,6 +10,7 @@ import queue
 import threading
 import time
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -237,6 +238,35 @@ def test_a_horizon_shorter_than_the_largest_mttr_is_refused():
     assert sec.status == "not_established"
     assert "MTTR" in (sec.note or "")
     assert report.certified is None and report.mc_lole_h is None
+
+
+@pytest.mark.live_solve
+def test_a_repair_longer_than_the_modelled_week_is_noted_not_refused():
+    """A week that stands for the year passes the check above on its weights; its repairs are still cut off."""
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    p = _cert(_run(n, _pack())).payload
+    assert p["repair_note"] is None
+    n = _cert_network()
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 8760 / 168
+    n.generators["mttr_hours"] = 1000.0
+    n.generators["outage_rate_value"] = 0.05
+    sec = _cert(_run(n, _pack()))
+    assert sec.status == "ok"
+    assert "1,000 h) is longer than the 168 h modelled" in sec.payload["repair_note"]
+    from services.reports.evidence import _t_certification
+    assert "1,000 h" in str(_t_certification(sec.payload))
+
+
+def test_the_repair_note_says_what_a_store_changes():
+    from types import SimpleNamespace
+    inputs = SimpleNamespace(residual=np.zeros(336), step_h=None, storage=(), periods=(("a", 0, 168), ("b", 168, 336)))
+    assert S.repair_note(inputs, 168.0) is None
+    assert "right on average" in S.repair_note(inputs, 169.0)  # one period, not both
+    inputs.storage = ("battery",)
+    assert "too low" in S.repair_note(inputs, 169.0)
+    inputs.step_h = np.full(336, 3.0)
+    assert S.repair_note(inputs, 504.0) is None and S.repair_note(inputs, 505.0)
 
 
 @pytest.mark.live_solve
