@@ -311,6 +311,8 @@ def test_a_case_stored_under_an_older_lcoe_rule_is_out_of_date(contracts, stored
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
+    for none in (None, {}):         # no commercial config: neither rule reaches the case
+        assert "case_rules" not in assumptions_digest(finance={"a": 1}, dispatch="d0", packs={}, commercial=none)[1]
 
 
 def test_staleness_is_never_silently_current():
@@ -412,9 +414,9 @@ def test_b1_the_solver_config_is_part_of_the_staleness_key():
     base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={},
                 solver={"discount_rate": 0.07, "finance": {"a": 1}, "commercial": None})
     h0, parts = assumptions_digest(**base)
-    # IC G3: the two new parts (R-4, F-2) are in every key, and so is E5-02's LCOE rule.
+    # IC G3: the two new parts (R-4, F-2) are in every key.
     assert set(parts) == {"finance", "value_flows", "commercial", "solver_config", "dispatch",
-                          "packs", "owner_assets", "extra_assets", "case_rules"}
+                          "packs", "owner_assets", "extra_assets"}
     for field, val in (("discount_rate", 0.05), ("inflation_rate", 0.02),
                        ("auto_discount_periods", True), ("voll", 5000.0),
                        ("dsr_price_eur_per_mwh", 300.0), ("dsr_share_of_load", 0.1),
