@@ -819,6 +819,9 @@ def test_the_reach_counts_an_import_within_its_connection_schedule():
     )
     cfg = SolverConfig(commercial={**COMMERCIAL, "grid_cfe_share_ref": REF})
     assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 + 3.0 * (HOURS - 1))}
+    # Its own limit counts where it is lower: 20 MW.
+    n.links.loc[links, "p_max_pu"] = 0.04
+    assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(2.0 * HOURS)}
 
 
 def test_a_hint_before_the_rows_were_built_still_names_the_target():

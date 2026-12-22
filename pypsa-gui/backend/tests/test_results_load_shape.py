@@ -17,7 +17,7 @@ import pypsa
 import pytest
 
 from services.adequacy.energization import apply_energization, wrap_lp
-from services.results.load_shape import _limit_words, import_limit, load_shape
+from services.results.load_shape import _limit_words, at_import_limit, import_limit, load_shape
 from tests.golden import fixture as gf
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -221,6 +221,26 @@ def test_an_hour_closed_by_the_schedule_is_not_at_the_limit():
     assert week["flagged"] == [1]
 
 
+def test_an_hour_counts_as_at_the_limit_from_a_thousandth_below_it():
+    limit = np.full(4, 1000.0)
+    assert at_import_limit(np.array([998.9, 999.0, 999.5, 1000.0]), limit).tolist() == [False, True, True, True]
+
+
+def test_a_site_without_a_grid_supply_flags_no_import():
+    """The connection has a limit, but no flow is known as grid import."""
+    n = _tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 60.0])
+    n.generators["carrier"] = ""
+    n.buses["carrier"] = "AC"
+    week = load_shape(n)["week"]
+    assert week["series"]["grid"]["status"] == "not_modelled"
+    assert week["flagged"] == [] and week["flag_basis"] == []
+
+
+def test_one_unreadable_size_leaves_no_limit_for_the_whole_connection():
+    links = [{"p_nom_opt": -1.0, "p_max_pu": [1.0]}, {"p_nom_opt": 6.0, "p_max_pu": [1.0]}]
+    assert import_limit(links, 1) is None
+
+
 def test_a_negative_schedule_value_takes_nothing_off_another_connections_limit():
     links = [{"p_nom_opt": 10.0, "p_max_pu": [1.0, 1.0], "schedule_mw": [-5.0, 4.0]},
              {"p_nom_opt": 6.0, "p_max_pu": [1.0, 1.0]}]
@@ -234,6 +254,7 @@ def test_a_negative_schedule_value_takes_nothing_off_another_connections_limit()
     ([30.04, 30.04], 30.0, "grid import at the connection's limit of 30.04 MW, above its size of 30 MW"),
     ([29.96, 30.0], 30.0, "grid import at the connection's limit, which varies from 29.96 to 30 MW this week"),
     ([0.004, 0.004], 40.0, "grid import at the connection's limit of 0.004 MW, below its size of 40 MW"),
+    ([1e5, 1e5 + 1e-5], 1e5, "grid import at 100000 MW connection"),
     ([30.0, 30.0 + 1e-10], 30.0, "grid import at 30 MW connection"),
 ])
 def test_the_flag_words_name_the_limit_and_keep_different_figures_apart(limit, size, words):
