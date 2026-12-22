@@ -264,9 +264,20 @@ def test_the_repair_note_says_what_a_store_changes():
     assert S.repair_note(inputs, 168.0, False) is None
     assert "right on average" in S.repair_note(inputs, 169.0, False)  # one period, not both
     assert "too low; a full year avoids this" in S.repair_note(inputs, 169.0, True)
+    assert "full year" in S.repair_note(inputs, 8760.0, True)
     assert "full year" not in S.repair_note(inputs, 8761.0, True)
+    inputs.periods = ()  # one block over the whole horizon, as the simulation reads it
+    assert S.repair_note(inputs, 336.0, False) is None and S.repair_note(inputs, 337.0, False)
     inputs.step_h = np.full(336, 3.0)
     assert S.repair_note(inputs, 504.0, False) is None and S.repair_note(inputs, 505.0, False)
+
+
+@pytest.mark.parametrize("hub, grids, holds", [
+    ((), None, False), (("b",), None, True), ((), [None, ()], False), ((), [None, ("b",)], True)])
+def test_a_store_in_the_hub_or_in_a_grid_area_counts(hub, grids, holds):
+    from types import SimpleNamespace as N
+    zonal = None if grids is None else N(areas=[N(grid=None if g is None else N(storage=g)) for g in grids])
+    assert S._holds_stores(N(storage=hub), zonal) is holds
 
 
 @pytest.mark.live_solve

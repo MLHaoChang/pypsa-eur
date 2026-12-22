@@ -131,6 +131,19 @@ def test_rates_limits_and_planned_outages_are_schedules_on_a_year():
     assert read(site(RATES)).repeated == ("Load site, p_set",)
 
 
+def test_few_levels_held_for_hours_make_a_schedule():
+    """A price for each month has 12 levels; a week of wind in 28 steps of 6 hours has too many to be a contract."""
+    month = pd.date_range("2030-01-01", periods=8760, freq="h").month.to_numpy()
+    assert read(site(REAL_LOAD, price=50.0 + month)).schedules == ("Generator grid, marginal_cost",)
+    steps = np.repeat(copies(WIND[:28], 28), 6)[:8760]
+    assert read(site(REAL_LOAD, steps)).repeated == ("Generator wind, p_max_pu",)
+
+
+def test_a_small_noise_on_a_large_constant_is_constant():
+    b = read(site(500 + 0.1 * RNG.random(8760)))
+    assert {s.finding for s in b.series} == {Y.CONSTANT}
+
+
 def test_a_rate_by_the_hour_does_not_let_a_week_stand_for_the_year():
     assert not read(site(price=RATES[:168], hours=168)).same_all_year
 
@@ -169,7 +182,9 @@ def test_a_wholesale_price_on_an_import_link_is_read():
     n.add("Bus", "c")
     n.add("Link", "import", bus0="c", bus1="b", p_nom=5)
     n.links_t[Y.IMPORT_PRICE_ATTR] = pd.DataFrame({"import": copies(WIND, 168 * 13)}, index=n.snapshots)
-    assert read(n).repeated == ("Link import, ic_import_price",)
+    b = read(n)
+    assert b.repeated == ("Link import, ic_import_price",)
+    assert {s.name: s.kind for s in b.series}["Link import, ic_import_price"] == Y.PRICE
 
 
 def test_solar_nights_are_no_copies():
