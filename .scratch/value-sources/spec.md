@@ -399,3 +399,12 @@ One more case: the demand on the load is changed after the draft. As with the co
 Tests: constant Mvar with a load that drops to half; a profile where the worst power factor is not at the peak; a leading load with the four rows; demand changed after the draft.
 
 State: all built on the local PR 2 branch. Issues 01 and 02 in `issues/`.
+
+### UX (68), session_01G7qCujqkKtcD8jjoJiBoJm, 22 December: words for a load's stated reactive demand (PR 2)
+
+1. Source option: "From the project (entered or imported)".
+2. Muted line under the load: "Power factor 0.816, from 9.9 Mvar at 14 MW."
+3. Warning colour, never together with 2: "The project now gives a power factor of 0.816 (9.9 Mvar at 14 MW). The study still uses 0.95 from this file. To use the new value, enter it above."
+4. Warning colour: "In the project this load supplies 2 Mvar (leading). This file can't hold that, so the study uses a power factor of 0.95 for it." With the figure the study really uses; if it uses no reactive power at all: "so the study counts no reactive power for it."
+5. Help of "Reactive demand": "Reactive-power demand. Used by the AC power flow, to size converters, and by the campus study, which takes its value in the load's peak hour."
+6. The lines come from fields, not from comparing texts. Pictures with the PR: line 2 in Guided, line 3 in Expert, one of them in dark; line 4 can be a test only.
