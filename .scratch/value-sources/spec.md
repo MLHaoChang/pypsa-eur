@@ -195,11 +195,12 @@ Tests that must fail first:
 | 3 | The remaining frontend word maps replaced by the shared file; one typed-value word everywhere |
 | 4 | Grid strength, X/R, transformer and cable data, earthing |
 | 5 | Reliability: outage rates, repair times, common cause |
-| 6 | Expansion and dispatch, then economics |
+| 6 | Expansion and dispatch |
+| 6a | Economics (engine check issue E5-13, `claude/engine-check-e5-economics`). The templates mark 14 finance inputs as assumed; only Guided shows it, before the run. This PR stores the marks with the report and shows source and year beside each input in Expert's editor, the investment case results, the report chapter and the workbook. It also gives the nine unmarked inputs a source. A mark goes when the user enters a value (`current` in `_assumed_state`). |
 | 7 | Site and power quality, then control and dynamics |
 | 8 | A check that fails when an engine input is added without a registry entry |
 
-PRs 4 to 7 take their inputs from the engine check's tables and are reordered by its findings (B: source not shown; C: cannot be changed). On 22 December only E4 and E8 have a branch, and neither has filled its table yet: E4 says "Not done", E8 lists it as open. PR 1 does not depend on them.
+PRs 4 to 7 take their inputs from the engine check's tables and are reordered by its findings (B: source not shown; C: cannot be changed). On 22 December only E4 and E8 have a branch, and neither has filled its table yet: E4 says "Not done", E8 lists it as open. E5 has since filed E5-13, taken into PR 6a. PR 1 does not depend on them.
 
 ### Open work this waits for
 
