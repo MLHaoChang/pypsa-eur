@@ -5,6 +5,7 @@ PowerFactory DGS import, step 2: the parsed tables as a pypsa network.
 or 7.x) or its Excel form (``dgs_xlsx``) and returns the shared
 ``ImportResult``. What becomes what:
 
+- ``ElmNet`` ``frnom`` → the network's frequency (``ingest.frequency``).
 - ``ElmTerm`` → Bus (``uknom`` kV). Terminals joined by a closed coupler
   (``ElmCoup`` ``on_off`` 1) of the same voltage become one bus, named after
   the first; every original name stays in the name map. An open coupler joins
@@ -76,6 +77,7 @@ from typing import Any
 import pypsa
 
 from gridspine.ingest.dgs_parse import LINE_COLUMN, DgsTables, parse_dgs
+from gridspine.ingest.frequency import set_frequency
 from gridspine.ingest.import_result import (
     Assumed,
     ImportFormatError,
@@ -220,6 +222,16 @@ def _finite(item: str, what: str, v, *, positive=False, at_least=None) -> float:
     return v
 
 
+def _short(text, cap):
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+def _first(items, cap=5):
+    """The first few of a list for one warning, and how many more there are."""
+    more = len(items) - cap
+    return "; ".join(items[:cap]) + (f"; and {more} more" if more > 0 else "")
+
+
 class _Mapper:
     def __init__(self, tables: DgsTables, source: str):
         self.t = tables.tables
@@ -354,8 +366,41 @@ class _Mapper:
         )
         self.counts[PLAIN[cls]] = self.counts.get(PLAIN[cls], 0) + 1
 
+    def _frequency(self):
+        """``ElmNet.frnom``; grids that disagree leave the frequency unset, warned."""
+        grids, bad = [], []  # (label, Hz) of the grids that state one; the unreadable
+        for oid, row in self.rows("ElmNet"):
+            f = self.get(row, "frnom")
+            if f is None:
+                continue
+            name = _short(self.label("ElmNet", oid, row), 100)
+            try:
+                hz = math.nan if "_" in str(f) else float(f)  # float("1_0") is 10
+            except (ValueError, TypeError, OverflowError):
+                hz = math.nan
+            if math.isfinite(hz) and hz > 0:
+                grids.append((name, hz))
+            else:
+                bad.append(f"{name}: {_short(str(f), 20)!r}")
+        if bad:
+            self.warnings.append(
+                "The file states a grid frequency that is not a finite number above "
+                f"0, so it is not read ({_first(bad)})."
+            )
+        if len({hz for _, hz in grids}) > 1:
+            stated = _first([f"{name}: {f:g} Hz" for name, f in grids])
+            self.warnings.append(
+                f"The file's grids state different frequencies ({stated}), so the "
+                "network has none; a campus drafted from it assumes 50 Hz."
+            )
+        elif grids:
+            warning = set_frequency(self.n, grids[0][1])
+            if warning:
+                self.warnings.append(warning)
+
     # --- the run ----------------------------------------------------------
     def run(self) -> ImportResult:
+        self._frequency()
         self._switches()
         self._buses()
         self._lines()

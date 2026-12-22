@@ -352,11 +352,12 @@ def test_a_stated_frequency_drafts_at_that_frequency_and_agrees_with_the_network
     assert draft_campus(n, f_hz=60).spec["campus"]["f_hz"] == 60
 
 
-def test_a_stated_frequency_that_differs_from_the_networks_is_refused_naming_both():
+def test_a_stated_frequency_wins_over_the_networks_and_the_note_names_both():
     n = _feeder(60)
     n.meta["f_hz"] = 50
-    with pytest.raises(ContractError, match=r"f_hz=60.*meta\['f_hz'\] is 50"):
-        draft_campus(n, f_hz=60)
+    draft = draft_campus(n, f_hz=60)
+    assert draft.spec["campus"]["f_hz"] == 60
+    assert "f_hz 60 kept from the campus file (the imported network states 50 Hz)" in draft.skipped
 
 
 def test_the_draft_says_when_it_assumed_50_hz():
@@ -364,7 +365,9 @@ def test_the_draft_says_when_it_assumed_50_hz():
     n = _feeder(50)
     n.meta["f_hz"] = 50
     assert not any("f_hz" in s for s in draft_campus(n).skipped)
-    assert not any("f_hz" in s for s in draft_campus(_feeder(50), f_hz=50).skipped)
+    # a redraft cannot tell a 50 the user typed from one the first draft assumed, so it names where it is from
+    kept = [s for s in draft_campus(_feeder(50), f_hz=50).skipped if "f_hz" in s]
+    assert kept == ["f_hz 50 kept from the campus file (no frequency on the network)"]
 
 
 @pytest.mark.parametrize("stated", [False, True])
