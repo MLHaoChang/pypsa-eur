@@ -459,52 +459,55 @@ def test_a_windows_edit_leaves_every_study_basis_as_it_was(tmp_path):
 # ── Hours on the network's snapshots (GK A (55) M3) ───────────────────────
 
 
+def _hoy(idx):
+    return R._step_starts(idx, np.ones(len(idx)))[0]
+
+
 def test_hour_of_year_counts_from_1_january():
     idx = pd.date_range("2030-01-01", periods=8760, freq="h")
-    assert (R.hour_of_year(idx) == np.arange(8760)).all()
+    assert (_hoy(idx) == np.arange(8760)).all()
 
 
 def test_a_mid_year_start_maps_by_timestamp_not_by_index():
     idx = pd.date_range("2030-07-01", periods=3, freq="h")
-    assert R.hour_of_year(idx).tolist() == [4344, 4345, 4346]
+    assert _hoy(idx).tolist() == [4344, 4345, 4346]
 
 
 def test_a_two_year_horizon_repeats_each_window():
     idx = pd.date_range("2030-01-01", periods=2 * 8760, freq="h")
-    hoy = R.hour_of_year(idx)
+    hoy = _hoy(idx)
     assert (hoy[:8760] == hoy[8760:]).all()
 
 
 def test_29_february_reads_as_28_february():
     leap = pd.date_range("2028-02-28", periods=72, freq="h")
-    hoy = R.hour_of_year(leap)
+    hoy = _hoy(leap)
     feb28 = (31 + 27) * 24
     assert hoy[:24].tolist() == list(range(feb28, feb28 + 24))
     assert hoy[24:48].tolist() == list(range(feb28, feb28 + 24))  # Feb 29
     assert hoy[48] == feb28 + 24  # 1 March, as in a common year
     common = pd.date_range("2030-03-01", periods=1, freq="h")
-    assert R.hour_of_year(common)[0] == hoy[48]
+    assert _hoy(common)[0] == hoy[48]
 
 
 @pytest.mark.parametrize(
     "idx",
     [
-        pd.date_range("2030-01-01", periods=4, freq="2h"),
         pd.DatetimeIndex(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"]),
         pd.RangeIndex(4),
         pd.DatetimeIndex([]),
     ],
 )
-def test_snapshots_that_are_not_contiguous_hours_refuse(idx):
+def test_snapshots_with_a_gap_or_without_dates_refuse(idx):
     with pytest.raises(M.MaintenanceError) as e:
-        R.hour_of_year(idx)
+        _hoy(idx)
     assert _kind(e) == "mw_horizon_not_hourly"
 
 
 def test_a_multi_period_index_reads_its_timesteps():
     ts = pd.date_range("2030-01-01", periods=3, freq="h")
     idx = pd.MultiIndex.from_arrays([[2030] * 3, ts])
-    assert R.hour_of_year(idx).tolist() == [0, 1, 2]
+    assert _hoy(idx).tolist() == [0, 1, 2]
 
 
 # ── The fleet (GK A (55) E4/E6) ────────────────────────────────────────────
@@ -514,12 +517,13 @@ def test_a_multi_period_index_reads_its_timesteps():
 class _Inputs:
     units: tuple
     residual: np.ndarray
+    weights: np.ndarray
     planned_out: tuple = field(default=())
 
 
 def _fleet(hours=48):
     units = tuple(SimpleNamespace(name=n) for n in ("genset_1", "genset_2"))
-    return _Inputs(units, np.zeros(hours))
+    return _Inputs(units, np.zeros(hours), np.ones(hours))
 
 
 def _snaps(hours=48, start="2030-01-01"):

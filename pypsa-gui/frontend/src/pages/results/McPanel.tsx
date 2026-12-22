@@ -434,6 +434,13 @@ export function McPanel() {
     queryFn: () => resultsApi.getElccCandidates(),
     enabled: open,
   })
+  // Said before the run (E4-10): how often the saved maintenance windows make it simulate. The editor's own query.
+  const { data: maintenance } = useQuery({
+    queryKey: nk(currentProject, 'results', 'fmeca', 'maintenance'),
+    queryFn: () => resultsApi.getMaintenance(),
+    enabled: open,
+    retry: false,
+  })
   const candidates = candidatePayload?.assets ?? []
   const maxAssets = candidatePayload?.max_assets ?? 0
   const assets = selectedAssets(candidates, selected)
@@ -497,6 +504,9 @@ export function McPanel() {
           </p>
 
           <ReliabilityGoalSummary testId="mc-goal" items={['target', 'mc_budget']} mcBudget={result?.draws ?? null} />
+          {maintenance?.simulation_note && (
+            <p className="text-[10.5px]" data-testid="mc-maintenance-note">Maintenance windows: {maintenance.simulation_note}</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => run.mutate()} disabled={running}
@@ -695,6 +705,11 @@ export function McPanel() {
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
+                </span>
+              )}
+              {result?.maintenance && (
+                <span data-testid="mc-maintenance-summary" className="text-[10px] text-muted self-end">
+                  {result.maintenance.summary}.
                 </span>
               )}
               {m.converged === false && (

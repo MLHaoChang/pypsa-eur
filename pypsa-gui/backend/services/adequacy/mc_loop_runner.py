@@ -227,6 +227,13 @@ def start_mc(
         # outage; their bytes join the basis only when the file is there.
         inputs, maintenance_block, ram_inputs_basis = _maintenance(
             n, inputs, project_dir, ram_inputs_basis)
+        if inputs.planned_states and (assets or want_portfolio):
+            raise HTTPException(422, {
+                "error_kind": "mw_firm_credit_needs_full_year",
+                "message": "Firm credit with maintenance windows needs a full "
+                "modelled year. The modelled hours stand for the whole year, so "
+                "a window has no dates in them. Model a full year, or run the "
+                "simulation without firm credit."})
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -448,7 +455,9 @@ def start_mc(
     publish_study("mc", record, t)
     return {"status": "running", "draws": draws, "seed": seed, "goal_sources": goal_sources,
             "cov_target": cov_target, "elcc_assets": len(assets),
-            "elcc_portfolio": want_portfolio}
+            "elcc_portfolio": want_portfolio,
+            **({"maintenance_runs": maintenance_block["runs"]}
+               if maintenance_block.get("runs") else {})}
 
 
 def _with_common_cause(goal: dict | None, block: dict) -> dict | None:

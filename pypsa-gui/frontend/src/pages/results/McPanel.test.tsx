@@ -33,7 +33,7 @@ vi.mock('../../api/simulation', async (importOriginal) => {
       ...actual.resultsApi,
       getMc: vi.fn(), startMc: vi.fn(), getElccCandidates: vi.fn(),
       abortMc: vi.fn(),
-      getAdequacy: vi.fn(), getCopt: vi.fn(),
+      getAdequacy: vi.fn(), getCopt: vi.fn(), getMaintenance: vi.fn(),
     },
   }
 })
@@ -188,6 +188,7 @@ beforeEach(() => {
   vi.mocked(resultsApi.startMc).mockReset().mockResolvedValue({ status: 'running' })
   vi.mocked(resultsApi.getAdequacy).mockReset().mockResolvedValue(null as never)
   vi.mocked(resultsApi.getCopt).mockReset().mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getMaintenance).mockReset().mockResolvedValue({ windows: [] } as never)
   vi.mocked(resultsApi.getElccCandidates).mockReset().mockResolvedValue(CANDIDATES)
 })
 
@@ -203,6 +204,18 @@ async function openPanel() {
   await user.click(await screen.findByTestId('mc-toggle'))
   return user
 }
+
+describe('maintenance windows on hours that stand for the year (E4-10)', () => {
+  it('says before the run how often it simulates, and nothing without the note', async () => {
+    await openPanel()
+    expect(screen.queryByTestId('mc-maintenance-note')).toBeNull()
+    cleanup()
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue({ simulation_note: 'The simulation runs up to 3 times.' } as never)
+    await openPanel()
+    expect((await screen.findByTestId('mc-maintenance-note')).textContent)
+      .toBe('Maintenance windows: The simulation runs up to 3 times.')
+  })
+})
 
 // ── pure helpers ────────────────────────────────────────────────────────────
 
