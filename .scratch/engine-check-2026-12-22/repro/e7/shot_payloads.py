@@ -29,7 +29,7 @@ def both(n, cfg):
 
 out = {}
 n, c = load("eh_h2_hub")
-lk = C.site_view(n, c)[0].import_links
+lk = C.screened_scope(n, c)[0].import_links
 print(lk, n.links.loc[lk, ["eh_role", "carrier"]].values)
 out["counted"] = both(n, c)
 n, c = load("eh_h2_hub")
@@ -65,6 +65,14 @@ n.add(
 out["unmarked"] = both(n, c)
 n, c = load("eh_datacenter_staged")
 out["years"] = both(n, c)
+# The most sentences a real case shows: a data centre behind a grid whose units
+# can fail, and a second grid cable that nobody marked.
+n, c = load("eh_datacenter")
+tie = C.screened_scope(n, c)[0].import_links[0]
+n.add("Bus", "second_grid", carrier="AC")
+n.add("Generator", "second_grid_supply", bus="second_grid", p_nom=500, carrier="grid")
+n.add("Link", "second_cable", bus0="second_grid", bus1=n.links.at[tie, "bus1"], p_nom=40.5, carrier="AC")
+out["longest"] = both(n, c)
 for k, v in out.items():
     m = v["copt"]
     print(
@@ -75,7 +83,7 @@ for k, v in out.items():
             m["metrics"]["eue_mwh"],
             m["metrics"]["horizon_years"],
             m["fleet"]["units"],
-            [s["text"] for s in m["site"]["statements"]],
+            [s["text"] for s in m["scope"]["statements"]],
         ),
     )
 json.dump(
