@@ -272,6 +272,15 @@ def test_load_growth_per_carrier_is_studied_as_solved_and_named(tmp_path):
     assert loads.loc[loads.bus == bus, "p_mw"].tolist()[3:6] == pytest.approx((stated[first].loc[2040] * 1.05).tolist())
 
 
+def test_losses_turned_off_and_solved_again_leave_none_behind(tmp_path):
+    n = _three_hours()
+    n.transformers["r"] = 0.01
+    _, _, lossy = _solved_by_the_app(n, tmp_path, transmission_losses=True)
+    _, _, record = _solved_by_the_app(n, tmp_path)
+    assert lossy["balance"]["checked"] is True and record["notes"] == []
+    assert record["balance"]["checked"] is True and abs(record["balance"]["largest_gap_mw"]) < 0.01
+
+
 def test_the_balance_reads_the_solve_after_an_ac_power_flow(tmp_path):
     """The flow's own losses and slack output stay out of the saved dispatch."""
     n = _three_hours()

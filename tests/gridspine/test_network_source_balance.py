@@ -292,6 +292,19 @@ def test_a_missing_loss_value_is_a_gap(grid, lossy):
         tables_from_network(n, *grid)
 
 
+@pytest.mark.parametrize("left", ["old values", "all NaN"])
+def test_a_later_solve_without_losses_has_none(left, grid, lossy):
+    n = lossy
+    _again(n)
+    assert n.lines_t.loss.max().max() > 1.0  # what makes it a trap
+    if left == "all NaN":  # as the app clears it
+        for branches in (n.lines_t, n.transformers_t):
+            branches.loss = branches.loss * np.nan
+    balance = tables_from_network(n, *grid)[2]["balance"]
+    assert balance["checked"] is True
+    assert balance["largest_gap_mw"] == pytest.approx(0.0, abs=0.01)
+
+
 @pytest.mark.parametrize("bus_table", ["kept", "emptied"])
 def test_the_losses_do_not_come_from_the_bus_balance(bus_table, grid, lossy):
     """
@@ -492,6 +505,21 @@ def test_growth_skips_the_hours_without_stated_demand(grid, grown):
         tables_from_network(n, *grid)
 
 
+def test_a_growth_factor_of_zero_is_refused_as_one(grid, grown):
+    grown.loads_t.p.loc[[2040], "LD_BUS_16"] = 0.0
+    with pytest.raises(
+        ContractError, match="growth factor for the period is 0.*above 0"
+    ):
+        tables_from_network(grown, *grid)
+
+
+def test_a_small_growth_is_named_with_its_digits(grid, grown):
+    grown.loads_t.p.loc[[2040]] /= 1.2 / 1.00002
+    grown.generators_t.p.loc[[2040]] /= 1.2 / 1.00002
+    notes = tables_from_network(grown, *grid)[2]["notes"]
+    assert "solved with 1.00002 times" in notes[0]
+
+
 def test_one_edited_hour_in_a_grown_period_is_refused(grid, grown):
     n = grown
     n.loads_t.p_set.loc[(2040, 2), "LD_BUS_16"] += 40.0
@@ -608,6 +636,7 @@ def test_quiet_elements_reach_manifest_ledger_status_and_a_reuse(solve, tmp_path
     assert stage_status(tmp_path / "first")["source_notes"] == source["notes"]
     # a reuse carries them, also from a source that lost its manifest
     (tmp_path / "first" / "manifest.json").unlink()
+    assert stage_status(tmp_path / "first")["source_notes"] == source["notes"]
     second = _study(tmp_path / "second", from_dispatch=tmp_path / "first")[
         "dispatch_source"
     ]

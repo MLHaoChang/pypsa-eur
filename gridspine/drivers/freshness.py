@@ -164,6 +164,11 @@ def write_record(outdir, config, inputs: dict | None = None) -> None:
             staged.unlink()
 
 
+#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances and what the
+#: source project had that they do not carry. It holds both digests, so a record
+#: left by another run is never read as this pair's.
+BALANCE_JSON = "dispatch_balance.json"
+
 #: The previous run's summary artifacts: the dispatch a resume would reuse,
 #: and every stage's completion signal that `drivers.status` reads before the
 #: per-hour files. Removing them makes every stage after `ingest` read
@@ -171,6 +176,7 @@ def write_record(outdir, config, inputs: dict | None = None) -> None:
 SUPERSEDED_ARTIFACTS = (
     "dispatch.csv",
     "loads.csv",
+    BALANCE_JSON,
     "metrics.csv",
     "selected.csv",
     "manifest.json",
@@ -189,8 +195,8 @@ def begin_run(outdir, config) -> None:
     previous record differs (or there is none to say), the previous run's
     summary artifacts go first. A rerun of the same inputs keeps them: it
     computes the same tables. A run whose `from_dispatch` IS this directory
-    keeps `dispatch.csv` and `loads.csv`, since they are its input, and loses
-    the rest.
+    keeps `dispatch.csv` and `loads.csv`, since they are its input, with their
+    balance record, and loses the rest.
     """
     out = Path(outdir)
     inputs = run_inputs(config)
@@ -202,7 +208,7 @@ def begin_run(outdir, config) -> None:
         for name in SUPERSEDED_ARTIFACTS:
             # A run reading its own directory's tables keeps them: they are
             # its input. Everything after them still goes (GK A P07-8).
-            if own_source and name in _DISPATCH_FILES:
+            if own_source and name in (*_DISPATCH_FILES, BALANCE_JSON):
                 continue
             (out / name).unlink(missing_ok=True)
     write_record(out, config, inputs)

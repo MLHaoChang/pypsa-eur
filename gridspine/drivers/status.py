@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridspine.drivers.freshness import BALANCE_JSON
 from gridspine.drivers.freshness import compare as _compare_inputs
 from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
 from gridspine.drivers.year_study import REASON_SEP, STAGES
@@ -126,6 +127,18 @@ def _live_record(outdir: Path) -> dict:
         }
     except (KeyError, TypeError, ValueError):
         return {}
+
+
+def _source_notes(outdir, manifest: dict) -> list:
+    """From the manifest; for a run that has none yet, or failed before it, from
+    the record the dispatch stage left beside its tables."""
+    source = manifest.get("dispatch_source")
+    if not manifest:
+        try:
+            source = json.loads((Path(outdir) / BALANCE_JSON).read_text())
+        except (OSError, ValueError):
+            pass
+    return list((source or {}).get("notes", []))
 
 
 def stage_status(outdir, inputs: dict | None = None) -> dict:
@@ -235,7 +248,7 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
         "bundles": {str(h): p.name for h, p in _bundles(outdir).items()},
         "stages": stages,
         # What the dispatch leaves out of, or changes from, its source: one sentence each.
-        "source_notes": list((manifest.get("dispatch_source") or {}).get("notes", [])),
+        "source_notes": _source_notes(outdir, manifest),
         # Spec stage 6 (increment 6): per bundle hour, whether the engineer's
         # PowerFactory export has been read back and how it did — the short
         # form; `drivers.readback.readback_status` has the whole summary.

@@ -34,7 +34,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from gridspine.drivers.freshness import read_record
+from gridspine.drivers.freshness import BALANCE_JSON, read_record
 from gridspine.drivers.planning import CASE39_F_HZ
 from gridspine.drivers.planning import LEDGER as PLANNING_LEDGER
 from gridspine.drivers.progress import NULL_PROGRESS
@@ -271,12 +271,6 @@ def dispatch_year(outdir, hours: int = 8760, window: int = 168, overlap: int = 2
 
 def _sha256(path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances and what the
-#: source project had that they do not carry. It holds both digests, so a record
-#: left by another run is never read as this pair's.
-BALANCE_JSON = "dispatch_balance.json"
 
 
 def _table_gap(dispatch, loads) -> dict:

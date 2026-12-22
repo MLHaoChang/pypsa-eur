@@ -795,7 +795,7 @@ def _solved_demand(n: pypsa.Network) -> tuple:
                 ratio = (d[s != 0] / s[s != 0]).median()  # NaN when nothing is stated
                 if ratio > 0 and ((ratio - 1) * s).abs().max() > DEMAND_TOL_MW:
                     expected.loc[[period], name] *= ratio
-                    grown.setdefault((period, f"{ratio:.4g}"), []).append(str(name))
+                    grown.setdefault((period, f"{ratio:.7g}"), []).append(str(name))
 
     off = (solved - expected).abs()
     bad = ~(off <= DEMAND_TOL_MW)  # a NaN is a difference
@@ -805,12 +805,21 @@ def _solved_demand(n: pypsa.Network) -> tuple:
         name, s, d = str(solved.columns[col]), stated.iat[hour, col], solved.iat[hour, col]
         ratio = f", {d / s:.4g} times that" if s else ""
         others = int(bad.any().sum()) - 1
+        period = n.snapshots[hour][0] if n.has_investment_periods else None
+        if period is not None and s and not solved[name].loc[period].any():
+            cause = (
+                "it was edited after the solve, or its growth factor for the period is 0, "
+                "which the study cannot carry"
+            )
+            remedy = "Set a factor above 0 if there is one, solve the project again and save it."
+        else:
+            cause, remedy = "it was edited after the solve", "Solve the project again and save it."
         refusal = ContractError(
-            "the project's demand is not the demand it was solved with, so it was edited after "
-            f"the solve: load '{name}' states {s:.4g} MW at {hour_label(n, hour)} and was solved "
+            f"the project's demand is not the demand it was solved with, so {cause}"
+            f": load '{name}' states {s:.4g} MW at {hour_label(n, hour)} and was solved "
             f"with {d:.4g} MW{ratio}"
             + (f" ({others} more load(s) differ)" if others else "")
-            + ". Solve the project again and save it."
+            + f". {remedy}"
         )
         refusal.element_ids = [str(c) for c in solved.columns[bad.any()]]
         raise refusal
@@ -829,25 +838,36 @@ def _grid_losses(n: pypsa.Network, net) -> tuple:
     does not depend on generation or load. Not from `p0 + p1`: PyPSA (1.1.2)
     adds the losses of Lines there and not those of Transformers. Not from
     `buses_t.p` either: that is generation minus load, so it closes every gap.
+    A later solve without losses leaves the series behind: all NaN when the app
+    cleared it, the old values otherwise. The flows of Lines then show none, and
+    neither does the series count.
     `known` is False when the flows show losses that no `loss` series records.
     An AC power flow leaves the same trace, and has replaced the dispatch: its
     losses count as a gap.
     """
     on_grid = _ac_grid(n, net)
-    losses, across = np.zeros(len(n.snapshots)), np.zeros(len(n.snapshots))
-    recorded = ac_flow = False
-    for component in ("Line", "Transformer"):
-        c = n.c[component]
-        mine = c.static.index[c.static["bus0"].isin(on_grid)]
+    none = np.zeros(len(n.snapshots))
 
-        def total(attr):
-            return _solved(n, component, attr)[mine].sum(axis=1, skipna=False).to_numpy()
+    def total(component, attr):
+        static = n.c[component].static
+        mine = static.index[static["bus0"].isin(on_grid)]
+        return _solved(n, component, attr)[mine].sum(axis=1, skipna=False).to_numpy()
 
-        losses += total("loss")
-        across += total("p0") + total("p1")
-        recorded |= not c.dynamic.get("loss", pd.DataFrame()).empty
-        ac_flow |= bool(_solved(n, component, "q0").to_numpy().any())
-    known = recorded or ac_flow or bool(np.abs(across).max(initial=0.0) <= BALANCE_TOL_MW)
+    def lost(mw):
+        return bool(np.abs(mw).max(initial=0.0) > BALANCE_TOL_MW)
+
+    branches = ("Line", "Transformer")
+    loss = {
+        c: total(c, "loss")
+        for c in branches
+        if n.c[c].dynamic.get("loss", pd.DataFrame()).notna().to_numpy().any()
+    }
+    across = {c: total(c, "p0") + total(c, "p1") for c in branches}
+    if lost(loss.get("Line", none)) and not lost(across["Line"]):
+        return none, True  # an earlier solve's
+    losses = sum(loss.values(), none)
+    ac_flow = any(_solved(n, c, "q0").to_numpy().any() for c in branches)
+    known = bool(loss) or ac_flow or not lost(sum(across.values()))
     return losses, known
 
 
