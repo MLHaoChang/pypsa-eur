@@ -16,7 +16,7 @@ def quoted(value) -> str:
     try:
         text = repr(value)
     except (ValueError, RecursionError):  # an int too long to print, or nested too deep
-        return f"a {type(value).__name__} that cannot be printed"
+        return f"({type(value).__name__}, cannot be printed)"
     if len(text) <= QUOTED_CHARS + 2:  # a 64-digit hash and its quotes
         return text
     return f"{text[:QUOTED_CHARS]}... ({type(value).__name__}, {len(text)} characters)"

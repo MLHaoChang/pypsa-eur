@@ -133,6 +133,8 @@ PACK_VERSION = "1"
 BATTERY_JSON = "battery.json"
 #: the manifest's ``system_cases`` and ``dispatch_points``, repeated as a hashed file
 SYSTEM_JSON = "system_cases.json"
+#: the pack's .dyr as the system scripts read it
+SYSTEM_DYR = "dispatch_points.dyr"
 MANIFEST = "manifest.json"
 RESULTS_NOTE = (
     f"Each run_<case>.py writes <case>.out, <case>.csv and <case>.status.txt under "
@@ -398,6 +400,16 @@ def _other(c) -> str:
     return next(corner for corner in GRID_CORNERS if corner != c.grid_corner)
 
 
+def _not_run(c) -> dict | None:
+    """The grid corner ``c``'s event is not run at, with the reason; None when a case runs there."""
+    why = (
+        f"{c.kind} runs at one corner, see its note"
+        if c.kind in ONE_CORNER
+        else c.other_corner_not_run
+    )
+    return {"grid_corner": _other(c), "not_run": why} if why else None
+
+
 def check_system_request(
     campus,
     case,
@@ -475,7 +487,7 @@ def check_system_request(
         _write_dispatch_raw(
             point, label, os.devnull, case, xdpp
         )  # its own refusals, now
-    cases = check_cases(cases, dyr=f"{case}.dyr", ids=ids)
+    cases = check_cases(cases, dyr=SYSTEM_DYR, ids=ids)
     records = machine_records(campus.net)
     following = set(_following(campus, records))
     recorded = _dyr_heads(sync_lines) | {
@@ -523,7 +535,9 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
             "gensets": [dataclasses.asdict(g) for g in point.gensets],
             "not_held": not_held(point.campus, xdpp) + whole_gensets(point),
         }
-    written = write_system_scripts(cases, out, dyr=dyr, ids=ids)
+    # the pack's .dyr under a fixed name: its own holds the campus's, which stays out of a script
+    (out / SYSTEM_DYR).write_bytes((out / dyr).read_bytes())
+    written = write_system_scripts(cases, out, dyr=SYSTEM_DYR, ids=ids)
     rows = {
         c.case_id: _case_row(
             c,
@@ -534,7 +548,8 @@ def _write_system(out, cases, dispatch_points, ids, dyr, title, xdpp) -> tuple:
         )
         for c in cases
     }
-    new = [*ids, *(f for names in written.values() for f in names), SYSTEM_JSON]
+    new = [*ids, *(f for names in written.values() for f in names)]
+    new += [SYSTEM_DYR, SYSTEM_JSON]
     return new, {"dispatch_points": points, "system_cases": rows}
 
 
@@ -609,9 +624,7 @@ def _case_row(c, out, point, campus, ids) -> dict:
         ],
         "outputs": case_outputs(c),
         "grid_corner": c.grid_corner,
-        "other_corner": {"grid_corner": _other(c), "not_run": c.other_corner_not_run}
-        if c.other_corner_not_run
-        else None,
+        "other_corner": _not_run(c),
         "grid": [
             dataclasses.asdict(g) | {"z1_pu": list(g.z1_pu)}
             for g in case_grids(c, ids[c.raw])
@@ -959,7 +972,7 @@ def _system_readme(m) -> list:
     lines = [
         "## System-event cases",
         "",
-        f"Each case runs on its own dispatch point's RAW with the pack's .dyr. Its script "
+        f"Each case runs on its own dispatch point's RAW with `{SYSTEM_DYR}`, the pack's .dyr under a fixed name. Its script "
         f"writes under `{RESULTS_DIR}/`; no check of the test battery judges these results.",
         "",
         "| Case | Kind | RAW | Grid corner | Target | Parameters | Channels | Assumed inputs |",

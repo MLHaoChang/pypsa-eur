@@ -73,6 +73,14 @@ def _bundle(tmp_path, cases, dispatch=None, camp=None):
     )
 
 
+def test_half_a_request_is_refused_before_a_copy(tmp_path, monkeypatch):
+    camp = build_campus(_gfl_bess())
+    _no_copy(monkeypatch)
+    for kw in ({"dispatch_rows": {"p": hour_of()}}, {"system_cases": [sys_case()]}):
+        with pytest.raises(ContractError, match="together, or neither"):
+            CB.export_campus_bundle(tmp_path / "b", camp, rows(), "h18", **kw)
+
+
 def _no_copy(monkeypatch):
     def copied(*_a, **_k):
         raise AssertionError("the network was copied before the caps were checked")
@@ -359,7 +367,9 @@ def test_only_a_playback_has_a_source_and_it_must():
 
 
 def test_a_sample_past_the_sources_window_is_refused():
-    with pytest.raises(ContractError, match=r"playback\[2\]: the last sample at 0.04 s"):
+    with pytest.raises(
+        ContractError, match=r"playback\[2\]: the last sample at 0.04 s"
+    ):
         sys_case("load_playback", source=source(length_s=0.03))
     sys_case("load_playback", source=source(length_s=0.05))
 
@@ -414,9 +424,7 @@ def test_the_run_writes_the_cases_from_its_own_hours_and_they_read_back(tmp_path
 
 def _tree(root):
     return {
-        str(f.relative_to(root)): f.read_bytes()
-        for f in root.rglob("*")
-        if f.is_file()
+        str(f.relative_to(root)): f.read_bytes() for f in root.rglob("*") if f.is_file()
     }
 
 
@@ -490,6 +498,29 @@ def test_a_request_for_no_bundle_is_refused(tmp_path, system, why):
         D.psse_campus(_run(tmp_path), system=system)
 
 
+def test_only_the_playback_of_another_solve_is_left_out(tmp_path):
+    run = _run(tmp_path)
+    kept = _request()
+    old = source(period=2030, hour=1, network_sha256=SOLVE)
+    stale = _request(
+        [
+            sys_case("load_step", point="a"),
+            sys_case("load_playback", point="b", source=old),
+        ]
+    )
+    alone = _request([stale.cases[1]], {"b": (2030, 1)})
+    system, reasons = D.current_cases(run, {(2030, 0): stale, (2030, 2): kept})
+    assert system[2030, 2] == dataclasses.replace(kept, cases=tuple(kept.cases))
+    assert [c.case_id for c in system[2030, 0].cases] == ["sys_load_step"]
+    assert system[2030, 0].points == {"a": (2030, 0)}
+    (why,) = reasons
+    assert "sys_load_playback of (2030, 0): its series is of another solve" in why
+    assert [b.path.name for b in D.psse_campus(run, system=system)]
+    assert D.current_cases(run, {(2030, 0): alone}) == ({}, reasons)
+    with pytest.raises(ContractError, match="more than 24"):
+        D.current_cases(run, {(2030, 0): _request(_endless())})
+
+
 def test_the_runs_own_caps_hold_over_all_bundles(tmp_path, monkeypatch):
     run = _run(tmp_path)
     _no_copy(monkeypatch)
@@ -521,9 +552,9 @@ def test_a_stop_between_two_packs_keeps_the_earlier_ones(tmp_path):
 
 
 def test_no_name_of_the_campus_reaches_a_script(tmp_path):
-    evil = "x'\"\"\"\n"
-    s = copy.deepcopy(_gfl_bess())
-    camp = build_campus(s)
+    """Through the export itself, the campus's own name (its files' names) included."""
+    evil = 'x\'"""\n'
+    camp = build_campus(_gfl_bess())
     net = copy.deepcopy(camp.net)
     r = rows()
     # every unit and element name of the campus, renamed after the build
@@ -535,7 +566,9 @@ def test_no_name_of_the_campus_reaches_a_script(tmp_path):
     island = camp.island | {
         "units": {renamed[u]: b for u, b in camp.island["units"].items()}
     }
-    camp = dataclasses.replace(camp, net=net, units=units, params=params, island=island)
+    camp = dataclasses.replace(
+        camp, name=evil, net=net, units=units, params=params, island=island
+    )
     r["unit_id"] = r["unit_id"].replace(renamed)
     cases = [
         sys_case("load_step"),
@@ -545,17 +578,25 @@ def test_no_name_of_the_campus_reaches_a_script(tmp_path):
         sys_case("islanding"),
         sys_case("bess_trip"),
     ]
-    point = PP.DispatchPoint(*HOURS["peak"], SOLVE, camp, ())
-    CB.apply_hour(camp, r)
+    point = CB._dispatch_point(camp, hour_of(r))
+    lines, *_ = CB._draft_records(point.campus)
     ids = {"dp_peak.raw": SC.dispatch_ids(point.campus, "peak")}
-    SC.write_system_scripts(cases, tmp_path, dyr="p.dyr", ids=ids)
+    (tmp_path / "own.dyr").write_text("".join(lines))
+    PP._write_system(tmp_path, cases, {"peak": point}, ids, "own.dyr", "t", {})
     scripts = sorted(tmp_path.glob("*.py"))
     assert len(scripts) == 6
     for f in scripts:
         text = f.read_text()
-        assert "x'" not in text and '"""\n' not in text.split('"""', 2)[-1]
-        assert "DC_LOAD" not in text
+        assert "x'" not in text and "DC_LOAD" not in text and "own" not in text
+        assert f"'{PP.SYSTEM_DYR}'" in text
         compile(text, f.name, "exec")
+
+
+def test_the_packs_own_dyr_is_the_one_the_scripts_read(tmp_path):
+    pack, m = _pack(_bundle(tmp_path, [sys_case()]))
+    (own,) = [n for n in m["files"] if n.endswith(".dyr") and n != PP.SYSTEM_DYR]
+    assert m["files"][PP.SYSTEM_DYR] == m["files"][own]
+    assert own[:-4] not in (pack / "run_sys_unit_trip.py").read_text()
 
 
 @pytest.fixture(scope="module")
@@ -598,16 +639,19 @@ def _strip(m, *, also=()):
 
 def test_a_pack_stripped_of_its_system_cases_is_refused(fresh):
     _edit(fresh, _strip)
-    with pytest.raises(ContractError, match="states no system cases, but the pack holds"):
+    with pytest.raises(
+        ContractError, match="states no system cases, but the pack holds"
+    ):
         read_manifest(fresh)
 
 
 @pytest.mark.parametrize(
     ("left", "also"),
     [
-        ("dp_peak.raw", ("run_sys_", "sys_")),
-        ("run_sys_load_playback.py", ("dp_", "sys_", "run_sys_load_step")),
-        ("sys_load_playback.playback.csv", ("dp_", "run_sys_")),
+        ("dp_peak.raw", ("run_sys_", "sys_", "dispatch_")),
+        ("dispatch_points.dyr", ("run_sys_", "sys_", "dp_")),
+        ("run_sys_load_playback.py", ("dp_", "sys_", "dispatch_", "run_sys_load_step")),
+        ("sys_load_playback.playback.csv", ("dp_", "run_sys_", "dispatch_")),
     ],
 )
 def test_one_file_left_over_is_enough(fresh, left, also):
@@ -618,7 +662,7 @@ def test_one_file_left_over_is_enough(fresh, left, also):
 
 
 def test_the_file_beside_the_manifest_is_enough_and_a_clean_pack_reads(fresh):
-    every = ("dp_", "run_sys_", "sys_")
+    every = ("dp_", "run_sys_", "sys_", "dispatch_")
     _edit(fresh, lambda m: _strip(m, also=every))
     with pytest.raises(ContractError, match="the pack holds 'system_cases.json'"):
         read_manifest(fresh)
@@ -796,7 +840,7 @@ def test_a_refusal_never_quotes_a_whole_value(fresh, tmp_path):
     assert len(str(exc.value)) < 300
     assert quoted("ab" * 32) == repr("ab" * 32)  # a hash is quoted whole
     assert len(quoted("a" * (QUOTED_CHARS + 1))) < 120
-    assert quoted(10**5000) == "a int that cannot be printed"
+    assert quoted(10**5000) == "(int, cannot be printed)"
 
 
 # --- the grid ---------------------------------------------------------------------------

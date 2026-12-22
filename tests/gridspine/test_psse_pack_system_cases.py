@@ -416,7 +416,7 @@ def test_each_dispatch_point_has_its_own_raw_of_its_own_hour(exported):
     for c in CASES:
         text = (pack / f"run_{c.case_id}.py").read_text()
         assert f"RAW = os.path.join(HERE, 'dp_{c.dispatch_point}.raw')" in text
-        assert f"DYR = os.path.join(HERE, '{b.path.name}.dyr')" in text
+        assert f"DYR = os.path.join(HERE, '{PP.SYSTEM_DYR}')" in text
 
 
 def test_the_manifest_binds_case_raw_and_playback(exported):
@@ -503,8 +503,12 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert f"- fingerprint: `{CHAIN}`" in text
     for c in CASES:
         assert f"| `run_{c.case_id}.py` | {c.kind} | `{c.raw}` |" in text
-    assert "| `dp_peak.raw` | minimum | (3, '1') | none |" in text  # unit_trip: no parameters
-    assert "| bus_fault | `dp_peak.raw` | minimum | 3 | " in text  # one bus, not a tuple
+    assert (
+        "| `dp_peak.raw` | minimum | (3, '1') | none |" in text
+    )  # unit_trip: no parameters
+    assert (
+        "| bus_fault | `dp_peak.raw` | minimum | 3 | " in text
+    )  # one bus, not a tuple
     assert "PI 100 %, PY 0 %, QI 0 %, QY 100 %" in text
     assert "zero-order hold" in text and "clears by tripping (2, 3, '1')" in text
     assert m["system_cases"]["sys_load_playback"]["playback"]["sha256"] in text
@@ -513,8 +517,11 @@ def test_the_readme_states_the_cases_the_loads_and_what_is_not_held(exported):
     assert "only the minimum grid corner is run" in text  # TR2 stays: no island
     not_run = "| not run | unit_trip | `dp_peak.raw` | maximum | (3, '1') |"
     assert f"{not_run} {WHY} | | |" in text
-    assert "| not run | islanding |" not in text
-    assert "load DC_LOAD, period 2030 hour 3, 60 s from 600 s of the smoothing_run" in text
+    row = "| not run | islanding | `dp_peak.raw` | maximum | (1, 2, '1') |"
+    assert f"{row} islanding runs at one corner, see its note | | |" in text
+    assert (
+        "load DC_LOAD, period 2030 hour 3, 60 s from 600 s of the smoothing_run" in text
+    )
     assert "first sample +1.5 MW" in text
     assert "replaces the RAW's own grid impedance (0.15 pu)" in text
     z1 = "Sk'' 2000 MVA, R/X 0.12, c 1.1: Z1 = 0.00655299 + j0.0546082 pu on 100 MVA"
@@ -698,7 +705,9 @@ def test_a_bus_without_a_grid_source_refuses_the_dispatch_point(tmp_path, direct
     _refused(tmp_path, direct, why, points={"peak": at(camp)})
     camp = campus_at()
     camp.net.line.loc[:, "in_service"] = False
-    _refused(tmp_path, direct, r"supplies bus\(es\) \['MV2'\]", points={"peak": at(camp)})
+    _refused(
+        tmp_path, direct, r"supplies bus\(es\) \['MV2'\]", points={"peak": at(camp)}
+    )
 
 
 def test_a_unit_on_at_one_dispatch_point_and_off_at_the_other(tmp_path, direct):
@@ -706,7 +715,13 @@ def test_a_unit_on_at_one_dispatch_point_and_off_at_the_other(tmp_path, direct):
     hc, case, lines, grid = direct
     ok = [sys_case(case_id="a"), sys_case("load_step", case_id="b", point="night")]
     m = PP.write_psse_pack(
-        tmp_path / "ok", hc, case, lines, grid, system_cases=ok, dispatch_points=_points(points)
+        tmp_path / "ok",
+        hc,
+        case,
+        lines,
+        grid,
+        system_cases=ok,
+        dispatch_points=_points(points),
     )
     assert set(m["system_cases"]) == {"a", "b"}
     bad = [sys_case(case_id="a"), sys_case(case_id="b", point="night")]
@@ -763,7 +778,10 @@ def test_a_dispatch_point_at_another_frequency_is_refused(tmp_path, direct):
     camp = campus_at()
     camp.net.f_hz = 60.0
     _refused(
-        tmp_path, direct, "peak: its frequency records differ", points={"peak": at(camp)}
+        tmp_path,
+        direct,
+        "peak: its frequency records differ",
+        points={"peak": at(camp)},
     )
 
 
@@ -890,7 +908,10 @@ def test_a_name_the_pack_already_has_is_refused(tmp_path, direct):
 @pytest.mark.parametrize(
     "dispatch_rows, why",
     [
-        ([1], "dispatch_rows must map each dispatch point to its DispatchHour, got list"),
+        (
+            [1],
+            "dispatch_rows must map each dispatch point to its DispatchHour, got list",
+        ),
         (
             {"peak": hour_of(rows().iloc[1:])},
             "dispatch point peak: the hour has no row .*DC_LOAD",
@@ -1041,7 +1062,9 @@ def test_every_grid_source_in_service_is_set_and_no_other():
 def test_the_dispatch_points_leave_the_callers_campus_alone(tmp_path):
     camp = build_campus(_gfl_bess())
     before = camp.net.sgen.copy()
-    CB._dispatch_points(camp, {"peak": hour_of(), "night": hour_of(night_rows(), "night")})
+    CB._dispatch_points(
+        camp, {"peak": hour_of(), "night": hour_of(night_rows(), "night")}
+    )
     assert camp.net.sgen.equals(before)
 
 

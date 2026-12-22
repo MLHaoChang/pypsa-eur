@@ -2616,6 +2616,8 @@ def _run_cuts(run_dir: Path, should_stop=None) -> None:
 
 PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
+#: Why a run's packs lack system-event cases (DC 47); the key is there only then.
+SYSTEM_CASES_ERROR = "system_cases_error"
 
 
 def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None:
@@ -2639,7 +2641,7 @@ def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None
     ``system``. The campus job passes none yet (issue 28 builds the cases), and
     only code in the job may: no request, setting or file names a case. Cases
     that cannot be built or are refused never cost the study or its bundles:
-    the reason stands under ``"system_cases_error"`` and the packs are written
+    the reason stands under ``SYSTEM_CASES_ERROR`` and the packs are written
     without them. ``should_stop`` is asked before each bundle."""
     path = run_dir / PSSE_STATUS_FILE
     status = {}
@@ -2649,12 +2651,11 @@ def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None
             status = {"skipped": PSSE_NO_HOURS}
         else:
             plant = cs.load_run_campus(run_dir).plant
-            request, refused = _system_request(system)
+            request, reasons = _system_request(run_dir, system)
             branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
 
             def write(**kw) -> list:
                 """The bundles' names, without the system cases when those are refused."""
-                nonlocal refused
                 kw |= {"filter_branches": branches, "should_stop": should_stop}
                 if request is not None:
                     try:
@@ -2662,10 +2663,10 @@ def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None
                     except Stopped:
                         raise
                     except ContractError as exc:
-                        refused = str(exc)
+                        reasons.append(str(exc))
                     except Exception as exc:  # noqa: BLE001 (a fault of the packs themselves raises again below)
                         logger.warning("campus PSS/E system cases failed", exc_info=True)
-                        refused = f"the system cases could not be written ({type(exc).__name__})"
+                        reasons.append(f"the system cases could not be written ({type(exc).__name__})")
                 return [b.path.name for b in cs.psse_campus(run_dir, hours, **kw)]
 
             if plant is None:
@@ -2676,9 +2677,10 @@ def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None
                 if note is not None:
                     status["model_set_note"] = note
                 status = {"bundles": write(plant=plant, model_set=ms, variant=variant), **status}
-            if refused is not None:
-                logger.warning("campus PSS/E system cases not written: %s", refused)
-                status["system_cases_error"] = refused
+            if reasons:
+                logger.warning("campus PSS/E system cases not written: %s", "; ".join(reasons))
+                # The run's folder is the server's own: a user reads the file's name only.
+                status[SYSTEM_CASES_ERROR] = "; ".join(reasons).replace(f"{run_dir}{os.sep}", "")
             status.update(_filter_status(branches, record))
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
@@ -2686,16 +2688,21 @@ def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None
     path.write_text(json.dumps(status))
 
 
-def _system_request(system) -> tuple:
-    """``(system's request, None)``, or ``(None, why)`` when it cannot be built: it reads project files, so any
-    error of theirs is a reason in the status and never ends the study."""
+def _system_request(run_dir: Path, system) -> tuple:
+    """``(system's request, [why a case was left out])``; the request is None when it cannot be built: it reads
+    project files, so any error of theirs is a reason in the status and never ends the study. A playback of
+    another solve than this run's is left out alone (``cs.current_cases``)."""
+    if system is None:
+        return None, []
     try:
-        return (None if system is None else system()), None
+        return cs.current_cases(run_dir, system())
     except Stopped:
         raise
+    except ContractError as exc:
+        return None, [str(exc)]
     except Exception as exc:  # noqa: BLE001 (any content of a project file, by the docstring)
         logger.warning("campus PSS/E system cases not built", exc_info=True)
-        return None, f"the system cases could not be built ({type(exc).__name__})"
+        return None, [f"the system cases could not be built ({type(exc).__name__})"]
 
 
 #: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.
@@ -3310,7 +3317,7 @@ def psse_bundles(project) -> dict:
     than the last edit, and ``skipped``/``error`` when the run wrote none;
     ``PSSE_CITATION_KEYS`` (GC-04e) say which plant the packs hold and which
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
-    `control_settings_sheet`."""
+    `control_settings_sheet`; ``SYSTEM_CASES_ERROR`` is there only when system cases were left out."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS,
                        filter_missing=FILTER_NOT_IN_PSCAD)
     root = _psse_root(project)
@@ -3383,7 +3390,8 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
             "bundles": bundles, "skipped": status.get("skipped"), "error": status.get("error"),
             **{k: status.get(k) for k in extra},
             # What the bundles say of the filter design: the key only when there is a note.
-            **({"filter_note": note} if note else {})}
+            **({"filter_note": note} if note else {}),
+            **{k: status[k] for k in (SYSTEM_CASES_ERROR,) if k in status}}
 
 
 def psse_bundle_zip(project, name: str) -> tuple:

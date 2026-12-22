@@ -739,6 +739,28 @@ def _system_requests(system, hours) -> dict:
     return out
 
 
+def current_cases(run_dir, system) -> tuple:
+    """``(system, reasons)``: ``psse_campus``'s ``system`` without the playbacks whose series is of another solve
+    than this run's (the project was solved again since), each named with the reason. Every other case stays; a bundle over its caps is refused."""
+    from gridspine.handoff.psse_system_cases import check_caps
+
+    sha = json.loads(_require(Path(run_dir), CAMPUS_MANIFEST).read_text())["network_sha256"]
+    out, reasons = {}, []
+    for key, request in system.items():
+        cases = []
+        for c in check_caps(request.cases, request.points, f"bundle {key}"):
+            if c.source is None or c.source.network_sha256 == sha:
+                cases.append(c)
+            else:
+                reasons.append(f"system case {c.case_id} of {key}: its series is of another solve than this campus "
+                               "run; run the study again")
+        used = {c.dispatch_point for c in cases}
+        if cases:
+            out[key] = dataclasses.replace(request, cases=tuple(cases),
+                                           points={k: v for k, v in request.points.items() if k in used})
+    return out, reasons
+
+
 def _dispatch_hours(run_dir: Path, points, hourly) -> dict:
     """``{label: DispatchHour}`` of ``points`` from the run's own tables. An hour
     the run solved no load flow for, or whose load flow has no solution, is refused."""
@@ -785,9 +807,9 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     cases to those bundles' PSS/E packs; their dispatch points are read from this
     run's own tables. ``should_stop`` is asked before each bundle, and a True
     raises ``parallel.Stopped``, the previous ``psse/`` kept."""
-    from gridspine.static.parallel import Stopped
     from gridspine.handoff.campus_bundle import export_campus_bundle
     from gridspine.static.frequency import LEDGER
+    from gridspine.static.parallel import Stopped
 
     run_dir = Path(run_dir)
     if model_set is not None and variant is not None:

@@ -487,14 +487,14 @@ def _dispatch_point(campus, at) -> DispatchPoint:
     cold = cold_gensets(ruled, at.rows, at.unit_rows)
     sgen = hour_campus.net.sgen
     sgen.loc[sgen["name"].isin(cold), "in_service"] = False
-    p_mw, said = dict(zip(sgen["name"], sgen["p_mw"])), []
+    p_mw, several = dict(zip(sgen["name"], sgen["p_mw"])), []
     for u in gensets:
         unit = blocks[u]["values"].get("unit_mw") or 0.0
         if unit > 0:
             built = _fewest(float(campus.units.at[u, "p_mw"]), unit)
             running = 0 if u in cold else min(built, _fewest(p_mw[u], unit))
-            said.append(Genset(str(u), float(p_mw[u]), running, built, float(unit)))
-    return DispatchPoint(at.period, at.hour, at.network_sha256, _split_combined_cycle(hour_campus), tuple(said))
+            several.append(Genset(str(u), float(p_mw[u]), running, built, float(unit)))
+    return DispatchPoint(at.period, at.hour, at.network_sha256, _split_combined_cycle(hour_campus), tuple(several))
 
 
 def _fewest(p_mw, unit_mw) -> int:
@@ -534,8 +534,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     if dispatch_rows is not None and not isinstance(dispatch_rows, Mapping):
         raise ContractError(f"dispatch_rows must map each dispatch point to its DispatchHour, got "
                             f"{type(dispatch_rows).__name__}")
+    if (system_cases is None) != (dispatch_rows is None):
+        raise ContractError("campus bundle: give system_cases and their dispatch_rows together, or neither")
     if system_cases is not None:  # read twice below; the caps come before the first copy of the network
-        system_cases = check_caps(system_cases, dispatch_rows or {}, "campus bundle")
+        system_cases = check_caps(system_cases, dispatch_rows, "campus bundle")
     dispatch_points = None if dispatch_rows is None else _dispatch_points(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case

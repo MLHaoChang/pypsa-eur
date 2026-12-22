@@ -90,6 +90,7 @@ from gridspine.handoff.psspy_scripts import (
 )
 from gridspine.handoff.raw_writer import ZX_PU, fault_bypasses, raw_elements
 from gridspine.handoff.test_battery import (
+    _HASH,
     Thevenin,
     thevenin_impedances_ohm,
     voltage_factor,
@@ -228,8 +229,10 @@ def _fail(cid, msg):
 
 
 def capped(items, cap, what) -> tuple:
-    """``items`` as a tuple, refused when it holds more than ``cap``; at most
-    ``cap + 1`` are read, so an endless iterator refuses at once."""
+    """
+    ``items`` as a tuple, refused when it holds more than ``cap``; at most
+    ``cap + 1`` are read, so an endless iterator refuses at once.
+    """
     out = tuple(itertools.islice(items, cap + 1))
     if len(out) > cap:
         raise ContractError(f"{what}: more than {cap}")
@@ -278,7 +281,22 @@ ONE_CORNER = {
 }
 #: What a playback series was read from (``PlaybackSource.kind``).
 SOURCE_KINDS = ("hires_window", "smoothing_run")
-_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def _check_hour(of, what, *hashes) -> None:
+    """Refuse ``of`` when a named hash, its period or its hour is malformed."""
+    for name in hashes:
+        v = getattr(of, name)
+        if not isinstance(v, str) or not _HASH.fullmatch(v):
+            raise ContractError(
+                f"{what}: {name}: {quoted(v)} is not 64 lower-case hex digits"
+            )
+    for name in ("period", "hour"):
+        v = getattr(of, name)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ContractError(
+                f"{what}: {name}: {quoted(v)} is not a whole number of 0 or more"
+            )
 
 
 @dataclass(frozen=True)
@@ -308,14 +326,7 @@ class PlaybackSource:
 
         if not isinstance(self.kind, str) or self.kind not in SOURCE_KINDS:
             no("kind", f"is not one of {list(SOURCE_KINDS)}")
-        for name in ("digest", "network_sha256"):
-            v = getattr(self, name)
-            if not isinstance(v, str) or not _DIGEST.fullmatch(v):
-                no(name, "is not 64 lower-case hex digits")
-        for name in ("period", "hour"):
-            v = getattr(self, name)
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                no(name, "is not a whole number of 0 or more")
+        _check_hour(self, "playback source", "digest", "network_sha256")
         for name in ("start_s", "length_s", "dispatch_load_mw"):
             if not (_number(getattr(self, name)) and getattr(self, name) >= 0):
                 no(name, "is not a finite number of 0 or more")
@@ -459,9 +470,14 @@ class SystemCase:
         if self.kind in ONE_CORNER:
             corner, reason = ONE_CORNER[self.kind]
             if self.grid_corner != corner:
-                _fail(cid, f"grid_corner: {self.kind} runs at the {corner} corner only: {reason}")
+                _fail(
+                    cid,
+                    f"grid_corner: {self.kind} runs at the {corner} corner only: {reason}",
+                )
             if why:
-                _fail(cid, f"other_corner_not_run: {self.kind} has one corner: {reason}")
+                _fail(
+                    cid, f"other_corner_not_run: {self.kind} has one corner: {reason}"
+                )
 
     def _check_clear_branch(self):
         cid = self.case_id
@@ -626,7 +642,9 @@ def grid_source(machine: GridMachine, corner: str) -> GridSource:
     grid = Thevenin(label, float(sk_mva), 1.0 / float(r_over_x), c_kind=c_kind)
     kv, mbase = machine.kv, machine.mbase_mva
     z = thevenin_impedances_ohm(grid, kv)[0] * mbase / kv**2
-    if not (math.isfinite(z.real) and math.isfinite(z.imag) and z.real > 0 and z.imag > 0):
+    if not (
+        math.isfinite(z.real) and math.isfinite(z.imag) and z.real > 0 and z.imag > 0
+    ):
         raise ContractError(
             f"{machine.where}: {sk_col} {sk_mva!r} and {rx_col} {r_over_x!r} give a source "
             f"impedance of {z.real!r} + j{z.imag!r} pu, not two finite numbers > 0"
@@ -888,14 +906,16 @@ def dispatch_ids(campus, label) -> RawIds:
 
 @dataclass(frozen=True)
 class Genset:
-    """One genset of a dispatch point as its hour runs it (issue 89: the RAW
-    models every built unit as one machine)."""
+    """
+    One genset of a dispatch point as its hour runs it (issue 89: the RAW
+    models every built unit as one machine).
+    """
 
     unit: str
     p_mw: float
     running: int  # units that carry ``p_mw``, at the fewest
     built: int
-    unit_mw: float | None  # None when the campus states no unit size
+    unit_mw: float
 
 
 @dataclass(frozen=True)
@@ -912,17 +932,7 @@ class DispatchPoint:
     gensets: tuple  # a Genset per genset with a stated unit size
 
     def __post_init__(self):
-        for name in ("period", "hour"):
-            v = getattr(self, name)
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                raise ContractError(
-                    f"dispatch point: {name}: {quoted(v)} is not a whole number of 0 or more"
-                )
-        sha = self.network_sha256
-        if not isinstance(sha, str) or not _DIGEST.fullmatch(sha):
-            raise ContractError(
-                f"dispatch point: network_sha256: {quoted(sha)} is not 64 lower-case hex digits"
-            )
+        _check_hour(self, "dispatch point", "network_sha256")
 
 
 #: ``not_held`` handling: what PSS/E does with a value the RAW must fill

@@ -99,6 +99,8 @@ LEGACY_PACKS = {("pscad_emt", "1")}
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: the system cases' file (DC 47, ``psse_pack.SYSTEM_JSON``)
 SYSTEM_JSON = "system_cases.json"
+#: its .dyr (``psse_pack.SYSTEM_DYR``)
+SYSTEM_DYR = "dispatch_points.dyr"
 _ID = re.compile(r"[a-z0-9_]{1,64}")
 _NO_RAW = object()  # equal to no RAW name
 #: Channel-contract versions this reader knows.
@@ -163,7 +165,9 @@ def _read_object(path: Path) -> dict:
     try:
         doc = json.loads(text)
     except RecursionError:
-        raise ContractError(f"{path.name} does not parse: it is nested too deep") from None
+        raise ContractError(
+            f"{path.name} does not parse: it is nested too deep"
+        ) from None
     except ValueError as exc:  # not JSON, or a number too long
         raise ContractError(f"{path.name} does not parse: {exc}") from None
     if not isinstance(doc, dict):
@@ -224,8 +228,13 @@ def read_manifest(pack_dir) -> dict:
         )
     if SYSTEM_JSON in files or {"system_cases", "dispatch_points"} & set(manifest):
         # DC 47: only a pack written with system cases has any of them
-        if (pack, version) in LEGACY_PACKS:  # its files are not checked, and none has any
-            raise ContractError(f"{MANIFEST}: a {pack} version {version} pack has no system cases")
+        if (
+            pack,
+            version,
+        ) in LEGACY_PACKS:  # its files are not checked, and none has any
+            raise ContractError(
+                f"{MANIFEST}: a {pack} version {version} pack has no system cases"
+            )
         _check_system_cases(pack_dir, manifest)
     else:
         _refuse_stripped(pack_dir, pack, files)
@@ -249,9 +258,13 @@ def _refuse_stripped(pack_dir, pack, files) -> None:
     files = files if pack == "psse" else ()  # the only pack with system cases
     left = [n for n in files if n.endswith(".playback.csv")]
     left += [n for n in files if n.startswith("dp_") and n.endswith(".raw")]
+    left += [n for n in files if n == SYSTEM_DYR]
     scripts = [n for n in files if n.startswith("run_") and n.endswith(".py")]
     if scripts:
-        battery = {f"run_{c.case_id}.py" for c in cases_from_json(_text(pack_dir / BATTERY_JSON))}
+        battery = {
+            f"run_{c.case_id}.py"
+            for c in cases_from_json(_text(pack_dir / BATTERY_JSON))
+        }
         left += [n for n in scripts if n not in battery]
     if (pack_dir / SYSTEM_JSON).exists():
         left.append(SYSTEM_JSON)
@@ -297,11 +310,15 @@ def _check_system_cases(pack_dir, manifest) -> None:
         raws[p] = bound(where, e, "raw")
         for key, kind in zip(_POINT_KEYS, (int, int, str)):
             if type(e.get(key)) is not kind:
-                raise ContractError(f"{MANIFEST}: {where} states no {key}: {quoted(e.get(key))}")
+                raise ContractError(
+                    f"{MANIFEST}: {where} states no {key}: {quoted(e.get(key))}"
+                )
     for cid, case in cases.items():
         where = f"system case {_plain(cid)}"
         outputs = case.get("outputs") if isinstance(case, dict) else None
-        if not isinstance(outputs, list) or not all(isinstance(f, str) for f in outputs):
+        if not isinstance(outputs, list) or not all(
+            isinstance(f, str) for f in outputs
+        ):
             raise ContractError(f"{MANIFEST}: {where} is not a case entry")
         if case.get("grid_corner") not in ("minimum", "maximum"):
             raise ContractError(
@@ -309,7 +326,9 @@ def _check_system_cases(pack_dir, manifest) -> None:
                 "write the pack again"
             )
         if f"run_{cid}.py" not in files:
-            raise ContractError(f"{MANIFEST} lists no run_{_plain(cid)}.py, {where}'s script")
+            raise ContractError(
+                f"{MANIFEST} lists no run_{_plain(cid)}.py, {where}'s script"
+            )
         point = case.get("dispatch_point")
         if not isinstance(point, str) or case.get("raw") != raws.get(point, _NO_RAW):
             raise ContractError(
@@ -320,7 +339,9 @@ def _check_system_cases(pack_dir, manifest) -> None:
             bound(f"{where}: playback", case.get("playback"), "file")
             source = case["playback"].get("source")
             if not isinstance(source, dict):
-                raise ContractError(f"{MANIFEST}: {where}: playback names no source; write the pack again")
+                raise ContractError(
+                    f"{MANIFEST}: {where}: playback names no source; write the pack again"
+                )
             for key in _POINT_KEYS:
                 if source.get(key) != points[point][key]:
                     raise ContractError(

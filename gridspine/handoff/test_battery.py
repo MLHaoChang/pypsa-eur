@@ -840,7 +840,10 @@ def cases_from_json(text: str) -> tuple:
     """
     try:
         doc = json.loads(text)
-    except (ValueError, RecursionError) as exc:  # also a number too long, or nested too deep
+    except (
+        ValueError,
+        RecursionError,
+    ) as exc:  # also a number too long, or nested too deep
         raise ContractError(f"battery JSON does not parse: {exc}") from exc
     if not isinstance(doc, dict):
         raise ContractError("battery JSON is not an object")
@@ -958,7 +961,10 @@ def ratings_from_json(text: str) -> PackRatings:
     """Inverse of :func:`ratings_json`; refuses a malformed file or a key other than :data:`RATING_KEYS`."""
     try:
         doc = json.loads(text)
-    except (ValueError, RecursionError) as exc:  # also a number too long, or nested too deep
+    except (
+        ValueError,
+        RecursionError,
+    ) as exc:  # also a number too long, or nested too deep
         raise ContractError(f"{RATINGS_JSON} does not parse: {exc}") from exc
     if not isinstance(doc, dict) or set(doc) != set(RATING_KEYS):
         raise ContractError(f"{RATINGS_JSON} must hold exactly {list(RATING_KEYS)}")
