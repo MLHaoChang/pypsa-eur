@@ -31,6 +31,35 @@ Written 22 December 2026 for the next builder. Branch `claude/one-connection-che
 
 The session on issue 23 got the same "before" on plain master 05ac647b, solved on its own (concentrator at 0.2 %).
 
+## State, 22 December, 13:55 UTC (read this first; it replaces what differs below)
+
+**PR 1** (`claude/one-connection-checks`): code unchanged since 8e569a43. It contains #3074 at 5a23b053 and #3075 at 2bc57b06, both still open. Left: the tests below, `mutants.py`, UX's pictures, the code review skill, `prepush.sh`, the PR.
+
+- One sentence may change: UX (67) was asked whether "The split of the flow over two links may cause this fail" becomes "... may be the only cause" here too (`SPLIT_FAIL_NOTE` in `campus_study.py`; `test_one_connection.py` has the old words once, in `test_no_case_passes_on_a_connection_that_may_be_two_halves`; `CampusElectricalPanel.test.tsx` on PR 2's branch too).
+- Tests run on bd9271a5 without a failure: `tests/gridspine`: test_cable_r_lg05, test_campus_freq_tie_open, test_campus_grid_code, test_campus_island_frequency_driver, test_campus_island_ranking, test_campus_planning_strength, test_campus_psse_driver, test_campus_ratings, test_campus_run_pin, test_campus_series_capacitors, test_campus_strength_rerun, test_campus_study, test_campus_torsional_modes, test_campus_voltage_stability, test_converter_controls, test_current_tdd_campus, test_dyr_wecc, test_dyr_writer, test_emt_network, test_emt_pack, test_emt_pack_contract2, test_emt_pack_readback, test_emt_series_caps, test_emt_workbook, test_engine_cage, test_excel_workbook, test_external_slice, test_external_source, test_flicker, test_flicker_campus, test_flicker_mixed_steps, test_frequency, test_frequency_cuts, test_frequency_events, test_freshness_record, test_gfm_settings_driver, test_gfm_tuning, test_grid_code_process, test_grid_code_sagc_schema, test_grid_code_strength_keys, test_grid_code_us_profile. To run: the files that import `campus_study` and those after `test_dyr_repca1_shared.py`, 139 in all, less these. `affected-tests.py --base 3448b283`: 14 of 207 files, all passed (five `test_adequacy_*`, `test_aa06_displayed_s6c`, four `test_asset_schema_*`, `test_assistant_route_parity`, `test_bulk_part_rederive`, `test_bundle_campus`, `test_bus_flag_truthy`). The campus files take about 4 minutes each.
+
+**PR 2** (`claude/one-connection-sizing` @f4e64f941dc4c6e67e6c0a9eb8bf61fd04efc09d): PR 1's branch is merged in. The four studies are built in the backend:
+
+- Voltage control: `SPLIT_CHECKS` has `q_v_droop` and `poc_pq_band`; the points of the P-Q chart too.
+- Voltage-stability margin: always unknown where it would pass, because the code cannot tell whether the user stated the power factor. `grid_readiness._links_not_stated` turns the scorecard rows.
+- Harmonic scan: `_screen_not_judged`; "clear" becomes "not evaluated". The filter design is one row "not evaluated" (`Site.not_judged`).
+- Sub-synchronous screens: the same; no torsional band has a limit (`not_judged` in the band, read by `load_smoothing.band_gate`). `_uif_as_drawn` keeps a flag of one state from being lost behind the other.
+- Harmonic distortion, current distortion, flicker, dip and restart give the same result either way (tested).
+
+New tests, all passed: `tests/gridspine/test_one_connection_screens.py` (13), `tests/test_one_connection_screen_rows.py` (10); `test_one_connection_sizing.py` (12) after the merge; `test_ssti_screens_campus.py` and `test_harmonic_scan_campus.py` (18). Not run after the change: the other files that read these studies (`test_voltage_control`, `test_campus_voltage_stability`, `test_campus_series_capacitors`, `test_campus_torsional_modes`, `test_ssti_band_limits`, and in the backend the `test_campus_*_stage`, `test_grid_readiness_*`, `test_torsional_bands`, `*ssti_source*` files, `test_one_connection_readers`).
+
+Left in PR 2, all in the frontend unless named:
+
+1. `CampusHarmonicScanSection.tsx` `ResonanceRow` shows every verdict but "flag" as **pass**: "clear" is pass, anything else must be unknown. Add "not evaluated" to `HarmonicResonance.verdict`.
+2. `harmonicFilterWords.ts`: words for a note that says two links may be one connection (now the generic sentence).
+3. `equipmentSchedule.tsx`: the chip reads "One connection or two: not stated". `EquipmentScheduleTab.tsx`, the total: "Without N items that have no price", with a singular.
+4. `AfterRunChecks.tsx`: a row that is "not checked" because of the pair shows the reason as text.
+5. The sizing table's sentence for a group that is too small: "may be the only cause".
+6. UX was sent the texts for the scorecard, the scan table and the filter block on 22 December; no answer yet.
+7. Pictures, mutants, code review, `prepush.sh`, a PR body.
+
+Told on 22 December: issue 23 that `control_strategy.py` changes in PR 1; GridSpine 02 to send its PR number and the function that matches elements by name.
+
 ## Issue 24: state, 22 December, 13:45 UTC
 
 **PR 1, `claude/one-connection-checks`**, conditions 1 to 6, 8 and 10, part B and `transformer_loading`:
