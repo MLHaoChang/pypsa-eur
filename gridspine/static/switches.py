@@ -39,6 +39,33 @@ def dead_buses(net) -> set:
     return {int(b) for b in top.unsupplied_buses(net)}
 
 
+def _named(names, most=5) -> str:
+    """``“A”, “B” and “C”``; beyond ``most`` names, how many more there are."""
+    shown = [f"“{n}”" for n in names[:most]]
+    if len(names) > most:
+        return f"{', '.join(shown)} and {len(names) - most} more"
+    return " and ".join(filter(None, (", ".join(shown[:-1]), shown[-1])))
+
+
+def never_supplied(kind, names) -> str:
+    """Why the ``names`` (each a ``kind``: bus or transformer) are not judged:
+    without supply in every hour."""
+    many = len(names) > 1
+    ending = ("es" if kind == "bus" else "s") if many else ""
+    have = "have" if many else "has"
+    return f"Not judged: {kind}{ending} {_named(names)} {have} no supply in any hour."
+
+
+def hours_without_result(count, total, first, why) -> str:
+    """How many hours have units without supply, and ``why`` for the ``first``
+    one, ``(period, hour, case)``."""
+    period, hour, case = first
+    return (
+        f"No result in {count} of {total} hours. "
+        f"First one: period {period}, hour {hour}, {case}. {why}"
+    )
+
+
 def no_supply(net, tol_mw) -> str:
     """
     Why the hour on ``net`` has no result, or "": units with power (above
@@ -64,10 +91,12 @@ def no_supply(net, tol_mw) -> str:
     opened = sorted({str(n).split("~")[0] for n in sw.loc[beside, "name"]})
     buses = sorted({str(net.bus.at[b, "name"]) for b, _ in units})
     text = (
-        f"no supply: {', '.join(sorted(u for _, u in units))} at {', '.join(buses)} "
-        "has no closed way to the grid connection"
+        f"No supply: {_named(sorted(u for _, u in units))} at "
+        f"bus{'es' if len(buses) > 1 else ''} {_named(buses)} "
+        f"{'have' if len(units) > 1 else 'has'} no way to the grid connection "
+        "through closed switches."
     )
-    return f"{text}; open: {', '.join(opened)}" if opened else text
+    return f"{text} Open: {_named(opened)}." if opened else text
 
 
 def with_position(campus, position, out=()):
