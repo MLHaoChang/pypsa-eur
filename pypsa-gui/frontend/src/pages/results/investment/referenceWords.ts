@@ -96,7 +96,7 @@ export function fmtNumber(v: number | null | undefined): string {
 /** `money()`'s symbol-first notation with the figure in full: these values are chosen and written to an
  *  asset, so none is rounded to three figures. */
 function euros(v: number): string {
-  const body = Math.abs(v).toLocaleString('en', { maximumFractionDigits: Math.abs(v) >= 1 ? 2 : 4 })
+  const body = Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) >= 1 ? 2 : 4 })
   return `${v < 0 ? '-' : ''}${SYMBOL.EUR}\u00a0${body}`
 }
 

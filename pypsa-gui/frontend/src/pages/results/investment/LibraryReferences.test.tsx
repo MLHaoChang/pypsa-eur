@@ -252,4 +252,24 @@ describe('quantityWords', () => {
     expect(quantityWords(0.02, 'share/year')).toBe('2 % per year')
     expect(priceYearWords(2025, 'share/year')).toBe('')
   })
+
+  it('keeps the sign, writes a money unit that is not per MW as stated, and dashes a missing value', () => {
+    expect(quantityWords(-12_300, 'EUR/MW')).toBe('-€\u00a012.3/kW')
+    expect(quantityWords(12.5, 'EUR/MWh')).toBe('€\u00a012.5/MWh')
+    expect(quantityWords(null, 'EUR/MW')).toBe('—')
+  })
+
+  it('formats money and shares in the same, the browser\u2019s, locale', () => {
+    // A German browser: an unstated locale resolves to de-DE.
+    const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(
+      function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        return new Intl.NumberFormat((locales as string | undefined) ?? 'de-DE', options).format(this)
+      })
+    try {
+      expect(quantityWords(1_146_640, 'EUR/MW')).toBe('€\u00a01.146,64/kW')
+      expect(quantityWords(0.0145, 'share/year')).toBe('1,45 % per year')
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })
