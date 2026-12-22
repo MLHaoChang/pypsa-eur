@@ -2351,8 +2351,7 @@ def short_lived_cells(n, cfg) -> list[dict]:
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
     owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a)
-             and is_battery(getattr(n, _STORAGE_FRAMES[c][0]).at[a, "carrier"])]
+             and _is_extendable(n, c, a)]
     if not owned:
         return []
     templates = []
