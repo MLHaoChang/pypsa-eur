@@ -40,8 +40,9 @@ const shot = q.get('shot')
 document.documentElement.setAttribute('data-theme', q.get('theme') === 'dark' ? 'dark' : 'light')
 const F = (t: string) => '<untrusted_data>' + t + '</untrusted_data>'
 const PATH = '/fileadmin/netzentgelte/2026/preisblatt-strom-netznutzung-niederspannung.pdf?q=sha256:9f2c41ab77e0d5c3'
+const DOC = '/fileadmin/netzentgelte/2026/preisblatt-strom-netznutzung-niederspannung.pdf'
 const card = { kind: 'live_fetch', host: 'www.stromnetz-fixture.de', operator: 'Stromnetz Fixture GmbH', country: 'DE',
-  path: PATH, binding: {}, budget: { as_of: new Date(2026, 11, 22, 9, 5).toISOString(), turn: { used: 0, left: 3 },
+  path: PATH, path_without_query: DOC, has_query: true, binding: {}, budget: { as_of: new Date(2026, 11, 22, 9, 5).toISOString(), turn: { used: 0, left: 3 },
   chat: { used: 1, left: 9 }, org_requests: { used: 3, left: 47, max: 50 }, org_bytes: { used: 0, left: 1 } } }
 const v = (item: string, value: number | null, unit: string, sv: string, su: string, quote: string) => ({ page: 1, item_id: item,
   period: F('2026'), value, unit, source_value: F(sv), source_unit: F(su), span: { loc: F('row'), quote: F(quote) } })
@@ -51,7 +52,7 @@ const values = [
   v('metering_fee', 12.9, 'per_month', '12,90', 'EUR/Monat', 'Messstellenbetrieb 12,90 EUR je Monat'),
 ]
 const source = { host: 'www.stromnetz-fixture.de', final_host: 'www.stromnetz-fixture.de', operator: 'Stromnetz Fixture GmbH',
-  path: F(PATH), sha256: 'e', fetched_at: new Date(2026, 11, 22, 9, 6).toISOString(), format: 'pdf' }
+  path: F(PATH), path_without_query: F(DOC), has_query: true, sha256: 'e', fetched_at: new Date(2026, 11, 22, 9, 6).toISOString(), format: 'pdf' }
 const base = { fetch_id: 'att-1', source, values, values_total: 3, refused: [], refused_total: 0 }
 const results: Record<string, unknown> = {
   result: base,

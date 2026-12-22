@@ -27,6 +27,7 @@ export interface FetchCard {
   operator: string
   country: string
   path: string
+  hasQuery: boolean
   requestsLeft: number
   requestsMax: number
   asOf: string
@@ -36,13 +37,14 @@ export interface FetchCard {
 export function fetchCardOf(value: unknown): FetchCard | null {
   if (!value || typeof value !== 'object') return null
   const c = value as Record<string, unknown>
-  if (c.kind !== 'live_fetch' || !str(c.host) || !str(c.operator) || !str(c.path)) return null
+  if (c.kind !== 'live_fetch' || !str(c.host) || !str(c.operator) || !str(c.path_without_query)
+    || typeof c.has_query !== 'boolean') return null
   const budget = c.budget as Record<string, unknown> | undefined
   const org = budget?.org_requests as Record<string, unknown> | undefined
   if (!budget || !str(budget.as_of) || !org || !count(org.used) || !count(org.left) || !count(org.max)) return null
   return {
     host: c.host, operator: c.operator, country: typeof c.country === 'string' ? c.country : '',
-    path: c.path, requestsLeft: Math.min(org.left, org.max), requestsMax: org.max, asOf: budget.as_of,
+    path: c.path_without_query, hasQuery: c.has_query, requestsLeft: Math.min(org.left, org.max), requestsMax: org.max, asOf: budget.as_of,
   }
 }
 
@@ -54,7 +56,17 @@ function clock(iso: string): string {
 }
 
 export function budgetWords(card: FetchCard): string {
-  return `Budget left: ${card.requestsLeft} of ${card.requestsMax} ${card.requestsMax === 1 ? 'request' : 'requests'} today, as of ${clock(card.asOf)}.`
+  return `Budget left: ${card.requestsLeft} of ${card.requestsMax} ${card.requestsMax === 1 ? 'request' : 'requests'} in the last 24 hours, as of ${clock(card.asOf)}.`
+}
+
+/** The path in mono, then whether a query was hidden (UX (58) at #3043: no hash in a user row). */
+function DocumentPath({ path, hasQuery, testId }: { path: string; hasQuery: boolean; testId: string }) {
+  return (
+    <div className="text-[10px] whitespace-pre-wrap break-all" data-testid={testId}>
+      <span className="font-mono text-text">{path}</span>
+      {hasQuery && <span className="text-muted">, with its query hidden</span>}
+    </div>
+  )
 }
 
 export function LiveFetchConfirmBody({ card }: { card: FetchCard }) {
@@ -65,9 +77,7 @@ export function LiveFetchConfirmBody({ card }: { card: FetchCard }) {
       </div>
       {card.country && <div className="text-muted" data-testid="live-fetch-card-country">{countryName(card.country)}</div>}
       <div className="mt-1 text-muted">Document</div>
-      <div className="font-mono text-[10px] text-text whitespace-pre-wrap break-all" data-testid="live-fetch-card-path">
-        {card.path}
-      </div>
+      <DocumentPath path={card.path} hasQuery={card.hasQuery} testId="live-fetch-card-path" />
       <p className="mt-1 text-muted" data-testid="live-fetch-card-budget">
         {budgetWords(card)} The budget can change before you approve.
       </p>
@@ -131,6 +141,7 @@ export interface FetchResult {
   finalHost: string | null
   fetchedAt: string | null
   path: string
+  hasQuery: boolean
   values: FetchedValue[]
   valuesTotal: number
   notRead: NotRead[]
@@ -162,7 +173,8 @@ export function fetchResultOf(value: unknown): FetchResult | null {
     host: s.host,
     finalHost: str(s.final_host) ? s.final_host : null,
     fetchedAt: str(s.fetched_at) ? s.fetched_at : null,
-    path: unfence(s.path),
+    path: unfence(s.path_without_query),
+    hasQuery: s.has_query === true,
     values,
     valuesTotal: count(r.values_total) ? Math.max(r.values_total, values.length) : values.length,
     notRead,
@@ -209,8 +221,7 @@ export function LiveFetchResultCard({ result }: { result: FetchResult }) {
           <div className="text-muted" data-testid="live-fetch-result-when">
             {result.fetchedAt ? `Fetched ${auditWhen(result.fetchedAt)}` : 'Time not recorded'}
           </div>
-          {result.path && <div className="font-mono text-[10px] text-muted whitespace-pre-wrap break-all"
-            data-testid="live-fetch-result-path">{result.path}</div>}
+          {result.path && <DocumentPath path={result.path} hasQuery={result.hasQuery} testId="live-fetch-result-path" />}
           {!applicable && <p role="status" className="text-warn" data-testid="live-fetch-result-not-applicable">
             These values are not held, so they cannot be applied. Ask for the lookup again with a project open.
           </p>}
@@ -287,7 +298,7 @@ export const REFUSAL_NEXT_STEP: Record<string, string> = {
   live_fetch_too_large: 'Upload the document instead.',
   live_fetch_content_type: 'Upload the document instead.',
   live_fetch_encoding_refused: 'Upload the document instead.',
-  live_fetch_audit_failed: 'Try again later; nothing was fetched.',
+  live_fetch_audit_failed: 'Nothing was fetched. Try again later.',
   live_fetch_parse_limit: 'Upload the document instead.',
   live_fetch_parse_failed: 'Upload the document instead.',
   live_fetch_parse_unavailable: 'Upload the document instead, or ask an administrator.',

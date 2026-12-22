@@ -18,8 +18,10 @@ vi.mock('../api/chat', () => ({ postChatConfirm: vi.fn().mockResolvedValue({ ok:
 const F = (t: string) => `<untrusted_data>${t}</untrusted_data>`
 const AS_OF = '2026-12-22T09:05:00Z'
 const PATH = '/netzentgelte/2026/preisblatt.html?q=sha256:0123abcd0123abcd0123abcd0123abcd0123abcd'
+const DOC = '/netzentgelte/2026/preisblatt.html'
 const CARD = {
   kind: 'live_fetch', host: 'tariffs.fixture.test', operator: 'Fixture DSO', country: 'DE', path: PATH,
+  path_without_query: DOC, has_query: true,
   budget: { as_of: AS_OF, turn: { used: 0, left: 3 }, chat: { used: 1, left: 9 },
     org_requests: { used: 3, left: 47, max: 50 }, org_bytes: { used: 0, left: 1 } },
   budget_note: 'x', binding: { host_id: 'h' },
@@ -45,11 +47,12 @@ describe('the confirmation card (UX (58) 1–4)', () => {
     expect(screen.getByTestId('live-fetch-card-source').textContent).toBe('Fixture DSO · tariffs.fixture.test')
     expect(screen.getByTestId('live-fetch-card-country').textContent).toBe('Germany')
     const path = screen.getByTestId('live-fetch-card-path')
-    expect(path.textContent).toBe(PATH)
-    expect(path.className).toContain('font-mono')
+    expect(path.textContent).toBe(`${DOC}, with its query hidden`)
+    expect(path.textContent).not.toContain('sha256')
+    expect(path.querySelector('.font-mono')?.textContent).toBe(DOC)
     expect(path.getAttribute('title')).toBeNull()
     expect(screen.getByTestId('live-fetch-card-budget').textContent).toBe(
-      `Budget left: 47 of 50 requests today, as of ${hhmm(AS_OF)}. The budget can change before you approve.`)
+      `Budget left: 47 of 50 requests in the last 24 hours, as of ${hhmm(AS_OF)}. The budget can change before you approve.`)
     expect(screen.queryByRole('alert')).toBeNull()
     expect((screen.getByTestId('chat-confirm-approve') as HTMLButtonElement).disabled).toBe(false)
   })
@@ -58,7 +61,8 @@ describe('the confirmation card (UX (58) 1–4)', () => {
     ['expert', undefined],
     ['guided', undefined],
     ['expert', { ...CARD, budget: undefined }],
-    ['guided', { ...CARD, path: '' }],
+    ['guided', { ...CARD, path_without_query: '' }],
+    ['guided', { ...CARD, has_query: undefined }],
     ['expert', { ...CARD, kind: 'other' }],
   ] as const)('a lookup without its whole card in %s cannot be approved', (uiMode, card) => {
     useUIStore.setState({ uiMode })
@@ -71,9 +75,9 @@ describe('the confirmation card (UX (58) 1–4)', () => {
 
   it('reads the cap the server sends, even one an admin lowered below what is used', () => {
     const c = fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 15, left: 0, max: 10 } } })!
-    expect(budgetWords(c)).toMatch(/^Budget left: 0 of 10 requests today/)
+    expect(budgetWords(c)).toMatch(/^Budget left: 0 of 10 requests in the last 24 hours/)
     const one = fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 0, left: 1, max: 1 } } })!
-    expect(budgetWords(one)).toMatch(/^Budget left: 1 of 1 request today/)
+    expect(budgetWords(one)).toMatch(/^Budget left: 1 of 1 request in the last 24 hours/)
     expect(fetchCardOf({ ...CARD, budget: { ...CARD.budget, org_requests: { used: 3, left: 47 } } })).toBeNull()
   })
 })
@@ -81,7 +85,7 @@ describe('the confirmation card (UX (58) 1–4)', () => {
 const RESULT = {
   summary: 's', fetch_id: 'att-1',
   source: { host: 'tariffs.fixture.test', final_host: 'tariffs.fixture.test', operator: 'Fixture DSO',
-    path: F(PATH), sha256: 'e'.repeat(64), fetched_at: '2026-12-22T09:06:00Z', format: 'html' },
+    path: F(PATH), path_without_query: F(DOC), has_query: true, sha256: 'e'.repeat(64), fetched_at: '2026-12-22T09:06:00Z', format: 'html' },
   tariff_parsed: true,
   values: [
     { page: 1, item_id: 'energy_charge', period: F('2026'), value: 0.0452, unit: 'per_kwh',
@@ -99,12 +103,17 @@ describe('the fetched-values card (UX (58) 5–8, GK B (112) H2–H4)', () => {
     expect(screen.getByTestId('live-fetch-result-source').textContent).toBe('Fixture DSO · tariffs.fixture.test')
     expect(screen.queryByTestId('live-fetch-result-asked')).toBeNull()
     expect(screen.getByTestId('live-fetch-result-when').textContent).toBe(`Fetched ${auditWhen('2026-12-22T09:06:00Z')}`)
-    expect(screen.getByTestId('live-fetch-result-path').textContent).toBe(PATH)
+    expect(screen.getByTestId('live-fetch-result-path').textContent).toBe(`${DOC}, with its query hidden`)
     const shown = screen.getAllByTestId('live-fetch-result-value').map((e) => e.textContent)
     expect(shown).toEqual([valueWords(0.0452, 'per_kwh'), valueWords(1234.5, 'per_kw_year')])
     expect(shown[0]).toMatch(/per kWh$/)
     expect(screen.queryByTestId('live-fetch-result-truncated')).toBeNull()
     expect(screen.queryByTestId('live-fetch-result-not-read')).toBeNull()
+  })
+
+  it('a path without a query says nothing about one', () => {
+    slot({ ...RESULT, source: { ...RESULT.source, path: F(DOC), has_query: false } })
+    expect(screen.getByTestId('live-fetch-result-path').textContent).toBe(DOC)
   })
 
   it('H3: after a redirect it names the final host and the host it asked', () => {

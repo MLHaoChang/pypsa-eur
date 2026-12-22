@@ -380,6 +380,14 @@ def _shown_path(url: str) -> str:
     return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
+def _without_query(shown: str) -> dict:
+    """UX (58) at #3043: the cards show the path alone and say a query was hidden;
+    a hash never shows in a user row (#1332). `path` keeps the hashed query for
+    the model and the audit."""
+    path, sep, _query = shown.partition("?")
+    return {"path_without_query": path, "has_query": bool(sep)}
+
+
 def card(args: Mapping) -> dict:
     """The confirmation card (§9): host, operator, document path, budget."""
     ctx = context()
@@ -398,6 +406,7 @@ def card(args: Mapping) -> dict:
         "operator": host.operator,
         "country": host.country,
         "path": _shown_path(target["url"]),
+        **_without_query(_shown_path(target["url"])),
         "budget": left,
         "budget_note": f"Budget left as of {left['as_of']}; it can change before "
         "you approve.",
@@ -594,6 +603,10 @@ def _payload(ctx, doc, host, parsed, allow, key) -> dict:
             "final_host": when[1] if when else None,
             "operator": host.operator,
             "path": _fence(_shown_path_of_redacted(doc.url)),
+            "path_without_query": _fence(
+                _without_query(_shown_path_of_redacted(doc.url))["path_without_query"]
+            ),
+            "has_query": _without_query(_shown_path_of_redacted(doc.url))["has_query"],
             "sha256": doc.sha256,
             "fetched_at": fetched_at,
             "format": parsed.meta.format,

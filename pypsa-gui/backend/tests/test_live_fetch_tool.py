@@ -102,6 +102,10 @@ def test_card_shows_host_operator_path_and_budget_from_server_state(tool):
         "DE",
     )
     assert card["path"] == COUNTRY_PATH
+    assert (card["path_without_query"], card["has_query"]) == (
+        COUNTRY_PATH.partition("?")[0],
+        "?" in COUNTRY_PATH,
+    )
     assert set(card["budget"]) == {"as_of", "turn", "chat", "org_requests", "org_bytes"}
     assert card["budget"]["turn"]["used"] == 0
     assert card["budget_note"].startswith(
@@ -137,6 +141,11 @@ def test_card_query_is_hashed_never_in_clear(tool):
     card = T.card(args)
     assert (
         card["path"].startswith("/tariffs/2026/lv.pdf?q=") and "all" not in card["path"]
+    )
+    # UX (58) at #3043: the user row shows the path alone and that a query was hidden.
+    assert (card["path_without_query"], card["has_query"]) == (
+        "/tariffs/2026/lv.pdf",
+        True,
     )
 
 
@@ -1050,6 +1059,11 @@ def test_card_and_result_hash_the_query_with_the_configured_key(tool):
     out = T.run(**GRID)
     assert card["path"] == shown(_fx.AUDIT_KEY.encode()) != shown(b"")
     assert out["source"]["path"] == f"<untrusted_data>{card['path']}</untrusted_data>"
+    assert (
+        out["source"]["path_without_query"]
+        == "<untrusted_data>/tariffs/2026/lv.pdf</untrusted_data>"
+    )
+    assert out["source"]["has_query"] is True
 
 
 def test_every_audit_and_lookup_gets_the_configured_key(tool, monkeypatch):
@@ -1642,8 +1656,8 @@ THREE_ROWS = [
     "rows_, cap, listed, refused_listed, values_total, refused_total, truncated",
     [
         (THREE_ROWS, 40_000, 2, 1, 2, 1, False),
-        (THREE_ROWS, 1300, 1, 0, 2, 1, True),
-        (None, 1300, 1, 0, 2, 0, True),  # zero refused
+        (THREE_ROWS, 1400, 1, 0, 2, 1, True),
+        (None, 1400, 1, 0, 2, 0, True),  # zero refused
     ],
 )
 def test_the_counts_are_the_totals_before_the_cap(
