@@ -21,9 +21,8 @@ into the file cannot reach a ``.dyr`` unchecked.
 import math
 from pathlib import Path
 
-import yaml
-
 from gridspine.schema.contracts import ContractError
+from gridspine.templates.yaml_read import read_yaml
 from gridspine.templates.unit_params import (
     REECA1_CONS,
     REECA1_ICONS,
@@ -57,7 +56,7 @@ BLOCKS = {
 
 def load_generic(path=None) -> dict:
     """Block -> {unit_params field: value}, checked as described above."""
-    raw = yaml.safe_load(Path(path or PATH).read_text())
+    raw = read_yaml(path or PATH)
     blocks = raw.get("blocks") if isinstance(raw, dict) else None
     if not isinstance(blocks, dict) or set(blocks) != set(BLOCKS):
         got = sorted(blocks) if isinstance(blocks, dict) else blocks
