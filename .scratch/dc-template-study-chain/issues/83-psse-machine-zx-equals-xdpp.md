@@ -23,3 +23,27 @@ a `.dyr` record, in the test battery's scripts as well as the system cases', sin
 - Each synchronous machine's ZX is its own X''d, on its own MBASE; a test compares the two files machine by machine.
 - Golden bytes that move are recomputed on master and on the branch.
 - The "assumed" ZR, ZX entries of those machines go.
+
+Public source for the rule: Southwest Power Pool, Model Development Procedure Manual v9.0 (published 2025-06-10),
+XSOURCE Table: "In accordance with PTI PSS®E requirements, the XSOURCE value in the steady-state generator data record
+must match data contained in dynamic model records". For a synchronous machine with a subtransient model the table asks
+for the unsaturated X''d.
+<https://www.spp.org/documents/74089/spp%20model%20development%20procedure%20manual%20v9.0.pdf>
+
+## Comments
+
+GK A (70) plan GO with Z1-Z7, 2026-12-22, recorded verbatim:
+
+> DC 47 issue 83 (a genset's ZX = X''d) plan GO, with conditions Z1-Z7. Record this verbatim under ## Comments in issue 83 before review.
+>
+> Q1: yes, case39 in bundle.py is in scope. Q2: yes, as you recommend: the RAW equals the .dyr, the README says the value is the campus's xd_pp and that the campus does not state its saturation, and splitting it into two inputs is filed as its own issue.
+>
+> Z1 (ZR stays listed). ZR = 0 is still a value the campus does not give, while the pack's .seq carries R = rx_sc x X''d for the same machine. So for a machine whose ZX is set, the `not_held` entry becomes "ZR", assumed 0, naming the .seq's R. Only the ZX part goes.
+> Z2 (compare what is printed). The RAW prints ZX with 7.5f and the .dyr prints X''d with 10.5f. The test compares the two printed numbers for equality, and the refusal of "not > 0" applies to the printed value, so a tiny X''d never reaches the RAW as 0.00000.
+> Z3 (every synchronous record). The map covers every GENROU and GENSAL record in the .dyr actually written. A synchronous machine model added to DYR_CONS later without X''d in the map must fail a test, not fall back to 0.15 silently. GENCLS is the one named exception.
+> Z4 (no silent caller). Each caller that writes a .dyr beside a RAW passes the map. A test goes through the real entry point of each: campus bundle v33, PSS/E pack RAW, each dispatch-point RAW, and the case39 bundle. year_study.py and planning.py stay as they are, with a test that their bytes equal master's.
+> Z5 (read-back). A pack written by master (ZX 0.15) is still accepted. The RAW importer (`source_x_pu`) reads back each genset's X''d from a new RAW.
+> Z6 (stale texts). Update the comment on ZX_PU ("one value for all"), the `_source_impedance` words and the README sentence in psse_pack. Then grep for any other text that says every machine has 0.15.
+> Z7 (source). Cite only the SPP manual, which you read. Leave the ERCOT draft out unless you open the file yourself.
+>
+> Goldens and mutants as you planned; add the mutant "map keyed by bus only", which your two gensets on one bus should kill. After #3062 merges, a second pass is needed; no security review.

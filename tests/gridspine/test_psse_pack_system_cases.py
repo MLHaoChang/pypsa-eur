@@ -471,8 +471,9 @@ def test_a_readme_without_a_playback_does_not_describe_one(tmp_path, direct):
 # --- what the RAW fills but the dispatch point does not hold --------------------------------
 
 
-def _held(camp):
-    return {(n["element"].split(" (")[0], n["field"]): n for n in not_held(camp)}
+def _held(camp, xdpp=None):
+    held = not_held(camp, {GEN: 0.15} if xdpp is None else xdpp)
+    return {(n["element"].split(" (")[0], n["field"]): n for n in held}
 
 
 def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
@@ -487,7 +488,8 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
         ("PV1", "QG"),
         ("PV1", "VS"),
         ("GEN1", "QG"),
-        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1", "GEN1")),
+        *((name, "ZR, ZX") for name in ("GRID", "BESS1", "PV1")),
+        ("GEN1", "ZR"),
     }
     solved = {k for k, n in held.items() if n["handling"] == "starting value, solved"}
     assert held["GRID", "ZR, ZX"]["handling"] == "replaced by each script"
@@ -505,26 +507,31 @@ def test_a_fixed_q_machine_is_assumed_and_a_voltage_controlled_one_solved():
 
 
 def test_the_source_impedance_is_assumed_against_what_the_campus_states(tmp_path):
-    s = _gfl_bess()
-    s["campus"]["units"]["GEN1"]["xd_pp"]["value"] = 0.22
-    camp = campus_at(s=s)
-    write_raw(camp.net, tmp_path / "x.raw", version=35)
+    camp = campus_at()
+    write_raw(camp.net, tmp_path / "x.raw", version=35, xdpp={GEN: 0.22})
     records = _section((tmp_path / "x.raw").read_text(), "GENERATOR")
-    assert {(float(f[10]), float(f[11])) for f in records} == {(0.0, 0.15)}
+    zx = {(int(f[0]), f[1]): (float(f[10]), float(f[11])) for f in records}
+    assert zx.pop(GEN) == (0.0, 0.22) and set(zx.values()) == {(0.0, 0.15)}
     mbase = {(int(f[0]), f[1]): float(f[9]) for f in records}
-    held = {k[0]: n for k, n in _held(camp).items() if k[1] == "ZR, ZX"}
-    assert held.pop("GRID") == {
+    held = {k: n for k, n in _held(camp, {GEN: 0.22}).items() if k[1][:2] == "ZR"}
+    assert held.pop(("GRID", "ZR, ZX")) == {
         "element": "GRID (bus 1, id '1')",
         "field": "ZR, ZX",
         "handling": "replaced by each script",
         "reason": "0 and 0.15 pu; see the grid of each case",
     }
     assert {n["handling"] for n in held.values()} == {"assumed"}
-    one = "pu on {:g} MVA, the RAW's one value for every machine"
-    assert held["GEN1"]["reason"] == (
-        f"assumed 0 and 0.15 {one.format(mbase[GEN])}; its X''d in the .dyr is 0.22 pu"
+    assert held["GEN1", "ZR"]["reason"] == (  # rx_sc 0.07 x 0.22
+        "assumed 0; the pack's .seq has R = rx_sc X''d = 0.0154 pu for this machine"
     )
-    assert held["PV1"]["reason"] == f"assumed 0 and 0.15 {one.format(mbase[PV])}"
+    none = "it has no X''d in the .dyr"
+    assert held["PV1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[PV]:g} MVA: {none}"
+    )
+    # a genset with no record keeps the assumed value, and says so
+    assert _held(camp, {})["GEN1", "ZR, ZX"]["reason"] == (
+        f"assumed 0 and 0.15 pu on {mbase[GEN]:g} MVA: {none}"
+    )
 
 
 def test_a_pv_generator_regulates_to_its_own_setpoint():
@@ -547,10 +554,11 @@ def test_a_machine_out_of_service_assumes_nothing(exported):
     peak = m["system_cases"]["sys_load_step"]["assumed"]
     night = m["system_cases"]["sys_load_playback"]["assumed"]
     z = ["GRID", "BESS1", "PV1", "GEN1"]
-    for got, q, zs in ((peak, z[1:], z[1:]), (night, z[1:3], z[1:3])):
+    for got, q, zs in ((peak, z[1:], ["GEN1"]), (night, z[1:3], [])):
         assert [a.split(" ")[0] for a in got if " QG: " in a] == q
-        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == zs
-        assert len(got) == len(q) + len(zs)
+        assert [a.split(" ")[0] for a in got if " ZR, ZX: " in a] == z[1:3]
+        assert [a.split(" ")[0] for a in got if " ZR: " in a] == zs
+        assert len(got) == len(q) + 2 + len(zs)
     assert "BESS1" not in {name for name, _f in _held(_dead_bus_campus())}
 
 
@@ -1192,7 +1200,12 @@ MASTER_MANIFEST = {
 
 
 @pytest.mark.parametrize("bess", sorted(MASTER_MANIFEST))
-def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(tmp_path, bess):
+def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(
+    tmp_path, bess, monkeypatch
+):
+    # issue 83 adds the genset's ZX to the manifest and the README; the RAW keeps
+    # master's bytes, since this genset's X''d is 0.15 pu
+    monkeypatch.setattr(PP, "source_reactances", lambda lines: {})
     s = _gfl_bess() if bess == "gfl" else None
     _hc, m, out = _write(tmp_path, s, plant=PLANT)
     data = (out / "manifest.json").read_bytes()

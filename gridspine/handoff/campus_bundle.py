@@ -68,7 +68,7 @@ import pandas as pd
 
 from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
-                                          format_record, machine_records)
+                                          format_record, machine_records, source_reactances)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
 from gridspine.handoff.raw_writer import raw_elements, write_raw
 from gridspine.schema.contracts import ContractError
@@ -504,7 +504,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file
     out.mkdir(parents=True, exist_ok=True)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz,
-              fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
+              xdpp=source_reactances(lines), fixed_shunts=raw_fixed_shunts(filter_branches, dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"]))))
     with open(out / f"{case}.dyr", "w", newline="\n") as f:
         f.write("".join(f"{ln}\n" for ln in lines))
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
