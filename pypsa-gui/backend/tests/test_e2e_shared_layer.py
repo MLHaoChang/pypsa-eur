@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Regressions found by the shared-layer end-to-end walk
 (.scratch/walkthroughs/e2e-2026-12-22/shared/)."""
+
 import contextvars
 import threading
 import time
@@ -33,6 +34,7 @@ from tests.test_viewer_role_gate import _grant, _member, as_user  # noqa: F401 -
 
 # ── the assistant ────────────────────────────────────────────────────────
 
+
 def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):  # noqa: F811
     session = chat_service.ChatSession(owner_user_id="u")
     started, release, calls, frames = threading.Event(), threading.Event(), [], []
@@ -45,9 +47,19 @@ def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "list_projects", slow_read)
     context = contextvars.copy_context()
-    turn = threading.Thread(target=lambda: context.run(lambda: frames.extend(_turn(
-        session, "go", _tool_turn("list_projects", {}, "a"),
-        _tool_turn("list_projects", {}, "b"), _text_turn("done")))))
+    turn = threading.Thread(
+        target=lambda: context.run(
+            lambda: frames.extend(
+                _turn(
+                    session,
+                    "go",
+                    _tool_turn("list_projects", {}, "a"),
+                    _tool_turn("list_projects", {}, "b"),
+                    _text_turn("done"),
+                )
+            )
+        )
+    )
     turn.start()
     assert started.wait(10)
     session.abort_event.set()  # POST /abort
@@ -61,7 +73,11 @@ def test_a_refused_send_does_not_restart_the_stopped_turn(project, monkeypatch):
 
 
 @pytest.mark.parametrize("char", ["\u2028", "\u2029", "\u0085"])
-def test_a_pasted_line_separator_keeps_the_chat_readable(project, seeded_identity, char):  # noqa: F811
+def test_a_pasted_line_separator_keeps_the_chat_readable(
+    project,
+    seeded_identity,
+    char,  # noqa: F811
+):  # noqa: F811
     session = _owned(seeded_identity)
     _turn(session, f"pasted{char}text", _text_turn("first"))
     _turn(session, "second", _text_turn("second"))
@@ -69,31 +85,45 @@ def test_a_pasted_line_separator_keeps_the_chat_readable(project, seeded_identit
     turns, gap = history.read_all_turns_with_gap(project)
     assert gap == 0
     assert [t["user"] for t in turns] == [f"pasted{char}text", "second"]
-    assert eventlog.jsonl_lines(f'{{"a": "x{char}y"}}\n{{"b": 1}}\n') == [f'{{"a": "x{char}y"}}', '{"b": 1}']
+    assert eventlog.jsonl_lines(f'{{"a": "x{char}y"}}\n{{"b": 1}}\n') == [
+        f'{{"a": "x{char}y"}}',
+        '{"b": 1}',
+    ]
 
 
 # ── one netCDF lock ──────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def netcdf_calls(monkeypatch):
     """Every netCDF read or write, with whether the process-wide lock was held."""
     calls = []
     for name in ("export_to_netcdf", "import_from_netcdf"):
-        def watched(self, *args, _real=getattr(pypsa.Network, name), _name=name, **kwargs):
+
+        def watched(
+            self, *args, _real=getattr(pypsa.Network, name), _name=name, **kwargs
+        ):
             calls.append((_name, PyPSAService.get_netcdf_io_lock().locked()))
             return _real(self, *args, **kwargs)
+
         monkeypatch.setattr(pypsa.Network, name, watched)
     return calls
 
 
-def test_creating_from_a_template_holds_the_netcdf_lock(client, tmp_projects_dir, netcdf_calls):
-    response = client.post("/api/projects/from_template/eh_microgrid", params={"name": "Locked"})
+def test_creating_from_a_template_holds_the_netcdf_lock(
+    client, tmp_projects_dir, netcdf_calls
+):
+    response = client.post(
+        "/api/projects/from_template/eh_microgrid", params={"name": "Locked"}
+    )
     assert response.status_code == 200, response.text
     assert ("export_to_netcdf", True) in netcdf_calls
     assert not [c for c in netcdf_calls if not c[1]]
 
 
-def test_the_undo_card_holds_the_netcdf_lock(client, install_network, tmp_projects_dir, netcdf_calls):
+def test_the_undo_card_holds_the_netcdf_lock(
+    client, install_network, tmp_projects_dir, netcdf_calls
+):
     from harness import edit_card
     from services.network_undo import push_undo_snapshot
 
@@ -105,6 +135,7 @@ def test_the_undo_card_holds_the_netcdf_lock(client, install_network, tmp_projec
 
 
 # ── two users, two tabs ──────────────────────────────────────────────────
+
 
 @pytest.fixture
 def shared(client, api_project, _auth_db, seeded_identity, as_user):  # noqa: F811
@@ -140,18 +171,33 @@ def test_opening_a_project_keeps_the_lock_holders_unsaved_edit(shared, who):
 def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
     owner, tab = shared["owner"], shared["same_user"]
     assert tab.post("/api/projects/Shared/activate").status_code == 200
-    assert owner.post("/api/projects/Shared/rename", json={"new_name": "Renamed"}).status_code == 200
+    assert (
+        owner.post(
+            "/api/projects/Shared/rename", json={"new_name": "Renamed"}
+        ).status_code
+        == 200
+    )
     save = {"expect": "Shared", "rebind": True, "clear_undo": False}
     assert tab.post("/api/projects/Shared", params=save).status_code == 409
     assert _names(owner) == ["Renamed"]
     assert owner.delete("/api/projects/Renamed").status_code == 200
-    assert tab.post("/api/projects/Renamed", params={**save, "expect": "Renamed"}).status_code == 409
+    assert (
+        tab.post(
+            "/api/projects/Renamed", params={**save, "expect": "Renamed"}
+        ).status_code
+        == 409
+    )
     assert _names(owner) == []
 
 
 def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
     owner, editor = shared["owner"], shared["editor"]
-    assert editor.post("/api/projects/Shared/scenarios", json={"name": "Child"}).status_code == 201
+    assert (
+        editor.post(
+            "/api/projects/Shared/scenarios", json={"name": "Child"}
+        ).status_code
+        == 201
+    )
     assert editor.post("/api/projects/Child/activate").status_code == 200
     assert editor.post("/api/projects/Child/lock").status_code == 200
     owner.post("/api/projects/Shared/lock")
@@ -163,7 +209,12 @@ def test_a_cascade_delete_respects_a_childs_edit_lock(shared):
 
 # ── runs and reports ─────────────────────────────────────────────────────
 
-def test_a_report_is_refused_for_a_project_that_is_not_open(client, site, tmp_projects_dir):  # noqa: F811
+
+def test_a_report_is_refused_for_a_project_that_is_not_open(
+    client,
+    site,
+    tmp_projects_dir,  # noqa: F811
+):  # noqa: F811
     site(build_network(), name="Bproj")  # never solved
     _solved_site(client, site, "Aproj")  # the open project
     for route in ("reports", "reports/generate"):
@@ -174,14 +225,29 @@ def test_a_report_is_refused_for_a_project_that_is_not_open(client, site, tmp_pr
     assert client.post("/api/projects/Aproj/reports", json={}).status_code == 200
 
 
-@pytest.mark.parametrize("kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, sq.KIND_IC_SENSITIVITY])
-def test_run_again_keeps_the_jobs_kind(client, install_network, tmp_projects_dir, registry_key_for,
-                                       project_storage_dir, monkeypatch, kind):
+@pytest.mark.parametrize(
+    "kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, sq.KIND_IC_SENSITIVITY]
+)
+def test_run_again_keeps_the_jobs_kind(
+    client,
+    install_network,
+    tmp_projects_dir,
+    registry_key_for,
+    project_storage_dir,
+    monkeypatch,
+    kind,
+):
     install_network(build_network(), name="Again")
     client.post("/api/projects/Again", params={"force": True, "rebind": True})
     sq.solve_queue.reset_for_tests()
-    job = sq.SolveJob(id=uuid.uuid4(), project_id="Again", project_key=registry_key_for("Again"),
-                      storage_dir=str(project_storage_dir("Again")), enqueued_at=time.time(), kind=kind)
+    job = sq.SolveJob(
+        id=uuid.uuid4(),
+        project_id="Again",
+        project_key=registry_key_for("Again"),
+        storage_dir=str(project_storage_dir("Again")),
+        enqueued_at=time.time(),
+        kind=kind,
+    )
     job.status, job.finished_at = "interrupted", time.time()
     with sq.solve_queue._lock:
         sq.solve_queue._jobs[job.id] = job

@@ -2,7 +2,7 @@
 
 Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, an owner, an editor and a viewer.
 
-**Provider.** `ANTHROPIC_API_KEY` is not set, and the brief bars a credential the app does not read. The real turn loop ran with a scripted provider (no network), so tools, cards, guards and handlers are real; the model's own choices and wording are **not tested**.
+**Provider.** Steps 1 to 18 ran the real turn loop with a scripted provider (no network): tools, cards, guards and handlers are real, the model's choices are not. Step 19 is four live turns under KEY-1; nothing else says how the model itself behaves.
 
 "API" means driven over HTTP on the running app. The browser walk and the recheck of the 2026-12-09 issues were still running when this was written: nothing below claims them.
 
@@ -28,6 +28,8 @@ Master f11b1555. API (uvicorn) and Vite from `/root/.venv-pypsa-gui`; an admin, 
 | 16 | Total system cost in status, project card, headline, workbook, .docx, .pdf | files opened | 3,473,806 EUR in all six | pass; opex differs, see 12 |
 | 17 | Report for a project that is not open | API | the unsolved project's report held the open project's 3,473,806 EUR | **fail**, fixed |
 | 18 | Restore a project from its own bundle | files compared | 37 files, all byte-identical; same objective; second import 409; cut-off file 400 | pass |
+| 19 | Four live turns (Expert): list the generators; an edit denied, then approved; a run on a site with no location | API, live model | right answer; cost 260 after deny, 250 after approve, each reported correctly; the run refused `site_location_missing` and said so | pass |
+| 20 | Four clients creating projects from templates at once, 25 s | API, separate process per version | f11b1555: segfault, no create answered; with the fix: 25 created, API up | pass |
 
 ## Fixed in this walk
 
@@ -54,7 +56,7 @@ Every fix has a test in `test_e2e_shared_layer.py`, `test_run_evidence_compare.p
 
 ## Not reached
 
-- Live model turns; assistant memory; Guided flows started and advanced from chat; goals; external tools.
+- Live turns beyond step 19, and any in Guided; assistant memory; Guided flows started and advanced from chat; goals; external tools.
 - Templated reports (upload, mapping, Word round trip, comments) and generated reports.
 - Card expiry (5 minutes), a queued run cancelled from the queue, a superseded run, AC power flow, and long studies started from chat.
 - Run comparison in the UI, and undo between two users.
