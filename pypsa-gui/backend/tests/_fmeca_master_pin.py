@@ -19,13 +19,6 @@ _SOURCE_NOW = "assumed 336 h (two weeks), no source: no on-site spare transforme
 _SOURCE_THEN = "assumed 336 h (two weeks): no on-site spare transformer"
 
 
-def recorded_network(dc_network):
-    """The data centre with the transformer's failure data of the recording."""
-    n = dc_network.copy()
-    n.links.loc["site_transformer", ["outage_rate_value", "mttr_hours"]] = 0.005, 72.0
-    return n
-
-
 def digest(body: dict) -> str:
     text = json.dumps(body, sort_keys=True, default=str)
     assert _SOURCE_NOW in text

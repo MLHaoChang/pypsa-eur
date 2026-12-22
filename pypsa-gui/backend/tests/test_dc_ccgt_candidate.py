@@ -424,11 +424,12 @@ def test_the_default_build_is_masters_apart_from_the_pack_stamp(tid, master):
     Only the provenance stamps move, to the 2026-12-03 pack."""
     import json
 
+    from tests._outage_data_before import with_former_outage_data
     from tests.test_energy_hub_template_staged import _digest, _without_technology
 
     n = T.BUILDERS[tid]()
     # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == master
+    assert _digest(_without_technology(with_former_outage_data(n))) == master
     stamps = {
         e["source"].split("#")[0]
         for comp in n.meta["asset_params"].values()

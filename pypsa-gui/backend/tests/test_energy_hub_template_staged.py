@@ -19,6 +19,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 TPL_DIR = BACKEND / "project_templates"
 sys.path.insert(0, str(TPL_DIR))
 import eh_templates as T  # noqa: E402
+from tests._outage_data_before import with_former_outage_data  # noqa: E402
 from tests._year_base import build_for_solve  # noqa: E402
 
 TID = "eh_datacenter_staged"
@@ -114,8 +115,9 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
-    # DC 21 M1: without the `eh_technology` label, master's digest.
-    assert _digest(_without_technology(n)) == "2004dc56808b820a"
+    # DC 21 M1: without the `eh_technology` label, and with the transformer's
+    # failure data from before OUTAGE-DATA-1, master's digest.
+    assert _digest(_without_technology(with_former_outage_data(n))) == "2004dc56808b820a"
 
 
 def test_three_periods_each_a_year_of_hours_with_their_own_length(staged):
