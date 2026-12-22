@@ -44,7 +44,8 @@ IT_LOWER_PF, ELECTROLYSIS_LOWER_PF, LOWER_PF = 0.95, 0.82, 0.90
 UNITY_REASONS = frozenset({"max_export_mw", "max_renewable_mw"})
 #: Read by side, not as the table's row.
 BY_SIDE = ("campus_voltage", "pcc_reactive")
-#: Rows no load's power factor moves: the held grid voltage and the fault current. ``lower`` reads every other row.
+#: Rows no load's power factor moves here: the grid voltage, which this load flow holds, and the fault current. A real
+#: grid's voltage does move with a load's Mvar; the voltage stability study covers that. ``lower`` reads every other row.
 UNMOVED = ("pcc_voltage", "switchgear")
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
            "source")
