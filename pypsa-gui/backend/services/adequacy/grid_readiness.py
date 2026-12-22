@@ -2460,8 +2460,8 @@ def _island_rows(inp: _Inputs) -> list[dict]:
                 verdict, value, note = "fail", "fuel too small", study_rules.capital(short)
             elif v.get("status") == "ok":
                 verdict, value, note = "pass", "feasible", "The plan, sized with the island rows, is feasible"
-                if fuel and fuel["verdict"] == "unknown":
-                    note += f"; it does not confirm the fuel, see the \u201c{FUEL_ROW_TITLE}\u201d line"
+                if fuel and fuel["verdict"] == "fail":
+                    note += f"; the project's own fuel tank is too small, see the \u201c{FUEL_ROW_TITLE}\u201d line"
             else:
                 verdict, value = "fail", str(v.get("status"))
                 note = (f"The island study's {SCENARIO_WORDS.get(sc, sc)} case: "
@@ -2494,9 +2494,10 @@ def _no_island_study(inp: _Inputs) -> str | None:
 
 def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dict) -> dict | None:
     """The fuel autonomy the island requirements ask for, as its own line (GK A M3): fail on a shortfall any
-    scenario of the study found, pass from a checked one (``facts["fuel"]``), unknown with the reason when
-    none checked it or the study does not apply (``unrun``), and no line when no autonomy is asked for. The
-    fuel does not depend on the scenario, so any one answers."""
+    scenario of the study found or a tank of the solved project that the study had to enlarge, pass from a
+    checked one (``facts["fuel"]``), unknown with the reason when none checked it or the study does not apply
+    (``unrun``), and no line when no autonomy is asked for. The fuel does not depend on the scenario, so any
+    one answers."""
     from services.solver import island as study_rules
 
     req = inp.island["requirements"]
@@ -2509,6 +2510,8 @@ def _fuel_row(inp: _Inputs, variants: list[dict], unrun: str | None, target: dic
     if unrun:
         note = unrun
     elif short := next(filter(None, (study_rules.fuel_shortfall(v.get("facts")) for v in variants)), None):
+        verdict, value, note = "fail", "too small", study_rules.capital(short)
+    elif short := next(filter(None, (study_rules.fuel_enlarged(v.get("facts")) for v in variants)), None):
         verdict, value, note = "fail", "too small", study_rules.capital(short)
     elif why := next(filter(None, map(study_rules.fuel_not_held, found)), None):
         note = f"Not checked: {why}"

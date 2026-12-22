@@ -793,10 +793,30 @@ def fuel_shortfall(facts) -> str | None:
     return ". ".join([out[0], *map(capital, out[1:])]) if out else "the fuel on site is too small"
 
 
+def _small_tanks(facts) -> list[tuple]:
+    """``(bus, entry)`` of each fuel bus whose need the study met by sizing the tank, where the project's own
+    tank (``have_mwh``) does not cover it."""
+    return [(bus, b) for bus, b in (((facts or {}).get("fuel") or {}).get("buses") or {}).items()
+            if b.get("status") == "row" and b.get("have_mwh") is not None
+            and b["have_mwh"] < b["need_mwh"] * (1 - 1e-6)]
+
+
+def fuel_enlarged(facts) -> str | None:
+    """Each tank of a solved project that is too small by itself, so that the study had to enlarge it, in
+    words; None when there is none. A shortfall of the project's plan (GK A on #3078)."""
+    out = []
+    for bus, b in _small_tanks(facts):
+        if b.get("solved"):
+            need, have = _mwh(b["need_mwh"], b["have_mwh"])
+            out.append(f"the fuel bus {_named([bus])} needs {need} MWh and the project's own tank is sized for {have} MWh, "
+                       "so the study had to enlarge it")
+    return ". ".join([out[0], *map(capital, out[1:])]) if out else None
+
+
 def fuel_not_held(facts) -> str | None:
     """Why the fuel a study found no shortfall in is still no pass, in words, or None: a generator with no
-    tank, a study stored before those were recorded, or a tank that is large enough only as the study sized
-    it (``have_mwh`` is the network's own size)."""
+    tank, a study stored before those or the project's own tank size were recorded, or a tank whose size the
+    project has not solved for yet."""
     fuel = (facts or {}).get("fuel") or {}
     if fuel.get("status") != "row":
         return None
@@ -807,13 +827,15 @@ def fuel_not_held(facts) -> str | None:
     if unfed:
         return (f"{_named(unfed)} {'has' if len(unfed) == 1 else 'have'} no fuel tank in the model, so the study "
                 "checked the other generators' fuel only")
-    small = []
-    for bus, b in (fuel.get("buses") or {}).items():
-        if b.get("status") == "row" and b.get("have_mwh", 0.0) + 1e-6 < b["need_mwh"]:
-            need, have = _mwh(b["need_mwh"], b.get("have_mwh", 0.0))
-            small.append(f"the fuel bus {_named([bus])} needs {need} MWh and the project's own tank is sized for {have} MWh; "
-                         "the study sized a larger one")
-    return ". ".join([small[0], *map(capital, small[1:])]) if small else None
+    if any(b.get("status") == "row" and (b.get("have_mwh") is None or b.get("solved") is None)
+           for b in (fuel.get("buses") or {}).values()):
+        return ("this study was stored before it recorded the size of the project's own fuel tank. "
+                "Run the study again")
+    unsized = [bus for bus, b in _small_tanks(facts) if not b["solved"]]
+    if unsized:
+        return (f"the project has not been solved, so the size of its own tank on the fuel bus {_named(unsized)} is "
+                "not known. Solve the project first, then run the study again")
+    return None
 
 
 def _mwh(*values) -> list[str]:
@@ -853,6 +875,7 @@ def _fuel_readable(fuel) -> bool:
     needs = {"no store": ("need_mwh",), "fail": ("need_mwh", "have_mwh"), "row": ("need_mwh",)}
     return isinstance(buses, dict) and all(
         isinstance(b, dict) and _optional(b, "status", _is_text) and _optional(b, "have_mwh", _number)
+        and _optional(b, "solved", lambda x: isinstance(x, bool))
         and all(_number(b.get(key)) for key in needs.get(b.get("status"), ())) for b in buses.values())
 
 
@@ -2083,13 +2106,24 @@ def not_islandable_hours(n) -> pd.Index:
 NO_GENSETS = "no gensets"
 
 
+def _holds_a_solve(n) -> bool:
+    """Whether ``n`` holds the result of a solve, also after a save and reload: a saved network keeps the
+    objective but drops every size and series that is 0, so an empty tank leaves no trace of its own (M7).
+    An edit that adds or removes a part empties the dispatch and leaves the objective, hence both."""
+    from services.dispatch_status import dispatch_status
+
+    return bool(n.is_solved) and dispatch_status(n, transient={}) != "none"
+
+
 def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
     """(c): a fuel Store's e_nom covers the critical peak for fuel_autonomy_h, counting only the gensets and
-    the Stores in service in each period (``active_mask``, as the rows above). ``have_mwh`` is the network's
-    own size, also beside a Store this solve sizes (``status: row``)."""
+    the Stores in service in each period (``active_mask``, as the rows above). ``have_mwh`` is the project's
+    own size, also beside a Store this solve sizes (``status: row``); ``solved`` there says whether the
+    project's solve chose it, and without one only the fixed Stores count."""
     from services.adequacy.activity import active_mask
 
     hours = vals.get("fuel_autonomy_h")
+    solved = _holds_a_solve(n)
 
     def on(comp, names, period):
         mask = active_mask(n, comp, "ALL" if period is None else period)
@@ -2132,12 +2166,12 @@ def _fuel(n, m, sns, units, gensets, vals, critical) -> dict:
                 fixed += val
                 if var is not None:
                     lhs = var if lhs is None else lhs + var
-            have = sum(_solved_nom(n, "Store", s, attr="e_nom") for s in stores)
+            have = sum(_solved_nom(n, "Store", s, attr="e_nom") for s in stores) if solved else fixed
             if lhs is None:
                 keep(bus, {"need_mwh": need, "have_mwh": have, "status": "pass" if have + 1e-9 >= need else "fail"})
                 continue
             m.add_constraints(lhs >= need - fixed, name=f"Island-fuel-{bus}{tag}")
-            keep(bus, {"need_mwh": need, "have_mwh": have, "status": "row"})
+            keep(bus, {"need_mwh": need, "have_mwh": have, "status": "row", "solved": solved})
     if any(b["status"] in ("fail", "no store") for b in out["buses"].values()):
         out["status"] = "fail"
     return out

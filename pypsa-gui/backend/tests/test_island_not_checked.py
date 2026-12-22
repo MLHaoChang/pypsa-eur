@@ -11,6 +11,7 @@ import copy
 import json
 
 import pandas as pd
+import pypsa
 import pytest
 from fastapi import HTTPException
 
@@ -360,6 +361,11 @@ def test_an_unchecked_study_with_a_known_shortfall_fails_both_lines(
     assert out["variants"]["ups_bridged"]["objective"] is None
 
 
+def _sized(have, solved=True):
+    """A fuel bus that needs 300 MWh, with a tank the study sized."""
+    return {"status": "row", "need_mwh": 300, "have_mwh": have, "solved": solved}
+
+
 @pytest.mark.parametrize(
     "fuel, verdict, words",
     [
@@ -376,29 +382,54 @@ def test_an_unchecked_study_with_a_known_shortfall_fails_both_lines(
         (  # the study sized the tank; the project's own one covers the need
             {
                 "status": "row",
-                "buses": {"f": {"status": "row", "need_mwh": 300, "have_mwh": 300}},
+                "buses": {"f": _sized(300)},
                 "unchecked": [],
             },
             "pass",
             "large enough, when full",
         ),
-        (
-            {
-                "status": "row",
-                "buses": {"f": {"status": "row", "need_mwh": 300, "have_mwh": 0}},
-                "unchecked": [],
-            },
-            "unknown",
-            "needs 300 MWh and the project's own tank is sized for 0 MWh",
+        (  # the solver's round-off is no shortfall
+            {"status": "row", "buses": {"f": _sized(299.9999)}, "unchecked": []},
+            "pass",
+            "large enough, when full",
         ),
         (
+            {"status": "row", "buses": {"f": _sized(0)}, "unchecked": []},
+            "fail",
+            "needs 300 MWh and the project's own tank is sized for 0 MWh, so the study had to enlarge it",
+        ),
+        (  # known, whatever else was not checked
+            {"status": "row", "buses": {"f": _sized(0)}, "unchecked": ["diesel_1"]},
+            "fail",
+            "sized for 0 MWh",
+        ),
+        (
+            {"status": "row", "buses": {"f": _sized(0, False)}, "unchecked": []},
+            "unknown",
+            "Solve the project first",
+        ),
+        (  # a fixed tank that covers the need does so without a solve
+            {"status": "row", "buses": {"f": _sized(300, False)}, "unchecked": []},
+            "pass",
+            "large enough, when full",
+        ),
+        (  # stored before the project's own size was
             {
                 "status": "row",
                 "buses": {"f": {"status": "row", "need_mwh": 300}},
                 "unchecked": [],
             },
             "unknown",
-            "sized for 0 MWh",
+            "the size of the project's own fuel tank. Run the study again",
+        ),
+        (  # stored before the study recorded whether the project was solved
+            {
+                "status": "row",
+                "buses": {"f": {"status": "row", "need_mwh": 300, "have_mwh": 0}},
+                "unchecked": [],
+            },
+            "unknown",
+            "the size of the project's own fuel tank. Run the study again",
         ),
         (
             {
@@ -419,8 +450,8 @@ def test_an_unchecked_study_with_a_known_shortfall_fails_both_lines(
 )
 def test_the_fuel_line_says_what_the_study_found(tmp_path, fuel, verdict, words):
     ride, row = _card(tmp_path, _with(fuel=fuel))
-    assert ride["verdict"] == "pass"  # an unchecked fuel leaves it (M3)
-    assert ("Fuel on site" in ride["note"]) == (verdict == "unknown")
+    assert ride["verdict"] == "pass"  # the fuel line alone carries it (M3)
+    assert ("Fuel on site" in ride["note"]) == (verdict == "fail")
     assert row["verdict"] == verdict and words in row["note"]
 
 
@@ -722,6 +753,11 @@ ODD = {
             }
         }
     },
+    "solved is text": {
+        "facts": {
+            "fuel": {"status": "row", "buses": {"gas": {**_sized(0), "solved": "x"}}}
+        }
+    },
     "fuel is text": {"facts": {"fuel": "x"}},
     "fuel status is a list": {"facts": {"fuel": {"status": ["fail"]}}},
     "fuel reason is a list": {"facts": {"fuel": {"reason": ["x"]}}},
@@ -999,19 +1035,86 @@ def test_the_unfed_list_is_always_written_and_leaves_out_what_is_off():
     assert _fuel_facts(n, config)[1]["unchecked"] == []
 
 
-def test_a_tank_the_study_had_to_enlarge_is_no_pass():
+def _own_tank(n, config):
+    """The facts of the study, and its one fuel bus."""
+    v, fuel = _fuel_facts(n, config)
+    assert v["status"] == "ok" and fuel["status"] == "row"
+    return v["facts"], fuel["buses"]["fuel"]
+
+
+def _solve(n):
+    assert n.optimize(solver_name="highs", log_to_console=False)[1] == "optimal"
+    n.model.solver_model = None
+    return n
+
+
+def _reloaded(n, tmp_path):
+    n.export_to_netcdf(str(tmp_path / "n.nc"))
+    return pypsa.Network(str(tmp_path / "n.nc"))
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_a_solved_tank_the_study_had_to_enlarge_is_a_shortfall(tmp_path, reload):
+    """The project's solve sizes no tank (0 MWh of 300), which a saved file does not hold as such (M7)."""
     n, config = _fuelled({"e_nom_extendable": True, "capital_cost": 1.0})
-    v, fuel = _fuel_facts(n, config)
-    assert v["status"] == "ok" and fuel["buses"]["fuel"] == {
+    _solve(n)
+    if reload:
+        n = _reloaded(n, tmp_path)
+        assert "tank_0" not in n.stores_t.e.columns
+    facts, bus = _own_tank(n, config)
+    assert bus == {
         "need_mwh": pytest.approx(300.0),
-        "have_mwh": 0.0,
+        "have_mwh": pytest.approx(0.0, abs=1e-6),
         "status": "row",
+        "solved": True,
     }
-    assert "the study sized a larger one" in I.fuel_not_held(v["facts"])
-    n.stores["e_nom_opt"] = 320.0  # the project's own solve holds it
-    v, fuel = _fuel_facts(n, config)
-    assert fuel["buses"]["fuel"]["have_mwh"] == 320.0
-    assert I.fuel_not_held(v["facts"]) is None
+    assert "sized for 0 MWh, so the study had to enlarge it" in I.fuel_enlarged(facts)
+    assert I.fuel_not_held(facts) is None and I.fuel_shortfall(facts) is None
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_a_solved_tank_that_is_big_enough_is_no_shortfall(tmp_path, reload):
+    n, config = _fuelled(
+        {"e_nom_extendable": True, "e_nom_min": 320.0, "capital_cost": 1.0}
+    )
+    _solve(n)
+    facts, bus = _own_tank(_reloaded(n, tmp_path) if reload else n, config)
+    assert bus["solved"] and bus["have_mwh"] == pytest.approx(320.0)
+    assert I.fuel_enlarged(facts) is None and I.fuel_not_held(facts) is None
+
+
+def test_the_own_tank_is_the_sum_of_the_tanks_in_service():
+    """A fixed 100 MWh and a solved 50 MWh; the one switched off is not counted."""
+    sized = {"e_nom_extendable": True, "capital_cost": 1.0}
+    n, config = _fuelled(
+        {"e_nom": 100.0},
+        {**sized, "e_nom_min": 50.0},
+        {"e_nom": 400.0, "active": False},
+    )
+    facts, bus = _own_tank(_solve(n), config)
+    assert bus["have_mwh"] == pytest.approx(150.0)
+    assert "sized for 150 MWh" in I.fuel_enlarged(facts)
+
+
+def test_a_tank_of_a_project_never_solved_is_not_checked():
+    n, config = _fuelled({"e_nom_extendable": True, "capital_cost": 1.0})
+    facts, bus = _own_tank(n, config)
+    assert bus["solved"] is False and bus["have_mwh"] == 0.0
+    assert I.fuel_enlarged(facts) is None
+    assert "Solve the project first" in I.fuel_not_held(facts)
+
+
+def test_a_tank_edited_since_the_solve_is_not_checked():
+    """An edit that empties the dispatch leaves the objective and the old size: no solved size."""
+    from services.dispatch_status import clear_dispatch
+
+    n, config = _fuelled(
+        {"e_nom_extendable": True, "e_nom_min": 320.0, "capital_cost": 1.0}
+    )
+    assert clear_dispatch(_solve(n)) and n.is_solved
+    facts, bus = _own_tank(n, config)
+    assert bus["solved"] is False and bus["have_mwh"] == 0.0
+    assert "Solve the project first" in I.fuel_not_held(facts)
 
 
 def test_the_fuel_of_a_staged_plan_is_counted_per_period():
