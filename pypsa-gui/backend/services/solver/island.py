@@ -854,7 +854,29 @@ UNREADABLE = "the study's record cannot be read. Run the study again."
 
 
 def _number(value) -> bool:
-    return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+    try:
+        return isinstance(value, numbers.Real) and not isinstance(value, bool) and math.isfinite(value)
+    except OverflowError:                         # a whole number no float holds
+        return False
+
+
+def _writable(record) -> bool:
+    """Whether an answer can carry the record's text: no half of a surrogate pair, in any field or name."""
+    try:
+        json.dumps(record, ensure_ascii=False, default=str).encode("utf-8")
+    except (ValueError, TypeError):               # UnicodeEncodeError is a ValueError
+        return False
+    return True
+
+
+def _finite(value):
+    """``value`` with None for every infinite or NaN number, which JSON does not have. A real study holds one:
+    the rating of a battery with no size limit (``facts["events"]``)."""
+    if isinstance(value, dict):
+        return {key: _finite(x) for key, x in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(map(_finite, value))
+    return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 def _texts(value) -> bool:
@@ -901,7 +923,7 @@ def _binding_readable(rows) -> bool:
 
 def _variant_readable(variant) -> bool:
     """Whether a variant has the shape every reader of the study relies on (the scorecard, the report, the page)."""
-    return (isinstance(variant, dict)
+    return (isinstance(variant, dict) and _writable(variant)
             and all(_optional(variant, key, _is_text) for key in ("status", "condition", "reason", "binding_note"))
             and _optional(variant, "objective", _number) and _optional(variant, "binding", _binding_readable)
             and _optional(variant, "facts", _facts_readable))
@@ -923,6 +945,8 @@ def settled_study(study, *, refused: str | None = None):
     stored = study.get("variants")
     variants = {}
     for name, variant in (stored if isinstance(stored, dict) else {}).items():
+        if not _writable(name):
+            continue
         if not _variant_readable(variant):
             variant = {"status": NOT_CHECKED, "reason": UNREADABLE, "facts": None}
         # The baseline has no island rows to check; its solve must still finish for a cost to mean something.
@@ -947,7 +971,7 @@ def settled_study(study, *, refused: str | None = None):
         del out["scenarios"]                      # the readers then name the variants themselves
     if not _optional(study, "model", _is_text):
         del out["model"]
-    return out
+    return _finite({key: value for key, value in out.items() if _writable({key: value})})
 
 
 def island_study(n, island, *, scenarios=None, solve=None, tol=1e-6) -> dict:

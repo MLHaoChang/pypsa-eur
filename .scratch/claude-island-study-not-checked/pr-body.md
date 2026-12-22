@@ -4,6 +4,7 @@
 
 - One rule, `services/solver/island.py::not_checked_reason` (M1). The producer, every reader of a stored study (`settled_study`) and `island_survival` call it. An unchecked scenario has no objective, no cost and no "limits reached" (M4).
 - A critical load that asks for 0 MW in every hour is no load to hold: not checked. So is a stored study whose record has another shape (`_variant_readable`, one check in `settled_study`).
+- Bug found on the way, older than this PR: a study of a battery with no size limit records an infinite rating, and `GET /island` answered 500. `settled_study` now gives such a value as `null`.
 - Scorecard: `unknown` with the reason. Fuel has its own line, "Fuel on site" (M3), counting only the tanks and generators in service:
 
 | Fuel tank | "Fuel on site" | Ride-through line |
@@ -45,8 +46,8 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 
 ### Tests
 
-- Mutants on the changed lines of the five backend modules: 386 made, 381 killed, 5 survivors that are equivalent or out of the study's reach, each explained in the comment on the PR.
-- Run locally on the final code: every backend test file that `overlap_tests.py` maps to this diff, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
+- Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed, 5 survivors that are equivalent or out of the study's reach, each explained in the comment on the PR.
+- Run locally on head 4a8ca193: every backend test file that `overlap_tests.py` maps to this diff, and on the final code again the island, scorecard, workbook and run separability files; the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
 
 ## Checklist
 

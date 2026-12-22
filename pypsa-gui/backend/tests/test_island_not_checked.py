@@ -834,6 +834,19 @@ ODD = {
             }
         }
     },
+    "a number no float holds": {"objective": 10**400},
+    "a need no float holds": {
+        "facts": {
+            "fuel": {
+                **FUEL_FAIL,
+                "buses": {"gas": {"status": "no store", "need_mwh": 10**400}},
+            }
+        }
+    },
+    "half a surrogate pair": {"status": "refused", "reason": "\ud800"},
+    "half a surrogate pair in a bus name": {
+        "facts": {"fuel": {"status": "row", "buses": {"\ud800": _sized(300)}}}
+    },
     "solved is text": {
         "facts": {
             "fuel": {"status": "row", "buses": {"gas": {**_sized(0), "solved": "x"}}}
@@ -914,6 +927,18 @@ def test_a_variant_of_another_shape_reads_as_not_checked(tmp_path, odd):
     assert I.UNREADABLE.removesuffix(".") in ride["note"]
 
 
+def test_a_study_of_a_battery_without_a_size_limit_can_be_sent():
+    """Its rating is infinite, which JSON does not have: the page answered 500."""
+    n = _hub(load=5.0, crit=5.0)
+    assert n.storage_units.p_nom_max.eq(float("inf")).all()
+    out = _study(n)
+    v = out["variants"]["seamless"]
+    assert v["status"] == "ok"
+    assert [e["gfm_mw"] for e in v["facts"]["events"]] == [None]
+    json.dumps(out, allow_nan=False, default=str)
+    assert I.settled_study({"x": float("nan"), "variants": {}})["x"] is None
+
+
 def test_the_shape_check_lets_a_checked_study_through():
     out = I.settled_study(_stored(facts={"fuel": FUEL_FAIL}))
     assert out["variants"]["seamless"]["status"] == "ok"
@@ -929,6 +954,9 @@ def test_the_shape_check_lets_a_checked_study_through():
         {"scenarios": 3},
         {"scenarios": [["x"]]},
         {"model": ["x"]},
+        {"cost_of_seamless": 10**400},
+        {"model": "\ud800"},
+        {"a field no reader uses": "\ud800"},
     ],
 )
 def test_the_page_and_the_report_open_beside_an_odd_stored_study(project, odd):
@@ -943,7 +971,13 @@ def test_the_page_and_the_report_open_beside_an_odd_stored_study(project, odd):
     island_report(project)
 
 
-def test_the_route_answers_for_an_imported_study_of_another_shape(project, user_and_db):  # noqa: F811
+@pytest.mark.parametrize(
+    "odd",
+    ["missing is a list", "a number no float holds", "half a surrogate pair"],
+)
+def test_the_route_answers_for_an_imported_study_of_another_shape(
+    project, user_and_db, odd
+):
     from types import SimpleNamespace
 
     from fastapi import FastAPI
@@ -957,8 +991,8 @@ def test_the_route_answers_for_an_imported_study_of_another_shape(project, user_
     path.write_text(
         json.dumps(
             {
-                "variants": _stored(**ODD["missing is a list"])["variants"]
-                | {"baseline": 3},
+                "variants": _stored(**ODD[odd])["variants"]
+                | {"baseline": 3, "\ud800": {}},
                 "cost_of_island_capability": ["x"],
             }
         )
