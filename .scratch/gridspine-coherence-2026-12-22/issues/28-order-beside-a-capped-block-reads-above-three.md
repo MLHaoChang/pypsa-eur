@@ -38,3 +38,7 @@ Single points of failure are not affected: a capped search finds every one.
 4. Test against brute force on small diagrams with the cap lowered: `x` beside the capped block, `x` inside it, two capped blocks, a standby, a common-cause group. Mutant: the marking limited to elements inside the block again.
 5. A stored capped payload from before the fix reads its orders of 2 and higher as not established in the panel, xlsx, report and chat; one that is not capped stays as it is. If no stored payload can reach a reader, show that instead.
 6. Uncapped payloads stay byte-equal to master.
+
+**2026-12-22 · GK A2 (7), replacing GK A2 (6): plan the exact search first.** Under the owner's accuracy rule, as GK relays it, the stop at 20,000 combinations is not a reason by itself. The plan goes to GK before the code and gives the exact search's measured time and memory on the shipped templates and on one large case. "Not established" is only for cases beyond a limit that was measured, and the result names that limit.
+
+For that plan, from the review of issue 04 slice 2 (not measured on a shipped template): `MAX_COMBINATIONS` bounds the child combinations walked, not `_product` or `_minimise`. Three parallel strings of 40 units took 68 s with `capped` False; a 47-of-49 block took 6 s. The FMECA repeats the search once per investment period, inside the route's locked read.
