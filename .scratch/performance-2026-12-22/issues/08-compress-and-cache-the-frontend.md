@@ -1,6 +1,6 @@
 # Compress and cache the frontend files
 
-Status: ready-for-human
+Status: done (#3088)
 Type: task
 
 The server sends no compression and no `Cache-Control` for the built frontend (`pypsa-gui/backend/main.py:1736,1831,1845,1863`). The main script is 5.88 MB, or 1.69 MB with gzip.
