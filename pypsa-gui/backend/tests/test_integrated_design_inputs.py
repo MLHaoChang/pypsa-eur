@@ -568,6 +568,81 @@ def test_a_solved_network_can_be_taken(ctx, tmp_path):
     assert taken.network.loads.p_set.to_dict() == {"d": 5.0}
 
 
+def _with_free_sizes(ctx):
+    n = ctx.network
+    n.generators[["p_nom_extendable", "capital_cost"]] = [True, 1.0]
+    n.links["p_nom_extendable"] = True
+    return n
+
+
+def test_a_solve_after_the_run_leaves_the_design_out_of_date(ctx, tmp_path):
+    """The reliability engine takes the solved size of what a solve can size, and no input changed."""
+    from services.adequacy.copt import solved_capacity
+
+    n = _with_free_sizes(ctx)
+    before = inputs.now(ctx.storage_dir, ctx).network.fingerprint
+    _record(ctx, inputs.take(ctx, ctx.storage_dir, tmp_path / "run"))
+    assert _state(ctx) == (store.CURRENT, ())
+    assert solved_capacity(n.generators.loc["g"]) == 0
+    n.optimize(solver_name="highs")
+    assert solved_capacity(n.generators.loc["g"]) == 5
+    assert inputs.now(ctx.storage_dir, ctx).network.fingerprint == before
+    assert _state(ctx) == (store.OUT_OF_DATE, ("pin:solved_sizes",))
+
+
+def test_what_a_solve_gives_that_changes_no_figure_is_no_news(ctx):
+    n = ctx.network
+    assert inputs.solved_sizes(n) == {}
+    # A solve gives a fixed part its own size, and another says nothing of the engine's.
+    n.generators["p_nom_opt"], n.links["p_nom_opt"] = n.generators.p_nom, 0.0
+    n._objective = 1.0
+    assert inputs.solved_sizes(n) == {}
+
+
+def test_each_solved_size_moves_the_digest(ctx):
+    n = ctx.network
+    n.add("Line", "ln", bus0="b0", bus1="b1", s_nom=10.0)
+    seen = [inputs.solved_sizes(n)]
+
+    def news():
+        seen.append(inputs.solved_sizes(n))
+        assert seen[-1] not in seen[:-1]
+
+    for table, size in (
+        ("generators", "p_nom"),
+        ("links", "p_nom"),
+        ("lines", "s_nom"),
+        ("storage_units", "p_nom"),
+        ("stores", "e_nom"),
+    ):
+        df = getattr(n, table)
+        # A fixed part with another solved size: the engine takes the first of the two.
+        df[f"{size}_opt"] = 3.0
+        news()
+        df[f"{size}_extendable"], df[f"{size}_opt"] = True, 0.0
+        # Sized to 0 is not the same as fixed.
+        news()
+        df[f"{size}_opt"] = 4.0
+        news()
+    n._objective = 1.0
+    news()
+    n.meta["vintage_results"] = {"generators": {"g": {"initial_capacity": 1.0}}}
+    news()
+    n.meta["vintage_results"]["generators"]["g"]["initial_capacity"] = 2.0
+    news()
+
+
+def test_the_solved_sizes_survive_a_saved_network(ctx, tmp_path):
+    n = _with_free_sizes(ctx)
+    n.meta["vintage_results"] = {"generators": {"g": {"periods": [{2030: 1}, None]}}}
+    n.optimize(solver_name="highs")
+    n.model.solver_model = None
+    n.export_to_netcdf(tmp_path / "n.nc")
+    assert inputs.solved_sizes(pypsa.Network(tmp_path / "n.nc")) == (
+        inputs.solved_sizes(n)
+    )
+
+
 def test_a_change_that_may_be_undone_starts_no_run(ctx, tmp_path, monkeypatch):
     monkeypatch.setattr(type(ctx.write_epoch), "held_here", lambda _self: True)
     with pytest.raises(inputs.NotReadable, match="may yet be undone"):
