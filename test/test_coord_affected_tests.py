@@ -131,6 +131,19 @@ def test_a_gridspine_change_is_followed_through_the_services(repo, tmp_path):
     assert files == CONTRACT | {"tests/test_far.py"}
 
 
+def test_only_test_files_in_the_tests_folder_are_selected(repo):
+    text = "from gridspine.net import g\n"
+    write(
+        repo,
+        {
+            f"{BACKEND}/tests/helper.py": text,
+            f"{BACKEND}/services/test_bench.py": text,
+        },
+    )
+    found = affected_tests.affected_by_file(repo, ["gridspine/net.py"])
+    assert found == {"gridspine/net.py": ["tests/test_far.py"]}
+
+
 def test_a_package_s_init_file_passes_a_change_on(repo, tmp_path):
     write(
         repo,

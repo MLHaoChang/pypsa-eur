@@ -145,6 +145,13 @@ def test_a_file_whose_contents_decide_is_never_silent(path):
     assert needs([path], none, "ok") == want
 
 
+def test_a_gate_file_already_asks_for_what_a_toml_file_might():
+    left = needs(
+        ["scripts/coord/test_x.py", "pixi.toml"], review_states([], HEAD), "ok"
+    )
+    assert left == ["GK: first review", "SECURITY: first review"]
+
+
 def test_a_skill_text_is_no_gate_file():
     states = dict.fromkeys(("GK", "SECOND PASS", "SECURITY", "UX"), "-")
     assert needs([".claude/skills/steward/SKILL.md"], states, "ok") == []
