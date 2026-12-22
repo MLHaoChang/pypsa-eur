@@ -22,9 +22,9 @@ Every study was run twice through the app: on the branch of #3111 without this c
 
 What else was compared, also without a change:
 
-- The cost curve at two limits, on all eight templates of the table that ran, with sizes and costs. On the hydrogen and ammonia templates the curve gives no reliability figure, before and after, because its built plan has no unit with outage data to sample. On the others the figure is 0 hours at both limits, so the curve can't show a difference there.
+- The cost curve at two limits, on all nine templates that ran, with sizes and costs. On the hydrogen and ammonia templates the curve gives no reliability figure, before and after, because its built plan has no unit with outage data to sample. On the others the figure is 0 hours at both limits, so the curve can't show a difference there.
 - The loop on the limit for energy not served: the same plans, costs and verdicts.
-- The loop on the reserve margin: the same on both data centres. The other templates refuse it, before and after, because an asset has no outage data to price.
+- The loop on the reserve margin: the same on both data centres. The other seven refuse it, before and after, because an asset has no outage data to price.
 - The capacity credit of up to two batteries or renewables and two generators per template.
 
 ## Where the figure does change
