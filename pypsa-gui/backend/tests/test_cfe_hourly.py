@@ -430,6 +430,16 @@ def test_a_null_hour_is_never_counted_as_zero_in_the_pick(unmatched, null, start
     assert got["rows"][0]["snapshot"] == _hour_label(hourly.index[start], None)
 
 
+@pytest.mark.parametrize("unmatched, start", [(1.0, 0), (3.0, 2)])
+def test_the_tie_tolerance_scales_with_the_load(unmatched, start):
+    # Two-hour runs of a 1,000,000 MWh/h load: up to 2 MWh unmatched is noise, more is a shortfall.
+    hourly, _ = _frame([0, 0, 0, 0], [0, 0, 0, 0])
+    hourly["load"] = 1e6
+    clean = hourly["load"] - [0.0, 0.0, 0.0, unmatched]
+    got = _hourly(hourly, clean, None, 2, None)
+    assert got["rows"][0]["snapshot"] == _hour_label(hourly.index[start], None)
+
+
 def test_no_hours_with_a_missing_source_is_not_cut():
     hourly, clean = _frame([], [])
     got = _hourly(hourly, clean, None, 5, "why")
