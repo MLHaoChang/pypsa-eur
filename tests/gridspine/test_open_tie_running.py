@@ -110,6 +110,80 @@ def test_the_current_limit_reruns_leave_the_idle_genset_out_too():
     }
 
 
+# ── a genset of several units ────────────────────────────────────────────────
+
+
+def several(unit_mw=2.5, **kw):
+    s = spec_(**kw)
+    s["campus"]["units"]["GEN1"]["island"]["unit_mw"] = t(unit_mw)
+    return s
+
+
+@pytest.mark.parametrize(
+    "p_mw, unit_mw, rating",
+    [
+        (2.4, 2.5, 2.5),  # just under one unit, and just over it
+        (2.5, 2.5, 2.5),
+        (2.502, 2.5, 2.5),  # within 0.1 % of a unit
+        (2.503, 2.5, 5.0),
+        (0.02, 2.5, 2.5),
+        (9.0, 2.5, 10.0),
+        (10.4, 2.5, 10.0),  # never more than it has
+        (9.5, 3.0, 10.0),  # 3 x 3 MW does not carry it: the whole 10 MW
+        (5.0, 10.0, 10.0),  # one unit
+        (5.0, None, 10.0),
+    ],
+)
+def test_the_fewest_units_that_carry_the_dispatch_run(p_mw, unit_mw, rating):
+    camp = build_campus(several(unit_mw) if unit_mw else spec_())
+    assert F._running_share(camp, "GEN1", p_mw) * 10.0 == pytest.approx(rating)
+
+
+def test_an_open_tie_hour_counts_the_running_units_as_a_genset_of_their_size():
+    """2 of 4 units of 2.5 MW at 5 MW are one genset of 5 MW, in every event and in the island flow."""
+    small = spec_()
+    small["campus"]["units"]["GEN1"]["p_mw"] = t(5.0)
+    mva = small["campus"]["units"]["GEN1"]["s_mva"]["value"]
+    small["campus"]["units"]["GEN1"]["s_mva"] = t(mva / 2.0)
+    rows = rows_(gen=4.5, bess=5.5)
+    _, four = study(several(), rows)
+    _, two = study(small, rows)
+    _, whole = study(spec_(), rows)
+    cols = ["dp_mw", "rocof0_hz_per_s", "nadir_hz", "df_qss_hz"]
+    got, want = (base(x)[cols].astype(float) for x in (four, two))
+    pd.testing.assert_frame_equal(got, want, rtol=1e-6)
+    assert four.losses.at[0, "dp_ac_mw"] == pytest.approx(two.losses.at[0, "dp_ac_mw"], abs=1e-6)
+    assert base(whole).at["E2", "df_qss_hz"] > got.at["E2", "df_qss_hz"]  # as a whole it was stiffer
+
+
+def test_a_closed_tie_hour_keeps_every_unit_of_a_genset():
+    rows = rows_(gen=4.5, bess=5.5)
+    _, one = study(spec_(), rows, tie_open=())
+    _, four = study(several(), rows, tie_open=())
+    pd.testing.assert_frame_equal(base(one), base(four), check_dtype=False)
+
+
+def test_one_unit_of_an_idle_genset_is_what_is_kept_running():
+    """GEN1's minimum load is 30 %: 3 MW as one machine, 1.5 MW for one of two 5 MW units."""
+    _, st = study(several(5.0), rows_(load=10.0, pv=8.0, bess=2.0))
+    (h,) = st.keep_running.to_dict("records")
+    assert h["unit"] == "GEN1" and h["p_mw"] == pytest.approx(1.5)
+    assert h["note"] == F.KEEP_HELPS + F.KEEP_ONE_UNIT
+
+
+def test_the_rebuilt_events_of_a_genset_of_several_units_reproduce_the_study():
+    rows = rows_(gen=4.5, bess=5.5)
+    camp, st = study(several(), rows)
+    hourly = rows.assign(period=HOUR[0], hour=HOUR[1])
+    ctx = {}
+    for event, r in base(st).loc[["E2", "E5"]].iterrows():
+        row = r.rename(None).to_dict() | {"event": event}
+        args = (camp, hourly, None, row, ctx, (1e-3, 20.0), (5e-3, 10.0))
+        units, run, (_, t_end) = F._event_run(*args, tie_open={HOUR})
+        m = F.metrics(run(units, t_end))
+        assert m.nadir_hz == pytest.approx(r["nadir_hz"], abs=1e-12), event
+
+
 # ── no hour drops out ───────────────────────────────────────────────────────
 
 
@@ -275,7 +349,8 @@ def test_room_is_made_by_the_running_gensets_first_then_the_battery_then_the_res
     camp = build_campus(spec_(gen2=True))
 
     def p(rows, mw):
-        out = F._make_room(camp, rows, {"DC_LOAD", "BESS1", "PV1", "GEN2"}, "GEN1", mw)
+        running = {"DC_LOAD", "BESS1", "PV1", "GEN2"}
+        out = F._make_room(camp, rows, running, "GEN1", mw, {"GEN1": 1.0, "GEN2": 1.0})
         return None if out is None else dict(zip(out["unit_id"], out["p_mw"]))
 
     rows = rows_(load=20.0, pv=10.0, bess=5.0, gen2=5.0)
@@ -302,7 +377,7 @@ def test_the_summary_names_the_rule_the_failing_hours_and_the_help(tmp_path):
     assert s["keep_running"] == [[2030, 0, "GEN1", 3.0, F.KEEP_HELPS]]
     assert json.loads((run / D.FREQ_SUMMARY_JSON).read_text()) == s
     ledger = " ".join(s["ledger"])
-    for words in ("tie open", "start during the event is not credited", "as a whole"):
+    for words in ("tie open", "start during the event is not credited", "the fewest that can carry"):
         assert words in ledger
 
 

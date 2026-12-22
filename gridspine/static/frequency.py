@@ -711,6 +711,13 @@ class BridgedStart:
     dropped: list                # the gensets left out (N+k)
 
 
+def _scaled(g, f):
+    """Genset ``g`` with the share ``f`` of its units: its rating, MVA (and
+    with it the inertia), droop gain, load step and ramp scale."""
+    return dataclasses.replace(g, p_n=g.p_n * f, s_n=g.s_n * f, p_max=g.hi * f, step_mw=g.step_mw * f,
+                               ramp_mw_per_s=g.ramp_mw_per_s * f)
+
+
 def _remove_units(gens, k):
     """N+k as I2b (owner, 2026-10-14): ``k`` times, the largest unit fails
     to start: a whole genset, or one ``unit_mw`` of a genset that has
@@ -729,9 +736,7 @@ def _remove_units(gens, k):
             gens.remove(g)
             removed.append(g.name)
             continue
-        f = (g.p_n - u) / g.p_n
-        gens[gens.index(g)] = dataclasses.replace(g, p_n=g.p_n - u, s_n=g.s_n * f, p_max=g.hi * f,
-                                                  step_mw=g.step_mw * f, ramp_mw_per_s=g.ramp_mw_per_s * f)
+        gens[gens.index(g)] = _scaled(g, (g.p_n - u) / g.p_n)
         removed.append(f"{g.name}: 1 x {u:g} MW")
     return gens, removed
 
@@ -958,8 +963,10 @@ LEDGER += (
     "stopped one is out of the island and its start during the event is not credited. With the tie closed, "
     "every built genset has joined before them",
     "frequency: a genset runs when it is marked as always running or delivers more than 0.1 % of its rating (under "
-    "linearised unit commitment, from a share of 0.5); one that stands for several units (unit_mw) counts as a whole "
-    "once it runs",
+    "linearised unit commitment, from a share of 0.5)",
+    "frequency: the solve does not record how many units of a genset run. Where a genset stands for several units "
+    "(unit_mw), an hour with the tie open counts the fewest that can carry its dispatch: the rating, the inertia, the "
+    "droop gain, the load step and the ramp are those of that many units",
 )
 
 
@@ -1123,6 +1130,7 @@ BRIDGE_COLUMNS = ("period", "hour", "scenario", "unit", "kind", "e_mwh", "ok", "
 #: ``p_mw``, or empty with the reason in ``note`` (``_keep_running``).
 KEEP_COLUMNS = ("period", "hour", "unit", "p_mw", "note")
 KEEP_HELPS = "kept running, this check passes in this hour"
+KEEP_ONE_UNIT = "; one of its units is enough"
 KEEP_NO_MINIMUM = "; no minimum load is stated, so it was tried at 0 MW"
 KEEP_NONE = "no single genset kept running is enough"
 KEEP_NO_IDLE = "every genset already runs in this hour"
@@ -1292,16 +1300,51 @@ def _island_units(units, i4):
     return [dataclasses.replace(u, p0=float(p_isl[u.name]), join_s=0.0) if u.model != "ups" else u for u in units]
 
 
-def _island_start(campus, rows, units, cold, tie_open):
+def _running_share(campus, uid, p_mw):
+    """The share of genset ``uid`` that runs at ``p_mw``: the fewest of its
+    ``unit_mw`` units that carry it (at least one, ``RUNNING_MIN_PU`` of a
+    unit left out as rounding), at most all; 1 for a genset of one unit."""
+    rating = float(campus.units.at[uid, "p_mw"])
+    unit = campus.island["units"][uid]["values"].get("unit_mw", math.nan)
+    if not 0 < unit < rating:
+        return 1.0
+    return min(1.0, max(1, math.ceil(p_mw / unit - RUNNING_MIN_PU)) * unit / rating)
+
+
+def _running_shares(campus, rows, cold):
+    """``{genset: _running_share}`` of the gensets that run at the hour."""
+    p = dict(zip(rows["unit_id"], rows["p_mw"].astype(float)))
+    return {uid: _running_share(campus, uid, p[uid]) for uid, b in campus.island["units"].items()
+            if b["kind"] == "genset" and uid not in cold}
+
+
+def _island_start(campus, rows, units, cold, tie_open, shares=None):
     """``(I4's island flow, the units E2, E3 and E5 start from)``, the units
     empty where the flow is not viable. With the tie closed: every built
     unit, the ``cold`` gensets joined. With the tie open: the ``cold``
-    gensets are out (owner, OFFGRID-DIESEL-1)."""
+    gensets are out (owner, OFFGRID-DIESEL-1) and one of several units
+    counts only those that run (``shares``, default ``_running_shares``),
+    in the island flow too."""
     from gridspine.static.island_flow import island_flow
 
     online = built(rows) - set(cold) if tie_open else built(rows)
+    units = [u for u in units if u.name in online]
+    if tie_open:
+        shares = _running_shares(campus, rows, cold) if shares is None else shares
+        campus = _running_campus(campus, shares)
+        units = [_scaled(u, shares[u.name]) if shares.get(u.name, 1.0) < 1.0 else u for u in units]
     i4 = island_flow(campus, rows, online=online)
-    return i4, _island_units([u for u in units if u.name in online], i4) if i4.viable else []
+    return i4, _island_units(units, i4) if i4.viable else []
+
+
+def _running_campus(campus, shares):
+    """``campus`` with each genset at the rating and MVA of its running units."""
+    if all(f >= 1.0 for f in shares.values()):
+        return campus
+    table = campus.units.copy()
+    for uid, f in shares.items():
+        table.loc[uid, ["p_mw", "s_mva"]] = table.loc[uid, ["p_mw", "s_mva"]].astype(float) * f
+    return dataclasses.replace(campus, units=table)
 
 
 def _pv_mw(campus, p):
@@ -1336,15 +1379,18 @@ def _start_events(c, key, campus, isl, i4, step_mw, emt):
     return out, reruns, traces
 
 
-def _min_load_mw(campus, uid):
-    """``(MW, stated)``: a genset's minimum load, 0 where none is stated."""
+def _min_load_mw(campus, uid, share=None):
+    """``(MW, stated)``: the minimum load of the ``share`` of a genset that
+    runs (default one of its units), 0 where none is stated."""
     p_min = campus.island["units"][uid]["values"].get("p_min_pu")
-    return (0.0, False) if p_min is None else (float(p_min) * float(campus.units.at[uid, "p_mw"]), True)
+    share = _running_share(campus, uid, 0.0) if share is None else share
+    return (0.0, False) if p_min is None else (float(p_min) * share * float(campus.units.at[uid, "p_mw"]), True)
 
 
-def _make_room(campus, rows, running, uid, mw):
+def _make_room(campus, rows, running, uid, mw, shares):
     """``rows`` with genset ``uid`` at ``mw`` and the ``running`` units giving
-    way by as much: the other gensets down to their minimum load, then the
+    way by as much: the other gensets down to the minimum load of their
+    running units (``shares``), then the
     batteries' discharge, then the rest down to 0; None where they cannot. A
     battery is never asked to charge (more): the hour's room in it is not
     known here."""
@@ -1355,7 +1401,7 @@ def _make_room(campus, rows, running, uid, mw):
     p[uid] = mw
     for u in sorted((u for u in running if kinds[u] not in ("load", "ups")),
                     key=lambda u: (order.get(kinds[u], 2), u)):
-        floor = _min_load_mw(campus, u)[0] if kinds[u] == "genset" and u in campus.island["units"] else 0.0
+        floor = _min_load_mw(campus, u, shares[u])[0] if kinds[u] == "genset" and u in campus.island["units"] else 0.0
         give = min(left, max(0.0, p[u] - floor))
         p[u] -= give
         left -= give
@@ -1365,22 +1411,24 @@ def _make_room(campus, rows, running, uid, mw):
 def _keep_running(c, key, rows, urows, cold, step_mw):
     """What would help at a failing open-tie hour (``KEEP_COLUMNS``): the
     first idle genset, the least minimum load first, with which E2, E3 and E5
-    (and E2's Q8 reruns) all pass, run at its minimum load with the running
-    units giving way (``_make_room``) and the island flow solved again. It
+    (and E2's Q8 reruns) all pass, one of its units run at its minimum load
+    with the running units giving way (``_make_room``) and the island flow solved again. It
     speaks of these checks only."""
     campus = c["campus"]
     at = {"period": key["period"], "hour": key["hour"], "unit": None, "p_mw": math.nan}
     idle = sorted(set(cold) & built(rows), key=lambda g: (_min_load_mw(campus, g)[0], g))
     if not idle:
         return {**at, "note": KEEP_NO_IDLE}
+    running = _running_shares(campus, rows, cold)
     for g in idle:
         p_min, stated = _min_load_mw(campus, g)
-        trial = _make_room(campus, rows, built(rows) - set(cold), g, p_min)
+        shares = {**running, g: _running_share(campus, g, 0.0)}
+        trial = _make_room(campus, rows, built(rows) - set(cold), g, p_min, shares)
         if trial is None:
             continue
         rest = set(cold) - {g}
         units, _ = _units_at(campus, trial, urows, rest)
-        i4, isl = _island_start(campus, trial, units, rest, True)
+        i4, isl = _island_start(campus, trial, units, rest, True, shares)
         if not isl:
             continue
         p_g = next(u.p0 for u in isl if u.name == g)
@@ -1388,7 +1436,8 @@ def _keep_running(c, key, rows, urows, cold, step_mw):
             continue                                 # the island flow pushes it below its minimum load
         base, reruns, _ = _start_events(c, key, campus, isl, i4, step_mw, None)
         if all(passed(r["ok"]) for r in base + reruns):
-            return {**at, "unit": g, "p_mw": p_min, "note": KEEP_HELPS + ("" if stated else KEEP_NO_MINIMUM)}
+            return {**at, "unit": g, "p_mw": p_min, "note": KEEP_HELPS + (KEEP_ONE_UNIT if shares[g] < 1.0 else "")
+                    + ("" if stated else KEEP_NO_MINIMUM)}
     return {**at, "note": KEEP_NONE}
 
 
@@ -1433,7 +1482,8 @@ def _study_hour(c, hour_key):
     dp_ac = i4.delta_p_ac_mw if i4.viable else math.nan
     losses.append({**key, "i4_viable": i4.viable, "i4_reason": i4.reason, "dp_ac_mw": dp_ac,
                    "import_lossless_mw": lossless, "losses_mw": dp_ac - lossless})
-    emt = emt_inputs(campus, rows[~rows["unit_id"].isin(cold)] if tie_open else rows)
+    emt = (emt_inputs(_running_campus(campus, _running_shares(campus, rows, cold)), rows[~rows["unit_id"].isin(cold)])
+           if tie_open else emt_inputs(campus, rows))
     dp_e1 = dp_ac if i4.viable else lossless
 
     for scenario in req["scenarios"]:
