@@ -452,6 +452,14 @@ def test_a_genset_without_island_data_makes_the_time_delayed_relay_not_calculate
     assert math.isnan(r.relay_ka) and math.isnan(r.fault_total_ka) and r.initial_ka > 0
 
 
+def test_the_reason_names_only_the_gensets_without_island_data():
+    camp = one_bus(5.0, 2, 40.0, 0.1, "time_delayed")
+    island = copy.deepcopy(camp.island)
+    del island["units"]["G1"], island["units"]["BA"]
+    detail = the_relay(dataclasses.replace(camp, island=island)).detail
+    assert detail.startswith("no island data for G1, ")
+
+
 def test_a_minimum_the_solver_cannot_give_is_not_calculated_with_its_reason(
     monkeypatch,
 ):
