@@ -4,7 +4,7 @@
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
 import type { ResultStateKind } from '../../components/ResultState'
-import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
+import type { CampusFollowLine, CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
 import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
@@ -45,6 +45,8 @@ export interface ChapterTile {
   /** The operation tile's control line (GFM-b): the grid-forming settings, and
    *  the re-solve an applied recommendation needs (owner decision 2026-10-15). */
   control?: { text: string; state: ResultStateKind; resolve?: boolean }
+  /** The grid checks' lines on what the campus file took from the solve or kept (GridSpine coherence 02). */
+  follow?: CampusFollowLine[]
 }
 
 export interface ChapterInputs {
@@ -194,6 +196,7 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
     unit: ['checks pass', ...left].join(' · '),
     state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
+    follow: campus?.campus_follow,
     reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
 }

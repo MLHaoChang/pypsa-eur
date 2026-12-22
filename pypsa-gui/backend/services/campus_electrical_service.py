@@ -1577,6 +1577,8 @@ def hub_cost(project) -> tuple:
 
 
 def get_state(project) -> dict:
+    from services import campus_follow
+
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -1602,6 +1604,8 @@ def get_state(project) -> dict:
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
         "results": results,
+        # What the campus file took from the solve, and what it kept (``campus_follow``): [{kind, check, text}].
+        "campus_follow": campus_follow.read_lines(d / "run") if results else [],
         "stale": stale,
         # SCORECARD-STALE-1: the run's grid-code profile was published again with other content since.
         "grid_code_changed": bool(results) and _grid_code_changed(project, d),
@@ -1986,6 +1990,11 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     return text, skipped
 
 
+def _campus_exists() -> HTTPException:
+    return HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to "
+                                                 "replace your edits")
+
+
 def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
@@ -1996,7 +2005,7 @@ def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
     nc = _network(project)
     d = project_registry.project_dir(project) / SUBDIR
     if (d / CAMPUS_FILE).is_file() and not overwrite:
-        raise HTTPException(status_code=409, detail="a campus file already exists; draft again with overwrite to replace your edits")
+        raise _campus_exists()
     solve = checked_solve(project, nc)
     with _netcdf_lock():
         try:
@@ -2021,26 +2030,33 @@ def draft(project, overwrite: bool = False) -> dict:
     island data of the project's island sidecar when it has one (campus
     island plan I9b; owner, 2026-10-14). A redraft keeps the frequency of the
     campus file it replaces, so a 60 Hz campus gets 60 Hz line capacitance."""
-    from services import dc_layout
+    from services import campus_follow, dc_layout
 
     text, skipped, layout = _planned_draft(project, overwrite)
     d = campus_dir(project)
-    _write_campus(project, text)
-    (d / NOTES_FILE).write_text(json.dumps(skipped))
-    # The layout pin's record: only here, never at preview (GK A (54) Q1).
-    sha = dc_layout.digest(layout)
-    if sha is None:
-        (d / LAYOUT_DRAFTED_FILE).unlink(missing_ok=True)
-    else:
-        (d / LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": sha}))
+    with campus_follow.campus_lock(project):
+        if (d / CAMPUS_FILE).is_file() and not overwrite:
+            raise _campus_exists()                 # saved since it was planned
+        _write_campus(project, text)
+        campus_follow.write_record(project, yaml.safe_load(text)["campus"])
+        (d / NOTES_FILE).write_text(json.dumps(skipped))
+        # The layout pin's record: only here, never at preview (GK A (54) Q1).
+        sha = dc_layout.digest(layout)
+        if sha is None:
+            (d / LAYOUT_DRAFTED_FILE).unlink(missing_ok=True)
+        else:
+            (d / LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": sha}))
     return {"campus_yaml": text, "skipped": skipped, "source": network_source(project)}
 
 
 def save_campus(project, text: str) -> dict:
     """Validate the description by building it, then keep it."""
+    from services import campus_follow
+
     require_capacity_expansion(project)
     check_campus_text(text)
-    _write_campus(project, text)
+    with campus_follow.campus_lock(project):
+        _write_campus(project, text)
     return {"campus_yaml": text}
 
 
@@ -2062,7 +2078,9 @@ def check_campus_text(text: str) -> dict:
 
 def _write_campus(project, text: str) -> None:
     """Keep a validated campus file; one that changes the campus's nominal
-    frequency drops the island study, which read the old f0."""
+    frequency drops the island study, which read the old f0. The caller
+    holds ``campus_follow.campus_lock``."""
+    from services.atomic_io import atomic_write_text
     from services.solver.island import IslandRefusal, campus_f_hz
 
     def f_hz():
@@ -2072,7 +2090,7 @@ def _write_campus(project, text: str) -> None:
             return None                       # unreadable: counts as changed
 
     before = f_hz()
-    (campus_dir(project) / CAMPUS_FILE).write_text(text)
+    atomic_write_text(campus_dir(project) / CAMPUS_FILE, text)
     after = f_hz()
     if after is None or after != before:
         _, study_path = _island_paths(project)
@@ -2805,6 +2823,12 @@ def _publish_run(work: Path, published: Path) -> None:
     _remove_tree(backup)
 
 
+def _campus_file_behind(exc) -> HTTPException:
+    """The campus file cannot follow the solve (``campus_follow``): no study ran."""
+    return HTTPException(status_code=422, detail={
+        "error_kind": "campus_file_behind", "message": f"The grid checks did not run. {exc}"})
+
+
 def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     from services import saved_solve
     from services.provenance_graph.runs import SavedRun
@@ -2814,7 +2838,8 @@ def _record_solve_check(run_dir: Path, nc: Path, solve) -> None:
     saved_solve.write_check(run_dir, solve, nc)
 
 
-def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
+def run(project, settings: dict, *, progress=None, should_stop=None, may_write=lambda: None,
+        followed=()) -> dict:
     """Prepare, rank and size the campus, then buy the electrical assets from
     the library (``invest``, default on); returns ``get_state``.
 
@@ -2827,7 +2852,15 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     after sizing. An abort or a refusal before that leaves the previous study
     byte for byte, so its critical hours are never shown with another run's
     sizing or purchases. A refusal while investing still publishes the new
-    sizing and clears the purchases (``_clear_investment``)."""
+    sizing and clears the purchases (``_clear_investment``).
+
+    The campus file follows the solve first (``campus_follow``): the study
+    runs on the merged file, which is kept once the study is published.
+    ``may_write()`` raises ``RequesterViewOnly`` when the requester may no
+    longer write the project; it is asked before both. ``followed``: the
+    sentences of an update the caller made just before (the cuts loop)."""
+    from services import campus_follow
+
     require_capacity_expansion(project)
     d = campus_dir(project)
     campus = d / CAMPUS_FILE
@@ -2838,7 +2871,6 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
     solve = checked_solve(project, nc)
-    spec = yaml.safe_load(campus.read_text())
     # Read with the campus file: the layout this campus was drafted from.
     drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
@@ -2860,9 +2892,10 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
         try:
             try:
                 stage("prepare")
+                follow = campus_follow.plan(project, nc)
                 with _netcdf_lock():
-                    cs.prepare_campus(work, spec, nc)
-                    _write_island_tables(project, work, spec, nc)
+                    cs.prepare_campus(work, follow.spec, nc)
+                    _write_island_tables(project, work, follow.spec, nc)
                 _solve_unchanged(project, nc, solve,
                                  json.loads((work / cs.CAMPUS_MANIFEST).read_text())["network_sha256"])
                 _record_solve_check(work, nc, solve)
@@ -2903,9 +2936,16 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _planning(work, s["profile"], profile_dirs, _take_contingency_list(project, work))
                 stage("strength")
                 _strength(work, s["profile"], profile_dirs)
+            except campus_follow.FollowRefused as exc:
+                raise _campus_file_behind(exc)
             except ContractError as exc:
                 raise _unprocessable(exc)
+            lines = campus_follow.joined(followed, follow.lines)
+            campus_follow.write_lines(work, lines)
+            may_write()
             _publish_run(work, published)
+            if not campus_follow.write(project, follow):
+                campus_follow.write_lines(published, [campus_follow.MOVED, *lines])
             # The earlier run's purchases belong to its sizing, not this one's.
             _clear_investment(published)
             if s["invest"]:
@@ -2960,6 +3000,7 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     a 422 now rather than a failed job later: the campus file, the saved
     network and the settings. A project with a queued or running job of any
     kind is a 409 (the queue's one-active-job rule)."""
+    from services import campus_follow
     from services import solve_queue as sq
 
     require_capacity_expansion(project)
@@ -2973,6 +3014,10 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     if nc.name == study_solve_file():
         s = {**s, _STUDY_SOLVE_KEY: network_source(project)}
     checked_solve(project, nc)      # here too, so the refusal answers the request; `run` checks again
+    try:
+        campus_follow.plan(project, nc)
+    except campus_follow.FollowRefused as exc:
+        raise _campus_file_behind(exc)
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),
@@ -2991,6 +3036,8 @@ def run_queued(job, progress, stop_event) -> None:
     name), with the settings the job carries."""
     from types import SimpleNamespace
 
+    from services import project_write_gate
+
     org, _, pid = (job.project_key or "").partition(":")
     project = SimpleNamespace(name=job.project_id, storage_path=str(job.storage_dir), project_kind=None,
                               org_id=org or None, id=pid or None)
@@ -3006,7 +3053,8 @@ def run_queued(job, progress, stop_event) -> None:
 
         cit.run_queued(project, settings, progress=report, should_stop=stop_event.is_set)
         return
-    run(project, settings, progress=report, should_stop=stop_event.is_set)
+    run(project, settings, progress=report, should_stop=stop_event.is_set,
+        may_write=lambda: project_write_gate.check_requester(job.enqueued_by_user_id, pid or None))
 
 
 def run_job_state(project):

@@ -166,102 +166,39 @@ def _verdict(proposed) -> str:
     return f"fails at {len(hours)} hour" + ("" if len(hours) == 1 else "s")
 
 
-#: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
-#: the size of each unit. Every other field, and every other part of the
-#: campus file, is the user's and stays.
-RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")        # p_mw first: s_mva is worked out from it
-
-
-def _same_split(a: dict, b: dict) -> bool:
-    """Two ``{unit id: share}`` splits of one element: the same units at the same shares."""
-    return set(a) == set(b) and all(math.isclose(a[u], b[u], rel_tol=0.0, abs_tol=1e-9) for u in a)
-
-
-def _split_words(split: dict) -> str:
-    return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
-
-
-def refresh_ratings(project) -> list[dict]:
-    """Bring the campus file's unit sizes up to the re-solved hub: re-draft
-    in memory (with the project's DC 14 layout, as ``planned_draft`` does),
-    copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
-    the solve newly built. The MVA is the new MW over the rated power factor
-    the campus file holds, so the two agree in that file also while the
-    island settings state another one. An element split over several units is matched
-    by campus id, so each split unit gets its own share-sized rating; a
-    split the campus file and the layout draw differently is refused (422:
-    draft the campus again). Saved (validated) only when something
-    changed. Returns what changed: ``{unit, field, from, to}`` per rating,
-    ``{unit, added: True}`` per new unit, ``{unit, added: False, reason}``
-    for one that cannot be added."""
-    import yaml
-
+def refresh_ratings(project, lines: list | None = None) -> list[dict]:
+    """Bring the campus file up to the re-solved hub as a campus run does
+    (``campus_follow``): what the app wrote follows, what the user typed
+    stays, a rating too (owner decision CAMPUS-RATING-1). Returns the unit
+    sizes that changed, ``{unit, field, from, to}`` each, and ``{unit, added:
+    True}`` per new unit; ``lines`` takes the sentences on all of it."""
     from services import campus_electrical_service as ce
-    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
-
-    path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    spec = yaml.safe_load(path.read_text())
-    campus = spec["campus"]
-    island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
-    from services import dc_layout
+    from services import campus_follow
 
     nc = ce._network(project)
     solve = ce.checked_solve(project, nc)
-    with ce._netcdf_lock():
-        try:
-            layout = ce.project_layout(project)
-        except dc_layout.DcLayoutError as exc:
-            raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-        draft = ce.cs.draft_from_project(nc, island=island, layout=layout).spec["campus"]
-    ce._solve_unchanged(project, nc, solve)
     try:
-        mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
-        drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
-    except ce.ContractError as exc:
+        plan = campus_follow.plan(project, nc)
+    except campus_follow.FollowRefused as exc:
         raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-    for name, ids in sorted(drafted.items()):
-        if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
-            raise HTTPException(status_code=422, detail=(
-                f"refreshing the ratings: the campus file splits {name} as {_split_words(mine[name])}, "
-                f"but the project's layout drafts {_split_words(ids)}; draft the campus again"))
-    changed = []
-    for uid, unit in draft["units"].items():
-        name = unit.get("pypsa_name")
-        if name is None:
-            continue
-        if name in mine:
-            # one unit on both sides: by pypsa_name, as ever; split units: by campus id
-            tid = next(iter(mine[name])) if len(mine[name]) == 1 else uid
-            target = campus["units"][tid]
-            for field in RATING_FIELDS:
-                if field not in unit:
-                    continue
-                old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
-                if field == "s_mva":     # the MW just written over the power factor this file keeps
-                    new = ce.cs.rated_mva(target)
-                if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
-                    # a derived MVA is never a datasheet value, whatever the old one was
-                    target[field] = ({"value": new, "source": "assumed"} if field == "s_mva"
-                                     else {**(target.get(field) or {}), "value": new})
-                    changed.append({"unit": tid, "field": field, "from": old, "to": new})
-        elif unit.get("bus") not in campus["buses"]:
-            changed.append({"unit": uid, "added": False,
-                            "reason": f"its bus {unit.get('bus')} is not in the campus file"})
-        else:
-            new_id = uid if uid not in campus["units"] else f"{uid}_{name}"
-            campus["units"][new_id] = unit
-            changed.append({"unit": new_id, "added": True})
-    if changed:
-        ce.save_campus(project, yaml.safe_dump(spec, sort_keys=False))
-    return changed
+    ce._solve_unchanged(project, nc, solve)
+    if not campus_follow.write(project, plan):
+        raise HTTPException(status_code=409, detail="refreshing the ratings: the campus file was edited meanwhile; "
+                                                    "apply the cuts again")
+    if lines is not None:
+        lines += plan.lines
+    return plan.changes
 
 
 def _trial_files(project) -> list:
     """The files a trial changes that a refused trial puts back: the cuts
-    file and the campus YAML (project-viewer-role 02)."""
+    file, the campus YAML and the record of what the app wrote in it
+    (project-viewer-role 02)."""
     from services import campus_electrical_service as ce
+    from services import campus_follow
 
-    return [_cuts_path(project), ce.campus_dir(project) / ce.CAMPUS_FILE]
+    d = ce.campus_dir(project)
+    return [_cuts_path(project), d / ce.CAMPUS_FILE, d / campus_follow.RECORD_FILE]
 
 
 def _snapshot(paths) -> dict:
@@ -430,23 +367,27 @@ def _queue_solve(project, user_id, stop_event) -> float | None:
     return job.objective
 
 
-def _rerun(project, settings) -> list[dict]:
+def _rerun(project, settings, may_write=lambda: None) -> list[dict]:
     """The campus file's ratings brought up to the re-solved hub, then the
     campus study again with its last settings: I3a, I3b, I4–I6 and the cuts
     the new sizes still need. Returns what was refreshed."""
     from services import campus_electrical_service as ce
 
-    refreshed = refresh_ratings(project)
-    ce.run(project, settings)
+    lines: list = []
+    refreshed = refresh_ratings(project, lines)
+    ce.run(project, settings, may_write=may_write, followed=lines)
     return refreshed
 
 
 def _run_job(project, user_id, settings, record, project_id) -> None:
     stop = record["stop_event"]
+
+    def may_write():
+        project_write_gate.check_requester(user_id, project_id)
+
     try:
         out = apply_loop(project, solve=lambda p: _queue_solve(p, user_id, stop),
-                         rerun=lambda p: _rerun(p, settings), stop_event=stop,
-                         may_write=lambda: project_write_gate.check_requester(user_id, project_id))
+                         rerun=lambda p: _rerun(p, settings, may_write), stop_event=stop, may_write=may_write)
         refused = out["stopped"] == project_write_gate.KIND
         with _LOCK:
             if refused:

@@ -114,13 +114,37 @@ def sidecar_hashes(project_dir) -> dict:
     return {name: _sha256(path) for name, path in found.items() if path is not None}
 
 
+def campus_basis(project_dir) -> str | None:
+    """What a solve reads of the campus file: its frequency. A grid-check run
+    updates the rest of the file from the solve (``services.campus_follow``),
+    which is no change to a queued solve's input. None without a file; one
+    whose frequency cannot be read is its own content."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+    from services.solver.island import IslandRefusal, campus_f_hz
+    path = pathlib.Path(project_dir) / SUBDIR / CAMPUS_FILE
+    if not path.is_file():
+        return None
+    try:
+        return f"f_hz={campus_f_hz(project_dir)}"
+    except (IslandRefusal, ValueError):
+        return _sha256(path)
+
+
+def sidecar_state(project_dir) -> dict:
+    """``sidecar_hashes`` with the campus file as its ``campus_basis``."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+    hashes, name = sidecar_hashes(project_dir), f"{SUBDIR}/{CAMPUS_FILE}"
+    return {**hashes, name: campus_basis(project_dir)} if name in hashes else hashes
+
+
 def current(ctx, project_dir) -> dict:
     """The project's identity fields, read under the caller's locks: the
-    exact input fingerprint, the edit counter and the sidecars' sha256."""
+    exact input fingerprint, the edit counter and the sidecars' sha256 (the
+    campus file's is its ``campus_basis``)."""
     from services import run_envelope
     found = run_envelope.identity(ctx)
     return {"exact": found.get("exact"), "network_revision": found.get("network_revision"),
-            "sidecars": sidecar_hashes(project_dir)}
+            "sidecars": sidecar_state(project_dir)}
 
 
 def capture(ctx, project_dir, solver_config_json: str | None) -> dict:
@@ -151,7 +175,7 @@ def capture(ctx, project_dir, solver_config_json: str | None) -> dict:
                 (tmp / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, tmp / name)  # byte for byte
         files = {name: _sha256(tmp / name) for name in solve_inputs() if (tmp / name).is_file()}
-        manifest = {"version": VERSION, "files": files, "exact": identity["exact"],
+        manifest = {"version": VERSION, "files": files, "campus_basis": campus_basis(tmp), "exact": identity["exact"],
                     "network_revision": identity["network_revision"]}
         body = json.dumps(manifest, sort_keys=True).encode()
         (tmp / MANIFEST).write_bytes(body)  # last: a capture without it is no capture
@@ -200,7 +224,11 @@ def verify(record: dict) -> dict:
 
 def unchanged(manifest: dict, now: dict) -> bool:
     """C6e: the full identity, never the fingerprint alone."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
     captured = {name: manifest["files"][name] for name in sidecars() if name in manifest["files"]}
+    campus = f"{SUBDIR}/{CAMPUS_FILE}"
+    if campus in captured:
+        captured[campus] = manifest.get("campus_basis")  # none in an older capture: never equal
     return (manifest["exact"] is not None and now["exact"] == manifest["exact"]
             and now["network_revision"] == manifest["network_revision"] and now["sidecars"] == captured)
 

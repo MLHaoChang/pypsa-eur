@@ -719,12 +719,18 @@ export interface CampusMilp {
   stale: boolean
 }
 
+/** One sentence on what the campus file took from the latest solve or kept
+ *  (GridSpine coherence 02); `check`: the user should look at it. */
+export interface CampusFollowLine { kind: string; check: boolean; text: string }
+
 export interface CampusState {
   campus_yaml: string | null
   skipped: string[]
   profiles: Record<string, string>
   settings: CampusSettings | null
   results: CampusResults | null
+  /** Written with the run, the lines to check first. Absent from an older backend. */
+  campus_follow?: CampusFollowLine[]
   stale: boolean
   /** The run's grid-code profile was published again with other content since (SCORECARD-STALE-1). */
   grid_code_changed?: boolean

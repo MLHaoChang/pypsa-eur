@@ -1580,7 +1580,7 @@ class SolveQueue:
             # loop, grid limits) hold no context lock, so one may have landed
             # between the compare and the save: the result is then not the
             # project's (GK B, 4 Nov).
-            if solve_capture.sidecar_hashes(project_dir) != now["sidecars"]:
+            if solve_capture.sidecar_state(project_dir) != now["sidecars"]:
                 settle(False, "inputs_changed")
                 return
             settle(True)

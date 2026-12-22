@@ -5,24 +5,33 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
-## State
+## State (second session, 2026-12-22)
 
-Branch `claude/gridspine-coherence-02-03-campus-follows-solve`, no PR yet. Base: master 3ec1ec89 plus the heads of #3074 (a4edf2ae), #3075 (8de34e4f), #3081 (45bd0971) and #3064 (9ff9fb23), merged in. Merge their later commits, or master once they land.
+No PR yet. The branch holds master 3ec1ec89 plus the heads of #3074 (a4edf2ae), #3075 (8de34e4f), #3064 (9ff9fb23) and #3081 (4c6381b2).
 
-Done: `gridspine/producers/campus_merge.py` (`merge_campus(record, mine, new)`, `legacy_record`) and `tests/gridspine/test_campus_merge.py` (36 pass). Pure functions on the mapping under `campus`; nothing calls them yet. No mutants, review or prepush run yet.
+Built, WIP, not reviewed:
 
-## Gatekeeper's second answer (GK A2 (4), 2026-12-22), to build into the merge
+- `gridspine/producers/campus_merge.py`: the gatekeeper's second answer is in. Deleted branches, a branch beside one the project does not know, and a normally open tie beside another branch are refused by name. Island blocks of existing units stay; only `ride_through_storage` and `it_load` follow a unit added or removed. `follow_solve(n, record, mine, island=, layout=)` drafts, merges, counts the hours above a kept MW and renews the balance line; `campus_study.follow_project` is the backend's seam. The island merging and its tests were taken out for 03: they are in commit f5c62aaf (`_merge_block`, `_merge_island`, `_legacy_block`).
+- The record in 02 keeps the record's own island blocks, not the new draft's, so 03 can tell a typed value. A record made without an earlier one has no island block for units that stayed: 03 must read that as "not known", not as "typed".
+- `pypsa-gui/backend/services/campus_follow.py`: record, backup, plan, write, lock, every sentence. Wired in `run` (plan in prepare; file and record written after the publish, only if the file is still the one read), `enqueue_run`, `draft`, `save_campus`, `refresh_ratings`/`_rerun`, `write_island_files` (409 when the campus file moved), `get_state` (`campus_follow`), `project_contents`, `solve_capture`/`solve_queue` (the campus file counts by its `f_hz` only).
+- Frontend: `CampusFollowLines.tsx` (block, tile, link), `CampusElectricalPanel.tsx`, `hubDesign/chapters.ts`, `ChaptersSection.tsx`.
 
-- A deleted branch (in the record, not in the file) is REFUSED by name, like a unit. The code and `test_a_branch_the_user_deleted_stays_out_and_is_named` do the opposite (`left_out`): change both.
-- A new branch between two buses of the file is added and named as assumed; a new bus is refused by name. But if the file already has a cable or transformer between the same two buses with no `pypsa_name`, or with one the network does not have, refuse and name both: the path would count twice.
-- A branch that is switched off or never conducts goes in exactly as the draft draws it; a parallel normally open tie must not become a closed path. Test it.
-- "Named as assumed" says which values are typical and which are the project's (a line's r, x, length and rating are the project's).
-- An added unit takes its island block from the settings, else the preset or default. Test that the added case gives the redrafted fault levels.
-- Cuts loop: the tests that pin the overwriting change; name them in the PR body. Test one trial failing because of a kept rating, and one failing for another reason where the message does not blame the rating.
-- Split. In 02: R1, R3, R4, all of R5, R7 for ratings, R8, R9 for the record and backup, the cuts loop. In 02 the island blocks of existing units are LEFT ALONE and the body says they still do not follow (issue 03). In 03: R2, R6, R7 for island fields, R9 for `island_used.json`, R10. The merge already merges island blocks, so 02 needs a switch, or that half held back.
-- Each PR: GK A2, a second pass, and security. The two owner decisions were not yet in owner-decisions.md; the gatekeeper checks that at review.
+Test results so far: see the hand-off message; the 125 backend files that touch these modules have not been seen to pass.
 
-Not ruled on: a typed value the new control mode does not take is dropped and named (03); a campus `f_hz` that differs from the network's own `meta["f_hz"]` makes the draft refuse.
+Open questions, sent to GK A2 (4), no answer yet; the code follows the recommended answers:
+
+1. The draft draws a Link that never conducts as a closed branch, also beside a conducting one. The merge refuses such a branch by name; an issue for the draft is still to be opened.
+2. Only the membership of `ride_through_storage` and `it_load` follows in 02.
+
+To do for 02:
+
+- Run the affected backend tests and fix or name each changed expectation. Known: `test_a_refreshed_mva_does_not_keep_the_tag...` (a typed MVA is kept now); `test_an_unchanged_hub_refreshes_nothing_when_only_the_island_settings_moved` should still hold; `test_the_island_readers_no_longer_take_one_unit_per_element` greps `refresh_ratings` for `units_by_pypsa_name`, which now sits in `campus_merge._check_splits`; `test_campus_island_cuts_e2e.py:124` patches `refresh_ratings` with a one-argument lambda, and the run now follows by itself.
+- A campus file written by hand, without names or with fewer buses than the project, is now refused (strict reading of CAMPUS-NEW-UNIT-1). Check that the tests and templates show no harm; if they do, ask the gatekeeper.
+- New tests for `campus_follow`: record round trip, unreadable, hostile and oversized records, backup written once, an edit between plan and write, requester refused before the publish, layout changed (R8), run twice reads fresh, the re-solved eh_datacenter case gives the redrafted fault levels, one cuts trial failing because of a kept rating and one for another reason (that message is not built yet), `solve_capture` with a campus file whose ratings changed.
+- `campus_file_behind` needs a fragment in `pypsa-gui/tool-error-kinds.d/`; the `campus_get_study` description must name `campus_follow`; the compliance workbook (`views_grid._grid_code`), the report and the compliance pack must print the lines.
+- `RunGridChecks.tsx` needs the campus file link beside a refusal. Shots, release note, mutants, mp-code-review, prepush.
+- Writing the file drops its YAML comments, as the cuts loop did before; name it in the PR body.
+- Neighbours: Staged availability's slice 2 (#3080, by its PR body) covers the FMECA and RBD panels only, so it does not touch these functions. Its session in the brief is inactive, so nobody confirmed it.
 
 ## UX (61), plan GO, checked again on the PR
 
@@ -52,16 +61,6 @@ Shots (`.small`, cropped): Expert block with every kind of line, light and dark;
 ## Measured on master (eh_datacenter; genset_1 10 to 20 MW, new 30 MW genset and 25 MW battery, load +5 %, AC links x1.6)
 
 Max fault level, IT bus / MV bus in kA: run again 17.72 / 9.37 (stale False); after `refresh_ratings` 25.39 / 16.26; after a redraft 31.18 / 16.58. The rest is the transformers and `ride_through_storage`.
-
-## Design for the rest of 02 (not built)
-
-- New `services/campus_follow.py`: `plan(project, nc, text)` checks the solve (`ce.checked_solve`, `_solve_unchanged`), the layout (R8) and the split units (keep `refresh_ratings`' messages, prefix "refreshing the ratings"), drafts with the file's `f_hz`, merges, and returns the new text, the record and the notes. `ce.py` guards gridspine imports; follow that.
-- `refresh_ratings` calls `plan` and writes; it keeps its return shape (`{unit, field, from, to}`, `{unit, added: True}`) for `apply_loop` and `CampusIslandCutsSection.tsx`. Its source must still mention `units_by_pypsa_name`, or change the test that greps for it.
-- `run`: `plan` in the prepare stage, on the `nc` the run reads (a Guided study has its own); the merged spec is used in memory; after `_publish_run`, write the campus file and record under the campus lock, only if the bytes are still those read. The requester check (R5c) goes before `_publish_run`; `run_queued` has `job.enqueued_by_user_id` and the project id. `enqueue_run` calls `plan` too, so a refusal answers the request.
-- Record `campus_electrical/campus_drafted.json`: written by `draft`, the run and `refresh_ratings`; not by `save_campus`. Tuning and control strategy write both files, so in 03 they update the record.
-- Lock order: run lock, sidecar lock, campus lock. The appliers read the campus file well before `write_island_files`: compare the old text under the lock and answer 409 when it moved.
-- Notes, hours above a kept rating, and `_balance_note` (its `ac` must include the critical bus a layout removes) go to a JSON file in the run directory, read by `get_state`, chat, report and compliance pack.
-- Known expectation changes: `test_a_refreshed_mva_does_not_keep_the_tag...` (a typed MVA is now kept) and the `drafted_at_08` tests in `test_campus_rated_mva.py` (the settings' power factor now follows).
 
 ## 03
 

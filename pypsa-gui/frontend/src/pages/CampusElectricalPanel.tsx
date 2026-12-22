@@ -66,6 +66,7 @@ import CampusHarmonicScanSection from './CampusHarmonicScanSection'
 import CampusHarmonicEmissionSection from './CampusHarmonicEmissionSection'
 import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
+import { CampusFileLink, CampusFollowBlock, isCampusFileRefusal } from './CampusFollowLines'
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
@@ -528,6 +529,7 @@ function RunSection({ name, state, onChange, lost, outcome, pending, onRunStart,
                       stale={state.milp?.stale === true} />
       )}
       {refusal && <Refusal text={refusal} className="mt-2" />}
+      {isCampusFileRefusal(refusal) && <p className="mt-1 text-[12px]"><CampusFileLink /></p>}
       {lost && (
         <p data-testid="campus-run-lost" role="alert" className="text-[12px] text-warn mt-2">
           No answer from the backend to the run ({lost.why}). It may still be running the study, and saves its
@@ -636,6 +638,7 @@ function RunJobStatus({ job, onAbort, aborting }: { job: CampusRunJob; onAbort: 
     return (
       <p className="mt-2 text-[12px] text-danger" data-testid="campus-run-status" role="alert">
         {failureLine(job)} The results below, if any, are from an earlier run.
+        {isCampusFileRefusal(job.error) && <>{' '}<CampusFileLink /></>}
       </p>
     )
   }
@@ -905,6 +908,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
           {state.grid_code_changed && GRID_CODE_CHANGED}
         </p>
       )}
+      <CampusFollowBlock lines={state.campus_follow} />
       {design && <CampusInvestmentSection state={state} />}
 
       {grid && <PageSection

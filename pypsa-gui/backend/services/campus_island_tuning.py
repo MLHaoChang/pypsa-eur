@@ -366,7 +366,8 @@ def _plan_apply(project) -> dict:
     campus_path = ce.campus_dir(project) / ce.CAMPUS_FILE
     sidecar_path, study_path = ce._island_paths(project)
     old_sidecar = sidecar_path.read_text() if sidecar_path.is_file() else None
-    spec = yaml.safe_load(campus_path.read_text())
+    old_campus = campus_path.read_text()
+    spec = yaml.safe_load(old_campus)
     units = spec["campus"]["units"]
     config = json.loads(old_sidecar) if old_sidecar is not None else None
     if config is None:
@@ -441,7 +442,7 @@ def _plan_apply(project) -> dict:
     except ce.ContractError as exc:
         raise ce._unprocessable(exc)
     return {"rec": rec, "rec_path": rec_path, "campus_path": campus_path, "sidecar_path": sidecar_path,
-            "study_path": study_path, "old_sidecar": old_sidecar, "changes": changes,
+            "study_path": study_path, "old_sidecar": old_sidecar, "old_campus": old_campus, "changes": changes,
             "campus_text": campus_text, "sidecar_text": sidecar_text}
 
 
@@ -480,31 +481,36 @@ def apply_settings(project) -> dict:
         raise HTTPException(status_code=409, detail=f"{busy}; wait for it before applying GFM settings")
     plan = _plan_apply(project)
     write_island_files(plan["sidecar_path"], plan["campus_path"], plan["study_path"], plan["old_sidecar"],
-                       plan["sidecar_text"], plan["campus_text"])
+                       plan["old_campus"], plan["sidecar_text"], plan["campus_text"])
     record = record_applied(project, plan["changes"], from_basis="the recommendation's current value",
                             recommendation_mtime=plan["rec_path"].stat().st_mtime)
     return {"changes": plan["changes"], "hub_resolve_needed": record["hub_resolve_needed"]}
 
 
 def write_island_files(sidecar_path: Path, campus_path: Path, study_path: Path, old_sidecar: str | None,
-                       sidecar_text: str, campus_text: str) -> None:
+                       old_campus: str, sidecar_text: str, campus_text: str) -> None:
     """Both files or neither: the sidecar is written atomically, then the campus file (temp and
     rename), and the old sidecar is put back if that fails; the island study made with the old
     inputs goes only after both are written. Shared by every apply into the island data
-    (``apply_settings``, ``services.control_strategy.apply``)."""
+    (``apply_settings``, ``services.control_strategy.apply``). A campus file that is no longer ``old_campus``, the
+    one the texts were made from, is a 409 with nothing written."""
     from services.atomic_io import atomic_write_text
 
-    atomic_write_text(sidecar_path, sidecar_text)
-    try:
-        atomic_write_text(campus_path, campus_text)
-    except BaseException:
+    with ce._lock(campus_path):                               # ``campus_follow.campus_lock``
+        if campus_path.read_text() != old_campus:
+            raise HTTPException(status_code=409, detail="the campus file changed while these settings were being "
+                                                        "worked out; apply them again")
+        atomic_write_text(sidecar_path, sidecar_text)
         try:
-            atomic_write_text(sidecar_path, old_sidecar)      # both or neither
-        except Exception:                                     # noqa: BLE001 - the original error wins
-            logger.exception("GFM apply: the campus file write failed and the island sidecar could "
-                             "not be restored; the two files may disagree")
-        raise
-    study_path.unlink(missing_ok=True)                        # made with the old inputs
+            atomic_write_text(campus_path, campus_text)
+        except BaseException:
+            try:
+                atomic_write_text(sidecar_path, old_sidecar)      # both or neither
+            except Exception:                                     # noqa: BLE001 - the original error wins
+                logger.exception("GFM apply: the campus file write failed and the island sidecar could "
+                                 "not be restored; the two files may disagree")
+            raise
+        study_path.unlink(missing_ok=True)                    # made with the old inputs
 
 
 def record_applied(project, changes: list, *, ledger=(), **fields) -> dict:

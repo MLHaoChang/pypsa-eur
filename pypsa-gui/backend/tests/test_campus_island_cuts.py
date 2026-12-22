@@ -254,7 +254,7 @@ def test_the_job_runs_the_loop_and_records_its_end(saved, monkeypatch):
     _ready(saved)
     reruns = []
     monkeypatch.setattr(cic, "_queue_solve", lambda project, user_id, stop: 2000.0)
-    monkeypatch.setattr(cic, "_rerun", lambda project, settings: (reruns.append(settings), _propose(project, [])))
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings, may_write: (reruns.append(settings), _propose(project, [])))
     rec = cic.start_apply_job(saved, user_id=None)
     assert rec["state"] == "running" and "thread" not in rec
     rec = _wait_done(saved)
@@ -273,7 +273,7 @@ def test_a_second_job_for_the_project_is_a_409_while_one_runs(saved, monkeypatch
         return gate.wait(10) and 1.0
 
     monkeypatch.setattr(cic, "_queue_solve", solve)
-    monkeypatch.setattr(cic, "_rerun", lambda project, settings: _propose(project, []))
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings, may_write: _propose(project, []))
     cic.start_apply_job(saved, user_id=None)
     assert solving.wait(10)
     try:
@@ -296,7 +296,7 @@ def test_cancel_stops_the_loop_after_the_trial_in_hand(saved, monkeypatch):
         return 1.0
 
     monkeypatch.setattr(cic, "_queue_solve", solve)
-    monkeypatch.setattr(cic, "_rerun", lambda project, settings: _propose(project, next(proposals)))
+    monkeypatch.setattr(cic, "_rerun", lambda project, settings, may_write: _propose(project, next(proposals)))
     cic.start_apply_job(saved, user_id=None)
     cic.cancel_apply_job(saved)
     gate.set()

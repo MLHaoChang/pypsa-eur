@@ -483,7 +483,8 @@ def _app_trafo(el) -> bool:
     return all(_same(el[f]["value"], w) for f, w in zip(_TRAFO, want))
 
 
-def _app_tie(el) -> bool:
+def is_typical_tie(el) -> bool:
+    """The cable holds the typical data the draft gives a bus tie."""
     return _assumed(el, *_LINE) and all(
         _same(el[f]["value"], w) for f, w in zip(_LINE, (TIE_KM, TIE_R, TIE_X, TIE_C))
     )
@@ -506,7 +507,7 @@ def _app_fields(section, el, now) -> tuple:
         return _TRAFO
     if section == "cables":
         drafted = now is not None and _assumed(el, *_LINE) and all(_same(el[f], _get(now, f)) for f in _LINE)
-        if drafted or _app_tie(el):
+        if drafted or is_typical_tie(el):
             return (*_LINE, *(("max_i_ka",) if _assumed(el, "max_i_ka") else ()))
     return ()
 

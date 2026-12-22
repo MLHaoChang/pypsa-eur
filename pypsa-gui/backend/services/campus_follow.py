@@ -1,0 +1,415 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+The campus file follows the latest solve (GridSpine coherence 02).
+
+Each campus run, and each trial of the frequency-cuts loop, merges the campus
+file with a new draft of the solve it reads (``gridspine.producers.
+campus_merge``): a value the app wrote follows, a value the user typed stays
+and is named (owner decisions CAMPUS-NEW-UNIT-1, CAMPUS-RATING-1).
+
+- ``campus_electrical/campus_drafted.json`` (``RECORD_FILE``) is what the app
+  last wrote: ``{"campus": <mapping>}``. A file that equals it was not typed.
+- ``run/campus_follow.json`` (``NOTES_FILE``) holds the sentences of the run:
+  ``{"lines": [{kind, check, text}]}``. They are written once, here; the panel,
+  the reports, the compliance pack and the assistant print them.
+- ``campus_electrical/campus_input_before_update.yaml`` (``BACKUP_FILE``) is
+  the campus file as it was before its first update without a record. It is
+  never overwritten.
+
+Locks: the run's lock, then the island sidecar's, then ``campus_lock``. Every
+writer of the campus file holds ``campus_lock``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+
+import yaml
+
+from services import campus_electrical_service as ce
+from services import project_registry
+from services.atomic_io import atomic_write_text
+
+logger = logging.getLogger(__name__)
+
+RECORD_FILE = "campus_drafted.json"
+NOTES_FILE = "campus_follow.json"
+BACKUP_FILE = "campus_input_before_update.yaml"
+#: A record is a campus file in JSON: a longer or deeper one was not written here.
+MAX_RECORD_BYTES = 4 * ce.MAX_CAMPUS_BYTES
+MAX_DEPTH = 12
+SECTIONS = ("buses", "transformers", "cables", "units")
+
+REFUSED = "The grid checks did not run."
+REDRAFT = "Or draft the campus file again, which replaces your edits."
+
+
+class FollowRefused(ce.ContractError):
+    """The campus file cannot follow the solve; the message says why."""
+
+
+@dataclass
+class Plan:
+    """``old``: the campus file's text as read; ``text``: what it becomes
+    (``old`` itself when nothing changes); ``record``: the next record;
+    ``lines``: the sentences; ``changes``: the cuts loop's list
+    (``{unit, field, from, to}``, ``{unit, added: True}``)."""
+
+    old: str
+    text: str
+    spec: dict
+    record: dict
+    lines: list
+    changes: list
+    first: bool
+
+
+def campus_lock(project):
+    """The lock every writer of the campus file holds."""
+    return ce._lock(ce.campus_dir(project) / ce.CAMPUS_FILE)
+
+
+# ── the record ──────────────────────────────────────────────────────────────
+
+
+def _shallow(v, depth=0) -> bool:
+    if depth > MAX_DEPTH:
+        return False
+    items = v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()
+    return all(_shallow(x, depth + 1) for x in items)
+
+
+def _well_formed(campus) -> bool:
+    if not isinstance(campus, dict) or not isinstance(campus.get("pcc"), dict) or not _shallow(campus):
+        return False
+    if not isinstance(campus["pcc"].get("bus", ""), str) or not isinstance(campus.get("island", {}), dict):
+        return False
+    for section in SECTIONS:
+        elements = campus.get(section, {})
+        if not isinstance(elements, dict):
+            return False
+        for el in elements.values():
+            if not isinstance(el, dict) or not isinstance(el.get("island", {}), dict):
+                return False
+            names = [el.get(f) for f in ("pypsa_name", "bus", "hv_bus", "lv_bus", "from_bus", "to_bus")]
+            if any(x is not None and not isinstance(x, str) for x in names):
+                return False
+    return True
+
+
+def read_record(project) -> tuple[dict | None, bool]:
+    """``(record, unreadable)``. The file may come from an imported bundle, so
+    one that is not a campus mapping is no record at all."""
+    path = ce.campus_dir(project) / RECORD_FILE
+    try:
+        if path.stat().st_size > MAX_RECORD_BYTES:
+            return None, True
+        data = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None, False
+    except (OSError, ValueError, RecursionError):
+        return None, True
+    campus = data.get("campus") if isinstance(data, dict) else None
+    return (campus, False) if _well_formed(campus) else (None, True)
+
+
+def write_record(project, campus: dict) -> None:
+    """The caller holds ``campus_lock``."""
+    atomic_write_text(ce.campus_dir(project) / RECORD_FILE, json.dumps({"campus": campus}))
+
+
+# ── the plan ────────────────────────────────────────────────────────────────
+
+
+def _layout(project):
+    """The project's layout, when the campus file was drafted from it (R8)."""
+    from services import dc_layout
+
+    try:
+        layout = ce.project_layout(project)
+    except dc_layout.DcLayoutError as exc:
+        raise FollowRefused(str(exc)) from exc
+    drafted = ce._layout_record(ce.campus_dir(project) / ce.LAYOUT_DRAFTED_FILE)
+    if drafted != (dc_layout.digest(layout) or "none"):
+        raise FollowRefused(
+            "The deployment-unit layout of the project changed after the campus file was drafted. "
+            "Draft the campus file again, which replaces your edits."
+        )
+    return layout
+
+
+def plan(project, nc) -> Plan:
+    """The campus file merged with a new draft of the solve ``nc``; nothing is
+    written. Raises ``FollowRefused``."""
+    from services.adequacy.island_config import SIDECAR_NAME, load_island_config
+
+    old = (ce.campus_dir(project) / ce.CAMPUS_FILE).read_text()
+    spec = ce.check_campus_text(old)
+    record, unreadable = read_record(project)
+    layout = _layout(project)
+    island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
+    with ce._netcdf_lock():
+        try:
+            done = ce.cs.follow_project(nc, record, spec, island=island, layout=layout)
+        except ce.cs.CampusMergeRefused as exc:
+            raise FollowRefused(f"{exc} {REDRAFT}") from exc
+        except ce.ContractError as exc:
+            raise FollowRefused(str(exc)) from exc
+    merged = {**spec, "campus": done.campus}
+    changed = done.campus != spec["campus"]
+    text = yaml.safe_dump(merged, sort_keys=False) if changed else old
+    if len(text.encode()) > ce.MAX_CAMPUS_BYTES:
+        raise FollowRefused(
+            f"With the units of the latest solve the campus file would be larger than {ce.MAX_CAMPUS_BYTES} bytes."
+        )
+    lines = _lines(done, no_record=record is None, unreadable=unreadable, spec=merged)
+    return Plan(old, text, merged, done.record, lines, _changes(done.notes), first=record is None and changed)
+
+
+def write(project, p: Plan) -> bool:
+    """Keep what ``p`` planned, unless the campus file moved since it was
+    read: then nothing is written, and False says so."""
+    d = ce.campus_dir(project)
+    with campus_lock(project):
+        path = d / ce.CAMPUS_FILE
+        if not path.is_file() or path.read_text() != p.old:
+            return False
+        if p.first and not (d / BACKUP_FILE).exists():
+            atomic_write_text(d / BACKUP_FILE, p.old)
+        if p.text != p.old:
+            ce._write_campus(project, p.text)
+        write_record(project, p.record)
+    return True
+
+
+def _changes(notes) -> list:
+    out = []
+    for x in notes:
+        if x["section"] != "units":
+            continue
+        if x["what"] == "added":
+            out.append({"unit": x["id"], "added": True})
+        elif x["what"] == "updated" and x["field"] in ("p_mw", "s_mva", "e_mwh"):
+            out.append({"unit": x["id"], "field": x["field"], "from": x["from"], "to": x["to"]})
+    return out
+
+
+# ── the sentences ───────────────────────────────────────────────────────────
+
+#: Field: (its name in a sentence, its unit).
+FIELDS = {
+    "p_mw": ("size", "MW"),
+    "s_mva": ("rating", "MVA"),
+    "e_mwh": ("energy", "MWh"),
+    "pf": ("power factor", ""),
+    "k_sc": ("fault-current factor", "pu"),
+    "xd_pp": ("subtransient reactance", "pu"),
+    "rx_sc": ("fault R/X ratio", ""),
+    "sn_mva": ("size", "MVA"),
+    "vk_percent": ("short-circuit voltage", "%"),
+    "vkr_percent": ("resistive short-circuit voltage", "%"),
+    "pfe_kw": ("iron losses", "kW"),
+    "i0_percent": ("no-load current", "%"),
+    "vn_hv_kv": ("high voltage", "kV"),
+    "vn_lv_kv": ("low voltage", "kV"),
+    "vn_kv": ("voltage", "kV"),
+    "max_i_ka": ("current rating", "kA"),
+    "length_km": ("length", "km"),
+    "r_ohm_per_km": ("resistance", "Ω/km"),
+    "x_ohm_per_km": ("reactance", "Ω/km"),
+    "c_nf_per_km": ("capacitance", "nF/km"),
+    "sk_max_mva": ("highest grid fault level", "MVA"),
+    "sk_min_mva": ("lowest grid fault level", "MVA"),
+    "rx_max": ("grid R/X ratio at the highest fault level", ""),
+    "rx_min": ("grid R/X ratio at the lowest fault level", ""),
+    "vm_pu": ("grid voltage", "pu"),
+    "p_connection_mw": ("connection capacity", "MW"),
+    "tie_normally_open": ("normally open tie", ""),
+    "bus": ("bus", ""),
+    "hv_bus": ("high-voltage bus", ""),
+    "lv_bus": ("low-voltage bus", ""),
+    "from_bus": ("first bus", ""),
+    "to_bus": ("second bus", ""),
+    "kind": ("kind", ""),
+}
+#: Fields that go with another one: not named beside it.
+FOLLOWS = {
+    "s_mva": "p_mw",
+    **dict.fromkeys(("vk_percent", "vkr_percent", "pfe_kw", "i0_percent"), "sn_mva"),
+    **dict.fromkeys(("sk_min_mva", "rx_max", "rx_min"), "sk_max_mva"),
+}
+
+
+def _num(v, digits=4) -> str:
+    return f"{float(f'{v:.{digits}g}'):,.12g}"
+
+
+def _value(v, unit, digits=4) -> str:
+    if v is None:
+        return "not set"
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, (int, float)):
+        return f"{_num(v, digits)} {unit}".strip()
+    return f"“{v}”"
+
+
+def _pair(a, b, unit) -> tuple[str, str]:
+    """Both values in words, with as many digits as it takes to tell them apart."""
+    for digits in range(4, 13):
+        out = _value(a, unit, digits), _value(b, unit, digits)
+        if out[0] != out[1]:
+            break
+    return out
+
+
+def _named(field) -> tuple[str, str]:
+    return FIELDS.get(field) or (str(field).replace("_", " "), "")
+
+
+def _of_element(notes, what) -> list:
+    """The notes of one kind, per element, without those that only follow
+    another note of the same element."""
+    groups = {}
+    for x in notes:
+        if x["what"] == what:
+            groups.setdefault((x["section"], x["id"]), []).append(x)
+    out = []
+    for group in groups.values():
+        fields = {x["field"] for x in group}
+        out.append([x for x in group if FOLLOWS.get(x["field"]) not in fields])
+    return out
+
+
+def _updated(group) -> str:
+    parts = []
+    for x in group:
+        name, unit = _named(x["field"])
+        a, b = _pair(x["from"], x["to"], unit)
+        parts.append(f"{'' if x['field'] == 'p_mw' else name + ' '}from {a} to {b}")
+    return f"Updated from the latest solve: “{group[0]['name']}” {', '.join(parts)}."
+
+
+def _kept(x, above) -> str:
+    who = f"“{x['name']}”"
+    if x["field"] is None:
+        return f"{who} is drawn as several elements in the campus file, so their data is kept. Check that they add up."
+    name, unit = _named(x["field"])
+    a, b = _pair(x["from"], x["to"], unit)
+    if x["field"] != "p_mw":
+        return f"Your value is kept: the {name} of {who} is {a} in the campus file. The latest solve gives {b}."
+    text = f"Your value is kept: {who} is {a} in the campus file. The latest solve built {b}."
+    if above:
+        hours = "hour" if above["hours"] == 1 else "hours"
+        text += (
+            f" The solve runs {who} above your {a} in {above['hours']:,} {'' if above['of_year'] else 'modelled '}{hours}, "
+            f"by up to {_num(above['excess'])} MW. The load flow uses the solve's power in those hours; the fault "
+            "levels use your rating."
+        )
+    return text
+
+
+_TYPICAL = {
+    "units": "Check its data in the campus file.",
+    "transformers": "Its size is the next standard one above the solve's rating; its impedance and losses are assumed. "
+    "Check them in the campus file.",
+    "tie": "Its current rating is the solve's; its length and impedance are assumed. Check them in the campus file.",
+    "line": "Its length, impedance and current rating are the project's. Check them in the campus file.",
+}
+
+
+def _added(x, spec) -> str:
+    who = f"“{x['name']}”"
+    if x["section"] == "units":
+        return f"Added with assumed typical data: {who} ({_value(x['to'], 'MW')}). {_TYPICAL['units']}"
+    kind = x["section"]
+    if kind == "cables":
+        # a Link's bus tie has the draft's typical data; a Line its own
+        kind = "tie" if ce.cs.is_typical_tie(spec["campus"]["cables"][x["id"]]) else "line"
+    word = "transformer" if kind == "transformers" else "cable"
+    return f"Added from the latest solve: {word} {who}. {_TYPICAL[kind]}"
+
+
+def _lines(done, *, no_record, unreadable, spec) -> list:
+    out = []
+
+    def line(kind, text, check=False):
+        out.append({"kind": kind, "check": check, "text": text})
+
+    updated = _of_element(done.notes, "updated")
+    removed = [x for x in done.notes if x["what"] == "removed"]
+    if no_record and (updated or removed):
+        why = (
+            "The app's record of the values it wrote could not be read"
+            if unreadable
+            else "This project was saved before the app recorded which values it wrote"
+        )
+        line(
+            "no_record",
+            f"{why}, so all of these were taken as the app's own. If you typed one of them, enter it again in the "
+            f"campus file. An exported project holds the earlier file as campus_electrical/{BACKUP_FILE}.",
+            True,
+        )
+    above = {x["id"]: x for x in done.above}
+    for x in done.notes:
+        if x["what"] == "added":
+            line("added", _added(x, spec), True)
+    for group in _of_element(done.notes, "kept"):
+        for x in group:
+            line("kept", _kept(x, above.get(x["id"]) if x["field"] == "p_mw" else None), True)
+    for x in done.notes:
+        if x["what"] == "check":
+            name, unit = _named(x["field"])
+            line(
+                "check",
+                f"Your value is kept: the {name} of “{x['name']}” is {_value(x['from'], unit)}, on a rating that "
+                "changed with the latest solve. Check it in the campus file.",
+                True,
+            )
+    for text in done.balance:
+        line("balance", f"{text[0].upper()}{text[1:]}.", True)
+    for group in updated:
+        line("updated", _updated(group))
+    for x in removed:
+        line("removed", f"Removed, because the latest solve no longer builds it: “{x['name']}”.")
+    return out
+
+
+MOVED = {
+    "kind": "moved",
+    "check": True,
+    "text": "The campus file was edited while the grid checks ran, so the values of the latest solve were not "
+    "written to it. Run the grid checks again.",
+}
+
+
+def joined(earlier, lines) -> list:
+    """The lines of an update and those of the run right after it, each once,
+    the ones to check first."""
+    out = list({x["text"]: x for x in [*earlier, *lines]}.values())
+    return sorted(out, key=lambda x: not x["check"])
+
+
+def write_lines(run_dir, lines) -> None:
+    (run_dir / NOTES_FILE).write_text(json.dumps({"lines": lines}, ensure_ascii=False))
+
+
+def read_lines(run_dir) -> list:
+    """The run's sentences, [] for a run from before they were kept. The file
+    may come from an imported bundle: anything else than sentences is left out."""
+    try:
+        data = json.loads((run_dir / NOTES_FILE).read_text())
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, RecursionError):
+        logger.warning("campus run: %s cannot be read", NOTES_FILE)
+        return []
+    lines = data.get("lines") if isinstance(data, dict) else None
+    return [
+        {"kind": str(x.get("kind")), "check": x.get("check") is True, "text": x["text"]}
+        for x in (lines if isinstance(lines, list) else [])
+        if isinstance(x, dict) and isinstance(x.get("text"), str)
+    ]

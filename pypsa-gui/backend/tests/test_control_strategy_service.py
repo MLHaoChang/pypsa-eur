@@ -665,7 +665,8 @@ def test_the_sidecar_is_written_before_the_campus_file(tmp_path, monkeypatch):
         tmp_path / "study.json",
     )
     study.write_text("{}")
-    cit.write_island_files(side, campus, study, "{}", "new", "new")
+    campus.write_text("read")
+    cit.write_island_files(side, campus, study, "{}", "read", "new", "new")
     assert order == ["island_config.json", "campus.yaml"] and not study.is_file()
 
 
@@ -680,6 +681,7 @@ def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(
         tmp_path / "study.json",
     )
     side.write_text("old")
+    campus.write_text("read")
     study.write_text("{}")
     real = aio.atomic_write_text
 
@@ -690,8 +692,22 @@ def test_a_failed_campus_write_restores_the_old_sidecar_and_keeps_the_study(
 
     monkeypatch.setattr(aio, "atomic_write_text", failing)
     with pytest.raises(OSError):
-        cit.write_island_files(side, campus, study, "old", "new", "new")
+        cit.write_island_files(side, campus, study, "old", "read", "new", "new")
     assert side.read_text() == "old" and study.is_file()
+
+
+def test_a_campus_file_edited_since_it_was_read_is_refused_with_nothing_written(
+    tmp_path,
+):
+    side, campus, study = (tmp_path / x for x in ("side", "campus", "study"))
+    side.write_text("old")
+    campus.write_text("edited")
+    study.write_text("{}")
+    with pytest.raises(HTTPException) as exc:
+        cit.write_island_files(side, campus, study, "old", "read", "new", "new")
+    assert exc.value.status_code == 409
+    assert (side.read_text(), campus.read_text()) == ("old", "edited")
+    assert study.is_file()
 
 
 # ── the exports read the applied modes (P7) ───────────────────────────────────

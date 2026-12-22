@@ -182,7 +182,12 @@ from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, rated_mva,
     unit_id_by_pypsa_name, units_by_pypsa_name,
 )
-from gridspine.producers.campus_merge import Followed, follow_solve
+from gridspine.producers.campus_merge import (  # noqa: F401  (the last two re-exported: the backend's seam)
+    Followed,
+    follow_solve,
+    CampusMergeRefused,
+    is_typical_tie,
+)
 from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc

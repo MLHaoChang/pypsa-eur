@@ -11,6 +11,7 @@ import { resultsApi, simulationApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { CAMPUS_KEY, CAMPUS_RUN_POLL_MS } from '../CampusElectricalPanel'
+import { CampusFollowTile } from '../CampusFollowLines'
 import { isRunJob, useTick } from '../campusRunProgress'
 import { GFM_KEY } from '../CampusIslandGfmSection'
 import { chapterTiles, dispatchSolved, tileHint, type ChapterId, type ChapterInputs, type ChapterOpen } from './chapters'
@@ -157,6 +158,7 @@ export function ChaptersSection({ reliability, headlined = [] }: {
                 )}
               </p>
             )}
+            {t.follow && <CampusFollowTile lines={t.follow} />}
             {t.id === 'investment' && !headlined.includes(t.id) && (
               <InvestmentCaseRunPanel run={icRun} mode="guided" report={icReport} stateShown />
             )}

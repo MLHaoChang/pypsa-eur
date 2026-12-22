@@ -146,6 +146,11 @@ TABLE: tuple[Entry, ...] = (
         _f(f"campus_electrical/{p}", {BUNDLE}, "campus electrical study", group=CAMPUS)
         for p in (
             "campus_input.yaml",
+            # GridSpine coherence 02: what the app last wrote in the campus file, the file before its
+            # first update without that record, and what the run's file took from the solve.
+            "campus_drafted.json",
+            "campus_input_before_update.yaml",
+            "run/campus_follow.json",
             # DC 14 S3: the layout the campus file was drafted from, and the
             # one the run took (the layout pin; ``dc_layout``).
             "dc_layout_drafted.json",
