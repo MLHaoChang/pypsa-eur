@@ -97,4 +97,25 @@ Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 
 - **Battery cost:** 973,371.9 EUR/MW from its parts, issue 06, point 2. Not calculated back.
 - **UX (64):** GO for the two marks. Mark "Not validated" is never green; the reason stands below: "No load flow was run for the outages. Overloads and voltage problems inside the site's network are not counted, so the real shortfall can be higher." When something is held back, the page says what. The answer names the cost of first dimensioning when there is one.
 - **UX, sets that break a project rule: no GO on the page yet.** The backend sends the rule, the set, its cost and the reason as data. States: such a set exists; none is cheaper; only sets that break the rule reach the goal.
-- PR 3 needs the 22 conditions of UX (63); they are not in `p0-plan.md` yet.
+- PR 3 needs the 22 conditions of UX (63); they are in `p0-conditions.md` on `claude/integrated-design-p0`.
+
+## PR #3098, records @fc8bf6b284ab556fd1c6876be754adc66c7a2cd3: planning lead (5)
+
+`contracts.py` read in full; ten probes run. **Fits the spec; no change asked before the fields are fixed,** except what GK A2 says to its point 19. `Index.beside` stays in (answer A).
+
+Probed: hours with the grid out widen the bad side only, 2.0 (1.8 to 42.3) against 3 reads "not decided"; a range that does not hold them is refused; a figure beside changes no state; a share of 1.02 of a fixed reference is accepted.
+
+Open, none blocks this PR:
+
+1. **Point 19** (each figure says how the battery was treated) has no field that I found. GK A2 decides whether `beside` and `assumed` are enough.
+2. **"Validated" can never appear as the spec stands.** K5 blocks it when anything left out can make the figure worse. The spec's full run still names such things: a breaker that fails to open (0.015 h/yr), voltage dips, independent outages. Probed: one such line and "validated" is refused. The first slice always says "Not validated", so nothing changes there. Question below. A looser rule later leaves stored results readable.
+3. **Staged projects (issue 15)** rank by the discounted investment with base year, rate and money year named (issue 06, point 4). The records rank by the plain sum. For one period both are the same. Issue 15 adds optional fields.
+4. **Renewable share and hourly matching** are not in `INDICES`. A new index is a new row there, when an engine can judge it (issue 03, condition 5).
+
+### Question for the owner, not sent yet; GK A2 first
+
+When may the page say "Validated"? Example: the data centre reaches 2.6 h/yr against 3, the load flow of the outages is run, every grid check passes. Breakers that fail to open are not counted, about 0.015 h/yr.
+
+- **Known sizes count into the range (recommended):** what has a sourced size is added to the upper end (2.9 becomes 2.915, still within 3); what has none, such as voltage dips, stands in a fixed list beside "Validated". Reason: the word becomes reachable and hides nothing.
+- **Strict, as built:** anything that could make it worse blocks the word. Then no project gets it until voltage dips and shared causes are modelled.
+- **Four conditions only:** goal, load flow, checks, all steps. What is left out is listed, whatever its size.

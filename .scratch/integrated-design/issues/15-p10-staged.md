@@ -17,6 +17,7 @@ Blocked by: 05, 06, the PR of REAL-RATE-1; beside 08
 1. The goal holds in every period, with the battery as it is at the end of the years the period stands for (V13).
 2. A battery fades; dispatch and reliability see the faded one.
 3. Sets are ranked on one fixed cost basis, the discounted one. Costs per purchase year; investment is reported per year and as one figure whose basis (discounted or not) is named.
+   The records of P0 (#3098) rank by the plain sum: this package adds optional fields for the discounted figure, its base year and rate, and ranks by it.
 4. The number of sets grows with the periods: measure, then set the limit of issue 08.
 5. The baseline of a template that ships below its load comes from a solve.
 6. **One rate (REAL-RATE-1, owner, 22 December; ruling of the finance gatekeeper).** The baseline solve and the ranking of sets use the same rate on the same money: 4.902 % real on constant money, or escalated costs at 7 %. Never a mix. P10 takes no baseline from the staged solve until the solve's rate is settled. Today the sizing solve uses constant prices at 7 %, the finance step a real 4.902 %. Builder: session_01G7qCumEwsdzNh8QZrFyFjR, plan with GK finance (3) and GK A2 (12).

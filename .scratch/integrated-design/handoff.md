@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the fourth's, kept by the fifth)
+# Hand-off: planning lead, integrated design, 22 December 2026 (the fifth's; the reader is the sixth)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -29,11 +29,14 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 ## Done by the fifth lead
 
 - BATTERY-RELIEF-2 in issue 31, 07 and the spec, with a count of the templates: no shipped figure moves, the worked examples' choice stays (`repro/battery_held_templates.py`, `repro/example_battery_held.py`).
+- P0's records, PR #3098 @fc8bf6b284ab: reviewed, they fit the spec (`p0-contracts-review.md`, end).
+- Conditions in issues 01 (page), 04 and 07 (counting outages), 24 (6 to 10); order of 23 to 26. Second pass (14) read all edits up to 262cb77d85: no objection, not an OK on a head.
 - REAL-RATE-1 in issues 06 and 15. The second pass's two notes on switchgear in the spec and issue 07.
 
 ## Next
 
 1. **Answers to come:** GK A2 (12), "fields fixed" for P0's records (new point 19: each figure says how the battery was treated); pages (3) and G (2) on what they were sent, both wait for a place.
+1a. **When may the page say "Validated"?** As the records and the spec stand, never. Owner question drafted at the end of `p0-contracts-review.md`; ask GK A2 (12) first, its predecessor set the rule (K5).
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
 3. **Issue 07's plan** goes to GK A2 (12), GK GridSpine (9) and second pass (14) before any code.
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
@@ -48,7 +51,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 - **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (24, 23, 26, 25, 28, then 27).
 - **29 has its builder,** session_01G7qCunbuj3aoHfcwA1fjEf.
-- **Ready next:** 30 once OUTAGE-DATA-3 is in review. It does not need P0.
+- **Ready next:** 31, builder waits for a place; 30 once OUTAGE-DATA-3 is in review. It does not need P0.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
 
 ### Brief: island load flow that does not settle
