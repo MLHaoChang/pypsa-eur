@@ -407,4 +407,4 @@ State: all built on the local PR 2 branch. Issues 01 and 02 in `issues/`.
 3. Warning colour, never together with 2: "The project now gives a power factor of 0.816 (9.9 Mvar at 14 MW). The study still uses 0.95 from this file. To use the new value, enter it above."
 4. Warning colour: "In the project this load supplies 2 Mvar (leading). This file can't hold that, so the study uses a power factor of 0.95 for it." With the figure the study really uses; if it uses no reactive power at all: "so the study counts no reactive power for it."
 5. Help of "Reactive demand": "Reactive-power demand. Used by the AC power flow, to size converters, and by the campus study, which takes its value in the load's peak hour."
-6. The lines come from fields, not from comparing texts. Pictures with the PR: line 2 in Guided, line 3 in Expert, one of them in dark; line 4 can be a test only.
+6. The lines come from fields, not from comparing texts. Pictures with the PR, agreed later the same day: both in Expert, line 2 in light and line 3 in dark; line 4 can be a test only. Guided gets the power factor and its source beside the load with PR 1b, in the same words; PR 2's text says so.
