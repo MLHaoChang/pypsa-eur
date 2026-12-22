@@ -3,12 +3,13 @@
 """
 What an integrated design was worked out from, as digests its steps pin (P0).
 
-The network's input fingerprint leaves out what a reliability run reads beside the solve: failure rates, repair times,
-the tags of a site. So a step pins these too:
+The network's input fingerprint leaves out what a reliability run reads beside the inputs of a solve: failure rates,
+repair times, the tags of a site, and the sizes the last solve gave. So a step pins these too:
 
 * files (``files``): by their bytes. A file that is not there is a known state (``ABSENT``), one that cannot be read is
   not (None).
 * ``outage_inputs``: the columns of ``OUTAGE_COLUMNS`` and the site tags, for every component.
+* ``solved_sizes``: the sizes a solve gave, which the reliability engine takes for what the solve could size.
 * ``settings``: the solver settings that are not the default, of an open project.
 * ``grid_code``: the project's grid code, as its id and the content of its profile.
 * ``rules``: the code of the reliability engine, which has no version of its own.
@@ -37,6 +38,7 @@ from services.integrated_design.store import Now
 #: The digest of a file that is not there.
 ABSENT = "absent"
 OUTAGE_INPUTS, SETTINGS = "outage_inputs", "settings"
+SOLVED_SIZES = "solved_sizes"
 GRID_CODE, RULES = "grid_code", "rules"
 #: The columns of a component table that only a reliability run reads.
 OUTAGE_COLUMNS = (
@@ -171,6 +173,41 @@ def outage_inputs(n) -> dict[str, dict]:
     return found
 
 
+def _plain(value: Any) -> Any:
+    """``value`` as JSON gives it back after a save: names as texts, and each number as ``_set_value`` has it."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return _set_value(value)
+
+
+def solved_sizes(n) -> dict:
+    """What a solve wrote that a reliability run reads. A solve gives a part of a fixed size that size, or leaves 0
+    there, and neither is news."""
+    found: dict[str, Any] = {}
+    for c in n.components.values():
+        df = c.static
+        for size in ("p_nom", "s_nom", "e_nom"):
+            solved = f"{size}_opt"
+            if solved not in df.columns:
+                continue
+            of = zip(df.index, df[solved], df[size], df[f"{size}_extendable"])
+            rows = {
+                str(k): _set_value(x)
+                for k, x, fixed, free in of
+                if free or x not in (0.0, fixed)
+            }
+            if rows:
+                found.setdefault(c.name, {})[solved] = rows
+    # The grid connection's size is the solved one only once there was a solve (``archetypes``).
+    if n.is_solved and "Link" in found:
+        found["solved"] = True
+    if by_year := n.meta.get("vintage_results"):
+        found["by_year"] = _plain(by_year)
+    return found
+
+
 def settings(config) -> dict:
     """The solver settings that are not the default. So a default an app update changes does not move this pin: one that
     changes a figure has to be in the code of ``RULE_MODULES``, or the update has to say so in another way."""
@@ -246,6 +283,7 @@ def rules() -> str:
 def _of_context(ctx) -> dict[str, str | None]:
     return {
         OUTAGE_INPUTS: _digest(outage_inputs(ctx.network)),
+        SOLVED_SIZES: _digest(solved_sizes(ctx.network)),
         SETTINGS: _digest(settings(ctx.solver_state["solver_config"])),
     }
 
@@ -299,7 +337,7 @@ def now(project_dir, ctx=None) -> Now:
     while a change is in flight, what the network holds is not known."""
     from services.provenance_graph import runs
 
-    pins: dict[str, str | None] = dict.fromkeys((OUTAGE_INPUTS, SETTINGS))
+    pins: dict[str, str | None] = dict.fromkeys((OUTAGE_INPUTS, SOLVED_SIZES, SETTINGS))
     if ctx is not None:
         before = study_chain._quiet(ctx), runs._stamp(ctx)
         if before[0] is not None:

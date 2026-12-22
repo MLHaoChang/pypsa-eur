@@ -246,6 +246,11 @@ def test_a_step_that_does_not_say_what_it_read_keeps_no_result(proj):
         ("baseline", dict(files=None)),
         ("compliance", dict(pins={})),
         ("upgrade", dict(judged=None)),
+        # A step that was skipped may leave out the network by its schema.
+        *(
+            (s, dict(status=R.SKIPPED, reason="r", network_fingerprint=None))
+            for s in ("baseline", "upgrade")
+        ),
     ):
         records = {
             s: _step(proj, s, **(less if s == step else {})) for s in R.DESIGN.stages
@@ -255,6 +260,21 @@ def test_a_step_that_does_not_say_what_it_read_keeps_no_result(proj):
         # Nor does one that got into the file read as current.
         _put_result(proj, records)
         assert store.read(proj, NOW).state == store.UNKNOWN
+
+
+def test_a_design_whose_steps_were_skipped_still_follows_the_network(proj):
+    _run(proj, status=R.SKIPPED, reason="the site meets its goal")
+    assert store.read(proj, NOW).state == store.CURRENT
+    edited = dataclasses.replace(NOW, network=study_chain.NetworkProbe("net-b", None))
+    assert store.read(proj, edited).state == store.OUT_OF_DATE
+
+
+def test_the_compliance_step_need_not_read_the_network(proj):
+    records = {s: _step(proj, s) for s in ("baseline", "upgrade")}
+    skipped = dict(status=R.SKIPPED, reason="r", network_fingerprint=None)
+    records["compliance"] = _step(proj, "compliance", **skipped)
+    store.store_result(proj, RESULT, records)
+    assert store.read(proj, NOW).state == store.CURRENT
 
 
 def _put_result(proj, records):

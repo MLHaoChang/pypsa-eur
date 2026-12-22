@@ -136,12 +136,15 @@ def store_result(project_dir, result: C.Result, records: Mapping[str, Mapping]) 
 
 
 def _says_too_little(records: Mapping[str, Mapping], now: Now | None = None) -> bool:
-    """Whether a step leaves out the files, the other inputs or the goal it read, or no step pins something that ``now``
-    holds (its files and pins can be read). Such a design cannot be compared."""
+    """Whether a step leaves out the files, the other inputs or the goal it read, the baseline or the upgrade leaves out
+    the network, or no step pins something that ``now`` holds (its files and pins can be read). Such a design cannot be
+    compared. A step that was skipped with a reason read the network too."""
     pinned = {"files": set(), "pins": set()}
     for step in R.DESIGN.stages:
         own = records[step]["inputs"]
         if not set(B.DESIGN_CRITERIA.get(step, ())) <= set(own.get("basis", ())):
+            return True
+        if step != "compliance" and not own.get("network"):
             return True
         for what, names in pinned.items():
             if not own.get(what):

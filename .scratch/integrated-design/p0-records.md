@@ -104,6 +104,7 @@ Earlier rules and where they are:
 | 2c: a cap, with the true numbers | `store.MOST_BYTES`, `contracts.cut` | store: `a_long_search_is_cut_and_keeps_its_true_numbers` |
 | 2d: save, Save As, copy, export, import, other writers | same key as the chain | routes: all |
 | 3a: outage inputs | `inputs.outage_inputs` | inputs: `each_outage_input_moves_the_digest` (one case per column) |
+| 3a, second pass (17): the sizes a solve gave | `inputs.solved_sizes` | inputs: `a_solve_after_the_run_leaves_the_design_out_of_date`, `each_solved_size_moves_the_digest` |
 | 3b: grid code, engine version | `inputs.grid_code`, `inputs.rules` | inputs: `the_grid_code_is_pinned_with_its_content`, `the_rules_…` |
 | 3c: what the run read | `inputs.take` | inputs: `everything_is_taken_under_the_lock`, `a_run_has_the_settings_and_the_grid_code_that_are_pinned`, `an_edit_during_the_run_leaves_the_result_out_of_date`, `the_bytes_that_are_pinned_are_the_ones_copied` |
 | 3d: the goal | `basis.DESIGN_CRITERIA`, `judged` | store: `the_goal_is_pinned_and_one_changed_during_the_run_is_refused` |
@@ -159,6 +160,9 @@ Answered on 22 December: `type`; `absent` with `Absent(part, reason)` and the na
 - GK A2 (14): an effect of known size that the site's row has must be named in the answer too, with size 0 where the answer needs none. Example: the line for rare outages, when the answer drew enough of them.
 - GK A2 (14): when the rule stamp is what changed, the words are "The reliability calculation changed with an app update", not that an input changed.
 - GK app (9): `take` compares the context's project with the folder under the lock, so a rename or Save As in between never mixes two projects. A stored result has a fixed size limit with a named refusal; give the size for the largest shipped template.
+- Second pass (17): `DESIGN_CRITERIA["compliance"]` is empty. A limit the compliance step reads from the study basis (frequency band, voltage band, ramp at the connection) belongs in that list, or a change of it leaves the design "current".
+- `services.adequacy.grid_connection` and `battery_relief` (#3126) join `RULE_MODULES`, in the PR that merges second.
+- If the engine sizes the baseline itself and never reads the sizes of the last solve, `take` can drop them and the pin `solved_sizes` goes.
 - PR 2 refuses the goal `lifetime_cost` by name before the run, until an engine fills it.
 - A compliance step that crashes on a usable model is a failed job, not "not run".
 - A share's reference is the failure-free delivery of the baseline as first dimensioned; the record cannot check that.
