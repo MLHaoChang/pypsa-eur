@@ -3,7 +3,7 @@
 
 # 01 Failure figures in the nine shipped templates, with their sources
 
-Status: needs-info
+Status: ready-for-agent
 Type: template data
 Owner decision: OUTAGE-DATA-1 (22 December 2026)
 
@@ -25,7 +25,7 @@ The work on OUTAGE-DATA-1 changes two of these figures: the site transformer and
 | `electrolyser`, `electrolyser_new_*` | 0.04 | 48 | hydrogen hub, single and staged; ammonia | none |
 | `fuel_cell` | 0.05 | 36 | hydrogen hub, single and staged | none |
 
-The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h, gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each.
+The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h, gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each. Its ledger note on common-cause failure quotes 43.8 x beta h/yr, which follows from that 0.005.
 
 Offered in the data centre only when the load specification asks for it, so not in the shipped networks: a fuel cell at 0.03 / 24 h. The code calls it "generic, as the gensets", so it has no source of its own.
 
