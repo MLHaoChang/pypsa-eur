@@ -18,7 +18,7 @@ Blocked by: 01, 02 (G1)
 2. A target without meaning for the site is refused, never shown as 0.
 3. Defaults: 3 h/yr with load; 99 % of the contracted yearly amount for products (PRODUCT-GOAL-1); 97 % of the energy the hybrid plant would deliver with no failures (HYBRID-GOAL-1), marked assumed, with the note that its sources count time and that the reference is fixed on the baseline (`../spec.md`). A default never overwrites the user's value.
 4. A project with today's single goal reads the same as before.
-5. Only reliability, investment and CO₂ targets that an engine can judge are offered; the others stand under "Not yet available".
+5. Only reliability, investment and CO₂ targets that an engine can judge are offered; the others stand under "Not yet available". A target for the number of outages is offered only once issue 04 counts them by its condition 5.
 
 ## Tests, each with a mutant that fails it
 
