@@ -135,6 +135,14 @@ def test_rounding_is_no_demand_and_a_leading_hour_is_found_off_the_peak():
     assert d.at["b", "q_leading_mvar"] == 3.0 and d.at["b", "pf"] > 0
 
 
+def test_the_limits_themselves_do_not_count():
+    """An hour at exactly a tenth of the peak, and a demand of exactly a thousandth of it."""
+    d = stated_demands(net(a={"p_set": [16.0, 1.6, 1.6], "q_set": [12.0, 12.0, 0.0]}))
+    assert d.at["a", "pf_lowest"] == pytest.approx(0.8)
+    d = stated_demands(net(a={"p_set": 1000.0, "q_set": -1.0}))
+    assert (d.at["a", "pf"], d.at["a", "q_leading_mvar"]) == (1.0, 0.0)
+
+
 def test_the_draft_names_the_mvar_its_one_power_factor_leaves_out():
     n = solved_hub()
     (name,) = [x for x in n.loads.index if x in _electric(n)]
