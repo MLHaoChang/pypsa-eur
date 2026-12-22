@@ -195,7 +195,8 @@ from gridspine.static.campus_flow import (
     size_transformers,
     solve_cases,
 )
-from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
+from gridspine.static.campus_reactive import (ibr_q_capability, ibr_q_curve, reactive_need, requirement_from,
+                                              size_compensation, supplier_rating)
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
 from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
@@ -913,7 +914,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         sizing=sizing, compensation=comp, short_circuit=short_circuit, requirement=requirement,
         profile=code, pcc_bus=str(net.bus.at[int(net.ext_grid["bus"].iloc[0]), "name"]),
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
-        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
+        held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows), rating=supplier_rating(campus),
     )
     compliance = withhold_leading(compliance, _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))

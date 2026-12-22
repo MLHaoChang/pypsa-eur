@@ -1,10 +1,12 @@
 """The campus verdicts at another load power factor (LOAD-PF-1). The oracle is the
 test campus solved directly in pandapower, never the code under test."""
 import copy
+import re
 
 import pandas as pd
 import pytest
 
+from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 import gridspine.static.campus_load_pf as clp
 from gridspine.static.campus_load_pf import (
@@ -15,7 +17,7 @@ from gridspine.static.campus_load_pf import (
     unity_hours,
     with_load_pf,
 )
-from gridspine.static.campus_reactive import ReactiveRequirement
+from gridspine.static.campus_reactive import ReactiveRequirement, supplier_rating
 from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_campus_flow import rows
@@ -283,6 +285,39 @@ def test_a_pass_that_leaves_a_leading_demand_out_is_not_judged_and_a_fail_stays(
     assert list(out["detail"]) == [f"worst GRID. {said}", f"x. {said}", said, f"y. {said}", "z"]
     for same in (demand(), demand(source="datasheet", q_leading_mvar=2.0), None):
         pd.testing.assert_frame_equal(clp.withhold_leading(table, same), table)
+
+
+def test_a_pass_that_needs_the_inverters_says_how_many_mvar_and_on_what_rating():
+    """The need is the direct load flow's draw above the band; without that need the row says nothing."""
+    running = {**HEAVY, "PV1": 10.0}
+    q_free = float(solve_direct(running, TRAFOS, pf=0.90).res_ext_grid["q_mvar"].sum())
+    args = (rows(running, OFF, 2030, 1), METRICS.query("hour == 1"), SELECTION.iloc[:1])
+    s = spec()
+    kinds = {uid: u["kind"] for uid, u in s["campus"]["units"].items()}
+    for uid, kind in kinds.items():                                 # one inverter only, so its rating is the one named
+        if kind != "load" and uid != "PV1":
+            del s["campus"]["units"][uid]
+    s["campus"]["units"]["PV1"]["s_mva"] = t(float(s["campus"]["units"]["PV1"]["p_mw"]["value"]) / 0.8, "datasheet")
+    args = (args[0][args[0]["unit_id"].isin(["DC_LOAD", "PV1"])], *args[1:])
+    (row,) = [r for r in load_pf_cases(s, *args, ReactiveRequirement(q_free - 5.0, "band", "assumed"), PROFILE, k=1)[
+        "checks"].to_dict("records") if r["check"] == "pcc_reactive" and r["case"] == "lower"]
+    assert row["status"] == "pass"
+    mvar = re.fullmatch(r"with (\d+\.\d) Mvar from the site's inverters \(rated power factor 0\.8, datasheet\)", row["detail"])
+    assert mvar and 4.0 < float(mvar[1]) < 6.5                       # 5 Mvar, less the losses it saves
+    (row,) = [r for r in load_pf_cases(s, *args, WIDE, PROFILE, k=1)["checks"].to_dict("records")
+              if r["check"] == "pcc_reactive" and r["case"] == "lower"]
+    assert (row["status"], row["detail"]) == ("pass", "")
+
+
+def test_the_rating_names_every_power_factor_and_source_of_the_units_asked_for():
+    s = spec()
+    units = s["campus"]["units"]
+    units["PV1"]["s_mva"] = t(float(units["PV1"]["p_mw"]["value"]) / 0.9, "datasheet")
+    units["BESS1"]["s_mva"] = t(float(units["BESS1"]["p_mw"]["value"]) / 0.95)
+    campus = build_campus(s)
+    assert supplier_rating(campus, ["PV1", "BESS1"]) == "rated power factor 0.9 to 0.95, assumed, datasheet"
+    assert supplier_rating(campus, ["BESS1"]) == "rated power factor 0.95, assumed"
+    assert supplier_rating(campus, ["DC_LOAD"]) == ""
 
 
 # --- the driver ----------------------------------------------------------------

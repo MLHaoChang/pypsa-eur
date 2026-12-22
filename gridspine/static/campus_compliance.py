@@ -292,7 +292,7 @@ def _pf_row(profile, hours, p_ref):
 
 
 def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit, requirement, profile,
-                      pcc_bus, bus_kv, held=frozenset(), pcc=None) -> pd.DataFrame:
+                      pcc_bus, bus_kv, held=frozenset(), pcc=None, rating="") -> pd.DataFrame:
     rows = []
     comp = compensation.set_index("direction")
     measures = bool((compensation["recommended_mvar"] > 0).any() or (~sizing["adequate"].astype(bool)).any())
@@ -304,7 +304,8 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     as_is = "pass" if ok["compliant_without"].astype(bool).all() else "fail"
     after = "pass" if (ok["q_final_mvar"].abs() <= lim + Q_TOL).all() else "fail"
     cap, ind = float(comp.at["capacitive", "recommended_mvar"]), float(comp.at["inductive", "recommended_mvar"])
-    detail = (f"inverters supply up to {ok['q_inverters_mvar'].abs().max():.1f} Mvar; compensation recommended: "
+    q_inv = float(ok["q_inverters_mvar"].abs().max())
+    detail = (f"inverters supply up to {q_inv:.1f} Mvar{f' ({rating})' if rating and q_inv > 0 else ''}; compensation recommended: "
               f"{cap:g} Mvar capacitive, {ind:g} Mvar inductive")
     # a pass within Q_TOL above the band is said, so a value over the limit never reads as a silent pass
     passed = [*(ok["q_final_mvar"].abs() if after == "pass" else []), *(ok["q0_mvar"].abs() if as_is == "pass" else [])]

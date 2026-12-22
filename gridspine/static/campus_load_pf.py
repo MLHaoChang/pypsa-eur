@@ -41,6 +41,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
 from gridspine.static.campus_flow import SizingCriteria
 from gridspine.static.campus_invest import _compliance, _installed, _study
+from gridspine.static.campus_reactive import supplier_rating
 from gridspine.templates.grid_codes import band_for
 
 LOWER, UNITY = "lower", "unity"
@@ -58,7 +59,7 @@ BY_SIDE = ("campus_voltage", "pcc_reactive")
 #: grid's voltage does move with a load's Mvar; the voltage stability study covers that. ``lower`` reads every other row.
 UNMOVED = ("pcc_voltage", "switchgear")
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
-           "source")
+           "source", "detail")
 #: ``project_kind`` only where the project now contradicts the file's ``load_kind``.
 LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case", "basis")
 
@@ -151,8 +152,9 @@ def unity_hours(metrics, selection, k) -> list:
     return sorted(hours)
 
 
-def _row(case, check, side, status, value=math.nan, limit=math.nan, unit="", at=(None, None, None), source=None):
-    return dict(zip(COLUMNS, (case, check, side, status, value, limit, unit, *at, source)))
+def _row(case, check, side, status, value=math.nan, limit=math.nan, unit="", at=(None, None, None), source=None,
+         detail=""):
+    return dict(zip(COLUMNS, (case, check, side, status, value, limit, unit, *at, source, detail)))
 
 
 def _voltage(case, study, compliance, profile):
@@ -174,14 +176,29 @@ def _voltage(case, study, compliance, profile):
                 float(limit[over.idxmax()]), "pu", (int(w["period"]), int(w["hour"]), str(w["case"])), source)
 
 
+def _own_mvar(study, sign) -> str:
+    """The Mvar the site's own units give in the hour this side needs them most; empty where it needs none."""
+    results = [study.reactive[(int(p), int(h))] for p, h in study.q[["period", "hour"]].itertuples(index=False)]
+    r = max(results, key=lambda x: sign * x.q_inverters_mvar)
+    if sign * r.q_inverters_mvar < 0.05:
+        return ""
+    ids = [uid for uid, q in r.unit_q.items() if abs(q) > 1e-9]
+    machines = [study.campus.units.at[uid, "kind"] == "genset" for uid in ids]
+    who = "generators" if all(machines) else "inverters and generators" if any(machines) else "inverters"
+    return (f"with {sign * r.q_inverters_mvar:.1f} Mvar from the site's {who} "
+            f"({supplier_rating(study.campus, ids)})")
+
+
 def _exchange(case, study, req):
     """What the site draws (``lower``) or feeds in (``unity``) at the connection, in Mvar, after its own dispatch."""
     side, sign = ("drawing", 1.0) if case == LOWER else ("feeding", -1.0)
     q = sign * study.q["q_final_mvar"].astype(float)
     w = study.q.loc[q.idxmax()]
     value = max(float(q.max()), 0.0)
-    return _row(case, "pcc_reactive", side, "fail" if value > req.q_limit_mvar + Q_TOL else "pass", value,
-                float(req.q_limit_mvar), "Mvar", (int(w["period"]), int(w["hour"]), "intact"), req.source)
+    status = "fail" if value > req.q_limit_mvar + Q_TOL else "pass"
+    detail = _own_mvar(study, sign) if status == "pass" else ""
+    return _row(case, "pcc_reactive", side, status, value,
+                float(req.q_limit_mvar), "Mvar", (int(w["period"]), int(w["hour"]), "intact"), req.source, detail)
 
 
 def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: SizingCriteria = SizingCriteria(), k=3,
@@ -214,7 +231,7 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
                 continue                                # no cable, so nothing that could hold
             # as is: this study is of the equipment in place, and a larger size on offer is no pass
             checks.append(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
-                               (r.worst_period, r.worst_hour, r.worst_case), r.source))
+                               (r.worst_period, r.worst_hour, r.worst_case), r.source, r.detail))
     checks = withhold_leading(pd.DataFrame(checks, columns=list(COLUMNS)), demands, ("status",))
     return {"checks": checks,
             "loads": pd.DataFrame(moved, columns=list(LOAD_COLUMNS))}
