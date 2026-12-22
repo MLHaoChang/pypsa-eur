@@ -232,7 +232,9 @@ SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
 SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
-SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
+SPLIT_FAULT_NOTE = "Links that may be one connection count as two here, which gives the higher fault level."
+#: Between the reason and a row's own figures.
+AS_DRAWN = " As drawn: "
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
 DEFAULT_K = 3
@@ -443,9 +445,9 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
                              if not (" MVA recommended" in x and set(x.split(": ")[0].split("+")) & set(unstated))
                              and not (judged[i] and x.startswith("passes ")))
             if not judged[i]:
-                out.at[i, detail] = f"{said}; {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
+                out.at[i, detail] = f"{said}. {SPLIT_FAULT_NOTE}" if said else SPLIT_FAULT_NOTE
             elif was & {"pass", "fail"}:
-                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f" As drawn: {said}" if said else "")
+                out.at[i, detail] = f"{SPLIT_FAIL_NOTE if 'fail' in was else UNJUDGED_NOTE}{why}" + (f"{AS_DRAWN}{said}" if said else "")
     out.loc[judged, both] = out.loc[judged, both].replace("pass", "unknown")
     return out
 

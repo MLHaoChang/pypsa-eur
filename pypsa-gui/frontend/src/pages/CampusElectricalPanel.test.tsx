@@ -355,6 +355,20 @@ describe('CampusElectricalPanel', () => {
     expect(screen.getByTestId('compliance-pcc_voltage').textContent).toContain('not re-checked')
   })
 
+  it('checks that rest on two links that may be one connection say so in short, and the reason stands once below', async () => {
+    const s = sized()
+    const row = { ...s.results!.compliance[0], status_as_is: 'unknown' as const, status_with_measures: 'unknown' as const, detail: 'the long sentence',
+      links_note: 'Not judged: two links may be one connection.' }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null, links_reason: 'the project does not say whether …',
+      compliance: [{ ...row, check: 'pcc_reactive', as_drawn: 'worst at POI' }, { ...row, check: 'transformer_loading', as_drawn: '' }] } })
+    renderPanel()
+    const first = await screen.findByTestId('compliance-pcc_reactive')
+    expect(first.textContent).toContain('Not judged: two links may be one connection. As drawn: worst at POI')
+    expect(screen.getByTestId('compliance-transformer_loading').textContent).not.toContain('As drawn')
+    expect(document.body.textContent).not.toContain('the long sentence')
+    expect(screen.getAllByTestId('compliance-links-reason').map(e => e.textContent)).toEqual(['The project does not say whether …'])
+  })
+
   it('shows a check whose limit the profile does not set as "no limit", never pass or fail', async () => {
     const state = sized()
     state.results!.compliance = [...state.results!.compliance, {

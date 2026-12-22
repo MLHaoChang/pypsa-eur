@@ -235,6 +235,42 @@ def test_results_from_before_the_check_for_one_connection_are_stale(hub, monkeyp
     ce._unstated_in_run.cache_clear()
 
 
+def test_the_app_prepares_a_run_before_it_sizes_it(hub, monkeypatch):
+    """So a run from before links that may be one connection were looked for is never sized as it is."""
+    order = []
+    for name in ("prepare_campus", "size_campus"):
+        real = getattr(ce.cs, name)
+        monkeypatch.setattr(ce.cs, name, lambda *a, _n=name, _f=real, **k: (order.append(_n), _f(*a, **k))[1])
+    ce.draft(hub)
+    ce.run(hub, {"k": 1})
+    assert order == ["prepare_campus", "size_campus"]
+
+
+@pytest.mark.parametrize(("as_is", "after", "says"), [
+    ("unknown", "unknown", "Not judged: two links may be one connection."),
+    ("fail", "fail", "The split of the flow over two links may be the only cause."),
+    ("fail", "unknown", "As is: the split of the flow over two links may be the only cause. With the assets: not judged."),
+    ("fail", "not_applicable", "As is: the split of the flow over two links may be the only cause."),
+])
+def test_a_compliance_row_says_what_open_links_mean_for_each_verdict(tmp_path, as_is, after, says):
+    pair = {"C1": ["a", "b"], "C2": ["a", "b"]}
+    why = ce.cs.unstated_reason(pair)
+    note = {"fail": ce.cs.SPLIT_FAIL_NOTE, "unknown": ce.cs.UNJUDGED_NOTE}
+    row = {"check": "pcc_reactive", "status_as_is": as_is, "status_with_measures": after,
+           "detail": f"{note[as_is]}{why}{ce.cs.AS_DRAWN}as is",
+           "detail_with_measures": f"{note.get(after, '')}{why}{ce.cs.AS_DRAWN}worst at POI"}
+    other = {"check": "pcc_voltage", "status_as_is": "pass", "status_with_measures": "pass", "detail": "x",
+             "detail_with_measures": "y"}
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text("{}")
+    plain = {"compliance": None, "compliance_invested": [dict(row), dict(other)]}
+    assert ce._links_reason(tmp_path, json.loads(json.dumps(plain))) == plain
+    (tmp_path / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({ce.cs.UNSTATED: pair}))
+    out = ce._links_reason(tmp_path, plain)
+    got, untouched = out["compliance_invested"]
+    assert out["links_reason"] == why and (got["links_note"], got["as_drawn"]) == (says, "worst at POI")
+    assert untouched == other
+
+
 def test_results_turn_stale_when_the_campus_changes(hub):
     spec = yaml.safe_load(ce.draft(hub)["campus_yaml"])
     ce.run(hub, {"k": 1})

@@ -32,6 +32,10 @@ export interface CampusSettings {
 export type PccTapControl = 'campus' | 'grid_operator'
 
 export interface ComplianceRow {
+  /** On a check that rests on two links that may be one connection: what that means for its two verdicts, and
+   *  the row's own figures. The whole reason is `CampusResults.links_reason`. */
+  links_note?: string
+  as_drawn?: string
   check: 'pcc_reactive' | 'pcc_voltage' | 'campus_voltage' | 'transformer_loading' | 'switchgear' | 'cable_loading'
     | 'pcc_q_band' | 'pcc_power_factor'
   status_as_is: CheckStatus
@@ -371,6 +375,8 @@ export interface IbrQCurveRow {
 }
 
 export interface CampusResults {
+  /** Why some checks are not judged: two links may be one connection. Absent in every other run. */
+  links_reason?: string
   selection: SelectedHour[]
   transformers: TransformerSizing[]
   compensation: CompensationSizing[]

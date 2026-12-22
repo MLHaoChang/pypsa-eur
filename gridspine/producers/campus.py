@@ -917,7 +917,7 @@ def unstated_reason(unstated) -> str:
     return " ".join([first, *(x[0].upper() + x[1:] for x in rest),
                      f"{who} join the same two buses in opposite directions. If they are one, give both the same text in "
                      f"“Physical connection”. If they are two, give each a different text. Then select “Draft again” "
-                     f"under Campus file."])
+                     f"under Campus file and run the study again."])
 
 
 #: How many pairs ``unstated_reason`` names before it counts the rest.
