@@ -804,6 +804,23 @@ def test_the_reach_counts_import_capacity_times_the_grid_share():
     assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 * HOURS)}
 
 
+def test_the_reach_counts_an_import_within_its_connection_schedule():
+    """E8-12: a fixed link too. An hour without a value keeps the 500 MW."""
+    n = _site()
+    n.remove("Generator", "pv")
+    SI.write_reference_series(
+        n, {SI.CFE_COLUMN: (np.full(HOURS, 0.1), REF)}, frame=SI.CFE_ATTR
+    )
+    mw = np.full(HOURS, 30.0)
+    mw[0] = np.nan
+    links = [x for x in n.links.index if n.links.at[x, "p_nom"] == 500.0]
+    n.links_t["eh_energization_mw"] = pd.DataFrame(
+        {x: mw for x in links}, index=n.snapshots
+    )
+    cfg = SolverConfig(commercial={**COMMERCIAL, "grid_cfe_share_ref": REF})
+    assert CC.max_matched_mwh(n, cfg) == {None: pytest.approx(50.0 + 3.0 * (HOURS - 1))}
+
+
 def test_a_hint_before_the_rows_were_built_still_names_the_target():
     lines = CC.infeasibility_lines(
         _site(), SolverConfig(min_cfe_share=0.7, commercial=COMMERCIAL)
