@@ -331,6 +331,8 @@ def test_no_context_carries_the_mark_on(install_network):
         PyPSAService.reset_network(carry=carry)
         assert not PyPSAService._active.adoptable
     assert not PyPSAService.build_context().adoptable
+    PyPSAService._active.adoptable = True
+    assert not PyPSAService.adopt_process_foreground().adoptable
 
 
 def test_the_app_never_sets_the_mark():
