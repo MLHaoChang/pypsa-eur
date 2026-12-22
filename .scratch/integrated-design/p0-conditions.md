@@ -117,3 +117,9 @@ The battery's investment is the sum of its parts, never worked back from the yea
 - R13 (owner, LATE-DELIVERY-1): a product goal carries a make-up period in days, default 30, with its source.
 - UX (64): GO for the two marks "Reliability goal reached" and "Not validated". No GO yet for showing sets that break a project rule; the backend sends the rule, the set, its cost and the reason as data.
 - The lead's session changes: ask the coordinator for the new id.
+
+## Transformer failure data (session_01G7qCunWEucwtLnig6wjHCt), nothing on master yet
+
+- The template's value will change; the figure waits for an owner decision. For the transformer alone: above 10 MVA, repaired, no spare (its recommendation), one failure in 65 years, 1178.5 h, about 18.1 h/yr; with a spare on site, 192 h, about 2.95 h/yr; library row as it is, about 2.1 h/yr. Do not build on any of them.
+- `BOP_LIBRARY["step_up_transformer"]` stays. A new row for transformers above 10 MVA is planned. If the owner picks one of the first two options, `candidates.py` must use that row for the second transformer, so both units have the same data.
+- Row name and accepted figures follow once the gatekeeper has them. No date.
