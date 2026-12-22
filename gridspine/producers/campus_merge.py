@@ -448,7 +448,7 @@ def merge_campus(
     for section in reversed(SECTIONS):
         news, bases = _elements(new, section), _elements(base, section)
         for eid, el in list(_elements(out, section).items()):
-            if eid in news or eid not in bases or by_hand:
+            if eid in news or eid not in bases:
                 continue  # still there, or the user's own element
             if _untouched(el, bases[eid]):
                 del out[section][eid]
@@ -499,8 +499,7 @@ def merge_campus(
                 continue
             was = bases.get(eid, {})
             if (
-                section == "units"
-                and not by_hand
+                not by_hand
                 and not _same(target.get("kind"), el.get("kind"))
                 and not _same(was.get("kind"), el.get("kind"))  # else it was typed
             ):
@@ -531,7 +530,7 @@ def merge_campus(
                     continue
                 note("kept", "kind", *kinds)
                 was, el = _under_kind(target, was, el)
-            if section == "units" and "s_mva" in el:
+            if "s_mva" in el:
                 # the new MW over the power factor the file's unit states
                 mva = rated_mva({**target, "p_mw": el["p_mw"]})
                 el["s_mva"] = {**el["s_mva"], "value": mva}
@@ -543,7 +542,7 @@ def merge_campus(
                 GROUPS.get(section, ()),
                 note,
             )
-            if section == "units" and not _same(before, _get(target, "s_mva")):
+            if not _same(before, _get(target, "s_mva")):
                 for f in ON_RATING:
                     if f in target and not _same(target[f], _get(data, f)):
                         note("check", f, target[f], _get(data, f))
@@ -677,7 +676,7 @@ def _unrecorded(new, by_hand, out, known, open_ties) -> set:
         elif not _counts_as_closed(
             s, el, out, open_ties
         ):  # an open tie comes once it conducts
-            if by_hand or (s != "units" and _beside(el, out, known)):
+            if by_hand or _beside(el, out, known):
                 leave.add((s, i))
     for (s, i), el in lacks.items():
         loads = (el.get("island") or {}).get("it_load")
@@ -755,7 +754,7 @@ def _add(section, eid, el, deleted, known, out, note, refusals):
             "the bus there."
         )
         return
-    if section != "units" and (beside := _beside(el, out, known)):
+    if beside := _beside(el, out, known):
         s, i = beside
         refusals.append(
             f"The latest solve built {word} between the same buses as the {WORD[s]} “{i}” of the campus "
@@ -829,14 +828,10 @@ def _app_fields(section, el, now) -> tuple:
         return tuple(
             f for f in (*_RATING, "pf", "e_mwh") if f in el and _assumed(el, f)
         )
-    if section == "transformers" and _app_trafo(el):
+    if _app_trafo(el):
         return _TRAFO
     if section == "cables":
-        drafted = (
-            now is not None
-            and _assumed(el, *_LINE)
-            and all(_same(el[f], _get(now, f)) for f in _LINE)
-        )
+        drafted = now is not None and all(_same(el[f], _get(now, f)) for f in _LINE)
         if drafted or is_typical_tie(el):
             return (*_LINE, *(("max_i_ka",) if _assumed(el, "max_i_ka") else ()))
     return ()

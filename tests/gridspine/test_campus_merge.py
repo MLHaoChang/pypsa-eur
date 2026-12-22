@@ -24,6 +24,7 @@ from gridspine.producers.campus_merge import (
     _TRAFO,
     CampusMergeRefused,
     SplitMoved,
+    _check_splits,
     _same,
     follow_island_edit,
     follow_solve,
@@ -209,6 +210,27 @@ def test_a_renamed_element_follows_under_its_new_id():
     assert not what(out, "kept")
 
 
+def test_the_island_lists_name_a_renamed_unit_by_its_new_id():
+    old = draft(island=ride("bess"))
+    mine = copy.deepcopy(old)
+    mine["units"]["STORE"] = mine["units"].pop("BESS")
+    mine["units"]["HALL_IT"] = mine["units"].pop("IT")
+    mine["island"]["ride_through_storage"] = ["STORE"]
+    new = draft(island=ride("bess", "bess2"), extra=NEW_BESS)
+    out = merge_campus(old, mine, with_ups(new, "IT"))
+    assert out.campus["units"]["UPS"]["island"]["it_load"] == ["HALL_IT"]
+    for c in (out.campus, out.record):
+        assert c["island"]["ride_through_storage"] == ["STORE", "BESS2"]
+
+
+def test_a_typical_value_that_the_draft_changed_is_named_beside_a_typed_one():
+    old, mine, new = draft(), draft(), draft()
+    mine["units"]["GEN"]["xd_pp"] = typed(0.2)
+    new["units"]["GEN"]["xd_pp"] = a(0.3)
+    out = merge_campus(old, mine, new)
+    assert out.campus == mine and what(out, "kept") == {("gen", "xd_pp")}
+
+
 def test_an_id_the_user_gave_to_something_else_is_not_overwritten():
     def edit(c):
         c["units"]["PV"] = {**copy.deepcopy(c["units"]["BESS"]), "pypsa_name": "mine"}
@@ -270,6 +292,16 @@ def test_a_branch_the_user_deleted_is_refused_by_name():
 
 
 TIE2 = [("Link", "tie2", dict(bus0="poc", bus1="mv", p_nom=9.0))]
+
+
+def test_a_new_branch_apart_from_one_the_project_does_not_know_is_added():
+    mine = draft()
+    mine["cables"]["OWN"] = {
+        f: v for f, v in mine["cables"]["FEEDER"].items() if f != "pypsa_name"
+    }
+    for record in (draft(), None):
+        out = merge_campus(record, mine, draft(extra=TIE2))
+        assert what(out, "added") == {("tie2", None)} and "OWN" in out.campus["cables"]
 
 
 def test_a_new_branch_between_buses_of_the_file_is_added():
@@ -857,6 +889,7 @@ def test_the_hours_above_a_kept_rating_are_counted():
     ]
     assert out.balance == []
     assert follow_solve(solved(gen=20.0), old, old).above == []
+    assert follow_solve(solved(gen=15.0), old, old).above == []  # no typed rating
     n = solved(gen=20.0)
     n.snapshot_weightings["objective"] = 2.0
     assert follow_solve(n, old, mine).above[0]["of_year"] is False
@@ -968,6 +1001,19 @@ def test_a_split_of_the_apps_own_that_the_project_no_longer_has_is_refused():
         follow_solve(solved(), old, copy.deepcopy(old))
 
 
+def test_a_split_the_draft_draws_otherwise_is_refused():
+    one, two, even = draft(), draft(), draft()
+    in_two(two)
+    in_two(even)
+    for uid in ("G1", "G2"):
+        even["units"][uid]["pypsa_share"] = 0.5
+    _check_splits(two, two, copy.deepcopy(two))
+    _check_splits(one, two, one)  # the user's own drawing
+    for record, mine, new in ((one, one, two), (two, two, even)):
+        with pytest.raises(SplitMoved, match="draft the campus again"):
+            _check_splits(record, mine, new)
+
+
 def test_a_split_unit_the_user_joined_and_renamed_stays_once_the_project_has_one():
     record, mine = draft(), draft()
     in_two(record)
@@ -1006,8 +1052,9 @@ def test_two_values_are_the_same(x, y, same):
         dict(sk_max_mva=typed(3000.0)),
         dict(sk_min_mva=a(2500.0)),
         dict(sk_max_mva=a(2500.0), sk_min_mva=a(2500.0)),
+        dict(rx_min=a(0.2)),
     ],
-    ids=["from a datasheet", "a lower minimum", "no typical level"],
+    ids=["from a datasheet", "a lower minimum", "no typical level", "another R/X"],
 )
 def test_a_typed_grid_level_is_not_the_apps_without_a_record(edit):
     out = follow({}, BIGGER, lambda c: c["pcc"].update(edit), record=False)
@@ -1075,6 +1122,16 @@ def test_elements_without_a_name_are_matched_by_their_ids():
     new = copy.deepcopy(old)
     new["cables"]["SPARE_2"]["max_i_ka"] = a(9.0)
     assert merge_campus(old, old, new).campus == new
+    mine = copy.deepcopy(old)
+    mine["cables"]["SPARE_1"]["max_i_ka"] = typed(9.0)
+    with pytest.raises(CampusMergeRefused, match="builds the cable “SPARE_1”, but you"):
+        merge_campus(old, mine, draft())
+
+
+def test_a_tie_no_longer_built_goes_without_a_record():
+    tie = [("Link", "tie2", dict(bus0="mv", bus1="far", p_nom=9.0))]
+    out = follow({"extra": tie}, {}, record=False)
+    assert out.campus == draft() and what(out, "removed") == {("tie2", None)}
 
 
 @pytest.mark.parametrize("value", [a(2.0), typed(2.0)], ids=["assumed", "typed"])
@@ -1115,12 +1172,12 @@ def test_a_rating_is_the_apps_over_its_constant_or_the_stated_power_factor(
     assert (gen["p_mw"]["value"], gen["s_mva"]["value"]) == pytest.approx(want)
 
 
-@pytest.mark.parametrize("bad", ["kind", "island"])
+@pytest.mark.parametrize("bad", ["kind", "p_mw", "island"])
 def test_a_rating_that_cannot_be_worked_out_is_not_the_apps(bad):
     unit = draft()["units"]["GEN"]
     unit["s_mva"] = a(99.0)
-    if bad == "kind":
-        del unit["kind"]
+    if bad != "island":
+        del unit[bad]
     else:
         unit["island"] = {"control": "no such control"}
     assert written_by_hand({"units": {"GEN": unit}})
@@ -1204,6 +1261,14 @@ def test_a_typed_kind_whose_hours_the_project_does_not_have_is_refused(
         match=f"The kind of {words} the solved project, and the checks cannot read",
     ):
         follow({"pv": 8.0}, {"pv": 8.0}, kind(unit, now, **fields))
+
+
+def test_a_kind_the_project_changed_is_not_looked_up_as_a_typed_one():
+    """The old kind is in no table that holds the unit now."""
+    old = draft()
+    old["units"]["GEN"] = {**old["units"]["BESS"], "pypsa_name": "gen"}
+    out = follow_solve(solved(), old, old)
+    assert out.campus == draft() and ("gen", "kind") in what(out, "updated")
 
 
 def test_a_typed_kind_equal_to_the_new_draft_needs_no_line():
@@ -1317,6 +1382,11 @@ def test_an_empty_section_of_the_file_takes_a_new_branch():
     assert merge_campus(old, mine, copy.deepcopy(old)).campus == mine
 
 
+def test_a_section_that_loses_its_last_element_is_empty():
+    out = merge_campus(draft(), draft(), {**draft(), "units": {}})
+    assert out.campus == {**draft(), "units": {}}
+
+
 def test_a_section_the_file_leaves_empty_is_not_a_fault():
     out = merge_campus(None, {**draft(), "units": None}, draft())
     assert out.campus == {**draft(), "units": None}
@@ -1340,6 +1410,10 @@ def test_island_data_the_app_applies_counts_as_the_apps():
     without = copy.deepcopy(old)
     del without["units"]["BESS"]["island"]
     assert "island" not in follow_island_edit(without, mine, applied)["units"]["STORE"]
+    bare = copy.deepcopy(mine)
+    del bare["units"]["STORE"]["island"]
+    all_new = follow_island_edit(old, bare, applied)["units"]["STORE"]["island"]
+    assert all_new == {**block, "tau_f_s": BESS["tau_f_s"]}
     del without["units"]["BESS"]
     assert follow_island_edit(without, mine, applied)["units"].keys() == {"GEN", "IT"}
 
