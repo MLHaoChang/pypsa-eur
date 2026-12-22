@@ -317,3 +317,69 @@ def test_a_price_year_that_is_no_plain_whole_number_is_refused(tmp_path, year):
     with pytest.raises(ContractError, match="price_year must be a positive whole") as e:
         load_asset_library(path)
     assert len(str(e.value)) < 200
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "text"),
+    [
+        ("relays.0.branch", "X", "relays.R1: branch 'X' is not a cable or"),
+        ("relays.0.fault_bus", "X", "relays.R1: fault_bus 'X' is not a campus bus"),
+        ("relays.0.timing", "late", "relays.R1.timing is 'late'; allowed "),
+        (
+            "units.PV1.pypsa_share",
+            0,
+            "units.PV1.pypsa_share must be a number in (0, 1]",
+        ),
+        ("units.PV1.pypsa_share", 1.1, "units.PV1.pypsa_share must be a number in "),
+        ("cables.CB1.library_id", "", "cables.CB1.library_id must be a non-empty"),
+        ("transformers.TR1.earthing_hv", "x", "transformers.TR1.earthing_hv is 'x'; "),
+        ("extra", 1, "campus: unknown key(s) ['extra']; allowed "),
+        (
+            "island.bridge_s",
+            t(1.0, "guess"),
+            "campus.island.bridge_s has unknown source",
+        ),
+        (
+            "island.pickup_blocks",
+            t([25.0, 0.0]),
+            "every entry must be positive MW, got ",
+        ),
+        (
+            "island.scenarios",
+            {"seamless": 1},
+            ".scenarios must be a non-empty list of ",
+        ),
+        (
+            "island.scenarios",
+            ["seamless"] * 2,
+            ".scenarios must be a non-empty list of ",
+        ),
+        ("units.BESS1.island.preset", ["a"], ".preset is ['a']; allowed "),
+        ("units.GEN1.torsional_modes_hz", [t(18.0, "guess")], "unknown source 'guess'"),
+        (
+            "units.GEN1.torsional_modes_hz",
+            [t(50.0)],
+            "must be a finite frequency in (0",
+        ),
+        ("vendor_models", {"x": {}}, "unknown unit kind 'x'; allowed "),
+        ("vendor_models.bess.extra", 1, "unknown field(s) ['extra']; allowed "),
+    ],
+)
+def test_each_check_of_a_campus_names_the_place_and_the_value(path, value, text):
+    s = full_campus()
+    at = s["campus"]
+    *parents, last = path.split(".")
+    for k in parents:
+        at = at[int(k) if isinstance(at, list) else k]
+    at[last] = value
+    with pytest.raises(ContractError) as exc:
+        build_campus(s)
+    assert text in str(exc.value)
+
+
+def test_the_name_of_a_campus_is_kept_and_has_a_default():
+    s = full_campus()
+    s["campus"]["name"] = "MINE"
+    assert build_campus(s).net.name == "MINE"
+    del s["campus"]["name"]
+    assert build_campus(s).net.name == "CAMPUS"
