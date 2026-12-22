@@ -193,11 +193,14 @@ def _marked(flag) -> bool:
     return bool(pd.notna(flag) and flag)
 
 
-def _switched_off(df, name) -> bool:
-    """True only where ``active`` is a readable False. Anything else (no
-    column, NaN, text) counts as in service, so a tie stays closed."""
-    flag = df.at[name, "active"] if "active" in df.columns else True
+def _is_off(flag) -> bool:
+    """True only for a readable False. Anything else (NaN, text) counts as in
+    service, so a tie stays closed."""
     return bool(pd.notna(flag) and flag == 0)
+
+
+def _switched_off(df, name) -> bool:
+    return "active" in df.columns and _is_off(df.at[name, "active"])
 
 
 def _in_service(df, what, skipped):
@@ -455,7 +458,7 @@ def _unit_tree(n, ac) -> _UnitTree:
     ambiguity and every component on the critical bus it would not place. A
     switched-off component is not looked at."""
     def in_service(df):
-        return df.loc[[x for x in df.index if not _switched_off(df, x)]]
+        return df[[not _is_off(f) for f in df["active"]]] if "active" in df.columns else df
 
     buses = n.buses
     crit = [b for b in buses.index if "eh_critical" in buses.columns and _marked(buses.at[b, "eh_critical"])]
