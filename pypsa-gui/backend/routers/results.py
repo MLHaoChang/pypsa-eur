@@ -96,6 +96,7 @@ from services.solver_service import (
 
 from services import study_state as _study_state
 from services import run_evidence
+from services.adequacy import network_note
 from services.adequacy import slack as _slack
 # The arithmetic behind the endpoints below lives in `services/results/`
 # (see the Phase 2 addendum of the decomposition spec). Each handler here
@@ -1775,7 +1776,7 @@ def get_fmea_sweep():
     st = _state.get("fmea_sweep")
     if not st:
         return Response(status_code=204)
-    return run_evidence.wire_record(st)
+    return network_note.serve("fmea_sweep", run_evidence.wire_record(st))
 
 
 @results_router.post("/fmea_sweep/abort")
@@ -1895,7 +1896,7 @@ def get_mc():
         return Response(status_code=204)
     # `stop_event` is a threading.Event: unserialisable, and the abort route's
     # only handle on a live run. Same filter the loops' GETs use.
-    out = run_evidence.wire_record(st)
+    out = network_note.serve("mc", run_evidence.wire_record(st))
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
     return out
 
@@ -2029,7 +2030,7 @@ def get_coupling_loop():
             return Response(status_code=204)
         # Shallow copy under the lock; `iterations` is REBOUND by the worker,
         # never mutated, so the list this copy captures is frozen for ever.
-        out = run_evidence.wire_record(st)
+        out = network_note.serve("coupling_loop", run_evidence.wire_record(st))
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
         return out
 
@@ -2122,7 +2123,7 @@ def get_margin_loop():
             return Response(status_code=204)
         # Shallow copy under the lock; `iterations` is REBOUND by the worker,
         # never mutated, so the list this copy captures is frozen for ever.
-        out = run_evidence.wire_record(st)
+        out = network_note.serve("margin_loop", run_evidence.wire_record(st))
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
         return out
 
@@ -2205,7 +2206,7 @@ def get_copt():
         raise HTTPException(422, str(exc)) from exc
     if out is None:
         return Response(status_code=204)
-    return out
+    return network_note.serve("copt", out)
 
 
 
@@ -2250,7 +2251,7 @@ def get_eh_study():
     # before a basis change is marked here as `/eh_reference_design` marks it.
     if isinstance(out.get("report"), dict):
         from services.adequacy.eh_report import mark_legacy_report
-        out["report"] = mark_legacy_report(out["report"])
+        out["report"] = network_note.serve_report(mark_legacy_report(out["report"]))
     # P33b 10b: has the network been edited since this study started? null
     # (Unavailable) while running or for a record without a captured revision.
     out["edited_since_study"] = edited_since(st)
@@ -2345,7 +2346,7 @@ def get_front():
         return Response(status_code=204)
     from services.adequacy.front_runner import front_edited_since
 
-    out = run_evidence.wire_record(st)
+    out = network_note.serve("front", run_evidence.wire_record(st))
     out.pop("project_dir", None)
     out["edited_since_study"] = front_edited_since(st)
     return out

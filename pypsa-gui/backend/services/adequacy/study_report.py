@@ -33,6 +33,7 @@ It writes no prose. The caller narrates, and can only narrate what is here.
 from __future__ import annotations
 
 from services import report_sections
+from services.adequacy import network_note
 
 # Section id → (what it is, what a reader must be told about its fidelity).
 # The caveats are the routers' own sentences, condensed; they are the reason
@@ -255,6 +256,19 @@ def _engine_warnings(sections: list[dict]) -> list[str]:
     return out
 
 
+def _network_lines(sections: list[dict]) -> list[str]:
+    """What each result says about the site's internal network
+    (``network_note``), each text once with the sections it holds for."""
+    said: dict[str, list[str]] = {}
+    for section in sections:
+        if section["status"] != "ok":
+            continue
+        text = network_note.text_of(section["payload"])
+        if text:
+            said.setdefault(text, []).append(section["id"])
+    return [f"{', '.join(ids)}: {text}" for text, ids in said.items()]
+
+
 _ENGINE_NAMING = (
     "Name the engine and its fidelity beside every number — this document "
     "puts a screening convolution, an LP proxy and a sampler on one page, "
@@ -363,11 +377,15 @@ def build_study_report(n, read, *, campaign: dict | None = None,
     """
     sections = _sections(read)
     established = [s for s in sections if s["status"] == "ok"]
+    network_lines = _network_lines(sections)
     return {
         "objective": (campaign or {}).get("objective"),
         "campaign": campaign,
         "sections": sections,
-        "required_disclosures": _disclosures(sections),
+        "required_disclosures": _disclosures(sections) + network_lines,
+        # The same lines again, so the report keeps them out of its evidence
+        # hash (`reports.evidence.collect_evidence`); no key without any.
+        **({"network_lines": network_lines} if network_lines else {}),
         "not_established": _not_established(sections),
         "evidence_gaps": _evidence_gaps(n, health),
         "counts": {

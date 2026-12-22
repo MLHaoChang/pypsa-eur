@@ -1365,7 +1365,7 @@ def study_ram_payload(kind: str, src: dict | None, record: dict | None = None) -
             for r_out, r_in in zip(out["rows"], figs["rows"]):
                 r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
                 r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
-        for k in ("maintenance", "maintenance_note"):
+        for k in ("maintenance", "maintenance_note", "network_note"):
             if k in figs:
                 out[k] = figs[k]
         return out

@@ -186,6 +186,7 @@ def assemble_fleet(
     ELCC); ``side`` is ``fleet_side(n, scope)`` when the caller already has
     it, so the hub side is copied once."""
     from services.adequacy.mc import snapshot_inputs
+    from services.adequacy.network_note import run_scope
 
     notes: list[str] = []
     if getattr(scope, "loop_note", None):
@@ -233,6 +234,7 @@ def assemble_fleet(
         residual=residual,
         fleet_notes=tuple(notes + firm_notes),
         supply_links=tuple(candidates + firm_cands),
+        network_scope=run_scope(scope.link_models),
     )
 
 

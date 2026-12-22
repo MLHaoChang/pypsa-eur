@@ -19,6 +19,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.adequacy.campaign import unsupported_scope as _unsupported_scope
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
+from services.adequacy.network_note import scope_of_inputs
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
@@ -758,6 +759,7 @@ def start_margin_loop(
         "nearest": None,
         "verdict": None,
         "warning": MC_WARNING_V1 + " " + MARGIN_LOOP_WARNING_V1,
+        "network_scope": scope_of_inputs(inputs),
         "error": None,
         "started_at": time.time(),
         "finished_at": None,

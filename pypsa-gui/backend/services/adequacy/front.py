@@ -609,6 +609,7 @@ def _mc_point(
     from services.adequacy import eh_stages
     from services.adequacy import mc as mc_mod
     from services.adequacy import mc_zonal
+    from services.adequacy.network_note import scope_of_fleet
 
     try:
         if pack is not None:
@@ -648,7 +649,10 @@ def _mc_point(
         logger.exception("front: MC failed")
         return None, f"MC failed: {exc}"
     try:
-        return _mc_record(res, cov_target), None
+        return {
+            **_mc_record(res, cov_target),
+            "network_scope": scope_of_fleet(frozen.scope),
+        }, None
     except Exception as exc:  # noqa: BLE001  one malformed result fails this point only
         logger.exception("front: MC result unreadable")
         return None, f"MC result unreadable: {exc}"

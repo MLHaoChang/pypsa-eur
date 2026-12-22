@@ -15,6 +15,7 @@ import time
 from fastapi import HTTPException
 from pydantic import BaseModel as _BaseModel
 
+from services.adequacy import network_note
 from services.adequacy.eh_study_runner import voll_refusal
 from services.pypsa_service import PyPSAService
 
@@ -318,6 +319,7 @@ def build_fmeca_payload(
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
         "assumptions": [] if priced else [voll_missing_row()],
+        network_note.TEXT_KEY: network_note.DIAGRAM,
         **({"maintenance": calendar} if calendar is not None else {}),
     }
 
@@ -406,6 +408,8 @@ def fmeca_workbook(payload: dict) -> bytes:
                       f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
+    if payload.get(network_note.TEXT_KEY):
+        lines.append(("Internal network", payload[network_note.TEXT_KEY]))
     calendar = payload.get("maintenance")
     if calendar:
         # GK A (55) M5: the calendar view, said to be one, beside the

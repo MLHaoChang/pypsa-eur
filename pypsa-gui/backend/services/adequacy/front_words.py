@@ -230,6 +230,8 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     }
     if record.get("status") == "running" and record.get("plan"):
         out["plan"] = record["plan"]
+    if res.get("network_note"):
+        out["network_note"] = res["network_note"]
     # DC chain 72 PR 2d: the note the run saw when it started (a disclosure;
     # a record made with no windows stored has no key).
     out.update(mw_note_field(res.get("maintenance_note")))

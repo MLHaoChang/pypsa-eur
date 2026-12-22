@@ -310,6 +310,8 @@ def _fmea(run) -> ViewData | None:
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):
         notes.append(f"Sweep error: {p['sweep_error']}.")
+    if p.get("network_note"):
+        notes.append(p["network_note"])
     tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS))]
     if fmeca_table is not None:
         tables.append(fmeca_table)
@@ -358,7 +360,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + "." + mw_tail)
+                            if p["truncated"] else "") + f". FMECA: {p['network_note']}" + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)

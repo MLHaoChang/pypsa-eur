@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from services.adequacy import network_note
 from services.adequacy.run_assumptions import (
     common_cause_row,
     maintenance_row,
@@ -277,6 +278,9 @@ def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
         per_mode = [{**r, **{k: None for k in _EUR_FIELDS}} for r in per_mode]
     return {"per_mode": per_mode,
             "source": "live",
+            network_note.TEXT_KEY: network_note.fmea_text(
+                network_note.NO_BRANCH_OUTAGES,
+                {r.get("failure_class") for r in per_mode}),
             "voll_eur_per_mwh": _voll,
             "sweep_status": (sweep or {}).get("status"),
             # Phase 12e (shipped-code review, finding 14): the worksheet is
@@ -345,6 +349,8 @@ def _study_fmea_modes(
     voll = payload.get("voll_eur_per_mwh")
     return {"per_mode": modes,
             "source": "eh_study",
+            network_note.TEXT_KEY: network_note.serve_fmea_top(payload).get(
+                network_note.TEXT_KEY),
             "voll_eur_per_mwh": float(voll) if voll is not None else None,
             # The sweep's state still travels: a sweep running over the study's
             # rows must keep the worksheet polling and its abort control,

@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 
 from models.energy_hub import REPORT_SECTIONS
 from services import figure_words as FW
+from services.adequacy import network_note
 from services.adequacy.study_report import (
     _SECTION_CAVEATS,
     _SECTION_QUESTION,
@@ -234,6 +235,9 @@ class Evidence(BaseModel):
     # A plant with no load (template-e2e 27): the report has no reliability chapters.
     # Not serialised, so every other report's evidence and hash stay byte-equal.
     no_reliability: bool = Field(default=False, exclude=True)
+    # RELIABILITY-NETWORK-1: section id -> what its result says about the site's
+    # internal network. Shown, not hashed, so a report saved before it stays current.
+    network_notes: dict[str, str] = Field(default_factory=dict, exclude=True)
 
 
 # ── sections ─────────────────────────────────────────────────────────────
@@ -1314,12 +1318,17 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 
+    network_notes = {sid: text for sid, s in sections.items()
+                     if (text := network_note.take(s.payload))}
+
     headline = _headline(eh_report)
     pipeline = copy.deepcopy(eh_report.get("pipeline")) if has_eh else None
 
     disclosures: list[str] = []
     if has_study:
-        disclosures += [str(d) for d in study_report.get("required_disclosures") or []]
+        own = set(study_report.get("network_lines") or [])  # shown from `network_notes`
+        disclosures += [str(d) for d in study_report.get("required_disclosures") or []
+                        if d not in own]
     disclosures += _eh_disclosures(sections, headline)
     disclosures += _chapter_disclosures(sections)
     if network_payloads:
@@ -1352,7 +1361,13 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         tables={**_tables(sections, headline, pipeline, has_eh=has_eh,
                           has_study=has_study), **_chapter_tables(sections), **harness_tables},
         no_reliability=no_reliability,
+        network_notes=network_notes,
     )
+
+
+def network_lines(evidence: Evidence) -> list[str]:
+    """The evidence's network notes as disclosure lines, each text once."""
+    return list(dict.fromkeys(evidence.network_notes.values()))
 
 
 def _canonical(value: Any) -> Any:
@@ -1504,7 +1519,8 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if _mentions(d, section)],
+                                 if _mentions(d, section)]
+        + [evidence.network_notes[s] for s in (section_id,) if s in evidence.network_notes],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

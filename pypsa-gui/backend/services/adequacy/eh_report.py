@@ -22,6 +22,7 @@ from models.energy_hub import (
     TeaBlock,
 )
 from services.adequacy import slack
+from services.adequacy.network_note import serve_report
 from services.adequacy.worksheet import (
     LEGACY_DELTA_EUE_NOTE,
     is_legacy_class_b_delta,
@@ -879,7 +880,7 @@ def eh_reference_design_http_payload(
             report = None
     if report is None:
         return None, 204
-    body = mark_legacy_report(export_reference_design(report))
+    body = serve_report(mark_legacy_report(export_reference_design(report)))
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")

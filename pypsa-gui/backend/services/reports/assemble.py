@@ -60,6 +60,7 @@ from services.reports.evidence import (
     EvidenceSection,
     adequacy_section_id,
     evidence_hash,
+    network_lines,
 )
 
 # EH section → the figure id WP4 renders for it (`services.reports.figures`).
@@ -351,8 +352,14 @@ def _eh_section(evidence: Evidence, name: str, figure_pngs: dict[str, bytes],
     if section.note:
         blocks.append(Callout(kind="disclosure", text=f"Stage note: {section.note}"))
     blocks.extend(_payload_notes(section.payload))
+    blocks.extend(_network_note(evidence, name))
     return Section(section_id=name, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
+
+
+def _network_note(evidence: Evidence, section_id: str) -> list[Block]:
+    text = evidence.network_notes.get(section_id)
+    return [Callout(kind="disclosure", text=text)] if text else []
 
 
 def _adequacy_sections(evidence: Evidence, extra_tables: dict[str, Table] | None = None) -> list[Section]:
@@ -382,6 +389,7 @@ def _adequacy_sections(evidence: Evidence, extra_tables: dict[str, Table] | None
         if section.note:
             blocks.append(Callout(kind="disclosure", text=section.note))
         blocks.extend(_payload_notes(section.payload))
+        blocks.extend(_network_note(evidence, section_id))
         out.append(Section(section_id=section_id, heading=section.title,
                            source="code", status="ok", note=section.note,
                            blocks=blocks))
@@ -426,6 +434,7 @@ def _chapter_section(evidence: Evidence, section_id: str) -> Section | None:
              C.STUDY_RAM_BASIS: C.study_ram_basis_disclosures,
              C.STUDY_RECOMMENDATIONS: C.study_recommendations_disclosures}[section_id](section.payload)
     blocks.extend(Callout(kind="disclosure", text=n) for n in notes)
+    blocks.extend(_network_note(evidence, section_id))
     return Section(section_id=section_id, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
 
@@ -550,7 +559,8 @@ def _for_display(evidence: Evidence) -> Evidence:
         tables[SUMMARY_FIGURES] = figs
     return evidence.model_copy(update={
         "sections": sections, "tables": tables,
-        "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
+        "required_disclosures": [*(_plain_line(t) for t in evidence.required_disclosures),
+                                 *network_lines(evidence)]})
 
 
 def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
