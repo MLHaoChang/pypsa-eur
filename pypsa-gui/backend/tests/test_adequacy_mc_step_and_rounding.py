@@ -650,6 +650,51 @@ def test_the_hubs_and_the_grids_batteries_count_together(
         assert eue[0] == pytest.approx(energy, abs=1e-6)
 
 
+@pytest.mark.parametrize("source", ["common mode", "link", "grid"])
+@pytest.mark.parametrize("step", [0.25, 1.0, 3.0])
+def test_a_connections_outages_last_the_repair_time_in_hours(step, source):
+    # The whole connection's common-mode event, its Link, the grid's own unit.
+    z = _zonal(step)
+    k, draws = int(60_000 / step), 20
+    fails = CoptUnit("u", 10.0, 0.2, mttr_hours=12.0)
+    never = dataclasses.replace(fails, q=0.0)
+    step_h = None if step == 1.0 else np.full(k, step)
+    same = dict(residual=np.zeros(k), weights=np.full(k, step), step_h=step_h,
+                periods=(("ALL", 0, k),), storage=())  # fmt: skip
+    hub = dataclasses.replace(z.hub, **same)
+    grid = dataclasses.replace(
+        z.areas[0].grid, units=(fails if source == "grid" else never,), **same)  # fmt: skip
+    event = Z.CommonMode(link="imp", q=0.2, mttr_hours=12.0, stream=0)
+    area = dataclasses.replace(
+        z.areas[0], grid=grid, firm_import_mw=np.zeros(k), delivery_ratio=np.ones(k),
+        common_mode=(event,) if source == "common mode" else (),
+    )  # fmt: skip
+    state = Z._AreaState(area, hub, (fails if source == "link" else never,),
+                         Z._seed_sequence(7), k, draws, False, 1.0)  # fmt: skip
+    out = {"common mode": state.cm_up, "link": state.link_t, "grid": state.grid_t}[
+        source
+    ]
+    down = np.asarray(out).T == 0.0
+    starts = (down[:, 1:] & ~down[:, :-1]).sum()
+    assert down.sum() * step / starts == pytest.approx(12.0, rel=0.03)
+    assert down.mean() == pytest.approx(0.2, rel=0.03)
+
+
+def test_the_hubs_own_outages_are_the_single_bus_engines():
+    z = _zonal(3.0)
+    k = z.hub.residual.size
+    unit = CoptUnit("u", 10.0, 0.3, mttr_hours=12.0)
+    hub = dataclasses.replace(
+        z.hub, units=(unit,), residual=np.full(k, 10.0), storage=())  # fmt: skip
+    area = dataclasses.replace(z.areas[0], import_idx=(), grid=None)
+    lole, eue = Z.simulate_zonal_blocks(Z.ZonalInputs(hub, (area,)), draws=50, seed=3)[
+        "ALL"
+    ]
+    want_lole, want_eue = M.simulate(hub, draws=50, seed=3)
+    assert want_lole.sum() > 0.0
+    assert lole == pytest.approx(want_lole) and eue == pytest.approx(want_eue)
+
+
 def test_the_grid_and_the_hub_must_share_their_steps():
     for bad in (None, np.full(4, 2.0)):
         with pytest.raises(ValueError, match="length of the time steps"):
