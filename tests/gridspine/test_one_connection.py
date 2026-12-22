@@ -200,7 +200,7 @@ def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
     with pytest.raises(ContractError, match="as one connection.*draft the campus again"):
         check_connections(plant(), two)
     for texts in (("a", "b"), None):
-        with pytest.raises(ContractError, match="no longer states them as one.*draft the campus again"):
+        with pytest.raises(ContractError, match="no longer gives them the same 'Physical connection'.*draft the campus again"):
             check_connections(plant(texts), one)
 
 

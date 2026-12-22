@@ -795,7 +795,7 @@ def _connection_groups(n, ac) -> dict:
             continue
         ends = {frozenset((links.at[x, "bus0"], links.at[x, "bus1"])) for x in members}
         if len(ends) != 1 or not next(iter(ends)) <= set(ac):
-            raise ContractError(f"links {members} state one {PHYSICAL_CONNECTION} {text!r}, but they do not all join "
+            raise ContractError(f"links {members} have the same 'Physical connection' {text!r}, but they do not all join "
                                 "the same two electrical buses; correct the text or the buses")
         out.update(dict.fromkeys(members, members))
     return out
@@ -837,14 +837,14 @@ def check_connections(n, campus) -> None:
         names = [x for x in names if x in text]
         if len(names) > 1 and (len({text[x] for x in names}) > 1 or not text[names[0]]):
             raise ContractError(f"the campus file draws links {names} as the one connection {eid}, but the project no "
-                                f"longer states them as one ({PHYSICAL_CONNECTION}); draft the campus again")
+                                f"longer gives them the same 'Physical connection'; draft the campus again")
         for x in names:
             if text[x]:
                 drawn.setdefault(text[x], {}).setdefault(eid, []).append(x)
     for t, elements in drawn.items():
         if len(elements) > 1 and len({x for xs in elements.values() for x in xs}) > 1:
             raise ContractError(f"the project states {sorted({x for xs in elements.values() for x in xs})} as one "
-                                f"connection ({PHYSICAL_CONNECTION} {t!r}), but the campus file draws it as "
+                                f"connection ('Physical connection' {t!r}), but the campus file draws it as "
                                 f"{sorted(elements)}; draft the campus again")
 
 

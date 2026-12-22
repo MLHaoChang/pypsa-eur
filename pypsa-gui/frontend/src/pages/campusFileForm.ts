@@ -25,6 +25,7 @@ const LABELS: Record<string, string> = {
   p_connection_mw: 'Contracted connection capacity (MW)',
   tie_normally_open: 'Connection is a normally open tie',
   pypsa_name: 'Name in the project',
+  pypsa_names: 'Links of this connection',
   from_bus: 'From bus',
   to_bus: 'To bus',
   f_hz: 'Frequency (Hz)',
@@ -34,6 +35,7 @@ const LABELS: Record<string, string> = {
 const SINGULAR: Record<string, string> = {
   buses: 'Bus', cables: 'Cable', lines: 'Line', transformers: 'Transformer', units: 'Unit', loads: 'Load',
   compensation: 'Compensation device', series_capacitors: 'Series capacitor', params: 'Parameter',
+  pypsa_names: 'Link',
 }
 export const itemLabel = (listKey: string, index: number): string => `${SINGULAR[listKey] ?? 'Item'} ${index + 1}`
 

@@ -86,3 +86,11 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   fireEvent.change(field, { target: { value: '2500' } })
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
+
+it('a cable that stands for several links lists each by name, never by its file key', () => {
+  const tree = { campus: { cables: { GRID: { from_bus: 'GRID', pypsa_names: ['grid_import', 'grid_export'] } } } }
+  render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('Links of this connection')).toBeTruthy()
+  expect((screen.getByLabelText('Link 2') as HTMLInputElement).value).toBe('grid_export')
+  expect(document.body.textContent).not.toMatch(/pypsa_names/)
+})
