@@ -408,21 +408,25 @@ def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float 
 
     Prefer ``loads_t.p_set`` (demand) over ``loads_t.p`` (which can include
     shed-as-dispatch artefacts). Subtract ``ens_mwh`` when provided so LCOE
-    is cost / *served* energy, not cost / gross demand.
+    is cost / *served* energy, not cost / gross demand. A load on a bus that
+    counts tonnes is not energy and is left out.
     """
     if n.loads is None or n.loads.empty:
         return None
     weights = n.snapshot_weightings.generators
     demand: float | None = None
+    from services.process_products import tonne_buses
+
+    in_tonnes = n.loads.index[n.loads["bus"].astype(str).isin(tonne_buses(n))]
     if hasattr(n.loads_t, "p_set") and n.loads_t.p_set is not None \
             and not n.loads_t.p_set.empty:
-        demand = float((n.loads_t.p_set.mul(weights, axis=0)).sum().sum())
+        demand = float((n.loads_t.p_set.drop(columns=in_tonnes, errors="ignore").mul(weights, axis=0)).sum().sum())
     elif "p_set" in n.loads.columns:
         hours = float(weights.sum()) if weights is not None else float(len(n.snapshots))
-        demand = float(n.loads["p_set"].fillna(0).sum()) * hours
+        demand = float(n.loads["p_set"].drop(in_tonnes).fillna(0).sum()) * hours
     elif hasattr(n.loads_t, "p") and n.loads_t.p is not None and not n.loads_t.p.empty:
         # Last resort — may not distinguish shed; caller should pass ens_mwh.
-        demand = float((n.loads_t.p.clip(lower=0).mul(weights, axis=0)).sum().sum())
+        demand = float((n.loads_t.p.drop(columns=in_tonnes, errors="ignore").clip(lower=0).mul(weights, axis=0)).sum().sum())
     if demand is None or demand <= 0:
         return None
     if ens_mwh is not None:

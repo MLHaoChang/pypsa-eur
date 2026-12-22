@@ -514,7 +514,7 @@ def _prices(run) -> ViewData | None:
     d.tables.append(_ts_table(run, "Prices", unit, p, "price"))
     drivers = compute_price_drivers(n, 2000.0, 200, price_limit=limit)  # the route's defaults
     if drivers and drivers.get("rows"):
-        d.tables.append(_rows(f"Price drivers (price ≥ {drivers['threshold']:g})", "EUR/MWh",
+        d.tables.append(_rows(f"Price drivers (price ≥ {drivers['threshold']:g})", unit,
                               drivers["rows"], ["snapshot", "bus", "marginal_gen", "carrier"]))
     return d
 

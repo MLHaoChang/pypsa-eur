@@ -63,6 +63,7 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
         for p, v in weighted_pp.items():
             b["by_period"][p] = b["by_period"].get(p, 0.0) + v / 1000.0
 
+    tonnes = tonne_buses(n)
     gens = n.generators
     p_t = getattr(n.generators_t, "p", None) if hasattr(n, "generators_t") else None
     if p_t is not None and not p_t.empty:
@@ -79,7 +80,8 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
                 continue
             pp = _per_period_groupby(weighted, sns, is_multi)
             carrier = str(gens.at[g, "carrier"]) if "carrier" in gens.columns else "unknown"
-            _accum_carrier(carrier.lower(), total_mwh, pp)
+            if str(gens.at[g, "bus"]) not in tonnes:  # ore or ammonia supply is no energy
+                _accum_carrier(carrier.lower(), total_mwh, pp)
             # OPEX from marginal_cost × dispatch. Carrier-level scalar; PyPSA
             # also supports generators_t.marginal_cost for time-varying costs
             # but solver_service restores the user-typed value after solve,
@@ -300,7 +302,7 @@ def _compute_dispatch_summary(n, periods, is_multi, has_solve, *, cfg=None) -> D
     if p_set_t is None:
         p_set_t = getattr(n.loads_t, "p_set", None) if hasattr(n, "loads_t") else None
     # A load on a bus that counts tonnes is not energy.
-    in_tonnes = loads.index[loads["bus"].astype(str).isin(tonne_buses(n))]
+    in_tonnes = loads.index[loads["bus"].astype(str).isin(tonnes)]
     if p_set_t is not None and not p_set_t.empty:
         p_set_t = p_set_t.drop(columns=in_tonnes, errors="ignore")
         try:

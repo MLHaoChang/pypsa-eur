@@ -119,7 +119,7 @@ def _energy_served(n, lost_load: dict | None, result_df,
     if p is None or getattr(p, "empty", True):
         return None, {}
     tonnes = tonne_buses(n)
-    in_tonnes = tonnes | set(n.loads.index[n.loads["bus"].astype(str).isin(tonnes)])
+    in_tonnes = n.loads.index[n.loads["bus"].astype(str).isin(tonnes)]
     p = p.drop(columns=in_tonnes, errors="ignore")
     served = p.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     ll = (lost_load or {}).get("lost_load_t")
@@ -128,7 +128,8 @@ def _energy_served(n, lost_load: dict | None, result_df,
     if voll_on and ll is None:
         return None, {}
     if ll is not None and not getattr(ll, "empty", True):
-        ll = ll.drop(columns=in_tonnes, errors="ignore")  # columns are loads (buses in an older capture)
+        # Columns are loads; in an older capture they are buses.
+        ll = ll.drop(columns=[*in_tonnes, *(tonnes - set(n.loads.index))], errors="ignore")
         served = served - ll.reindex(sns).fillna(0.0).astype(float).sum(axis=1)
     weighted = served.mul(w, axis=0)
     return float(weighted.sum()), _per_period_groupby(weighted, sns, is_multi)

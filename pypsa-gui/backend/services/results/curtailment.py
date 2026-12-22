@@ -27,6 +27,33 @@ logger = logging.getLogger("pypsa_gui.results")
 
 
 
+def standing_capacity(n, names, index):
+    """
+    MW of each generator in `names` that stands in each snapshot of `index`.
+    On a multi-period axis that is the adequacy engines' one rule
+    (`ActivityContext.capacity_by_period`): zero before the build year and
+    after the lifetime, and each vintage in its own years rather than the
+    parent's aggregated `p_nom_opt` in all of them. A name the network does
+    not hold (possible after carrier edits) stands nowhere.
+    """
+    import pandas as _pd
+
+    from services.adequacy.activity import ActivityContext
+
+    gens = n.generators
+    if not isinstance(index, _pd.MultiIndex):
+        size = gens["p_nom_opt" if "p_nom_opt" in gens.columns else "p_nom"]
+        size = size.reindex(names).fillna(0.0)
+        return _pd.DataFrame({g: float(size[g]) for g in names}, index=index, dtype=float)
+    period_of = index.get_level_values(0).astype(int)
+    periods = list(dict.fromkeys(period_of))
+    rule = ActivityContext(n, "generators", [(period, 0, 0) for period in periods])
+    by_period = _pd.DataFrame(
+        {g: rule.capacity_by_period(g, gens.loc[g]) if g in gens.index else 0.0 for g in names},
+        index=periods, dtype=float)
+    return by_period.reindex(period_of).set_axis(index)
+
+
 def curtailment_frame(n):
     """
     Curtailed renewable power per snapshot (MW), one column per curtailable
@@ -37,85 +64,14 @@ def curtailment_frame(n):
     p = n.generators_t.p
     if p.empty:
         return None
-    # Align p_nom to p.columns up front. Without this, generators in p
-    # that aren't in n.generators (rare but possible after carrier edits)
-    # would give NaN columns and crash JSON encoding.
-    cap_col = "p_nom_opt" if "p_nom_opt" in n.generators.columns else "p_nom"
-    p_nom = n.generators[cap_col].reindex(p.columns).fillna(0.0)
-
     # PyPSA stores time-varying p_max_pu only for generators that actually
     # have a profile — others fall back to the static n.generators.p_max_pu
     # (default 1.0). Build a full-column DataFrame so the subtraction below
     # produces a clean DataFrame with no NaN columns.
     p_max_pu = n.generators_t.p_max_pu
-    if p_max_pu.empty:
-        # Constant p_max_pu = 1.0 for every generator → p_max ≡ p_nom.
-        p_max = (p * 0.0).add(p_nom, axis=1)
-    else:
-        p_max_pu_full = p_max_pu.reindex(columns=p.columns, fill_value=1.0)
-        p_max = p_max_pu_full.multiply(p_nom, axis=1)
-
-    # A plant that is not built yet, or already retired, in a period could
-    # not have run there: nothing of it is curtailed.
-    if isinstance(p.index, _pd.MultiIndex):
-        period_of = p.index.get_level_values(0)
-        for period in period_of.unique():
-            stands = n.get_active_assets("Generator", period).reindex(p.columns, fill_value=False)
-            p_max.loc[period_of == period, ~stands] = 0.0
-
-    # ── Time-varying effective capacity (multi-period vintages) ─────
-    # vintage_service aggregates vintage p_nom_opt into the parent
-    # post-solve (parent's column = parent + Σ vintages). But each
-    # vintage is only physically active from its build_year onwards
-    # — `p` is forced to 0 in earlier snapshots. Using the AGGREGATED
-    # p_nom_opt × p_max_pu gives a phantom p_max that exceeds what
-    # any of the contributing vintages could actually deliver in
-    # that snapshot. The endpoint then reports massive curtailment
-    # that doesn't exist (e.g. 920 GWh of fake curtailment in 2026
-    # from a 293-MW vintage built in 2028 whose capacity was rolled
-    # into Solar2's p_nom_opt).
-    #
-    # Fix: rebuild a per-(snapshot, generator) effective capacity by
-    # walking `n.meta["vintage_results"]` and summing only vintages
-    # with build_year ≤ snapshot's period. For generators without
-    # vintage_results, use the aggregated p_nom_opt (unchanged).
-    if isinstance(p.index, _pd.MultiIndex):
-        try:
-            period_lvl = p.index.get_level_values(0).astype(int)
-            vintage_results = (n.meta or {}).get("vintage_results", {}) if hasattr(n, "meta") else {}
-            gen_vr = vintage_results.get("Generator", {}) if isinstance(vintage_results, dict) else {}
-            if gen_vr:
-                # Build per-column time-varying effective capacity. Start
-                # from the existing p_max (= p_nom_opt × p_max_pu) and
-                # OVERRIDE columns that have vintage_results data.
-                for gname in p.columns:
-                    meta = gen_vr.get(gname)
-                    if not meta:
-                        continue
-                    initial = float(meta.get("initial_capacity", 0.0) or 0.0)
-                    periods_meta = meta.get("periods", []) or []
-                    # Vector of effective_p_nom per snapshot for this gen.
-                    eff = _pd.Series(initial, index=p.index, dtype=float)
-                    for entry in periods_meta:
-                        try:
-                            by = int(entry.get("build_year"))
-                            pn = float(entry.get("p_nom_opt", 0.0) or 0.0)
-                        except (TypeError, ValueError):
-                            continue
-                        if pn <= 0:
-                            continue
-                        # Active in snapshots whose period >= build_year.
-                        mask = period_lvl >= by
-                        eff.values[mask] += pn
-                    # Re-compute p_max for this column using time-varying
-                    # effective capacity. p_max_pu_full has it as the
-                    # snapshot-indexed profile we built above.
-                    if p_max_pu.empty or gname not in p_max_pu_full.columns:
-                        p_max[gname] = eff
-                    else:
-                        p_max[gname] = p_max_pu_full[gname] * eff
-        except Exception:
-            pass  # defensive — fall back to unmasked behaviour
+    p_max = standing_capacity(n, p.columns, p.index)
+    if not p_max_pu.empty:
+        p_max = p_max_pu.reindex(columns=p.columns, fill_value=1.0) * p_max
 
     # fillna(0) is defensive — covers any residual NaN in `p` or column
     # alignment edge cases. Required because JSON encoders reject NaN.

@@ -62,3 +62,34 @@ def test_the_comparison_counts_only_the_standing_plant(scale):
     assert out.available
     total = out.model_dump()["by_carrier_gwh"]["solar"]
     assert total["total"] == pytest.approx(2 * 5.0 * scale * HOURS / 1000.0)
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.01])
+def test_one_assets_page_counts_only_its_standing_years(scale):
+    from services.asset_results import compute
+
+    n = _solved(scale)
+    for name, year, other in (("old", 2027, 2030), ("new", 2030, 2027)):
+        ctx = compute.build_ctx(n, "Generator", name, source="lopf", sns=n.snapshots)
+        by_period = compute.gen_curtailment(ctx).groupby(level=0).sum()
+        assert by_period[year] == pytest.approx(5.0 * scale * HOURS)
+        assert by_period[other] == 0.0
+
+
+def test_a_retired_vintage_curtails_nothing():
+    """`old` is 4 MW from the start and 6 MW added in 2027, both gone by 2030."""
+    n = _solved()
+    n.meta["vintage_results"] = {
+        "Generator": {
+            "old": {
+                "initial_capacity": 4.0,
+                "periods": [{"build_year": 2027, "p_nom_opt": 6.0, "lifetime": 3}],
+            }
+        }
+    }
+    by_period = curtailment_frame(n).groupby(level=0).sum()
+    assert by_period.at[2027, "old"] == pytest.approx(5.0 * HOURS)
+    assert by_period.at[2030, "old"] == 0.0
+    out = _compute_curtailment_summary(n, [2027, 2030], True, True)
+    total = out.model_dump()["by_carrier_gwh"]["solar"]["total"]
+    assert total == pytest.approx(2 * 5.0 * HOURS / 1000.0)

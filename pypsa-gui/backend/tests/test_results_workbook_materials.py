@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pandas as pd
 import pypsa
 import pytest
@@ -34,6 +36,7 @@ def solved(request):
         marginal_cost=2.0,
     )
     n.optimize(solver_name="highs")
+    n.model.solver_model = None  # so a test can copy the network
     return n, scale
 
 
@@ -95,3 +98,54 @@ def test_the_comparisons_total_load_leaves_the_tonnes_out(
     assert out.total_load_gwh.total == pytest.approx(
         50.0 * scale * HOURS * WEIGHT / 1e3
     )
+    # The ore supply is no generation either; its cost stays in the OPEX.
+    generation = out.model_dump()["dispatch_gwh_by_carrier"]
+    assert set(generation) == {"gas"}
+    assert out.opex_meur.total == pytest.approx(
+        (50.0 * 45.0 + 300.0 * 2.0) * scale * HOURS * WEIGHT / 1e6
+    )
+
+
+def test_a_power_load_named_like_a_tonne_bus_stays_energy(solved):
+    from services.results_workbook.overview import _energy_served
+    from tests.test_results_workbook_views import _rdf
+
+    n, scale = solved
+    n = n.copy()
+    n.add("Load", "ore_bus", bus="A", p_set=0.0)
+    n.loads_t.p["ore_bus"] = 10.0 * scale
+    served, _ = _energy_served(n, None, _rdf)
+    assert served == pytest.approx(60.0 * scale * HOURS * WEIGHT)
+
+
+def test_the_hubs_energy_cost_divides_by_energy_alone(solved):
+    from services.adequacy.eh_report import served_energy_mwh_from_network
+
+    n, scale = solved
+    expected = 50.0 * scale * HOURS * WEIGHT
+    assert served_energy_mwh_from_network(n) == pytest.approx(expected)
+    n = n.copy()
+    n.loads_t.p_set = pd.DataFrame(
+        {"L": 50.0 * scale, "mill": 300.0 * scale}, index=n.snapshots
+    )
+    assert served_energy_mwh_from_network(n) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("static_only", [False, True])
+def test_the_scenario_cards_demand_leaves_the_tonnes_out(
+    solved, static_only, monkeypatch, tmp_path
+):
+    from routers import compare
+
+    n, scale = solved
+    n.export_to_netcdf(tmp_path / "network.nc")
+    if static_only:
+        monkeypatch.setattr(
+            compare, "lp_scaled_load_frame", lambda *a, **k: pd.DataFrame()
+        )
+    state = compare.get_compare_state(SimpleNamespace(name="p", directory=tmp_path))
+    hours = (
+        HOURS if static_only else HOURS * WEIGHT
+    )  # the static fallback counts snapshots
+    assert state.peak_demand_mw == pytest.approx(50.0 * scale)
+    assert state.total_energy_mwh == pytest.approx(50.0 * scale * hours)
