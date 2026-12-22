@@ -55,7 +55,7 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 | P11 | Site types without an electric load goal: hybrid plant, hydrogen, ammonia; then a heat template | **`adequacy/product_reliability.py`**, templates | P2 | GK A |
 | P12 | Independent tests: small network by brute force, RBTS with sourced line data | tests only | P0 | GK A |
 
-**Outside this split:** "Switches in the electrical model" (campus fields, checks, editor, library values, import and export) has its own builder. On it depend P3b, P4 for sites with switches, P5 (a new tie or transfer switch as a candidate) and P7 (fault level with the coupler closed). It needs from this plan: per switch a name, both ends, normal position, remote or manual, minutes if manual, failure on demand, ratings and interlocks, each with a source label.
+**Outside this split:** "Switches in the electrical model" (campus fields, checks, editor, library values, import and export) has its own builder. On it depend P3b, P4 for sites with switches, P5 (a new tie or transfer switch as a candidate) and P7 (fault level with the coupler closed). It needs from this plan: per switch a name, both ends, normal position, control `remote` or `manual`, minutes if manual, failure rate per year, repair time, ratings and interlocks, each with a source label. Definitions: `handoff.md`, changed condition 16.
 
 ## Order
 

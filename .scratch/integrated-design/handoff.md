@@ -18,7 +18,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 - **ACCURACY-FIRST-1.** A table of every simplification (copper plate, linear flow, reduced year, selected states or hours, steady state for a dynamic question, average rates, fixed efficiencies): the full model, the reason (missing data, or measured run time above the limit; no third one), the measured effect, what the user sees. One without a reason is replaced. AC in place of linear flow; a full year in the final run. If data are missing, name the data that would allow the full model.
 - **Re-dispatch.** Shifting output between running units does not count in the base figure; it is shown separately with what it would solve.
 - **SWITCHING-1.** Existing switches count in the base figure. All allowed topologies are tried, AC again on each; best = least load cut, then fewest operations. The time until the switch acts is interruption, unless bridged by UPS or battery energy. Interlocks, fault level with the coupler closed, spare really in service, failure on demand (library, assumed). A tie joins the common-cause risks of both sides. No switch data: no switching, and the result says so. A new tie or transfer switch is an invest candidate.
-- **SWITCHING-2** replaces the time rule in SWITCHING-1. A switch has a failure rate in the simulation. It fails: the overload stands. It works: the switching is carried out. Control is remote (default) or manual, with a field for the minutes. Remote: no outage, its time shown but not counted. Manual: interrupts for its minutes unless a UPS or battery bridges it. So conditions 22 and 23, N15 and N16 below apply to manual switches only; tell both gatekeepers.
+- **SWITCHING-2** replaces the time rule in SWITCHING-1. A switch has a failure rate in the simulation. It fails: the overload stands. It works: the switching is carried out. Control is remote (default) or manual, with a field for the minutes. Remote: no outage, its time shown but not counted. Manual: interrupts for its minutes unless a UPS or battery bridges it. GK GridSpine has changed its conditions to match (end of the next section). N15 to N17 still rest on a switching time for every switch; GK A2 (7) has been told and must rule on the new form.
 - **Switch data** has its own builder ("Switches in the electrical model"); it agrees names and the interface with the planning lead.
 - **Second pass, after these rules:** time the whole chain on a campus with at least 8 branches (the coordinator says 10 or more), against 24 h. Run the battery again for each branch state, or show by measurement that this takes more than 24 h (lead 1 below). Every branch or busbar fault has a state before and after switching. Solve the island states by load flow.
 - **To come back to the owner:** sites without island data after the N13 measurement, with the third choice "those hours keep today's reading, with the sentence that they had no load flow".
@@ -40,6 +40,19 @@ Finding: the campus model has no couplers, busbar ties or transfer switches; onl
 - 26. Tests: two half-loaded transformers (holds), two at 60 % (120 %, does not); an interlock that forbids the only good position; fault level just under and over; a UPS that bridges and one that does not; p = 0 and p = 1; brute force over all positions on the small net.
 
 Under ACCURACY-FIRST-1 it also asks, in the S2 and S3 issues: model the ride-through of a section left with only a battery, or show why it cannot be done (condition 2); repeat the linear cut at the AC solution until it stops changing, and test it against a brute-force smallest cut (S3).
+
+### Changed by GK GridSpine after SWITCHING-2; these replace the text above
+
+17, 19, 20, 21 and 25 stand.
+
+- 16. Data per switch: two ends or sources, normal position, control `remote` (default) or `manual`, minutes for a manual one, failure rate per year and repair time, interlocks, rated and short-time current, each with a source label. Manual without minutes: refused, or not credited by name; never a silent 0. A remote switch takes no minutes. A default control or library failure rate is assumed. The rest of 16 stands.
+- 18. Tie-break: least interrupted energy, then fewest operations, then name.
+- 22. A remote switch that operates adds no interruption. A manual one interrupts the load dead or cut before switching for its minutes, unless a UPS or battery at that bus has power and energy for the whole time, per load. Manual steps in a row add up; in parallel, the longest counts. The result says that a remote switch's short break is not counted, because load without a UPS can still trip on it.
+- 23. Rate x minutes for manual switches only.
+- 24. A failed switch gives no relief for that outage. From failure rate to chance: rate x repair time / (8760 h + rate x repair time), as in `BOP_LIBRARY`. A failure found only when the switch is needed is more likely than that: use a test interval if entered, else name the limit. Same event as "switch out of service": counted once. A closed switch that fails under load is a separate branch outage.
+- 26, added tests: remote and manual on the same net differ only by the minutes; a UPS lasting just under and just over them; failure rate 0 equals the switched state; two manual steps in a row; a failed switch counted once.
+
+The builder of the switch data must use these field names and definitions; agree them before either side builds.
 
 ## GK A2: N15 to N17 and what the 24 h change (for S4)
 
