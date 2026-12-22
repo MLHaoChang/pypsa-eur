@@ -10,14 +10,17 @@ assignment, and end to end through a real pytest run of a throwaway suite.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
 import pytest
 
 from tests import _shard
+from tools import check_shards, refresh_shard_times
 
 _BACKEND = pathlib.Path(__file__).resolve().parent.parent
 
@@ -74,6 +77,65 @@ def test_out_of_range_shard_is_refused(shard_id, num_shards):
         _shard.select(["tests/test_a.py::test_x"], shard_id, num_shards)
 
 
+def _in_one_shard(nodeids: list[str], num_shards: int, times) -> bool:
+    shards = [_shard.select(nodeids, k, num_shards, times) for k in range(num_shards)]
+    return sorted(n for s in shards for n in s) == sorted(nodeids)
+
+
+def test_the_committed_times_put_every_real_file_in_exactly_one_shard():
+    nodeids = [f"{f}::test_x" for f in sorted(check_shards.test_files())]
+    times = _shard.read_times()
+    assert len(nodeids) > 1000
+    assert len(times) > 1000, "tests/shard_times.json is missing or unusable"
+    assert _in_one_shard(nodeids, 8, times)
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        pytest.param({}, id="no-times"),
+        pytest.param({"tests/test_gone.py": 900.0}, id="only-a-deleted-file"),
+        pytest.param({"tests/test_a.py": 900.0}, id="one-known-file"),
+        pytest.param(
+            {f"tests/test_{c}.py": 1e9 for c in "abcdefgh"}, id="absurd-times"
+        ),
+    ],
+)
+def test_stale_times_never_change_which_tests_run(times):
+    nodeids = _files({f"tests/test_{c}.py": ord(c) % 7 + 1 for c in "abcdefghijkl"})
+    assert _in_one_shard(nodeids, 4, times)
+
+
+def test_split_is_balanced_by_time():
+    # By test count, the big quick file would fill one shard and all four slow
+    # files would share the other.
+    slow = [f"tests/test_slow{i}.py" for i in range(4)]
+    nodeids = _files({"tests/test_quick.py": 10} | dict.fromkeys(slow, 1))
+    times = {"tests/test_quick.py": 5.0} | dict.fromkeys(slow, 300.0)
+    table = _shard.assign(nodeids, 2, times)
+    assert sorted(table[f] for f in slow) == [0, 0, 1, 1]
+
+
+def test_a_file_without_a_time_is_weighed_by_its_test_count():
+    nodeids = _files({"tests/test_a.py": 10, "tests/test_new.py": 4})
+    weights = _shard.weigh(nodeids, {"tests/test_a.py": 30.0})
+    assert weights == {"tests/test_a.py": 30.0, "tests/test_new.py": 12.0}
+
+
+@pytest.mark.parametrize("text", ["", "not json", "[1, 2]", "null"])
+def test_an_unusable_times_file_falls_back_to_test_counts(tmp_path, text):
+    path = tmp_path / "shard_times.json"
+    path.write_text(text)
+    assert _shard.read_times(path) == {}
+    assert _shard.read_times(tmp_path / "missing.json") == {}
+
+
+def test_unusable_times_are_ignored_one_by_one(tmp_path):
+    path = tmp_path / "shard_times.json"
+    path.write_text('{"a": NaN, "b": -1, "c": "7", "d": 2, "e": Infinity, "f": 0}')
+    assert _shard.read_times(path) == {"d": 2.0}
+
+
 def _collect(root: pathlib.Path, *args: str) -> list[str]:
     proc = subprocess.run(
         [
@@ -113,6 +175,223 @@ def test_shards_partition_a_real_collection(tmp_path):
     assert all(shards)
 
 
+def test_a_shard_runs_its_longest_files_first_and_keeps_each_file_in_order(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    for name, n in (("a", 1), ("b", 3), ("c", 2)):
+        body = "".join(f"def test_{j}():\n    pass\n" for j in range(n))
+        (tmp_path / f"test_{name}.py").write_text(body)
+    assert _collect(tmp_path, "--shard-id=0", "--num-shards=1") == [
+        "test_b.py::test_0",
+        "test_b.py::test_1",
+        "test_b.py::test_2",
+        "test_c.py::test_0",
+        "test_c.py::test_1",
+        "test_a.py::test_0",
+    ]
+
+
+def test_the_records_of_a_real_split_pass_the_check(tmp_path):
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    for i in range(5):
+        (tmp_path / f"test_m{i}.py").write_text("def test_a():\n    pass\n")
+    records = []
+    for k in range(2):
+        path = tmp_path / "out" / f"{k}.json"
+        _collect(
+            tmp_path, f"--shard-id={k}", "--num-shards=2", f"--shard-record={path}"
+        )
+        records.append(json.loads(path.read_text()))
+    on_disk = {f"test_m{i}.py" for i in range(5)}
+    assert check_shards.problems(records, on_disk) == []
+    assert check_shards.problems(records, on_disk | {"test_lost.py"}) == [
+        "test_lost.py is in no shard"
+    ]
+
+
+def _records() -> list[dict]:
+    collected = {"tests/test_a.py": 2, "tests/test_b.py": 1}
+    return [
+        {
+            "shard": k,
+            "num_shards": 2,
+            "collected": dict(collected),
+            "selected": {f: collected[f]},
+        }
+        for k, f in enumerate(collected)
+    ]
+
+
+def _drop(r):
+    r[1]["selected"] = {}
+
+
+def _double(r):
+    r[1]["selected"]["tests/test_a.py"] = 2
+
+
+def _partial(r):
+    r[0]["selected"]["tests/test_a.py"] = 1
+
+
+def _disagree(r):
+    r[1]["collected"]["tests/test_a.py"] = 3
+
+
+def _renumber(r):
+    r[1]["num_shards"] = 3
+
+
+@pytest.mark.parametrize(
+    "damage, expected",
+    [
+        (_drop, "tests/test_b.py is in no shard"),
+        (_double, "tests/test_a.py is in more than one shard: [0, 1]"),
+        (_partial, "tests/test_a.py: 1 of 2 tests selected"),
+        (_disagree, "shard 1 collected other tests than shard 0: tests/test_a.py"),
+        (_renumber, "expected one record per shard 0..1, got shards [0, 1]"),
+        (list.pop, "expected one record per shard 0..1, got shards [0]"),
+        (list.clear, "no shard records found"),
+    ],
+)
+def test_the_check_names_what_is_wrong_with_a_split(damage, expected):
+    records = _records()
+    on_disk = set(records[0]["collected"])
+    assert check_shards.problems(records, on_disk) == []
+    damage(records)
+    assert expected in check_shards.problems(records, on_disk)
+
+
+def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> None:
+    collected = dict.fromkeys(sorted(check_shards.test_files()), 1)
+    for k, files in enumerate(selected):
+        folder = root / f"gui-backend-shard-{k + 1}-of-{len(selected)}"
+        folder.mkdir()
+        record = {
+            "shard": k,
+            "num_shards": len(selected),
+            "collected": collected,
+            "selected": dict.fromkeys(files, 1),
+        }
+        (folder / "shard-record.json").write_text(json.dumps(record))
+        (folder / "junit.xml").write_text(
+            '<?xml version="1.0"?><testsuites name="pytest tests">'
+            f'<testsuite name="pytest" tests="{len(files)}" time="{minutes[k] * 60}">'
+        )
+
+
+def _run_check(root: pathlib.Path) -> subprocess.CompletedProcess:
+    # As CI runs it: a plain script, `-I` keeping this environment's path out.
+    script = _BACKEND / "tools" / "check_shards.py"
+    return subprocess.run(
+        [sys.executable, "-I", str(script), str(root)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_the_check_passes_a_full_split_and_warns_only_when_it_is_uneven(tmp_path):
+    files = sorted(check_shards.test_files())
+    for name, minutes, uneven in (("a", (50, 30), False), ("b", (51, 29), True)):
+        root = tmp_path / name
+        root.mkdir()
+        _write_artifacts(root, [files[::2], files[1::2]], minutes)
+        proc = _run_check(root)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert f"slowest {minutes[0]} min, average 40 min" in proc.stdout
+        assert ("::warning::" in proc.stdout) is uneven
+        assert f"{len(files)} files, each in one shard" in proc.stdout
+
+
+def test_the_check_fails_when_a_file_on_disk_ran_nowhere(tmp_path):
+    files = sorted(check_shards.test_files())
+    _write_artifacts(tmp_path, [files[2::2], files[1::2]], (1, 1))
+    proc = _run_check(tmp_path)
+    assert proc.returncode == 1
+    assert f"::error::{files[0]} is in no shard" in proc.stdout
+
+
+def test_the_check_exits_non_zero_without_records(tmp_path, capsys):
+    assert check_shards.main(tmp_path) == 1
+    assert "::error::no shard records found" in capsys.readouterr().out
+
+
+def _set_reported(junit: pathlib.Path, change: int) -> None:
+    junit.write_text(
+        re.sub(
+            r'tests="(\d+)"',
+            lambda m: f'tests="{int(m[1]) + change}"',
+            junit.read_text(),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "damage, expected",
+    [
+        (lambda junit: _set_reported(junit, 0), None),
+        (lambda junit: _set_reported(junit, -1), "tests but reported"),
+        (pathlib.Path.unlink, "has no readable junit.xml"),
+        (lambda junit: junit.write_text(""), "has no readable junit.xml"),
+        (lambda junit: junit.write_text("<testsuite >"), "has no readable junit.xml"),
+    ],
+    ids=["equal", "one-short", "missing", "empty", "no-count"],
+)
+def test_the_check_compares_selected_with_reported(tmp_path, damage, expected):
+    files = sorted(check_shards.test_files())
+    _write_artifacts(tmp_path, [files[::2], files[1::2]], (1, 1))
+    damage(tmp_path / "gui-backend-shard-2-of-2" / "junit.xml")
+    proc = _run_check(tmp_path)
+    assert proc.returncode == (1 if expected else 0), proc.stdout + proc.stderr
+    if expected:
+        assert "::error::gui-backend-shard-2-of-2 " in proc.stdout
+        assert expected in proc.stdout
+
+
+def test_a_marker_filter_that_drops_tests_is_noticed(tmp_path):
+    # pytest applies `-m` after the shard record is written.
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "pytest.ini").write_text(
+        "[pytest]\naddopts = -m 'not slow'\nmarkers = slow: x\n"
+    )
+    (suite / "test_a.py").write_text(
+        "import pytest\n\n\ndef test_x():\n    pass\n\n\n"
+        "@pytest.mark.slow\ndef test_y():\n    pass\n"
+    )
+    shard = tmp_path / "artifacts" / "shard-1"
+    proc = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "-p", "tests._shard"),
+            *("-p", "no:cacheprovider", "--num-shards=1"),
+            f"--shard-record={shard}/shard-record.json",
+            f"--junitxml={shard}/junit.xml",
+        ],
+        cwd=suite,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(_BACKEND)},
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert check_shards.not_reported(tmp_path / "artifacts") == [
+        "shard-1 selected 2 tests but reported 1"
+    ]
+
+
+def test_times_are_read_from_junit_and_merged_by_median():
+    junit = b"""<testsuites><testsuite name="pytest">
+      <testcase classname="tests.test_shard_plugin" name="a" time="1.5"/>
+      <testcase classname="tests.test_shard_plugin.TestX" name="b" time="2.5"/>
+      <testcase classname="tests.test_deleted_long_ago" name="c" time="9"/>
+    </testsuite></testsuites>"""
+    here = "tests/test_shard_plugin.py"
+    assert refresh_shard_times.seconds_per_file(junit) == {here: 4.0}
+    assert refresh_shard_times.merge(
+        [{here: 4.0}, {here: 10.0}, {here: 5.0, "tests/test_new.py": 0.01}]
+    ) == {here: 5.0, "tests/test_new.py": 0.1}
+
+
 def test_no_shard_options_runs_everything(tmp_path):
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     (tmp_path / "test_x.py").write_text(
@@ -139,3 +418,19 @@ def test_ci_keeps_one_check_named_gui_backend():
     assert text.count("'GUI backend'") == 1
     assert "name: GUI backend\n" not in text
     assert "--num-shards=8" in text
+
+
+def test_ci_starts_all_eight_shards_and_checks_the_split():
+    text = (_BACKEND.parent.parent / ".github" / "workflows" / "test.yaml").read_text()
+    shards = text.split("\n  gui-backend-tests:\n", 1)[1].split(
+        "\n  gui-backend-qa:", 1
+    )[0]
+    matrix = re.search(r"^ +shard: \[([\d, ]+)\]$", shards, re.M)
+    assert [int(k) for k in matrix[1].split(",")] == list(range(1, 9))
+    # Without this flag xdist sorts the files by test count again.
+    assert "--dist loadfile --no-loadscope-reorder" in shards
+    assert "--shard-record=test-results/shard-record.json" in shards
+    aggregate = text.split("\n  gui-backend:\n", 1)[1].split(
+        "\n  gui-frontend-tests:", 1
+    )[0]
+    assert "tools/check_shards.py" in aggregate
