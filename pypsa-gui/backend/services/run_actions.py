@@ -1975,13 +1975,11 @@ def contingency(project, task, revision: int) -> dict:
 
 
 def _before_measures(detail: str) -> str:
-    """The as-is ``detail`` as what the measures changed: a row that was not
-    judged for want of a load flow solution says when that was."""
-    from gridspine.static.campus_flow import NO_SOLUTION
+    """The as-is ``detail`` as what the measures changed: its cases without a
+    load flow solution are those before them."""
+    from gridspine.static.campus_compliance import UNSOLVED
 
-    if NO_SOLUTION in detail and detail.startswith("Not judged: "):
-        return "before them " + detail.removeprefix("Not judged: ")
-    return detail
+    return detail.replace(f"{UNSOLVED} in ", f"{UNSOLVED} before the measures in ")
 
 
 def _text(v):

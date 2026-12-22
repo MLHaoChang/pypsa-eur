@@ -203,8 +203,9 @@ from gridspine.static.campus_compliance import (
     CHECKS,
     Q_TOL,
     campus_compliance,
-    hold_back_unsolved,
     no_pass_without_limit,
+    unsolved_cases,
+    withdraw_unsolved,
 )
 from gridspine.static.campus_flow import (
     SIZING_REASON,
@@ -459,7 +460,9 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
-        out.loc[at, "detail"] = out.loc[at, "detail"].str.rstrip(".") + "; " + note
+        # after a sentence (the unsolved cases) the note is one too
+        out.loc[at, "detail"] = out.loc[at, "detail"].map(
+            lambda d: f"{d} {note[0].upper()}{note[1:]}" if d.endswith(".") else f"{d}; {note}")
     line = study.line
     if len(line):
         j = line["loading_pct"].astype(float).idxmax()
@@ -474,7 +477,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
     if len(net.line):
-        hold_back_unsolved([cable], _pcc_table(study), study.q)
+        withdraw_unsolved(cable, unsolved_cases(study.q, _pcc_table(study)))
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 

@@ -1688,8 +1688,8 @@ def test_a_campus_file_that_states_no_frequency_keeps_the_assumed_note(user_and_
 
 
 def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_path):
-    first = "the load flow found no solution in 1 of 3 cases. First one: period 2030, hour 0, with “TR1” out."
-    hour = "the load flow found no solution in 2 of 3 cases. First one: period 2030, hour 0, intact."
+    first = "worst at MV. No load-flow solution in 1 case: period 2030 hour 0 N-1:TR1."
+    hour = "worst N-1:TR2. No load-flow solution in 1 case: period 2030 hour 0 intact."
 
     def got(case, solved, as_is, invested=None):
         pd.DataFrame({"case": ["intact", case], "converged": [True, solved]}).to_csv(tmp_path / ce.cs.LF_PCC_CSV, index=False)
@@ -1716,7 +1716,7 @@ def test_a_run_says_which_cases_had_no_solution_and_whether_its_table_does(tmp_p
 def test_a_pass_after_the_measures_says_that_the_missing_solution_was_before_them():
     from services.run_actions import _before_measures
 
-    assert _before_measures("Not judged: the load flow found no solution in 1 of 3 cases. worst at MV") == (
-        "before them the load flow found no solution in 1 of 3 cases. worst at MV")
+    assert _before_measures("worst at MV. No load-flow solution in 1 case: period 2030 hour 0 intact.") == (
+        "worst at MV. No load-flow solution before the measures in 1 case: period 2030 hour 0 intact.")
     for other in ("recommended 2 x 40 MVA", "Not judged: no transformer", ""):
         assert _before_measures(other) == other
