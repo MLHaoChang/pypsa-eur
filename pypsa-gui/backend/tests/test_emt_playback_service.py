@@ -568,6 +568,13 @@ def test_the_latest_fresh_stage_up_to_dispatch_is_cited_in_every_pack(site):
     for pack in _packs(site):
         m = json.loads((pack / "manifest.json").read_text())
         assert m["chain_fingerprint"] == pins["dispatch"] != pins["planning"]
+        assert m["chain_stage"] == "dispatch"
+        assert "the project's dispatch record" in (pack / "README.md").read_text()
+        beside = json.loads((pack.parent / "psse_v35" / "manifest.json").read_text())
+        assert (beside["chain_fingerprint"], beside["chain_stage"]) == (
+            m["chain_fingerprint"],
+            "dispatch",
+        )
 
 
 @pytest.mark.parametrize("how", ["stale", "failed", "running"])
@@ -598,9 +605,8 @@ def test_no_fresh_stage_cites_nothing_and_says_so(site):
         "later": {"planning": "out_of_date"},
     }
     for pack in _packs(site):
-        assert "chain_fingerprint" not in json.loads(
-            (pack / "manifest.json").read_text()
-        )
+        m = json.loads((pack / "manifest.json").read_text())
+        assert not {"chain_fingerprint", "chain_stage"} & set(m)
 
 
 def test_a_chain_store_that_cannot_be_read_is_said(site):
