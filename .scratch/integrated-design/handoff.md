@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Hand-off: planning lead, integrated design, 22 December 2026 (the fourth's)
+# Hand-off: planning lead, integrated design, 22 December 2026 (the fourth's; the reader is the fifth)
 
 Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is blocked in this repo: merge.
 
@@ -28,21 +28,19 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **GK A2 (9): GO WITH CONDITIONS** on rules, simplifications, 01, 04, 05, 08, 15, 16, all worked in; P4's plan (07) goes to it again. **Answers to come:** P0 (3) with the word that its fields are fixed; pages (3) and G (2) on what they were sent.
-2. **When P0's fields are fixed** (GK A2 and GK app have cleared K1 to K15 and a to f): tell the coordinator, the microgrid slice (17) opens.
-3. **After OUTAGE-DATA-3 merges:** run `repro/example_sets_exact.py` again; every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
-4. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults.
-5. E7's findings into `state.md` (asked twice, no answer).
-
-6. **Second pass (13):** OK on issue 16; asked again on `spec.md` after BATTERY-RELIEF-1.
-
-7. Sent to switches (3): a cable or transformer in the campus file can carry `pypsa_names`, a list, in place of `pypsa_name` (issue 24, State). Code that finds or copies elements by `pypsa_name` must allow for both.
+1. **Answers to come:** second pass (13), its final word on `spec.md` after BATTERY-RELIEF-1; GK A2 (10), "fields fixed" for P0's records, then its ruling on import Links that a battery helps today (issue 07, condition 11); pages (3) and G (2) on what they were sent, both wait for a place.
+2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
+3. **Issue 07's plan** goes to GK A2 (10) and GK GridSpine (9) before any code.
+4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
+5. **Money year (29):** its builder may report a changed scope from the finance gatekeeper or the owner; change the issue.
+6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
+7. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting
 
-- **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (23 to 26, 28; 27 has no builder).
+- **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (24, 23, 26, 25, 28, then 27).
 - **29 has its builder,** session_01G7qCukNfgbpLViZtNFjtfW.
-- **Ready next:** 30 once OUTAGE-DATA-3 is in review; 27 (small): transformers now, cable once 24 is on master. It does not need P0.
+- **Ready next:** 30 once OUTAGE-DATA-3 is in review. It does not need P0.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
 
 ### Brief: island load flow that does not settle

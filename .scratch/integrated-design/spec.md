@@ -113,7 +113,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
   | 2 generators, EUR 11.6 million | 0.2 (0.1 to 0.3) | 0.5 (0.4 to 0.6) | **0.8 (0.7 to 0.9)** |
   | 1 generator, 2 batteries, EUR 15.5 million | 1.3 (1.2 to 1.5) | 1.6 (1.5 to 1.8) | 1.9 (1.8 to 2.1) |
 
-  With two shared switchgears, one generator misses the goal and two generators reach it. One generator with one battery is EUR 0.9 million cheaper than two generators and stays undecided at 280,000 draws. So the answer would be two generators, "not settled", with that set named. More units lower none of the switchgears' share, about 0.3 h/yr each. How many a real site shares comes from its campus file (issue 07, condition 4).
+  With two shared switchgears, one generator misses the goal, only just (its range starts at 3.0), and two generators reach it. One generator with one battery is EUR 0.9 million cheaper than two generators and stays undecided at 280,000 draws. So the answer would be two generators, "not settled", with that set named. More units lower none of the switchgears' share, about 0.3 h/yr each. How many a real site shares comes from its campus file (issue 07, condition 4).
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. The page shows that answer first and the cheaper set beside it.
 
