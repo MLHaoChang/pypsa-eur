@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""
+"Grid loss" takes out every connection at once (engine check E4-15): splitting a connection in two changes neither
+the unserved energy nor the verdict, the links of one physical connection count as one, and the loss of a single
+connection is a case of its own.
+"""
+
+import queue
+import threading
+
+import pytest
+
+from models.energy_hub import DtcConfig
+from services.adequacy import dtc as D
+from services.solver_service import SolverConfig
+from tests.test_energy_hub_dtc import _weak_network
+
+LINKS = ["import_poc", "import_2"]
+
+
+def _split(texts=None, export=False):
+    """``_weak_network`` with its 100 MW import split into two of 50 MW; with ``export``, a link back to the grid."""
+    n = _weak_network()
+    n.links.at["import_poc", "p_nom"] = 50.0
+    n.add("Link", "import_2", bus0="grid", bus1="crit", p_nom=50.0, carrier="AC")
+    n.links.at["import_2", "eh_role"] = "grid_import"
+    if export:
+        n.add("Link", "export", bus0="crit", bus1="grid", p_nom=50.0, carrier="AC")
+        n.links.at["export", "eh_role"] = "grid_export"
+    if texts:
+        n.links["physical_connection"] = n.links.index.map(lambda x: texts.get(x, ""))
+    return n
+
+
+def _cases(n, links=LINKS):
+    return [(c.kind, c.name, c.links) for c in D.islanding_cases(n, links)]
+
+
+def test_two_connections_are_lost_together_and_then_one_at_a_time():
+    assert _cases(_split()) == [
+        ("grid_loss", D.GRID_LOSS, ("import_poc", "import_2")),
+        ("connection", "import_poc", ("import_poc",)),
+        ("connection", "import_2", ("import_2",)),
+    ]
+
+
+def test_one_connection_is_one_case_under_the_name_of_its_link():
+    assert _cases(_weak_network(), ["import_poc"]) == [
+        ("grid_loss", "import_poc", ("import_poc",))
+    ]
+
+
+def test_the_links_of_one_physical_connection_are_one_case():
+    n = _split({"import_poc": "cable A", "import_2": " cable A "})
+    assert _cases(n) == [("grid_loss", D.GRID_LOSS, ("import_poc", "import_2"))]
+    n = _split({"import_poc": "cable A", "import_2": "cable B", "export": "cable B"}, export=True)
+    assert _cases(n) == [
+        ("grid_loss", D.GRID_LOSS, ("import_poc", "import_2", "export")),
+        ("connection", "import_poc", ("import_poc",)),
+        ("connection", "import_2", ("import_2", "export")),
+    ]
+
+
+def test_a_study_of_fewer_than_all_import_links_is_no_grid_loss():
+    assert _cases(_split(), ["import_2"]) == [
+        ("connection", "import_2", ("import_2",))
+    ]
+
+
+def test_a_link_that_is_not_on_the_network_is_refused_by_name():
+    with pytest.raises(D.DtcStressError, match="'gone'"):
+        D.islanding_cases(_split(), ["import_poc", "gone"])
+
+
+def _stress(n, links, **kw):
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(n)
+    dtc = DtcConfig(critical_bus_ids=["crit"], islanding_contingencies=links, **kw)
+    return D.run_dtc_stress(
+        n,
+        SolverConfig(voll=500.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        dtc=dtc,
+    )
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("window", [{}, {"outage_start": 1, "outage_snapshots": 2}])
+def test_splitting_the_connection_changes_no_unserved_energy(window):
+    one = _stress(_weak_network(), ["import_poc"], **window)["contingencies"]
+    two = _stress(_split(), LINKS, **window)["contingencies"]
+    assert [r["kind"] for r in two] == ["grid_loss", "connection", "connection"]
+    keys = ["critical_unserved_mwh", "noncritical_unserved_mwh"]
+    keys += ["critical_unserved_window_mwh"] if window else []
+    assert one[0]["critical_unserved_mwh"] + one[0]["noncritical_unserved_mwh"] > 1
+    assert [two[0][k] for k in keys] == pytest.approx([one[0][k] for k in keys])
+    assert two[0]["links"] == LINKS
+    # 30 MW on site and the 50 MW link that is left, against 100 MW of load
+    hours = window.get("outage_snapshots", 4)
+    for r in two[1:]:
+        assert r["critical_unserved_mwh"] + r["noncritical_unserved_mwh"] == pytest.approx(20.0 * hours)
+
+
+@pytest.mark.live_solve
+def test_the_row_of_a_single_connection_is_what_it_was():
+    row = _stress(_weak_network(), ["import_poc"])["contingencies"][0]
+    assert row["contingency"] == "import_poc"
+    assert row["applied"]["link"] == "import_poc"
+
+
+def test_undoing_a_grid_loss_restores_every_link():
+    n = _split()
+    n.links_t.p_max_pu["import_2"] = [1.0, 0.5, 1.0, 0.0]
+    links, series = n.links.copy(), n.links_t.p_max_pu.copy()
+    for window in (None, (1, 2)):
+        undo, applied = D.apply_islanding_contingency(n, LINKS, window)
+        cut = n.get_switchable_as_dense("Link", "p_max_pu")[LINKS]
+        hours = cut if window is None else cut.iloc[1:3]
+        assert (hours == 0.0).all().all() and applied["links"] == LINKS
+        undo()
+        assert n.links[links.columns].equals(links)
+        assert n.links_t.p_max_pu[series.columns].equals(series)
