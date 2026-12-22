@@ -206,20 +206,13 @@ def hourly_profile(spec: DataCentreLoadSpec, snapshots, it_mw: float,
     return it_mw * u * pue(spec, ambient_c(spec, snapshots, timezone))
 
 
-def least_critical_share(spec: DataCentreLoadSpec) -> float:
-    """The facility-load share that carries the IT load with its UPS and
-    distribution losses at the design PUE, where that share is highest
-    (``pue`` never falls below its design value)."""
-    return (1.0 + spec.ups_distribution_loss_share) / spec.pue_at_design
-
-
 def check_critical_load(spec: DataCentreLoadSpec) -> None:
     """Refuse a set-up whose critical bus cannot hold the IT load with its losses
     (E6-04): a PUE below 1 + the losses, or a typed share below
-    ``least_critical_share``. The cooling plant reads neither."""
+    ``spec.it_share_at_design``. The cooling plant reads neither."""
     if spec.cooling is not None:
         return
-    least = least_critical_share(spec)
+    least = spec.it_share_at_design()
     if least > 1.0 + 1e-9:
         raise DcLoadError(
             f"dc_load.pue_at_design: {spec.pue_at_design:g} is below what the IT load and its "
@@ -430,7 +423,7 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
           f"it_bus), the rest on cooling")
          + f"; curtailable share {spec.curtailable_share:g} recorded, "
          "not modelled (no curtailable load in the template)",
-         "load_split_it" if spec.critical_share is None and not plant else "load_split"),
+         "load_split_it" if spec.critical_share is None else "load_split"),
         ("rack density", ", ".join(
             f"{p.cod.year}: {p.rack_kw:g} kW/rack" if p.rack_kw else f"{p.cod.year}: not set"
             for p in spec.phases), "rack_kw"),

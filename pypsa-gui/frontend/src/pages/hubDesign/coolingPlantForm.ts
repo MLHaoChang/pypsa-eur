@@ -22,7 +22,7 @@ export const STORAGE_OPTIONS: ['off' | 'on', string][] = [['off', 'Off'], ['on',
 export const AUTO_SIZED = 'Auto-sized'
 export const PUE_SET_BY_PLANT = 'Set by the cooling plant in Assets & sizing'
 export const COOLING_MODE_HINT: Record<CoolingMode, string> = {
-  off: 'Cooling follows PUE at design, a fixed share of the facility load.',
+  off: 'Cooling follows PUE at design: the facility load less the critical share.',
   dry: 'Chillers with free cooling below a temperature; cooling comes from the plant and PUE becomes a result. No water.',
   evaporative: 'Chillers with evaporative heat rejection: less electricity in hot hours, more water. PUE and water use become results.',
 }

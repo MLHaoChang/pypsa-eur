@@ -12,3 +12,14 @@ tests/test_business_case_presets.py  PASS  91p 0f  69s
 tests/test_campus_du_draft.py  PASS  38p 0f  100s
 tests/test_bess_requirement_pr2.py  PASS  107p 0f  182s
 tests/test_campus_electrical_file_digest.py  PASS  16p 0f  103s
+tests/test_campus_electrical_router.py  PASS  30p 0f  30s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  151s
+tests/test_campus_layout_pin.py  PASS  11p 0f  126s
+tests/test_catalogue_settings.py  PASS  75p 0f  46s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  422s
+tests/test_dc21_gka64_fixes.py  PASS  40p 0f  57s
+tests/test_contingency_dispatch_wiring.py  PASS  43p 0f  79s
+tests/test_dc21_template_technology.py  PASS  7p 0f  53s
+tests/test_dc21_gka64_paths.py  PASS  12p 0f  118s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f  682s
+tests/test_dc_architecture.py  PASS  51p 0f  148s

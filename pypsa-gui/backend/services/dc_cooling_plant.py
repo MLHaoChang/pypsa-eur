@@ -2,7 +2,7 @@
 The data-centre cooling plant (DC 13): cooling as equipment, not a PUE share.
 
 With ``DataCentreLoadSpec.cooling`` set, the data-centre templates model the
-plant instead of putting ``(1 − critical_share) × facility`` on ``cooling``:
+plant instead of putting the facility load less the critical load on ``cooling``:
 
 * IT heat Q(t) = IT MW × u(t) × (1 + ``ups_distribution_loss_share``): every MW
   the IT and its UPS/distribution draw ends as heat. ``it_load`` carries Q(t).

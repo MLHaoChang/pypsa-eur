@@ -115,9 +115,7 @@ def _critical(spec, source: str, studied: bool) -> dict:
     """The critical share; None follows the IT load, and the % shown is then its
     share at the design PUE. A stored share below the IT load (a project made
     before E6-04) carries a ``notice``; nothing is changed by reading it."""
-    from services.dc_load_profile import least_critical_share
-
-    share, least = spec.critical_share, least_critical_share(spec)
+    share, least = spec.critical_share, spec.it_share_at_design()
     row = {
         "key": "critical_share",
         "label": "Critical share",

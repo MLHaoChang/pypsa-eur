@@ -1140,7 +1140,8 @@ def build_eh_datacenter_staged(load_spec=None, planning: Planning | None = None)
 #
 # A project created with a ``dc_load`` body replaces the data center's IT and
 # cooling profiles with `services.dc_load_profile`'s facility load: the
-# critical share on it_load (the critical it_bus), the rest on cooling.
+# IT load with its losses (or a typed critical share) on it_load (the critical
+# it_bus), the rest on cooling.
 # Offices are kept. Without the body the template is unchanged.
 
 def _dc_timezone(template_id: str) -> str | None:

@@ -144,7 +144,7 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
       </label>
       <p id="dc-card-share-help" className="pl-[10.5rem] text-muted" data-testid="dc-card-share-help">
         {plant ? CRITICAL_SHARE_HELP.plant
-          : !shareBlank ? CRITICAL_SHARE_HELP.typed
+          : !shareBlank ? (readOnly ? null : CRITICAL_SHARE_HELP.typed)
             : shareFollows ? CRITICAL_SHARE_HELP.follows(shareStored) : CRITICAL_SHARE_HELP.cleared}
       </p>
       {shareRow?.notice && !shareDirty && (
@@ -187,7 +187,7 @@ export function DcLoadCard({ embedded = false }: { embedded?: boolean }) {
         {!readOnly && <span className="text-muted" data-testid="dc-card-save-note">
           {empty && !bad ? `${NOTHING_CHANGED} ` : ''}Rewrites the IT load and cooling profile. Undo restores it.</span>}
       </div>
-      {save.data?.critical_bus && (
+      {save.data?.critical_bus && shareFollows && ( // an undo brings the stored share back
         <p role="status" data-testid="dc-card-bus-moved" className="text-text">
           {criticalBusMoved(save.data.critical_bus.before_mw, save.data.critical_bus.after_mw)}
         </p>

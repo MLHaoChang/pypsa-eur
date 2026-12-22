@@ -253,8 +253,8 @@ _Avoid_: model comparison (whole scenarios), apply preview (the write card)
 **AI-training load profile**:
 The opt-in hourly load of a data-center template built from a
 `DataCentreLoadSpec` with an `AiWorkloadSpec`: IT MW × hourly mean
-utilisation × PUE(ambient), split by `critical_share` over `it_load` and
-`cooling` (`backend/services/dc_load_profile.py`). Chosen with a create body
+utilisation × PUE(ambient), split over `it_load` (the IT load with its
+losses, or a typed `critical_share`) and `cooling` (`backend/services/dc_load_profile.py`). Chosen with a create body
 `{"dc_load": {...}}`; without it the template keeps its load.
 _Avoid_: GPU profile generator (that's `profile_gen`, renewables)
 

@@ -1,9 +1,9 @@
 """
 The IT energy series the data-centre business case bills (DC business case 03).
 
-Revenue reads the spec, never the network's loads: ``it_load`` carries the
-critical share of the *facility* load and ``cooling`` the rest, so neither is
-the IT load. The billable IT energy is
+Revenue reads the spec, never the network's loads: ``it_load`` carries the IT
+load with its losses, or a typed share of the *facility* load, and ``cooling``
+the rest, so neither is the IT load. The billable IT energy is
 
     IT MWh(t) = IT MW in service(t) × u(t) × w(t) − unserved IT MWh(t)
 

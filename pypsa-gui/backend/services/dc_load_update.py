@@ -210,7 +210,7 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
-    follows = False
+    share_now_follows_it = False
     if series_changed:
         # Only an edit that rewrites the series: a stored share below the IT load
         # never blocks another change, such as the backup's.
@@ -221,9 +221,9 @@ def update_dc_load(
             and _share_is_the_templates(project_dir, tpl)
         ):
             raw["critical_share"] = None
-            follows = True
+            share_now_follows_it = True
         try:
-            if follows:  # again, for what reads the critical load (a layout's counts)
+            if share_now_follows_it:  # again, for what reads the critical load (a layout's counts)
                 checked = tpl.dc_load_spec(tid, raw, planning).model_copy(
                     update=provenance
                 )
@@ -339,7 +339,7 @@ def update_dc_load(
                     "after_mw": float(network.loads_t.p_set["it_load"].max()),
                 }
             }
-            if follows and saved is not None
+            if share_now_follows_it and saved is not None
             else {}
         ),
     }

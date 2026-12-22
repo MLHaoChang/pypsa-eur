@@ -54,7 +54,7 @@ function dcLoad({ phases = ONE, plant = false, assumed = [] as string[], utilisa
 const refusal = (data: unknown) => ({ response: { status: 422, data: { detail: data } } })
 function renderIt(ui_: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}>{ui_}</QueryClientProvider>)
+  return { client, ...render(<QueryClientProvider client={client}>{ui_}</QueryClientProvider>) }
 }
 const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
 const replace = async (el: HTMLElement, v: string) => { await userEvent.clear(el); await userEvent.type(el, v) }
@@ -139,7 +139,9 @@ describe('Data centre card: critical share (E6-04)', () => {
     campus.getDcLoad.mockResolvedValue(withShare(0.75, { notice: NOTICE }))
     renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-card-share-notice')).textContent).toBe(NOTICE)
+    expect(screen.getByTestId('dc-card-share-help').textContent).toBe('')
     cleanup()
+    ui.readOnly = false
     campus.getDcLoad.mockResolvedValue(withShare(0.85))
     renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-card-share-help')).textContent).toBe(CRITICAL_SHARE_HELP.typed)
@@ -148,10 +150,18 @@ describe('Data centre card: critical share (E6-04)', () => {
 
   it('an edit that moved the bus names its size before and after; another edit does not', async () => {
     campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true, critical_bus: { before_mw: 32.58, after_mw: 34.42 } })
-    renderIt(<DcLoadCard />)
+    campus.getDcLoad.mockResolvedValueOnce(withShare(0.75)).mockResolvedValue(withShare(null))
+    const { client } = renderIt(<DcLoadCard />)
     await replace(await screen.findByLabelText('PUE at design'), '1.4')
     await userEvent.click(save())
     expect((await screen.findByTestId('dc-card-bus-moved')).textContent).toContain('peak 32.6 MW before, 34.4 MW now')
+    // an undo brings the stored share back: the line goes with it
+    campus.getDcLoad.mockResolvedValue(withShare(0.75))
+    await client.invalidateQueries()
+    await waitFor(() => expect(screen.queryByTestId('dc-card-bus-moved')).toBeNull())
+    campus.getDcLoad.mockResolvedValue(withShare(null))
+    await client.invalidateQueries()
+    await screen.findByTestId('dc-card-bus-moved')
     campus.setDcLoad.mockResolvedValue({ spec: SPEC, series_changed: true })
     await replace(screen.getByLabelText('PUE at design'), '1.5')
     await userEvent.click(save())

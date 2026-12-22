@@ -8,7 +8,7 @@ same value. The list is server-owned: a create or update body never carries it.
 
 A project made before the list existed has none stored. Its marks are worked
 out at read time (``LEGACY_ASSUMED``: each field still equal to the preset,
-and an unset architecture) and never written back.
+the critical share also to its former 75 %, and an unset architecture) and never written back.
 """
 
 from __future__ import annotations

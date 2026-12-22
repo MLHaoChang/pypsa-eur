@@ -316,6 +316,11 @@ class DataCentreLoadSpec(BaseModel):
     #: ``eh_templates.dc_load_spec`` (``services.dc_layout.Resolved``); never dumped.
     _layout_resolved: object = PrivateAttr(default=None)
 
+    def it_share_at_design(self) -> float:
+        """The IT load with its UPS and distribution losses as a share of the
+        facility load at the design PUE, the lowest PUE, where it is highest."""
+        return (1.0 + self.ups_distribution_loss_share) / self.pue_at_design
+
     @model_serializer(mode="wrap")
     def _omit_unstated_dates(self, handler):
         """A spec without the DC 27 dates (or the chain 02 CCGT, chain 42 SCGT and chain 03 fuel-cell toggles) dumps as it did before
@@ -347,8 +352,7 @@ class DataCentreLoadSpec(BaseModel):
 
     @model_validator(mode="after")
     def _shares(self) -> DataCentreLoadSpec:
-        # The IT load's own share is highest at the design PUE, the lowest PUE.
-        critical = (min(1.0, (1.0 + self.ups_distribution_loss_share) / self.pue_at_design)
+        critical = (min(1.0, self.it_share_at_design())
                     if self.critical_share is None else self.critical_share)
         if critical + self.curtailable_share > 1.0 + 1e-9:
             raise ValueError("critical_share + curtailable_share must be ≤ 1")
