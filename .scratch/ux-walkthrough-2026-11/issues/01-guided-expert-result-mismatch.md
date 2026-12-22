@@ -3,7 +3,7 @@
 
 # Guided says Certified, Expert Results says not run yet
 
-Status: claimed
+Status: done (#1700)
 Blocked by: none
 Owner: CS-C builder, session_01G7qCunJAP1nfa6Qmq6z2AH
 Type: finding (keyed walkthrough audit, UX-NEXT-1)

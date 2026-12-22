@@ -382,11 +382,17 @@ def _row(
 
 
 def changed_row(
-    ctx: Context, key: bytes, switch_key: str, detail: str
+    ctx: Context,
+    key: bytes,
+    switch_key: str,
+    detail: str,
+    channel: str = "live_lookup",
 ) -> LiveFetchAudit:
     """An admin's setting change (decision `changed`), for the caller's own
     transaction, so the change and its row commit together (live_fetch_admin)."""
-    return _row(
+    if channel not in CHANNELS:
+        raise ValueError(channel)
+    row = _row(
         ctx,
         "changed",
         key,
@@ -397,6 +403,8 @@ def changed_row(
         None,
         {"switch_key": switch_key, "detail": detail[:200]},
     )
+    row.channel = channel
+    return row
 
 
 def rows_for_attempt(

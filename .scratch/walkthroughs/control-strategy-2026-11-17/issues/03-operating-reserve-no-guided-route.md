@@ -3,7 +3,7 @@
 
 # 03: Operating reserve has no Guided route and sits under Solver settings › Network
 
-Status: ready-for-agent
+Status: done (#1913)
 Impact: medium
 Templates: Island Microgrid (and any off-grid or weak-grid site)
 Found by: control-strategy walkthrough, 2026-11-17 (master 9491878d)

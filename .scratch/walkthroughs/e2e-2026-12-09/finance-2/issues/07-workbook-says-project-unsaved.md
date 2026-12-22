@@ -1,6 +1,6 @@
 # Results workbook: About says 'Project: (unsaved)' and the file is called investment_case_investment_case.xlsx
 
-Status: ready-for-agent
+Status: done (#2415)
 Severity: minor
 Area: finance-2 (e2e walkthrough 2026-12-09)
 

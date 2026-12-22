@@ -3,7 +3,7 @@
 
 # LG-13d: The COPT assurance check reports a refused outage basis as "unusable_outage_rate"
 
-Status: ready-for-agent
+Status: done (#2951)
 Type: implementation
 Priority: P3
 Blocked by: 13b (#2944)

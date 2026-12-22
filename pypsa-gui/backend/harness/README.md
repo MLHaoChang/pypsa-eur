@@ -49,6 +49,7 @@ harness/
   continuation.py  LC-12: a plan's finished job continues its conversation once; no approval authority
   experiment_execution.py ordinary network-case admission and permanent no-replay receipts
   experiment_two_case.py sequential two-case admission with shared caps and failure policy
+  experiment_commercial.py one commercial sensitivity case: the carded IC step, its wait and evidence-bound completion
   experiment_reconciliation.py explicitly confirmed fenced native submission read-back; no execution or retry
   experiment_comparison.py current compatible objective comparisons and digest-bound export; no execution authority
   attention.py    bounded owned question/confirmation observations and versioned read-only inspection; no restored approval or answer authority
