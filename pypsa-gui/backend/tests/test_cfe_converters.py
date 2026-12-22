@@ -429,6 +429,104 @@ def test_an_efficiency_that_is_no_number_leaves_the_share_open_and_refuses_the_t
     assert _score(n)["score"] is None
 
 
+def test_each_hour_s_weight_counts_draw_load_and_what_came_back():
+    """The dark hour stands for 3 h, the sunny one for 5: 50 MWh drawn under the
+    sun, 3 × 7 MWh of hydrogen burnt (30 MWh of power) for 3 × 3.5 MWh of load."""
+    n = _site()
+    n.snapshot_weightings.loc[:, "objective"] = [5.0, 3.0]
+    _electrolyser(n)
+    _fuel_cell(n)
+    n.add("Load", "mill", bus="site", p_set=1.0)
+    _dispatch(
+        n,
+        gen={"pv": [10.0, 0.0]},
+        links={"electrolyser": [10.0, 0.0], "fuel_cell": [0.0, 7.0]},
+        loads={"mill": [0.0, 3.5]},
+    )
+    got = _score(n)
+    assert (got["converter_draw_mwh"], got["returned_mwh"]) == pytest.approx(
+        (50.0, 30.0)
+    )
+    assert got["load_mwh"] == pytest.approx(50.0 + 10.5 - 30.0)
+    assert got["score"] == pytest.approx(20.0 / 30.5)
+
+
+def test_the_way_back_through_a_two_way_pipe_and_a_second_input():
+    """Hydrogen made at "high" (2 MWh of power per MWh) reaches "h2" backwards
+    through a pipe that takes 0.1 of power forwards only; ammonia takes 0.2 of
+    it and 1 of power per 0.5 made."""
+    n = _site(1)
+    n.add("Bus", "high", carrier="H2")
+    n.add("Bus", "nh3", carrier="NH3")
+    n.add("Link", "electrolyser", bus0="site", bus1="high", efficiency=0.5, p_nom=1.0)
+    n.add(
+        "Link",
+        "pipe",
+        bus0="h2",
+        bus1="high",
+        bus2="site",
+        efficiency=1.0,
+        efficiency2=-0.1,
+        p_min_pu=-1.0,
+        p_nom=1.0,
+    )
+    n.add(
+        "Link",
+        "synthesis",
+        bus0="site",
+        bus1="nh3",
+        bus2="h2",
+        efficiency=0.5,
+        efficiency2=-0.2,
+        p_nom=1.0,
+    )
+    d = definition(n, CC._commercial(SolverConfig(commercial=COMMERCIAL)))
+    assert d.converters.product == pytest.approx(
+        {"high": 2.0, "h2": 2.0, "nh3": (1.0 + 0.2 * 2.0) / 0.5}
+    )
+
+
+def test_the_words_name_what_draws_and_the_store_that_leaks():
+    """A fuel cell that can run backwards draws; one with no output in an hour
+    does not. A leak counts only where the site's own product is kept."""
+    n = _site()
+    _electrolyser(n)
+    _fuel_cell(n, eff=[0.0, 0.5])
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Store", "tight", bus="h2", e_nom=9.0)
+    n.add("Store", "gas_tank", bus="gas", e_nom=9.0, standing_loss=0.01)
+    n.add("Load", "mill", bus="site", p_set=1.0)
+    _dispatch(
+        n,
+        gen={"pv": [10.0, 0.0]},
+        links={"electrolyser": [10.0, 0.0], "fuel_cell": [0.0, 7.0]},
+        loads={"mill": [0.0, 3.5]},
+        stores={"tight": [7.0, 0.0], "gas_tank": [1.0, 2.0]},
+    )
+    got = _score(n)
+    assert (
+        got["words"][0]
+        == "Counts the electricity “electrolyser” drew, in the hour it was drawn."
+    )
+    assert not [w for w in got["words"] if "while standing" in w]
+    assert got["not_used_mwh"] == 0.0
+    n.stores.at["tight", "standing_loss"] = 0.01
+    assert "What “tight” lost while standing is not taken off." in _score(n)["words"]
+    n.links.at["fuel_cell", "p_min_pu"] = -1.0
+    assert "“electrolyser” and “fuel_cell” drew" in _score(n)["words"][0]
+
+
+@pytest.mark.parametrize("columns", [["import"], []])
+def test_a_converter_without_a_result_column_leaves_the_share_open(columns):
+    n = _site()
+    _electrolyser(n)
+    n.add("Load", "mill", bus="site", p_set=10.0)
+    _dispatch(n, gen={"pv": 10.0}, loads={"mill": 10.0})
+    n.links_t.p0 = n.links_t.p0[columns]
+    got = _score(n)
+    assert got["score"] is None and "load_not_established:electrolyser" in got["flags"]
+
+
 def test_a_lossy_feeder_is_no_converter():
     n = _site(1)
     n.add("Bus", "hall", carrier="AC")
@@ -635,6 +733,15 @@ def test_the_target_takes_off_what_a_fuel_cell_gave_back():
     assert got == pytest.approx(0.6, abs=1e-6)
 
 
+def test_the_target_holds_on_a_site_whose_only_load_is_an_electrolyser():
+    n = _hub()
+    n.remove("Load", "mill")
+    n.remove("Link", "export")
+    n.generators.at["pv", "capital_cost"] = 500_000.0
+    assert _score_of(n, None, export_link=None) < 0.6
+    assert _score_of(n, 0.6, export_link=None) >= 0.6 - 1e-6
+
+
 def test_a_two_way_converter_refuses_the_target_by_name():
     n = _hub()
     n.links.at["electrolyser", "p_min_pu"] = -1.0
@@ -676,6 +783,11 @@ def test_a_plan_made_with_the_old_target_reads_out_of_date():
     # A load of hydrogen alone changed the rows too.
     plain.add("Link", "pipe", bus0="site", bus1="h2", p_nom=1.0, active=False)
     plain.add("Load", "h2_sale", bus="h2", p_set=1.0)
+    assert R.outdated(plain, on) == ("clean_energy_converter",)
+    # So did a converter alone.
+    plain.remove("Load", "h2_sale")
+    assert R.outdated(plain, on) == ()
+    plain.links.at["pipe", "active"] = True
     assert R.outdated(plain, on) == ("clean_energy_converter",)
     status, _, _ = _solve(hub, min_cfe_share=0.4)
     assert status == "ok" and R.outdated(hub, on) == ()
