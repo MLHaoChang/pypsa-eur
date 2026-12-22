@@ -4,6 +4,7 @@ The behaviour is a component test per panel (vitest, run by the GUI frontend CI 
 guard keeps the manifest row honest from the backend side: each panel reads the route's
 `edited_since_study` through the shared banner, and its vitest file asserts the banner.
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,9 @@ PANELS = {
 def test_the_panel_renders_the_shared_banner_from_its_route_flag(panel):
     source = (RESULTS / f'{panel}.tsx').read_text(encoding='utf-8')
     assert 'EditedSinceStudyBanner' in source
-    assert f'edited={{payload?.edited_since_study}} testId="{PANELS[panel]}"' in source
+    # The Monte Carlo panel also hands the banner a `note` (dc-expert 02), between the two.
+    assert re.search(r'<EditedSinceStudyBanner\s+edited=\{payload\?\.edited_since_study\}'
+                     rf'(\s+note=\{{[^{{}}]*\}})?\s+testId="{PANELS[panel]}"\s*/>', source)
 
 
 @pytest.mark.parametrize('panel', PANELS)

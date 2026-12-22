@@ -1496,7 +1496,8 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
     headline = {k: copy.deepcopy(v) for k, v in evidence.headline.items()
                 if k not in _BLOCK_SECTIONS or k == section_id}
     own_path = f"/sections/{section_id}"
-    own_note = (section.payload or {}).get("solve_note")  # names its section in words, not by id
+    own = section.payload or {}  # its own sentences name the section in words, not by id
+    own_notes = (own.get("solve_note"), (own.get("left_out") or {}).get("text"))
     table_ids = [t.table_id for t in evidence.tables.values()
                  if t.source_path == own_path
                  or t.source_path.startswith(own_path + "/")
@@ -1512,7 +1513,7 @@ def slice_for(evidence: Evidence, section_id: str) -> dict:
         "payload": copy.deepcopy(section.payload),
         "headline": headline,
         "required_disclosures": [d for d in evidence.required_disclosures
-                                 if d == own_note or _mentions(d, section)],
+                                 if d in own_notes or _mentions(d, section)],
         "not_established": [d for d in evidence.not_established
                             if _mentions(d, section)],
         "table_ids": table_ids,

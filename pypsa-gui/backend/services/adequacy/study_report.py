@@ -290,6 +290,8 @@ def _disclosures(sections: list[dict]) -> list[str]:
             # dc-expert 02: the run measured another solve than the COPT section's, or did not say which.
             if section["payload"].get("solve_note"):
                 out.append(section["payload"]["solve_note"])
+            elif section["payload"].get("left_out"):
+                out.append(section["payload"]["left_out"]["text"])
     out += _engine_warnings(sections)
     return out
 

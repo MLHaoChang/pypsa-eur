@@ -1359,6 +1359,9 @@ def _study_result(study_key: str, record: dict) -> dict | None:
         return None
     if isinstance(out, Response) or not isinstance(out, dict):
         return None
+    from services.study_solve import LIVE
+    if out.get('solve_source') == LIVE:  # said only of a study's solve, so other evidence keeps its bytes
+        del out['solve_source']
     return jsonable_encoder(out)
 
 

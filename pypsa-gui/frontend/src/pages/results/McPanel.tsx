@@ -14,6 +14,7 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
+import LeftOutLine from './LeftOutLine'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -497,6 +498,10 @@ export function McPanel() {
       {/* The sentence is about comparing with the COPT, so it needs both results on the page. */}
       <EditedSinceStudyBanner edited={payload?.edited_since_study}
         note={m && copt ? payload?.solve_note : undefined} testId="mc-edited" />
+      {/* Once per page: the COPT chips above say it when there is a COPT result. */}
+      {m && !copt && payload?.left_out && (
+        <div className="mx-3 my-1"><LeftOutLine leftOut={payload.left_out} testId="mc-left-out" /></div>
+      )}
       {open && (
         <div className="p-3 flex flex-col gap-3">
           <p className="text-[11px] text-muted">

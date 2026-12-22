@@ -957,6 +957,17 @@ describe('McPanel — edited since the study (LC-41)', () => {
     expect(screen.queryByText('The backend sentence.')).toBeNull()
   })
 
+  it.each([[null, true], [COPT, false]])('names what the run leaves out only when no COPT chips do (%#)',
+    async (copt, shown) => {
+      vi.mocked(resultsApi.getCopt).mockResolvedValue(copt as never)
+      vi.mocked(resultsApi.getMc).mockResolvedValue({
+        ...DONE, left_out: { state: 'not_loaded', units: [], text: 'Units may be missing.' } } as never)
+      await openPanel()
+      await waitFor(() => expect(screen.getByTestId('cmp-value-copt').textContent === '—').toBe(shown))
+      await waitFor(() => expect(screen.getByTestId('cmp-value-mc').textContent).toMatch(/EUE/))
+      expect(screen.queryByTestId('mc-left-out')?.textContent).toBe(shown ? 'Units may be missing.' : undefined)
+    })
+
   it('a run of the solve shown is named and aligned as before', async () => {
     vi.mocked(resultsApi.getMc).mockResolvedValue({ ...DONE, edited_since_study: false } as never)
     await openPanel()

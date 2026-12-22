@@ -381,6 +381,37 @@ def test_the_report_must_say_when_the_run_is_another_solves(client, after_study)
     assert note in slice_for(report, "mc")["required_disclosures"]
 
 
+@pytest.mark.parametrize("why", ["edited", "not loaded"])
+def test_a_run_that_leaves_out_the_studys_unit_says_so(client, after_study, why):
+    from services.reports.evidence import slice_for
+
+    if why == "edited":
+        dirty_state.bump_revision(after_study)
+    else:
+        after_study.solver_state.pop(study_solve.KEY)
+    line = _get(client, "/api/results/copt").json()["left_out"]
+    _run(client, after_study)
+    assert _get(client, MC).json()["left_out"] == line
+    report = _report_of(client, after_study)
+    assert line["text"] in report.required_disclosures
+    assert line["text"] in slice_for(report, "mc")["required_disclosures"]
+
+
+def test_the_evidence_names_only_a_studys_solve(client, after_study, monkeypatch):
+    from routers import simulation
+    from services import run_evidence
+
+    record = _run(client, after_study)
+    # A request leaves the test thread on another context.
+    monkeypatch.setattr(simulation, "_state", after_study.solver_state)
+    kept = {k: v for k, v in record.items() if k not in run_evidence._PROCESS_KEYS}
+    monkeypatch.setattr("routers.results.get_mc", lambda: dict(kept))
+    assert run_evidence._study_result("mc", record)["solve_source"] == "study:90.0"
+    kept["solve_source"] = study_solve.LIVE
+    out = run_evidence._study_result("mc", record)
+    assert out and "solve_source" not in out and "left_out" not in out
+
+
 def test_a_report_saved_before_the_stamp_stays_current(
     client, after_study, monkeypatch
 ):

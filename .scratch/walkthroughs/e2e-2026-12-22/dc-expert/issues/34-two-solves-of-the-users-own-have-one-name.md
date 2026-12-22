@@ -1,6 +1,7 @@
 # A Monte Carlo run or a sweep made before Run LOPF reads as the solve shown after it
 
 Status: needs-triage
+Severity: major (GK A (72): a wrong comparison in the most ordinary order of work)
 
 Found by the second pass on #3085. The same on master before it.
 

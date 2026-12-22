@@ -244,7 +244,7 @@ def start_mc(
                     "the project's last reserve margin was calculated for another solve than the "
                     "one this run measures, so there is nothing to compare the portfolio credit "
                     "with; the ELCC rows stand alone")
-        return (study_solve.solve_name(pair.state), mc_goal, target_horizon, installed,
+        return (study_solve.solve_name(pair.state), pair.left_out, mc_goal, target_horizon, installed,
                 grid_side, inputs, common_cause_block, ram_inputs_basis, maintenance_block,
                 activity_block, has_process, population, snapshot_fp, margin_payload,
                 margin_missing)
@@ -269,7 +269,7 @@ def start_mc(
         # carries (`study_state.edited_since`); the snapshot itself is not
         # needed past the hold.
         sidecar_basis = _sidecar_basis(project_dir)
-        (solve_source, mc_goal, target_horizon, installed, grid_side, inputs,
+        (solve_source, left_out, mc_goal, target_horizon, installed, grid_side, inputs,
          common_cause_block, ram_inputs_basis, maintenance_block, activity_block,
          has_process, population, snapshot_fp, margin_payload,
          margin_missing) = study_solve.read_pair(study_ctx, snapshot, network=n)
@@ -315,6 +315,8 @@ def start_mc(
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
+    if left_out is not None:  # what this fleet leaves out of the last study's (dc-expert 02)
+        record["left_out"] = left_out
 
     def worker():
         # Phase 12h: the rule that decides which profiled units had no
