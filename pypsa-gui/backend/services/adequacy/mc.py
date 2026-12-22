@@ -183,7 +183,7 @@ class MCInputs:
     # BATTERY-RELIEF-2: the site's grid connections. ``import_idx``: positions
     # in ``units`` of the sampled ones; ``import_firm``: ``((name, (H,) MW),
     # ...)``, those that never fail and are netted from ``residual``.
-    # ``connection_unknown``: ``((cause, names), ...)``, why the app cannot
+    # ``connection_unknown``: ``grid_connection.unknown_causes``, why the app cannot
     # tell which connection limits the site. All empty: off the grid.
     import_idx: tuple = ()
     import_firm: tuple = ()

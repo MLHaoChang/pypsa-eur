@@ -7,6 +7,7 @@ from pydantic import BaseModel, BeforeValidator, WrapValidator, ConfigDict, Fiel
 from models.commercial import CommercialConfig
 from models.design_intent import BACKUP_AUTONOMY_DEFAULT_H, BACKUP_AUTONOMY_MAX_H
 from models.envelope_floors import EnvelopeFloors
+from models.process_unit import RELIEF_COLUMNS
 from services.adequacy.mc import MAX_DRAWS as _MC_MAX_DRAWS
 from services.adequacy.occurrence import VALID_BASES
 from services.project_settings import POC_XR_MAX
@@ -240,6 +241,7 @@ GENERATOR_LAZY_COLUMNS = frozenset({"process_role", "dc_ac_ratio", "fuel_curve_s
                                     "rated_mva", "harmonic_source", "harmonic_spectrum",
                                     "sk_max_mva", "sk_min_mva", "rx_max", "rx_min"})
 LOAD_LAZY_COLUMNS = frozenset({"rated_mva", "harmonic_source", "harmonic_spectrum"})
+STORAGE_LAZY_COLUMNS = frozenset(RELIEF_COLUMNS)
 
 
 class LinkCreate(BaseModel):
@@ -517,6 +519,13 @@ class StorageUnitCreate(BaseModel):
     inv_energy_overnight: float | None = None
     inv_energy_lifetime: float | None = None
     inv_energy_fom_share: float | None = None
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class StoreCreate(BaseModel):
@@ -557,6 +566,13 @@ class StoreCreate(BaseModel):
     standing_loss: Finite = 0.0
     build_year: int = 0
     lifetime: _NoneToPosInf = Field(default=float("inf"))
+    # The stated automatic control at the grid connection (BATTERY-RELIEF-2), written only when sent
+    # (`STORAGE_LAZY_COLUMNS`) and checked by `models/process_unit.py` RELIEF_COLUMNS.
+    relief_control: str | None = None
+    relief_protects: list[str] | str | None = None
+    relief_response_s: float | None = None
+    relief_failure_on_demand: float | None = None
+    relief_source: str | None = None
 
 
 class LoadCreate(BaseModel):

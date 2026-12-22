@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from models.process_unit import RELIEF_RESPONSE_MAX_S
 from services.adequacy.battery_relief import ReliefControl
 
 # Why the app cannot tell which connection limits the site.
@@ -25,12 +26,6 @@ NOT_SEPARATING, CARRIER_ONLY = "not_separating", "carrier_only"
 # How a battery is treated and why: the names of ``integrated_design.contracts`` (``BATTERY_USES``, ``BATTERY_CODES``).
 HELD, CONTROLLED, OFF_GRID = "held", "controlled", "off_grid"
 UNKNOWN, NOT_COUNTED = "connection_unknown", "not_counted"
-
-#: The app's limit for "within seconds", not a standard.
-MAX_RESPONSE_S = 60.0
-CONTROLS = ("", "none", "automatic")
-#: The columns of a statement, on a StorageUnit or on a split storage's Store.
-FIELDS = ("relief_control", "relief_protects", "relief_response_s", "relief_failure_on_demand", "relief_source")
 
 
 @dataclass(frozen=True)
@@ -109,8 +104,18 @@ def _grid_units(n, buses) -> list[str]:
     return sorted(out)
 
 
+def _branch_beside(n, links) -> str:
+    """The one branch that joins the ends of one of ``links`` directly, beside them; "" when it takes several."""
+    ends = [{str(n.links.at[lk, "bus0"]), str(n.links.at[lk, "bus1"])} for lk in links]
+    for table in (n.lines, n.transformers, n.links.drop(index=links)):
+        for name in table.index:
+            if {str(table.at[name, "bus0"]), str(table.at[name, "bus1"])} in ends:
+                return str(name)
+    return ""
+
+
 def unknown_causes(n, scope) -> tuple:
-    """``((cause, names), ...)``: why the app cannot tell which connection limits the site ``scope`` (a
+    """``((cause, names, beside), ...)``, ``beside`` the one branch that joins the two sides as well, or "": why the app cannot tell which connection limits the site ``scope`` (a
     ``FleetScope``) certifies; empty when it can, or when nothing hints at a connection (B5)."""
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy.archetypes import _poc_buses, select_import_links_with_rule
@@ -118,7 +123,7 @@ def unknown_causes(n, scope) -> tuple:
     if scope.mode == "hub_side":
         left_out = tuple(m.name for m in scope.link_models if m.model == "excluded")
         # Every other Link separates the sides; with none of a size the site is off the grid.
-        return ((NO_OUTAGE_DATA, left_out),) if left_out else ()
+        return ((NO_OUTAGE_DATA, left_out, ""),) if left_out else ()
     links, rule = list(scope.import_links), "carrier" if scope.import_links else "none"
     named, named_rule = select_import_links_with_rule(n, ImportOverlaySpec(import_carriers=[]))
     if named:
@@ -126,9 +131,11 @@ def unknown_causes(n, scope) -> tuple:
     if links:
         if not _has_size(n, links):
             return ()
-        return ((CARRIER_ONLY if rule == "carrier" else NOT_SEPARATING, tuple(links)),)
+        if rule == "carrier":
+            return ((CARRIER_ONLY, tuple(links), ""),)
+        return ((NOT_SEPARATING, tuple(links), _branch_beside(n, links)),)
     signs = [*sorted(_poc_buses(n)), *_grid_units(n, {str(b) for b in n.buses.index})]
-    return ((NO_LINK, tuple(signs)),) if signs else ()
+    return ((NO_LINK, tuple(signs), ""),) if signs else ()
 
 
 # ── the batteries ──────────────────────────────────────────────────────────
@@ -155,6 +162,31 @@ def protected_names(value) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(x).strip() for x in parts if str(x).strip()))
 
 
+def check_protected(n, value) -> None:
+    """Refuse a name that is no grid connection of ``n`` (B7); any Link will do where the app cannot tell which one
+    is. Raises ValueError with the user-facing rule."""
+    names = protected_names(value)
+    if not names:
+        return
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.archetypes import select_import_links
+
+    known = select_import_links(n, ImportOverlaySpec(import_carriers=[])) or [str(x) for x in n.links.index]
+    if strange := [x for x in names if x not in known]:
+        raise ValueError(f"Connections it watches: {_quoted(strange)} is no grid connection of this site.")
+
+
+def rename_protected(n, old: str, new: str) -> None:
+    """Follow a Link's new name in the statements that watch it."""
+    for frame in (n.storage_units, n.stores):
+        if "relief_protects" not in frame.columns:
+            continue
+        for name in frame.index:
+            names = protected_names(_text(frame, name, "relief_protects"))
+            if old in names:
+                frame.at[name, "relief_protects"] = "\n".join(new if x == old else x for x in names)
+
+
 def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, ReliefControl | None]:
     """The treatment of one battery behind the ``connections`` in use, of all the ``known`` ones, and, for a complete
     statement, its control."""
@@ -173,7 +205,7 @@ def _statement(frame, name, connections, known, groups) -> tuple[BatteryUse, Rel
     ok = {
         "relief_failure_on_demand": fails is not None and 0.0 <= fails <= 1.0,
         "relief_protects": bool(protects),
-        "relief_response_s": response is not None and 0.0 < response <= MAX_RESPONSE_S,
+        "relief_response_s": response is not None and 0.0 < response <= RELIEF_RESPONSE_MAX_S,
     }
     missing = [field for field, good in ok.items() if not good]
     start = f"“{name}” is not counted at the grid connection: "
@@ -231,17 +263,25 @@ def battery_uses(n, side, storage, connections, known, unknown) -> tuple[tuple, 
 # ── the words and the payload ──────────────────────────────────────────────
 
 
-def _cause_text(cause: str, names) -> str:
+def _cause_text(cause: str, names, beside: str) -> str:
     many = len(names) > 1
     if cause == NO_OUTAGE_DATA:
         return f"Enter the outage data of {_quoted(names)}: {'they have' if many else 'it has'} none."
     if cause == NOT_SEPARATING:
-        return (
-            f"{_quoted(names)} {'are' if many else 'is'} not the only way from the grid to the site: another line, "
-            "transformer or link joins the two sides."
-        )
+        ways = f"{_quoted(names)} {'are not the only ways' if many else 'is not the only way'} from the grid to the site: "
+        if beside:
+            return f"{ways}“{beside}” also joins the two sides. Check whether “{beside}” belongs there."
+        return f"{ways}another line, transformer or link also joins the two sides. Check whether it belongs there."
     if cause == CARRIER_ONLY:
-        return f"{_quoted(names)} may be the grid connection. Set the role of the one that is to “Grid import”."
+        if many:
+            return (
+                f"{_quoted(names)} may be grid connections: only their carriers say so. Set the role of each one that is "
+                "to “Grid import”."
+            )
+        return (
+            f"{_quoted(names)} may be the grid connection: only its carrier says so. If it is, set its role to "
+            "“Grid import”."
+        )
     return "Draw the grid connection as a link from the grid to the site."
 
 
@@ -255,7 +295,7 @@ def _notes(uses, causes) -> list[str]:
         what = _quoted(names) if len(names) == 1 else "the batteries"
         return [
             f"The app can't tell which connection limits this site, so it does not count {what} after a failure.",
-            *(_cause_text(cause, links) for cause, links in causes),
+            *(_cause_text(*cause) for cause in causes),
         ]
     if counted[0].use == OFF_GRID:
         what = f"{_quoted(names)} counts" if len(names) == 1 else "the batteries count"
@@ -277,11 +317,16 @@ def _notes(uses, causes) -> list[str]:
     if controlled:
         notes.append("The start time is not compared with how long the connection can carry an overload.")
     if len(controlled) > 1:
-        notes.append(f"The controls of {_quoted(u.battery for u in controlled)} are taken to fail independently.")
+        names = _quoted(u.battery for u in controlled)
+        notes.append(f"The app assumes that the controls of {names} fail independently of each other.")
     return notes
 
 
-GRID_AREA_NOTE = "A shortage inside the grid area is treated like a full connection."
+#: B4: said where the grid behind the connection is sampled as well.
+GRID_AREA_NOTE = (
+    "When the grid area itself is short of power, the app treats the grid connection as fully used: a battery then "
+    "counts only through its automatic control."
+)
 
 
 def battery_field(inputs) -> dict:
@@ -293,7 +338,7 @@ def battery_field(inputs) -> dict:
     return {
         "batteries": {
             "uses": [u.as_payload() for u in uses],
-            "connection_unknown": [{"cause": c, "names": list(names)} for c, names in causes],
+            "connection_unknown": [{"cause": c, "names": list(names), "beside": b or None} for c, names, b in causes],
             "notes": _notes(uses, causes),
         }
     }

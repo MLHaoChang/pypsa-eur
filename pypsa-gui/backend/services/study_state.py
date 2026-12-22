@@ -225,11 +225,14 @@ def corrected_since_field(record, *, ctx=None) -> dict:
     """``{"corrected_since_study": True, "corrected_since_text": …}`` (the
     cause in words) for a payload of that study, or ``{}``: only a study from
     before a correction carries the keys."""
-    from services.adequacy.engine_revision import CORRECTED_TEXT
+    from services.adequacy.engine_revision import corrected_text
 
     if not corrected_since(record, ctx=ctx):
         return {}
-    return {"corrected_since_study": True, "corrected_since_text": CORRECTED_TEXT}
+    if ctx is None:
+        ctx = PyPSAService.get_active_context()
+    text = corrected_text(getattr(ctx, "network", None))
+    return {"corrected_since_study": True, "corrected_since_text": text}
 
 
 def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:

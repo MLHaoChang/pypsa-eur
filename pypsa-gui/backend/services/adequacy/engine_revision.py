@@ -13,13 +13,18 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 3 (BATTERY-RELIEF-2): while a grid connection is in service a battery
+relieves it only through a stated automatic control. A record from before it is
+spared where the network has no battery that serves hours, or shows no grid
+connection with a size.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 3
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -30,6 +35,11 @@ REASON = "reliability_engine"
 #: together.
 CORRECTED_TEXT = (
     "An app update corrected the reliability calculation after the study ran."
+)
+
+#: Added to it where the battery rule is a cause.
+BATTERY_TEXT = (
+    "A battery now counts at the grid connection only with a stated automatic control."
 )
 
 _MC_STAGES = ("mc_certify", "front")
@@ -47,7 +57,16 @@ def outdated(record, n=None) -> bool:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return not _unaffected(n)
+    if isinstance(made_with, int) and made_with >= 2:
+        return _battery_rule_may_matter(n)
+    return not _unaffected(n) or _battery_rule_may_matter(n)
+
+
+def corrected_text(n=None) -> str:
+    """The cause in words for a study ``outdated`` marks on network ``n``."""
+    if n is None or not _battery_rule_may_matter(n):
+        return CORRECTED_TEXT
+    return f"{CORRECTED_TEXT} {BATTERY_TEXT}"
 
 
 def corrected_fields(payload) -> dict:
@@ -55,6 +74,40 @@ def corrected_fields(payload) -> dict:
     study's wire record), for a payload built from it; ``{}`` without them."""
     keys = ("corrected_since_study", "corrected_since_text")
     return {k: payload[k] for k in keys if k in (payload or {})}
+
+
+def _battery_rule_may_matter(n) -> bool:
+    if n is None:
+        return True
+    try:
+        return _counts_a_battery(n) and _has_a_connection(n)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+
+
+def _counts_a_battery(n) -> bool:
+    from services.solver import bess_roles
+    from services.solver.storage_inventory import SPLIT, list_storages
+
+    n.storage_units, n.stores  # noqa: B018  an unreadable network raises here
+    return any(
+        bess_roles.hourly_credit(
+            bess_roles.store_role(n.stores, e.name)
+            if e.layout == SPLIT
+            else bess_roles.role_of(n.storage_units, e.name)
+        )
+        for e in list_storages(n)
+    )
+
+
+def _has_a_connection(n) -> bool:
+    from services.adequacy.grid_connection import unknown_causes
+    from services.adequacy.link_supply import loop_scope
+
+    scope = loop_scope(n)
+    return bool(unknown_causes(n, scope)) or any(
+        m.cap_mw_max > 0.0 for m in scope.link_models
+    )
 
 
 def _has_mc_figures(report) -> bool:

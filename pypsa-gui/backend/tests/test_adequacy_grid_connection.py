@@ -78,10 +78,10 @@ def test_a_link_without_outage_data_never_fails():
 
 
 @pytest.mark.parametrize("change, causes", [
-    (lambda n: n.add("Line", "tie", bus0="grid", bus1="site", x=0.1, s_nom=10.0), [("not_separating", ("a", "b"))]),
-    (lambda n: n.remove("Link", ["a", "b"]), [("no_link", ("supply",))]),
+    (lambda n: n.add("Line", "tie", bus0="grid", bus1="site", x=0.1, s_nom=10.0), [("not_separating", ("a", "b"), "tie")]),
+    (lambda n: n.remove("Link", ["a", "b"]), [("no_link", ("supply",), "")]),
     (lambda n: (n.remove("Link", ["a", "b"]), n.remove("Generator", "supply"),
-                n.buses.__setitem__("eh_poc", [True, False])), [("no_link", ("grid",))]),
+                n.buses.__setitem__("eh_poc", [True, False])), [("no_link", ("grid",), "")]),
 ])  # fmt: skip
 def test_a_connection_the_app_cannot_place_holds_the_battery(change, causes):
     n = _site()
@@ -114,6 +114,44 @@ def test_a_microgrid_is_no_grid_unit():
     assert not _fleet(n).connection_unknown
 
 
+def _words(inputs):
+    return _mc(inputs)["batteries"]["notes"]
+
+
+def test_the_words_say_what_hides_the_connection_and_what_settles_it():
+    n = _site()
+    n.add("Line", "line_3", bus0="site", bus1="grid", x=0.1, s_nom=10.0)
+    first, cause = _words(_fleet(n))
+    assert "can't tell which connection limits this site" in first and "“bess”" in first
+    assert cause.endswith("“line_3” also joins the two sides. Check whether “line_3” belongs there.")
+    n.remove("Line", "line_3")
+    n.add("Bus", "way", carrier="AC")
+    n.add("Line", ["l1", "l2"], bus0=["grid", "way"], bus1=["way", "site"], x=0.1, s_nom=10.0)
+    assert "another line, transformer or link also joins" in _words(_fleet(n))[1]
+
+
+def test_a_link_known_by_its_carrier_only_is_not_trusted():
+    from models.energy_hub import ImportOverlaySpec
+    from services.adequacy.eh_stages import hub_fleet_scope
+
+    n = _site(links=(("a", 60.0),), tag=None)
+    inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec()))
+    assert inp.connection_unknown == (("carrier_only", ("a",), ""),)
+    assert _words(inp)[1].endswith("If it is, set its role to “Grid import”.")
+
+
+def test_an_import_link_left_out_for_its_data_is_named_beside_a_usable_one():
+    from services.adequacy.eh_stages import hub_fleet_scope
+    from models.energy_hub import ImportOverlaySpec
+
+    n = _site()
+    boundary = {"import_links": ["a", "b"], "removed_buses": ["grid"],
+                "excluded_import_links": [{"link": "b", "reason": "no data"}]}  # fmt: skip
+    inp = link_supply.assemble_fleet(n, hub_fleet_scope(n, ImportOverlaySpec(), boundary=boundary))
+    assert inp.connection_unknown == (("no_outage_data", ("b",), ""),)
+    assert _words(inp)[1] == "Enter the outage data of “b”: it has none."
+
+
 # ── one cable or transformer as two Links ──────────────────────────────────
 
 
@@ -133,7 +171,12 @@ def test_two_statements_about_one_connection_are_refused_by_name():
     n = _site()
     n.links["physical_connection"] = "cable 1"
     n.links.loc["b", "mttr_hours"] = 12.0
-    with pytest.raises(OutageRateError, match=r"a and b are one connection \(cable 1\)"):
+    with pytest.raises(OutageRateError, match="“a” and “b” are entered as one connection .“cable 1”., but their outage"):
+        _fleet(n)
+    n.links.loc["b", "mttr_hours"] = 6.0
+    n.add("Bus", "grid 2", carrier="AC")
+    n.links.loc["b", "bus0"] = "grid 2"
+    with pytest.raises(OutageRateError, match="do not join the same two buses"):
         _fleet(n)
 
 
@@ -190,7 +233,7 @@ def test_the_hashes_follow_the_control_and_the_connection():
     seen = [keys(base)]
     seen.append(keys(_fleet(_site(control=STATED))))
     seen.append(keys(_fleet(_site(control={**STATED, "relief_failure_on_demand": 0.5}))))
-    seen.append(keys(dataclasses.replace(base, connection_unknown=(("no_link", ("x",)),))))
+    seen.append(keys(dataclasses.replace(base, connection_unknown=(("no_link", ("x",), ""),))))
     seen.append(keys(dataclasses.replace(base, import_idx=())))
     for column in zip(*seen):
         assert len(set(column)) == len(seen)

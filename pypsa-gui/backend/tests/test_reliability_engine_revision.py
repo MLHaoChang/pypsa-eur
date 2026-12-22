@@ -79,6 +79,35 @@ def test_a_link_marks_it_with_outage_data_or_without(rate):
     assert R.outdated(_record(), n) is True
 
 
+def _battery_net(tie=100.0, role="grid_import", **bess):
+    n = _net()
+    n.add("StorageUnit", "bess", bus="b", carrier="battery", p_nom=10.0, max_hours=4.0, **bess)
+    if tie is not None:
+        n.add("Link", "tie", bus0="c", bus1="b", p_nom=tie, carrier="AC", eh_role=role)
+    return n
+
+
+@pytest.mark.parametrize(
+    "net, marked",
+    [
+        (lambda: None, True),
+        (lambda: object(), True),
+        (_battery_net, True),
+        (lambda: _battery_net(tie=0.0), False),  # the open tie of an island
+        (lambda: _battery_net(tie=None), False),  # no sign of a grid
+        (lambda: _battery_net(eh_bess_role="load_side"), False),  # serves no hours
+        (lambda: _net(p_nom=33.3), False),  # no battery; revision 2 had the rest
+    ],
+)
+def test_the_battery_rule_marks_a_study_of_revision_2(net, marked):
+    assert R.outdated(_record(**{R.ENGINE_KEY: 2}), net()) is marked
+
+
+def test_the_words_name_the_battery_rule_only_where_it_can_matter():
+    assert R.corrected_text(_net()) == R.corrected_text(None) == R.CORRECTED_TEXT
+    assert R.corrected_text(_battery_net()) == f"{R.CORRECTED_TEXT} {R.BATTERY_TEXT}"
+
+
 def test_the_step_is_read_per_period():
     # 8 h of one period then 8 h of the next: no step is longer than 1 h.
     n = _net()

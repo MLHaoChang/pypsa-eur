@@ -19,7 +19,7 @@ import pandas as pd
 
 from models.energy_hub import EH_BESS_ROLES, EH_CUSTOM_COLUMNS, EH_INTERNAL_ROLES, EH_LINK_ROLES
 from models.process_unit import (CRITICALITY_TIERS, DC_AC_RATIO_MAX, HARMONIC_SOURCES, PROCESS_CUSTOM_COLUMNS,
-                                 PROCESS_GENERATOR_ROLES, START_METHODS)
+                                 PROCESS_GENERATOR_ROLES, RELIEF_CONTROLS, RELIEF_RESPONSE_MAX_S, START_METHODS)
 
 _ATTR_OF = {"Bus": "buses", "Link": "links", "Generator": "generators", "Store": "stores", "Load": "loads",
            "StorageUnit": "storage_units"}
@@ -138,9 +138,34 @@ def coerce_eh_value(component_class: str, col: str, value):
         return v
     if kind in ("harmonic_spectrum", "ride_through_curve"):
         return _checked_text(kind, value)
+    if kind == "relief_control":
+        v = "" if value is None else str(value).strip()
+        if v and v not in RELIEF_CONTROLS:
+            raise ValueError(f"Automatic overload control: “{v}” is not one of {', '.join(RELIEF_CONTROLS)}.")
+        return v
+    if kind == "relief_protects":
+        from services.adequacy.grid_connection import protected_names
+        return "\n".join(protected_names(value))
+    if kind in ("relief_response", "relief_failure"):
+        return _relief_number(kind, value)
     if kind == "text":
         return "" if value is None else str(value).strip()
     raise ValueError(f"{col}: unknown kind {kind!r}")  # pragma: no cover
+
+
+def _relief_number(kind: str, value) -> float:
+    """A battery control's start time (s) or its chance to fail (share of its starts); NaN when empty."""
+    if value is None or value == "":
+        return float("nan")
+    try:
+        v = float("nan") if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        v = float("nan")
+    if kind == "relief_response" and not 0 < v <= RELIEF_RESPONSE_MAX_S:
+        raise ValueError(f"Starts within: enter more than 0 and at most {RELIEF_RESPONSE_MAX_S:g} s.")
+    if kind == "relief_failure" and not 0 <= v <= 1:
+        raise ValueError("Fails to start: enter 0 to 100 % of its starts.")
+    return v
 
 
 def sk_number(value) -> float | None:
@@ -238,7 +263,8 @@ def _checked_text(kind: str, value) -> str:
 def _default(kind: str):
     return {"bool": False, "float_nonneg": float("nan"), "dc_ac_ratio": float("nan"), "float_signed": float("nan"), "fraction": float("nan"), "role": "", "bess_role": "", "tier": "",
             "process_role": "", "text": "", "harmonic_source": "", "harmonic_spectrum": "",
-            "start_method": "", "ride_through_curve": ""}[kind]
+            "start_method": "", "ride_through_curve": "", "relief_control": "", "relief_protects": "",
+            "relief_response": float("nan"), "relief_failure": float("nan")}[kind]
 
 
 def ensure_eh_column(n, component_class: str, col: str) -> None:
@@ -250,7 +276,7 @@ def ensure_eh_column(n, component_class: str, col: str) -> None:
     kind = eh_columns_for(component_class)[col]
     df[col] = pd.Series(_default(kind), index=df.index,
                         dtype=bool if kind == "bool" else
-                        float if kind in ("float_nonneg", "float_signed", "fraction", "dc_ac_ratio") else object)
+                        float if isinstance(_default(kind), float) else object)
 
 
 def normalise_eh_columns(n) -> None:
@@ -283,7 +309,7 @@ def normalise_eh_columns(n) -> None:
                         except ValueError:
                             return float("nan")
                     df[col] = df[col].map(_r).astype(float)
-                elif kind in ("float_nonneg", "float_signed", "fraction"):
+                elif isinstance(_default(kind), float):
                     df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
                 else:
                     df[col] = df[col].map(

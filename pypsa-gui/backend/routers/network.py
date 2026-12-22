@@ -10,6 +10,7 @@ from models.schemas import (
     GENERATOR_LAZY_COLUMNS,
     LINK_LAZY_COLUMNS,
     LOAD_LAZY_COLUMNS,
+    STORAGE_LAZY_COLUMNS,
     BusCreate,
     CarrierCreate,
     GeneratorCreate,
@@ -447,7 +448,7 @@ def get_storage_units():
 
 @router.post("/storage_units", status_code=201)
 def create_storage_unit(su: StorageUnitCreate, cost_basis: CostBasisHeader = None):
-    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"}), cost_basis)
+    return _create_component("StorageUnit", "storage_units", su.name, su.model_dump(exclude={"name"} | (STORAGE_LAZY_COLUMNS - su.model_fields_set)), cost_basis)
 
 
 @router.put("/storage_units/{name}")
@@ -469,7 +470,7 @@ def get_stores():
 
 @router.post("/stores", status_code=201)
 def create_store(store: StoreCreate, cost_basis: CostBasisHeader = None):
-    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"}), cost_basis)
+    return _create_component("Store", "stores", store.name, store.model_dump(exclude={"name"} | (STORAGE_LAZY_COLUMNS - store.model_fields_set)), cost_basis)
 
 
 @router.put("/stores/{name}")

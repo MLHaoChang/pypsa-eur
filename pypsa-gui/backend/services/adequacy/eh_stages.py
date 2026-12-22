@@ -684,15 +684,19 @@ def _one_unit_per_connection(n, models, units, link_grid, common_mode) -> list:
             continue
         if lead.model == m.model != "sampled_unit":
             continue  # nothing is drawn for either
+        entered = (f"The links “{lead.name}” and “{m.name}” are entered as one "
+                   f"connection (“{text}”), but ")
         side = [link_grid.get(x.name, {}).get("comp") for x in (lead, m)]
-        if ((lead.model, lead.q, lead.mttr_hours, lead.basis)
-                != (m.model, m.q, m.mttr_hours, m.basis)
-                or (None not in side and side[0] != side[1])):
+        if None not in side and side[0] != side[1]:
             raise OutageRateError(
-                f"import Links {lead.name} and {m.name} are one connection "
-                f"({text}) but do not state the same outage data between the "
-                "same two sides; enter the same outage data on both, or give "
-                "them different connections")
+                f"{entered}they do not join the same two buses. Correct their "
+                "buses, or give each a different text in “Physical connection”.")
+        if ((lead.model, lead.q, lead.mttr_hours, lead.basis)
+                != (m.model, m.q, m.mttr_hours, m.basis)):
+            raise OutageRateError(
+                f"{entered}their outage data differ. Enter the same outage data "
+                "on both, or give each a different text in “Physical "
+                "connection”.")
         a, b = by_unit[f"link:{lead.name}"], by_unit.pop(f"link:{m.name}")
         size = [u.capacity_mw if u.capacity_series is None else u.capacity_series
                 for u in (a, b)]
