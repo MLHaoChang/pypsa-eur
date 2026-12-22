@@ -357,6 +357,7 @@ def test_only_hashed_names_are_kept_for_a_year(local_spa_client, dist):
         (dist / folder).mkdir()
     (dist / "fonts" / "inter-latin-wght-normal.woff2").write_bytes(b"font")
     (dist / "img" / "login-bg.jpg").write_bytes(b"image")
+    _set_age(dist / "assets" / "spa.js", 3600)  # old, so only its name keeps it from a year
     for path, expected in {
         "/fonts/inter-latin-wght-normal.woff2": "no-cache",
         "/img/login-bg.jpg": "no-cache",
@@ -367,6 +368,11 @@ def test_only_hashed_names_are_kept_for_a_year(local_spa_client, dist):
         assert r.status_code == 200 and r.headers["cache-control"] == expected, path
         again = local_spa_client.get(path, headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304, path
+
+
+def test_a_file_settles_at_exactly_a_minute():
+    assert static_gate.asset_cache_control(APP_JS, age=59.9) == "no-store"
+    assert static_gate.asset_cache_control(APP_JS, age=60) == YEAR
 
 
 @pytest.mark.parametrize("accept", ["gzip", "identity"])
