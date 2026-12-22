@@ -1081,6 +1081,85 @@ def test_a_difference_line_without_its_volume_is_disclosed(reset_backend, monkey
     assert "difference_line_single_class:contract:ppa1:ppa_energy" in gap.flags
 
 
+# ── the market part of a contract grows with the market (engine check E5-08) ──
+
+SOLD_BY_DEV = {**copy.deepcopy(VF), "export_revenue_to": "asset_owner",
+               "participants": [{"id": "site", "name": "Site", "role": "offtaker"},
+                                {"id": "developer", "name": "Dev", "role": "developer"}],
+               "asset_owners": [{"asset_id": "pv", "component": "Generator", "owner": "developer"},
+                                {"asset_id": "bess", "component": "StorageUnit", "owner": "site"}]}
+
+
+def _market_contract(multi=False, **over):
+    """The PV owner's contract settled against the export price: `(network, config, hourly reference,
+    hourly weighted PV output, both per year of the case)`."""
+    from services.commercial import settlement_inputs as SI
+
+    ppa = {**PPA, "seller": "developer", "changes_dispatch": False, "reference_price": REF, **over}
+    n, cfg = _solve(_network(multi=True) if multi else _edge7(), _commercial(SOLD_BY_DEV, contracts=[ppa]),
+                    multi=multi)
+    ref = n.links_t["ic_export_price"]["export"]
+    SI.write_reference_series(n, {SI.contract_column("ppa1"): (ref.to_numpy(), REF)}, frame=SI.REF_PRICE_ATTR)
+    mwh = n.generators_t.p["pv"].to_numpy(float) * n.snapshot_weightings.objective.to_numpy(float)
+    return n, cfg, ref.to_numpy(float), mwh * 8760.0 / 168.0
+
+
+def _paid(n, cfg, **fin):
+    from services.finance.cashflow import build_operating
+    from services.finance.timeline import build_timeline
+
+    fin = _fin(annualise=True, cod_by_asset={"pv": COD}, degradation_by_asset={"pv": 0.0}, **fin)
+    case = _case(n, cfg, fin, owner="developer")
+    op = build_operating(case, build_timeline(case))
+    return case, lambda year: op.lines["contract:ppa1:ppa_energy"][op.tl.index(year)]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("index_pct", [0.0, 1.0])
+def test_a_baseload_contract_pays_the_grown_market_price(reset_backend, index_pct):
+    n, cfg, ref, _mwh = _market_contract(kind="baseload", baseload_mw=2.0, price=70.0,
+                                         indexation_pct_per_year=index_pct, base_year=2030, tenor_years=15)
+    _, paid = _paid(n, cfg)
+    q = 2.0 * n.snapshot_weightings.objective.to_numpy(float) * 8760.0 / 168.0
+    for k in (0, 9):
+        price = 70.0 * (1 + index_pct / 100) ** k
+        assert paid(2030 + k) == pytest.approx(float(((price - ref * 1.02 ** k) * q).sum()))
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("bounds", [{}, {"floor": 50.0, "cap": 60.0}, {"cap": 55.0, "share": 0.5}])
+def test_market_plus_premium_is_settled_again_in_every_year(reset_backend, bounds):
+    """Hour by hour: the premium at the contract's indexation, the market at its growth, and the floor and
+    cap, which stay as typed."""
+    n, cfg, ref, mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0,
+                                        indexation_pct_per_year=1.0, base_year=2030, tenor_years=15, **bounds)
+    case, paid = _paid(n, cfg)
+    for k in (0, 5, 14):
+        hourly = np.clip(ref * 1.02 ** k + 4.0 * 1.01 ** k, bounds.get("floor", -np.inf), bounds.get("cap", np.inf))
+        assert paid(2030 + k) == pytest.approx(float((hourly * mwh).sum()) * bounds.get("share", 1.0))
+    ln = _lines(case.templates[0])["contract:ppa1:ppa_energy"]
+    assert ln.price is None                                   # the price solver goes on refusing it
+    assert (f"ppa_bounds_not_indexed:ppa1" in case.flags) is ("cap" in bounds)
+
+
+@pytest.mark.live_solve
+def test_market_plus_premium_without_a_market_growth_rate_is_not_established(reset_backend):
+    n, cfg, _ref, _mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0, tenor_years=15)
+    esc = {c: 0.02 for c in ESCALATION_CLASSES if c != "export"}
+    case = _case(n, cfg, _fin(annualise=True, cod_by_asset={"pv": COD}, escalation=esc), owner="developer")
+    assert _lines(case.templates[0])["contract:ppa1:ppa_energy"].amount is None
+    assert "contract_market_growth_missing:ppa1" in case.flags
+
+
+@pytest.mark.live_solve
+def test_a_later_period_grows_the_market_from_the_base_year(reset_backend):
+    n, cfg, ref, mwh = _market_contract(multi=True, pricing="market_plus_premium", premium_eur_per_mwh=0.0,
+                                        tenor_years=15)
+    _, paid = _paid(n, cfg)
+    late = np.asarray(n.snapshots.get_level_values(0)) == 2040
+    assert paid(2042) == pytest.approx(float((ref * mwh)[late].sum()) * 1.02 ** 12)
+
+
 @pytest.mark.parametrize("contract,stream,sale", [
     (dict(type="ppa", seller=" Developer", buyer="Site"), "ppa_energy", True),
     (dict(type="ppa", kind="baseload", seller="developer", buyer="Site"), "ppa_energy", True),

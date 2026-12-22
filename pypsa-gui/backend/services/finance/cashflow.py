@@ -147,15 +147,17 @@ def degradation_factor(spec, k: np.ndarray) -> np.ndarray:
     return np.where(k > 0, powers(1.0 - d, np.maximum(k - 1, 0)), 0.0)
 
 
-def _two_legs(ln: TemplateLine, r: float, r_ref: float | None, dy: int) -> tuple[float, float]:
+def _two_legs(ln: TemplateLine, r: float, r_ref: float | None, dy: int, dy_ref: int
+              ) -> tuple[float, float]:
     """A difference line's two legs escalated `dy` years from its money year, before
     degradation: the price leg (price × volume) at the contract's rate `r`, the
     reference leg (the rest of the amount, −ref × volume) at the market's `r_ref`
-    (REFERENCE_CLASS). The cash is their sum; the revenue-by-stream reader shows them
+    (REFERENCE_CLASS) for `dy_ref` years: a market price is in base-year money in every
+    template, as the export price is, while a contract's price is indexed to its template's. The cash is their sum; the revenue-by-stream reader shows them
     apart (IPP tickets 01, 05)."""
     leg_p = ln.price_leg
     leg_r = ln.amount - leg_p
-    return leg_p * (1.0 + r) ** dy, leg_r * (1.0 + (r_ref or 0.0)) ** dy
+    return leg_p * (1.0 + r) ** dy, leg_r * (1.0 + (r_ref or 0.0)) ** dy_ref
 
 
 def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
@@ -207,7 +209,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if not op[i]:
                 continue
             ln = line_by_year[i].get(key)
-            if ln is None or ln.amount == 0.0:
+            if ln is None or (ln.amount == 0.0 and not ln.price_leg and not ln.amount_by_year):
                 continue
             if ln.source == "extra_asset_fom" and y < cod_year_of(case, ln.source_id, tl.cod_year):
                 continue        # a later extra's fixed O&M starts in its COD year (P5; campus-IC 04)
@@ -234,7 +236,14 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 break
             my = ln.money_year if ln.money_year is not None else money_year[i]
             leg_p = ln.price_leg
-            if leg_p is not None:
+            if ln.amount_by_year:
+                v = dict(ln.amount_by_year).get(int(y))
+                if v is None:
+                    reasons["operating"].append(f"year_not_priced:{key}:{int(y)}")
+                    ok = False
+                    break
+                arr[i] = v * f_deg[i]
+            elif leg_p is not None:
                 # Two legs in one line: the price leg at the contract's rate, the
                 # reference leg at the market's (REFERENCE_CLASS).
                 r_ref = fin.escalation.get(REFERENCE_CLASS)
@@ -242,7 +251,7 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                     reasons["operating"].append(f"escalation_missing:{REFERENCE_CLASS}:{key}")
                     ok = False
                     break
-                p_esc, r_esc = _two_legs(ln, r, r_ref, int(y) - my)
+                p_esc, r_esc = _two_legs(ln, r, r_ref, int(y) - my, int(y) - case.base_year)
                 arr[i] = (p_esc + r_esc) * f_deg[i]
                 pl, rl = legs.setdefault(key, (np.zeros(tl.n), np.zeros(tl.n)))
                 pl[i], rl[i] = p_esc * f_deg[i], r_esc * f_deg[i]

@@ -220,7 +220,7 @@ from services.finance.case import (
     ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
     TemplateLine,
 )
-from services.finance.cashflow import esc_class_for
+from services.finance.cashflow import REFERENCE_CLASS, esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
@@ -392,17 +392,28 @@ def _indexed_price(c, year: int) -> float | None:
     return _K.indexed(c.price, c.indexation_pct_per_year, c.base_year, year)
 
 
+def _settles_against_market(c) -> bool:
+    """A financial or baseload PPA: its energy line is (price − ref) × q."""
+    return getattr(c, "type", None) == "ppa" and (_K.is_financial_ppa(c) or c.kind == "baseload")
+
+
+def _is_market_plus_premium(c) -> bool:
+    return getattr(c, "type", None) == "ppa" and getattr(c, "pricing", "fixed") == "market_plus_premium"
+
+
 def _is_difference_contract(c) -> bool:
-    """A financial PPA or a CfD: its lines settle (price − ref) × q (IPP ticket 01)."""
-    return c is not None and (getattr(c, "type", None) == "cfd" or _K.is_financial_ppa(c))
+    """A contract whose lines hold the market price: it grows with the market, the rest of the
+    line with the contract (IPP ticket 01; baseload and market plus premium, E5-08)."""
+    return c is not None and (getattr(c, "type", None) == "cfd" or _settles_against_market(c)
+                              or _is_market_plus_premium(c))
 
 
 def _difference_price(c, stream_p2: str, year: int) -> float | None:
     """The strike or price of a DIFFERENCE line ((price − ref) × q; IPP ticket 01): a
-    financial PPA's energy line or a CfD's difference, indexed to the money year. None
-    for any other line."""
+    financial or baseload PPA's energy line or a CfD's difference, indexed to the money
+    year. None for any other line."""
     t = getattr(c, "type", None)
-    if stream_p2 == "ppa_energy" and _K.is_financial_ppa(c):
+    if stream_p2 == "ppa_energy" and _settles_against_market(c):
         return _K.indexed(c.price, c.indexation_pct_per_year, c.base_year, year)
     if t == "cfd" and stream_p2 == "cfd_difference":
         return _K.indexed(c.strike, c.indexation_pct_per_year, c.base_year, year)
@@ -568,8 +579,10 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                     owner: str, owned: set[tuple[str, str]], owner_gens: set[str],
                     contracts: dict, fin, gen: dict[str, float | None],
                     site_gens: list[str], gen_links: list[str],
-                    flags: list[str]) -> list[TemplateLine]:
-    """The owner's template lines of one period. Money years (review B4):
+                    flags: list[str], premium_years: dict | None = None) -> list[TemplateLine]:
+    """The owner's template lines of one period. `premium_years` is
+    `billing.market_premium_years`' result, None without a market growth rate.
+    Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
     prices to it); every other line is in the BASE year (P2 does not escalate
     tariffs, connection fees, export prices or costs between periods)."""
@@ -580,13 +593,12 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
         base = dict(stream=a.stream, esc_class=a.esc_class, tariff_item=a.tariff_item,
                     counterparty=a.counterparty, source=a.source, source_id=a.source_id,
                     period=k)
-        if a.contract_id is not None and _is_difference_contract(contracts.get(a.contract_id)) \
-                and (a.source != "contract" or a.qty is None):
+        c = contracts.get(a.contract_id) if a.contract_id is not None else None
+        if _is_difference_contract(c) and (a.source != "contract" or a.qty is None):
             # Its volume did not reach the line (an allocation split, an unknown leg): the
             # whole difference escalates in one class (gatekeeper, #461; disclosed).
             flags.append(f"difference_line_single_class:{key}")
         if a.source == "contract":
-            c = contracts.get(a.contract_id)
             linked, asset, on_owner = _contract_link(c, owner_gens)
             amount = a.amount
             if linked and asset is None:
@@ -606,8 +618,22 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 # need the volume; without it the line keeps no price (never a wrong
                 # scaling).
                 price, qty = (diff, a.qty) if a.qty is not None else (None, None)
+            by_year: tuple[tuple[int, float], ...] = ()
+            if stream_p2 == "ppa_energy" and _is_market_plus_premium(c) and amount is not None and a.qty:
+                if premium_years is None:
+                    flags.append(f"contract_market_growth_missing:{c.id}")
+                    amount = None
+                else:
+                    # Owner-signed as the settled volume is.
+                    by_year = tuple((y, math.copysign(1.0, a.qty) * v) for y, v in
+                                    sorted(premium_years.get((c.id, None if k == "_" else int(k)), {}).items()))
+                    if c.floor is not None or c.cap is not None:
+                        flags.append(f"ppa_bounds_not_indexed:{c.id}")
+                    if not by_year:
+                        amount = None
             lines.append(TemplateLine(
-                key=key, amount=amount, contract_id=a.contract_id, degrades_with=asset,
+                key=key, amount=amount, amount_by_year=by_year,
+                contract_id=a.contract_id, degrades_with=asset,
                 indexation=None if pct is None else float(pct) / 100.0,
                 tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
                 price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
@@ -2081,10 +2107,7 @@ def _scale(lines, f: float, monthly: dict[str, float | None] | None = None
     out = []
     for ln in lines:
         fx = monthly[ln.tariff_item] if ln.tariff_item in monthly else f
-        amount = None if (ln.amount is None or fx is None) else ln.amount * fx
-        # A difference line's volume scales with its amount (IPP ticket 01).
-        qty = None if (ln.price_qty_mwh is None or fx is None) else ln.price_qty_mwh * fx
-        out.append(dataclasses.replace(ln, amount=amount, price_qty_mwh=qty))
+        out.append(ln.scaled(fx))
     return tuple(out)
 
 
@@ -2601,6 +2624,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     battery cycle-life curve `degradation.apply` sets each cycling battery's
     life from; None leaves every stated life as it is, with no degradation
     report and no cycling flag (a degradation-free basis)."""
+    from services.results.billing import market_premium_years
     from services.results.value_flows import value_flow_ledger
 
     try:
@@ -2686,6 +2710,11 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         site_total[_key(p)] = _site_generation(n, parsed, result_df, m)
     accs: dict[str, dict[str, _Acc]] = {}
     actual: dict[str, list[TemplateLine]] = {}
+    growth = fin.escalation.get(REFERENCE_CLASS)
+    last = fin.financial_close.year + len(fin.capex_phasing) + (fin.analysis_years or 0)
+    premium_years = None if growth is None else market_premium_years(
+        n, parsed, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
+        base_year=base_year, market_growth=growth)
     for p in periods:
         k = _key(p)
         accs[k] = _owner_lines(ledger, inputs, owner, k, flags, contracts=contracts,
@@ -2694,7 +2723,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
-                                    flags=flags)
+                                    flags=flags, premium_years=premium_years)
     if side_only:
         return _Side(inputs=inputs, accs=accs, actual=actual)
 
@@ -2912,6 +2941,9 @@ def _canon(o):
         # A line that is no sale under a contract (E5-01) keeps its hash.
         if isinstance(o, TemplateLine) and not o.sale:
             del out["sale"]
+        # A line that grows at a rate (E5-08) keeps its hash.
+        if isinstance(o, TemplateLine) and o.amount_by_year == ():
+            del out["amount_by_year"]
         return out
     if hasattr(o, "model_dump"):
         return _canon(o.model_dump(mode="json"))

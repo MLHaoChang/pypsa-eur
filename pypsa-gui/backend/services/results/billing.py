@@ -31,7 +31,7 @@ Pure service: imports neither routers nor `solver_service`.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any, Callable
 
 import numpy as np
@@ -145,11 +145,48 @@ def _refuse_double_count(contract, split_dischargers: dict) -> None:
                                f"discharger {split_dischargers[both[0]]!r}; name one")
 
 
-def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
-    """Every contract's lines, per investment period, and the flags of the
-    contracts that could not settle (`contract_not_settled:<id>:<reason>`)."""
-    if not cfg.contracts:
-        return [], []
+def market_premium_years(n, cfg, *, result_df, years, base_year: int, market_growth: float
+                         ) -> dict[tuple[str, int | None], dict[int, float]]:
+    """{(contract, period): {year: amount}} of each market-plus-premium PPA's energy line, the
+    period's hours settled again (`contracts.settle`) for each of `years`: the reference price
+    grown at `market_growth` from `base_year`, as the export price is; the premium at the
+    contract's indexation; the floor and cap as typed (they are not indexed). A contract that
+    cannot be settled is left out."""
+    wanted = [c for c in cfg.contracts if c.type == "ppa" and c.pricing == "market_plus_premium"]
+    if not wanted or not years:
+        return {}
+    pq = physical_quantities(n, cfg, result_df=result_df)
+    pq["result_df"] = result_df
+    out: dict[tuple[str, int | None], dict[int, float]] = {}
+    for p, _sel, inputs in _settlement_periods(n, cfg, pq):
+        modelled = _K.modelled_year(inputs)
+        for c in wanted:
+            series, flags = inputs.references.get(c.id, (None, []))
+            if series is None:
+                continue
+            premium = _K.indexed(c.premium_eur_per_mwh, c.indexation_pct_per_year, c.base_year, modelled)
+            got = {}
+            for y in years:
+                grown = {**inputs.references,
+                         c.id: (series * (1.0 + market_growth) ** (y - base_year), flags)}
+                terms = c.model_copy(update={
+                    "indexation_pct_per_year": 0.0,
+                    "premium_eur_per_mwh": _K.indexed(premium, c.indexation_pct_per_year, modelled, y)})
+                try:
+                    lines = _K.settle(terms, replace(inputs, references=grown))
+                except _K.ContractError:
+                    break
+                amount = next((ln.amount for ln in lines if ln.value_stream == "ppa_energy"), None)
+                if amount is None:
+                    break
+                got[int(y)] = float(amount)
+            else:
+                out[c.id, p] = got
+    return out
+
+
+def _settlement_periods(n, cfg, pq: dict):
+    """`(period, its snapshots, its settlement inputs)` for each modelled period."""
     iv = pq["intervals"]
     multi = isinstance(n.snapshots, pd.MultiIndex)
     periods = list(n.snapshots.get_level_values(0).unique()) if multi else [None]
@@ -166,19 +203,6 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
     site_links = _lp.site_link_generation(
         n, cfg, lambda k: pq["result_df"](n, "links_t", f"p{k}", "lopf"))
     load_bus = n.loads["bus"].astype(str).to_dict() if not n.loads.empty else {}
-    ppa_rec = n.meta.get(_lp.META_PPA) or {}
-    ppa_frame = n.generators_t.get(_lp.PPA_PRICE_ATTR) if hasattr(n.generators_t, "get") \
-        else None
-    # The committed price stands for a PPA only while it is still a dispatch
-    # PPA AND the record's hash is the config's (review F3).
-    from services.commercial import hashing as _H
-
-    current = {c.id for c in _lp.dispatch_ppas(cfg)}
-    committed_ids = current if ppa_rec and ppa_rec.get("hash") == _lp.ppa_dispatch_hash(
-        cfg, _H.version_of(ppa_rec)) else set()
-    old_share = _lp.ppa_priced_without_share(cfg, n.meta.get(_lp.META_LINKS))
-    lines: list[_K.Line] = []
-    flags: list[str] = []
     for p in periods:
         sel = (np.asarray(n.snapshots.get_level_values(0)) == p) if multi \
             else np.ones(len(n.snapshots), bool)
@@ -209,9 +233,33 @@ def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
             link_output=cut_frame(raw["link_output"]),
             site_party=cfg.site_party, site_generators=site,
             site_link_generation=cut_frame(site_links) if not site_links.empty else None)
+        yield (None if p is None else int(p)), sel, inputs
+
+
+def settlement_lines(n, cfg, pq: dict) -> tuple[list[_K.Line], list[str]]:
+    """Every contract's lines, per investment period, and the flags of the
+    contracts that could not settle (`contract_not_settled:<id>:<reason>`)."""
+    if not cfg.contracts:
+        return [], []
+    w_all = n.snapshot_weightings.objective.to_numpy(dtype=float)
+    split_dischargers = _raw_frames(n, pq["result_df"])["split_dischargers"]
+    ppa_rec = n.meta.get(_lp.META_PPA) or {}
+    ppa_frame = n.generators_t.get(_lp.PPA_PRICE_ATTR) if hasattr(n.generators_t, "get") \
+        else None
+    # The committed price stands for a PPA only while it is still a dispatch
+    # PPA AND the record's hash is the config's (review F3).
+    from services.commercial import hashing as _H
+
+    current = {c.id for c in _lp.dispatch_ppas(cfg)}
+    committed_ids = current if ppa_rec and ppa_rec.get("hash") == _lp.ppa_dispatch_hash(
+        cfg, _H.version_of(ppa_rec)) else set()
+    old_share = _lp.ppa_priced_without_share(cfg, n.meta.get(_lp.META_LINKS))
+    lines: list[_K.Line] = []
+    flags: list[str] = []
+    for _p, sel, inputs in _settlement_periods(n, cfg, pq):
         for c in cfg.contracts:
             try:
-                _refuse_double_count(c, raw["split_dischargers"])
+                _refuse_double_count(c, split_dischargers)
                 got = _K.settle(c, inputs)
             except _K.ContractError as exc:
                 flags.append(f"contract_not_settled:{c.id}:{str(exc)[:160]}")

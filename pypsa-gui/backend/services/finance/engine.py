@@ -595,7 +595,7 @@ def solve_ppa(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out
-    lines = [ln for ln in lines if ln.amount != 0.0]           # a zero line is inert
+    lines = [ln for ln in lines if ln.amount != 0.0 or ln.price_leg]   # a zero line is inert
     if not lines:
         out["solve_ppa_status"] = "solve_ppa_contract_not_found"
         return out

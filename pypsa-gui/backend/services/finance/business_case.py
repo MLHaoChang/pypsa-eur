@@ -229,6 +229,13 @@ def _volume_line(ln: LineItem, at: str = "volume_class") -> bool:
     raise VolumeFactorUnclassified(f"linked:{kind}")
 
 
+def _scaled_line(ln: TemplateLine, f: float) -> TemplateLine:
+    """The line × `f` in all its parts; not established when one overflows."""
+    out = ln.scaled(f)
+    parts = [out.amount, out.price_qty_mwh, *(v for _y, v in out.amount_by_year)]
+    return out if all(v is None or math.isfinite(v) for v in parts) else ln.scaled(None)
+
+
 def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
     """An IC row in a year whose volume factor is `f` < 1 (ruling 6)."""
     cls = STREAM_VOLUME_CLASS.get(ln.stream, "undetermined")
@@ -236,15 +243,10 @@ def _ic_scaled(ln: TemplateLine, f: float) -> TemplateLine:
         return ln
     q = ln.price_qty_mwh
     if cls == "scale":
-        # A difference line's quantity is scaled with it, so both legs move together.
-        return dataclasses.replace(
-            ln,
-            amount=_finite(ln.amount * f),
-            price_qty_mwh=None if q is None else _finite(q * f),
-        )
+        return _scaled_line(ln, f)
     # A zero row passes; a difference line nets to zero only in its money year, so its
     # quantity must be zero too.
-    if ln.amount == 0.0 and not q:
+    if ln.amount == 0.0 and not q and not ln.amount_by_year:
         return ln
     raise VolumeFactorUnclassified(ln.stream)
 
@@ -485,12 +487,12 @@ def _drops(
 def _dropped(ln: TemplateLine, f: float | None) -> TemplateLine | None:
     """`ln` less the dropped share `f`: gone at 1, not established at None."""
     if f is None:
-        return dataclasses.replace(ln, amount=None)
+        return ln.scaled(None)
     if f >= 1.0:
         return None
     if ln.amount is None:
         return ln
-    return dataclasses.replace(ln, amount=_finite(ln.amount * (1.0 - f)))
+    return _scaled_line(ln, 1.0 - f)
 
 
 def _locked(ic: FinanceCase, tl: Timeline, drops: dict) -> tuple[LockedRow, ...]:

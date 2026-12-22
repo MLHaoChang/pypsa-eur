@@ -22,7 +22,7 @@ import numpy as np
 #: The rows, in display order, with the labels the results view shows (UX, 2026-10-21).
 ROWS: tuple[str, ...] = ("ppa", "merchant", "cfd", "grid_imports", "om", "other")
 LABELS: dict[str, str] = {
-    "ppa": "PPA sales (PPA price × contracted share × generation)",
+    "ppa": "PPA sales (contract price × contracted energy; market price included when the contract pays it)",
     "merchant": "Market sales (market price × the rest)",
     "cfd": "CfD top-up or payback",
     "grid_imports": "Grid imports and network charges",

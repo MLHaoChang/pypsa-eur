@@ -103,6 +103,20 @@ class TemplateLine:
         pair and the settlement of a sale. The LCOE and the lifecycle cost both skip it."""
         return self.source == DEGRADATION_SOURCE or self.sale
 
+    # The line's amount in each operating year, `(year, amount)`, already grown and before
+    # degradation (E5-08): a market-plus-premium contract, whose floor and cap bind hour by
+    # hour, so no growth rate turns one year's sum into another's. Empty = `amount` grows.
+    amount_by_year: tuple[tuple[int, float], ...] = ()
+
+    def scaled(self, f: float | None) -> "TemplateLine":
+        """The line × `f` in all its parts; None = not established."""
+        if f is None or self.amount is None:
+            return dataclasses.replace(self, amount=None, amount_by_year=(), price_qty_mwh=None)
+        return dataclasses.replace(
+            self, amount=self.amount * f,
+            price_qty_mwh=None if self.price_qty_mwh is None else self.price_qty_mwh * f,
+            amount_by_year=tuple((y, v * f) for y, v in self.amount_by_year))
+
     @property
     def price_leg(self) -> float | None:
         """A difference line's price leg, price × price_qty_mwh; None for any other line."""
