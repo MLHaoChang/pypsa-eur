@@ -70,3 +70,8 @@ tests/test_copt_assurance.py  PASS  26p 0f  40s
 tests/test_contingency_dispatch.py  PASS  105p 0f  81s
 tests/test_cost_breakdown_lifetime_capex.py  PASS  15p 0f  38s
 tests/test_cost_totals_contract.py  PASS  5p 0f  32s
+tests/test_dc21_mix_mutant_kills.py  PASS  44p 0f  21s
+tests/test_dc21_removed_names.py  PASS  9p 0f  18s
+tests/test_dc72_2d_maintenance_note.py  PASS  11p 0f  14s
+tests/test_dc21_gka64_paths.py  PASS  12p 0f  48s
+tests/test_dc72b_chat_copt_disclosure.py  PASS  12p 0f  21s
