@@ -187,6 +187,26 @@ def test_breaker_figures_carried_over_to_low_voltage_and_transfer_switches_say_s
         assert ("carried over" in row[field]["note"]) is carried
 
 
+def test_the_carried_over_note_names_the_kind_and_stays_on_the_breaker_figures():
+    low, moved = one(tie(kind="tie", from_bus="LV-A", to_bus="LV-B")), one(transfer())
+    assert low["repair_time_h"]["note"].endswith("this low-voltage switch")
+    assert moved["repair_time_h"]["note"].endswith("this transfer switch")
+    for field in ("switching_time_s", "monitored_share"):
+        assert "carried over" not in low[field]["note"]
+
+
+@pytest.mark.parametrize("kv, carried", [(1.0, True), (1.1, False)])
+def test_low_voltage_ends_at_one_kilovolt(kv, carried):
+    row = check({"BC-20": tie()}, buses={"MV-A": kv, "MV-B": kv}).switches["BC-20"]
+    assert ("carried over" in row["repair_time_h"]["note"]) is carried
+
+
+@pytest.mark.parametrize("n, more", [(4, False), (5, True)])
+def test_unknown_fields_are_all_named_or_marked_as_cut(n, more):
+    msg = refused("k3", switches={"BC-20": tie(**{f"k{i}": 1 for i in range(n)})})
+    assert ("..." in msg) is more
+
+
 def test_the_library_failure_data_are_those_of_the_reliability_library():
     path = Path(__file__).parents[2] / "pypsa-gui/backend/services/adequacy/bop.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
