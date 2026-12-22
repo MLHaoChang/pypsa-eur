@@ -19,6 +19,9 @@
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: none)
 #   PREMERGE_REPO    GitHub repo whose check runs are read (default: {{REPO}})
+#   PREMERGE_REVIEWER_LOGINS  required: GitHub logins whose verdict comments
+#                    count, separated by spaces; without it no verdict is read
+#                    and the PR is blocked
 
 set -euo pipefail
 

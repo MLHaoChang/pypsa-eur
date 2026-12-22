@@ -22,14 +22,11 @@ def _load(path):
     return module
 
 
-def _verdicts(comments, logins=None, raw=None, directory=LIVE):
-    env = os.environ.copy()
-    env.pop('PREMERGE_REVIEWER_LOGINS', None)
-    if logins is not None:
-        env['PREMERGE_REVIEWER_LOGINS'] = logins
+def _verdicts(comments, logins='gk ux', raw=None, directory=LIVE, check=True):
+    env = {**os.environ, 'PREMERGE_REVIEWER_LOGINS': logins}
     return subprocess.run([sys.executable, str(directory / 'verdicts.py')],
                           input=raw if raw is not None else '\n'.join(json.dumps(c) for c in comments),
-                          text=True, capture_output=True, env=env, check=True)
+                          text=True, capture_output=True, env=env, check=check)
 
 
 @pytest.mark.parametrize('directory', [LIVE, TEMPLATE], ids=['live', 'template'])
@@ -49,21 +46,32 @@ def test_first_nonempty_line_is_the_only_verdict(directory):
     f'Report\nNotes\nUX NOT OK @{SHA}: copied\nEnd',
 ])
 def test_reported_or_quoted_verdict_is_diagnosed_not_counted(body):
-    got = _verdicts([{'login': 'reporter', 'body': body}])
+    got = _verdicts([{'login': 'reporter', 'body': body}], logins='reporter')
     assert got.stdout == ''
     assert 'reporter' in got.stderr
     line = next(line for line in body.splitlines() if 'OK @' in line)
     assert line[:60] in got.stderr
 
 
-def test_optional_login_filter_is_off_by_default():
-    comment = {'login': 'shared-user', 'body': f'GK OK @{SHA}: checked'}
-    assert _verdicts([comment]).stdout == f'GK\tOK\t{SHA}\n'
-    got = _verdicts([comment], logins='gk-bot ux-bot')
+@pytest.mark.parametrize('directory', [LIVE, TEMPLATE], ids=['live', 'template'])
+@pytest.mark.parametrize('login, counts', [
+    ('gk-bot', True), ('GK-Bot', True),  # GitHub logins ignore case
+    ('gk-bot2', False), ('gk', False), ('someone', False), (None, False),
+])
+def test_only_configured_logins_count(directory, login, counts):
+    got = _verdicts([{'login': login, 'body': f'GK OK @{SHA}: checked'}],
+                    logins='ux-bot gk-bot none', directory=directory)
+    assert got.stdout == (f'GK\tOK\t{SHA}\n' if counts else '')
+    assert ('skipped verdict by' in got.stderr) is not counts
+
+
+@pytest.mark.parametrize('directory', [LIVE, TEMPLATE], ids=['live', 'template'])
+def test_no_configured_login_is_an_error(directory):
+    comment = {'login': 'someone', 'body': f'GK OK @{SHA}: checked'}
+    got = _verdicts([comment], logins=' ', directory=directory, check=False)
+    assert got.returncode == 2
     assert got.stdout == ''
-    assert 'shared-user' in got.stderr
-    comment['login'] = 'gk-bot'
-    assert _verdicts([comment], logins='gk-bot ux-bot').stdout == f'GK\tOK\t{SHA}\n'
+    assert 'PREMERGE_REVIEWER_LOGINS' in got.stderr
 
 
 def test_bad_json_does_not_discard_later_comments():

@@ -29,6 +29,9 @@
 #                    waive a required review; the waiver is printed
 #   PREMERGE_REPO    GitHub repo whose check runs are read
 #                    (default: MLHaoChang/pypsa-eur)
+#   PREMERGE_REVIEWER_LOGINS  GitHub logins whose verdict comments count,
+#                    separated by spaces (default: the owner in PREMERGE_REPO;
+#                    set but blank is an error, never "any login")
 #   PREMERGE_TEMPLATE_SYNC  "skip" to pass a live coordination-file change
 #                    that is project-specific and needs no template change
 #   PREMERGE_VITEST  command that runs frontend tests, given test files
@@ -427,7 +430,8 @@ verdict_carries() { # verdict_carries <full-sha>: succeeds when only clean maste
 
 if verdicts=$(command -v gh >/dev/null &&
   gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
-    --jq '.[] | {login: .user.login, body: .body}' | python3 "$(dirname "$0")/verdicts.py"); then
+    --jq '.[] | {login: .user.login, body: .body}' \
+    | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
   for who in GK UX; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
