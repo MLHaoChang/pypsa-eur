@@ -1104,12 +1104,12 @@ def _market_contract(multi=False, **over):
     return n, cfg, ref.to_numpy(float), mwh * 8760.0 / 168.0
 
 
-def _paid(n, cfg, **fin):
+def _paid(n, cfg, owner="developer", **fin):
     from services.finance.cashflow import build_operating
     from services.finance.timeline import build_timeline
 
-    fin = _fin(annualise=True, cod_by_asset={"pv": COD}, degradation_by_asset={"pv": 0.0}, **fin)
-    case = _case(n, cfg, fin, owner="developer")
+    fin = _fin(annualise=True, cod_by_asset={"pv": COD, "bess": COD}, degradation_by_asset={"pv": 0.0}, **fin)
+    case = _case(n, cfg, fin, owner=owner)
     op = build_operating(case, build_timeline(case))
     return case, lambda year: op.lines["contract:ppa1:ppa_energy"][op.tl.index(year)]
 
@@ -1140,6 +1140,16 @@ def test_market_plus_premium_is_settled_again_in_every_year(reset_backend, bound
     ln = _lines(case.templates[0])["contract:ppa1:ppa_energy"]
     assert ln.price is None                                   # the price solver goes on refusing it
     assert ("ppa_bounds_not_indexed:ppa1" in case.flags) is ("cap" in bounds)
+
+
+@pytest.mark.live_solve
+def test_the_buyer_of_a_market_plus_premium_contract_pays_what_the_seller_gets(reset_backend):
+    n, cfg, ref, mwh = _market_contract(pricing="market_plus_premium", premium_eur_per_mwh=4.0, tenor_years=15)
+    _, got = _paid(n, cfg)
+    _, paid = _paid(n, cfg, owner="site")
+    for year in (2030, 2039):
+        assert got(year) > 0
+        assert paid(year) == pytest.approx(-got(year))
 
 
 @pytest.mark.live_solve

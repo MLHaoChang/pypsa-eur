@@ -240,3 +240,49 @@ def test_a_scaled_line_scales_every_part():
 def test_the_price_solver_refuses_a_line_with_yearly_amounts():
     out = solve_ppa(_case((_yearly(),), solve=SolvePpa(target_irr=0.08, target_year=YEARS)), layers=LAYER)
     assert out["solve_ppa_status"] == "solve_ppa_price_unknown"
+
+
+def test_yearly_amounts_age_with_the_plant():
+    ln = _yearly(degrades_with="pv")
+    case = _case((ln,))
+    case = dataclasses.replace(case, inputs=case.inputs.model_copy(update={"degradation_by_asset": {"pv": 0.01}}))
+    paid = run_case(case, layers=LAYER).op.lines[ln.key]
+    assert list(paid[[1, 2, 11]]) == pytest.approx([100.0, 101.0 * 0.99, 110.0 * 0.99**10])
+
+
+def test_a_yearly_line_that_nets_to_zero_in_the_modelled_year_is_paid_in_the_others():
+    ln = dataclasses.replace(_yearly(), amount=0.0)
+    paid = run_case(_case((ln,)), layers=LAYER).op.lines[ln.key]
+    assert list(paid[1:4]) == pytest.approx([100.0, 101.0, 102.0])
+
+
+def test_a_zero_line_needs_no_growth_rate():
+    zero = TemplateLine("bill:x", "energy_import", 0.0, "fuel")
+    op = run_case(_case((*_physical(), zero)), layers=LAYER).op
+    assert not op.reasons["operating"] and not op.lines["bill:x"].any()
+
+
+def test_a_fixed_price_with_its_volume_needs_no_market_growth_rate():
+    q = SHARE * GEN
+    ln = dataclasses.replace(_financial()[0], amount=P * q)
+    case = _case((ln,))
+    esc = {k: v for k, v in case.inputs.escalation.items() if k != "export"}
+    case = dataclasses.replace(case, inputs=case.inputs.model_copy(update={"escalation": esc}))
+    assert run_case(case, layers=LAYER).op.lines[ln.key][2] == pytest.approx(P * q * 1.02)
+
+
+def _solved(lines):
+    return solve_ppa(_case(lines, solve=SolvePpa(target_irr=0.08, target_year=YEARS)), layers=LAYER)
+
+
+def test_the_price_solver_solves_a_contract_that_cancels_in_the_modelled_year():
+    even = dataclasses.replace(_financial()[0], amount=0.0, price=REF)
+    want, got = _solved(_financial()), _solved((even, _financial()[1]))
+    assert got["solve_ppa_status"] == want["solve_ppa_status"]
+    assert want["solved_ppa_price"] is not None
+    assert got["solved_ppa_price"] == pytest.approx(want["solved_ppa_price"], rel=1e-6)
+
+
+def test_the_price_solver_passes_over_a_line_that_pays_nothing():
+    nothing = TemplateLine("contract:c1:fee", "ppa_settlement", 0.0, CONTRACT_CLASS, contract_id="c1")
+    assert _solved((*_physical(), nothing)) == _solved(_physical())
