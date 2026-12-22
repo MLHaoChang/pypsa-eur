@@ -108,6 +108,19 @@ def test_a_refused_import_basis_is_named_and_the_export_data_serve_the_pair():
     rows, refused = _rows(_site(exp=(0.002, 12.0), import_basis="EAF"))
     assert rows == [("exp", BOTH)]
     assert [r["name"] for r in refused] == ["imp"]
+    # The refused data are no second data set of the connection.
+    [c] = S.class_b_scan(_site(exp=(0.002, 12.0), import_basis="EAF"))[0]
+    assert C.data_of_text(c["meta"]) == ""
+
+
+def test_the_data_of_a_link_not_in_service_do_not_speak_for_the_pair():
+    n = _site(exp=(0.002, 12.0))
+    n.links.at["imp", "p_nom"] = 0.0
+    assert _rows(n)[0] == [("exp", BOTH)]
+
+
+def test_two_links_without_a_repair_time_have_the_same_data():
+    assert _rows(_site(imp=(0.002, NAN), exp=(0.002, NAN)))[0] == [("imp", BOTH)]
 
 
 def test_different_data_keep_two_rows_that_say_they_are_one_connection():
@@ -183,6 +196,15 @@ def test_a_blank_link_beside_a_stated_connection_is_named():
     [c] = S.class_b_scan(n)[0]
     assert _closed(n, c) == ["imp", "imp2"]
     assert c["meta"]["connection_notes"] == [said.format("exp", "imp and imp2", "exp")]
+
+
+def test_a_blank_link_beside_a_stated_connection_without_an_import_says_nothing():
+    n = _state_connection(_site(), exp=None)
+    _parallel_import(n)
+    n.links.at["imp2", "physical_connection"] = "A"
+    n.links["eh_role"] = ""
+    found, notes = C.connections(n)
+    assert found["imp"].links == ("imp", "imp2") and notes == {}
 
 
 def test_every_link_with_the_same_text_goes_out_together():
