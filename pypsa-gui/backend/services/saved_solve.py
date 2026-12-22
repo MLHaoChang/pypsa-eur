@@ -15,15 +15,21 @@ the study's results, in a file of its own so the study's manifest is untouched.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 from fastapi import HTTPException
 
 from services.provenance_graph import runs
 from services.provenance_graph.runs import SavedRun
 
+logger = logging.getLogger(__name__)
+
 #: Beside a study run's results: ``{state, reason, network, network_sha256, solved}``.
 CHECK_FILE = "solve_check.json"
+#: The longest text a check file may hold: a path, a reason or a digest.
+_LONGEST = 4096
 #: A study whose source was used before this check existed.
 UNCHECKED = "its dispatch was taken before solves were checked"
 #: A study whose source network no longer exists, so its verdict cannot be checked again.
@@ -69,8 +75,11 @@ def require(project_dir, name: str = "") -> SavedRun:
         run = runs.saved_run_state(project_dir, name)
     except StepStale as exc:
         raise moved(name) from exc
-    except (OSError, ValueError) as exc:
-        # An unreadable project file or sidecar: nothing vouches for the dispatch (fail closed, ADR-0001).
+    except Exception as exc:  # noqa: BLE001
+        # An unreadable project file or sidecar, whatever its shape: nothing vouches for the dispatch (ADR-0001).
+        logger.warning(
+            "saved project %s could not be judged", project_dir, exc_info=True
+        )
         raise out_of_date(name, runs.UNREADABLE) from exc
     if run.state == "out_of_date":
         raise out_of_date(name, run.reason)
@@ -101,14 +110,35 @@ def write_check(run_dir, run: SavedRun, network) -> None:
 
 
 def read_check(run_dir) -> dict | None:
-    """The run's recorded check; None when it has none (made before solves were checked) or it does not parse."""
+    """The run's recorded check; None when it has none (made before solves were checked) or it is not one this
+    app writes: the file may have come in a project bundle."""
     try:
         data = json.loads((Path(run_dir) / CHECK_FILE).read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
-    return (
-        data if isinstance(data, dict) and isinstance(data.get("state"), str) else None
+
+    def text(value) -> bool:
+        return isinstance(value, str) and len(value) <= _LONGEST
+
+    if not isinstance(data, dict):
+        return None
+    solved = data.get("solved")
+    whole = (
+        data.get("state") in get_args(get_type_hints(SavedRun)["state"])
+        and (data.get("reason") is None or text(data["reason"]))
+        and text(data.get("network"))
+        and text(data.get("network_sha256"))
+        and (
+            solved is None
+            or (
+                isinstance(solved, list)
+                and len(solved) == 2
+                and text(solved[0])
+                and (solved[1] is None or text(solved[1]))
+            )
+        )
     )
+    return data if whole else None
 
 
 def same_solve(check: dict, network) -> bool:

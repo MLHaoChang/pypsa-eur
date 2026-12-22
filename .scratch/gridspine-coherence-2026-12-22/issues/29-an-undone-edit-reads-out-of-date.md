@@ -3,7 +3,7 @@
 
 # 29 Undoing an edit still reads out of date when the asset has others in its class
 
-Status: needs-triage
+Status: ready-for-agent
 Size: S
 Review: GK B
 Source: found while building issue 01 (2026-12-22)
@@ -16,11 +16,13 @@ The edit route removes and re-adds the row, so an edited asset moves to the end 
 - The app's own "out of date" label already does this.
 - Since issue 01, the planning study and the campus study refuse such a project until it is solved again. That may touch condition C9 of issue 01, "No false refusals", which names an edit undone as accepted.
 
-## Options
+- It is wider than an undone edit: with three loads in the project, sending `dc_load` its unchanged value through the edit route and saving already reads out of date (app gatekeeper, 2026-12-22, on #3081).
 
-- Keep the row's place in the edit route. No fingerprint recipe changes.
-- Make the next recipe independent of row order. It needs the FP-OLD-1 path for older solves.
+## Fix
+
+Keep the row's place in the edit route. No fingerprint recipe changes (chosen by the app gatekeeper over a recipe that ignores row order).
 
 ## Acceptance
 
 - [ ] With several assets in the class, edit, undo, save: the solve reads current and both studies accept it (red on master)
+- [ ] With three loads, an unchanged value sent through the edit route, then a save: the solve reads current (red on master)

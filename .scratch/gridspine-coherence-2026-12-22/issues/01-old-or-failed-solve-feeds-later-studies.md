@@ -3,7 +3,7 @@
 
 # 01 A kept or failed solve feeds the planning and campus studies, which then read current
 
-Status: ready-for-agent
+Status: ready-for-agent (PR 1 is #3081; stays open until PR 2 and issue 29 have merged)
 Size: M
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -117,3 +117,5 @@ It also asked that every static result column a solve clears or rewrites is put 
 > **Rulings**
 > - A standalone power flow that raises drops the last record: accepted as a named exception, because it may already have written part of its result. Keep it under Known limits.
 > - PR 1 / PR 2 split: showing the "not verified" mark (the rest of C5, and GK B's C8) may wait for PR 2. The issue stays open until then.
+
+**2026-12-22 · Verdict on #3081, app half, session_01G7qCujS8GrGXiemk4e3GT3 (summary; the full text is issuecomment-7945383524).** Three asks: results withhold a partly written run without an edit marker; `saved_solve.require` and `same_solve` fail closed on every unreadable project file; issue 29 must merge before this issue closes. Accepted: an undone edit may read out of date in PR 1 (C9, issue 29), `get_cuts` stays ungated (its earlier conditions are withdrawn), C8 goes to PR 2.

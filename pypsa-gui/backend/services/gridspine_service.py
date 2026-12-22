@@ -247,16 +247,15 @@ def check_dispatch_source(config: StudyConfig, name: str = ""):
         fix="Run that study again, then take its dispatch.")
     check = saved_solve.read_check(src)
     if check is not None:
-        network = Path(str(check.get("network")))
-        solved = check.get("solved")
-        found = SavedRun(check["state"], check.get("reason"), str(check.get("network_sha256")),
-                         tuple(solved) if solved else None)
-        if network.is_file():
+        solved = check["solved"]
+        found = SavedRun(check["state"], check["reason"], check["network_sha256"], tuple(solved) if solved else None)
+        network = _project_network(src, check["network"])
+        if network is not None and network.is_file():
             if not saved_solve.same_solve(check, network):
                 raise changed
-        elif found.state == "current":
+        elif found.state != "unknown":
             found = replace(found, state="unknown", reason=saved_solve.GONE)
-        return found, network
+        return found, network or Path(check["network"])
     record, _reason = _read_run_record(src)
     sources = record["sources"] if record is not None else {}
     if record is not None and not {"from_network", "from_dispatch"} & set(sources):
@@ -265,6 +264,22 @@ def check_dispatch_source(config: StudyConfig, name: str = ""):
             "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
         raise changed
     return SavedRun("unknown", saved_solve.UNCHECKED, ""), src
+
+
+def _project_network(run_dir, named: str) -> Path | None:
+    """The saved network a run's check names, as the path of a project beside the run's own (in its organization);
+    None for any other path. The check may have come in a project bundle, so the text itself is never opened:
+    spellings are compared, as in `_authorized_dispatch_dir`."""
+    from db.session import SessionLocal
+
+    target, run = _normalized(named), _normalized(run_dir)
+    with SessionLocal() as db:
+        folders = [(row.org_id, project_registry.project_dir(row)) for row in db.query(Project)]
+    orgs = {org for org, folder in folders if _normalized(folder / GRIDSPINE_SUBDIR / "run") == run}
+    for org, folder in folders:
+        if org in orgs and _normalized(folder / "network.nc") == target:
+            return folder / "network.nc"
+    return None
 
 
 def _names_a_network(gs_dir) -> bool:

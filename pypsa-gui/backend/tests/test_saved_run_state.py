@@ -244,6 +244,64 @@ def test_a_check_file_that_says_nothing_reads_as_no_check(tmp_path, text):
     assert saved_solve.read_check(tmp_path) is None
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"state": "zzz"},
+        {"reason": 1},
+        {"reason": "x" * 10_000},
+        {"network": None},
+        {"network": "x" * 100_000},
+        {"network_sha256": 5},
+        {"solved": 5},
+        {"solved": ["a"]},
+        {"solved": [1, "b"]},
+        {"solved": ["a", 2]},
+    ],
+)
+def test_a_check_file_of_another_shape_reads_as_no_check(tmp_path, damage):
+    saved_solve.write_check(
+        tmp_path, runs.SavedRun("current", None, "0" * 64, ("a", None)), "network.nc"
+    )
+    whole = saved_solve.read_check(tmp_path)
+    assert whole["solved"] == ["a", None]
+    (tmp_path / saved_solve.CHECK_FILE).write_text(json.dumps(whole | damage))
+    assert saved_solve.read_check(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("solver_config.json", "[1]"),
+        ("solver_config.json", "[" * 200_000),
+        ("user_ts.json", "[1]"),
+        ("metadata.json", "[1]"),
+    ],
+)
+def test_a_project_file_of_another_shape_is_refused(hub, row, name, text):
+    folder = project_registry.project_dir(row())
+    (folder / name).write_text(text)
+    with pytest.raises(HTTPException) as err:
+        saved_solve.require(folder, "Hub")
+    assert err.value.detail["error_kind"] == "saved_solve_out_of_date"
+    assert runs.UNREADABLE in err.value.detail["message"]
+
+
+def test_a_refusal_in_plain_text_while_the_project_is_read_is_the_same_409(
+    hub, row, monkeypatch
+):
+    def denied(*_a):
+        raise HTTPException(status_code=423, detail="a file is locked")
+
+    monkeypatch.setattr(runs, "saved_run_state", denied)
+    folder = project_registry.project_dir(row())
+    with pytest.raises(HTTPException) as err:
+        saved_solve.require(folder, "Hub")
+    assert err.value.detail["error_kind"] == "saved_solve_out_of_date"
+    check = {"state": "current", "network_sha256": "another", "solved": ["a", "b"]}
+    assert not saved_solve.same_solve(check, folder / "network.nc")
+
+
 def test_the_guided_studys_own_solve_is_recorded_as_current(tmp_path):
     """Its run stamp named the run, so the saved project is not judged; the file it read is recorded."""
     nc = tmp_path / ce.study_solve_file()
@@ -371,6 +429,42 @@ def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
     assert judged(row).reason == runs.PARTIAL
 
 
+def assert_results_withheld(client, network):
+    """The results routes say "out of date", never a partly written run's figures, and no earlier run's."""
+    for route in ("generators", "cost_breakdown"):
+        r = client.get(f"/api/results/{route}")
+        assert (r.status_code, r.headers.get("X-Results-State")) == (204, "out_of_date")
+    assert solve_snapshot.for_stale_run(network) is None
+    # No record of the solve is left that could match the inputs again.
+    assert not set(partial_dispatch.FINGERPRINTS) & set(network.meta)
+    assert runs.kept_run_withheld(network)
+    # A network that is not the open project's (a scenario) carries the same mark.
+    scenario = pypsa.Network()
+    assert not runs.kept_run_withheld(scenario)
+    scenario.meta[partial_dispatch.KEY] = True
+    assert runs.kept_run_withheld(scenario)
+
+
+def test_a_first_solve_that_fails_part_way_is_not_shown_as_results(
+    client, install_network, tmp_projects_dir, session_ctx
+):
+    install_network(hub_network(solved=False, priced=True))
+    set_series(client, [40.0] * 6 + [95.0] * 6)
+    assert solve(client, **ROLLING)["condition"] != "optimal"
+    assert_results_withheld(client, session_ctx(client).network)
+    set_series(client, [40.0] * 12)
+    assert solve(client, **ROLLING)["condition"] == "optimal"
+    assert client.get("/api/results/generators").status_code == 200
+
+
+def test_an_abort_after_a_settings_change_is_not_shown_as_results(
+    client, hub, monkeypatch, session_ctx
+):
+    assert client.get("/api/results/generators").status_code == 200
+    abort_between_windows(client, monkeypatch)
+    assert_results_withheld(client, session_ctx(client).network)
+
+
 def test_a_solve_started_while_an_aborted_one_winds_down(client, hub, row, monkeypatch):
     """The app starts a solve as soon as the last one is told to stop; that one still holds the network. Neither
     writes anything, so the saved run stands."""
@@ -424,14 +518,22 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
         if got:
             lock.release()
 
-    real_keep = partial_dispatch.Watch.keep_results
-    real_check = solver_service._check_stop
+    def probed(real):
+        def call(*args):
+            other = threading.Thread(target=another_takes_the_lock)
+            other.start()
+            other.join()
+            return real(*args)
 
-    def keep_results(self):
-        other = threading.Thread(target=another_takes_the_lock)
-        other.start()
-        other.join()
-        real_keep(self)
+        return call
+
+    real_check = solver_service._check_stop
+    real_apply = solver_service._apply_modelling_assumptions
+    keep_results = probed(partial_dispatch.Watch.keep_results)
+
+    def apply(*args, **kw):
+        restore, captured = real_apply(*args, **kw)
+        return probed(restore), captured
 
     def check(event, phase, where):
         if where == "before LP solve":
@@ -441,8 +543,9 @@ def test_a_solve_stopped_before_its_model_puts_the_run_back_under_the_lock(
     set_load(client, 95.0)
     monkeypatch.setattr(partial_dispatch.Watch, "keep_results", keep_results)
     monkeypatch.setattr(solver_service, "_check_stop", check)
+    monkeypatch.setattr(solver_service, "_apply_modelling_assumptions", apply)
     assert solve(client)["condition"] != "optimal"
-    assert free and not any(free)
+    assert free == [False, False]  # the modelling changes, then the kept results
     set_load(client, 40.0)
     save(client)
     assert (judged(row).state, judged(row).reason) == ("current", None)
@@ -880,6 +983,18 @@ def test_a_first_solve_that_fails_leaves_the_project_unsolved(
 
 
 # ── the watch acts on the watched network only ──
+
+
+def test_sub_networks_found_while_the_model_is_built_do_not_stop_the_restore():
+    n = hub_network(solved=False)
+    n.meta["kept"] = 1
+    assert "SubNetwork" not in [c.name for c in n.components]
+    with partial_dispatch.Watch(n):
+        n.determine_network_topology()
+        n.meta.clear()
+        n.generators["p_nom_opt"] = -1.0
+    assert n.meta == {"kept": 1}
+    assert (n.generators["p_nom_opt"] != -1.0).all()
 
 
 def with_load(n, mw):
