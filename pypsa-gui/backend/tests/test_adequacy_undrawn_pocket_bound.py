@@ -243,7 +243,7 @@ def test_a_stage_the_bound_could_not_reach_says_so():
 
 def test_a_period_the_network_does_not_have_is_refused():
     p = _sampled(u=0.01)
-    with pytest.raises(cf.PeriodMismatch, match="'x'"):
+    with pytest.raises(cf.PeriodMismatch, match="period x does not match"):
         cf.bound_undrawn(
             _res({"crit": 0}, ci=(0.0, 1.0), by_period={"x": {}}),
             [p],

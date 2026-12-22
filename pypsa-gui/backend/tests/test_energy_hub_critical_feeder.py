@@ -180,7 +180,7 @@ def test_a_period_mismatch_is_not_established_not_a_crash(monkeypatch):
     report = _run(_hub_with_one_critical_feeder(), _pack())
     sec = report.sections["certification"]
     assert sec.status == "not_established"
-    assert "period 'x' does not match" in sec.note
+    assert "period x does not match" in sec.note
     assert report.mc_lole_h is None
 
 

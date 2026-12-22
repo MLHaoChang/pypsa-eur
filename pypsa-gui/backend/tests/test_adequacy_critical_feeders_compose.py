@@ -458,7 +458,7 @@ def test_a_period_pairs_however_its_label_is_written(ours, theirs):
     [
         ((2030, 2050), "2050"),  # every stage reported, one under a wrong label
         ((2030, 2040, 2050), "2050"),
-        ((2030, "2030"), "'2030'"),  # two entries for one stage
+        ((2030, "2030"), "2030"),  # two entries for one stage
         ((2030.5, 2040), "2030.5"),
     ],
 )
