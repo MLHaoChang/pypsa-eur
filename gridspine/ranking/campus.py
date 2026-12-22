@@ -29,6 +29,8 @@ different hours, and this module ranks on those.
     - The estimate is lossless. It is exact in P for a radial campus.
     - A group whose removal cuts nothing off is meshed. It gets no column,
       since its flow cannot be estimated without impedances.
+``no_supply_mw``
+    Only with switches: the power of the units on buses without supply.
 
 ``select_campus_hours(metrics, k)`` takes, within each investment period,
 the union of the k most extreme hours per criterion:

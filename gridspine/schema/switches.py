@@ -70,9 +70,9 @@ OPEN, CLOSED = "open", "closed"
 
 #: The keys of a campus file that this module reads.
 BLOCKS = ("switches", "interlocks")
-#: The modules that read a campus with switches correctly. ``refuse_switches``
-#: refuses such a campus for every other reader. A module is added here by the
-#: change that teaches it switches, with a test of an open and a closed one.
+#: The modules, and the single studies of ``campus_study``, that read a campus
+#: with switches correctly. ``refuse_switches`` refuses such a campus for every
+#: other reader. One is added here by the change that teaches it switches, with a test of an open and a closed one.
 SWITCH_READERS = frozenset(
     {
         "gridspine.ranking.campus",
@@ -224,7 +224,8 @@ def refuse_built(campus) -> None:
 def refuse_switches(spec, reader) -> None:
     """
     The one gate: a campus description ``spec`` with switches or interlocks is
-    refused by name unless ``reader``, a module name, is in ``SWITCH_READERS``.
+    refused by name unless ``reader``, the name of a module or of a study, is in
+    ``SWITCH_READERS``.
     An empty block counts as none. A block beside ``campus``, where nothing
     reads it, is refused for every reader.
     """

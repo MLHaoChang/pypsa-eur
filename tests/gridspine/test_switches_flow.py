@@ -461,7 +461,7 @@ def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes(
     assert "pass" not in set(rows["status_with_measures"])
     for detail in rows["detail"]:
         assert detail.startswith(
-            "No result in 1 of 2 hours. First one: period 2030, hour 1, intact. "
+            "No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. "
             "No supply: “PUMPS” at bus “PUMP_BOARD” has"
         )
         assert "converge" not in detail and "no solution" not in detail
@@ -469,7 +469,7 @@ def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes(
     assert (sizing["recommended_unit_mva"] >= sizing["unit_rating_mva"]).all()
     assert (
         sizing["not_judged"]
-        .str.startswith("No result in 1 of 2 hours. First one: ")
+        .str.startswith("No result in 1 of the 2 studied hours. First one: ")
         .all()
     )
     assert (

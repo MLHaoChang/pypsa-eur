@@ -686,7 +686,7 @@ def campus_f_hz(c) -> int:
 
 def build_campus(spec, reader=None) -> Campus:
     """Validate a campus description (the mapping, see the module docstring)
-    and build its pandapower net. ``reader`` is the ``__name__`` of a caller
+    and build its pandapower net. ``reader`` is the name of a caller
     that knows switches; for any other a campus with switches is refused."""
     refuse_switches(spec, reader)
     if not isinstance(spec, dict) or not isinstance(spec.get("campus"), dict):

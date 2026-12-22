@@ -18,6 +18,7 @@ from gridspine.schema.campus import HOURLY_CSV, PCC_CSV
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import SWITCH_READERS
 from gridspine.static import campus_flow as F
+from gridspine.static import campus_sc
 from gridspine.static.campus_compliance import _switch_fault_row
 from gridspine.static.switches import switched_over
 from tests.gridspine.test_campus import t
@@ -249,6 +250,47 @@ def test_the_rating_of_a_board_without_any_fault_level_says_why(tmp_path):
     )
     assert chosen.at["PUMP_BOARD", "flag"] == "not_evaluated"
     assert "calculated switch position" not in chosen.at["A", "governing"]
+
+
+def test_a_rating_from_some_positions_only_carries_a_flag(tmp_path, monkeypatch):
+    run, *_ = study(tmp_path, rated(mill("A")), {0: {}})
+    flags = cs.rate_campus(run)["switchgear"]["flag"]
+    assert not flags.fillna("").str.contains("positions_not_calculated").any()
+    monkeypatch.setattr(campus_sc, "MAX_FAULT_POSITIONS", 3)
+    (tmp_path / "b").mkdir()
+    run, _, rows = study(tmp_path / "b", rated(mill("A")), {0: {}})
+    assert rows.at["switchgear", "status_as_is"] == "unknown"
+    assert rows.at["switch_fault_level", "status_as_is"] == "unknown"
+    flags = cs.rate_campus(run)["switchgear"]["flag"]
+    assert flags.str.contains("positions_not_calculated").all()
+
+
+def at_11_kv(spec):
+    """The library has cables at 11 kV, and none at 10 kV."""
+    c = spec["campus"]
+    for b in c["buses"].values():
+        b["vn_kv"] = 11.0
+    for x in c["transformers"].values():
+        x["vn_lv_kv"] = t(11.0)
+
+
+def test_a_cable_rated_without_the_cut_hours_carries_a_flag(tmp_path):
+    spec = rated(mill("open"))
+    at_11_kv(spec)
+    c = spec["campus"]
+    c["buses"]["FAR"] = {"vn_kv": 11.0, "ik_rated_ka": t(25.0)}
+    c["cables"] = {"CB": {"from_bus": "PUMP_BOARD", "to_bus": "FAR", "length_km": t(0.5), "r_ohm_per_km": t(0.1),
+                          "x_ohm_per_km": t(0.1), "c_nf_per_km": t(300.0), "max_i_ka": t(0.5)}}  # fmt: skip
+    c["cables"]["CA"] = {**c["cables"]["CB"], "from_bus": "A", "to_bus": "NEAR"}
+    c["buses"]["NEAR"] = {"vn_kv": 11.0, "ik_rated_ka": t(25.0)}
+    run, *_ = study(tmp_path, spec, {0: {}, 1: {"PUMPS": 0.0}}, k=2)
+    cables = cs.rate_campus(run)["cables"].set_index("cable")
+    assert "hours_without_supply" in cables.at["CA", "flag"]
+    dead = cables.loc["CB"]
+    assert (
+        pd.isna(dead["chosen_id"])
+        and dead["governing"] == "no supply in any studied hour"
+    )
 
 
 def test_the_files_of_the_switches_go_when_the_switches_go(tmp_path):

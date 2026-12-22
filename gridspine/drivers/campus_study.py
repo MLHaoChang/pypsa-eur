@@ -208,7 +208,7 @@ from gridspine.static.campus_ratings import (
     join_flags,
     thermal_current,
 )
-from gridspine.static.campus_sc import campus_fault_levels, position_fault_levels
+from gridspine.static.campus_sc import NO_SUPPLY_ANYWHERE, campus_fault_levels, position_fault_levels
 from gridspine.static.switches import SWITCH_COLUMNS, at_connection_point, switched_over
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
 from gridspine.templates.campus_assets import DEFAULT_PATH as ASSET_LIBRARY_PATH  # noqa: F401  (the backend's seam)
@@ -856,7 +856,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
                 pf: float | None = None, profile_dirs=()) -> dict:
     """Solve the selected hours, size the transformers, and correct each hour
     into the PCC reactive band. Writes the per-hour tables, the two sizing
-    tables and the requirement. Returns ``{"transformers", "compensation",
+    tables and the requirement; with switches also ``LF_SWITCH_CSV``,
+    ``SC_POSITIONS_CSV`` and ``SC_SWITCH_CSV``. Returns ``{"transformers", "compensation",
     "requirement"}``. ``profile`` may name a project profile in
     ``profile_dirs``; its unconfirmed limits reach the report as
     ``extracted``."""
@@ -990,6 +991,13 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
         x = thermal_current(float(ikss), float(ip), f_hz, cables.t_clear_s, switchgear.n)
         ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
     names = net.bus["name"].astype(str)
+    # with switches: fault levels of some positions only, and hours that a cut-off board leaves without a current
+    some_positions = some_hours = None
+    if campus.switches:
+        if not short_circuit["positions"].eq(short_circuit["positions_total"]).all():
+            some_positions = "positions_not_calculated"
+        if pd.read_csv(_require(run_dir, LF_PCC_CSV))["no_supply"].notna().any():
+            some_hours = "hours_without_supply"
     rows = []
     for i, ln in net.line.iterrows():
         name = str(ln["name"])
@@ -1000,7 +1008,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                "declared_i_ka": float(ln.max_i_ka) * int(ln.parallel), "design_basis": CABLE_DESIGN_BASIS}
         if mine.empty or mine["i_ka"].isna().all():
             rows.append({**row, "design_i_ka": math.nan, "design_case": None, "ith_ka": math.nan, "chosen_id": None,
-                         "governing": "no load flow reached this cable", "flag": "not_rated"})
+                         "governing": ("no supply in any studied hour" if some_hours
+                                                             else "no load flow reached this cable"), "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
         # the larger end governs; either end unknown leaves the withstand not evaluated
@@ -1009,7 +1018,8 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                          margin=criteria.margin, a=cables, f_hz=f_hz)
         flag = ("no_library_cable" if c["chosen_id"] is None
                 else join_flags("declared_below_chosen" if row["declared_i_ka"] < c["chosen_i_ka"] - 1e-12 else None,
-                                None if c["withstand_evaluated"] else "withstand_not_evaluated"))
+                                None if c["withstand_evaluated"] else "withstand_not_evaluated",
+                                some_hours, some_positions))
         rows.append({**row, "design_i_ka": float(top.i_ka),
                      "design_case": f"{top.case}, period {int(top.period)} hour {int(top.hour)}",
                      "ith_ka": ith_ka, **c, "flag": flag})
@@ -1022,7 +1032,9 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                             "source": "computed"})
         # a bus without supply in every position has no fault level, and says why
         dead = short_circuit.groupby("bus")["ikss_max_ka"].apply(lambda x: x.isna().all())
-        sg.loc[sg["bus"].map(dead).astype(bool), "governing"] = "no fault level: no supply in any calculated switch position"
+        sg.loc[sg["bus"].map(dead).astype(bool), "governing"] = f"no fault level: {NO_SUPPLY_ANYWHERE.removeprefix('Not judged: ')}"
+        if some_positions:
+            sg["flag"] = [join_flags(flag, some_positions) for flag in sg["flag"]]
     if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
         if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
             assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),

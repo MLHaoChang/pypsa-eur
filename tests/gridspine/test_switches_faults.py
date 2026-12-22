@@ -291,10 +291,12 @@ def test_the_share_of_a_coupler_between_two_equal_transformers_by_hand():
         .set_index("bus")
         .at["M1", "ikss_max_ka"]
     )
-    row = switch(levels(spec))
     assert full > 12.0
-    assert (row["basis"], row["adequate"]) == ("share", True)
-    assert row["ikss_max_ka"] == pytest.approx(full / 2, rel=1e-3)
+    assert CS._shares(_campus(spec), set())["BC"][0] == pytest.approx(
+        full / 2, rel=1e-3
+    )
+    row = switch(levels(spec))
+    assert row["adequate"] == True and full / 2 < row["ikss_max_ka"] < 12.0  # noqa: E712
     assert (
         switch(levels(boards(switch={"ik_rated_ka": t(full / 2 * 0.99)})))["adequate"]
         == False
@@ -311,9 +313,10 @@ def test_the_larger_side_counts_with_unequal_transformers():
     )
     corrected = [v / (1 + 0.6 * v / 100) for v in (12.0, 6.0)]
     want = full * corrected[0] / sum(corrected)
+    assert CS._shares(_campus(spec), set())["BC"][0] == pytest.approx(want, rel=5e-3)
+    # the most it carries comes with TA out: all that TB feeds into M1
     row = switch(levels(spec))
-    assert row["basis"] == "share"
-    assert row["ikss_max_ka"] == pytest.approx(want, rel=5e-3)
+    assert (row["out"], row["moved"]) == ("TA", "{}") and row["ikss_max_ka"] > want
 
 
 def test_the_share_equals_a_very_short_line_in_place_of_the_switch():
@@ -432,3 +435,38 @@ def test_a_switch_without_a_rating_or_never_closed_is_not_judged():
         12.0,
     )
     assert math.isnan(row["ikss_max_ka"])
+
+
+def weak(rated):
+    """
+    Two transformers behind a weak grid, the coupler closed: with one out,
+    the grid feeds more through the other one and through the coupler.
+    """
+    spec = boards(normal="closed", switch={"ik_rated_ka": t(rated)})
+    spec["campus"]["pcc"] |= {"sk_max_mva": t(500.0), "sk_min_mva": t(400.0)}
+    return position_fault_levels(_campus(spec), set())
+
+
+def test_a_switch_that_passes_on_its_share_is_judged_with_each_transformer_out():
+    row = weak(5.27).switches.iloc[0]
+    assert row["adequate"] == False  # noqa: E712
+    assert row["out"] in ("TA", "TB") and row["ikss_max_ka"] == pytest.approx(
+        6.20, abs=0.01
+    )
+    assert row["moved"] == "{}"
+    # enough for the most it carries, and still less than the bus has
+    row = weak(6.5).switches.iloc[0]
+    assert row["adequate"] == True  # noqa: E712
+    assert row["ikss_max_ka"] == pytest.approx(6.20, abs=0.01)
+
+
+def test_without_room_for_the_outages_a_share_does_not_pass(monkeypatch):
+    levels = weak(6.5)
+    ways = int(levels.buses["positions"].iloc[0])
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways + 2)
+    assert weak(6.5).switches.iloc[0]["adequate"]
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways + 1)
+    assert weak(6.5).switches.iloc[0]["adequate"] is None
+    # a switch that takes the full fault current needs none of them
+    monkeypatch.setattr(CS, "MAX_FAULT_POSITIONS", ways)
+    assert weak(25.0).switches.iloc[0]["adequate"]

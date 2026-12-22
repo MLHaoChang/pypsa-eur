@@ -90,6 +90,7 @@ import pandas as pd
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.switches import CLOSED, OPEN
 from gridspine.static.campus_flow import SIZING_REASON, no_solution
+from gridspine.static.campus_sc import NOT_CLOSED, SHARE_UNKNOWN
 from gridspine.static.switches import hours_without_result, named, never_supplied, position_text, unjudged
 from gridspine.templates.grid_codes import band_for, q_band_at
 
@@ -332,13 +333,13 @@ def _switch_fault_row(faults):
     """The ``switch_fault_level`` row: every switch that is closed with supply
     in some position against its rated short-time current and the peak that
     goes with it. ``faults`` has one row per switch and period."""
-    used = faults[faults["basis"] != "not_closed"]
+    used = faults[faults["basis"] != NOT_CLOSED]
     idle = sorted(set(faults["switch"]) - set(used["switch"]))
     unrated = sorted(set(used.loc[used["rated_ka"].isna(), "switch"]))
     rated = used[used["rated_ka"].notna()]
-    open_ = rated["adequate"].isna()
+    no_verdict = rated["adequate"].isna()
     why = [f"Not judged: {named(unrated)} without a rated short-time current."] if unrated else []
-    if open_.any():
+    if no_verdict.any():
         why.append("Not judged: not every switch position is calculated.")
     notes = [f"closed with supply in no position: {named(idle)}"] if idle else []
     if not len(rated):
@@ -349,7 +350,7 @@ def _switch_fault_row(faults):
     among = rated[over] if over.any() else rated
     top = SimpleNamespace(**among.loc[among["utilisation"].idxmax()].to_dict())
     text = f"“{top.switch}”: {top.ikss_max_ka:.2f} kA of {top.rated_ka:g} kA, peak {top.ip_max_ka:.2f} kA{_position(top)}"
-    if top.basis == "share_unknown":
+    if top.basis == SHARE_UNKNOWN:
         text += "; the full fault current of the bus is used, because its own share is not known"
     notes += ["the peak current when a switch closes onto a fault is not checked"]
     return _row("switch_fault_level", status, status, float(top.ikss_max_ka), float(top.rated_ka), "kA",
@@ -565,11 +566,11 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     rated = short_circuit[short_circuit["rated_ka"].notna()]
     unrated = short_circuit[short_circuit["rated_ka"].isna()]
     # a rated bus without a verdict: no supply in any position, or positions that are not calculated
-    open_ = rated[rated["adequate"].isna()]
+    no_verdict = rated[rated["adequate"].isna()]
     rated = rated[rated["adequate"].notna()]
     if len(rated) and not all(_true(x) for x in rated["adequate"]):
         status = "fail"
-    elif len(open_):
+    elif len(no_verdict):
         status = "unknown"
     elif len(unrated):
         status = "not_rated"
@@ -580,11 +581,12 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
     else:
         k = short_circuit["ikss_max_ka"].idxmax()
     failing = [f"{r.bus}: {r.detail}{_position(r)}" for r in rated.itertuples(index=False) if not _true(r.adequate)]
-    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {r.detail}" for r in open_.itertuples(index=False)) or (
+    detail = "; ".join(failing) or "; ".join(f"{r.bus}: {r.detail}" for r in no_verdict.itertuples(index=False)) or (
         f"no rating for {sorted(set(unrated['bus']))}" if len(unrated)
         else f"every rated bus within its rating (worst bus {short_circuit.at[k, 'bus']}: "
              f"{float(short_circuit.at[k, 'rated_ka']):g} kA, source: "
-             f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'})")
+             f"{short_circuit.at[k, 'rating_source'] if 'rating_source' in short_circuit else 'not recorded'}"
+             f"{_position(SimpleNamespace(**short_circuit.loc[k].to_dict()))})")
     rows.append(_row("switchgear", status, status, float(short_circuit.at[k, "ikss_max_ka"]),
                      float(short_circuit.at[k, "rated_ka"]), "kA", (int(short_circuit.at[k, "period"]), None),
                      "equipment rating (IEC 62271-1 peak ratio, assumed)", "assumed", detail))

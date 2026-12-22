@@ -73,7 +73,7 @@ def hours_without_result(count, total, first, why) -> str:
     """
     period, hour, case = first
     return (
-        f"No result in {count} of {total} hours. "
+        f"No result in {count} of the {total} studied hours. "
         f"First one: period {period}, hour {hour}, {case}. {why}"
     )
 
