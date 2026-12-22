@@ -573,13 +573,13 @@ def _settled_qty(inputs, source_id: str, owner: str) -> float | None:
     return None
 
 
-def _exported_under_contract(n, parsed, vf, fin, invest_list, *, result_df, years, base_year: int,
+def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df, years, base_year: int,
                              factors: dict[str, float]) -> dict:
     """{(contract, period): {year: market revenue}} of the physical PPAs whose seller also receives
     the export revenue of the same MWh (E5-09; `billing.exported_under_contract`), grown with the
     export price. Refused when they sell a buyer outside the site energy that did not leave it in
     the same interval (into a battery, or used on site): the case cannot say what it earned. A year is None without
-    a growth rate or a price per interval, never a silent double payment. Left out: a baseload PPA
+    a growth rate, a price per interval or a known flow, never a silent double payment. Left out: a baseload PPA
     (settled against the market), `as_consumed_btm` (paid only for what is not exported)."""
     from services.results.billing import exported_under_contract
 
@@ -601,7 +601,7 @@ def _exported_under_contract(n, parsed, vf, fin, invest_list, *, result_df, year
     start = min(_asset_cods(n, fin, invest_list)[0].values(), default=date(base_year, 1, 1)).year
     price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
     amounts, unmatched = exported_under_contract(
-        n, parsed, contracts=twice, result_df=result_df, years=years,
+        n, cfg, contracts=twice, result_df=result_df, years=years,
         price=np.zeros(len(n.snapshots)) if price is None else -price,
         in_force=lambda c, y: y - start < c.tenor_years)
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
@@ -616,7 +616,7 @@ def _exported_under_contract(n, parsed, vf, fin, invest_list, *, result_df, year
                 + " that did not leave the site in the same hour, so the case cannot say what that "
                   "energy earned. Settle it on the energy that leaves the site, or as financial")
     growth = fin.escalation.get(REFERENCE_CLASS)
-    return {key: {y: None if growth is None or price is None else v * (1.0 + growth) ** (y - base_year)
+    return {key: {y: None if growth is None or price is None or not math.isfinite(v) else v * (1.0 + growth) ** (y - base_year)
                   for y, v in by_year.items()} for key, by_year in amounts.items()}
 
 
@@ -2787,7 +2787,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         n, cfg, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
         base_year=base_year, market_growth=growth)
     exported = _exported_under_contract(
-        n, parsed, vf, fin, invest_list, result_df=result_df, base_year=base_year, factors=factors,
+        n, cfg, parsed, vf, fin, invest_list, result_df=result_df, base_year=base_year, factors=factors,
         years=range(min(base_year, fin.financial_close.year), last))
     for p in periods:
         k = _key(p)

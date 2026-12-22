@@ -25,7 +25,7 @@ describe('template notes', () => {
     expect(templateNote('host_is_default_external:tax_authority'))
       .toBe('The site host, tax authority, is also a default outside party: tariff items paid to it become flows to the site host.')
     expect(templateNote('sold_ppa_export_double_count:ppa1'))
-      .toBe('The site sells PPA ppa1 physically and also earns the export price on the same energy. The investment case counts the PPA price only.')
+      .toBe('The site sells PPA ppa1 physically and also earns the export price on the same energy. The investment case does not count that energy twice.')
     expect(templateNote('draft_needs:ppa_draft:price')).toBeNull()   // asked in the draft list
     expect(templateNote('brand_new_code:x')).not.toMatch(/brand_new_code|_/)
   })

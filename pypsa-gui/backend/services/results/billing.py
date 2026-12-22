@@ -196,12 +196,13 @@ def exported_under_contract(n, cfg, *, contracts, price: np.ndarray, result_df, 
     ({(contract, period): {year: amount in the price's money}}, {(contract, period): MWh the
     contract sells that did not leave in that interval, in its worst year}). Contracts on one
     export share it by the MWh they settle; `in_force(contract, year)` says which of them count in
-    a year, so when one ends the others get the whole export."""
+    a year, so when one ends the others get the whole export. Both are NaN where the output or the
+    export of an interval is unknown. `cfg` is the solver config (`market_premium_years`)."""
     pq = physical_quantities(n, cfg, result_df=result_df)
     pq["result_df"] = result_df
     amounts: dict[tuple[str, int | None], dict[int, float]] = {}
     unmatched: dict[tuple[str, int | None], float] = {}
-    for p, sel, inputs in _settlement_periods(n, cfg, pq):
+    for p, sel, inputs in _settlement_periods(n, _lp._parse(cfg.commercial), pq):
         exported = np.clip(np.asarray(inputs.export_mw, dtype=float), 0.0, None) * inputs.weights
         mwh = {c.id: _K.physical_mwh(c, inputs) for c in contracts}
         by_group: dict[frozenset[str], dict[str, float]] = {}
@@ -214,7 +215,7 @@ def exported_under_contract(n, cfg, *, contracts, price: np.ndarray, result_df, 
                 by_group[ids] = {i: float((mwh[i] * part * price[sel]).sum()) for i in ids}
                 for i in ids:
                     gap = float((mwh[i] * (1.0 - part)).sum())
-                    unmatched[i, p] = max(gap, unmatched.get((i, p), 0.0))
+                    unmatched[i, p] = float(np.maximum(gap, unmatched.get((i, p), 0.0)))
             for i in ids:
                 amounts.setdefault((i, p), {})[int(y)] = by_group[ids][i]
     return amounts, unmatched

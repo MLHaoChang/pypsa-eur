@@ -28,6 +28,7 @@ def _site(*contracts, load=True, items=(TOU, DEMAND, FIXED), vf=SOLD_BY_DEV, pri
     com = _commercial(vf, contracts=[dict(c) for c in contracts])
     com["import_tariff"]["items"] = list(items)
     n, cfg = _solve(n, com)
+    n.generators.loc["pv", "overnight_cost"] = 700_000.0      # for the case alone: the solve stays as it was
     w = n.snapshot_weightings.objective.to_numpy(float) * YEAR
     return (n, cfg, np.clip(n.links_t.p0["export"].to_numpy(float), 0.0, None) * w,
             n.generators_t.p["pv"].to_numpy(float) * w, n.links_t["ic_export_price"]["export"].to_numpy(float))
@@ -62,7 +63,7 @@ def test_the_market_revenue_of_the_contract_energy_comes_off_while_the_contract_
     # It is market revenue that is not earned, no cost of the plant.
     from services.finance.revenue_streams import revenue_by_stream
 
-    rows = {r["key"]: r["values"] for r in revenue_by_stream(op)["rows"]}
+    rows = {r["id"]: r["values"] for r in revenue_by_stream(op)["rows"]}
     i = op.tl.index(2030)
     assert rows["ppa"][i] == pytest.approx(20.0 * 0.6 * float(pv.sum()))
     own_export = sum(v[i] for k, v in op.lines.items() if k.startswith("export_price"))
@@ -150,9 +151,15 @@ def test_without_a_growth_rate_the_market_part_is_not_established(reset_backend)
 
 @pytest.mark.live_solve
 def test_the_price_solver_leaves_the_market_part_alone(reset_backend):
+    """At the price it finds, the case with that price typed in earns the target."""
     from services.finance.engine import run_case
+    from tests.test_finance_two_leg import LAYER
 
+    want = {"contract_id": "ppa1", "target_irr": 0.08, "target_year": 15}
     n, cfg, *_ = _site({**SOLD, "buyer": "Offtaker", "price": 60.0}, load=False)
-    case, _, _ = _lines(n, cfg, solve_ppa={"contract_id": "ppa1", "target_irr": 0.08, "target_year": 15})
-    got = run_case(case).metrics
-    assert got["solve_ppa_status"] == "ok" and got["solved_ppa_price"] > 0
+    got = run_case(_lines(n, cfg, solve_ppa=want)[0], layers=LAYER).metrics
+    assert got["solve_ppa_status"] == "ok"
+    n, cfg, *_ = _site({**SOLD, "buyer": "Offtaker", "price": got["solved_ppa_price"]}, load=False)
+    cash = run_case(_lines(n, cfg)[0], layers=LAYER).cash["equity_post_tax"]
+    years = np.arange(len(cash))
+    assert float((cash * 1.08**-years).sum()) == pytest.approx(0.0, abs=1.0)

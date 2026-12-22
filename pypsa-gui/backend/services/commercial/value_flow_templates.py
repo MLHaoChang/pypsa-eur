@@ -535,8 +535,7 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
             commercial.export_price_ref is not None
             or any(i.measured_on in ("export", "net") for i in items))
         for c in sold:
-            if earns_export and c.kind in ("pay_as_produced", "sleeved") and not c.changes_dispatch \
-                    and not is_financial_ppa(c) \
+            if earns_export and not c.changes_dispatch and not is_financial_ppa(c) \
                     and any(a in site.generators for a in c.asset_ids):
                 notes.append(f"sold_ppa_export_double_count:{c.id}")
     else:
