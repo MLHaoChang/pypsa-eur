@@ -410,6 +410,12 @@ def test_a_study_whose_every_hour_is_cut_says_so_in_every_row():
     assert not rows["detail"].str.contains("no transformer between").any()
 
 
+def test_an_hour_that_did_not_converge_is_not_called_without_supply():
+    campus = _campus(mill("A"))
+    sizing = F.size_transformers({(2030, 0): {"intact": F._not_converged()}}, campus)
+    assert set(sizing["not_judged"]) == {""} and set(sizing["unconverged_hours"]) == {1}
+
+
 def test_a_failed_check_stays_failed_beside_a_cut_hour():
     campus = _campus(mill("open"))
     _, _, _, rows = report(campus, hour(campus), sc_ok=False)
