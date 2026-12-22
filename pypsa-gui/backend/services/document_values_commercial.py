@@ -949,6 +949,14 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
     # ("Preis je kWh: 7.25 ct/kWh, gueltig ab 2030"; second pass at #3045).
     direct = next((u for u in sorted(units, key=len, reverse=True)
                    if re.match(rf"(?:[a-z]{{3}}|[€£$])?/?{re.escape(u)}(?![a-z])", after)), None)
+    # "Preis in Cent: 7.25 je kWh": a cent word before the first number, and no euro beside
+    # this one, makes its /kWh a ct/kWh (second pass at #3045).
+    near = D.normal(beside + quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)])
+    minor = next((u for u in units if u.split("/")[0] in _MINOR), None)
+    if (minor and (direct or stated(_quote_units(beside))) == minor.split("/", 1)[1]
+            and _CENTS.search(D.normal(quote[:found[0]["start"]]))
+            and not re.search(r"€|\beur(?:o|os)?\b", near, re.I)):
+        return minor, minor
     if direct:
         return direct, direct
     # A cent word right after the number, or beside it where no ct/kWh is stated, is its unit
