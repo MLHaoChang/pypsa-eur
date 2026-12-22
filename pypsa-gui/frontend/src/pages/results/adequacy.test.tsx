@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
-import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
+import { AdequacyChips, basisSuffix, CoptChips, ensTargetWarning, ramChipText, ramChipTitle, ScopeStatements, worstStage, yearlyAverage, type AdequacyReportPayload, type CoptPayload, type ScopeStatement } from './adequacy'
 import { useUIStore } from '../../store/uiStore'
 import { displayName } from '../../utils/displayName'
 
@@ -136,6 +136,21 @@ describe('CoptChips — the screening row', () => {
     expect(yearlyAverage(5, 'h', { time_basis: 'hours_per_horizon' })).toBeNull()
     expect(yearlyAverage(0.0264, 'h', { time_basis: 'hours_per_horizon', horizon_years: 2 }, '< '))
       .toBe('< 0.0132 h/yr on average (< 0.0264 h over 2 years)')
+  })
+  it('names the worst stage of a staged plan, which the average can hide', () => {
+    const metrics = (by_period: Record<string, { lole_hours: number; eue_mwh: number; years?: number }>) =>
+      ({ ...coptPayload().metrics, lole_hours: 43.8, time_basis: 'hours_per_horizon', horizon_years: 15, by_period })
+    const stage = (lole_hours: number, years?: number) => ({ lole_hours, eue_mwh: 1, years })
+    const staged = metrics({ 2030: stage(0, 5), 2035: stage(43.8, 10) })
+    render(<CoptChips copt={coptPayload({ metrics: staged })} proxyEnsMwh={null} />)
+    expect(screen.getByText('LOLE 2.92 h/yr on average (43.8 h over 15 years)')).toBeTruthy()
+    expect(screen.getByTestId('copt-worst-stage').textContent).toBe('Worst stage 2035: 4.38 h/yr')
+    // By hours per year, not by the stage's total.
+    expect(worstStage(metrics({ 2030: stage(20, 2), 2035: stage(43.8, 10) }))).toBe('2030: 10 h/yr')
+    expect(worstStage(metrics({ ALL: stage(43.8, 15) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(0, 5), 2035: stage(0, 10) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(1), 2035: stage(43.8) }))).toBeNull()
+    expect(worstStage(metrics({ 2030: stage(14.6, 5), 2035: stage(29.2, 10) }))).toBeNull()
   })
   it('says nothing about the site on a payload from before', () => {
     render(<CoptChips copt={coptPayload()} proxyEnsMwh={null} />)

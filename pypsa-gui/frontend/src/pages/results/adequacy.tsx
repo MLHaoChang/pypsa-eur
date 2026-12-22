@@ -159,6 +159,8 @@ export interface CoptPayload {
     // that horizon is, so the chip can name it.
     time_basis: string
     horizon_years?: number | null
+    /** Each stage's totals, with the years the stage stands for. */
+    by_period?: Record<string, { lole_hours: number; eue_mwh: number; years?: number }>
   }
   per_mode: Array<Record<string, unknown>>
   fleet: {
@@ -363,6 +365,18 @@ export function yearlyAverage(
   return `${below}${figure(total / m.horizon_years!)} ${unit}/yr on average (${below}${figure(total)} ${unit} over ${years} years)`
 }
 
+/** The stage with the most hours short per year, as "2035: 4.38 h/yr"; null for a plan of one stage, one
+ *  without a shortfall or with every stage alike, or a payload that does not say how many years a stage stands for (E4-11). */
+export function worstStage(m: CoptPayload['metrics']): string | null {
+  const stages = Object.entries(m.by_period ?? {}).flatMap(([label, v]) =>
+    v.years != null && v.years > 0 ? [{ label, rate: v.lole_hours / v.years }] : [])
+  if (stages.length < 2) return null
+  const worst = stages.reduce((a, b) => (b.rate > a.rate ? b : a))
+  // Stages that are all alike have no worst one: the average says it.
+  const average = m.horizon_years ? figure(m.lole_hours / m.horizon_years) : null
+  return figure(worst.rate) !== average && worst.rate > 0 ? `${worst.label}: ${figure(worst.rate)} h/yr` : null
+}
+
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
     | 'link_unmarked' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
@@ -409,6 +423,7 @@ export function CoptChips({ copt, proxyEnsMwh }: {
     `COPT screening (analytic convolution): ${coptLimits(copt.scope?.mode)}. ` +
     'NOT comparable to a statutory standard. Its divergence ' +
     'from the LP proxy is the diagnostic.'
+  const worst = worstStage(copt.metrics)
   const diverges =
     proxyEnsMwh != null && proxyEnsMwh >= 0 &&
     copt.metrics.eue_mwh > DIVERGENCE_RATIO * Math.max(proxyEnsMwh, 1e-9)
@@ -424,6 +439,11 @@ export function CoptChips({ copt, proxyEnsMwh }: {
         LOLE {yearlyAverage(copt.metrics.lole_hours, 'h', copt.metrics)
           ?? `${copt.metrics.lole_hours.toFixed(1)} ${basisSuffix(copt.metrics)}`}
       </span>
+      {worst && (
+        <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip} data-testid="copt-worst-stage">
+          Worst stage {worst}
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-panel border border-border text-[10px]" title={tip}>
         EUE {yearlyAverage(copt.metrics.eue_mwh, 'MWh', copt.metrics)
           ?? `${copt.metrics.eue_mwh.toFixed(1)} MWh`}

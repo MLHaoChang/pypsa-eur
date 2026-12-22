@@ -69,6 +69,13 @@ def _counted(units, link=None, supply=(), grid_load=0.0):
     return lolp.sum() * WEIGHT, eue.sum() * WEIGHT, lolp.max()
 
 
+def _totals(metrics):
+    """``metrics`` as the engine gives them: a stage's years are the tab's own."""
+    stages = metrics["by_period"].items()
+    plain = {p: {k: v for k, v in s.items() if k != "years"} for p, s in stages}
+    return {**metrics, "by_period": plain}
+
+
 def _copt(n):
     return copt_endpoint.build_copt_payload(n, None, get_lock=PyPSAService.get_lock)
 
@@ -113,7 +120,7 @@ def test_without_a_link_to_the_grid_nothing_changes():
 
     units, residual, w = copt.fleet_and_residual(n)
     old = copt.screening_analysis(units, residual, weights=w, voll=0.0, delta_mw=1.0)
-    assert {k: m[k] for k in old["metrics"]} == old["metrics"]
+    assert {k: _totals(m)[k] for k in old["metrics"]} == old["metrics"]
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in old["rows"]
     ]
@@ -369,7 +376,7 @@ def test_the_tab_agrees_with_the_hub_study(tid):
         assert out is None
         return
     for key in ("lole_hours", "eue_mwh", "lolp_max", "by_period"):
-        assert out["metrics"][key] == study.copt_metrics[key]
+        assert _totals(out["metrics"])[key] == study.copt_metrics[key]
     assert [r["delta_eue_mwh"] for r in out["per_mode"]] == [
         r["delta_eue_mwh"] for r in study.copt_rows
     ]
@@ -422,3 +429,22 @@ def test_the_sentence_on_the_tabs_monte_carlo_row_stays_on_the_tab():
 
     said = [{"id": "storage", "text": "a"}, {"id": "mc_differs", "text": "b"}]
     assert statement_texts({"statements": said}) == ["a"]
+
+
+def test_each_stage_says_how_many_years_it_stands_for():
+    import pandas as pd
+
+    n = _site(DIESELS)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
+    n.investment_periods = [2030, 2035]
+    n.investment_period_weightings["years"] = [5.0, 10.0]
+    n.loads_t.p_set["site"] = [*LOAD, *(1.2 * LOAD)]
+    n.snapshot_weightings.loc[:, :] = 8760.0 / len(LOAD)
+    m = _copt(n)["metrics"]
+    stages = m["by_period"]
+    assert [stages[p]["years"] for p in (2030, 2035)] == pytest.approx([5.0, 10.0])
+    assert sum(s["years"] for s in stages.values()) == pytest.approx(m["horizon_years"])
+    for key in ("lole_hours", "eue_mwh"):
+        assert sum(s[key] for s in stages.values()) == pytest.approx(m[key])
+    assert stages[2035]["lole_hours"] / 10 > stages[2030]["lole_hours"] / 5
+    assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]

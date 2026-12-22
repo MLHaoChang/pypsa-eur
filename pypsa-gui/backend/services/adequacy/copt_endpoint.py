@@ -106,7 +106,8 @@ def build_copt_payload(
         # farms and rows dropped at zero capacity are not in the fleet —
         # shipped-code review, finding 1), so it is taken under the same
         # hold as the fleet it describes.
-        activity = _activity_summary(n, _period_blocks(index))
+        blocks = _period_blocks(index)
+        activity = _activity_summary(n, blocks)
     if not inputs.units and zonal is None:
         return None
     voll = float(getattr(cfg, "voll", 0.0) or 0.0)
@@ -139,7 +140,14 @@ def build_copt_payload(
             "lole_hours": metrics["lole_hours"],
             "eue_mwh": metrics["eue_mwh"],
             "lolp_max": metrics["lolp_max"],
-            "by_period": metrics["by_period"],
+            # Each stage with the years it stands for: a goal is per year and holds
+            # in every stage, which an average over the plan can hide (E4-11).
+            "by_period": {
+                **metrics["by_period"],
+                **{label: {**metrics["by_period"][label],
+                           "years": horizon_years(n, sns=index[start:stop])}
+                   for label, start, stop in blocks if label in metrics["by_period"]},
+            },
             # Derived, not asserted. The COPT sums over whatever horizon the
             # model spans, weighted; calling that "hours_per_year" on a
             # 168 h week reported 80.86 for a system whose annual LOLE is
