@@ -256,10 +256,15 @@ def check_units(units: pd.DataFrame, law: str) -> None:
         raise ContractError(f"duplicate unit(s): {sorted(units.loc[twice, 'unit'])}")
 
 
+#: Element classes named in a text by another word than the class, as the app does (``componentLabels.ts``).
+COMPONENT_WORDS = {"StorageUnit": "Storage"}
+
+
 def unit_label(rec: dict) -> str:
-    """A unit's name in notes and lists: with its component when it has one,
-    since a Load and a Link may share a name."""
-    return f"{rec['component']} {rec['unit']}" if rec.get("component") else rec["unit"]
+    """A unit's name in notes and lists: with its kind of element when it has
+    one, since a Load and a Link may share a name."""
+    component = rec.get("component")
+    return f"{COMPONENT_WORDS.get(component, component)} {rec['unit']}" if component else rec["unit"]
 
 
 def unit_inputs(rec: dict) -> tuple:

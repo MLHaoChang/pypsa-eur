@@ -480,7 +480,7 @@ DEMO_SPECTRUM = "demo spectrum"
 VENDOR_SPECTRUM = "vendor"
 #: IEEE 519 is unknown (no unit spectrum): the TDD and the harmonic duty are not evaluated.
 NO_SPECTRUM = "none"
-#: The campus declares no harmonic source (no process unit, no ``harmonic_source``): IEEE 519 is unknown.
+#: The campus declares no harmonic source (no load, generator, battery or converting Link): IEEE 519 is unknown.
 NO_SOURCE = "no harmonic source is declared in the campus"
 
 

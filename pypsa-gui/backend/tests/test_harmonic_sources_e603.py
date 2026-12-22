@@ -73,7 +73,7 @@ def test_a_fail_with_a_unit_missing_stays_a_fail_and_shows_its_figure(tmp_path):
     thd, tdd = _two(tmp_path, n)
     for row in (thd, tdd):
         assert row["verdict"] == "warn" and row["project_value"] > row["limit"]
-        assert "StorageUnit ups" in row["note"] and "t least" in row["note"]
+        assert "Storage ups" in row["note"] and "t least" in row["note"]
 
 
 def test_a_generator_puts_the_site_on_the_strictest_row_and_is_named(tmp_path):

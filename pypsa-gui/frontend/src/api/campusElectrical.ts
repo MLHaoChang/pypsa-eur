@@ -604,6 +604,8 @@ export interface HarmonicFilterResults {
 export interface HarmonicEmissionRow {
   level: 'poc' | 'unit'
   poc?: string | null
+  /** The element's class (Load, Link, ...); absent in runs from before E6-03. */
+  component?: string | null
   unit?: string | null
   label?: string | null
   u_h_pct?: Record<string, number> | string | null

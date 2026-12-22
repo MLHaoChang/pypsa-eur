@@ -25,6 +25,12 @@ describe('CampusHarmonicEmissionSection', () => {
     expect(screen.getByTestId('emission-key')).toBeTruthy()
     expect(screen.getByTestId('emission-no-background')).toBeTruthy()
   })
+  it('tells a load, a link and a battery of one name apart', () => {
+    const named = ['Load', 'Link', 'StorageUnit', undefined].map(component => ({ level: 'unit' as const, component, unit: 'dc' }))
+    render(<CampusHarmonicEmissionSection emission={{ background: { status: 'none' }, label: 'Screening', rows: named }} />)
+    expect(screen.getAllByTestId('emission-row').map(r => r.querySelector('td')!.textContent))
+      .toEqual(['Load dc', 'Link dc', 'Storage dc', 'dc'])
+  })
   it('names the background in words', () => {
     expect(backgroundText({ status: 'none' })).toBe('Background: none.')
     expect(backgroundText({ status: 'used', citation: 'utility measurement of 2026-10-03' }))

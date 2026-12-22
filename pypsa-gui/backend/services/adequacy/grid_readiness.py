@@ -829,12 +829,12 @@ _HARMONIC_SCREENING = ("a screening estimate (IEC 61000-3-6 summation, U_h = I_h
 
 
 def _harmonic_row(inp: _Inputs) -> dict:
-    """The harmonic voltage distortion the process units cause at the PoC (grid-to-process issue 17,
+    """The harmonic voltage distortion the site's equipment causes at the PoC (grid-to-process issue 17,
     ``gridspine.static.harmonics``): every unit lumped at the PoC, S_k from ``_poc_sk_mva``, judged on whichever
     of ``thd_limit_pct`` and ``harmonic_limits_pct`` the profile sets."""
     import pandas as pd
 
-    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's drives and heaters"
+    rid, req = "harmonic_distortion", "Harmonic voltage distortion at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
         from gridspine.drivers.campus_study import harmonic_units
@@ -955,13 +955,13 @@ def _ups_names(island) -> set:
 
 
 def _tdd_row(inp: _Inputs) -> dict:
-    """The current distortion the process units draw at the PoC (DC grid readiness 12 part 1,
+    """The current distortion the site's equipment draws at the PoC (DC grid readiness 12 part 1,
     ``gridspine.static.current_tdd``): the single-PoC form of ``tdd_table``, every unit lumped at the PoC,
     S_sc from ``_poc_sk_mva``, I_L the connection's rated import (else the process units' rated load), judged on
     the standard the profile's ``current_tdd_standard`` names. Every row is assumed: I_L is not IEEE 519's."""
     import pandas as pd
 
-    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's drives and heaters"
+    rid, req = "current_distortion", "Current distortion (TDD) at the PoC from the site's equipment"
     unit_target = _target("assets", "Link", None, "harmonic_source")
     try:
         from gridspine.drivers.campus_study import harmonic_units
@@ -1016,7 +1016,8 @@ def _tdd_row(inp: _Inputs) -> dict:
         i_l, i_l_note = inp.connection_mw, _TDD_IL_IMPORT
     else:
         # A linear unit may leave its rating out, but then this sum would miss its current.
-        unrated_linear = (rated.isna() & (process["harmonic_source"] == "linear")).any()
+        unrated_linear = any(hm.unit_spectrum(rec["harmonic_source"], rec["harmonic_spectrum"])[1] == hm.DECLARED_LINEAR
+                             for rec in process[rated.isna()].to_dict("records"))
         i_l = float(rated.sum()) if rated.notna().any() and not unrated_linear else None
         i_l_note = _TDD_IL_PROCESS
     vn_kv = _poc_vn_kv(inp.n)

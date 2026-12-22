@@ -5,6 +5,7 @@
 import type { HarmonicBackground, HarmonicEmission, HarmonicEmissionRow } from '../api/campusElectrical'
 import { PageSection } from '../components/PageKit'
 import { showGridReadiness } from '../layout/flowNavigation'
+import { componentLabel } from '../utils/componentLabels'
 import { TableScroll } from './CampusInvestmentSection'
 
 /** The screen's own failure text is an exception message, never shown: one sentence for every cause. */
@@ -37,7 +38,8 @@ export function backgroundText(b: HarmonicBackground): string {
 }
 
 function rowName(r: HarmonicEmissionRow): string {
-  return r.level === 'unit' ? String(r.unit ?? '') : `PCC ${r.poc ?? ''}`.trim()
+  // A load and a link may share a name, so the kind of element is shown with it.
+  return r.level === 'unit' ? `${r.component ? componentLabel(r.component) + ' ' : ''}${r.unit ?? ''}` : `PCC ${r.poc ?? ''}`.trim()
 }
 
 export default function CampusHarmonicEmissionSection({ emission }: { emission: HarmonicEmission | null | undefined }) {

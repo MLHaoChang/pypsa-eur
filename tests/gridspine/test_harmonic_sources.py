@@ -102,7 +102,7 @@ def test_loads_batteries_and_converters_without_inputs_are_listed_and_synchronou
     assert (
         poc["verdict"] == "unknown"
         and "Load offices" in poc["note"]
-        and "StorageUnit ups" in poc["note"]
+        and "Storage ups" in poc["note"]
     )
 
 
@@ -254,7 +254,7 @@ def test_a_battery_is_generation_and_a_ups_of_the_same_size_is_not(ups, limit):
     ).iloc[0]
     assert row["tdd_limit_pct"] == limit
     assert (
-        "limit 2.5 % because the site has generation: StorageUnit store" in row["note"]
+        "limit 2.5 % because the site has generation: Storage store" in row["note"]
     ) is not bool(ups)
 
 

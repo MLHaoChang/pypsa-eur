@@ -2556,7 +2556,7 @@ def _dgs_spectra(campus: Campus, units: pd.DataFrame) -> tuple[dict, set, list]:
     converters = {str(u) for u, k in campus.units["kind"].items() if k in CONVERTER_KINDS}
     converters |= {str(c) for c, k in campus.compensation["kind"].items() if k == "statcom"}
     converters |= set(harmonics)
-    return harmonics, converters, [f"{c} {name}" for c, name in sorted(set(by_unit) - matched)]
+    return harmonics, converters, [hm.unit_label({"component": c, "unit": name}) for c, name in sorted(set(by_unit) - matched)]
 
 
 def powerfactory_campus(run_dir, hours=None, *, filter_branches=()) -> list:
