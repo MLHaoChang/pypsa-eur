@@ -6,12 +6,65 @@
 Convert costs recorded in another money year to the investment case's `currency_year`, instead of refusing the
 case. Issue: `.scratch/integrated-design/issues/29-money-year.md` on `claude/reliability-network-spec`.
 
-## State
+## State (second session, 2026-12-22)
 
-- Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf`. Open the PR after #3066 is on master.
-- Written: `pypsa-gui/backend/tests/test_case_money_year.py`. It has NOT been run and fails at import: the two
-  modules it imports do not exist. No product code is written.
-- Nothing below under "Design" is built. File lines are master `05ac647b`.
+- Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf`. No PR: open it after #3066 is on master.
+- Built: everything under "Design" 1 to 6; of 7 the new refusal codes, `_SOURCES`, `models/finance.py`,
+  `CampusInvestmentSection.tsx`, the `money_years` stale label and a new `eh_ipp.py` ledger row (sidecar
+  regenerated); of 8 the campus route tests.
+- `test_case_money_year.py`: all 30 pass at the first WIP commit and give the hand-applied figures under
+  "Measured". Not run since the report, workbook and ledger-row edits.
+- `test_investment_case_campus_route.py`: 61 of 61 in a full run on this code, and the needs parity test 4 of 4.
+  `test_the_route_and_solve_ppa_price_hand_the_seam_the_same_source` failed once in a `-k` selection with other
+  tests running at the same time: the seam was also called with the previous test's finance inputs. It then passed
+  alone and in 9 pair runs (6 on this code, 3 on the first WIP commit). Cause not found; a late worker of the
+  previous test is a guess.
+- Wider run at the first WIP commit, stopped part-way. Passed (48 files): test_bess_degradation, test_business_case_engine, test_business_case_guided, test_business_case_indexation, test_business_case_linked_outputs, test_business_case_options, test_business_case_report_streams, test_business_case_routes, test_campus_ic_replacements, test_chat_explain_investment, test_chat_tools_investment_case, test_dc21_workbook_technology, test_eh_ipp, test_eh_ipp_cases, test_eh_ipp_observed_prices, test_engine_adapter_bill, test_engine_adapter_case_golden, test_engine_adapter_demand, test_engine_adapter_workbook, test_excel_workbook_golden, test_excel_workbook_inert_text, test_excel_workbook_parity, test_excel_workbook_routes, test_finance_baseline, test_finance_baseline_purchase, test_finance_basis_and_lcos, test_finance_case_adapter, test_finance_case_extra_assets, test_finance_case_monthly_items, test_finance_case_staged_adapter, test_finance_case_storage_and_meters, test_finance_case_upfront_parts, test_finance_cashflow, test_finance_contracts_p4, test_finance_counterfactual_purchase, test_finance_counterfactual_shed, test_finance_cpu_reproducible, test_finance_debt, test_finance_engine, test_finance_export_xlsx, test_finance_incentives, test_finance_lcoe_inputs, test_finance_not_in_solve_fingerprint, test_finance_packs, test_finance_replacements, test_finance_staged, test_finance_tax, test_finance_tax_packs.
+  No file that finished had a failing test. The other files of that list (finance, workbook, study,
+  provenance graph) were not reached.
+- `tsc --noEmit` was clean after the frontend edits. No vitest, ruff, prepush or mutants run yet.
+
+## Left to do
+
+1. UX (65) `session_01G7qCukLJYrwDZjpwcxh5Px` was sent the placement and seven texts; no answer yet. The
+   report block, stale label, needs codes, price-basis suffix and the Grid connection warning are built as sent.
+   Not built, waiting for the words: `reference_apply.money_disclosure` (also used by `equipment_table.money_needs`),
+   `flow_service._money_year_items`, `EditCard.tsx:362`. Sent words:
+   "2020 EUR price data. The sizing reads it as 2025 money, not adjusted for inflation; the investment case converts
+   it to its own money year if one is stated." and "Asset costs use different money years (2020, 2025). The sizing
+   does not adjust them for inflation; the investment case converts them if it states its money year."
+   Tests that pin the old words: `test_flow_money_years.py`, `test_library_reference_apply.py`,
+   `test_equipment_table.py`, `LibraryReferences.test.tsx`, `EquipmentTableImport.test.tsx`, `EditCard.test.tsx`.
+2. GK finance (2) `session_01G7qCum5kUFNmEYxuFb6TTr` was asked again about the out-of-date design (the `money_years`
+   part); told to answer only to change it. No answer yet.
+3. Tests still to write:
+   - the report block and workbook rows (`report._money_conversion_block`, `export_xlsx._money_conversion_rows`),
+     the price-basis suffix, `upfront_per_unit_as_passed` of a converted extra;
+   - the frontend `moneyConversion` and `MoneyConversionBlock`, and `chapters.test.ts:150`,
+     `InvestmentCaseView.test.tsx:562`, which pin the old refusal;
+   - stored results: in `test_ipp_finance_staleness_e2e.py`, run the case, the business case and the sensitivities
+     with `case_money.money_years_digest` patched to None (a key from before), undo the patch, then all three read out
+     of date and the case names `money_years`;
+   - the readers of condition 5 on converted parts (contingency, tax, incentives, LCOS, terminal value, sensitivity);
+   - the ledger row's 2025 equals the pack stamp's year (it is typed text);
+   - a decision study's case has no conversion. From reading: `compile.currency_year_of` refuses mixed years and the
+     fork's stamps come from the same ledger rows, so none should be newly refused; not run.
+4. `test_finance_case_extra_assets.py:554` asserts the words "refuses" and no "converted" for an extra without
+   `money_year`; expected to hold with the new text, not run.
+5. Then: mutants, release note, prepush, the IPP with a grid study (cost unmeasured), the owner's before and after
+   table to the coordinator (nothing merges before the owner's word), the PR, the small follow-up PR.
+
+## Choices made while building
+
+- Costs without a recorded year are named only when the case has something else to say (`worth_naming`), so a case of
+  typed costs keeps its report.
+- A composite asset's upkeep follows its parts, also when a person typed the share.
+- With no `currency_year` stated, a campus study's price year goes to the builder, which names it, but not into the
+  stored key.
+
+REAL-RATE-1's session is archived. Its branch `claude/real-rate-1` was at `e6fdf307`, no PR; ask the coordinator for the
+successor and tell it REAL-RATE-2 should add its own part through `_ic_assumptions`, as `money_years` does. That branch
+does not touch `routers/results.py`, `finance_case.py` or `finance/case.py`.
 
 ## Decided
 
@@ -46,7 +99,7 @@ case. Issue: `.scratch/integrated-design/issues/29-money-year.md` on `claude/rel
 `cy` 2025 on the same plant must still give the "today" row. Stamps read on all nine: eight have `currency_year` 2025 and only
 2025 stamps; `eh_ipp_hybrid` has 2025 stamps in a 2030 case. Not measured: the IPP after a grid study.
 
-## Design
+## Design (built, except where "State" says otherwise)
 
 1. `services/finance/money_year.py`: `in_money_of(v, money_year, to_year, rate)` = v x (1 + rate)^(to - from), the value
    itself when the years agree, None for a None value or rate; `_to_base` calls it. Also the frozen `MoneyConversion`

@@ -733,6 +733,7 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  money_years: "costs recorded in another year's money",
 }
 
 /** A `changed` part of the report's staleness block, in words. */
@@ -1076,6 +1077,52 @@ function quantityText(q: unknown, basis: unknown): string {
   const [one, many] = BASIS_UNITS[String(basis)] ?? ['', '']
   const n = Number(q.toPrecision(6))
   return many ? `${n} ${n === 1 ? one : many}` : String(n)
+}
+
+/** One cost the case converted to its own money year, or used as recorded (`kept`). */
+export interface MoneyCost {
+  id: string; name: string; item: string; amount: number | null; money: string
+  yearAssumed: boolean; converted: number | null; reason: string | null
+}
+
+export interface MoneyConversionView {
+  to: string; rate: string | null; sizedAsRecorded: boolean
+  converted: MoneyCost[]; kept: MoneyCost[]
+}
+
+const KEPT_WORDS: Record<string, string> = {
+  no_money_year: 'no money year recorded',
+  no_currency: 'no currency recorded',
+  other_currency: 'priced in another currency than the case',
+  no_case_year: 'the case states no currency year',
+}
+
+const costItem = (item: string, period: unknown) => {
+  const words = item === 'fixed_om' ? 'yearly fixed O&M'
+    : item === 'power' || item === 'energy' ? `${item} part` : item.replace(/_/g, ' ')
+  return typeof period === 'string' ? `${words} (${period})` : words
+}
+
+/** The costs recorded in another year's money than the case's (MONEY-YEAR-2, -3);
+ *  null when the report has none (or is older than the conversion). */
+export function moneyConversion(report: InvestmentCaseReportPayload | null | undefined): MoneyConversionView | null {
+  const b = payloadOf(report, 'project').money_conversion
+  if (!isObj(b)) return null
+  const rows = (v: unknown): MoneyCost[] => (Array.isArray(v) ? (v as unknown[]).filter(isObj) : []).map((c, i) => ({
+    id: `${String(c.asset)}:${String(c.item)}:${i}`,
+    name: assetLabel(String(c.asset ?? NOT_ESTABLISHED)), item: costItem(String(c.item ?? ''), c.period),
+    amount: established(c.amount), converted: established(c.converted),
+    money: [c.money_year, c.currency].filter(x => x != null).join(' ') || 'not recorded',
+    yearAssumed: c.year_from_investment === true,
+    reason: typeof c.reason === 'string' ? KEPT_WORDS[c.reason] ?? 'reason not described' : null,
+  }))
+  const converted = rows(b.converted), kept = rows(b.kept)
+  if (!converted.length && !kept.length) return null
+  return {
+    to: [b.to_year, b.currency].filter(x => x != null).join(' '),
+    rate: typeof b.rate === 'number' ? `${Number((b.rate * 100).toPrecision(6))} %` : null,
+    sizedAsRecorded: b.sized_as_recorded === true, converted, kept,
+  }
 }
 
 /** The report's campus equipment and its study's summary; null when the case

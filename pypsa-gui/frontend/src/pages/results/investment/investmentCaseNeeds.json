@@ -11,7 +11,8 @@
   "finance": [
     "finance_inputs_missing", "finance_inputs_invalid", "tax_pack_not_found", "analysis_years_missing",
     "contract_tenor_below_one", "capex_phasing_mismatch", "capex_phasing_negative",
-    "financial_close_after_cod", "staged_capex_before_close"
+    "financial_close_after_cod", "staged_capex_before_close", "escalation_missing",
+    "money_year_real_basis", "money_year_after_base_year"
   ],
   "generic": [
     "request_invalid", "internal_error", "owner_asset_missing", "template_missing", "template_not_annual",

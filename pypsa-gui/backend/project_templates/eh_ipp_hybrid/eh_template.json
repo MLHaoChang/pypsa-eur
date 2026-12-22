@@ -62,6 +62,12 @@
       "value": "candidate 0\u201350 MW at 2 h, round trip 0.88"
     },
     {
+      "item": "equipment costs' money year",
+      "note": "the pack's investment costs are in 2025 money; the case converts them, and the yearly fixed O&M, at its 2 % capex escalation. The O&M states no year of its own, so it takes the investment's. The optimisation sizes the battery on the pack's prices as they are",
+      "source": "assumed",
+      "value": "2025 EUR, converted to 2030 EUR in the investment case"
+    },
+    {
       "item": "wind and PV profiles",
       "note": "services.profile_gen synthetic source; replace with ERA5 or measured data",
       "source": "generated",

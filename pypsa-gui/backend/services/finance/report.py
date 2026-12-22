@@ -322,7 +322,7 @@ def _project_payload(result, case) -> dict[str, Any]:
         # The price basis (GS Q6; U1 follow-up d): machine-readable and in words.
         "currency_year": fin.currency_year,
         "price_basis": fin.price_basis,
-        "basis_statement": basis_statement(fin, case.base_year),
+        "basis_statement": basis_statement(fin, case.base_year, _converted(case)),
         "years": [int(y) for y in result.tl.years],
         "cod_year": result.tl.cod_year,
         "base_year": result.tl.base_year,
@@ -389,6 +389,10 @@ def _project_payload(result, case) -> dict[str, Any]:
         # (campus-IC 02/05); only for a case with a campus study.
         **({"campus_study": _campus_study_block(case.campus)}
            if getattr(case, "campus", None) is not None else {}),
+        # The costs recorded in another money year than the case's (MONEY-YEAR-2, -3);
+        # only for a case with one, so readers use `.get`.
+        **({"money_conversion": _money_conversion_block(case)}
+           if getattr(case, "money_conversions", ()) else {}),
         "flags": list(result.flags),
         # What the island capability would have to be worth for the case to
         # break even, beside the NPV (owner decision 2026-10-15); None when
@@ -423,25 +427,26 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
     fin = case.inputs
     assets = {a.name: a for a in case.assets}
     if fin.currency_year is not None:
-        # IC G3 gate C3: nothing is converted; the investment-case route refuses a
-        # campus study in another currency or price year.
+        # IC G3 gate C3: the investment-case route refuses a campus study in another
+        # currency; one in another price year is converted (MONEY-YEAR-2), said per asset.
         read = (f"upfront {costs_money_words(fin, case.base_year)}, as passed"
                 if int(case.base_year) != int(fin.currency_year)
                 else f"upfront costs in the case's money, {fin.currency_year} {fin.currency}, "
                      "as passed")
-        money = (f"{read}: the investment-case route refuses a campus study in another "
-                 "currency or price year")
+        money = f"{read}: the investment-case route refuses a campus study in another currency"
     else:
         # IC G2 gate r1 note 5 (flag `extra_asset_money_year_unstated`): nothing to claim.
         money = (f"upfront costs as passed, read as {fin.currency}; the case's currency year is "
                  "not stated, so their price year is not checked against it (the "
                  "investment-case route still checks their currency)")
+    recorded = {(c.asset, c.item): c for c in _converted(case)}
     summary = getattr(case, "campus", None)          # a stand-in case may lack it, as extra_assets
     tags = {name: (prov, ill) for name, prov, ill in (summary.assets if summary else ())}
     out = []
     for e in getattr(case, "extra_assets", ()) or ():
         a = assets.get(e.name)
         scaled = {} if a is None else {p.name: p.overnight_cost for p in a.parts}
+        was = {p.name: recorded[e.name, p.name] for p in e.parts if (e.name, p.name) in recorded}
         if e.name in fin.cod_by_asset:
             cod = (f"taken at the case COD {case.cod.isoformat()}, typed in cod_by_asset "
                    f"(build year {e.build_year})")
@@ -452,18 +457,56 @@ def _extra_assets_block(case) -> list[dict[str, Any]]:
             "name": e.name, "kind": e.kind, "basis": e.basis, "quantity": e.quantity,
             "overnight_cost": None if a is None else _num(a.overnight_cost),
             "parts": [{"name": p.name,
-                       "upfront_per_unit_as_passed": _num(p.upfront_per_unit),
+                       "upfront_per_unit_as_passed": _num(
+                           was[p.name].amount / e.quantity if p.name in was else p.upfront_per_unit),
                        "overnight_cost": _num(scaled.get(p.name)),
                        "lifetime": _num(p.lifetime), "fom_share": _num(p.fom_share)}
                       for p in e.parts],
             "build_year": e.build_year, "source": e.source, "source_hash": e.source_hash,
-            "money_year": money,
+            "money_year": _converted_words(tuple(was.values())) if was else money,
             "cod": cod,
             # The campus library's cost tag (campus-IC 02): `illustrative` is true
             # for an `assumed` cost; both None when the source did not say.
             **dict(zip(("provenance", "illustrative"), tags.get(e.name, (None, None)))),
         })
     return out
+
+
+def _converted(case) -> tuple:
+    return tuple(c for c in getattr(case, "money_conversions", ()) or () if c.converted is not None)
+
+
+def _converted_words(converted) -> str:
+    """"upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)"."""
+    c = converted[0]
+    return (f"upfront costs in {c.money_year} {c.currency}, converted to {c.to_year} {c.currency} "
+            f"at {c.rate * 100:g} % a year (assumed)")
+
+
+def _money_conversion_block(case) -> dict[str, Any]:
+    """The costs recorded in another money year than the case's (MONEY-YEAR-2, -3): the
+    `converted` ones with what they were, and the `kept` ones, used as recorded, with the
+    reason (`MoneyConversion.note`). `assumed`: the rate is the case's capex escalation,
+    not a price index (owner decision). `sized_as_recorded`: the optimisation chose the
+    capacities on the recorded costs, which this conversion does not change (GK finance,
+    condition 7); false when only equipment outside the network was converted."""
+    fin = case.inputs
+    outside = {e.name for e in getattr(case, "extra_assets", ()) or ()}
+    converted = _converted(case)
+
+    def row(c):
+        return {"asset": c.asset, "item": c.item, "period": c.period, "amount": _num(c.amount),
+                "currency": c.currency, "money_year": c.money_year}
+
+    return {
+        "to_year": fin.currency_year, "currency": fin.currency,
+        "rate": _num(converted[0].rate) if converted else None,
+        "assumed": bool(converted),
+        "sized_as_recorded": any(c.asset not in outside for c in converted),
+        "converted": [{**row(c), "converted": _num(c.converted),
+                       "year_from_investment": c.note == "year_from_investment"} for c in converted],
+        "kept": [{**row(c), "reason": c.note} for c in case.money_conversions if c.converted is None],
+    }
 
 
 def _campus_study_block(summary) -> dict[str, Any]:
@@ -499,7 +542,7 @@ def _terminal_block(result, case) -> dict[str, Any]:
     return out
 
 
-def basis_statement(fin, base_year: int | None = None) -> str:
+def basis_statement(fin, base_year: int | None = None, converted=()) -> str:
     """The price basis in words (IC plan C4; GS Q6): "real basis, 2020 EUR",
     "nominal basis, 2024 USD", or the currency alone with "(currency year
     not stated)" — never a guessed year.
@@ -507,8 +550,16 @@ def basis_statement(fin, base_year: int | None = None) -> str:
     The engine reads the typed costs as REAL prices in the case's base-year money
     (held flat to the base year, escalated from it at the case's rates), so when
     the currency year is not the base year the statement says that: "nominal
-    basis, costs in real 2027 EUR (2020 price data)". Nothing is converted."""
-    return f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
+    basis, costs in real 2027 EUR (2020 price data)".
+
+    `converted` (a case's converted `MoneyConversion`s, MONEY-YEAR-2) adds the years the
+    case brought to its currency year: "nominal basis, 2030 EUR; costs in 2025 money
+    converted at 2 % a year"."""
+    said = f"{fin.price_basis} basis, {money_words(fin.currency, fin.currency_year, base_year)}"
+    if not converted:
+        return said
+    years = " and ".join(str(y) for y in sorted({c.money_year for c in converted}))
+    return f"{said}; costs in {years} money converted at {converted[0].rate * 100:g} % a year"
 
 
 def money_year(currency_year: int | None, base_year: int | None = None) -> int | None:
@@ -534,7 +585,8 @@ def money_words(currency: str, currency_year: int | None, base_year: int | None 
 def costs_money_words(fin, base_year: int) -> str:
     """"costs in real 2027 EUR (2020 price data)": how the typed upfront and
     operating costs are read — as real money of the base year, whatever year their
-    price data states (the money-year convention; no price index is applied)."""
+    price data states (the money-year convention: from the currency year to the base year
+    no price index is applied)."""
     return _costs_words(fin.currency, fin.currency_year, base_year)
 
 

@@ -154,6 +154,40 @@ def _currency_year(payload: dict) -> Any:
     return "not stated" if v is None else v
 
 
+#: Why a cost was used as recorded (`services.finance.money_year.MoneyConversion.note`).
+KEPT_WORDS = {
+    "no_money_year": "no money year recorded",
+    "no_currency": "no currency recorded",
+    "other_currency": "in another currency than the case",
+    "no_case_year": "the case states no currency year",
+}
+
+
+def _money_conversion_rows(block: dict | None) -> list[list[Any]]:
+    """The costs recorded in another money year (MONEY-YEAR-2, -3), one row each."""
+    if not block:
+        return []
+
+    def what(c):
+        return f"{c['asset']}, {c['item'].replace('fixed_om', 'yearly fixed O&M')}" + \
+            (f" ({c['period']})" if c.get("period") else "")
+
+    def was(c):
+        money = " ".join(str(x) for x in (c.get("money_year"), c.get("currency")) if x)
+        return f"{c['amount']:.2f}" + (f" ({money})" if money else "")
+
+    out = [["Converted cost (assumed)",
+            f"{what(c)}: {was(c)} to {c['converted']:.2f} ({block['to_year']} {block['currency']}) at "
+            f"{block['rate'] * 100:g} % a year"
+            + (", in the money year of its investment cost" if c.get("year_from_investment") else "")]
+           for c in block["converted"]]
+    out += [["Cost used as recorded", f"{what(c)}: {was(c)}, {KEPT_WORDS.get(c['reason'], c['reason'])}"]
+            for c in block["kept"]]
+    if block.get("sized_as_recorded"):
+        out.append(["Sizing", "the optimisation used the costs as recorded, before this conversion"])
+    return out
+
+
 def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) -> bytes:
     from openpyxl import Workbook
 
@@ -190,6 +224,7 @@ def build_workbook(report: InvestmentCaseReport, *, project: str | None = None) 
         rows.append(["Extra asset", f"{e.get('name')}: {e.get('kind')}, {e.get('quantity')} "
                      f"{e.get('basis')}, overnight {e.get('overnight_cost')}, built "
                      f"{e.get('build_year')}, source {e.get('source')} ({e.get('source_hash')})"])
+    rows += _money_conversion_rows(project_payload.get("money_conversion"))
     for jur, h in sorted(report.packs.items()):
         rows.append([f"Pack {jur}", h])
     for name in IC_REPORT_SECTIONS:

@@ -19,7 +19,7 @@ import {
   AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
-  uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
+  uncheckableReason, waccGate, campusEquipment, moneyConversion, campusRefusal, unmetNeedsLink,
   type CampusLink,
   type GateState, type Table,
 } from './financeModel'
@@ -247,6 +247,59 @@ function CampusLinkButton({ link }: { link: CampusLink }) {
   )
 }
 
+/** The costs recorded in another year's money (MONEY-YEAR-2, -3): what the case
+ *  converted, what it used as recorded and why. */
+function MoneyConversionBlock({ report }: { report: InvestmentCaseReportPayload }) {
+  const m = moneyConversion(report)
+  if (!m) return null
+  return (
+    <section className="space-y-1" data-testid="ic-money-conversion">
+      <h3 className="text-[11px] font-semibold">
+        {m.converted.length > 0 ? `Costs converted to ${m.to}` : "Costs in another year's money"}</h3>
+      {m.converted.length > 0 && (
+        <>
+          <p>
+            These costs were recorded in another year's money. The case converts them at its capex
+            {' '}escalation, {m.rate} a year <Tag>assumed</Tag>.
+            {m.sizedAsRecorded && ' The sizing used them as recorded.'}</p>
+          <div className="overflow-x-auto">
+            <table className="text-[11px] w-full" data-testid="ic-money-converted">
+              <thead><tr>
+                <th scope="col" className="text-left">Asset</th>
+                <th scope="col" className="text-left">Cost</th>
+                <th scope="col" className="text-right">As recorded</th>
+                <th scope="col" className="text-left pl-3">Money of</th>
+                <th scope="col" className="text-right">In {m.to}</th>
+              </tr></thead>
+              <tbody>{m.converted.map(c => (
+                <tr key={c.id}>
+                  <td className="text-left">{c.name}</td>
+                  <td className="text-left">{c.item}</td>
+                  <td className="text-right">{c.amount === null ? NOT_ESTABLISHED : fmtAmount(c.amount)}</td>
+                  <td className="text-left pl-3">{c.money}
+                    {c.yearAssumed && <span className="text-muted">, assumed from its investment cost</span>}</td>
+                  <td className="text-right">{c.converted === null ? NOT_ESTABLISHED : fmtAmount(c.converted)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {m.kept.length > 0 && (
+        <div data-testid="ic-money-kept">
+          <p>Used as recorded:</p>
+          <ul className="list-disc pl-4">
+            {m.kept.map(c => (
+              <li key={c.id}>{c.name}, {c.item}: {c.amount === null ? NOT_ESTABLISHED : fmtAmount(c.amount)}
+                {c.money !== 'not recorded' && ` (${c.money})`}, {c.reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** The campus equipment the case took as owner capex (campus-IC 02), which
  *  campus result it came from, and the needs that study could not meet (05).
  *  The costs are the report's own, in its money year; no total and no
@@ -408,6 +461,7 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
       <SensitivitiesSection blocked={sensitivities} />
       <Counterfactual report={report} />
       <CampusEquipmentBlock report={report} />
+      <MoneyConversionBlock report={report} />
       <Cashflows report={report} />
       {/* Commercial & finance owns the revenue and capture tables (W4a; #515). */}
       <ScopeGate card="commercial" testId="ic-revenue-scope">
@@ -420,7 +474,7 @@ function Report({ report, sensitivities }: { report: InvestmentCaseReportPayload
         <summary className="text-[11px]">More from the project section</summary>
         <SectionBlock report={report} name="project" title="Project" testId="ic-project"
                       omit={new Set([...HEADLINE_KEYS, 'flags', 'counterfactual_statement', 'revenue_streams',
-                                     'extra_assets', 'campus_study',
+                                     'extra_assets', 'campus_study', 'money_conversion',
                                      // DC chain 44: its Guided and Expert surfaces come with the study chain's views.
                                      'lifecycle_cost'])} />
       </details>

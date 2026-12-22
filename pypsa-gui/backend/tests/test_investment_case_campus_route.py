@@ -389,12 +389,14 @@ def test_a_campus_refusal_never_precedes_the_runners_finance_inputs_422(
 
 @pytest.mark.parametrize("assets,fin_over", [
     ([_asset(currency="USD")], {}),                                       # ≠ the case currency
-    ([_asset(price_year=2024)], {"currency_year": 2026}),                 # ≠ the stated year
+    ([_asset(price_year="2024")], {}),                                    # not a whole year
+    ([_asset(price_year=2024.5)], {}),
+    ([_asset(price_year=True)], {}),
     ([_asset(), _asset("campus:X#1", price_year=2024)], {}),              # assets disagree
     ([_asset(), _asset("campus:X#1", currency="USD")], {}),
     ([_asset(meta=False)], {}),                                           # no meta
     ([{**_asset(), "meta": {"currency": "EUR"}}], {}),                    # no price year
-], ids=["currency", "year", "years_disagree", "currencies_disagree", "no_meta", "no_year"])
+], ids=["currency", "text_year", "half_year", "bool_year", "years_disagree", "currencies_disagree", "no_meta", "no_year"])
 def test_a_money_year_problem_is_refused(assets, fin_over, client, install_network, session_ctx,
                                          _auth_db, monkeypatch):
     from services import campus_electrical_service as ce
@@ -410,40 +412,68 @@ def test_a_money_year_problem_is_refused(assets, fin_over, client, install_netwo
     assert body["error_code"] == "campus_assets_money_year_mismatch" and calls == []
 
 
-def test_a_money_year_refusal_names_both_years_and_what_to_change(
+def test_a_currency_refusal_names_the_cases_currency_and_what_to_change(
         client, install_network, session_ctx, _auth_db, monkeypatch):
-    """Guided smoke 2026-10-16, issue 03 (owner: keep the refusal, say what to do):
-    the library's 2026 money against the case's 2020 money, both named, and the way out."""
     from services import campus_electrical_service as ce
 
     calls = _fake_adapter(monkeypatch)
-    _save(client, install_network, "campus_ic_money_text")
+    _save(client, install_network, "campus_ic_currency_text")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
-    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(price_year=2026)]))
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(currency="USD")]))
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2020))
     body = _run(client)
     assert body["error_code"] == "campus_assets_money_year_mismatch" and calls == []
     text = body["error"]
-    assert "2026 money (the campus asset library's price_year)" in text
-    assert "the case's price data are 2020 (the finance inputs' currency_year)" in text
-    assert "no price index converts" in text and "reprice the campus asset library in 2020" in text
+    assert "not priced in the case currency EUR" in text and "no exchange rate converts" in text
+    assert "reprice the campus asset library in EUR" in text
 
 
-def test_a_case_in_2026_money_is_refused_against_the_shipped_2025_library(
+@pytest.mark.parametrize("currency_year,money_year", [(2020, 2026), (2026, None), (None, 2026)],
+                         ids=["another_year", "the_cases_year", "not_stated"])
+def test_the_librarys_price_year_goes_to_the_case_builder(
+        currency_year, money_year, client, install_network, session_ctx, _auth_db, monkeypatch):
+    """MONEY-YEAR-2: the builder converts from the library's year; nothing is left to convert when the
+    years agree, and a case that states no year is told the library's."""
+    from services import campus_electrical_service as ce
+
+    calls = _fake_adapter(monkeypatch)
+    _save(client, install_network, "campus_ic_price_year")
+    with _row(_auth_db, session_ctx, client) as (_db, row):
+        fake_investment(row, _purchase())
+    monkeypatch.setattr(ce, "owner_assets_response", lambda p, **kw: _response([_asset(price_year=2026)]))
+    _put_fin(client, _s2_inputs(currency="EUR", currency_year=currency_year))
+    body = _run(client)
+    assert body["status"] == "done", (body["error_code"], body["error"])
+    assert [e.money_year for e in calls[0]["extra_assets"]] == [money_year]
+
+
+def test_only_a_conversion_changes_the_campus_part_of_the_key():
+    """A study priced in the case's year, or for a case that states none, keeps its key from before."""
+    import routers.results as R
+    from models.finance import FinanceInputs
+
+    def digest(currency_year, price_year=2026):
+        fin = FinanceInputs.model_validate(_s2_inputs(currency="EUR", currency_year=currency_year))
+        return R._ic_campus_from_response(_response([_asset(price_year=price_year)]), fin, unsaved=False).digest
+
+    assert digest(2026) == digest(None)
+    assert digest(2020) not in (digest(2026), digest(2020, price_year=2025))
+
+
+def test_a_case_in_2026_money_takes_the_shipped_2025_library_to_convert(
         client, install_network, session_ctx, _auth_db, monkeypatch):
-    """The shipped library moved from 2026 to 2025 money (issue 03 part B): a case stated in 2026 money,
-    priced from the real library, is refused rather than mixed (R-3)."""
+    """The shipped library is in 2025 money (issue 03 part B): a case stated in 2026 money hands that
+    year to the case builder, which converts it (MONEY-YEAR-2; it was refused before)."""
     calls = _fake_adapter(monkeypatch)
     _save(client, install_network, "campus_ic_money_2026")
     with _row(_auth_db, session_ctx, client) as (_db, row):
         fake_investment(row, _purchase())
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2026))
     body = _run(client)
-    assert body["status"] == "refused" and body["error_code"] == "campus_assets_money_year_mismatch", body
-    assert calls == []
-    assert "2025 money (the campus asset library's price_year)" in body["error"]
-    assert "the case's price data are 2026 (the finance inputs' currency_year)" in body["error"]
+    assert body["status"] == "done", (body["error_code"], body["error"])
+    assert {e.money_year for e in calls[0]["extra_assets"]} == {2025}
+    calls.clear()
     _put_fin(client, _s2_inputs(currency="EUR", currency_year=2025))   # the library's money: it passes
     body = _run(client)
     assert body["status"] == "done", (body["error_code"], body["error"])

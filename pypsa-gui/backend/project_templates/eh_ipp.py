@@ -464,6 +464,13 @@ def _ledger(planning=None) -> list[dict]:
                                      f"round trip {BESS_EFF ** 2:.2f}", "source": "pack",
          "note": f"battery power and energy parts from defaults pack {PACK_VERSION}; throughput "
                  f"cost {BESS_THROUGHPUT_EUR_PER_MWH:g} EUR per MWh discharged (illustrative)"},
+        {"item": "equipment costs' money year",
+         "value": f"2025 EUR, converted to {year} EUR in the investment case",
+         "source": "assumed",
+         "note": f"the pack's investment costs are in 2025 money; the case converts them, and the "
+                 f"yearly fixed O&M, at its {ESCALATION * 100:g} % capex escalation. The O&M states "
+                 "no year of its own, so it takes the investment's. The optimisation sizes the "
+                 "battery on the pack's prices as they are"},
         {"item": "wind and PV profiles", "value": "synthetic, deterministic", "source": "generated",
          "note": "services.profile_gen synthetic source; replace with ERA5 or measured data"},
         {"item": "day-ahead price (base)",

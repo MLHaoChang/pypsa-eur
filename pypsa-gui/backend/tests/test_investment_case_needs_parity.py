@@ -27,6 +27,7 @@ _SOURCES = {
     "services/finance/timeline.py": r'FinanceRefused\(\s*f?"([a-z_0-9]+)',
     "services/finance/replacements.py": r'FinanceRefused\(\s*f?"([a-z_0-9]+)',
     "services/results/finance_case.py": r'FinanceRefused\(\s*f?"([a-z_0-9]+)',
+    "services/results/case_money.py": r'FinanceRefused\(\s*f?"([a-z_0-9]+)',
     "services/results/baseline.py": r'BaselineRefused\(\s*f?"([a-z_0-9]+)',
     "routers/results.py": r'(?:FinanceRefused\(|CampusSource\.refused\()\s*"([a-z_0-9]+)',
 }
