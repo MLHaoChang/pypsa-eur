@@ -24,7 +24,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-13](issues/e2-13-island-relay-check-adds-currents-that-cannot-flow-together.md) | The island relay check adds fault currents that cannot flow together, and says a relay sees the fault | A |
 | [E2-14](issues/e2-14-loads-without-reactive-power.md) | The AC power flow takes loads without a reactive value as drawing none, and does not say so | B |
 | [E2-15](issues/e2-15-cable-and-switchgear-assumptions-cannot-be-changed.md) | The assumptions behind cable and switchgear ratings are shown but cannot be changed | C |
-| [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength | C |
+| [E2-16](issues/e2-16-site-without-load-no-screen.md) | A site without a load gets no planning screen and no grid strength (fixed by #3120) | C |
 | [E2-17](issues/e2-17-campus-ignores-a-stated-reactive-demand.md) | The campus study ignores a load's own reactive demand | B |
 | [E2-18](issues/e2-18-say-how-far-the-grid-holds-an-outage.md) | An outage without a solution does not say how far the grid holds | C |
 | [E2-19](issues/e2-19-line-open-at-one-end-stops-the-outage-screen.md) | A line that is open at one end stops the outage screen | C |

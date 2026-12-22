@@ -3,9 +3,11 @@
 
 # E2-16 A site without a load gets no planning screen and no grid strength
 
-Status: ready-for-agent
+Status: fixed by #3120 (open)
 Rank: C
 Size: S
+
+**Already covered.** #3120 (issue 24) allows an empty load table when the network has no load, with a test. Nothing more to build; this file keeps the check.
 
 **What.** A campus run of a site that has generation and storage but no load fails in two later studies. Both stop with:
 
