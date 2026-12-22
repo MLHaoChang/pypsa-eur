@@ -2160,7 +2160,7 @@ def mg_frequency(project, task, revision) -> dict:
             "state": "unreadable",
             "reason": "the campus run's frequency summary cannot be read",
         }
-    if judged < total and not hours:  # what was judged passes, which is not a pass
+    if not ce.judged_every_hour(summary) and not hours:  # what was judged passes, which is not a pass
         return {
             "state": "not_judged",
             "reason": f"the campus run judged the frequency in {judged} of {total} hours",

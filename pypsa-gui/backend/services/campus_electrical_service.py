@@ -122,7 +122,7 @@ try:
     from gridspine.static import restart_sequence as rs
     from gridspine.static import subsync_scan as ss
     from gridspine.static import ride_through as rt
-    from gridspine.static.every_hour import HOURS_RULE
+    from gridspine.static.every_hour import HOURS_RULE, judged_every_hour
     from gridspine.static.frequency import RUNNING_RULE
     from gridspine.static.frequency import out_of_date as frequency_out_of_date
     from gridspine.static.parallel import Stopped
@@ -133,7 +133,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
     cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
-    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = HOURS_RULE = frequency_out_of_date = None
+    CON_MARK = read_contingency_list = hfe = DGS_FILTER_PENDING = RUNNING_RULE = HOURS_RULE = frequency_out_of_date = judged_every_hour = None
 
     class ContractError(Exception):
         """Stand-in so the `except ContractError` clauses below still parse."""

@@ -1614,7 +1614,7 @@ def _study_context(campus, hourly, iu, load_step_mw, dt, t_end, f0, tie_open=fro
 def out_of_date(summary) -> bool:
     """Whether the frequency check that wrote ``summary`` judged under an
     earlier rule: of the gensets that count, or of the hours."""
-    return summary.get("running_rule") != RUNNING_RULE or every_hour.out_of_date(summary)
+    return every_hour.out_of_date(summary) or summary.get("running_rule") != RUNNING_RULE
 
 
 def _study_hour(c, hour_key):

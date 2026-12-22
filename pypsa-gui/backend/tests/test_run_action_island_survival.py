@@ -1583,6 +1583,13 @@ def test_frequency_with_hours_left_out_is_no_pass_and_a_failure_stays_one(hub, m
     assert run_actions.mg_frequency(hub, task, 7)["hours"] == [(2030, 5)]
 
 
+@pytest.mark.parametrize("odd", [{"hours_judged": 25}, {"hours_judged": 0, "hours_total": 0}, {"hours_judged": "24"}])
+def test_frequency_with_odd_counts_of_hours_is_no_pass(hub, monkeypatch, odd):
+    """An imported project can hold any value there."""
+    task = _campus_step(hub, monkeypatch, _summary(**odd))
+    assert _gate(hub, "mg.island.frequency", op="le", value=0, task=task)["verdict"] == "not_evaluated"
+
+
 def test_frequency_summary_from_before_the_tie_state_reads_no_open_hours(
     hub, monkeypatch
 ):

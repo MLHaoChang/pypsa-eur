@@ -512,7 +512,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
         if tie_open
         else []
     )
-    if judged < total:
+    if judged != total:
         notes.append(f"{judged} of {_count(total)} judged")
     for (what, why), hours in unjudged.items():
         notes.append(
