@@ -48,11 +48,11 @@ UX (62)'s seven conditions:
 | 2 | "All investment periods" table with "Downtime (h per year)" | `PeriodTable` |
 | 3 | The count line names the period | `RamSummary.tsx` |
 | 4 | The diagram table and the download name the period | `RbdSection.tsx`, `FmecaDownload.tsx`, `fmeca-<period>.xlsx` |
-| 5 | One sentence per refused period, from data | `refusedSentence`, from the 422's `periods` |
+| 5 | One sentence per refused period, from data | `refusedSentence`, from the 422's `periods`. A missing feeder reads "no connection with a rating feeds the critical bus" in the panel and "no rated branch feeds the critical bus" from the engine, whose text stays as on master |
 | 6 | Groups left out read "not counted" | `groupLines` |
 | 7 | Nothing said twice with #3085 | @@3085@@ |
 
-The rows' "Lowest cut-set order: Not established" stays, because that figure is not known. Filed, not fixed here: without periods, Guided does not say that a search was cut short (issue 27).
+The rows' "Lowest cut-set order: Not established" stays, because that figure is not known. **Known fault, already on master and carried by the new rows per period:** in a capped search, an element beside the capped block can claim too high an order. With `Parallel(x, 299-of-300)`, `x` is in a cut set of order 3 and reads ">3". Single points of failure are not affected. Issue 28 fixes it in a separate PR directly after this one (GK A2 (6)). Also filed, not fixed here: without periods, Guided does not say that a search was cut short (issue 27).
 
 ## Screenshots
 
@@ -76,8 +76,8 @@ Two-way door: no stored data is rewritten. A staged project's FMECA shows new fi
 - [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
 - [ ] The description is human-written and any AI-generated content is marked. (Not human-written: this description is AI-generated.)
 
-Session: session_01G7qCujCwmStUHsDKZMQ7gX
+Session: session_01G7qCunLGsge9Q9rwqNKANJ
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCujCwmStUHsDKZMQ7gX
+https://claude.ai/code/session_01G7qCunLGsge9Q9rwqNKANJ

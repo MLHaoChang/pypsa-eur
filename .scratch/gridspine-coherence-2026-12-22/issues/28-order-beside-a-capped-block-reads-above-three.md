@@ -3,9 +3,9 @@
 
 # 28 An element beside a capped block claims a lowest cut-set order of ">3"
 
-Status: needs-triage
+Status: ready-for-agent
 Size: S
-Review: GK A
+Review: GK A and second pass; UX only if a new wording appears
 Source: two-axis review of issue 04 slice 2, 2026-12-22; reproduced on the branch, in code unchanged from master
 
 ## What
@@ -27,3 +27,14 @@ Single points of failure are not affected: a capped search finds every one.
 ## Files
 
 `pypsa-gui/backend/services/adequacy/fmeca.py` (`_names_under`, `fmeca_table`), `pypsa-gui/backend/tests/test_adequacy_fmeca.py`
+
+## Comments
+
+**2026-12-22 · GK A2 (6): a separate PR, directly after issue 04 slice 2, with these conditions.**
+
+1. In a capped search it is not only ">3" that can be wrong. An order that was found, 2 or higher, is only an upper limit, because a smaller set may be among the combinations not visited. Check both beside and inside the capped block. Such a row reads "not established", or "3 or fewer" to keep what was found. Order 1 stays exact.
+2. The `effect` text says the same as the order. Today it says "no cut of 3 failures or fewer", and "one more failure cuts supply" for a found order.
+3. A row stays exact only where the cap provably can't touch it. If that can't be shown simply, mark every row of order 2 or higher in a capped payload.
+4. Test against brute force on small diagrams with the cap lowered: `x` beside the capped block, `x` inside it, two capped blocks, a standby, a common-cause group. Mutant: the marking limited to elements inside the block again.
+5. A stored capped payload from before the fix reads its orders of 2 and higher as not established in the panel, xlsx, report and chat; one that is not capped stays as it is. If no stored payload can reach a reader, show that instead.
+6. Uncapped payloads stay byte-equal to master.
