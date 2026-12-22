@@ -323,17 +323,17 @@ def _nothing_published(state: dict) -> None:
 
 @pytest.fixture
 def stop_solve(monkeypatch):
-    """``stop_solve(k)``: the k-th solve of the run ends "ok"/"time_limit". The
+    """``stop_solve(k)``: the k-th solve of the run ends "ok"/``word``. The
     solve itself is real, so its objective is finite, as a stopped one's is."""
     from pypsa.optimization.optimize import OptimizationAccessor
 
-    def install(which: int, method: str = "__call__"):
+    def install(which: int, method: str = "__call__", word: str = "time_limit"):
         real, calls = getattr(OptimizationAccessor, method), []
 
         def stopped(self, *args, **kwargs):
             out = real(self, *args, **kwargs)
             calls.append(out)
-            return ("ok", "time_limit") if len(calls) == which else out
+            return ("ok", word) if len(calls) == which else out
 
         monkeypatch.setattr(OptimizationAccessor, method, stopped)
         return calls
@@ -469,15 +469,52 @@ def test_the_operational_gap_counts_the_windows_a_limit_stopped(
     }
 
 
-def test_a_stopped_full_horizon_reference_gives_no_gap(reset_backend, stop_solve):
+@pytest.mark.parametrize("word", ["time_limit", "suboptimal"])
+def test_a_stopped_full_horizon_reference_gives_no_gap(reset_backend, stop_solve, word):
     from services.solver.operational_gap import GAP_KEY
 
-    stop_solve(1)
+    stop_solve(1, word=word)
     n, status, condition, _, _ = _solve_path(reset_backend, "operational", uc=True)
     assert (status, condition) == ("ok", "optimal")
     assert n.meta[GAP_KEY]["reference"] == {
         "status": "warning",
-        "condition": "time_limit",
+        "condition": word,
+    }
+
+
+@pytest.mark.parametrize("word", ["time_limit", "suboptimal"])
+def test_the_binary_check_needs_two_optima(stop_solve, word):
+    from services.solver import process_uc
+    from services.solver_service import SolverConfig
+    from tests.test_process_uc_solve_path import _process_net
+
+    n = _process_net()
+    n.optimize(solver_name="highs", linearized_unit_commitment=True)
+    assert process_uc.binary_check(n, SolverConfig())["status"] == "ok"
+    stop_solve(1, word=word)
+    check = process_uc.binary_check(n, SolverConfig())
+    (row,) = check["periods"]
+    assert (check["status"], row["status"], row["pct"]) == (
+        "unverified",
+        "unverified",
+        None,
+    )
+    assert word in row["reason"] and word in check["message"], check
+
+
+@pytest.mark.parametrize("word", ["time_limit", "suboptimal"])
+def test_the_cost_of_islanding_needs_two_optima(stop_solve, word):
+    from services.solver import island
+
+    n = _flat()
+    sidecar = {"requirements": {"scenarios": []}}
+    finished = island.island_study(n, sidecar)["variants"]["baseline"]
+    assert finished["status"] == "ok" and finished["objective"] > 0
+    stop_solve(1, word=word)
+    assert island.island_study(n, sidecar)["variants"]["baseline"] == {
+        "status": "warning",
+        "condition": word,
+        "objective": None,
     }
 
 
