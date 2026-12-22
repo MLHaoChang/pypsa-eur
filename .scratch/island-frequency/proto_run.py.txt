@@ -7,12 +7,10 @@ from gridspine.static import frequency as F
 from gridspine.drivers import campus_study as cs
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
 n = pypsa.Network(str(src / "network.nc")); su = n.storage_units
-for s in su.index:
-    nom = float(su.at[s, "p_nom_opt"]) or float(su.at[s, "p_nom"])
-    e = nom * float(su.at[s, "max_hours"])
-    fl = float(su.at[s, "e_min_pu"]) if "e_min_pu" in su and su.at[s, "e_min_pu"] == su.at[s, "e_min_pu"] else 0.0
-    F.BATTERY[s] = dict(floor_mwh=fl * e, e_max_mwh=e, eta_out=float(su.at[s, "efficiency_dispatch"]), eta_in=float(su.at[s, "efficiency_store"]))
-print(src.name, sorted(F.PROTO), {k: {a: round(b, 3) for a, b in v.items()} for k, v in F.BATTERY.items()})
+bs = su[(su["p_nom_opt"] > 1e-6) & ~su.index.str.startswith("ups")]
+F.BATTERY = {"floor_pu": float(bs["e_min_pu"].fillna(0.0).max()) if "e_min_pu" in bs and len(bs) else 0.0,
+             "eta_out": float(bs["efficiency_dispatch"].min()) if len(bs) else 0.95, "eta_in": float(bs["efficiency_store"].max()) if len(bs) else 0.95}
+print(src.name, sorted(F.PROTO), F.BATTERY)
 KEYS = {"campus_freq_events.csv": ["period", "hour", "scenario", "event", "unit", "i_max_pu", "block"],
         "campus_freq_e1_hourly.csv": ["period", "hour", "scenario", "direction"],
         "campus_freq_bridge.csv": ["period", "hour", "scenario", "kind", "unit"]}

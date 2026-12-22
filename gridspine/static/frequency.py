@@ -64,7 +64,7 @@ from gridspine.static import parallel
 RUNNING_RULE = "running-gensets-1"
 import os as _os
 PROTO = frozenset(_os.environ.get("FREQ_PROTO", "").split(","))   # PROTOTYPE: E3-0x switches
-BATTERY = {}        # PROTOTYPE: uid -> {floor_mwh, e_max_mwh, eta_out, eta_in}, from the solved network
+BATTERY = {"floor_pu": 0.0, "eta_out": 0.95, "eta_in": 0.95}     # PROTOTYPE: assumed, the same for every battery
 E_TOL = 1e-3        # of the battery's energy capacity: at a limit within rounding
 LABEL = "frequency screening (single-bus aggregate; no voltage dynamics)"
 COLLAPSE = "frequency collapse: no grid-forming headroom"
@@ -648,14 +648,13 @@ def _rated(u):
     return dataclasses.replace(u, ups={**u.ups, "it_mw": min(it, u.p_n), "over": it if it > u.p_n * (1 + 1e-6) else None})
 
 
-def _energy(uid, soc):
+def _energy(uid, soc, e_max):
     """``(e_out, e_in)`` MWh of a battery at the hour."""
-    b = BATTERY.get(uid)
-    if "2" not in PROTO or b is None or uid not in soc:
+    if "2" not in PROTO or uid not in soc:
         return {}
-    tol = E_TOL * b["e_max_mwh"]
-    out, into = soc[uid] - b["floor_mwh"], b["e_max_mwh"] - soc[uid]
-    return {"e_out": 0.0 if out <= tol else out * b["eta_out"], "e_in": 0.0 if into <= tol else into / b["eta_in"]}
+    tol = E_TOL * e_max
+    out, into = soc[uid] - BATTERY["floor_pu"] * e_max, e_max - soc[uid]
+    return {"e_out": 0.0 if out <= tol else out * BATTERY["eta_out"], "e_in": 0.0 if into <= tol else into / BATTERY["eta_in"]}
 
 
 def units_from_campus(campus, rows, online=None, cold=(), soc=None):
@@ -698,12 +697,12 @@ def units_from_campus(campus, rows, online=None, cold=(), soc=None):
         if control in ("gfm_droop", "gfm_vsm"):
             out.append(Unit(uid, control, p0, p_n, s_n, lo, hi,
                             r=v["droop_pct"] / 100.0, h=v.get("H_v_s", 0.0), tau_f=v.get("tau_f_s", 0.0),
-                            i_max_mw=v["i_max_pu"] * s_n, **(_energy(uid, soc) if r["kind"] == "bess" else {})))
+                            i_max_mw=v["i_max_pu"] * s_n, **(_energy(uid, soc, float(campus.units.at[uid, "e_mwh"])) if r["kind"] == "bess" else {})))
         elif control == "gfl_fw":
             out.append(Unit(uid, "gfl_fw", p0, p_n, s_n, lo, hi,
                             fw={"k_mw_per_hz": v["fw_k_mw_per_hz"], "deadband_hz": v["fw_deadband_hz"],
                                 "delay_s": v["fw_delay_s"], "ramp_mw_per_s": v["fw_ramp_mw_per_s"],
-                                "p_limit_mw": v["fw_p_limit_mw"]}, **(_energy(uid, soc) if r["kind"] == "bess" else {})))
+                                "p_limit_mw": v["fw_p_limit_mw"]}, **(_energy(uid, soc, float(campus.units.at[uid, "e_mwh"])) if r["kind"] == "bess" else {})))
     return out
 
 

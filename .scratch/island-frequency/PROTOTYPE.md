@@ -10,10 +10,10 @@ Not for merge. On #3124 (`ac98fd6f72`). Nothing changes unless `FREQ_PROTO` name
 - 4: the run goes on until every UPS load is back, every genset has joined and the tail is steady, at most 600 s.
 - 8: a UPS that runs out of energy, or whose load is not back, fails the event.
 
-How the stored energy reaches the check: e(t-1) is read from `island_unit_hourly.csv` (`soc_start_mwh`) as before. The
-floor, capacity and efficiencies are not in that table yet, so `frequency.BATTERY` must be filled first:
-`{unit: {"floor_mwh", "e_max_mwh", "eta_out", "eta_in"}}`. `proto_run.py.txt` does that from the solved `network.nc` and
-prints which rows change: `python proto_run.py <run dir with network.nc> <out dir>`. An empty `BATTERY` switches
-correction 2 off without a word. Signatures are unchanged; `Unit` has two new fields, `e_out` and `e_in` (MWh).
+How the stored energy reaches the check: e(t-1) is `soc_start_mwh` of `island_unit_hourly.csv` and the capacity is
+`e_mwh` of the campus units, both under the campus's own unit names. Floor and efficiency are not in those tables:
+`frequency.BATTERY` holds one value for all batteries (0 and 0.95, assumed). `proto_run.py.txt` takes them from the
+solved `network.nc` and prints which rows change: `python proto_run.py <run dir with network.nc> <out dir>`. Signatures
+are unchanged; `Unit` has two new fields, `e_out` and `e_in` (MWh).
 
 Not in it: "not checked" for a battery without stored energy, the minutes a battery lasts after the event, the cuts.
