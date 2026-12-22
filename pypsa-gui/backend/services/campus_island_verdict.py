@@ -42,7 +42,10 @@ ALL_JUDGED = "everything judged passes"
 NEXT_STEP = (
     "Change the site's units or the campus file, then run the campus study again."
 )
-NO_CUT_FIXES = f"no cut can fix what still fails. {NEXT_STEP}"
+NO_CUT_PROPOSED = f"no cut is proposed for what still fails. {NEXT_STEP}"
+CALCULATION_FAILED = (
+    "This is a problem of the calculation, not proof of a fault on the site."
+)
 NO_FREQUENCY_CHECK = "this campus run has no frequency check"
 #: gridspine's notes on an island load flow that does not hold
 #: (``island_flow``), by the full note, in the user's words. The two that
@@ -115,13 +118,13 @@ class Judgement:
             return (
                 "the island load flow gave no result, so the site is not shown to pass"
             )
-        return NO_CUT_FIXES
+        return NO_CUT_PROPOSED
 
     @property
     def refusal(self) -> str:
         """What follows "no new cut that the hub solve can take"."""
         if self.fails:
-            return f". It {self.verdict}." + (f" {NEXT_STEP}" if self.no_cut else "")
+            return f". It {self.verdict}. {NEXT_STEP if self.no_cut else CALCULATION_FAILED}"
         if self.gaps:
             parts = _sentences("It was not judged", *self.gaps)
             return f". {parts}. Run the campus study again."
@@ -135,7 +138,7 @@ class Judgement:
         shown = self.no_cut[:FAILURES_SHOWN] + (
             [f"and {more} more"] if more > 0 else []
         )
-        return ["no cut can fix: " + " · ".join(shown)] if shown else []
+        return ["no cut is proposed for: " + " · ".join(shown)] if shown else []
 
     @property
     def record(self) -> dict:
@@ -335,6 +338,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
     }
     fails, no_cut, unjudged, limited, tie_open, results = set(), {}, {}, {}, set(), 0
     no_result: dict = {}
+    as_island: dict = {}
 
     def read(hour, ok, words, cut=False, under=no_cut):
         """One result: a failure (kept in ``under`` unless a cut can fix it), a pass or not judged."""
@@ -436,11 +440,6 @@ def judge(run, proposed=(), new=()) -> Judgement:
             run, cs.PCC_CSV, "the hourly table of the grid connection", (), gaps
         )
         open_hours = {_hour(r) for r in pcc if F.passed(r.get("tie_open"))}
-        left_out = (
-            "load step, unit trip and PV loss (E2, E3, E5)"
-            if seamless
-            else "operation as an island"
-        )
         for row in no_flow:
             hour, note = _hour(row), row["i4_reason"]
             if note in FLOW_NO_RESULT:
@@ -453,7 +452,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 words = f"the island load flow with the tie open {how} ({why})"
                 read(hour, False, words, under=under)
             else:
-                _add(unjudged, (left_out, f"the island load flow {how} ({why})"), hour)
+                because = f"the island load flow {how} ({why})"
+                if seamless:
+                    what = "load step, unit trip and PV loss (E2, E3, E5)"
+                    _add(unjudged, (what, because), hour)
+                else:
+                    _add(as_island, because, hour)
 
     if not unreadable:
         gaps += _not_covered(scenarios, island_hours, events, sweep, planned, steps)
@@ -476,6 +480,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
         notes.append(
             f"{what} not judged {_at(hours)}" + (f" because {why}" if why else "")
         )
+    notes += [
+        f"operation as an island was not judged {_at(hours)}, because {why}"
+        for why, hours in as_island.items()
+    ]
     return Judgement(
         fails=fails,
         no_cut=[f"{words} {_at(hours)}" for words, hours in no_cut.items()],

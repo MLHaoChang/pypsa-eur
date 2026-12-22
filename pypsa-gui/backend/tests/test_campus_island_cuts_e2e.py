@@ -29,7 +29,7 @@ import pytest
 
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
-from services.campus_island_verdict import NO_CUT_FIXES
+from services.campus_island_verdict import NO_CUT_PROPOSED
 from services import project_registry
 from tests import test_campus_electrical_service as _ces
 from tests.test_island_rows import _BESS, _a, _genset
@@ -108,14 +108,14 @@ def test_one_trial_with_the_refresh_fixes_everything_a_cut_can_fix(hub):
     assert e3 and not any(r["applicable"] for r in e3) and all(r["reason"] for r in e3)
 
     out = _loop(hub, rerun=lambda p: cic._rerun(p, SETTINGS))
-    assert out["stopped"] == NO_CUT_FIXES
+    assert out["stopped"] == NO_CUT_PROPOSED
     (trial,) = out["trials"]
     bess = {r["field"]: r for r in trial["refreshed"] if r.get("unit") == "BESS"}
     assert bess["p_mw"]["from"] == pytest.approx(10.0) and bess["p_mw"]["to"] > 300.0
     left = cic.get_cuts(hub)["proposed"]
     assert {(r["hour"], r["event"]) for r in left} == {(0, "E3")}    # only the trip no cut can fix
     assert not any(r["applicable"] for r in left)
-    assert trial["verdict"] == "fails in 1 hour. No cut can fix: unit trip (E3) at hour 0 of 2030"
+    assert trial["verdict"] == "fails in 1 hour. No cut is proposed for: unit trip (E3) at hour 0 of 2030"
 
 
 def test_without_the_refresh_the_loop_does_not_get_there(hub, monkeypatch):
