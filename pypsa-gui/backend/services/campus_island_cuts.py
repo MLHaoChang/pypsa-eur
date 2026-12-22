@@ -169,7 +169,7 @@ def _verdict(proposed) -> str:
 #: The ratings a trial refreshes from the re-solved hub (owner, 2026-10-14):
 #: the size of each unit. Every other field, and every other part of the
 #: campus file, is the user's and stays.
-RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")
+RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")        # p_mw first: s_mva is worked out from it
 
 
 def _same_split(a: dict, b: dict) -> bool:
@@ -234,7 +234,7 @@ def refresh_ratings(project) -> list[dict]:
                 if field not in unit:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
-                if field == "s_mva":     # over the power factor this file keeps, not the island settings'
+                if field == "s_mva":     # the MW just written over the power factor this file keeps
                     new = ce.cs.rated_mva(target)
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
                     # a derived MVA is never a datasheet value, whatever the old one was

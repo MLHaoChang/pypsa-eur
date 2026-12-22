@@ -12,12 +12,7 @@ campus must give the same MVA (GridSpine coherence review 2026-12-22, issue
 import pytest
 
 from gridspine.ingest.campus import build_campus
-from gridspine.producers.campus import (
-    GENSET_PF,
-    INVERTER_PF,
-    draft_campus,
-    rated_mva,
-)
+from gridspine.producers.campus import draft_campus, rated_mva
 from gridspine.schema.island import select_preset, validate_island_config
 from tests.gridspine import test_campus_du_layout as DU
 from tests.gridspine.test_campus_draft_island import (
@@ -52,9 +47,9 @@ def test_units_that_state_none_keep_the_assumed_power_factor():
     units = by_pypsa(drafted().spec["campus"]["units"])
     plain = by_pypsa(draft_campus(built_hub()).spec["campus"]["units"])
     for name, mw, pf in (
-        ("genset_new", 12.0, GENSET_PF),
-        ("rooftop_pv", 4.0, INVERTER_PF),
-        ("ups_battery", 15.0, INVERTER_PF),  # a UPS block has no power factor
+        ("genset_new", 12.0, 0.8),
+        ("rooftop_pv", 4.0, 0.95),
+        ("ups_battery", 15.0, 0.95),  # a UPS block has no power factor
     ):
         assert _mva(units[name][1]) == _mva(plain[name][1]) == mw / pf
 
@@ -105,5 +100,5 @@ def test_the_mva_stays_assumed_when_the_power_factor_is_stated():
 def test_a_block_that_names_only_its_preset_is_rated_at_the_preset_s_power_factor():
     unit = {"kind": "pv", "p_mw": t(9.0), "island": {"preset": "voltage_support"}}
     assert rated_mva(unit) == pytest.approx(9.0 / 0.9)
-    assert rated_mva({"kind": "pv", "p_mw": t(9.5)}) == pytest.approx(9.5 / INVERTER_PF)
-    assert rated_mva({"kind": "genset", "p_mw": t(8.0)}) == 8.0 / GENSET_PF
+    assert rated_mva({"kind": "pv", "p_mw": t(9.5)}) == pytest.approx(9.5 / 0.95)
+    assert rated_mva({"kind": "genset", "p_mw": t(8.0)}) == 8.0 / 0.8
