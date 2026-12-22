@@ -231,18 +231,19 @@ def test_the_one_repair_time_reads_low_by_what_the_note_says():
         for k in ("hv_circuit_breaker_110kv", "power_transformer_above_10mva")
     ]
     lam, repair = bop.grid_connection(transformer=True)
-    note = _rows("eh_h2_hub")["grid_import_mttr"]["note"]
-    for bridged, text in (
-        (4, "0.1 % for 4 h"),
-        (24, "1.3 % for 24 h"),
-        (100, "9 % for 100 h"),
-    ):
+
+    def low(bridged):
         two = sum(a * r * math.exp(-bridged / r) for a, r in parts)
-        one = lam * repair * math.exp(-bridged / repair)
-        stated = text.split(" ")[0]
-        places = len(stated.partition(".")[2])
-        assert f"{100 * (1 - one / two):.{places}f}" == stated
-        assert text in note
+        return 100 * (1 - lam * repair * math.exp(-bridged / repair) / two)
+
+    # The hybrid plant's breaker has one kind of repair, so there is no mean.
+    assert "rated power" not in _rows("eh_ipp_hybrid")["grid_import_mttr"]["note"]
+    for tid in (t for t in GRID_IMPORT if t != "eh_ipp_hybrid"):
+        note = _rows(tid)["grid_import_mttr"]["note"]
+        # The template's own longest battery, as its network has it.
+        own = float(T.BUILDERS[tid]().storage_units["max_hours"].max())
+        assert f"run up to {own:g} h at rated power: {low(own):.1f} % too low" in note
+        assert f"{low(24):.1f} % for 24 h, {low(100):.0f} % for 100 h" in note
 
 
 def test_the_hybrid_plant_s_two_meters_are_one_connection():

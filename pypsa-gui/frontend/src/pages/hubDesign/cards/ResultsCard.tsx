@@ -391,7 +391,7 @@ export function ResultsCard() {
                   </span>
                 )}
                 {dataOfText(r) && (
-                  <div className="text-muted">The outage data of its two links differ; the higher result is shown.</div>
+                  <div className="text-muted">The outage data of its {(r.connection?.links.length ?? 2) > 2 ? '' : 'two '}links differ; the higher result is shown.</div>
                 )}
               </li>
             ))}

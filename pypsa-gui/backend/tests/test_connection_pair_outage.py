@@ -135,23 +135,52 @@ def test_the_project_says_which_links_are_one_connection():
     n.links.at["exp", "p_min_pu"] = -1.0
     n.add("Link", "circuit2", bus0="grid", bus1="site", p_nom=100.0)
     n.links.at["circuit2", "physical_connection"] = "B"
-    assert C.connections(n)[0]["exp"] == C.Pair(("imp", "exp"), stated=True)
+    assert C.connections(n)[0]["exp"] == C.Connection(("imp", "exp"), stated=True)
     # Two texts are two connections, and nothing is left to say about it.
     assert C.connections(_state_connection(_site(), exp="B")) == ({}, {})
-    # One text alone does not answer; the layout does.
-    for exp in (None, " ", float("nan")):
-        assert (
-            C.connections(_state_connection(_site(), exp=exp))[0]["imp"].stated is False
-        )
 
 
-def test_three_links_said_to_be_one_connection_are_not_paired():
+def test_no_answer_is_the_same_with_and_without_the_column():
+    plain = C.connections(_site())
+    assert plain[0]["exp"] == C.Connection(("imp", "exp"), stated=False)
+    for blank in (None, "", " ", float("nan")):
+        assert C.connections(_state_connection(_site(), blank, blank)) == plain
+    # An answer for one link alone is none either; the row names the other.
+    n = _state_connection(_site(), exp=None)
+    [c] = S.class_b_scan(n)[0]
+    assert c["meta"]["connection"] == {"links": ["imp", "exp"], "stated": False}
+    assert c["meta"]["connection_notes"] == [
+        "The project does not say whether imp and exp are one connection: exp has no "
+        "“Physical connection”. The ranking takes them as one."
+    ]
+    n.links.at["exp", "p_min_pu"] = -1.0
+    assert C.connections(n)[0] == {}
+
+
+def test_every_link_with_the_same_text_goes_out_together():
+    n = _state_connection(_site(exp=(0.01, 20.0)))
+    _parallel_export(n)
+    n.links.at["exp2", "physical_connection"] = " A "
+    n.links.loc["exp2", ["outage_rate_value", "mttr_hours"]] = (0.01, 20.0)
+    n.links.at["exp2", "outage_rate_basis"] = "FOR"
+    cons, _ = S.class_b_scan(n)
+    said = "imp, exp and exp2 (one connection)"
+    assert _rows(n)[0] == [("imp", said), ("exp", said)]  # one row per data set
+    assert all(_closed(n, c) == ["imp", "exp", "exp2"] for c in cons)
+    [note] = C.notes_of([c["meta"] for c in cons])
+    assert "takes all these links out" in note
+    # Upper and lower case are two texts, as on the campus drawing.
+    n.links.at["exp2", "physical_connection"] = "a"
+    assert C.connections(n)[0]["imp"].links == ("imp", "exp")
+
+
+def test_one_text_on_links_that_do_not_meet_is_named_not_joined():
     n = _state_connection(_site())
-    n.add("Link", "exp2", bus0="site", bus1="grid", p_nom=100.0)
-    n.links.at["exp2", "physical_connection"] = "A"
-    pairs, notes = C.connections(n)
-    assert pairs == {}
-    assert set(notes) == {"imp", "exp", "exp2"}
+    n.add("Bus", "town_bus", carrier="AC")
+    n.links.at["exp", "bus1"] = "town_bus"
+    found, notes = C.connections(n)
+    assert found == {}
+    assert "do not join the same two buses" in notes["imp"] == notes["exp"]
 
 
 def test_a_sum_counts_a_connection_once():
@@ -350,7 +379,7 @@ def test_lost_production_follows_the_import_when_the_data_sit_on_the_export(
     n = _site(imp=None, exp=(0.01, 20.0))
     meta = S.class_b_scan(n)[0][0]["meta"]
     S._process_loss_rows(n, [{"failure_mode": {}, "meta": meta}], restored=True)
-    assert asked == ["imp"]
+    assert asked == [["imp", "exp"]]
 
 
 def test_the_workbook_row_says_what_fails_with_it():

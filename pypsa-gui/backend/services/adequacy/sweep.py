@@ -561,8 +561,8 @@ LEFT_OUT_NO_CAPACITY = "no capacity entered"
 
 #: Stamped on every record that holds class-B rows (``CLASS_B_RULE_KEY``). A
 #: record without it was swept on ``p_nom`` (before coherence issue 15); one
-#: with ``CLASS_B_RULE_SIZE`` took the two Links of a grid connection out one
-#: at a time (before OUTAGE-DATA-4).
+#: with ``CLASS_B_RULE_SIZE`` took the Links of one connection out one at a
+#: time (before OUTAGE-DATA-4).
 CLASS_B_RULE_KEY = "class_b_rule"
 CLASS_B_RULE_SIZE = "solved_size"
 CLASS_B_RULE = "one_connection"
@@ -689,13 +689,13 @@ def not_swept_text(refused, left_out) -> str:
 def class_b_rule_moved(n, rule=None) -> bool:
     """Whether a sweep made under ``rule`` (None: before the stamp) could rank
     other links on ``n`` than ``CLASS_B_RULE``: one with outage data belongs to
-    a grid connection of two Links; or, before ``CLASS_B_RULE_SIZE``, is sized
+    a connection of several Links; or, before ``CLASS_B_RULE_SIZE``, is sized
     by a solve, or was swept although it is active in no period."""
     from services.adequacy.connection import connections
     from services.adequacy.copt import _is_extendable
 
-    pairs, _notes = connections(n)
-    if any(str(name) in pairs for name, _row, _reason in _links_with_outage_data(n)):
+    joined, _notes = connections(n)
+    if any(str(name) in joined for name, _row, _reason in _links_with_outage_data(n)):
         return True
     if rule == CLASS_B_RULE_SIZE:
         return False
@@ -721,17 +721,17 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
     toward ``MAX_CLASS_B_LINKS`` and is never solved; it is returned on the
     second list, ``basis_refused_entry`` each.
 
-    The two Links of one grid connection (``connection.connections``) go out
-    together. The pair is one contingency, under the import Link, or under the
-    export Link when only that one has usable data. When both have data and
-    they differ, each keeps its row, and both rows say it is one connection.
+    The Links of one connection (``connection.connections``) go out together,
+    as one contingency under the first of them with usable data, the import
+    Link before the others. When their data differ there is one per data set,
+    and each says that it is the same connection.
     """
     from services.adequacy.connection import connections, row_fields
     from services.adequacy.occurrence import basis_refusal
 
     out: list[dict] = []
     refused: list[dict] = []
-    pairs, notes = connections(n)
+    joined, notes = connections(n)
     listed = [(name, row, left_out) for name, row, left_out in _links_with_outage_data(n)]
     usable = {str(name): row for name, row, left_out in listed
               if left_out is None and basis_refusal(row) is None}
@@ -747,13 +747,14 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
         if basis_refusal(row) is not None:
             refused.append(basis_refused_entry(name, row))
             continue
-        pair = pairs.get(str(name))
-        other = usable.get(pair.other(str(name))) if pair else None
-        differ = other is not None and not same_data(row, other)
-        if other is not None and not differ and str(name) != pair.links[0]:
-            continue  # the import Link's row covers this one
+        connection = joined.get(str(name))
+        rows = [x for x in connection.links if x in usable] if connection else []
+        first = next((x for x in rows if same_data(usable[x], row)), str(name))
+        if first != str(name):
+            continue  # that Link's row covers this one
+        differ = any(not same_data(usable[x], row) for x in rows)
 
-        def mutate(nn, names=pair.links if pair else (name,)):
+        def mutate(nn, names=connection.links if connection else (name,)):
             return _close_links(nn, names)
 
         out.append({
@@ -765,7 +766,7 @@ def class_b_scan(n) -> tuple[list[dict], list[dict]]:
                 "basis": str(row["basis"]),
                 "mttr_hours": float(row["mttr_hours"]),
                 "in_metric_scope": link_in_electricity_metric_scope(n, name),
-                **row_fields(str(name), pair, notes.get(str(name)), data_differ=differ),
+                **row_fields(str(name), connection, notes.get(str(name)), data_differ=differ),
             },
         })
     if len(out) > MAX_CLASS_B_LINKS:
@@ -795,7 +796,7 @@ def _process_loss_rows(network, rows, *, restored) -> None:
             continue
         meta = row["meta"]
         row["process_loss"] = {"status": "ok", **expected_outage_loss(
-            network, meta.get("connection", {}).get("links", [meta["name"]])[0],
+            network, meta.get("connection", {}).get("links") or meta["name"],
             meta["mttr_hours"], meta["q"])}
 
 

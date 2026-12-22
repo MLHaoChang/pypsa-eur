@@ -723,8 +723,8 @@ def _evidence(bases):
 
 def test_the_run_evidence_of_a_for_only_sweep_is_masters(solved):
     evidence = _evidence({"good": "FOR", "other": "FOR"})
-    # Coherence issue 15 stamps the rule the links were picked by.
-    assert evidence.pop("class_b_rule") == "solved_size"
+    # Coherence issue 15 stamps the rule the links were picked by (OUTAGE-DATA-4: its value).
+    assert evidence.pop("class_b_rule") == "one_connection"
     assert _digest(evidence) == EVIDENCE_MASTER
 
 

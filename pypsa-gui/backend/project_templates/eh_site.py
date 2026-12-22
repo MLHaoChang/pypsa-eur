@@ -585,6 +585,13 @@ def _grid_kv(p: dict) -> float:
     return 110.0 if p["connection_mw"] > 30.0 else 20.0
 
 
+def _longest_battery_h(p: dict) -> float:
+    """The hours the site's longest battery runs at rated power: its own, or the 4 h candidate."""
+    battery = p["existing"]["battery"]
+    own = battery["mwh"] / battery["mw"] if battery["mw"] > 0 else 0.0
+    return max(own, 4.0 if p["candidates"]["bess"]["enabled"] else 0.0, p["existing"]["ups"]["minutes"] / 60.0)
+
+
 def build_eh_site(params: dict | None = None) -> pypsa.Network:
     """The generic site for ``params`` (checked through ``site_params``).
 
@@ -958,7 +965,7 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                      "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
                      "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
                      "switchboard, set their share in Common-cause groups in Results."},
-            *(_T.grid_connection_ledger(110.0, transformer=True) if _grid_kv(p) == 110.0
+            *(_T.grid_connection_ledger(110.0, transformer=True, battery_h=_longest_battery_h(p)) if _grid_kv(p) == 110.0
               else _T.unsourced_connection_ledger()),
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},

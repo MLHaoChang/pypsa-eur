@@ -232,9 +232,23 @@ def unsourced_connection_ledger() -> list[dict]:
         f"{rate * 8760:.1f} h/yr. Ask the network operator for the connection's outage record.")
 
 
-def grid_connection_ledger(kv: float, transformer: bool, export: bool = False) -> list[dict]:
-    """The rows of a grid connection at ``kv`` whose failure data are survey averages. ``export``: the
-    site also exports through a link of its own, which is the same connection."""
+def _reads_low_by(bridged_h: float) -> str:
+    """By how many percent the connection's one mean repair time understates the hours short once a store has
+    bridged ``bridged_h`` of every outage: each kind of repair is exponential, so its hours beyond that shrink by
+    exp(-bridged / repair). One figure after the point below 1 %, whole percent above."""
+    from services.adequacy.bop import BOP_LIBRARY, grid_connection
+
+    parts = [BOP_LIBRARY[k] for k in ("hv_circuit_breaker_110kv", "power_transformer_above_10mva")]
+    true = sum(c.failure_rate_per_year * c.mttr_hours * math.exp(-bridged_h / c.mttr_hours) for c in parts)
+    rate, repair = grid_connection(transformer=True)
+    low = 100 * (1 - rate * repair * math.exp(-bridged_h / repair) / true)
+    return f"{low:.1f} %" if low < 5 else f"{low:.0f} %"
+
+
+def grid_connection_ledger(kv: float, transformer: bool, battery_h: float = 4.0, export: bool = False) -> list[dict]:
+    """The rows of a grid connection at ``kv`` whose failure data are survey averages. ``battery_h``: the hours
+    the site's longest battery runs at rated power. ``export``: the site also exports through a link of its own,
+    which is the same connection."""
     rate, repair = outage = grid_connection_outage(transformer)
     hours = f"{rate * 8760:.1f}" if transformer else f"{rate * 8760:.2f}"
     note = ("Assumed for this site from survey averages, not its own record: one 110 kV circuit breaker "
@@ -242,8 +256,10 @@ def grid_connection_ledger(kv: float, transformer: bool, export: bool = False) -
     if transformer:
         note += (" and one transformer with no spare (one failure in 65 years, 1,178.5 h), together "
                  f"{hours} h/yr. The repair time shown is the average over both kinds of failure, so a store that "
-                 "bridges part of an outage makes the hours short read slightly too low: 0.1 % for 4 h of bridging, "
-                 "1.3 % for 24 h, 9 % for 100 h. The 1,178.5 h are the survey's estimate for work around the clock, "
+                 "bridges part of an outage makes the hours short read too low. The batteries here run up to "
+                 f"{battery_h:.3g} h at rated power: {_reads_low_by(battery_h)} too low. A battery built much larger "
+                 f"than the load it serves bridges longer: {_reads_low_by(24)} for 24 h, {_reads_low_by(100)} for "
+                 "100 h. The 1,178.5 h are the survey's estimate for work around the clock, "
                  "not a measured time.")
     else:
         note += f", {hours} h/yr. The voltage does not change here, so no transformer is counted."
@@ -303,11 +319,12 @@ def _hospital_feeder_ledger() -> list[dict]:
 
 
 #: The templates' grid connections with failure data: template → its voltage on the grid side (kV), whether a
-#: transformer is in it, and whether the site also exports through it.
+#: transformer is in it, the hours of its longest battery (4 h unless given), and whether the site also exports
+#: through it.
 _GRID_CONNECTIONS = {
     "eh_datacenter": (132.0, True), "eh_datacenter_staged": (132.0, True),
-    "eh_h2_hub": (220.0, True), "eh_h2_hub_staged": (220.0, True), "eh_ammonia_staged": (220.0, True),
-    "eh_concentrator_staged": (110.0, True), "eh_ipp_hybrid": (110.0, False, True),
+    "eh_h2_hub": (220.0, True, 6.0), "eh_h2_hub_staged": (220.0, True), "eh_ammonia_staged": (220.0, True),
+    "eh_concentrator_staged": (110.0, True), "eh_ipp_hybrid": (110.0, False, 2.0, True),
 }
 
 

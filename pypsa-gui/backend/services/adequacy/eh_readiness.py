@@ -267,7 +267,7 @@ def outage_scan(net, import_links) -> tuple[
     by_class: dict[str, int] = {}
     missing: list[dict[str, str]] = []
     imports = set(import_links)
-    pairs, _notes = connections(net)
+    joined, _notes = connections(net)
     for cls, attr in _OUTAGE_CLASSES:
         params = resolve_outage_params(net, attr)
         df = getattr(net, attr)
@@ -297,13 +297,12 @@ def outage_scan(net, import_links) -> tuple[
                 # the site as an island, so its outage rate never enters it.
                 if thermal and _is_open_tie(net, name):
                     thermal = False
-                # One connection, two meters: the other Link's data serve both.
-                pair = pairs.get(str(name))
-                other = pair.other(str(name)) if pair else None
-                if (thermal and other is not None
-                        and basis_refusal(params.loc[other]) is None
-                        and finite(params.at[other, "rate"])
-                        and finite(params.at[other, "mttr_hours"])):
+                # One connection, several Links: the data of one serve them all.
+                if thermal and str(name) in joined and any(
+                        basis_refusal(params.loc[x]) is None
+                        and finite(params.at[x, "rate"])
+                        and finite(params.at[x, "mttr_hours"])
+                        for x in joined[str(name)].links):
                     thermal = False
             if thermal:
                 missing.append({"class": cls, "name": str(name)})

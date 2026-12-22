@@ -238,8 +238,9 @@ def _feedstock_buses(n, unit: str) -> list[str]:
     return [b for i, b in enumerate(ins) if i > 0 or PP.is_product_bus(n, b)]
 
 
-def _cut_off(n, link: str, period=None) -> tuple[list[str], list[str]]:
+def _cut_off(n, link: str | list[str], period=None) -> tuple[list[str], list[str]]:
     """(units, flags) of `units_cut_off`, with the feedstock-inventory flag."""
+    out = {link} if isinstance(link, str) else set(link)
     from services.adequacy.slack import slack_generator_mask
     from models.process_unit import product_roles
 
@@ -269,7 +270,7 @@ def _cut_off(n, link: str, period=None) -> tuple[list[str], list[str]]:
             edge(base, a, b)
             edge(base, b, a)
     for name in usable_links:
-        if name == link or name in feed:
+        if name in out or name in feed:
             continue
         ins, outs = _ports(links, name)
         for b in outs:
@@ -278,7 +279,7 @@ def _cut_off(n, link: str, period=None) -> tuple[list[str], list[str]]:
             edge(base, outs[0], ins[0])
     # A process unit's own outage stops it; any other stops when an input has no path from a source (its
     # electricity bus0, or a feedstock with no producer left), to a fixed point: a stopped unit starves the next.
-    stopped = {link} & set(process)
+    stopped = out & set(process)
     while True:
         edges = {a: set(bs) for a, bs in base.items()}
         for u in process:
@@ -302,8 +303,9 @@ def _cut_off(n, link: str, period=None) -> tuple[list[str], list[str]]:
     return [u for u in process if u in stopped], flags
 
 
-def units_cut_off(n, link: str, period=None) -> list[str]:
-    """The process units a forced outage of `link` leaves with no supply in `period`, first order: an input with no
+def units_cut_off(n, link: str | list[str], period=None) -> list[str]:
+    """The process units a forced outage of `link` (or of the links of one connection, together) leaves with no
+    supply in `period`, first order: an input with no
     path from a source over the components active in that period. Sources are Generators (no LP slack, no
     shortfall), StorageUnits and Stores off product and feedstock buses; paths run over Lines, Transformers (both
     ways) and the remaining Links (inputs → outputs, and back when p_min_pu < 0), each with a rating above 0. A
@@ -314,7 +316,7 @@ def units_cut_off(n, link: str, period=None) -> list[str]:
     return _cut_off(n, link, period)[0]
 
 
-def expected_outage_loss(n, link: str, mttr_hours: float, q: float, lost_load=None) -> dict:
+def expected_outage_loss(n, link: str | list[str], mttr_hours: float, q: float, lost_load=None) -> dict:
     """A class-B link outage's lost production per year, per period: the units it cuts off in that period
     (`units_cut_off`), the event = the mean of `outage_loss` over every start snapshot (stores-weighted), and per
     year = occurrence × event, occurrence = the year's hours × q / MTTR. An outage longer than the period's cycle is

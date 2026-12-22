@@ -1,20 +1,20 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """
-A grid connection metered by two Links (owner decision OUTAGE-DATA-4).
+Links that are one physical connection (owner decision OUTAGE-DATA-4).
 
 A site that buys and sells through one breaker has an import Link and an
 export Link, and one failure takes both out. This module says which Links are
-such a pair, read from the network alone, and holds the words every surface
-shows for it. ``sweep.class_b_scan`` takes the two out together and puts a
-``connection`` on the failure row:
+such a connection, read from the network alone, and holds the words every
+surface shows for it. ``sweep.class_b_scan`` takes them out together and puts
+a ``connection`` on the failure row:
 
-    ``links``    the import Link, then the export Link
+    ``links``    the import Link first, then the others
     ``stated``   True when the project says they are one connection
-    ``data_of``  only when the two carry different outage data: whose data
-                 this row uses. There is a row for each, and each takes both
-                 Links out, so a sum over rows counts the connection once
-                 (``once_per_connection``).
+    ``data_of``  only when the Links carry different outage data: whose data
+                 this row uses. There is a row for each data set, and each
+                 takes every Link out, so a sum over rows counts the
+                 connection once (``once_per_connection``).
 
 ``connection_notes`` beside it are the sentences a table shows once below it.
 """
@@ -29,14 +29,13 @@ PHYSICAL_CONNECTION = "physical_connection"
 
 
 @dataclass(frozen=True)
-class Pair:
-    """The import and the export Link of one connection."""
+class Connection:
+    """The Links of one connection. ``blank``: those without a text, when the
+    project gives one to the others (never on a ``stated`` connection)."""
 
-    links: tuple[str, str]
+    links: tuple[str, ...]
     stated: bool
-
-    def other(self, name: str) -> str:
-        return self.links[1] if name == self.links[0] else self.links[0]
+    blank: tuple[str, ...] = ()
 
 
 def _and(names) -> str:
@@ -52,96 +51,124 @@ def _one_way(n, name: str) -> bool:
     return name not in series.columns or bool((series[name] >= 0).all())
 
 
-def connections(n) -> tuple[dict[str, Pair], dict[str, str]]:
-    """``(pairs, notes)``, each by Link name.
+def _stated_as(links, name) -> str:
+    """The Link's ``physical_connection`` text, "" when it states none."""
+    if PHYSICAL_CONNECTION not in links.columns:
+        return ""
+    value = links.at[name, PHYSICAL_CONNECTION]
+    return value.strip() if isinstance(value, str) else ""
 
-    A Link tagged ``eh_role = grid_import`` and a Link with exactly its buses
-    reversed are one connection when the project says so (the same
-    ``physical_connection`` text on these two alone), or when it does not say
-    and the two are one-way and the only Links between their buses. Links with
-    two different texts are different connections. ``pairs`` gives both Links
-    of a pair their ``Pair``; ``notes`` gives the Links of a connection that
-    cannot be read this way the sentence saying why.
+
+def connections(n) -> tuple[dict[str, Connection], dict[str, str]]:
+    """``(found, notes)``, each by Link name.
+
+    What the project says goes first: Links between the same two buses with
+    the same ``physical_connection`` text are one connection, Links with two
+    different texts are not. Where it does not say, a Link tagged ``eh_role =
+    grid_import`` and a Link with exactly its buses reversed are taken as one
+    when both are one-way and no other Link joins these buses. ``found`` gives
+    every Link of a connection its ``Connection``; ``notes`` gives the Links
+    that look like one but cannot be read this way the sentence saying why.
     """
     links = n.links
-    pairs: dict[str, Pair] = {}
+    found: dict[str, Connection] = {}
     notes: dict[str, str] = {}
-    if "eh_role" not in links.columns:
-        return pairs, notes
     names = [str(x) for x in links.index]
+    text = {x: _stated_as(links, x) for x in names}
     ends = {x: (str(links.at[x, "bus0"]), str(links.at[x, "bus1"])) for x in names}
-    imports = {x for x in names if str(links.at[x, "eh_role"]).strip() == "grid_import"}
+    tagged = "eh_role" in links.columns
+    imports = [
+        x
+        for x in names
+        if tagged and str(links.at[x, "eh_role"]).strip() == "grid_import"
+    ]
 
-    def text(x) -> str:
-        value = (
-            links.at[x, PHYSICAL_CONNECTION]
-            if PHYSICAL_CONNECTION in links.columns
-            else None
+    def not_together(members, cause):
+        notes.update(
+            dict.fromkeys(
+                members,
+                f"{_and(members)} could not be taken out together, because {cause}. Each row "
+                "takes out only its own link, so the loss of the whole connection is not shown.",
+            )
         )
-        return value.strip() if isinstance(value, str) else ""
 
-    for name in names:
-        if name not in imports:
+    for said in dict.fromkeys(filter(None, text.values())):
+        members = sorted(
+            (x for x in names if text[x] == said), key=lambda x: x not in imports
+        )
+        if len(members) < 2:
             continue
-        here, own = ends[name], text(name)
+        if len({frozenset(ends[x]) for x in members}) > 1:
+            not_together(
+                members,
+                "they have the same “Physical connection” but do not join the same two buses",
+            )
+        else:
+            found.update(
+                dict.fromkeys(members, Connection(tuple(members), stated=True))
+            )
+
+    for name in imports:
+        if name in found or name in notes:
+            continue
+        here = ends[name]
         beside = [
             x
             for x in names
             if x != name
             and ends[x] in (here, here[::-1])
-            and not (own and text(x) and text(x) != own)
+            and not (text[name] and text[x])  # two texts are two connections
         ]
         exports = [x for x in beside if ends[x] == here[::-1] and x not in imports]
         if not exports:
             continue
-        same = [x for x in beside if own and text(x) == own]
-        two_way = [x for x in (name, exports[0]) if not _one_way(n, x)]
-        if same and same == exports[:1]:
-            found, cause = Pair((name, same[0]), stated=True), ""
-        elif same or len(beside) > 1:
-            found, cause = None, "there are more than two links between their buses"
+        members = (name, *exports)
+        two_way = [x for x in members if not _one_way(n, x)]
+        if len(beside) > 1:
+            not_together(members, "there are more than two links between their buses")
         elif two_way:
-            found, cause = None, f"{_and(two_way)} can carry power both ways"
+            not_together(members, f"{_and(two_way)} can carry power both ways")
         else:
-            found, cause = Pair((name, exports[0]), stated=False), ""
-        if found:
-            pairs.update(dict.fromkeys(found.links, found))
-        else:
-            notes.update(
+            blank = tuple(x for x in members if not text[x])
+            found.update(
                 dict.fromkeys(
-                    (name, *exports),
-                    (
-                        f"{_and([name, *exports])} could not be taken out together, because {cause}. Each row "
-                        "takes out only its own link, so the loss of the whole connection is not shown."
+                    members,
+                    Connection(
+                        members, stated=False, blank=blank if len(blank) < 2 else ()
                     ),
                 )
             )
-    return pairs, notes
+    return found, notes
 
 
 def row_fields(
-    name: str, pair: Pair | None, note: str | None, *, data_differ: bool
+    name: str, connection: Connection | None, note: str | None, *, data_differ: bool
 ) -> dict:
     """What a failure row of Link ``name`` says about its connection; empty
     for a Link that is no part of one."""
-    if pair is None:
+    if connection is None:
         return {"connection_notes": [note]} if note else {}
-    both = _and(pair.links)
+    together = _and(connection.links)
     notes = []
-    if data_differ:
+    if data_differ and len(connection.links) == 2:
         notes.append(
-            f"{both} are one connection, but their outage data differ. Each row takes both links "
-            "out, so do not add the two rows up. Enter the same outage data for both links to get "
-            "one row."
+            f"{together} are one connection, but their outage data differ. Each row takes both links "
+            "out, so do not add the two rows up. Enter the same outage data for both links to get one row."
         )
-    if not pair.stated:
+    elif data_differ:
         notes.append(
-            f"The project does not say whether {both} are one connection. The ranking takes them as one."
+            f"{together} are one connection, but their outage data differ. Each row takes all these links "
+            "out, so do not add the rows up. Enter the same outage data for all of them to get one row."
+        )
+    if not connection.stated:
+        why = "".join(f": {x} has no “Physical connection”" for x in connection.blank)
+        notes.append(
+            f"The project does not say whether {together} are one connection{why}. The ranking takes them as one."
         )
     return {
         "connection": {
-            "links": list(pair.links),
-            "stated": pair.stated,
+            "links": list(connection.links),
+            "stated": connection.stated,
             **({"data_of": name} if data_differ else {}),
         },
         **({"connection_notes": notes} if notes else {}),
