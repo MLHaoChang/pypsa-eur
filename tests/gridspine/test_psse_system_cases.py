@@ -489,8 +489,11 @@ def test_the_csv_is_written_as_recorded_with_units(tmp_path, monkeypatch):
     ],
 )
 def test_refusals_name_case_and_field(kind, kw, why):
-    with pytest.raises(ContractError, match=why):
+    with pytest.raises(ContractError, match=why) as e:
         case(kind, **kw)
+    # D8: every refusal names its case (the id refusals name the bad id itself)
+    head = "system case id " if "case_id" in kw else f"system case {kind}: "
+    assert str(e.value).startswith(head)
 
 
 def test_the_sample_cap_refuses_a_long_series_promptly():
@@ -791,3 +794,29 @@ def test_a_failing_case_leaves_no_file(tmp_path, monkeypatch):
 def test_read_guard_edges(body, why):
     with pytest.raises(ContractError, match=why):
         _check(body)
+
+
+def test_the_spacing_bound_is_inclusive_at_its_tolerance():
+    edge = sc.MIN_PLAYBACK_DT_S - sc._TIME_EPS
+    c = case("load_playback", playback=((0.0, 1.0), (edge, 2.0)))
+    assert c.playback[1][0] == edge
+    with pytest.raises(
+        ContractError, match=r"^system case load_playback: playback\[1\]: spacing"
+    ):
+        case("load_playback", playback=((0.0, 1.0), (edge - 1e-12, 2.0)))
+
+
+@pytest.mark.parametrize(
+    "series, delt",
+    [
+        (((0.0, 1.0), (0.02 - 1e-9, 2.0)), 0.02),
+        (((0.0, 1.0), (0.2, 2.0), (0.3, 3.0)), 0.1),  # 0.3 - 0.2 is just under 0.1
+    ],
+)
+def test_the_script_spacing_guard_keeps_its_tolerance(
+    tmp_path, monkeypatch, series, delt
+):
+    written(tmp_path, case("load_playback", playback=series))
+    fake = run_script(tmp_path, "load_playback", monkeypatch, delt=delt)
+    sets = [e for e in fake.log if e[0] == "load_chng_5"]
+    assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
