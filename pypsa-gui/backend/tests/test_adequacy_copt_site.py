@@ -609,3 +609,17 @@ def test_exactly_five_names_need_no_count():
     assert quoted(list("abcde")) == "“a”, “b”, “c”, “d” and “e”"
     assert quoted(list("abcdef")).endswith("“e” and 1 more")
     assert quoted(["a"]) == "“a”"
+
+
+@pytest.mark.parametrize("grid, said", [(None, False), ([], False), (["u"], True)])
+def test_the_run_differs_only_where_the_grid_has_units_of_its_own(grid, said):
+    from types import SimpleNamespace as N
+
+    from services.adequacy.link_supply import loop_scope
+    from services.adequacy.scope_statements import scope_statements, statement_texts
+
+    n = _site([(10.0, 0.1)])
+    area = N(grid=None if grid is None else N(units=grid), common_mode=[])
+    ids = [s["id"] for s in scope_statements(n, loop_scope(n), N(areas=[area]))]
+    assert ("mc_differs" in ids) is said
+    assert statement_texts(None) == []
