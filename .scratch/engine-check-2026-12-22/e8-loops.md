@@ -109,7 +109,8 @@ Loops 1 to 3 are checked. Still open, in this order:
    - **Least-cost loop:** E8-23 (not the least cost), E8-22 (stops with other needs open), E8-24 (the comparison).
    - **Reactive dispatch:** E8-21, 4 of 120 random hours. It never passes an hour that fails.
    - **Taps and voltage control:** read, not run again. The suite already compares the taps with every position, for one and two groups, and tests the control loop on both grids and at its limits.
-   - Not covered: several hours at once, cables and switchgear in the brute force, a job cancelled while it runs (there is a test for it in the suite).
+   - **Shipped templates** (each solved as the app does it, then drafted and bought both ways): see the table at the end. E8-27.
+   - Not covered: several hours at once in the brute force, cables and switchgear in the brute force, a job cancelled while it runs (there is a test for it in the suite).
 5. Chain feedback (`study_chain/feedback.py` with `feedback_template.py`; the queue job is in open PR #3059):
 
    | | |
@@ -124,7 +125,18 @@ Loops 1 to 3 are checked. Still open, in this order:
    - **Cost:** reads the sizing loop's `cost_eur`, so E8-01 reaches the comparison between rounds.
    - **Stops:** read in the code and in its tests; every end has its own word and none reads as a pass. A derate has no tolerance, so rounding noise could keep the loop moving; it would then end "not converged", never "converged".
    - Not covered: a run through the queue (#3059), the staged template.
-6. Numerical iterations and debt sculpting: not started.
+6. Numerical iterations and debt:
+
+   | Loop | Stop and limit | On no result | Checked |
+   |---|---|---|---|
+   | Islanded load flow (`island_flow.py`) | Every unit within 0.00001 MW of its law; 60 rounds | "not viable", with the reason | **E8-26**; `harness/e8_island_qv.py` |
+   | Collapse point (`voltage_stability.py`) | Interval below its tolerance; stops at 10 x the planned load | Shown as a lower bound | Read. The suite compares it with the formula for two buses |
+   | Contingencies, line outage factors, steady load flow | No loop of their own; one solve per case | Case listed as not solved | Read |
+   | Debt on total uses (`finance/debt.py`) | Loan and draw timing within one millionth; 50 rounds | "not established", with the remainder | `harness/e8_debt_identities.py`: 1,500 random loans, 1,365 established, no miss |
+   | Sculpted debt | Formula, no loop | "not established" when it exceeds the uses | As above: the cover ratio is the target every year |
+   | Price for a target return (`finance/engine.py`) | Root to 1e-12, then the return is computed again at that price | "no root" or "ambiguous", with the candidate price | Read |
+   | Rate of return (`finance/metrics.py`) | Scan from -99 % to 1000 %, each crossing refined | "not established"; several sign changes are flagged | Read |
+
 7. Loops after each other on one project: not started.
 
 Not covered in loops 1 to 3:
@@ -145,3 +157,21 @@ Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `
 - **Small network**: one 100 kW case through every loop. Done so far for the coupling loop only (E8-07).
 - **Campus loops**: a solve stopped by the limit, infeasible or cancelled in the middle of a loop, and what the loop then reports and keeps.
 - **Re-run the cases on the builders' heads** when they ask: "Sizing loop fixes" (E8-01 to E8-04) and "Reliability search loops" (E8-06 to E8-10 without E8-05).
+
+## Asked by the coordinator: old solved sizes in the chain
+
+Question: which hand-offs fall back to the last saved solve when this plan has no value? Every place that makes an asset fixed, and every reader of the solved size, was searched.
+
+| Place | Result |
+|---|---|
+| Chain feedback, reliability check | **E8-25** |
+| Bulk edit, then any reliability run | **E8-28** |
+| Mix scenario, reliability stage before planning | **E8-29** |
+| Applying a trade-off point | Same path as E8-28, read, not run |
+| Edit of one asset | Clean: the solved size is cleared |
+| Campus draft | Clean: a fixed asset has its own size |
+| Islanded survival check | Clean: refuses an asset without a solved size |
+| Grid strength (short-circuit ratio) | Clean: a fixed asset has its own size |
+| Investment baseline, tornado, sizing loop | Fix the size and then solve again, which rewrites it; read, not run |
+| Backup fleet cost (`dc_backup.fleet_mw`) | Reads the solved size of fixed units too, so E8-28 reaches it; read, not run |
+
