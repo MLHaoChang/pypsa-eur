@@ -278,25 +278,29 @@ def grid_holds(net, outage):
     return best
 
 
-def _left_out(net, cset, base: _State) -> tuple:
+def _left_out(net, cset, base: _State, before: str) -> tuple:
     """``(unsolved, cut)``: what ``_breaches`` cannot compare, each a phrase or
     None. ``unsolved`` names the outages without a load flow solution before
-    anything connects, so a result that rests on them is not judged, and says
-    how far the grid ``net`` holds the named ones; ``cut`` those that cut the
-    grid in two, which is topology."""
+    anything connects (``before``, the caller's words for that), how far the
+    grid ``net`` holds the named ones and what to do, so a result that rests on
+    them is not judged; ``cut`` those that cut the grid in two, which is
+    topology."""
     none = [cid for cid, (conv, isl, _ld, _vm) in base.n1.items() if not conv and not isl]
     cut = [cid for cid, (_conv, isl, _ld, _vm) in base.n1.items() if isl]
-    rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
-    holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
-    far = [f"{cid} (up to {h[0]} % of it, with {h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h]
-    never = [cid for cid, h in holds.items() if not h]
-    these = "this outage" if len(far) == 1 else "these outages"
-    said = [f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, without the site too ({_named(none)})",
-            far and "Before anything is connected, the grid itself does not hold the full load and generation of this "
-                    f"hour in {these}: {', '.join(far)}",
-            never and f"No solution was found at a lower load either: {', '.join(never)}"]
+    unsolved = None
+    if none:
+        rows = {r.contingency_id: r for r in cset.itertuples(index=False)}
+        holds = {cid: grid_holds(net, rows[cid]) for cid in none[:NAMED]}
+        far = [f"up to {h[0]} % with {cid} out ({h[1]:.2f} pu at {h[2]})" for cid, h in holds.items() if h]
+        never = [cid for cid, h in holds.items() if not h]
+        unsolved = ". ".join(x for x in (
+            f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} ({_named(none)})",
+            far and f"The grid itself does not hold this hour's full load and generation there: {', '.join(far)}",
+            never and f"No solution was found at a lower load either: {', '.join(never)}",
+            f"Check the grid's data for {'this outage' if len(none) == 1 else 'these outages'}, or choose another hour",
+        ) if x)
     return (
-        ". ".join(x for x in said if x) if none else None,
+        unsolved,
         f"Not compared, since {'it cuts' if len(cut) == 1 else 'they cut'} the grid in two: {_named(cut)}"
         if cut else None,
     )
@@ -324,7 +328,7 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
         raise ContractError("the base case does not converge; there is no capacity to measure against it")
-    unsolved, cut = _left_out(net, cset, base)
+    unsolved, cut = _left_out(net, cset, base, "before anything connects")
     if unsolved:
         return {"capacity_mw": math.nan, "binding_kind": "not_judged", "binding_element": None,
                 "binding_contingency": None, "binding_preexisting": False, "evaluations": 0,

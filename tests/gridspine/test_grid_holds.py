@@ -82,9 +82,9 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
     net = _weak()
     share, vm, _ = grid_holds(net, _outage(net, "A-B-1"))
     says = (
-        "Before anything is connected, the grid itself does not hold the full load and generation of this hour in "
-        f"these outages: A-B-1 (up to {share} % of it, with {vm:.2f} pu at B), "
-        f"A-B-2 (up to {share} % of it, with {vm:.2f} pu at B)"
+        "The grid itself does not hold this hour's full load and generation there: "
+        f"up to {share} % with A-B-1 out ({vm:.2f} pu at B), up to {share} % with A-B-2 out ({vm:.2f} pu at B). "
+        "Check the grid's data for these outages, or choose another hour"
     )
     row = _connection(net, 5.0)
     assert row["status"] == "not_judged" and f". {says}. No new" in row["detail"]
@@ -96,9 +96,10 @@ def test_the_connection_and_the_capacity_say_how_far_the_grid_holds():
 def test_a_calculation_without_a_solution_at_any_load_says_that_instead(monkeypatch):
     net = _weak()
     monkeypatch.setattr(capacity, "grid_holds", lambda net, outage: None)
-    unsolved = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)))[0]
+    unsolved = _left_out(net, _branch_set(net), _evaluate(net, _branch_set(net)), "now")[0]
     assert unsolved.endswith(
-        "(A-B-1, A-B-2). No solution was found at a lower load either: A-B-1, A-B-2"
+        "(A-B-1, A-B-2). No solution was found at a lower load either: A-B-1, A-B-2. "
+        "Check the grid's data for these outages, or choose another hour"
     )
 
 
@@ -109,7 +110,7 @@ def test_only_the_named_outages_are_looked_at(monkeypatch):
     )
     state = _State(None, None, {str(i): (False, False, None, None) for i in range(5)})
     cset = _branch_set(net).iloc[[0] * 5].assign(contingency_id=[*"01234"])
-    text = _left_out(net, cset, state)[0]
+    text = _left_out(net, cset, state, "now")[0]
     assert asked == ["0", "1", "2"] and "(0, 1, 2 and 2 more)" in text
 
 
@@ -133,5 +134,5 @@ def test_one_outage_is_said_in_the_singular():
     net = _weak()
     cset = _branch_set(net)
     cset = cset[cset["contingency_id"] != "A-B-2"]
-    text = _left_out(net, cset, _evaluate(net, cset))[0]
-    assert "of this hour in this outage: A-B-1 (up to" in text
+    text = _left_out(net, cset, _evaluate(net, cset), "now")[0]
+    assert "there: up to" in text and "data for this outage, or" in text

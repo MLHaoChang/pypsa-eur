@@ -243,8 +243,9 @@ PROFILE = load_grid_code("generic_assumed")
 
 #: How far ``_weak`` holds each of its two outages (test_grid_holds.py checks the figures).
 HOLDS = (
-    "Before anything is connected, the grid itself does not hold the full load and generation of this hour in "
-    "these outages: A-B-1 (up to 91 % of it, with 0.69 pu at B), A-B-2 (up to 91 % of it, with 0.69 pu at B)"
+    "The grid itself does not hold this hour's full load and generation there: up to 91 % with A-B-1 out "
+    "(0.69 pu at B), up to 91 % with A-B-2 out (0.69 pu at B). Check the grid's data for these outages, or choose "
+    "another hour"
 )
 
 
@@ -260,7 +261,7 @@ def test_an_outage_without_a_solution_before_the_site_is_not_a_pass():
     assert row["status"] == "not_judged"
     assert np.isnan(row["value"])
     assert row["detail"] == (
-        "The load flow found no solution in 2 of 4 outages, without the site too "
+        "The load flow found no solution in 2 of 4 outages, even without the site "
         f"(A-B-1, A-B-2). {HOLDS}. No new or worsened violation in the others."
     )
 
@@ -305,7 +306,7 @@ def test_the_capacity_search_offers_nothing_it_could_not_judge():
     assert r["binding_kind"] == "not_judged"
     assert math.isnan(r["capacity_mw"])
     assert r["not_evaluated"] == (
-        "the load flow found no solution in 2 of 4 outages, without the site too "
+        "the load flow found no solution in 2 of 4 outages, even before anything connects "
         f"(A-B-1, A-B-2). {HOLDS}"
     )
     ok = capacity_ac(_weak(load=20.0), "C", "load", _branch_set(net))

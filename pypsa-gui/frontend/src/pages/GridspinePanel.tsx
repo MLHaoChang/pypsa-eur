@@ -969,7 +969,7 @@ export function CapacitySection({ name, locked, onAssess, readOnly = false }: {
                       <td className="py-1 pr-3 whitespace-nowrap align-top">{r.bus}</td>
                       <td className="pr-3 whitespace-nowrap align-top tabular-nums">{capacityText(r)}</td>
                       <td className="pr-3 whitespace-nowrap align-top">
-                        <Tag tone={r.method === 'ac' ? 'ok' : 'neutral'}>{r.method === 'ac' ? 'AC' : 'DC est.'}</Tag>
+                        <Tag tone={r.method === 'ac' && r.binding_kind !== 'not_judged' ? 'ok' : 'neutral'}>{r.method === 'ac' ? 'AC' : 'DC est.'}</Tag>
                       </td>
                       <td className="text-muted align-top">
                         {bindingText(r)}

@@ -692,7 +692,7 @@ const assessed = (): ConnectionRow[] => [
 ]
 
 describe('an outage without a load flow solution', () => {
-  const why = 'the load flow found no solution in 2 of 4 outages, without the site too (A-B-1, A-B-2)'
+  const why = 'the load flow found no solution in 2 of 4 outages, even before anything connects (A-B-1, A-B-2)'
 
   it('gives no capacity figure and says why', async () => {
     api.capacity.mockResolvedValue(capacityTable([capRow({
@@ -704,6 +704,7 @@ describe('an outage without a load flow solution', () => {
     expect(row.textContent).toContain('Not judged')
     expect(row.textContent).toContain(why)
     expect(row.textContent).not.toContain('455')
+    expect(within(row).getByText('AC').className).not.toMatch(/ok|success/)
   })
 
   it('names the outages that cut the grid beside a figure', async () => {
@@ -713,6 +714,7 @@ describe('an outage without a load flow solution', () => {
     renderPanel()
     const row = await screen.findByTestId('capacity-row-BUS_16')
     expect(row.textContent).toContain('80.0 MW')
+    expect(within(row).getByText('AC').className).toMatch(/ok|success/)
     expect(row.textContent).toContain('cuts the grid in two: A-B-1')
   })
 
