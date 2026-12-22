@@ -1260,6 +1260,8 @@ export interface EhRedundancyOption {
   meets_target?: boolean | null
   not_applicable?: boolean
   binding_metric?: string
+  /** What the option's cost leaves out, in the server's words. */
+  cost_note?: string | null
 }
 
 export interface EhRedundancyTable {

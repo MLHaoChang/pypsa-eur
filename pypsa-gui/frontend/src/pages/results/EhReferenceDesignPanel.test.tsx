@@ -36,6 +36,7 @@ import {
   multiEnergyLoadEntries,
   notEstablishedNotes,
   redundancyCsvRows,
+  redundancyNotes,
   scrTone,
   statusTone,
   verdictTone,
@@ -889,8 +890,26 @@ describe('EH sibling table CSV helpers', () => {
       ],
       selection: { selected_id: 'base' },
     })
-    expect(rows[0]).toEqual(['base', 'ok', 100, 1, 'yes', 'selected', ''])
+    expect(rows[0]).toEqual(['base', 'ok', 100, 1, 'yes', 'selected', '', ''])
     expect(rows[1][5]).toBe('')
+  })
+
+  it('says why a redundancy option does not apply and what its cost leaves out', () => {
+    const table = {
+      options: [
+        { scenario_id: 'base', status: 'ok', condition: 'optimal', cost_note: null },
+        { scenario_id: 'n1_generation', status: 'not_applicable', not_applicable: true,
+          condition: 'the site has no electrical load' },
+        { scenario_id: 'n1_conversion', status: 'ok', condition: 'optimal',
+          cost_note: 'The cost leaves out the supply.' },
+      ],
+    }
+    expect(redundancyNotes(table)).toEqual([
+      { id: 'n1_generation', note: 'the site has no electrical load' },
+      { id: 'n1_conversion', note: 'The cost leaves out the supply.' },
+    ])
+    expect(redundancyNotes({})).toEqual([])
+    expect(redundancyCsvRows(table)[2][7]).toBe('The cost leaves out the supply.')
   })
 
   it('maps lever and DtC rows', () => {
@@ -997,6 +1016,18 @@ describe('EhReferenceDesignPanel — sibling tables', () => {
       cost_at_target_eur: 2e6, built_p_nom_mw: 40,
     }],
   }
+
+  it('shows what a redundancy option leaves out below the table', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({
+      status: 'done', study: 'eh_study', archetype: 'weak_flexible', report: REPORT,
+    } as never)
+    vi.mocked(resultsApi.getEhRedundancy).mockResolvedValue({
+      ...RED, options: [{ ...RED.options[0], cost_note: 'The cost leaves out the supply.' }],
+    } as never)
+    await openPanel()
+    expect((await screen.findByTestId('eh-redundancy-note-base')).textContent)
+      .toBe('base: The cost leaves out the supply.')
+  })
 
   it('renders redundancy / levers / DtC tables when GETs return data', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({

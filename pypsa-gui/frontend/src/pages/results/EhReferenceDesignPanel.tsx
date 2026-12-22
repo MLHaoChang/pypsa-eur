@@ -724,7 +724,17 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
     o.scenario_id === selected ? 'selected' : '',
     o.condition ?? '',
+    o.cost_note ?? '',
   ])
+}
+
+/** What a row of the redundancy table cannot show: why an option does not
+ *  apply, and what its cost leaves out. */
+export function redundancyNotes(table: EhRedundancyTable): { id: string; note: string }[] {
+  return (table.options ?? []).flatMap(o => {
+    const note = o.not_applicable ? o.condition : o.cost_note
+    return note ? [{ id: o.scenario_id, note }] : []
+  })
 }
 
 const NOT_PERMITTED = 'the pack does not permit this plan'
@@ -2247,7 +2257,7 @@ export function EhReferenceDesignPanel() {
                   onClick={() => downloadCSV(
                     'eh-redundancy.csv',
                     ['scenario_id', 'status', 'cost_at_target_eur',
-                     'achieved_ens_mwh', 'meets_target', 'selection', 'condition'],
+                     'achieved_ens_mwh', 'meets_target', 'selection', 'condition', 'cost_note'],
                     redundancyCsvRows(redTable),
                   )}
                 />
@@ -2287,6 +2297,11 @@ export function EhReferenceDesignPanel() {
                   </tbody>
                 </table>
               </div>
+              {redundancyNotes(redTable).map(({ id, note }) => (
+                <p key={id} className="text-[10px] text-muted" data-testid={`eh-redundancy-note-${id}`}>
+                  {id}: {note}
+                </p>
+              ))}
             </div>
           )}
 
