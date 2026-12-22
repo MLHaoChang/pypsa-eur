@@ -469,6 +469,8 @@ NONE_KNOWN = (
 SMALLEST_KNOWN = (
     "the smallest set that passes for the known sources, not a passing design"
 )
+#: A set blocked by a resonance alone while a source has no inputs: neither a pass nor a fail.
+RESONANCE_OPEN = "a resonance is too close, but a source without inputs can still move it, so the set is not judged"
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
 C2_SPEC = (
@@ -767,7 +769,9 @@ def design(site: Site) -> Design:
         elif row["verdict"] == "unknown":
             if tdd_unknown:
                 row["note"] += "; " + INDICATIVE
-            if not any(r["verdict"] == "unknown" for r in rows):
+            if row["blocking"]:
+                row["note"] += "; " + RESONANCE_OPEN
+            elif not any(r["verdict"] == "unknown" and not r["blocking"] for r in rows):
                 row["note"] += "; " + (
                     SMALLEST_CLEARING if tdd_unknown else SMALLEST_KNOWN
                 )
@@ -999,6 +1003,11 @@ def _judge(
             }
         )
     failed = bool(blocking)
+    # A missing source only adds current, so a TDD or duty over its limit stays a fail. A resonance it can
+    # still move, by an impedance or a filter of its own, so that alone decides nothing yet.
+    undecided = (
+        bool(partial) and not tdd_unknown and tdd_verdict == "pass" and not any(over)
+    )
     row = {
         "candidate": k,
         "kind": " + ".join(b.kind for b in branches),
@@ -1030,7 +1039,7 @@ def _judge(
         if failed
         else max(use, key=lambda lb: use[lb]),
         "verdict": "reject"
-        if failed
+        if failed and not undecided
         else ("unknown" if tdd_unknown or partial else "pass"),
         "blocking": "; ".join(blocking),
         "assumed": True,

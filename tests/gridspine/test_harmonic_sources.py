@@ -519,3 +519,29 @@ def test_a_known_source_that_passes_alone_never_gives_a_chosen_set_while_another
 def test_a_design_without_any_known_source_names_the_missing_ones():
     d = hf.design(_site("", bank_mvar=21.0, i_l=60.0))
     assert d.chosen is None and d.rows["note"].str.contains(hf.NONE_KNOWN).all()
+
+
+def test_a_resonance_alone_leaves_a_set_unknown_while_a_source_is_missing():
+    """The missing source may bring an impedance or a filter of its own, which moves the resonance."""
+    site = _site("", "5: 0.5", bank_mvar=21.0, i_l=60.0)
+    alone = hf.design(site).rows
+    partial = hf.design(_with_missing(site)).rows
+    held = (
+        (alone["resonance_verdict"] == "flag")
+        & (alone["duty_verdict"] == "pass")
+        & (alone["tdd_verdict"] == "pass")
+    )
+    assert held.any() and set(alone.loc[held, "verdict"]) == {"reject"}
+    assert set(partial.loc[held, "verdict"]) == {"unknown"}
+    assert partial.loc[held, "note"].str.contains(hf.RESONANCE_OPEN).all()
+    assert not partial.loc[held, "note"].str.contains(hf.SMALLEST_KNOWN).any()
+
+
+def test_a_missing_source_only_ever_adds_distortion():
+    """So a fail on the known sources alone stays one, whatever the missing one turns out to be."""
+    known = [(20.0, {3: 11.0, 5: 4.0, 11: 3.0})]
+    for law in ("iec", "arithmetic"):
+        before = hm._i_h(known, law)
+        for added in ({3: 1.0}, {5: 9.0, 7: 2.0}, {11: 0.5, 13: 6.0}):
+            after = hm._i_h([*known, (10.0, added)], law)
+            assert all(after[h] >= v for h, v in before.items())
