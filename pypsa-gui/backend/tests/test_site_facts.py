@@ -616,6 +616,7 @@ def test_an_import_link_of_both_directions_is_not_drawn_from_the_site():
     n = _site(tag=False, p_min_pu=-1)
     n.links["eh_role"] = "grid_import"
     assert _grids(n) == ["connected_export"]
+    assert _plant(n) == [False]  # the supply is the grid's, not the site's
 
 
 def test_an_export_to_a_second_marked_bus_counts():
