@@ -92,3 +92,46 @@ GK A (69) conditions for PR 3, 2026-12-22, recorded verbatim:
 
 > 1. The PR 3 plan names the grid corner of each event. Each SystemCase then has a required field for the corner, minimum or maximum, with no default: minimum = `s_sc_min_mva`, X/R = 1/`rx_min`, c_max; maximum = `s_sc_max_mva`, X/R = 1/`rx_max`, c_min, as the battery's corners. An event judged on fault current, or on a grid-forming converter while connected to the grid, also runs at the maximum corner. R3's refusal covers the pair the case uses. The case row names the corner, and the README says that the other corner is not covered unless a case for it is there. Tests: one hand literal per corner, and a killed mutant that pairs one corner's Sk with the other's X/R or c.
 > 2. Issue 83 (a genset's ZX = X''d) is merged first, and cites a public source for the rule.
+
+GK GridSpine (12) PR 3 plan GO with C1 to C10, 2026-12-22, recorded verbatim:
+
+> GK GridSpine (12), DC 47 PR 3 PLAN: GO WITH CONDITIONS (grid and engine side; Security (15) answers for sections 1 to 4).
+>
+> Q1: (a), c_min at the maximum corner. Reason for the docstring: a time-domain run starts near 1.0 pu, not at c x Un. With c = 1.0 above 1 kV the source then gives the entered Sk''max current; c_max would give about 9 % less.
+> Q2: (a) both corners for unit_trip, bess_trip, load_step, load_playback and bus_fault. NOT for islanding, see condition 1.
+> Q3: (a) as proposed. Put the measured time and size of a pack at the caps in the PR body.
+>
+> Conditions
+> 1. ISLANDING RUNS AT ONE CORNER (minimum), with the reason stated. Your reason for both is not right: the swing machine holds the voltage at its own bus in the power flow, so both corners start from the same campus state, and once the connection branch is open the grid's impedance is no longer in the island. The two traces would be the same. The README says: "the grid's strength does not affect this case". If a fault before the opening is ever added, that case runs at both.
+> 2. IDLE GENSETS. `apply_hour` sets `in_service` from "built", so a genset at 0 MW is an in-service machine in the RAW and adds inertia, voltage support and short-circuit current to every case. At a dispatch point a genset that does not run in that hour has STAT 0. Use one rule for "runs": `frequency.cold_gensets`, as #3124 changes it. Test: two gensets, one idle; its STAT is 0, and a case that targets it is refused by name.
+> 3. GENSETS OF SEVERAL UNITS. One machine stands for all units, so its MBASE and inertia are those of all, also when one unit runs, and unit_trip loses the whole genset. The .dyr is shared, so I do not ask for a change here, but `not_held` and the README name it per genset with a stated unit size, with the running and the built number of units. File an issue for modelling the running units.
+> 4. SAME SOLVE. "The stored series is current" is not enough: the campus run can be older than the solve the series was made from. The series' solve must be the one of this campus run (`network_sha256` in its manifest); otherwise the case is not written and the reason is recorded. Test: project solved again, series renewed, campus run old.
+> 5. HOUR WITHOUT A LOAD FLOW SOLUTION, or with units without supply: no dispatch point, refused by name with the run's own reason. It never becomes a RAW that only PSS/E finds to be unsolvable.
+> 6. PLAYBACK AGAINST ITS LOAD. The case names the load the series belongs to and it must be the target load, in MW at the same bus. Samples are relative to the dispatch point's load: state and check how the difference is formed. The first sample's jump against the dispatch point is in the manifest, since it is a step of its own.
+> 7. PACKS FROM #3062 without grid_corner or source: refuse by name, agreed. Never assume "minimum".
+> 8. A CORNER THAT IS LEFT OUT stands in the case table as "not run" with its reason, not only in the README text.
+> 9. Every existing checksum without cases stays; name any that moves.
+> 10. Base on master after #3128 and #3124; if #3124 is late, open with your own test of condition 2 and send me the merge.
+>
+> The Expert event list with issue 28: no objection. Please record this in issue 47.
+
+Security (15) PR 3 plan GO with S1 to S8, 2026-12-22, recorded verbatim:
+
+> Security (15), DC 47 PR 3 plan: GO WITH CONDITIONS. This text may be recorded word for word in issue 47. I checked the plan against master 5e64adbe by reading; I ran nothing.
+>
+> S1 (who). As planned: only server code inside the campus job builds cases, in this PR and in issue 28. No route, chat tool, stored job setting or project file names a case, dispatch point, series, file or fingerprint. The job has more starters than the POST route: the chat tool campus_run_study and a requeue from the solve queue also start it. The test that an unknown setting never reaches the export covers all three, the stored settings of a requeued job included.
+> S2 (caps). Your numbers are fine as a start. Check them before the first network copy and the first file, as planned. Put time and extra memory of one pack and of one run at the caps in the PR, on the largest shipped template. If a pack takes more than 60 s or 500 MB extra, lower the caps instead of accepting it. The job's stop request is asked at least between two packs.
+> S3 (a refusal). A refused case, a cap or an unreadable series never fails the campus study: the reason stands in the status, and no half-written pack is listed or can be downloaded. Any error while a project file is read counts, not only ContractError and OSError. Test it through the campus job's own export step.
+> S4 (series). Only the job's own project folder, as planned. A sensitivity case or a scenario child without a series of its own has none; it never reads its base's. Use the reader of #3108 (services/emt_playback.py) once its open ask is done, not a second one. Read each file's bytes once, compare the hash of those bytes and parse the same bytes; no pickle; no link that leaves the project; the size limit is checked before the file is read.
+> S5 (generated scripts). Everything a script or its comments contain stays an id of the present patterns, a finite number or a fixed text. No name from a campus file or a project goes into a .py file. One test with a quote, a line break and three quotes in every name of the campus.
+> S6 (read-back, items 5 to 7 and 9). As planned, and for manifest.json, system_cases.json and battery.json alike: bytes that are not UTF-8, a number too long for Python and a wrong type for any key the reader uses, "pack" as a list for example, are refused by name too. read_manifest catches only JSONDecodeError today. The writer's own refusal of a wrong chain_fingerprint (check_system_request) is cut as well.
+> S7 (item 8). As planned, with the limit in the docstring. Files that an engineer uploaded as results are not listed in the manifest and must not trigger the refusal; test one.
+> S8 (import). As planned: a test that a project bundle import drops psse/, dc_hires/ and smoothing/.
+> The conditions of GK A in issue 82 stand, issue 83 first among them.
+>
+> Q1: (a), with S2.
+> Q2: (a). No issue is needed now. If a route ever takes a pack from a user, or an import ever carries psse/, the server-side record of each manifest's SHA-256 comes first, in that same change.
+>
+> Please send me the head when it is pushed, with a line for each of S1 to S8 that names its test.
+
+PR 3 as built, 2026-12-22: `cs.psse_campus` takes the cases; the campus job passes none until issue 28 builds them.
