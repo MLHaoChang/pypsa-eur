@@ -27,6 +27,7 @@ RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
         staged_assets.VERSION,
         staged_assets.activity_touches,
     ),
+    staged_assets.RULE_STORAGE: (staged_assets.VERSION, staged_assets.storage_touches),
 }
 
 

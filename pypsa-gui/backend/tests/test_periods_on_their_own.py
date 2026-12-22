@@ -161,3 +161,100 @@ def test_bounds_per_period_follow_the_typed_years():
     assert staged_assets.notes(n) == [
         "The 20 MW of plant already there takes no part in this plan: its last year is 2019, before the first period (2030)."
     ]
+
+
+# ── E1-02 ────────────────────────────────────────────────────────────────────
+
+
+def _battery(kind, **attrs):
+    n = _net((5, 20))
+    n.add("Load", "l", bus="b", p_set=10.0)
+    n.add("Generator", "grid", bus="b", p_nom=50.0, marginal_cost=100.0)
+    if kind == "unit":
+        n.add("StorageUnit", "s", bus="b", p_nom=5.0, max_hours=4.0, **attrs)
+    else:
+        n.add("Store", "s", bus="b", e_nom=20.0, **attrs)
+    return n
+
+
+@pytest.mark.parametrize(
+    "kind,attrs",
+    [
+        ("unit", {"cyclic_state_of_charge": True}),
+        ("unit", {}),
+        ("store", {"e_cyclic": True}),
+        ("store", {}),
+    ],
+)
+def test_storage_carries_nothing_from_one_period_to_the_next(kind, attrs):
+    n = _battery(kind, **attrs)
+    frame = n.storage_units if kind == "unit" else n.stores
+    before = frame.copy()
+    _solve(n)
+    assert n.objective == pytest.approx(219_000_000)
+    flags = [c for c in before.columns if "per_period" in c or "cyclic" in c]
+    assert len(flags) == 3
+    pd.testing.assert_frame_equal(frame[flags], before[flags])
+
+
+def test_the_typed_content_is_there_at_each_start_and_is_named():
+    n = _battery("unit", state_of_charge_initial=20.0)
+    _solve(n)
+    # 20 MWh once a day type, 365 days, in 5 and in 20 years
+    assert n.objective == pytest.approx(219_000_000 - 20 * 365 * 25 * 100)
+    assert staged_assets.notes(n) == [
+        "s starts each period with 20 MWh that nobody pays for."
+    ]
+
+
+def test_only_one_flag_is_set_and_a_typed_one_stays():
+    n = _battery("unit", cyclic_state_of_charge=True)
+    n.add("StorageUnit", "free", bus="b", p_nom=1.0)
+    n.add(
+        "StorageUnit",
+        "typed",
+        bus="b",
+        p_nom=1.0,
+        cyclic_state_of_charge_per_period=True,
+    )
+    n.add(
+        "StorageUnit",
+        "kept",
+        bus="b",
+        p_nom=1.0,
+        cyclic_state_of_charge=True,
+        state_of_charge_initial_per_period=True,
+    )
+    undo = []
+    assert staged_assets.storage_per_period(n, undo) == 2
+    flags = n.storage_units[
+        ["cyclic_state_of_charge_per_period", "state_of_charge_initial_per_period"]
+    ]
+    assert flags.loc["s"].tolist() == [True, False] and flags.loc["free"].tolist() == [
+        False,
+        True,
+    ]
+    assert flags.loc["typed"].tolist() == [True, False] and flags.loc[
+        "kept"
+    ].tolist() == [False, True]
+
+
+@pytest.mark.parametrize("how", ["infeasible", "stopped"])
+def test_a_solve_without_a_result_leaves_the_network_as_typed(how):
+    n = _battery("unit", cyclic_state_of_charge=True)
+    n.add(
+        "Generator",
+        "old",
+        bus="b",
+        p_nom=1.0,
+        build_year=2000,
+        overnight_cost=10.0,
+        discount_rate=0.07,
+    )
+    if how == "infeasible":
+        n.generators.loc["grid", "p_nom"] = 1.0
+    units, gens = n.storage_units.copy(), n.generators.copy()
+    _, status, _ = _solve(n, stop=how == "stopped")
+    assert status[0] not in ("ok", "optimal")
+    pd.testing.assert_frame_equal(n.storage_units[units.columns], units)
+    pd.testing.assert_frame_equal(n.generators[gens.columns], gens)

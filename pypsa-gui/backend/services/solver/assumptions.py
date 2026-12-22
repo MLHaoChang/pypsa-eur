@@ -1505,6 +1505,10 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
 
             for text in _staged_assets.notes(n):
                 phase(text)
+        # 6b) Storage closes, or starts, each period on its own (E1-02).
+        if cfg.multi_investment_periods:
+            _staged_assets.storage_per_period(n, undo_actions)
+
         # 7) Per-period capacity bounds (vintage expansion). For each asset that
         #    the user assigned `p_nom_min` / `p_nom_max` per investment period via
         #    `n.meta["vintage_bounds"]`, replace the single extendable parent row

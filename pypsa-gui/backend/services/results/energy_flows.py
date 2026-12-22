@@ -162,6 +162,8 @@ class _Storage:
 
 def _before(df: pd.DataFrame, name: str, rows: np.ndarray, fallback: float) -> float:
     first = int(np.argmax(rows))
+    if first > 0 and isinstance(df.index, pd.MultiIndex) and df.index[first][0] != df.index[first - 1][0]:
+        return fallback  # each investment period starts with its own content (E1-02)
     return float(df[name].iloc[first - 1]) if first > 0 else fallback
 
 
