@@ -222,6 +222,16 @@ def test_an_import_without_a_solution_counts_with_the_losses_and_is_named(tmp_pa
     assert f"no load flow solution at hour 1 ({hour_1:.4g} MW)" in r["note"]
 
 
+def test_many_hours_without_a_solution_are_named_up_to_the_five_with_the_most_import(tmp_path):
+    lost = {h: 10.0 + h for h in range(6)}
+    run = _prepared(tmp_path, [(h, False, math.nan, math.nan, math.nan) for h in lost], p_connection_mw=50.0)
+    _model(run, lost)
+    voltage_stability_campus(run)
+    note = _one(run)[0]["note"]
+    assert ("at hour 1 (11 MW), hour 2 (12 MW), hour 3 (13 MW), hour 4 (14 MW), hour 5 (15 MW) and 1 more, "
+            "import") in note
+
+
 # ── refusals ────────────────────────────────────────────────────────────────
 
 def test_the_drafts_typical_fault_level_is_no_sk_min_entered(tmp_path):

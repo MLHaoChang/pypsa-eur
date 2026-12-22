@@ -69,7 +69,7 @@ import pandapower as pp
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
-from gridspine.static.campus_flow import P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour, no_solution
+from gridspine.static.campus_flow import NO_SOLUTION, P_TOL_MW, SIZING_REASON, SizingCriteria, apply_hour
 from gridspine.static.switches import dead_buses, hours_without_result, joined, no_supply
 from gridspine.templates.grid_codes import q_band_at
 
@@ -498,18 +498,22 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     ``q_dyn_mvar`` > 0 (the STATCOM's dynamic slice for flicker, AS-05) adds a
     ``dynamic`` row of its own, so it is never summed into the steady rows.
     With hours without a result the column ``not_judged`` says so: the size
-    stands for the other hours only."""
+    stands for the other hours only, and without one hour that has a result
+    there is no size (NaN). ``no_solution`` counts the hours in which the load
+    flow found none, in words for another table to quote."""
     if not q_dyn_mvar >= 0:
         raise ValueError(f"q_dyn_mvar {q_dyn_mvar!r} must be >= 0")
     rows = []
+    solved = any(r.converged for r in results.values()) or not results
     for direction, sign in (("capacitive", 1.0), ("inductive", -1.0)):
         worst, where = 0.0, (None, None)
         for (period, hour), r in results.items():
             if r.converged and sign * r.q_comp_mvar > worst:
                 worst, where = sign * r.q_comp_mvar, (int(period), int(hour))
         rows.append({
-            "direction": direction, "required_mvar": worst,
-            "recommended_mvar": float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0 else 0.0,
+            "direction": direction, "required_mvar": worst if solved else math.nan,
+            "recommended_mvar": (float(math.ceil(worst * (1 + criteria.margin) - 1e-9)) if worst > 0
+                                 else 0.0 if solved else math.nan),
             "worst_period": where[0], "worst_hour": where[1], "margin": criteria.margin,
         })
     if q_dyn_mvar > 0:
@@ -520,9 +524,17 @@ def size_compensation(results: dict, criteria: SizingCriteria = SizingCriteria()
     if cut:                             # those hours have no figures: the size stands for the others only
         for row in rows:
             row[SIZING_REASON] = hours_without_result(len(cut), len(results), *cut[0])
-    lost = [(*key, "intact") for key, r in results.items() if not r.converged and not r.no_supply]
+    lost = [key for key, r in results.items() if not r.converged and not r.no_supply]
     if lost:
-        why = f"The size is for the other hours only: the load flow {no_solution(len(lost), len(results), lost[0], 'hours')}"
+        count = f"the load flow {NO_SOLUTION} in {len(lost)} of {len(results)} hours"
+        if len(lost) == len(results):
+            where = f"any of the {len(lost)} studied hours" if len(lost) > 1 else "the studied hour"
+            why = f"Not judged: the load flow {NO_SOLUTION} in {where}."
+        else:
+            only = ", so the size is for the other hours only" if solved else ""
+            why = f"T{count[1:]}{only}. First one: period {lost[0][0]}, hour {lost[0][1]}."
         for row in rows:
             row[SIZING_REASON] = " ".join(x for x in (row.get(SIZING_REASON), why) if x)
+            if row["direction"] != "dynamic":     # that one does not come from the hours
+                row["no_solution"] = count
     return pd.DataFrame(rows)

@@ -404,23 +404,51 @@ def test_an_hour_without_a_solution_stays_open_however_the_search_ends():
         assert "did not converge" in open_ and "transformer TR1+TR2" in open_
 
 
-def test_the_compensation_says_that_an_hour_has_no_solution():
+def compensation(*loads):
     campus = build_campus(lopsided(63.0))
-    needs = {
-        (2030, h): I.reactive_need(
-            campus,
-            pd.DataFrame({"unit_id": ["DC_LOAD"], "p_mw": [-p], "status": [1]}),
-            REQ,
-        )
-        for h, p in enumerate((25.0, 5000.0))
-    }
-    size = I.size_compensation(needs)
+    return I.size_compensation(
+        {
+            (2030, h): I.reactive_need(
+                campus,
+                pd.DataFrame({"unit_id": ["DC_LOAD"], "p_mw": [-p], "status": [1]}),
+                REQ,
+            )
+            for h, p in enumerate(loads)
+        }
+    )
+
+
+def test_the_compensation_says_that_an_hour_has_no_solution():
+    size = compensation(25.0, 5000.0)
     assert (
         size[F.SIZING_REASON]
-        == "The size is for the other hours only: the load flow found no solution in 1 of 2 hours. First one: period 2030, hour 1, intact."
+        == "The load flow found no solution in 1 of 2 hours, so the size is for the other hours only. First one: period 2030, hour 1."
     ).all()
-    del needs[(2030, 1)]
-    assert F.SIZING_REASON not in I.size_compensation(needs)
+    assert (
+        size["no_solution"] == "the load flow found no solution in 1 of 2 hours"
+    ).all()
+    assert size["recommended_mvar"].notna().all()
+    assert {F.SIZING_REASON, "no_solution"}.isdisjoint(compensation(25.0))
+
+
+@pytest.mark.parametrize(
+    "loads, where",
+    [
+        ((5000.0, 5000.0), "in any of the 2 studied hours"),
+        ((5000.0,), "in the studied hour"),
+    ],
+)
+def test_the_compensation_has_no_size_when_no_hour_has_a_solution(loads, where):
+    size = compensation(*loads)
+    assert size[["required_mvar", "recommended_mvar"]].isna().all(axis=None)
+    assert (
+        size[F.SIZING_REASON] == f"Not judged: the load flow found no solution {where}."
+    ).all()
+
+
+def test_the_purchases_do_not_read_a_missing_size_as_zero():
+    _, left = purchases(lopsided(63.0), {"DC_LOAD": 5000.0})
+    assert "compensation is not sized: no studied hour has a load flow result" in left
 
 
 def test_an_overload_by_the_design_margin_only_is_repaired_too():

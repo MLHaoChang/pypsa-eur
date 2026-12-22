@@ -1879,8 +1879,11 @@ def _imports(lf_pcc, pcc, period) -> _Imports:
 
 
 def _unsolved_note(imports) -> str:
-    """The hours without a load flow solution, by name ("" when there is none)."""
-    names = ", ".join(f"hour {h} ({x:.4g} MW)" for h, x in sorted(imports.unsolved.items()))
+    """The hours without a load flow solution, the five with the most import by name ("" when there is none)."""
+    most = sorted(imports.unsolved.items(), key=lambda kv: -kv[1])[:5]
+    names = ", ".join(f"hour {h} ({x:.4g} MW)" for h, x in sorted(most))
+    if len(imports.unsolved) > len(most):
+        names += f" and {len(imports.unsolved) - len(most)} more"
     return f"no load flow solution at {names}, import in the capacity expansion" if names else ""
 
 

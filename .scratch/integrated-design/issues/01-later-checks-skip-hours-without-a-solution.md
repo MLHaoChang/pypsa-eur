@@ -30,5 +30,5 @@ Each step names the hours it could not use, and does not pass when one of them h
 
 - Voltage stability probes the import of an hour without a solution when it is the largest.
 - The planning screen also screens such an hour when it imports or exports more than the others. It fails when the base case has no solution there.
-- The size of the compensation says that it leaves such an hour out.
+- The size of the compensation says that it leaves such an hour out, in the equipment schedule too. When no hour has a solution there is no size, instead of 0 Mvar.
 - Grid strength does not choose hours by the load flow, so it needed no change. The harmonic filter already counts the hours it leaves out in its note; the page does not show that balance.
