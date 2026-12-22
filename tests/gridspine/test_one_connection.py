@@ -134,6 +134,32 @@ def test_a_link_that_runs_backwards_counts_in_that_direction():
     assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
 
 
+def test_the_hourly_limits_of_a_link_are_read_before_its_fixed_ones():
+    n = plant()
+    n.links.loc["grid_import", "p_min_pu"] = -1.0         # the series below replaces it: 10 MW, not 20
+    n.links_t.p_min_pu["grid_import"] = [0.0, -0.5, 0.0]
+    (cable,) = draft_campus(n).spec["campus"]["cables"].values()
+    assert cable["max_i_ka"]["value"] == pytest.approx(80.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+
+
+def backwards(n, series=False):
+    """The export link drawn from the grid to the site, running only backwards."""
+    n.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]
+    if series:
+        n.links_t.p_max_pu["grid_export"], n.links_t.p_min_pu["grid_export"] = 0.0, [-1.0, -1.0, 0.0]
+    else:
+        n.links.loc["grid_export", ["p_max_pu", "p_min_pu"]] = [0.0, -1.0]
+    n.links_t.p0["grid_export"] *= -1.0
+    n.links_t.p1["grid_export"] *= -1.0
+    return n
+
+
+@pytest.mark.parametrize("series", [False, True])
+def test_a_link_that_runs_only_backwards_adds_nothing_forwards(series):
+    (cable,) = draft_campus(backwards(plant(), series)).spec["campus"]["cables"].values()
+    assert cable["max_i_ka"]["value"] == pytest.approx(70.0 / SIZING_PF / (np.sqrt(3) * 110.0))
+
+
 @pytest.mark.parametrize("off", ["active", "p_nom"])
 def test_a_link_out_of_service_or_never_built_is_not_part_of_the_cable(off):
     n = plant()
@@ -192,7 +218,8 @@ def test_opposite_links_that_do_not_say_are_listed_by_the_draft(texts):
     assert [s for s in d.skipped if "opposite directions" in s] == [
         "The project does not say whether the links “grid_export” and “grid_import” are one connection. They join the "
         "same two buses in opposite directions. If they are one, give both the same text in “Physical connection”. If "
-        "they are two, give each a different text. Then select “Draft again” under Campus file."]
+        "they are two, give each a different text. Then select “Draft again” under Campus file and run the study "
+        "again."]
 
 
 @pytest.mark.parametrize("pairs", [2, 5, 6])
@@ -210,6 +237,59 @@ def test_opposite_links_stated_as_two_connections_and_parallel_links_are_taken_a
     n = plant(texts=None)
     n.links.loc["grid_export", ["bus0", "bus1"]] = ["grid", "poi"]       # two in the same direction
     assert unstated_connections(n, draft_campus(n).spec) == {}
+
+
+@pytest.mark.parametrize("series", [False, True])
+def test_a_link_that_runs_only_backwards_is_the_opposite_direction(series):
+    n = backwards(plant(texts=None), series)
+    assert set(map(tuple, unstated_connections(n, draft_campus(n).spec).values())) == {("grid_export", "grid_import")}
+    n.links.loc["grid_import", ["bus0", "bus1"]] = ["poi", "grid"]       # both towards the grid
+    assert unstated_connections(n, draft_campus(n).spec) == {}
+
+
+def nameless(spec, *cables):
+    """``spec`` without the project names of its ``cables`` (all of them when none is given)."""
+    for eid in cables or list(spec["campus"]["cables"]):
+        spec["campus"]["cables"][eid].pop("pypsa_name", None)
+    return spec
+
+
+def test_cables_without_a_project_name_are_known_by_their_buses():
+    """A campus file written or edited by hand: the names are optional."""
+    n = plant(texts=None)
+    spec = draft_campus(n).spec
+    first, second = spec["campus"]["cables"]
+    pair = ["grid_export", "grid_import"]
+    assert unstated_connections(n, nameless(spec, first)) == {first: pair, second: pair}
+    assert unstated_connections(n, nameless(spec)) == {first: pair, second: pair}
+    assert unstated_connections(plant(("a", "b")), spec) == {}
+    with pytest.raises(ContractError, match="draws them as separate connections"):
+        check_connections(plant(), spec)
+    del spec["campus"]["cables"][second]
+    assert unstated_connections(n, spec) == {}            # one cable is one connection already
+    check_connections(plant(), spec)
+
+
+def test_a_file_without_project_names_judges_cables_between_different_buses(tmp_path):
+    drawn = plant(texts=None)
+    out = run(tmp_path / "same", drawn, spec=nameless(draft_campus(drawn).spec))
+    assert planning_campus(out)["not_judged"] and "pass" not in str(verdicts(out))
+    n = plant(texts=None)
+    n.remove("Link", "grid_export")
+    n.add("Bus", "far", v_nom=110.0)
+    n.add("Link", "onward", bus0="poi", bus1="far", p_nom=5.0)
+    n.links_t.p0["onward"] = n.links_t.p1["onward"] = 0.0
+    out = run(tmp_path / "different", n, spec=nameless(draft_campus(n).spec))
+    assert run_unstated(out) == {} and "not_judged" not in planning_campus(out)
+
+
+def test_a_second_cable_added_by_hand_to_a_stated_connection_is_no_pair():
+    n = plant()
+    spec = draft_campus(n).spec
+    (cable,) = spec["campus"]["cables"].values()
+    spec["campus"]["cables"]["SPARE"] = {k: v for k, v in cable.items() if k != "pypsa_names"}
+    check_connections(n, spec)
+    assert unstated_connections(n, spec) == {}
 
 
 def test_a_campus_file_that_disagrees_with_the_project_must_be_drafted_again():
@@ -371,7 +451,7 @@ def test_the_loading_of_a_transformer_that_may_be_half_a_connection_is_unknown(t
     assert SPLIT_FAULT_NOTE in rest.at["switchgear", "detail"]
     # the figures are marked as drawn, and no detail says that the check passes
     unjudged = rest.loc[rest["status_as_is"] == "unknown", "detail"]
-    assert unjudged.str.contains("under Campus file. As drawn: ").any() and not unjudged.str.contains("passes").any()
+    assert unjudged.str.contains("run the study again. As drawn: ").any() and not unjudged.str.contains("passes").any()
     invest_campus(out)
     row, rest = loading(out, COMPLIANCE_INVESTED_CSV)
     assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
