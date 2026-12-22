@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from datetime import date
 
+import numpy as np
 import pytest
 
 from models.commercial import CommercialConfig
@@ -121,3 +122,37 @@ def test_an_indexed_price_without_a_base_year_counts_from_the_first_year():
     assert got(_indexed(indexation_pct_per_year=0.0)) is None
     with pytest.raises(FinanceRefused, match="contract_base_year_missing:c"):
         got(_indexed(changes_dispatch=True))
+
+
+@pytest.mark.live_solve
+def test_one_modelled_year_and_a_later_start_pay_the_typed_price_and_credit_from_that_year(reset_backend):
+    """50 a MWh, 2 % a year, 8 years from 2035, modelled in 2030: 50 in 2035, not 50 x 1.02^5."""
+    from tests.test_contract_paid_once import MARKET, SOLD, _lines, _site
+
+    n, cfg, export, pv, price = _site({**SOLD, "share": 0.6, "price": 50.0, "indexation_pct_per_year": 2.0,
+                                       "start_year": 2035, "tenor_years": 8})
+    case, _, got = _lines(n, cfg)
+    energy, both = 0.6 * float(pv.sum()), float((np.minimum(0.6 * pv, export) * price).sum())
+    for year in (2035, 2041, 2042):
+        assert got("contract:ppa1:ppa_energy", year) == pytest.approx(50.0 * energy * 1.02 ** (year - 2035))
+        # What the same energy earned on the market comes off in the contract's own years (E5-09).
+        assert got(MARKET, year) == pytest.approx(-both * 1.02 ** (year - 2030))
+    for year in (2030, 2034, 2043):
+        assert got("contract:ppa1:ppa_energy", year) == got(MARKET, year) == 0.0
+    assert "contract_starts:ppa1:2035" in _flags(case)
+
+
+def _flags(case):
+    from services.finance.engine import run_case
+
+    return run_case(case).flags
+
+
+@pytest.mark.live_solve
+def test_a_contract_that_starts_with_the_case_keeps_its_price(reset_backend):
+    from tests.test_contract_paid_once import SOLD, _lines, _site
+
+    terms = {**SOLD, "share": 0.6, "price": 50.0, "indexation_pct_per_year": 2.0}
+    n, cfg, _, pv, _ = _site(terms)
+    _, _, got = _lines(n, cfg)
+    assert got("contract:ppa1:ppa_energy", 2031) == pytest.approx(51.0 * 0.6 * float(pv.sum()))

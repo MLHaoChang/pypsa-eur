@@ -313,8 +313,8 @@ def test_a_case_with_a_sales_contract_stored_under_the_old_case_rules_is_out_of_
     stored["sections"]["project"]["payload"] = {"provenance": {"inputs": before}}
     s = staleness(stored, (h, parts))
     assert s["stale"] is True and s["changed"] == ["case_rules"]
-    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "lease"}]},
-                       {"contracts": [{"id": "old", "annual_payment": 1.0}]}):
+    for commercial in (None, {}, {"contracts": None}, {"contracts": [{"type": "dr"}]},
+                       {"contracts": [{"id": "old", "availability_eur_per_mw_year": 1.0}]}):
         assert "case_rules" not in assumptions_digest(**base, commercial=commercial)[1]
 
 
@@ -578,14 +578,16 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
 
 @pytest.mark.parametrize("contract, rules", [
     ({"type": "ppa", "kind": "pay_as_produced"}, {"lcoe"}),
-    ({"type": "ppa", "kind": "baseload"}, {"lcoe", "contract_market_part"}),
+    ({"type": "ppa", "kind": "baseload"}, {"lcoe", "contract_market_part", "contract_on_new_plant"}),
     ({"type": "ppa", "kind": "sleeved", "pricing": "market_plus_premium"}, {"lcoe", "contract_market_part"}),
     ({"type": "ppa", "settlement": "financial"}, {"lcoe", "contract_market_part"}),
     ({"type": "cfd"}, {"lcoe", "contract_market_part"}),
     ({"type": "ppa", "changes_dispatch": True, "share": 0.5}, {"lcoe", "contract_share"}),
     ({"type": "ppa", "changes_dispatch": True}, {"lcoe"}),
     ({"type": "ppa", "share": 0.5}, {"lcoe"}),
-    ({"type": "lease"}, set()),
+    ({"type": "lease"}, {"contract_on_new_plant"}),
+    ({"type": "dr"}, set()),
+    ({"id": "old", "annual_payment": 1.0}, {"contract_on_new_plant"}),       # an untagged lease
 ])
 def test_each_case_rule_reaches_only_the_contracts_it_can_move(contract, rules):
     from services.finance.investment_case_runner import case_rules
@@ -605,15 +607,8 @@ def test_the_paid_once_rule_reaches_a_physical_contract_at_a_site_that_exports(k
     assert "contract_paid_once" not in case_rules({**com, "export_link": None})
 
 
-def test_the_first_year_rule_reaches_contracts_with_a_length_in_a_staged_project():
-    lease, response = {"type": "lease", "tenor_years": 10}, {"type": "dr"}
-    base = dict(finance={"a": 1}, dispatch="d0", packs={})
+def test_the_first_year_rule_reaches_contracts_with_a_length():
+    from services.finance.investment_case_runner import case_rules
 
-    def rules(contract, periods):
-        parts = assumptions_digest(**base, commercial={"contracts": [contract]},
-                                   solver={"investment_periods": periods})[1]
-        return parts.get("case_rules")
-
-    assert rules(lease, [2027, 2035]) is not None
-    assert rules(lease, [2027]) is None and rules(lease, None) is None
-    assert rules(response, [2027, 2035]) is None
+    assert "contract_first_year" in case_rules({"contracts": [{"type": "cfd", "tenor_years": 10}]})
+    assert "contract_first_year" not in case_rules({"contracts": [{"type": "dr"}]})

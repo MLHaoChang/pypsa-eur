@@ -602,14 +602,15 @@ def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
 
 def _indexed_from_first_year(parsed, first_years: dict[str, int]):
     """`parsed` with each indexed contract that names no base year indexed from its first year
-    (E5-20). Without one `contracts.indexed` starts the price again in every period."""
+    (E5-20): there it pays the price typed on it. Without one `contracts.indexed` starts the price
+    again in every period, and one modelled year grows it before the contract starts."""
     out = []
     for c in parsed.contracts:
         if c.id in first_years and getattr(c, "indexation_pct_per_year", 0.0) and c.base_year is None:
             if getattr(c, "changes_dispatch", False):
                 raise FinanceRefused(f"contract_base_year_missing:{c.id}",
-                                     f"Contract {c.id} is indexed and sets the dispatch of several "
-                                     "periods: give it a base year")
+                                     f"Contract {c.id} is indexed and sets the dispatch, and its first "
+                                     "year is not the only year modelled: give it a base year")
             c = c.model_copy(update={"base_year": first_years[c.id]})
         out.append(c)
     return parsed.model_copy(update={"contracts": out})
@@ -1826,6 +1827,12 @@ def _import_value(side: _Side, k: str, s_items: set) -> float | None:
     return total - sum(a.amount for a in commodity)
 
 
+def _has_fixed_fee(c) -> bool:
+    """Whether a contract pays an amount that its plant's output does not set."""
+    return c.type == "lease" or c.type == "eaas" and c.fee_eur_per_year is not None \
+        or c.type == "ppa" and c.kind == "baseload"
+
+
 def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs, owner,
                              lost_load, base_year: int, flags: list[str],
                              actual: dict[str, list[TemplateLine]] | None = None,
@@ -1850,9 +1857,9 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     analytic basis: the site today could not serve it and nothing prices it."""
     from services.adequacy.eh_report import _live_result_df
 
-    from services.results.baseline import SUPPLY_PREFIX
+    from services.results.baseline import SUPPLY_PREFIX, without_contracts
 
-    side = _build_finance_case(baseline.network, cfg, fin, result_df=_live_result_df,
+    side = _build_finance_case(baseline.network, without_contracts(cfg, baseline.plan), fin, result_df=_live_result_df,
                                lost_load=baseline.lost_load, owner=owner, side_only=True,
                                contract_years=contract_years)
     # The reference supplies only steer the baseline's dispatch (#312, option
@@ -1865,6 +1872,10 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
                              and SUPPLY_PREFIX not in str(ln.source_id)]
                          for k, v in side.actual.items()})
     flags += ["counterfactual_basis:site_today", *baseline.plan.flags]
+    # E5-26: whether a contract on standing plant was signed for the project is not known.
+    paid = {ln.contract_id for v in side.actual.values() for ln in v if ln.contract_id and ln.amount != 0.0}
+    flags += [f"counterfactual_keeps_contract_fee:{c.id}" for c in parsed.contracts
+              if c.id in paid and _has_fixed_fee(c)]
     if "baseline_island_rows_relaxed" in baseline.plan.flags:
         # The critical load the island capability carries (owner decision
         # 2026-10-15): with the user's outage hours, the break-even per MWh.
@@ -2841,8 +2852,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             flags += year_flags
             contract_years = first_years, {i: y for i, y in first_years.items() if y != case_start}
     first_years, starts = contract_years
-    if len(periods) > 1:
-        dated = _indexed_from_first_year(parsed, first_years)
+    # One modelled year: a contract that starts with the case is priced from it, as every price is.
+    if undated := first_years if len(periods) > 1 else starts:
+        dated = _indexed_from_first_year(parsed, undated)
         if dated != parsed:
             parsed, cfg = dated, copy.copy(cfg)
             cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
