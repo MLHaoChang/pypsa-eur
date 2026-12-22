@@ -5,6 +5,32 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
+## State (sixth session, 2026-12-22)
+
+Read this first; the fifth session's section below is history where the two differ. No PR, no OKs. 02 goes before issue 24 (`claude/one-connection-checks`), whose builder agreed to teach the merge `pypsa_names` (one cable or transformer for several Links, only under `cables` and `transformers`).
+
+Built this session:
+
+- UX's changes to the texts A to J: singular forms, "and 1 more", unit kinds in the app's words (`KIND_WORDS`). UX (66) confirmed that the GO stands and was sent the new shots; no verdict on them yet.
+- K1 to K5 (issue 02, last section). `_same_hours` allows a typed kind only where one table of the project holds both kinds and neither is a load, UPS or battery: in effect solar, wind and genset among themselves, and fuel cell with genset. Everything else is refused by name, so a battery is never read as another kind and K2's charging case cannot arise. `_under_kind` gives a kept unit only its bus and size; `_check_tables` refuses a kind that the unit's own table cannot hold (a genset Link typed as solar).
+- All 14 shots again, five of them new. `seed.py` finds its own checkout. The projects need a campus run before the blocks show (`ce.run(project, {"k": 1, "invest": False})`), and the `cuts` job needs a small temporary page `src/cuts.tmp.html` that renders `CampusIslandCutsSection` in `#frame`.
+
+Tests:
+
+- `test_campus_merge.py` on this code: 91 of 92 passed in one run; the last (`test_a_genset_of_a_link_cannot_be_typed_as_solar`) failed on its own test data, was corrected and passed alone.
+- On e88fa244, before K2 to K4: 42 of 145 affected files ran, none failed. Among them `test_saved_solve_gates.py`, `test_campus_follow.py`, `test_control_strategy_service.py`, `test_campus_rated_mva.py`, `test_campus_du_draft.py`, `test_campus_island_cuts.py` and `test_campus_island_cuts_e2e.py`. `test_campus_electrical_service.py` had not finished. All need a run on the final code.
+- Not run: `prepush.sh`, any mutant. Mutants on the changed lines at 77ca82bb: `campus_merge.py` 438, `campus_follow.py` 264, `campus_island_cuts.py` 6, `campus_island_tuning.py` 5. Split them over several worktrees; `test_campus_merge.py` takes about 45 s, and seven slow tests of `test_campus_follow.py` take most of its time.
+
+To do for 02, in this order:
+
+1. Every file of `prepush.sh --plan` and `tests/gridspine/test_campus_*.py` in parallel, then the mutants with K5's own one, then `prepush.sh`.
+2. Tell GK A2 how K2 to K4 are built (above) and list in the PR body who reads the kind. Open point for 03: the island tables take the kind from the island settings, the events take it from the campus file.
+3. One master merge after #3074, #3075, #3064, #3081 and #3095 (the cuts-loop fix: `_judge` for `_verdict`, `_cuts_to_apply`, `apply_loop`, `start_apply_job`, `get_cuts`). Check the `note` line against its new stop reasons. Then the PR.
+
+03: nothing built. Plan: the run's merge also follows the island blocks (`_merge_block`, `_merge_island`, `_legacy_block` in f5c62aaf), and `_write_island` merges the same blocks into the campus file through `write_island_files`. `_attach_island` in `producers/campus.py` makes the blocks and needs the network only for the known names. A record without an island block for a unit means "not known", not "typed".
+
+Seen, not changed: on the Guided tile the line "checks pass · 2 without a limit · 1 not checked" runs out of its card. UX was told.
+
 ## State (fifth session, 2026-12-22)
 
 No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074, #3075, #3064 and #3081, all still open. Verdict: GK A2 (10), session_01G7qCuiTQdyXcnwu6zvHd6u (taken from the session list, it has not confirmed). UX (64), session_01G7qCuiSTqehPvM8WzCxDBb; Security (14), session_01G7qCuiPp6L8uoeexymAxFr; second pass (13), session_01G7qCuke7dA6VAMsKM68PT5.

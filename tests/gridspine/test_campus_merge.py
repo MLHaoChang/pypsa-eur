@@ -11,7 +11,7 @@ import pypsa
 import pytest
 
 from gridspine.ingest.campus import build_campus
-from gridspine.producers.campus import draft_campus
+from gridspine.producers.campus import _default_block, campus_hourly, draft_campus
 from gridspine.producers.campus_merge import (
     CampusMergeRefused,
     SplitMoved,
@@ -948,6 +948,126 @@ def test_a_kind_both_sides_changed_or_nobody_can_tell_is_refused():
             match="The kind of “pv” is wind in the campus file and (genset|solar PV) in the solved",
         ):
             merge_campus(record, mine, now)
+
+
+def kind(unit, name, **fields):
+    """The user types another kind for a unit, with the data that kind needs."""
+
+    def edit(c):
+        u = c["units"][unit]
+        u["kind"] = name
+        for f, v in fields.items():
+            u.pop(f) if v is None else u.update({f: v})
+
+    return edit
+
+
+LOAD = dict(k_sc=None, rx_sc=None, s_mva=None, pf=typed(0.9))
+FLAT = dict(k_sc=None, rx_sc=None, e_mwh=typed(2.0), island={"it_load": ["IT"]})
+
+
+@pytest.mark.parametrize(
+    "unit, now, fields, words",
+    [
+        ("PV", "load", LOAD, "“pv” is load in the campus file and solar PV in"),
+        ("IT", "pv", dict(pf=None, s_mva=typed(9.0), k_sc=typed(1.1), rx_sc=typed(0.1)),
+         "“it” is solar PV in the campus file and load in"),
+        ("BESS", "pv", dict(e_mwh=None), "“bess” is solar PV in the campus file and battery storage in"),
+        ("PV", "bess", dict(e_mwh=typed(16.0)), "“pv” is battery storage in the campus file and solar PV in"),
+        ("BESS", "ups", FLAT, "“bess” is UPS in the campus file and battery storage in"),
+        ("PV", "fuel_cell", {}, "“pv” is fuel cell in the campus file and solar PV in"),
+    ],
+)  # fmt: skip
+def test_a_typed_kind_whose_hours_the_project_does_not_have_is_refused(
+    unit, now, fields, words
+):
+    with pytest.raises(
+        CampusMergeRefused,
+        match=f"The kind of {words} the solved project, and the checks cannot read",
+    ):
+        follow({"pv": 8.0}, {"pv": 8.0}, kind(unit, now, **fields))
+
+
+def test_a_typed_kind_equal_to_the_new_draft_needs_no_line():
+    old, new = draft(pv=8.0), draft(pv=8.0)
+    mine = copy.deepcopy(old)
+    kind("PV", "wind")(mine)
+    new["units"]["PV"]["kind"] = "wind"
+    out = merge_campus(old, mine, new)
+    assert out.campus == mine and out.notes == []
+
+
+@pytest.mark.parametrize("mva", [8.0 / 0.95, 8.0 / 0.8])
+def test_a_kept_kind_has_its_own_fields_and_power_factor(mva):
+    """Solar typed as a genset: the MVA follows at 0.8, and the draft's k_sc does not come back."""
+    edit = kind("PV", "genset", k_sc=None, xd_pp=typed(0.2), s_mva=a(mva))
+    old = draft(pv=8.0)
+    out = follow({"pv": 8.0}, {"pv": 12.0}, edit)
+    unit = out.campus["units"]["PV"]
+    assert "k_sc" not in unit and unit["xd_pp"] == typed(0.2)
+    assert unit["p_mw"] == a(12.0) and unit["s_mva"]["value"] == pytest.approx(15.0)
+    assert what(out, "kept") == {("pv", "kind")}
+    assert what(out, "check") == {("pv", "xd_pp")}  # typed on an MVA that moved
+    again = merge_campus(out.record, out.campus, draft(pv=12.0))
+    assert again.campus == out.campus and what(again, "kept") == {("pv", "kind")}
+    assert what(again, "updated") == set() and what(again, "check") == set()
+    back = merge_campus(again.record, again.campus, draft(pv=8.0))
+    assert back.campus["units"]["PV"]["s_mva"]["value"] == pytest.approx(10.0)
+    assert old["units"]["PV"]["s_mva"]["value"] == pytest.approx(8.0 / 0.95)
+
+
+def test_a_typed_size_of_a_kept_kind_stays_too():
+    edit = kind(
+        "PV", "genset", k_sc=None, xd_pp=typed(0.2), p_mw=typed(5.0), s_mva=typed(7.0)
+    )
+    out = follow({"pv": 8.0}, {"pv": 12.0}, edit)
+    unit = out.campus["units"]["PV"]
+    assert (unit["p_mw"], unit["s_mva"]) == (typed(5.0), typed(7.0))
+    assert ("pv", "p_mw") in what(out, "kept")
+
+
+def test_a_kept_kind_keeps_the_island_block_of_the_file_and_of_the_record():
+    first, block = draft(island=settings(), pv=8.0), _default_block("genset")
+    first["units"]["PV"]["island"] = {"control": "gfl_pq"}
+    mine = copy.deepcopy(first)
+    kind("PV", "genset", k_sc=None, xd_pp=typed(0.2), island=block)(mine)
+    new = copy.deepcopy(first)
+    new["units"]["PV"]["island"] = {"control": "gfl_fw"}
+    out = merge_campus(first, mine, new)
+    assert out.campus["units"]["PV"]["island"] == block
+    assert out.record["units"]["PV"]["island"] == {"control": "gfl_pq"}
+
+
+def test_a_typed_kind_leaves_the_hourly_balance_as_it_was():
+    old = draft(pv=8.0)
+    mine = copy.deepcopy(old)
+    kind("PV", "wind")(mine)
+    n = solved(pv=8.0)
+    n.generators_t.p["pv"] = [3.0, 1.0]
+    plain, kept = (follow_solve(n, old, f) for f in (old, mine))
+    assert (
+        kept.balance == plain.balance and kept.campus["units"]["PV"]["kind"] == "wind"
+    )
+    for f in (plain, kept):
+        hourly, _ = campus_hourly(n, {"campus": f.campus})
+        assert list(hourly.loc[hourly["unit_id"] == "PV", "p_mw"]) == [3.0, 1.0]
+
+
+def test_a_genset_of_a_link_cannot_be_typed_as_solar():
+    n = solved()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Link", "engine", bus0="gas", bus1="mv", carrier="hydrogen engine", p_nom=9.0)
+    n.links_t.p0["engine"], n.links_t.p1["engine"] = [0.0, 0.0], [0.0, 0.0]
+    old = draft_campus(n, f_hz=50).spec["campus"]
+    (uid,) = [i for i, u in old["units"].items() if u["pypsa_name"] == "engine"]
+    assert old["units"][uid]["kind"] == "genset"
+    mine = copy.deepcopy(old)
+    kind(uid, "pv", xd_pp=None, k_sc=typed(1.1))(mine)
+    with pytest.raises(
+        CampusMergeRefused,
+        match="“engine” is solar PV in the campus file and genset in",
+    ):
+        follow_solve(n, old, mine)
 
 
 # ── empty sections and island edits ─────────────────────────────────────────

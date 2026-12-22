@@ -100,3 +100,15 @@ GK A2 (6), same day, on three cases the rules do not cover (GK A2 (7) reviews th
 - b. A new UPS whose loads are all left out: without a record left out too, with a record refused. When some of its loads are in the file, the line names those it does not protect.
 - c. A bus that only a left-out branch still reaches: refused, with a record and for a draft. Under rule 4 nothing is added or removed, so a file that runs today is never refused; a test shows it.
 - M5. Five names and "and N more" on the panel and in the chat's sentence, units by size, with the total number and the total MW. The report and the compliance pack list every element; the full list is stored with the run and is in the chat tool's data.
+
+### GK A2 (10), 22 December: a typed unit kind (K1 to K5)
+
+Kept and named, with these limits. R1-R10, T1-T7, L1-L2, M1-M6 and the five cases stand.
+
+- K1. Only with a record in which the kind differs from the file while record and new draft agree. New draft equals the file's kind: nothing to name. Record, file and draft all different: refused, by name, with both ways on. No record: refused (except a file written by hand).
+- K2. Refused when the change turns consumption into production or back: `load` or `ups` against any other kind. Also a kept kind other than `bess` when the solved hours of that unit hold charging values.
+- K3. The unit has the fields of the kept kind: a field of the new draft that this kind does not allow is dropped. Short-circuit data, power factor and `island` are the file's; `s_mva` is the solved MW over the power factor of the file's unit.
+- K4. Lists made by kind (`ride_through_storage`, `it_load`) go by the kind in the file; the last-battery rule of L1 counts file kinds.
+- K5. One test per limit, and: a second run writes nothing and says the same; the hourly balance is the same before and after; the solved MW still follows. Mutant: drop the condition that the draft's kind did not change.
+
+GK A2 (11) wrote K3 and K4 out further from (10)'s short form: a unit typed `bess` or `ups` without an energy in the project is refused or named, never given an assumed energy; the PR body lists every reader of the kind.

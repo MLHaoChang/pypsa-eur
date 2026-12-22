@@ -21,8 +21,11 @@ Rules beyond that:
 * An element the solve newly built is added. Refused by name: one whose bus
   the file does not have, one the user deleted, and a branch beside one of
   the file that the project does not know (the path would count twice).
-* A typed kind stays as any other value. Refused by name when the project's
-  kind changed too, and without a record, where nothing says which one moved.
+* A typed kind stays, and the unit then has that kind's fields: its size
+  follows the solve, its short-circuit data and island block are the file's.
+  Refused by name when the project's kind changed too, without a record, where
+  nothing says which one moved, and when the solved hours of the project's kind
+  cannot be read as the typed one's (``_same_hours``).
 * A unit the user drew in shares stays as drawn, unless the app had split it.
 * Without a record nothing says what is new. A file that holds a rating of the
   app gets the units and branches whose buses it has, and what it cannot take
@@ -57,6 +60,7 @@ from dataclasses import dataclass
 
 from gridspine.ingest.campus import build_campus
 from gridspine.producers.campus import (
+    _SERIES,
     GENSET_PF,
     I0_PERCENT,
     INVERTER_PF,
@@ -67,6 +71,7 @@ from gridspine.producers.campus import (
     TIE_R,
     TIE_X,
     TYPICAL_SK_MVA,
+    _find,
     _never_conducts,
     _trafo_class,
     balance_note,
@@ -363,6 +368,40 @@ def _without(el, *fields) -> dict:
     return {f: v for f, v in el.items() if f not in fields}
 
 
+def _same_hours(a, b) -> bool:
+    """
+    Solved hours of the one kind can stand for the other's: both are read
+    from one table of the project, and both only deliver. A load, a UPS and a
+    battery also take power, or hold energy, so none of them is another kind.
+    """
+    return not {a, b} & {"load", "ups", "bess"} and any(
+        a in kinds and b in kinds for _, _, kinds in _SERIES
+    )
+
+
+def _under_kind(target, was, el) -> tuple:
+    """
+    ``(was, el)`` as far as they hold for a unit whose kind the user typed:
+    its bus and its size, with the MVA over the power factor of ``target``.
+    """
+    was, el = ({f: c[f] for f in ("bus", *_RATING) if f in c} for c in (was, el))
+    if _same(target["p_mw"], _get(was, "p_mw")) and _same(
+        target["s_mva"]["value"], rated_mva(target)
+    ):
+        was["s_mva"] = target["s_mva"]  # the app's own, at this kind
+    return was, el
+
+
+_NOT_READ = "the checks cannot read its solved hours as those of the kind in the file"
+
+
+def _refuse_kind(name, mine, now, why) -> str:
+    return (
+        f"The kind of “{name}” is {kind_word(mine)} in the campus file and {kind_word(now)} in the solved project, "
+        f"and {why}. Change its kind in the campus file."
+    )
+
+
 def _rated(el) -> bool:
     return "s_mva" in el and "p_mw" in el
 
@@ -479,9 +518,12 @@ def merge_campus(
             ):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
-                        f"The kind of “{_name(eid, el)}” is {kind_word(target.get('kind'))} in the campus file and "
-                        f"{kind_word(el.get('kind'))} in the solved project, and you typed data for it. Change its "
-                        "kind in the campus file."
+                        _refuse_kind(
+                            _name(eid, el),
+                            target.get("kind"),
+                            el.get("kind"),
+                            "you typed data for it",
+                        )
                     )
                     continue
                 note("updated", "kind", target["kind"], el["kind"])
@@ -489,16 +531,22 @@ def merge_campus(
                 added.add((section, eid))
                 removed.add((section, eid))  # of the lists that named the old kind
                 continue
-            before = _get(target, "s_mva")
+            before, data = _get(target, "s_mva"), el
             if section == "units":
                 _put(
                     el, "island", _get(was, "island")
                 )  # the record's: this block did not follow
-                if _rated(
-                    el
-                ):  # the new MW over the power factor the file's unit states
-                    mva = rated_mva({**target, "p_mw": el["p_mw"]})
-                    el["s_mva"] = {**el["s_mva"], "value": mva}
+            if section == "units" and not by_hand and target["kind"] != el["kind"]:
+                kinds = target["kind"], el["kind"]
+                if not _same_hours(*kinds):
+                    refusals.append(_refuse_kind(_name(eid, el), *kinds, _NOT_READ))
+                    continue
+                note("kept", "kind", *kinds)
+                was, el = _under_kind(target, was, el)
+            if section == "units" and _rated(el):
+                # the new MW over the power factor the file's unit states
+                mva = rated_mva({**target, "p_mw": el["p_mw"]})
+                el["s_mva"] = {**el["s_mva"], "value": mva}
             drop = (*_IDENTITY, "island")
             _merge_fields(
                 target,
@@ -509,8 +557,8 @@ def merge_campus(
             )
             if section == "units" and not _same(before, _get(target, "s_mva")):
                 for f in ON_RATING:
-                    if f in target and f in el and not _same(target[f], el[f]):
-                        note("check", f, target[f], el[f])
+                    if f in target and not _same(target[f], _get(data, f)):
+                        note("check", f, target[f], _get(data, f))
     gone = {eid for s, eid in leave if s == "units"}
     for section, eid in added:
         block = (
@@ -952,6 +1000,8 @@ def follow_solve(
     _check_splits(record, mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
     merge = merge_campus(record, mine, new, open_ties=ties, names=names)
+    if not by_hand:
+        _check_tables(n, merge)
     spec = {"campus": merge.campus}
     build_campus(spec)
     return Followed(
@@ -962,6 +1012,19 @@ def follow_solve(
         above=_above(n, spec, merge.notes),
         balance=balance_note(n, spec),
     )
+
+
+def _check_tables(n, merge) -> None:
+    """Refuse a kept kind that the unit's own table of the project cannot hold."""
+    for x in merge.notes:
+        if x["what"] == "kept" and x["field"] == "kind":
+            unit = merge.campus["units"][x["id"]]
+            try:
+                _find(n, unit["pypsa_name"], unit["kind"], x["id"])
+            except ContractError as exc:
+                raise CampusMergeRefused(
+                    _refuse_kind(x["name"], x["from"], x["to"], _NOT_READ)
+                ) from exc
 
 
 def _above(n, spec, notes) -> list:
