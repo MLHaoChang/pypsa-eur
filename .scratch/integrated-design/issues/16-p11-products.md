@@ -17,14 +17,24 @@ Blocked by: 03, 05
 1. Plan: `site-types.md` on `claude/integrated-site-types`; changes in `../p11-review.md`.
 2. The dispatch does not know an outage in advance.
 3. Bought-in product does not count as delivered.
-4. Import and export of one connection fail together.
-5. Every unit has its own random stream. The prototype shares one, and a second connection then looked worse (`../spec.md`).
-6. Minimum load, start-up and downtime of process units; stores start from a run-in year.
+4. Bought-in product is shown beside it with its cost.
+5. Import and export of one connection have one failure history, from the link field `physical_connection` (issue 24), not from a name.
+6. Minimum load, start-up and downtime of process units are in before the first figure is shown; stores start from a run-in year.
+7. Outages come from `mc.py`'s own chains and streams, one per unit, common causes included. Never rounded outwards.
+8. The load or product is served as early as possible; a loss is never placed while a store could still serve it. Fixed before any hours or events are shown.
+9. Plans again at every outage change and every 24 h; window and interval are chosen by a measured test (24, 48, 96, 168 h). The figure must not depend on the window. The result says that weather and demand inside it are taken as known.
+10. Each product has the time over which a shortfall may be made up (hour, month, year) with its source; a year for PRODUCT-GOAL-1.
+11. The goal is judged on the mean delivered share with its range; the worst years stand beside it.
+12. Which load goes first when not all can be served is an input with a source.
+13. "Not decided" while the main producers have no failure data.
+14. Every figure per year and per period, weights as in `mc.py`.
 
 ## Tests, each with a mutant that fails it
 
-- **First:** on a site with electricity only, the same draws give the same short hours as `mc.py`.
+- **First:** on a site with electricity only, the same draws give the same short hours as `mc.py`, with one store or none. With several stores the two rules differ rightly; state the difference and which is the certificate's.
 - One electrolyser and one store by hand.
+- 1.00 % unavailability is drawn as 1.00 %.
+- A second connection that is never needed changes no draw.
 - No store, and a store larger than any outage.
 
 ## Templates (ALL-TEMPLATES-1)

@@ -14,8 +14,9 @@ Blocked by: 10, 16
 
 ## Conditions
 
-1. Judged against the same plant without failures, on the same weather.
-2. Needs failure data for wind and solar, a cable class for the connection, and one money year; each is an issue of its own if missing at the start.
+1. "Not decided" until wind and solar have failure data.
+2. Judged against the same plant without failures, on the same weather.
+3. Needs failure data for wind and solar, a cable class for the connection, and one money year; each is an issue of its own if missing at the start.
 
 ## Tests, each with a mutant that fails it
 

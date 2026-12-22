@@ -3,9 +3,9 @@
 
 # Review of the P11 plan, planning lead, 22 December 2026
 
-Read: `site-types.md` on `claude/integrated-site-types` @6582d3c9d3ced50d9503b795546f657adcc91609, then the changes up to @c698e3f010481985f11d682a8dd4c3b18fa7895b. I ran nothing of it.
+Read: `site-types.md` on `claude/integrated-site-types` @6582d3c9d3ced50d9503b795546f657adcc91609, then the changes up to @c698e3f010481985f11d682a8dd4c3b18fa7895b. I ran the hydrogen case again with two faults corrected, `spec.md`.
 
-**Accepted as the plan of P11,** subject to GK A2 (8) (dispatch without foresight, reference of the hybrid plant, baselines) and GK GridSpine (7) (grid checks per site type, the control-strategy message). The slice order is taken over in `packages.md`. No code before P1 and P2.
+**Verdicts:** GK A2 (8) GO WITH CONDITIONS Q1 to Q9, now in issue 16. GK GridSpine (7) GO for the grid checks with T1 to T8, now in issue 09. Second pass NOT OK with eight asks; the coordinator has the text, two of them are in issue 16. The slice order is taken over in `packages.md`. No code before P1 and P2.
 
 To change in the plan:
 

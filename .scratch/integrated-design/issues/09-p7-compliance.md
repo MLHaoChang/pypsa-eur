@@ -14,11 +14,14 @@ Blocked by: 01, GridSpine 02, 03, 17
 
 ## Conditions
 
-1. Which checks apply follows from site facts, not from the template: `site-types.md`, section "Grid checks", once GK GridSpine has confirmed it.
+1. GK GridSpine (7) gave the table in `site-types.md` a GO with T1 to T8. The class follows the connection and each unit, not the site type: demand rules at the connection, generator rules for each wind, solar or genset unit. Class and source are facts the user can change. Scope articles were read in the UK version; check them against the EU text before the app cites them.
 2. A check that has no meaning says "does not apply" with the reason. Today the microgrid passes checks of a grid connection that delivers nothing.
 3. The engine's own words (`not_rated`, `not_rechecked`) are translated to "unknown", never to a pass.
 4. Each failed check names the limit for the search or the remedy.
-5. Known faults to clear first: the control strategy says "Run the campus study first" after a finished study on the microgrid and the hybrid plant; no fault level at the site bus on hydrogen, ammonia and concentrator. Both are with GK GridSpine.
+5. Known faults to clear first: issues 23 to 26.
+6. Batteries: both EU texts leave storage out; a requirement on them is marked assumed.
+7. With the microgrid's sea cable open, strength against the grid "does not apply"; the island's fault level, frequency and grid-forming checks take its place, against the site's own limits, marked assumed.
+8. Rows to add from the campus study: voltage stability, subsynchronous interaction, protection and earthing in the island, switchgear rating
 
 ## Tests, each with a mutant that fails it
 

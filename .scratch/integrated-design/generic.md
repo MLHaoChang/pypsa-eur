@@ -52,7 +52,8 @@ Issue: `issues/02-g-one-engine.md`.
 | goals: subject, index, unit, default value, source; several per site | P1, P9a, P11 |
 | bought-in product: counts as delivered or not (default not) | P11 |
 | units on offer as upgrades, feeders and grid connections included | P5, P6 |
-| links that are one physical connection and fail together (import and export of the hybrid plant) | simulation, P11 |
+| links that are one physical connection (field `physical_connection` on the link, same text = same connection) | simulation, campus draft, P11 |
+| grid-code class of the connection and of each unit, with source | compliance |
 | must run as an island: always, on request, never | baseline, compliance |
 | loads: kind (IT, cooling, process, residential, hospital, other), critical or not | baseline, backup, load model, words |
 | products and their contract; stores that may bridge | goals of P1 and P11 |

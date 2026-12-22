@@ -16,6 +16,7 @@ Blocked by: 15, 19
 
 1. Ships without store and tank: the baseline is the least-cost plan without outages.
 2. Island data are missing.
+3. The delivered share of 97.0 % in the P11 plan is too low (`../state.md`); calculate it again.
 
 ## Tests, each with a mutant that fails it
 

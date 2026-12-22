@@ -55,6 +55,8 @@ Yes: the baseline's kind (C9) and short and long interruptions (C7) are in the r
 - Drawing more batches until the range decides the goal: agreed. The rule for stopping goes to GK A2.
 - Capex of the battery from the app's own finance function: agreed; the finance gatekeeper sees it.
 
+**GK A2 (8) gave @7a8949e3 a NOT YET with 15 asks, sent to P0. They stand beside R1 to R12; where the two differ, GK A2 decides on what a figure means.**
+
 ## Second round: `contracts.py` @7a8949e3aff9c97ef670b7ff727cd2b1a9a8c3a6
 
 Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 to R12**, each with a test that fails without it. Build the store on it now. No further round with me unless a field here cannot be built; GK A2 and GK app check it at the PR.

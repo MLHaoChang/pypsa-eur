@@ -44,7 +44,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 ### Baseline
 
 - Default: as first dimensioned, that is what the site has plus what it needs to serve the load when nothing fails (BASELINE-1). What that buys is its own cost line. "As it is today" and "bare site" can be chosen; the choice never changes the proposed design.
-- Sites that ship below their load (ammonia, staged hydrogen, staged microgrid) need a solve for it.
+- One rule for every site: if the shipped sizes serve the load when nothing fails, nothing is added. Else the least-cost plan with the shipped sizes as lower limits, listed with amount and cost.
 - The project's own rules, such as the island rule, do not apply to the baseline.
 
 ### Upgrade
@@ -59,6 +59,8 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - Scope: today's certificate, feeders to critical loads included. The energy-cap search's "met" is never the verdict.
 - **Goal reached:** the whole range is within the goal, unchecked and not-judged hours included, and nothing is held back. Stored common causes or maintenance windows that were not counted hold it back.
+- **No verdict while the main producers have no failure data:** wind and solar on the hybrid plant, crushers and mills for concentrate. The result says "not decided" and names them.
+- Every figure is per year and per period, never the sum over the years a period stands for.
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
 - Outages of lines, cables and transformers happen inside the hour-by-hour simulation, battery included (`branch-outages.md`, conditions I1 to I13). Every state they lead to is judged by AC load flow: acceptable, not acceptable, not judged (`../reliability-network/issues/02`).
@@ -66,6 +68,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 ### Compliance
 
+- The rules follow the connection and each unit, not the site type: a demand site with its own wind has both kinds. The class is a fact with its source, and the user can change it.
 - The campus study runs on the chosen design in a private folder, with the site's grid code and control strategy, both named with their fingerprint. The user's own study is not touched.
 - A check passes, fails, is unknown, was not run, or does not apply (with the reason). Only passes and "does not apply" make a pass.
 
@@ -112,17 +115,19 @@ The site's load reaches the goal with one unit. The hospital does not with any n
 
 ### Hydrogen hub, goal 99 % delivered
 
-P11's prototype, least-cost plan, 60 years of draws:
+P11's prototype with two faults corrected (below), least-cost plan, 60 years of draws:
 
-| Units added | Delivered |
+| Units | Delivered |
 |---|---|
-| none (baseline), one electrolyser of 60 MW | 98.7 ± 0.3 %, worst year 96.0 % |
-| store twice as large | 99.8 ± 0.1 %, worst year 97.8 % |
-| five electrolysers of 15 MW instead of one of 60 | no loss seen |
-| second grid connection | 98.4 ± 0.3 % |
+| baseline, one electrolyser of 60 MW | 99.4 ± 0.2 %, worst year 97.3 % |
+| store twice as large | 99.9 ± 0.1 %, worst year 98.4 % |
+| four electrolysers of 15 MW instead of one of 60 | no loss seen |
+| second grid connection | 99.4 ± 0.2 %, the same in every draw |
 
+- **The baseline reaches the goal by these draws; nothing needs to be added.** With the first 25 years only it was 99.1 ± 0.4 % and not decided.
 - Unit size matters: today an electrolyser of any size counts as one machine.
-- The second connection seems to make it worse. It does not: the prototype shares one random stream, so a new unit changes everyone's outages. This is why every unit needs a stream of its own.
+- **What the first version got wrong** (98.7 %, goal missed, and a second connection that looked worse): product was lost while the store still held some, outages were rounded up to full hours at both ends, and all units shared one random stream. Found by the second pass and GK A2. All three are conditions of issue 16.
+- Still left out: minimum load and start-up of the process units.
 
 ## Simplifications
 
@@ -155,7 +160,7 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Issues
 
-`issues/01` to `22`, one per package. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
+`issues/01` to `22`, one per package; 23 to 26 are faults in today's grid checks, found on the way, to be fixed before P7. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
 
 ## Open
 

@@ -23,13 +23,14 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 1. Answer builders. P0 builds the store on R1 to R12.
 2. Verdicts on `spec.md`: GK A2, GK GridSpine, second pass, finance gatekeeper (06), UX (12, 13).
-3. Site-type successor: `p11-review.md`.
+3. Site-type successor: `p11-review.md`; opens when P0's records are fixed enough for the microgrid slice (tell the coordinator).
 4. **Owner questions to prepare:** projects without island data (before P4); hybrid plant default of 97 %.
 5. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting
 
 - **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data.
+- **Ready:** issues 23 to 26, one builder.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059).
 
 ### Brief: island load flow that does not settle
@@ -68,4 +69,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · P0 (2) session_01G7qCumcygiepC7zhDvnaNW · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER · pages (2) session_01G7qCunEAGPzG36azKgutp7 · generic engine session_01G7qCunkMUNMvovjRWvqegJ · island load flow session_01G7qCuo9BQXhDGDZXzTibC8 · failure data session_01G7qCunWEucwtLnig6wjHCt · P12 session_01G7qCunn5uQGcDeZPCsFpT9 · GK A2 (8) session_01G7qCumaEVRe3V5FvdKS6A8 · GK GridSpine (7) session_01G7qCujsBuAUcS1gJ1jsaHZ · second pass (10) session_01G7qCuiRzZPSpyjL1PBgpeB · finance gatekeeper session_01G7qCumeumG2TbzH3JffaWp · chain check E7 session_01G7qCuneF7RWm1CUqECKJgL · microgrid fixes session_01G7qCunoPXQjJUC2SuyW7QU · site types, UX (64), GK app (7): ask the coordinator.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · P0 (2) session_01G7qCumcygiepC7zhDvnaNW · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER · pages (2) session_01G7qCunEAGPzG36azKgutp7 · generic engine session_01G7qCunkMUNMvovjRWvqegJ · island load flow session_01G7qCuo9BQXhDGDZXzTibC8 · failure data session_01G7qCunWEucwtLnig6wjHCt · P12 session_01G7qCunn5uQGcDeZPCsFpT9 · GK A2 (8) session_01G7qCumaEVRe3V5FvdKS6A8 · GK GridSpine (7) session_01G7qCujsBuAUcS1gJ1jsaHZ · second pass (10) session_01G7qCuiRzZPSpyjL1PBgpeB · finance gatekeeper session_01G7qCumeumG2TbzH3JffaWp · chain check E7 session_01G7qCuneF7RWm1CUqECKJgL · microgrid fixes session_01G7qCunoPXQjJUC2SuyW7QU · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · stopped solves and search loops session_01G7qCuikscJViTkDhvwnP2M (owns `coupling.py`).

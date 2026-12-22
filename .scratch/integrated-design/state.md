@@ -73,13 +73,13 @@ Run on 22 December: own solve, draft with the shipped island data, transformer s
 Source: `site-types.md` on `claude/integrated-site-types` @c698e3f010481985f11d682a8dd4c3b18fa7895b.
 
 - **Microgrid:** the hospital hangs on one feeder, 87.6 h/yr against a goal of 3 in today's certificate, whatever generation is added. The energy-cap search says "met" on the same site because it leaves the feeder out. The feeder's failure data are being replaced (OUTAGE-DATA-1).
-- **Lost product** on the least-cost plans, prototype with 20 to 40 draws: hydrogen 98.7 % delivered (staged 99.4 %), ammonia 97.0 %. Against the default of 99 % the first and the last miss.
+- **Lost product** on the least-cost plans, prototype with 20 to 40 draws: hydrogen 98.7 % delivered (staged 99.4 %), ammonia 97.0 %. **These figures are too low:** the prototype lost product while the store held some and rounded outages up. Corrected, the single hydrogen hub delivers 99.4 ± 0.2 % (`spec.md`). The other two were not run again.
 - **Reserve-margin search and front** refuse all five other site types: the source behind the grid connection has no outage data.
 - **Hybrid plant:** the campus runs (19 s), no cable in the library fits the connection, and the finance step is refused after the grid study, since library prices are in 2025 money and the plant's in 2030 money.
-- **Microgrid and hybrid plant:** the control strategy says "Run the campus study first" after a finished study. Hydrogen, ammonia and concentrator: "incomplete", no fault level at the site bus. With GK GridSpine (7).
+- **Microgrid and hybrid plant:** the control strategy says "Run the campus study first" after a finished study. Hydrogen, ammonia and concentrator: "incomplete", no fault level at the site bus. Causes found by GK GridSpine (7): issues 23 to 25.
 - **Concentrator:** solves in 43 s for one period and 142 s for all three; the entries "not finished" above came from too short a limit. No transformer in the library fits its connection. Each mill start dips the voltage by 30 % against a limit of 3 %. The investment case is refused, `value_flows_not_configured`, perhaps only because the walk built one period.
 - **Ammonia:** the whole walk runs. The energy-cap search says "unreachable: the cap never binds", as on the concentrator and staged hydrogen.
-- **Concentrator, outage simulation:** the shortfall is about 8.5 times too high, the hours each step stands for; suspected E4-03, with the E4 builder.
+- **Concentrator, outage simulation:** no fault. The 151 h are over the 18 years the period stands for, 8.4 h/yr, the same as the certificate (GK A2). The staged microgrid's 486 h are over 18 years too.
 - **First dimensioning needs a solve** on ammonia, staged hydrogen and the staged microgrid: they ship below what the load needs.
 
 ## Not checked

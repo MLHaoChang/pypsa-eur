@@ -15,12 +15,12 @@ Blocked by: 15, 20
 ## Conditions
 
 1. All three periods solve in 142 s (P11's author).
-2. Its shortfall is about 8.5 times too high today; E4-03 is the suspect.
+2. The simulation gives hours over the 18 years a period stands for; show them per year (8.4 h/yr, as the certificate).
 3. Crushers and mills need failure data.
 
 ## Tests, each with a mutant that fails it
 
-- The connection alone gives about 17.5 h/yr (0.2 % of the year).
+- The figure of the outage simulation equals the certificate's.
 
 ## Templates (ALL-TEMPLATES-1)
 
