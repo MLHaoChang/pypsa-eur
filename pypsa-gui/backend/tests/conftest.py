@@ -593,6 +593,32 @@ def attach_session(test_client, session_local, user_id) -> TestClient:
     return test_client
 
 
+def open_as_project(ctx, session_local, identity) -> None:
+    """
+    Open `ctx` the way the app does, under the project id and name it carries:
+    a project row, and the pointer of the identity's sessions to it. A request
+    reaches a saved project only through that pointer.
+    """
+    from db.models import Project, Session
+    from services.pypsa_service import PyPSAService
+
+    now = datetime.now(tz=timezone.utc)
+    project_id = _uuid.UUID(ctx.project_uuid)
+    with session_local() as db:
+        db.add(Project(
+            id=project_id, org_id=identity["org_id"], name=ctx.loaded_project or "Base",
+            created_by=identity["user_id"], storage_path=ctx.project_uuid,
+            created_at=now, updated_at=now,
+        ))
+        db.flush()
+        db.query(Session).filter_by(user_id=identity["user_id"]).update(
+            {"active_project_id": project_id}
+        )
+        db.commit()
+    ctx.org_id = str(identity["org_id"])
+    PyPSAService.register(ctx.registry_key, ctx)
+
+
 @pytest.fixture(autouse=True)
 def _reset_tenant_tables(_auth_db):
     """
