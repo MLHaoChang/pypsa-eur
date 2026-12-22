@@ -8,6 +8,14 @@
 - With the default grid code nothing more is bought at 0.95: same transformers, no Mvar, same cost. The site's own inverters give the missing Mvar; on the staged data centre the new transformers are enough.
 - The value costs money only when the limit is tighter. Then 0.95 buys 5 to 15 Mvar more than 0.98 on two or three templates, for at most €0.14 million each.
 - At 0.95 with the assumed generic range, both data centre templates also fail the voltage inside the campus, even with the measures. That band (0.95 to 1.05) is itself an assumption.
+- **0.95 is not the cautious value for an electrolyser whose thyristor rectifier has no filters.** Such a rectifier is at 0.82 even at full load, more than twice the Mvar of 0.95. With the electrolysers at 0.82 (one simulated design) and all other loads at 0.95, all three hydrogen and ammonia templates fail as drafted under the default grid code. They still pass with measures at the same cost, but only on Mvar from the site's inverters:
+
+  | Template | Highest Mvar, at 0.95 → at 0.82 | Limit, Mvar | As drafted, at 0.95 → at 0.82 | Mvar from the inverters, at 0.95 → at 0.82 |
+  |---|---|---|---|---|
+  | Hydrogen hub | 34.0 → 57.2 | 15.5 | fail → fail | 18.3 → 40.4 |
+  | Hydrogen hub, staged | 31.8 → 49.3 | 39.6 | pass → fail | 0.0 → 13.6 |
+  | Ammonia, staged | 36.6 → 59.4 | 27.9 | fail → fail | 8.9 → 30.6 |
+
 - The hydrogen hub fails as drafted at both values, under every limit.
 
 ## What the sources say
@@ -27,20 +35,20 @@
 
 - No measured power factor of a running data centre was found, and only simulated values for electrolysers.
 - 0.98 fits data centre supplies. For motors it is above every range found. An electrolyser reaches it only with an IGBT rectifier or with filters.
-- **One fixed power factor is a poor model of an electrolyser with a bare thyristor rectifier.** Its Mvar stay high as the load falls, and neither 0.95 nor 0.98 shows that. Such a site needs its own typed value.
+- **One fixed power factor is a poor model of an electrolyser with a bare thyristor rectifier.** Its Mvar stay high as the load falls, and neither 0.95 nor 0.98 shows that. At full load, too, 0.95 gives less than half of its Mvar. Such a site needs its own typed value.
 - 0.95 is the corrected value plants aim for and grids ask for, not what bare motors draw (about 0.8).
 
 ## The choice
 
-1. **By load kind (recommended):** 0.98 for IT load, 0.95 for all other loads. This follows the sources. With the default grid code it changes one drafted verdict (ammonia staged) and no cost.
-2. **0.95 for every load:** the simplest cautious value. It changes three drafted verdicts, and for data centres it is more cautious than the sources suggest.
+1. **By load kind (recommended):** 0.98 for IT load, 0.95 for all other loads. This follows the sources. With the default grid code it changes one drafted verdict (ammonia staged) and no cost. Each electrolyser row then says: "A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor."
+2. **0.95 for every load:** the simplest value, and cautious for most loads but not for an electrolyser without filters. It changes three drafted verdicts, and for data centres it is more cautious than the sources suggest.
 3. **0.98 for every load (as today):** nothing changes. For motors it is above every range found.
 
 In all three the user can change the value on each load, and it is marked as an assumption with its source.
 
 ## How it was calculated
 
-- Each template was solved once with the app's own solve, its own settings and its island file, then drafted, sized and equipped by the campus study at each value. All 60 runs finished, and every hour of the reactive power sizing converged.
+- Each template was solved once with the app's own solve, its own settings and its island file, then drafted, sized and equipped by the campus study at each value. All 69 runs finished (six per template, six by kind, nine with the electrolysers at 0.82), and every hour of the reactive power sizing converged.
 - Engine code: `claude/value-sources-1a` at 45cb79dd. Four of the nine have one planning period, the others several; purchases are summed over all.
 - "By kind" was run only for the two data centre templates. On the others no load is IT load, so it equals their 0.95 row.
 - "As it is" is the drafted site. "With measures" is after the study has set the inverters and bought equipment. The inverters' Mvar cost nothing here and rest on their own assumed ratings, so part of the difference is hidden there.

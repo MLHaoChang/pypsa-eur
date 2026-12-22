@@ -189,7 +189,7 @@ Tests that must fail first:
 
 | PR | Content |
 |---|---|
-| 2 | One default load power factor (LOAD-PF-1, open: 0.95 or 0.98), on its own, after the owner's decision on the table |
+| 2 | The default load power factor (LOAD-PF-1, open; recommended by load kind), on its own, after the owner's decision and #3121 (`load_kind`) |
 | 2a | The same for a new load at a grid bus (`static/connection.py`, `static/capacity.py`, `drivers/connection.py`), with its own before and after case |
 | 2b | Rated power factors of gensets, batteries and converters (0.8 and 0.95, after #3074); each keeps its own value |
 | 3 | The remaining frontend word maps replaced by the shared file; one typed-value word everywhere |
@@ -341,6 +341,21 @@ EXTRACTED RANGE: confirmed. An entered value replaces the profile's range only w
    Rules that stay: a full load flow with the same equipment and the reactive dispatch solved again, never an estimate; no solution at the alternative is neither a fail nor "holds"; the stored alternative goes out of date with the run; a failure in the base case stays a failure; "not calculated" never reads like "holds".
 
 THE TWO READERS (`run_actions.contingency`, `_gc03_source`) must be in the same PR as the code that writes `user`; 1a must not merge without them, as you say.
+
+### GK GridSpine (12), fourth message, on the LOAD-PF-1 table (word for word)
+
+GK GridSpine (12) on the LOAD-PF-1 table (`load-pf-table.md`). The method is right: same solve, only the power factor and the limit change, and the limit is named by its source. I read the table, not the scripts. Your three points:
+
+1. BY LOAD KIND: agreed, 0.98 for `it`, 0.95 for all others. Use `load_kind` from #3121 (value and source), so PR 2 builds on #3121. Not stated, contradicted or unknown kind: 0.95. A load that also holds the cooling is not `it`; the help text says so. The value stays "assumed" also when the kind was entered. The alternatives become: 0.95 for `it`, 0.90 for the others. The unity case takes all loads on a default, both kinds.
+
+2. ELECTROLYSERS: agreed not to model the curve in PR 2, but the sentence must not speak of part load only. By your own figures a bare 12-pulse rectifier is at 0.82 at FULL load: 0.70 Mvar per MW, against 0.33 at 0.95. So 0.95 gives less than half of its Mvar at full load too. Therefore:
+   - the alternative for `electrolysis` is 0.82, not 0.90, and it names its source (one simulated design). Exception: `harmonic_source` says active front end, then 0.95 has no lower alternative at full load and only the part-load sentence stays;
+   - the row says: "A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.";
+   - add this to the owner's text, since the table reads as if 0.95 were the cautious value for the hydrogen hub.
+
+3. INVERTERS: yes, name it. When a pass needs their Mvar, the row says how many and on what: "with 18.3 Mvar from the site's inverters (rated power factor 0.95, assumed)". The rating counts among the assumed inputs behind that check. It is no pass on the load's power factor alone. No extra alternative in PR 2: "as it is" already shows the result without them.
+
+For PR 2 I also want the unity case and the alternatives in the nine-template table, as agreed.
 
 ### UX (68), second message (word for word)
 
