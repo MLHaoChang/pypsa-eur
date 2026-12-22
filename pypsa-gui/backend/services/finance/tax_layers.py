@@ -23,7 +23,7 @@ resolver gets the years in which an asset is bought again or, for a later stage,
 bought at all, and works out one schedule per asset and year, dated the COD's month
 of that year. A dated class that is closed then takes the pack's ordinary one, and a
 flag says so: `depreciation_class_closed:<asset>:<when>:<class used>` (German `db_`
-outside the pack's §7 Abs. 2 window: `afa_` over the same years, also for the first
+outside the pack's §7 Abs. 2 windows: `afa_` over the same years, also for the first
 build; Canadian Class 43.2 for a later purchase: Class 43.1), or
 `first_year_allowance_closed:<asset>:<when>` (Canada, the class stays). `<when>` is the
 purchase years, joined by commas, or for the first build its acquisition date.
@@ -44,7 +44,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 
 from models.finance import FinanceInputs
-from services.finance.packs.base import JurisdictionPack
+from services.finance.packs.base import JurisdictionPack, Rule, RuleLookup
 from services.finance.tax import (
     DepreciationClass, InterestCap, LossRule, TaxLayer, cca_declining, declining_balance,
     normalised, sl_half_year, sl_pro_rata,
@@ -138,10 +138,8 @@ def _open_class(cls: str, pack: JurisdictionPack, acquired: date | None, *, late
     build `_cca` refuses it, as the case's own choice."""
     kind, _, rest = cls.partition("_")
     if kind == "db":
-        window = pack.rule("degressive_afa")
-        if window.status != "ok" or acquired is None:
-            return cls
-        if not _in_window(window.value, acquired):
+        if pack.rule("degressive_afa").status == "ok" and acquired is not None \
+                and _degressive_window(pack, acquired) is None:
             return f"afa_{rest.partition('_')[2]}"
     if later and kind == "cca" and rest in _CCA_ORDINARY:
         classes = pack.rule("cca_classes")
@@ -180,8 +178,15 @@ def _years_words(when: str) -> str:
     return " and ".join([", ".join(years[:-1]), years[-1]] if len(years) > 1 else years)
 
 
-def _in_window(rule: dict, acquired: date) -> bool:
-    return date.fromisoformat(rule["acquired_from"]) <= acquired <= date.fromisoformat(rule["acquired_to"])
+def _degressive_window(pack: JurisdictionPack, acquired: date) -> Rule | RuleLookup | None:
+    """The §7 Abs. 2 EStG rule open on `acquired`, None between two windows or after the last.
+    Before the first window the pack holds, the law of the day is not in the pack: refused."""
+    windows = [pack.rule("degressive_afa"), *pack.earlier.get("degressive_afa", ())]
+    first = min(w.value["acquired_from"] for w in windows)
+    if acquired < date.fromisoformat(first):
+        raise ValueError(f"the tax pack does not hold the declining-balance rule for property bought before {first}")
+    return next((w for w in windows if date.fromisoformat(w.value["acquired_from"]) <= acquired
+                 <= date.fromisoformat(w.value["acquired_to"])), None)
 
 
 def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
@@ -200,8 +205,9 @@ def _default_class(pack: JurisdictionPack, acq: date | None, carrier: str,
             res.missing.append("acquisition_date")
             return None
         res.sources["degressive_afa"] = deg.source
-        if _in_window(deg.value, acq):
-            rate = min(deg.value["multiple_of_sl"] / n, deg.value["max_rate"])
+        if window := _degressive_window(pack, acq):
+            res.sources["degressive_afa"] = window.source
+            rate = min(window.value["multiple_of_sl"] / n, window.value["max_rate"])
             # Degressive AfA is an election (§7 Abs. 2 "kann"): taken, stated.
             res.flags.append("degressive_afa_elected")
             return f"db_{rate!r}_{n}"
@@ -229,7 +235,11 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     """The asset's class for one purchase, with share 1; None (and a `missing` entry) without one.
     `first` is the class of the asset's first purchase, None when this is that purchase."""
     typed = fin.depreciation_class_by_asset.get(a.name)
-    cls = typed or _default_class(pack, acquired, a.carrier, res)
+    try:
+        cls = typed or _default_class(pack, acquired, a.carrier, res)
+    except ValueError as e:
+        res.missing.append(f"depreciation_class:{a.name}:{e}")
+        return None
     if cls is None:
         res.missing.append(f"depreciation_class:{a.name}")
         return None
@@ -251,9 +261,13 @@ def _class_at(pack, fin, a: OwnerAsset, in_service: date, acquired: date | None,
     if cls != wanted and wanted.startswith(("db_", "cca_")):
         when = str(in_service.year) if later else acquired.isoformat()
         res.closed.setdefault(("depreciation_class_closed", a.name, cls), set()).add(when)
-    elif cls.startswith("cca_") and first is not None:
-        rate = float(pack.rule("cca_classes").value[cls.partition("_")[2]]["rate"])
-        if sched[0] <= 0.5 * rate + 1e-12 < first.schedule[0]:
+    elif later and cls.startswith("cca_"):
+        rest = cls.partition("_")[2]
+        half_year = 0.5 * float(pack.rule("cca_classes").value[rest]["rate"]) + 1e-12
+        # A stage has no earlier purchase to lose the allowance against: said where the class ever had one.
+        had_one = (first.schedule[0] > half_year if first is not None else
+                   any(rest in prog["classes"] for prog in pack.rule("first_year_programs").value or ()))
+        if sched[0] <= half_year and had_one:
             res.closed.setdefault(("first_year_allowance_closed", a.name, ""), set()).add(str(in_service.year))
     share = bonus(acquired, in_service) if bonus and cls.startswith("macrs_") else 0.0
     return DepreciationClass(name=f"{a.name}:{cls}", share=1.0, schedule=sched, bonus=share)

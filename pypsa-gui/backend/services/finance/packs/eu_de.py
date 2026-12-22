@@ -68,11 +68,23 @@ def make_pack() -> JurisdictionPack:
         # Straight-line AfA is pro rata by month in the year of acquisition.
         "afa_first_year": Rule("pro_rata_months", "§7 Abs. 1 Satz 4 EStG"),
     }
+    # §7 Abs. 2 EStG in its version of 27 March 2024 still applies to property bought in these
+    # two windows (§52 Abs. 15 Satz 4 EStG). 2020 to 2022: figures read in the bills (BT-Drs.
+    # 19/20058 Art. 1 Nr. 3, 20/1111 Art. 1 Nr. 3); 2024: in the Bundesgesetzblatt.
+    earlier = {"degressive_afa": (
+        Rule({"acquired_from": "2024-04-01", "acquired_to": "2024-12-31",
+              "multiple_of_sl": 2.0, "max_rate": 0.20},
+             "§7 Abs. 2 EStG as amended by Wachstumschancengesetz (BGBl. 2024 I Nr. 108) Art. 3 Nr. 2"),
+        Rule({"acquired_from": "2020-01-01", "acquired_to": "2022-12-31",
+              "multiple_of_sl": 2.5, "max_rate": 0.25},
+             "§7 Abs. 2 EStG as amended by Zweites Corona-Steuerhilfegesetz (BGBl. 2020 I S. 1512) and "
+             "Viertes Corona-Steuerhilfegesetz (BGBl. 2022 I S. 911)"),
+    )}
     return JurisdictionPack(
         jurisdiction="eu_de", country="DE", valid_from=date(2026, 1, 1),
         source="German corporate taxation: KStG, SolZG, GewStG, EStG as amended through "
                "BGBl. 2025 I Nr. 161; BMF AfA-Tabelle AV (2000)",
-        rules=rules, notes="P4 WP4.3a: KSt path, SolZ, GewSt, losses, Zinsschranke, AfA")
+        rules=rules, earlier=earlier, notes="P4 WP4.3a: KSt path, SolZ, GewSt, losses, Zinsschranke, AfA")
 
 
 register("eu_de", make_pack)

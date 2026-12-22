@@ -1047,6 +1047,12 @@ export function projectFlagWords(flags: string[], stated: ReadonlySet<string> = 
   return projectFlagLines(flags, stated).map(line => line.text)
 }
 
+/** The lines on a write-off that is not open to a purchase, for a page that shows no other flag (the business case). */
+export function writeOffLines(flags: unknown): string[] {
+  return (Array.isArray(flags) ? flags as string[] : [])
+    .filter(f => /^(depreciation_class|first_year_allowance)_closed:/.test(f)).flatMap(f => projectFlagWords([f]))
+}
+
 /** `projectFlagWords` with each line's code for its title: a line short of words keeps its code, never shown as text. */
 export function projectFlagLines(flags: string[], stated: ReadonlySet<string> = new Set()):
   { text: string; code: string | null }[] {
