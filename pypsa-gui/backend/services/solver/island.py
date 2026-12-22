@@ -868,7 +868,7 @@ def _number(value) -> bool:
         return False
 
 
-def _shallow(value, levels: int = 50) -> bool:
+def _shallow(value, levels: int = 40) -> bool:
     """Whether ``value`` nests at most ``levels`` deep (a real study: under ten). The file loads at any depth,
     but what walks it in Python then raises RecursionError."""
     if not isinstance(value, (dict, list, tuple)):
