@@ -120,13 +120,13 @@ def test_a_stored_grid_code_that_cannot_be_read_is_refused(client, hub, text):
             json={} if method == "post" else None,
         )
         assert r.status_code == 422, path
-        assert "grid-code profile 'mine'" in r.json()["detail"]
+        assert "grid-code profile mine " in r.json()["detail"]
         assert len(r.text) < 1000
     r = client.post(
         "/api/campus-electrical/Hub/grid-codes/drafts/mine/confirm", json={"limit": "x"}
     )
     assert r.status_code == 422
-    assert "grid-code profile 'mine'" in r.json()["detail"]
+    assert "grid-code profile mine " in r.json()["detail"]
 
 
 @pytest.mark.parametrize("text", ODD.values(), ids=ODD)

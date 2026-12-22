@@ -198,3 +198,9 @@ def test_a_shortened_text_is_cut_only_past_its_bound(monkeypatch):
     assert short(list(range(100))) == text
     monkeypatch.setattr(refusal, "_SMALL_CHARS", len(text) - 1)
     assert short(list(range(100))) == text[:-1] + "..."
+
+
+def test_long_texts_are_counted_at_the_last_accepted_number_of_values():
+    texts = ["x" * 60] * 99
+    assert len(short(texts)) <= 503
+    assert len(short([{k: "x" * 60 for k in range(49)}])) <= 503

@@ -783,9 +783,9 @@ def _read_profile(path: Path, what: str, profile_id: str) -> tuple:
         profile = ce.load_yaml(text)
     except yaml.YAMLError as exc:
         raise HTTPException(status_code=422, detail=ce.clip(
-            f"the {what} grid-code profile {profile_id!r} cannot be read: {exc}")) from exc
+            f"the {what} grid-code profile {profile_id} cannot be read: {exc}")) from exc
     if not isinstance(profile, dict):
-        raise HTTPException(status_code=422, detail=f"the {what} grid-code profile {profile_id!r} is not a mapping")
+        raise HTTPException(status_code=422, detail=f"the {what} grid-code profile {profile_id} is not a mapping")
     return text, profile
 
 
