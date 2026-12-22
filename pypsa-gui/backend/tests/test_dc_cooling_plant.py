@@ -409,7 +409,7 @@ def _thermal_bound(n):
 
 def test_thermal_output_never_exceeds_the_chiller_capacity():
     n = _solve(_build(_spec(**_hot())))
-    assert (P.flows(n)["heat_rejected"] <= 45.0 + 1e-6).all()
+    assert (P.flows(n)["heat_removed"] <= 45.0 + 1e-6).all()
     bound, eff = _thermal_bound(n)
     floor, above = eff == 3.0, eff > 3.0
     assert floor.any() and above.any()
@@ -424,7 +424,7 @@ def test_heat_above_capacity_forces_the_store_to_discharge():
     floor = n.links.at[P.DISCHARGE, "p_nom"] * n.links_t.p_min_pu[P.DISCHARGE]
     np.testing.assert_allclose(floor, (heat - 34.2).clip(lower=0.0))
     _solve(n)
-    assert (P.flows(n)["heat_rejected"] <= 34.2 + 1e-6).all()
+    assert (P.flows(n)["heat_removed"] <= 34.2 + 1e-6).all()
 
 
 def _staged_phases(per_phase):
@@ -472,7 +472,9 @@ def test_water_cost_and_volume_come_from_the_same_solved_flows():
         float((n.links_t.p0[c] * n.links_t.marginal_cost[c] * w).sum())
         for c in (P.CHARGE, P.DISCHARGE)
     )
-    constant = float((n.loads_t.p_set["it_load"] * gw).sum()) * 1.7 * 3.5
+    # The base heat's water: IT heat and, no hour being free here, the chiller's electricity.
+    base = n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"]
+    constant = float((base * gw).sum()) * 1.7 * 3.5
     out = P.outputs(n)["periods"]["ALL"]
     assert out["water_m3"] > 0
     assert out["water_cost_eur"] == pytest.approx(lp + constant, rel=1e-9)
@@ -481,9 +483,165 @@ def test_water_cost_and_volume_come_from_the_same_solved_flows():
     assert out["water_m3"] > constant / 3.5
 
 
+def test_the_template_counts_the_compressors_heat():
+    """E6-05: the finding's three figures, recomputed by hand hour by hour."""
+    s = T.dc_load_spec("eh_datacenter", {"cooling": {"type": "evaporative"}})
+    out = P.outputs(T.build_eh_datacenter(load_spec=s))
+    p = out["periods"]["ALL"]
+    assert p["water_m3"] == pytest.approx(572_054, abs=1)
+    assert p["water_cost_eur"] == pytest.approx(1_144_108, abs=1)
+    assert p["wue_l_per_kwh"] == pytest.approx(2.011, abs=5e-4)
+    ratio = s.cooling.free_cooling_fan_mw_e_per_mw_th
+    assert any(f"up to {ratio:g} of the heat in free" in x for x in out["notes"])
+
+
+def _steady(free: bool, fan=0.04, cop=5.0):
+    """One plant with storage where a MWh charged and discharged meets one efficiency."""
+    cold = {"free_cooling_below_c": 60.0 if free else -60.0}
+    spec = _spec(
+        cooling={
+            "type": "evaporative",
+            "cop_design": cop,
+            "cop_min": cop,
+            "storage_mwh_th": 20.0,
+            "storage_loss_per_h": 0.0,
+            "free_cooling_fan_mw_e_per_mw_th": fan,
+            **cold,
+        }
+    )
+    return _build(spec), spec.cooling
+
+
+@pytest.mark.parametrize("free", [True, False])
+def test_the_store_pays_for_the_water_it_moves(free):
+    n, plant = _steady(free)
+    price = plant.water_l_per_mwh_th / 1000 * plant.water_price_eur_per_m3
+    charge = n.links_t.marginal_cost[P.CHARGE]
+    discharge = n.links_t.marginal_cost[P.DISCHARGE]
+    eff, work = (25.0, 0.0) if free else (5.0, 1.0)
+    assert charge.to_numpy() == pytest.approx((eff + work) * price)
+    assert discharge.to_numpy() == pytest.approx(-(1 + work / eff) * price)
+    # 1 MWh of cold in and out: no water of its own
+    assert (charge / eff + discharge).abs().max() < 1e-12
+    f0 = P.flows(n)["heat_rejected"]
+    p0 = pd.DataFrame(0.0, index=n.snapshots, columns=[P.CHARGE, P.DISCHARGE])
+    p0.iloc[0] = [1.0 / eff, 0.0]
+    p0.iloc[1] = [0.0, 1.0]
+    n.links_t.p0 = p0
+    moved = P.flows(n)["heat_rejected"] - f0
+    assert moved.iloc[0] == pytest.approx(1 + work / eff)
+    assert moved.iloc[1] == pytest.approx(-(1 + work / eff))
+
+
+@pytest.mark.parametrize("storage", [0.0, 20.0])
+def test_a_chiller_as_efficient_as_free_cooling_counts_as_a_chiller(storage):
+    """The network can't tell the two apart: the higher water figure stands, in the LP too."""
+    n = _build(
+        _spec(
+            cooling={
+                "type": "evaporative",
+                "cop_design": 5.0,
+                "cop_min": 3.0,
+                "free_cooling_fan_mw_e_per_mw_th": 0.2,
+                "storage_mwh_th": storage,
+            }
+        )
+    )
+    f = P.flows(n)
+    heat = n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"]
+    assert f["heat_rejected"].to_numpy() == pytest.approx(heat.to_numpy())
+    if storage:
+        eff = 1.0 / n.links_t.efficiency[P.DISCHARGE]
+        cost = n.links_t.marginal_cost[P.CHARGE]
+        price = cost / (eff + 1.0)
+        assert price.max() == pytest.approx(price.min()) and price.min() > 0
+
+
+@pytest.mark.parametrize(
+    ("fan", "told_apart"),
+    [
+        (0.5, True),  # free cooling at 2, below every chiller hour
+        (1 / 3, False),  # at cop_min
+        (0.2, False),  # at cop_design
+        (0.1, True),  # at 10, above
+        (1 / (3 * (1 - 5e-10)), False),  # a rounding error beyond either end
+        (1 / (5 * (1 + 5e-10)), False),
+    ],
+)
+def test_the_modes_are_told_apart_only_outside_the_chillers_range(fan, told_apart):
+    plant = {
+        "type": "evaporative",
+        "cop_design": 5.0,
+        "cop_min": 3.0,
+        "free_cooling_fan_mw_e_per_mw_th": fan,
+    }
+    ratio = P._fan_ratio(_spec(cooling=plant).cooling)
+    assert ratio == (fan if told_apart else None)
+
+
+def test_an_hours_mode_is_read_from_the_demand_written_not_the_one_served():
+    n = _build(_spec(cooling={"type": "evaporative"}))
+    want = P.flows(n)["heat_rejected"]
+    served = n.loads_t.p_set[["it_load", "cooling"]].copy()
+    served.iloc[0] = 0.0  # nothing served: no heat and no 0 / 0
+    served.iloc[1, 1] = 0.0  # cooling shed, the heat still there
+    n.loads_t.p = served
+    got = P.flows(n)["heat_rejected"]
+    assert got.iloc[0] == 0.0 and np.isfinite(got).all()
+    assert got.iloc[1] == pytest.approx(served.iloc[1, 0])
+    assert got.iloc[2:].equals(want.iloc[2:])
+
+
+def test_an_hour_without_heat_and_store_rejects_nothing():
+    n = _build(_spec(cooling={"type": "evaporative"}))
+    n.loads_t.p_set.iloc[0] = 0.0
+    assert P.flows(n)["heat_rejected"].iloc[0] == 0.0
+
+
+def test_each_period_reads_its_own_fan_ratio():
+    raw = {"cooling": {"type": "evaporative", "free_cooling_below_c": 60.0}}
+    preset = T.dc_load_preset("eh_datacenter_staged")["phases"]
+    raw["phases"] = [
+        {**p, "cooling": {"free_cooling_fan_mw_e_per_mw_th": 0.02 * (i + 1)}}
+        for i, p in enumerate(preset)
+    ]
+    spec = T.dc_load_spec("eh_datacenter_staged", raw)
+    n = T.build_eh_datacenter_staged(load_spec=spec)
+    f = P.flows(n)
+    assert len(set(n.meta[P.META_KEY]["free_cooling_fan_ratio"].values())) > 1
+    assert f["heat_rejected"].equals(f["it"])  # every hour is free in every period
+
+
+def test_the_note_reads_only_the_phases_that_use_water():
+    meta = {
+        "water_l_per_mwh_th": {"2027": 1700.0, "2030": 0.0},
+        "free_cooling_fan_ratio": {"2027": 0.04, "2030": 0.15},
+    }
+    (note,) = P._heat_notes(meta)
+    assert "up to 0.04 of the heat in free-cooling hours" in note
+    meta["free_cooling_fan_ratio"]["2027"] = None  # as efficient as the chiller
+    (note,) = P._heat_notes(meta)
+    assert "counts free-cooling hours as chiller hours" in note
+    dry = {"water_l_per_mwh_th": {"ALL": 0.0}}  # saved before, and without water
+    assert P._heat_notes(dry) == []
+
+
+def test_a_network_saved_before_keeps_its_figure_and_says_what_it_leaves_out():
+    n = _build(_spec(cooling={"type": "evaporative"}))
+    del n.meta[P.META_KEY]["free_cooling_fan_ratio"]
+    f, out = P.flows(n), P.outputs(n)
+    assert f["heat_rejected"].equals(f["it"])
+    assert any("leaves out the chiller's own heat" in x for x in out["notes"])
+    assert not any("in free-cooling hours" in x for x in out["notes"])
+    now = P.outputs(_build(_spec(cooling={"type": "evaporative"})))["notes"]
+    assert not any("leaves out the chiller's own heat" in x for x in now)
+
+
 def test_a_dry_plant_uses_no_water():
     n = _solve(_build(_spec(**_hot())))
-    out = P.outputs(n)["periods"]["ALL"]
+    out = P.outputs(n)
+    assert not any("own heat" in x for x in out["notes"])  # no water, nothing left out
+    out = out["periods"]["ALL"]
     assert out["water_m3"] == 0.0 and out["wue_l_per_kwh"] == 0.0
     assert n.links_t.marginal_cost.columns.intersection([P.CHARGE, P.DISCHARGE]).empty
 
@@ -587,6 +745,7 @@ def _hand_network():
         "ups_distribution_loss_share": 0.04,
         "chiller_mw_th": {"ALL": 12.0},
         "assumed": {"ALL": ["cop_min"]},
+        "free_cooling_fan_ratio": {"ALL": 0.04},
     }
     return n
 
@@ -604,7 +763,8 @@ def test_pue_and_wue_literals():
     assert p["pue"] == pytest.approx(
         (2 * (10.3 + el[0]) + 2 * el[1] + 3 * (7.7 + el[2])) / it_mwh
     )
-    rejected = np.array([10.3 - 2.1, 0.5 * 3.1, 7.7])
+    # Chiller hours also reject the chiller's electricity; the last hour (1 / 0.04) is free cooling.
+    rejected = np.array([10.3 - 2.1 + el[0], 0.5 * 3.1 + el[1], 7.7])
     water_l = 1650.0 * float(np.dot([2.0, 2.0, 3.0], rejected))
     assert p["water_m3"] == pytest.approx(water_l / 1000)
     assert p["water_cost_eur"] == pytest.approx(water_l / 1000 * 2.5)
@@ -749,11 +909,11 @@ def test_d1_solved_thermal_output_within_each_periods_cap():
         STAGED, phases=phases, cooling={"chiller_mw_th": 60.0, "storage_mwh_th": 10.0}
     )
     n = _solve(_build(spec, STAGED))
-    rejected = P.flows(n)["heat_rejected"]
+    removed = P.flows(n)["heat_removed"]
     years = list(n.investment_periods)
-    assert (rejected.loc[years[1]] <= 30.0 + 1e-6).all()
+    assert (removed.loc[years[1]] <= 30.0 + 1e-6).all()
     for y in (years[0], years[2]):
-        assert (rejected.loc[y] <= 60.0 + 1e-6).all()
+        assert (removed.loc[y] <= 60.0 + 1e-6).all()
 
 
 def test_d2_energy_balance_nets_the_storage_links():
