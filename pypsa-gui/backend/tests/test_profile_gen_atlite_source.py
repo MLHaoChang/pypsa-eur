@@ -264,3 +264,27 @@ def test_only_the_rows_and_columns_with_a_point_are_read(fixture_cutout):
     points = [ProfilePoint("a", 13.25, 52.25), ProfilePoint("b", 13.26, 52.25)]
     _, cells = atlite_source._read_cells(fixture_cutout, points, 2020)
     assert dict(cells.sizes) == {"time": 48, "y": 1, "x": 1}
+
+
+@pytest.mark.parametrize("side", ["west", "east", "south", "north"])
+def test_a_point_is_covered_up_to_half_a_cell_past_each_edge(fixture_cutout, side):
+    import xarray as xr
+
+    from services.profile_gen import atlite_source
+    from services.profile_gen.engine import ProfilePoint
+
+    with xr.open_dataset(fixture_cutout) as ds:
+        xs, ys = ds.x.values, ds.y.values
+    half = {"x": (xs[1] - xs[0]) / 2, "y": (ys[1] - ys[0]) / 2}
+    axis, edge, out = {"west": ("x", xs[0], -1), "east": ("x", xs[-1], 1),
+                       "south": ("y", ys[0], -1), "north": ("y", ys[-1], 1)}[side]
+
+    def read(past):
+        at = {"x": float(xs[1]), "y": float(ys[1])}
+        at[axis] = float(edge + out * past)
+        point = ProfilePoint("a", at["x"], at["y"])
+        return atlite_source._read_cells(fixture_cutout, [point], 2020)[1]
+
+    assert float(read(half[axis] * 0.99)[axis][0]) == float(edge)
+    with pytest.raises(InvalidCoordinatesError):
+        read(half[axis] * 1.01)
