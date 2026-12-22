@@ -312,7 +312,13 @@ def motor_start_of(inp):
         # In sentences, since the run monitor shows it: who has no motor data, and the starts that were computed.
         said = [f"No motor data for {_listed(no_motor)}."] if no_motor else []
         if computed:
-            from gridspine.static.motor_start import percent_text
+            try:
+                from gridspine.static.motor_start import percent_text
+            except ImportError as exc:  # pragma: no cover - build-shape branch
+                return G.NoEvidence(
+                    "motor_start_unknown",
+                    f"the motor-start screen needs gridspine ({exc})",
+                )
 
             values = [f"{name} {percent_text(du, lim)}" for name, du, lim in computed]
             said.append(
