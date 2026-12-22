@@ -144,6 +144,10 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Solve, trade-off study, apply a design, reliability, solve, reliability | **E8-28** (0.20 h shown, 0.39 h right), **E8-30** (a design with an unbuilt asset blocks the solve). `harness/e8_front_apply.py` |
    | Solve, edit several assets, reliability | **E8-28** |
    | Sizing loop, chain feedback, reliability | **E8-25** |
+   | Margin loop, keep its plan, read the cost | **E8-31** |
+   | Margin loop six times, each kept | **E8-32**: 26,280 to 340,959 EUR with the target met from the start |
+   | Unserved-energy loop six times, each kept | Same setting and cost each time |
+   | Margin then unserved-energy loop, and the other way round, each kept | Same plan both ways. The second loop leaves the first one's setting in force. The margin loop says so, the unserved-energy loop does not |
 
 Not covered in loops 1 to 3:
 
