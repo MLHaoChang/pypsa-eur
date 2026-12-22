@@ -12,6 +12,7 @@ from services.adequacy import mc as MC
 from services.adequacy.lole_verdict import stage_verdicts
 from tests.test_energy_hub_critical_feeder import (
     _hub_with_one_critical_feeder,
+    _mixed_paths,
     _pack,
     _run,
     _staged,
@@ -90,12 +91,18 @@ def test_the_simulation_reports_what_a_stage_verdict_needs():
         assert row["event_h"] >= w.max() / res["n_samples"]
 
 
-def _late_failure(goal=3.0):
-    """The finding: no load behind the feeder in 2030, 4.38 h/yr of outage in 2035."""
-    n = _staged(_hub_with_one_critical_feeder(feeder_rate=0.0005))
+def _late_load(n):
+    """``n`` in two stages, with no load behind the feeder in 2030."""
+    n = _staged(n)
     n.loads_t.p_set = pd.DataFrame(
         {"hospital": np.r_[np.zeros(168), np.full(168, 10.0)]}, index=n.snapshots
     )
+    return n
+
+
+def _late_failure(goal=3.0):
+    """The finding: 4.38 h/yr of outage in 2035, none in 2030."""
+    n = _late_load(_hub_with_one_critical_feeder(feeder_rate=0.0005))
     return _run(n, _pack(goal)).sections["certification"]
 
 
@@ -437,6 +444,15 @@ def test_a_stage_keeps_its_own_resolution_floor(monkeypatch):
     assert [s["verdict"] for s in p["stages"]] == ["inconclusive", "pass"]
     assert p["verdict"] == "inconclusive"
     assert p["stages"][0]["resolution_floor_h_per_year"] == pytest.approx(20.0)
+
+
+def test_a_stage_keeps_its_own_outages_the_simulation_does_not_draw():
+    """0.01 x 8,760 = 87.6 h/yr behind the feeder in 2035, none without a load in 2030: 58.4 on the average year."""
+    n = _late_load(_mixed_paths(_hub_with_one_critical_feeder()))
+    p = _run(n, _pack(3.0)).sections["certification"].payload
+    bounds = [s["critical_pocket_bound_h_per_year"] for s in p["stages"]]
+    assert bounds == pytest.approx([0.0, 87.6])
+    assert p["critical_pocket_bound_h_per_year"] == pytest.approx(58.4)
 
 
 def test_one_more_draw_of_a_stage_weighs_as_that_stage_s_hours():
