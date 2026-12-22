@@ -35,7 +35,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Packages: ready or waiting
 
-- **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (23 to 28).
+- **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (23 to 26, 28; 27 has no builder).
 - **Ready next:** 29 once #3066 is on master; 30 once OUTAGE-DATA-3 is in review. Neither needs P0.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
 
@@ -71,4 +71,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER · failure data session_01G7qCunWEucwtLnig6wjHCt · GK A2 (9) session_01G7qCukdbN2Nh6x9EkoRnRp · GK GridSpine (7) session_01G7qCujsBuAUcS1gJ1jsaHZ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · being opened, ids from the coordinator: P0 (3), second pass (13), grid checks.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER · failure data session_01G7qCunWEucwtLnig6wjHCt · GK A2 (9) session_01G7qCukdbN2Nh6x9EkoRnRp · GK GridSpine (7) session_01G7qCujsBuAUcS1gJ1jsaHZ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0 (3), PR 1 only, session_01G7qCuj4osDetebXrtvSww4 · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.
