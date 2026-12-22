@@ -297,6 +297,12 @@ def test_the_fmeca_workbook_says_what_is_left_out_above_its_rows(client, after_s
     assert "Left out: Genset new (36.5 MW)." in ws.cell(1, 1).value
 
 
+def test_no_payload_stays_no_payload_beside_a_unit_left_out():
+    """The route's 204: nothing to screen, so no line to carry."""
+    pair = study_solve.Pair(None, None, "live", {"text": "Left out: x."})
+    assert pair.disclosed(None) is None
+
+
 def test_several_units_and_an_unknown_state_read_in_words():
     two = [
         {"name": "a", "study_size": 36.6667, "unit": "MW"},
@@ -548,6 +554,7 @@ def test_a_study_without_its_failure_modes_says_so(client, after_study, missing)
         ("aborted", 1, False),
         ("aborted", 0, True),
         ("running", 0, True),
+        ("running", 1, True),
     ],
 )
 def test_a_finished_sweep_lists_the_link_outages_itself(

@@ -365,7 +365,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           outage data (Properties → Adequacy); expert rows can be added below.
         </p>
       )) : guided ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table" data-guided="1">
             <thead>
               <tr className="text-left text-muted border-b border-border">
@@ -431,7 +431,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           </table>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto shrink-0">
           <table className="w-full text-[10.5px]" data-testid="fmea-table">
             <thead>
               <tr className="text-left text-muted border-b border-border">

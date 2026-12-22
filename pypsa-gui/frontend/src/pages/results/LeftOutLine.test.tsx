@@ -117,6 +117,13 @@ describe('where the line shows', () => {
     expect((await screen.findByTestId('fmea-sweep-set-aside')).textContent).toBe('Sweep set aside.')
   })
 
+  // The tab is a flex column taller than its frame: a scroll box in it shrinks to nothing unless it may not.
+  it.each(['guided', 'expert'] as const)('the %s failure modes keep their height', async mode => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [MODE], source: 'live', voll_eur_per_mwh: 5000 })
+    show(<FmeaTab />, mode)
+    expect((await screen.findByTestId('fmea-table')).parentElement?.className).toContain('shrink-0')
+  })
+
   it('on the FMECA under a study\'s FMEA rows, which leave nothing out', async () => {
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [MODE], source: 'eh_study', edited_since_study: true })
     vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...FMECA, left_out: CHANGED } as never)

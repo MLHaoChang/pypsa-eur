@@ -5,3 +5,5 @@
 * Fix(pypsa-gui): The report's reliability chapters say when their figures come from the study's solve and name the units left out. A maintenance window on a unit with no size is refused with the real reason.
 
 * Fix(pypsa-gui): A contingency sweep run after a study with no dispatch solve measures the study's own solve, with the units it built. Rows of a sweep that measured another solve are left out of the failure modes, with a sentence that says so.
+
+* Fix(pypsa-gui): In Expert, the failure-mode table on Stress & FMEA no longer shrinks to nothing when the page is longer than the window.
