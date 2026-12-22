@@ -213,7 +213,7 @@ def test_applying_the_remedy_gives_the_value_it_named():
 
 @pytest.mark.parametrize("value, shown", [(14.547, "14.5 %"), (3.04, "3.04 %"), (2.96, "3.0 %"), (3.0004, "3.0004 %")])
 def test_rounding_never_hides_the_side_of_the_limit(value, shown):
-    assert ms._pct(value, 3.0) == shown
+    assert ms.percent_text(value, 3.0) == shown
 
 
 def test_the_assumed_inputs_name_only_what_applies():
@@ -231,7 +231,7 @@ def test_a_drive_that_fails_only_on_its_entered_multiple_is_not_called_hopeless(
     assert used["default_du_pct"] == pytest.approx(1.616352, abs=1e-6)
     text = ms.remedy_text(options, LIMIT, own_multiple=own)
     assert text.startswith(
-        "With the default start current, variable-speed drive would give 1.6 %, within the limit of 3 %. Check that "
+        "With the default start current, a variable-speed drive would give 1.6 %, within the limit of 3 %. Check that "
         "the entered start current multiple belongs to this start method. Estimated voltage change: "
     )
     assert "No start method" not in text and "smaller motor" not in text
@@ -242,3 +242,9 @@ def test_a_drive_that_fails_with_and_without_its_entered_multiple_has_no_fitting
     text = ms.remedy_text(options, 1.0, own_multiple=6.0)
     assert text.startswith("No start method meets the limit of 1 %.") and "With the default" not in text
     assert "A smaller motor or a stronger grid connection would lower it." in text
+
+
+def test_direct_on_line_that_fits_by_default_is_named_without_an_article():
+    options = _options({"motor_kw": 300.0, "i_start_pu": 20.0})
+    text = ms.remedy_text(options, LIMIT, own_multiple=20.0)
+    assert "With the default start current, direct on line would give 1.5 %, within the limit of 3 %." in text

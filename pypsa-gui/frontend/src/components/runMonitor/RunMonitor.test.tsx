@@ -161,7 +161,7 @@ describe('RunMonitor', () => {
   })
 
   it('a rule that could not be judged reads "not evaluated", and the motor start says why in words', async () => {
-    const why = 'No motor data for crusher, flotation. Voltage change within the limit of 3 % for mill_1 1.62 %.'
+    const why = 'No motor data for crusher, flotation. Voltage change within the limit of 3 %: mill_1 1.6 %.'
     useUIStore.setState({ uiMode: 'guided' })
     const view = structuredClone(STATES.gate_fail)
     view.run.stages.find(s => s.status === 'failed')!.gate = [

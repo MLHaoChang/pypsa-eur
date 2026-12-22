@@ -427,10 +427,29 @@ def test_the_shipped_mills_start_is_not_evaluated_for_lack_of_other_motor_data(
     assert r["verdict"] == "not_evaluated"
     assert r["reason"] == (
         "No motor data for crusher, flotation, flotation_2035. "
-        "Voltage change within the limit of 3 % for mill_1 1.62 %, mill_2 1.62 %, mill_3 1.62 %."
+        "Voltage change within the limit of 3 %: mill_1 1.6 %, mill_2 1.6 %, mill_3 1.6 %."
     )
     r = screens("conc.restart", n0.copy())
     assert r["verdict"] == "not_evaluated" and "restart time not set" in r["reason"]
+
+
+def test_the_not_evaluated_reason_lists_at_most_five_units_and_keeps_the_side_of_the_limit(
+    monkeypatch,
+):
+    from services.adequacy import grid_readiness as gr
+
+    def row(name, verdict, du, kw):
+        return {"id": f"motor_start:{name}", "verdict": verdict, "project_value": du, "limit": 3.0,
+                "note": "n", "motor_start": {"motor_kw": kw, "start_method": "vfd"}}
+
+    rows = [row(f"u{i}", "unknown", None, None) for i in range(7)]
+    rows += [row(f"m{i}", "pass", 2.96, 1000.0) for i in range(6)]
+    monkeypatch.setattr(gr, "_motor_start_rows", lambda inp: rows)
+    out = RC.motor_start_of(None)
+    assert out.reason == (
+        "No motor data for u0, u1, u2, u3, u4 and 2 more. Voltage change within the limit of 3 %: "
+        "m0 3.0 %, m1 3.0 %, m2 3.0 %, m3 3.0 %, m4 3.0 % and 1 more."
+    )
 
 
 def test_the_shipped_mills_pass_on_assumed_data_and_leave_harmonics_unknown(n0):

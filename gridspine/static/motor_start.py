@@ -228,7 +228,7 @@ def start_method_options(unit: dict, source: Source | None, q_gfm_mvar: float | 
     return out
 
 
-def _pct(value: float, limit: float) -> str:
+def percent_text(value: float, limit: float) -> str:
     """``value`` with one decimal, or with as many as it takes to show on which side of ``limit`` it lies."""
     above = value > limit + TOLERANCE
     for digits in range(1, 10):
@@ -254,14 +254,15 @@ def remedy_text(options: list[dict], limit_pct: float | None, own_multiple: floa
         words.append("within the limit" if o["verdict"] == "pass" else "above")
         said = ", ".join(words)
         need = METHOD_NEEDS.get(o["method"])
-        parts.append(f"{METHOD_NAMES[o['method']]} {_pct(o['du_pct'], limit_pct)} ({said}{f', {need}' if need else ''})")
+        parts.append(f"{METHOD_NAMES[o['method']]} {percent_text(o['du_pct'], limit_pct)} ({said}{f', {need}' if need else ''})")
     parts += [f"{METHOD_NAMES[o['method']]} not estimated" for o in missing]
     out = []
     if fits:
         out.append(f"Another start method would meet the limit of {limit_pct:g} %.")
     if default_fits:
-        out.append(f"With the default start current, {METHOD_NAMES[used['method']]} would give "
-                   f"{_pct(used['default_du_pct'], limit_pct)}, within the limit of {limit_pct:g} %. Check that the "
+        article = "" if used["method"] == "dol" else "a "
+        out.append(f"With the default start current, {article}{METHOD_NAMES[used['method']]} would give "
+                   f"{percent_text(used['default_du_pct'], limit_pct)}, within the limit of {limit_pct:g} %. Check that the "
                    "entered start current multiple belongs to this start method.")
     if not fits and not default_fits and not missing:
         out.append(f"No start method meets the limit of {limit_pct:g} %.")

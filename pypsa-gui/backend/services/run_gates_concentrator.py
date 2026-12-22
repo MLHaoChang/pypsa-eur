@@ -270,6 +270,7 @@ def motor_start_of(inp):
     failing unit's ΔU against the limit. An unknown row with no fail is no evidence; its reason names
     each unknown unit and keeps the computed starts."""
     from services.adequacy import grid_readiness as gr
+    from services.adequacy.island_survival import _listed
 
     rows = gr._motor_start_rows(inp)
     detail, fails, unknown = [], 0, []
@@ -281,7 +282,7 @@ def motor_start_of(inp):
             detail.append(
                 f"{name}: ΔU {r['project_value']:.2f} % ≤ {r['limit']:g} % ({ms.get('start_method')}): PASS"
             )
-            computed.append(f"{name} {r['project_value']:.2f} %")
+            computed.append((name, r["project_value"], r["limit"]))
         elif (
             r["verdict"] == gr.RULE_MOTOR_START["otherwise"]
             and r["project_value"] is not None
@@ -309,11 +310,13 @@ def motor_start_of(inp):
         )
     if unknown:
         # In sentences, since the run monitor shows it: who has no motor data, and the starts that were computed.
-        said = [f"No motor data for {', '.join(no_motor)}."] if no_motor else []
+        said = [f"No motor data for {_listed(no_motor)}."] if no_motor else []
         if computed:
-            limit = next(r["limit"] for r in rows if r["verdict"] == "pass")
+            from gridspine.static.motor_start import percent_text
+
+            values = [f"{name} {percent_text(du, lim)}" for name, du, lim in computed]
             said.append(
-                f"Voltage change within the limit of {limit:g} % for {', '.join(computed)}."
+                f"Voltage change within the limit of {computed[0][2]:g} %: {_listed(values)}."
             )
         said += ["; ".join(others)] if others else []
         return G.NoEvidence("motor_start_unknown", " ".join(said))
