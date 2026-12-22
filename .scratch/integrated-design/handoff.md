@@ -21,7 +21,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Arrived after the hand-off, already in the files
 
-GK GridSpine (7) on issues 07, 09 and 23 to 26 (new: 27, 28); finance gatekeeper on 06; UX (64) on the page (13, `p0-contracts-review.md`); LATE-DELIVERY-1 (spec, 16, R13). Where a point below differs, these hold. **Still to do:** the second pass's T1 to T8 into 16 and `packages.md`; the G successor needs GK GridSpine's class rule (issue 26). GK A2 (8) has not read the spec; (9) reviews it.
+GK GridSpine (7) on issues 07, 09 and 23 to 26 (new: 27, 28); finance gatekeeper on 06; UX (64) on the page (13, `p0-contracts-review.md`); LATE-DELIVERY-1 (spec, 16, R13). Where a point below differs, these hold. **Still to do:** the worked examples again once the owner has chosen the transformer's failure data (`state.md`); the second pass's T1 to T8 into 16 and `packages.md`; the G successor needs GK GridSpine's class rule (issue 26). GK A2 (8) has not read the spec; (9) reviews it.
 
 ## Next
 

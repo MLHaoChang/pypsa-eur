@@ -90,6 +90,8 @@ Calculated on 22 December with today's engines (`repro/example_sets.py`, `repro/
 
 ### Data centre, goal 3 h/yr
 
+**May change:** a size-matched source gives 18.1 h/yr for one transformer without a spare, 2.95 with one, against 2.1 here (`state.md`; the owner chooses). At 18.1 no set with one transformer reaches the goal. Run the table again once the value is on master, the microgrid's hospital too.
+
 20,000 draws of one week. Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW. Transformer with the library value: 0.0062 failures a year (sourced), 336 h repair (assumed).
 
 | Units added | Investment | One transformer | Two transformers |

@@ -63,6 +63,7 @@ Run on 22 December: own solve, draft with the shipped island data, transformer s
 
 ## Wrong or unsourced figures found on the way
 
+- **Sourced values found, choice with the owner** (failure-data builder, from TU Eindhoven report 93-E-276, 1993; I did not open it). Transformer above 10 MVA: one failure in 65 years, 1,178.5 h to repair or 192 h to replace with a spare, so 18.1 or 2.95 h/yr. The library's 2.1 h/yr is for all sizes. Hospital feeder: one failure in 49.4 years per km, 95.5 h; per termination one in 3,300 years, 25 h; about 1.95 h/yr at an assumed 1 km, 3.9 at 2 km.
 - **Decided (OUTAGE-DATA-1):** both unsourced values below are replaced by published ones. The library's transformer row is only half sourced: 0.0062 failures a year is IEEE 493, the 336 h repair time is marked assumed in `bop.py`.
 - **The data centre's transformer.** The template gives `site_transformer` an unavailability of 0.005 and 72 h (43.8 h/yr). The library row, from IEEE 493, gives 0.0062 failures a year and 336 h (2.1 h/yr), 21 times less. I found no source for the template's value in its ledger. It decides the whole result: with it P0 finds 62 h/yr today and never less than 44 h/yr with generators and batteries.
 - So the 16.4 h/yr above, and the upgrade table in `packages.md`, leave out the transformer. They are figures for the supply only.
