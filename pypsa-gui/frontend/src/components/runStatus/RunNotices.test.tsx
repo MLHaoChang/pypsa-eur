@@ -13,7 +13,7 @@ import * as actions from './noticeActions'
 import * as results from './openResults'
 
 const notice = (id: string, kind: RunNotice['kind'], over: Partial<RunNotice> = {}): RunNotice => ({
-  id, kind, text: `${id} ${kind}: Campus A`, project: 'Campus A', jobId: id, runName: 'Campus study',
+  id, kind, text: `${id} ${kind}: Campus A`, project: 'Campus A', jobId: id, runName: 'Campus study', studyStep: false,
   reason: kind === 'failed' ? 'The solver found no feasible plan.' : null, lines: [], osTitle: null, ...over,
 })
 
@@ -48,6 +48,13 @@ describe('RunNoticeStack', () => {
     fireEvent.click(more)
     expect(screen.getAllByRole('status')).toHaveLength(4)
     expect(more.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('an interrupted study step names its study instead of offering a refused run', () => {
+    useRunNotices.getState().push(notice('a', 'interrupted', { studyStep: true }))
+    renderStack()
+    expect(screen.getByRole('status').textContent).toContain('Start it again from its study')
+    expect(screen.queryByTestId('run-notice-again')).toBeNull()
   })
 
   it('a finished notice goes by itself; failed and interrupted stay', () => {
