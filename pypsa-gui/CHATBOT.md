@@ -416,11 +416,11 @@ transition:
 | `create_project_snapshot` | chat.jsonl **included** in snapshot bundle |
 | `restore_project_snapshot` | active chat.jsonl **overwritten** from snapshot bundle; cache invalidated |
 
-A Save-As, Duplicate or forced copy over an existing project replaces that
-project's chat history, also when the source has none. A network that belongs to
-no project (after a reset or a file import) removes it only with `?force=true`
-("Overwrite & Create") and without `expect` naming that project; any other save
-keeps it.
+A save over another project removes that project's chat history only with
+`?force=true`, which the app sends only after its overwrite warning. Without it
+the overwritten project keeps its own chat and none is copied in. A save that
+names the project it has open (`expect`) always keeps the chat, also after a
+reset or a file import.
 
 All lineage operations are best-effort: a failure copying chat history
 NEVER aborts the underlying project save / rename / restore.

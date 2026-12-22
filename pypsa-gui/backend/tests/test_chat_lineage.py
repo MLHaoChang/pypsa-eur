@@ -133,6 +133,7 @@ def test_save_lineage_rebind_overwrites_existing_target(tmp_projects_dir, monkey
 
     chat_service.handle_save_lineage(
         ctx, target_name="B", mode=chat_service.SAVE_LINEAGE_REBIND,
+        replace=True,
     )
 
     assert "new" in src_path.read_text(encoding="utf-8")

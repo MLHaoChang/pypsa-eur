@@ -772,6 +772,7 @@ def handle_save_lineage(
     *,
     source_dir=None,
     target_dir=None,
+    replace: bool = False,
 ) -> None:
     """
     F12 — apply the appropriate chat.jsonl lineage rule on a project-save
@@ -793,6 +794,11 @@ def handle_save_lineage(
         session continues at the source.
       * ``scenario_copy`` (create_scenario) — same shape as `copy`: the
         scenario directory receives a copy of the BASE project's chat.jsonl.
+
+    A chat already at the target belongs to the project being overwritten. It
+    is replaced only with ``replace`` (the save was sent with ``force``, so the
+    overwrite was confirmed); without it the target keeps its own chat and
+    nothing is copied, so two projects' chats are never mixed.
 
     Acquires ``ctx.chat_state.lock`` for the entire copy so a
     concurrent append from another browser tab can't observe a half-copied
@@ -834,10 +840,11 @@ def handle_save_lineage(
             ):
                 # Always a COPY (owner decision CHAT-COPY-1): the source is a
                 # project other people may share, and the caller may only be
-                # allowed to read it. The target's own chat belongs to the
-                # project being overwritten: it goes first, so a copy that
-                # fails leaves less chat, never two projects' chats mixed.
-                if src_path.parent.resolve() != dst_path.parent.resolve():
+                # allowed to read it. The target's own chat goes first, so a
+                # copy that fails leaves less chat, never a mix.
+                if src_path.parent.resolve() != dst_path.parent.resolve() and (
+                    replace or not (dst_path.exists() or dst_backup.exists())
+                ):
                     dst_path.parent.mkdir(parents=True, exist_ok=True)
                     _remove_chat_files(dst_path.parent)
                     for src, dst in ((src_path, dst_path), (src_backup, dst_backup)):

@@ -108,6 +108,24 @@ def test_overwriting_a_project_leaves_none_of_its_chat(
     assert left == {n: CHAT[n] for n in source_chat}
 
 
+@pytest.mark.parametrize("bound", [True, False])
+@pytest.mark.parametrize("source_chat", [[], list(CHAT)])
+def test_an_unconfirmed_overwrite_keeps_the_targets_chat(
+    world, client, bound, source_chat
+):
+    """`rebind` alone: the app showed no overwrite warning (CHAT-COPY-1)."""
+    for name in source_chat:
+        (world["path"] / name).write_text(CHAT[name], encoding="utf-8")
+    target = _overwritten(client, world)
+    if not bound:
+        assert client.post("/api/network/reset").status_code == 200
+        bus = client.post("/api/network/buses", json={"name": "B1"})
+        assert bus.status_code in (200, 201), bus.text
+    saved = client.post("/api/projects/overwritten", params={"rebind": True})
+    assert saved.status_code == 200, saved.text
+    assert {n: (target / n).read_text() for n in CHAT} == dict.fromkeys(CHAT, OLD)
+
+
 OLD = "the overwritten project's own chat\n"
 
 
@@ -129,7 +147,9 @@ def test_overwrite_and_create_starts_without_the_old_chat(world, client):
     assert not [n for n in CHAT if (target / n).exists()]
 
 
-@pytest.mark.parametrize("params", [{}, {"force": True, "expect": True}])
+@pytest.mark.parametrize(
+    "params", [{}, {"rebind": True}, {"force": True, "expect": True}]
+)
 def test_saving_the_open_project_keeps_its_chat(world, client, params):
     """Also when a reset, as a network import does, left the session unbound."""
     source, name = world["path"], source_name(world)

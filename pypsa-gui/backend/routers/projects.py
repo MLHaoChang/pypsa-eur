@@ -2897,6 +2897,7 @@ def _carry_sidecars_on_move(
     dest: pathlib.Path,
     db=None,
     user=None,
+    force: bool = False,
 ) -> None:
     """
     Carry a project's sidecars when a save's TARGET differs from its binding.
@@ -2906,6 +2907,8 @@ def _carry_sidecars_on_move(
     * `chat.jsonl` — ALWAYS copied (owner decision CHAT-COPY-1): the original
       keeps its thread, which other members share. `rebind=True` (Save-As,
       Duplicate) also re-resolves where the live session writes its next turn.
+      A chat already at `dest` is replaced only with `force`, the confirmed
+      overwrite; without it `dest` keeps its own.
     * `uploads/` and every other `_BUNDLE_DIRS` entry — ALWAYS copied.
       Reference material a user may want in both projects. `_HISTORY_DIRS`
       (run evidence) likewise, so the copy keeps its provenance.
@@ -2972,7 +2975,7 @@ def _carry_sidecars_on_move(
             # copy would be a no-op (Phase 4 walkthrough bug).
             chat_service.handle_save_lineage(
                 ctx, target_name=name, mode=mode, source_name=loaded,
-                source_dir=src_dir, target_dir=dest,
+                source_dir=src_dir, target_dir=dest, replace=force,
             )
         except Exception:  # noqa: BLE001 — never abort save on lineage failure
             pass
@@ -3681,7 +3684,7 @@ def _write_context(
 
     _carry_sidecars_on_move(
         ctx, loaded=loaded, name=name, rebind=rebind,
-        dest=dest, db=db, user=user,
+        dest=dest, db=db, user=user, force=force,
     )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
