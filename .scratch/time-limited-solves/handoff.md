@@ -47,11 +47,11 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 
 All review findings of the third session are fixed (lost load and CO2 price of a stopped LP, T3 tests, the myopic period in the condition, a search that stops early, `infeasible_or_unbounded` in the cost curve, `optimum_only` refuses `suboptimal`, stopped windows in the operational gap, plain words). New: the sizing loop's relaxed rounds (`solve_once`). `test_time_limited_solves.py` and `test_lc06_d05_foresight.py`: 116 passed on cca30bf0. The PR text is `pr-body.md` here.
 
-GK A2 (8) agreed that `optimum_only` refuses `suboptimal`; each caller has its test. For the gatekeeper: the loops still read `infeasible_or_unbounded` as infeasible, as on master.
+Engine reviewer now: GK A2 (10), session_01G7qCuiTQdyXcnwu6zvHd6u. GK A2 (8) agreed that `optimum_only` refuses `suboptimal`; each caller has its test. For the gatekeeper: the loops still read `infeasible_or_unbounded` as infeasible, as on master.
 
 ## Next
 
 1. 346 suites on cca30bf0, then the `test_sizing_loop*` suites on the later head.
 2. Mutants of each changed module; survivors into the PR body.
 3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.WindowJudge(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
-4. `prepush.sh`, open the PR, then GK A2, UX and second pass.
+4. `prepush.sh`, open the PR, then GK A2 (10), UX (64) session_01G7qCuiSTqehPvM8WzCxDBb and second pass (13) session_01G7qCuke7dA6VAMsKM68PT5.
