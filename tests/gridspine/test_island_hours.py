@@ -171,7 +171,7 @@ def test_the_summary_lands_each_failure_in_its_list():
     assert s["blind_earth_relay_hours"] == [[2030, 0, "steady", "RE"]]
     assert s["earth_lost_hours"] == [[2030, 0, "islanding", "PCC"]]
     assert s["not_determinable_hours"] == [[2030, 0, "islanding", "MV1"], [2030, 0, "steady", "RX"]]
-    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, IH.CASE_NOTE]
+    assert s["label"] == IH.LABEL and s["ledger"] == [*SC.LEDGER, *SEQ.LEDGER, *IH.FH.LEDGER, *IH.VF.LEDGER, IH.CASE_NOTE]
 
 
 def test_a_relay_that_could_not_be_calculated_is_listed_and_not_called_blind():

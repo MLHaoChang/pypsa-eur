@@ -25,6 +25,7 @@ from tests.gridspine.test_campus import t
 from tests.gridspine.test_island_relays import feeder, relay
 from tests.gridspine.test_island_sc import a_genset_island
 from tests.gridspine.test_island_schema import genset, gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 SQ3 = math.sqrt(3.0)
 UN = 20.0

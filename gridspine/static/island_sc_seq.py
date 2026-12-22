@@ -64,10 +64,11 @@ import numpy as np
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static import fault_heat as FH
 from gridspine.static import island_sc as ISC
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import line_r20
-from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
+from gridspine.static.voltage_factor import c_factor
 
 #: The operator a = e^(j 120 deg).
 A = complex(-0.5, math.sqrt(3) / 2)
@@ -123,13 +124,6 @@ LEDGER = (
 )
 
 
-def c_factor(vn_kv, case):
-    """IEC 60909 voltage factor, as pandapower (LV tolerance 10 %)."""
-    if case == "max":
-        return 1.1
-    return 1.0 if vn_kv > 1.0 else 0.95
-
-
 @dataclasses.dataclass
 class Branch:
     name: str
@@ -176,7 +170,8 @@ class Fault:
     determinable: bool
     earth_path: bool
     note: str
-    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows)
+    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows), i_ka (its largest phase
+                                 # current at the i side)
 
 
 @dataclasses.dataclass
@@ -292,12 +287,14 @@ def genset_k(campus, uid, unit_trafo=None):
 
 
 def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", gfm_override=None,
-                 inside=None) -> SeqNet:
+                 inside=None, theta=None) -> SeqNet:
     """The three sequence networks of the campus with ``sources`` online
     (``{unit: MVA}``, as ``ISC._sources``), islanded or grid-connected.
     ``inside`` is a fault bus inside a power station unit (a genset's own
     bus behind its unit transformer): that unit then takes K_G and its
-    transformer no correction."""
+    transformer no correction. ``theta`` is ``{cable: degC}`` for the minimum
+    case (``hot_net``); a cable it does not name is at its operating limit."""
+    theta = theta or {}
     net = campus.net
     sbase = float(net.sn_mva)
     caps = SC.fault_branches(net, sbase, "sequence networks (unbalanced faults, earthing)")
@@ -324,9 +321,9 @@ def sequence_net(campus, sources, island=True, case="max", gfl_min_case="drop", 
         y[a, b] -= yb / t
         y[b, a] -= yb / t
 
-    f_t = 1.0 + ALPHA_SC * (LINE_ENDTEMP_DEGREE - 20.0) if case == "min" else 1.0
     for k in net.line.index[net.line["in_service"].astype(bool)]:
         name = str(net.line.at[k, "name"])
+        f_t = 1.0 + ALPHA_SC * (theta.get(name, FH.THETA_START_C) - 20.0) if case == "min" else 1.0
         a, b = at[int(net.line.at[k, "from_bus"])], at[int(net.line.at[k, "to_bus"])]
         length, par = float(net.line.at[k, "length_km"]), float(net.line.at[k, "parallel"])
         r, x = line_r20(net.line.loc[k]), float(net.line.at[k, "x_ohm_per_km"])   # LG-05: IEC 60909 at 20 degC
@@ -601,16 +598,17 @@ def solve_fault(sn, bus, fault) -> Fault:
     n, f = len(comp), pos[f_all]
     ibase = sn.sbase / (math.sqrt(3.0) * sn.vn[f_all])
     earthed = earth_zone(sn, f_all)[0]
-    zero_rows = [{"branch": br.name, "kind": br.kind, "i_e_ka": 0.0} for br in sn.branches]
+    zero_rows = [{"branch": br.name, "kind": br.kind, "i_e_ka": 0.0, "i_ka": 0.0} for br in sn.branches]
     if fault == "1ph" and not earthed:
-        return Fault(fault, bus, 0.0, 0.0, True, False, NO_EARTH, pd.DataFrame(zero_rows))
+        return Fault(fault, bus, 0.0, 0.0, True, False, NO_EARTH, pd.DataFrame(zero_rows, columns=["branch", "kind", "i_e_ka", "i_ka"]))
     c = c_factor(sn.vn[f_all], sn.case)
     scale = {uid: 1.0 for uid, *_ in sn.conv}
     rot = _rotation(sn, comp, f)
     for _ in range(MAX_LIMIT_ITER):
         x = _linear(sn, comp, f, fault, c, scale, rot)
         if x is None:
-            nan = pd.DataFrame([{**row, "i_e_ka": math.nan} for row in zero_rows])
+            nan = pd.DataFrame([{**row, "i_e_ka": math.nan, "i_ka": math.nan} for row in zero_rows],
+                               columns=["branch", "kind", "i_e_ka", "i_ka"])
             return Fault(fault, bus, math.nan, math.nan, False, earthed, NO_NEG, nan)
         new = {}
         for uid, b, i_pu, y2c in sn.conv:
@@ -627,8 +625,8 @@ def solve_fault(sn, bus, fault) -> Fault:
     i1, i2, i0 = 3 * n, 3 * n + 1, 3 * n + 2
     s1, s2, s0 = x[i1], x[i2], x[i0]
     phase = {"3ph": s1, "1ph": s1 + s2 + s0, "2ph": A ** 2 * s1 + A * s2 + s0}[fault]
-    v0 = np.zeros(len(sn.vn), dtype=complex)
-    v0[comp] = x[2 * n:3 * n]
+    v1, v2, v0 = (np.zeros(len(sn.vn), dtype=complex) for _ in range(3))
+    v1[comp], v2[comp], v0[comp] = x[:n], x[n:2 * n], x[2 * n:3 * n]
     rows = []
     for br in sn.branches:
         if br.i not in pos:
@@ -640,9 +638,14 @@ def solve_fault(sn, bus, fault) -> Fault:
             i_e = 3.0 * abs(br.shunt0[1] * v0[b]) * sn.sbase / (math.sqrt(3.0) * sn.vn[b])
         else:
             i_e = 0.0
-        rows.append({"branch": br.name, "kind": br.kind, "i_e_ka": float(i_e)})
+        i_ph = 0.0
+        if br.i in pos:
+            p1, p2, p0 = br.current(br.y1, v1), br.current(br.y1, v2), br.current(br.y0, v0) if br.y0 is not None else 0.0
+            i_ph = (max(abs(p1 + p2 + p0), abs(A ** 2 * p1 + A * p2 + p0), abs(A * p1 + A ** 2 * p2 + p0))
+                    * sn.sbase / (math.sqrt(3.0) * sn.vn[br.i]))
+        rows.append({"branch": br.name, "kind": br.kind, "i_e_ka": float(i_e), "i_ka": float(i_ph)})
     return Fault(fault, bus, float(abs(phase) * ibase), float(abs(3.0 * s0) * ibase), True, earthed, "",
-                 pd.DataFrame(rows))
+                 pd.DataFrame(rows, columns=["branch", "kind", "i_e_ka", "i_ka"]))
 
 
 def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
@@ -742,6 +745,43 @@ def _net_at(campus, sources, island, case, gfl, bus, cache, gfm_override=None):
     return cache[key]
 
 
+def hot_net(campus, sources, island, gfl, bus, fault, t_s, cache, gfm_override=None):
+    """``(SeqNet, {cable: degC}, settled)``: the minimum case for a ``fault``
+    at ``bus`` with every cable at the temperature ``t_s`` seconds of that
+    fault leave it at (``fault_heat``; an infinite time: its limit).
+    Memoised in ``cache`` beside ``_net_at``'s."""
+    key = ("hot", bus, fault, t_s, island, gfl, gfm_override, frozenset(sources.items()))
+    if key in cache:
+        return cache[key]
+    line = campus.net.line[campus.net.line["in_service"].astype(bool)]
+    parallel = dict(zip(line["name"].astype(str), line["parallel"].astype(float)))
+    inside = bus if bus in _unit_buses(campus, sources) else None
+
+    def net_at(theta):
+        return sequence_net(campus, sources, island, "min", gfl, gfm_override, inside=inside, theta=theta)
+
+    def currents(theta):
+        b = solve_fault(net_at(theta), bus, fault).branch
+        i = dict(zip(b["branch"], b["i_ka"]))
+        return {name: i[name] / n if i[name] == i[name] else 0.0 for name, n in parallel.items()}
+
+    r20 = {str(r["name"]): line_r20(r) for _, r in line.iterrows()}
+    theta, settled = FH.settle(currents, r20, t_s)
+    cache[key] = net_at(theta), theta, settled
+    return cache[key]
+
+
+def relay_clearing_s(relay):
+    """How long a fault lasts that ``relay`` clears: its operating time plus
+    the breaker's (``fault_heat``); one with a time delay states none, so the
+    study's clearing time."""
+    return float(relay["t_min_s"]) + FH.BREAKER_S if relay["timing"] == "instantaneous" else FH.CLEARING_S
+
+
+#: What a relay's detail adds where its cables' temperature did not settle.
+NOT_SETTLED = f"the cable temperature did not settle, so {FH.THETA_MAX_C:g} degC is taken"
+
+
 def _gfl_min_case(campus, gfl_min_case):
     req = campus.island.get("requirements")
     if gfl_min_case is None:
@@ -808,7 +848,8 @@ def earth_reference(campus, online=None) -> pd.DataFrame:
 def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.DataFrame:
     """One row per relay with an earth-fault pickup: the residual current
     3 I0 through its branch for a 1-phase fault at its ``fault_bus`` in the
-    island's min case (``relay_e_ka``), the fault's earth current there
+    island's min case, the cables as hot as the fault leaves them
+    (``hot_net``; ``relay_e_ka``), the fault's earth current there
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
     ``relay_sensitivity``, else 1.5). A screening, not a protection study."""
@@ -822,11 +863,21 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         pickup = r["i_pickup_e_ka"]
         if not pickup == pickup:
             continue
-        fi = solve_fault(_net_at(campus, sources, True, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
-        fg = solve_fault(_net_at(campus, every, False, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
-        relay_ka = float(fi.branch.set_index("branch").at[r["branch"], "i_e_ka"])
-        grid_ka = float(fg.branch.set_index("branch").at[r["branch"], "i_e_ka"])
         need = s * float(pickup)
+
+        def seen(units, island):
+            """``(Fault, the relay's 3 I0, settled)``; a relay that does not see
+            the fault does not clear it, so its cables reach their limit."""
+            for t_s in (relay_clearing_s(r), math.inf):
+                sn, _, settled = hot_net(campus, units, island, gfl, r["fault_bus"], "1ph", t_s, nets)
+                res = solve_fault(sn, r["fault_bus"], "1ph")
+                i_e = float(res.branch.set_index("branch").at[r["branch"], "i_e_ka"])
+                if not i_e < need:
+                    break
+            return res, i_e, settled
+
+        fi, relay_ka, settled = seen(sources, True)
+        grid_ka = seen(every, False)[1]
         if not fi.determinable:
             verdict, detail = "not determinable", fi.note
         elif relay_ka >= need:
@@ -834,6 +885,8 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
         else:
             verdict = BLIND_E
             detail = NO_EARTH if not fi.earth_path else f"{relay_ka:.3f} kA < {s:g} x {float(pickup):.3f} kA"
+        if not settled:
+            detail = "; ".join(filter(None, [detail, NOT_SETTLED]))
         rows.append({"relay": r["relay"], "branch": r["branch"], "fault_bus": r["fault_bus"],
                      "i_pickup_e_ka": float(pickup), "relay_e_ka": relay_ka, "fault_e_ka": fi.earth_ka,
                      "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail})

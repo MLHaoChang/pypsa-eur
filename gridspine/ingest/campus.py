@@ -217,9 +217,9 @@ from gridspine.schema.island import (
 )
 from gridspine.schema.network import validate_canonical
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
+from gridspine.static import fault_heat as FH
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
-from gridspine.static.shortcircuit import LINE_ENDTEMP_DEGREE
 
 SOURCES = frozenset({"measured", "datasheet", "assumed"})
 UNIT_KINDS = ("load", "bess", "pv", "wind", "fuel_cell", "genset", "ups")
@@ -814,7 +814,7 @@ def build_campus(spec) -> Campus:
         pp.create_line_from_parameters(
             net, idx[a], idx[b], length_km=v["length_km"], r_ohm_per_km=r_lf,
             x_ohm_per_km=v["x_ohm_per_km"], c_nf_per_km=v["c_nf_per_km"], max_i_ka=v["max_i_ka"],
-            endtemp_degree=LINE_ENDTEMP_DEGREE, parallel=parallel, name=str(cname), r20_ohm_per_km=r20)
+            endtemp_degree=FH.THETA_START_C, parallel=parallel, name=str(cname), r20_ohm_per_km=r20)
         edges.append((a, b))
 
     et_rows = []

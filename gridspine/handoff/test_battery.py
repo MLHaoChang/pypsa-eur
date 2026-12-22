@@ -112,6 +112,7 @@ from types import MappingProxyType
 import pandas as pd
 
 from gridspine.schema.contracts import ContractError
+from gridspine.static.voltage_factor import c_factor
 
 #: IEC 60909-0 Table 1 voltage factor c_max.
 C_MAX = 1.1
@@ -129,7 +130,7 @@ def c_min(vn_kv) -> float:
     """IEC 60909-0 Table 1 c_min at nominal voltage ``vn_kv``: 0.95 at or below 1 kV, else 1.0."""
     if not _finite(vn_kv) or vn_kv <= 0:
         raise ContractError(f"vn_kv={vn_kv!r} must be a finite number > 0")
-    return 1.0 if vn_kv > 1.0 else 0.95
+    return c_factor(vn_kv, "min")
 
 
 #: The version a writer uses unless it passes another (see "Contract versions").

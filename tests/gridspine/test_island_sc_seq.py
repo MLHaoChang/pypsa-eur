@@ -26,6 +26,7 @@ from tests.gridspine.test_campus import campus_spec, t
 from tests.gridspine.test_island_relays import feeder
 from tests.gridspine.test_island_sc import a_genset_island, two_converters
 from tests.gridspine.test_island_schema import gfm_bess
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 SQ3 = math.sqrt(3.0)
 

@@ -874,7 +874,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     sc_frames = []
     for period, block in hourly.groupby("period"):
         installed = set(block.loc[block["status"] == 1, "unit_id"])
-        sc_frames.append(campus_fault_levels(campus, installed).assign(period=int(period)))
+        sc_frames.append(campus_fault_levels(campus, installed, end_of_fault=True).assign(period=int(period)))
     short_circuit = pd.concat(sc_frames, ignore_index=True)
     requirement = {"q_limit_mvar": req.q_limit_mvar, "clause": req.clause, "source": req.source,
                    "profile": profile, "pf": pf, "p_ref_mw": p_ref, "p_ref_from": p_ref_from}
@@ -2284,8 +2284,8 @@ GENSET_SK_NOTE = ("period {period}: genset(s) {names} run in every hour, so S_k'
 #: A genset built in the period but standing still in some hour adds nothing.
 GENSET_IDLE_NOTE = ("period {period}: genset(s) {names} do not run in every hour, so S_k'' leaves them out "
                     "(the minimum case is the weakest hour)")
-#: The SCR of a PoC below 1 kV: pandapower's minimum case applies c_min there.
-LV_C_NOTE = ("PoC below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
+#: The SCR of a PoC at or below 1 kV: the minimum case applies c_min there (``voltage_factor``).
+LV_C_NOTE = ("PoC at or below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min = 0.95 (IEC 60909-0 Table 1), "
              "so SCR and ESCR read 5 % low (conservative)")
 #: Full N-1 up to this many branches; above it, outage_fault_levels pre-screens.
 STRENGTH_OUTAGE_CAP = 200
@@ -2336,6 +2336,7 @@ def _gc03_strength(campus, hourly):
     groups, outage method, notes)``."""
     from gridspine.static.strength import q_c_by_poc, strength_table
     from gridspine.static.strength_outages import outage_fault_levels
+    from gridspine.static.voltage_factor import LV_KV
 
     if campus.tie_normally_open:
         raise ContractError("the tie to the grid is normally open: no grid infeed to judge strength against")
@@ -2379,7 +2380,7 @@ def _gc03_strength(campus, hourly):
                                   cap=STRENGTH_OUTAGE_CAP)
         study = strength_table(pocs, stages, ofl.intact, ofl.outages, ofl.method, q_c)
         rows = study.pocs.assign(period=period)
-        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) < 1.0)
+        lv = rows["bus"].map(lambda b: float(net.bus.loc[net.bus["name"].astype(str) == b, "vn_kv"].iloc[0]) <= LV_KV)
         rows.loc[lv, "note"] = rows.loc[lv, "note"].fillna("").map(lambda t: "; ".join(x for x in (t, LV_C_NOTE) if x))
         per_poc.append(rows)
         groups.append(study.groups.assign(period=period))

@@ -31,9 +31,11 @@ import pickle
 
 import pandas as pd
 
+from gridspine.static import fault_heat as FH
 from gridspine.static import island_flow as IF
 from gridspine.static import island_sc as SC
 from gridspine.static import island_sc_seq as SEQ
+from gridspine.static import voltage_factor as VF
 from gridspine.static.frequency import built, cold_gensets
 
 CASES = ("islanding", "steady")
@@ -47,7 +49,7 @@ FLOW_UNIT_COLUMNS = (*_KEY, "unit_id", "kind", "control", "role", "p0_mw", "p_mw
 FLOW_BUS_COLUMNS = (*_KEY, "bus", "vm_pu", "in_band")
 #: ``kind`` is ``trafo`` or ``cable``.
 FLOW_BRANCH_COLUMNS = (*_KEY, "kind", "branch", "loading_pct")
-SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_min_ka", "ikss_min_n1_ka", "largest_out", "method_min",
+SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_min_ka", "ikss_min_end_ka", "ikss_min_n1_ka", "largest_out", "method_min",
               "assumed")
 RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "timing", "relay_ka", "initial_ka", "fault_total_ka",
                  "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",
@@ -294,7 +296,7 @@ def summary(study: IslandStatic, hours) -> dict:
     f = study.flow
     return {
         "label": LABEL,
-        "ledger": [*SC.LEDGER, *SEQ.LEDGER, CASE_NOTE],
+        "ledger": [*SC.LEDGER, *SEQ.LEDGER, *FH.LEDGER, *VF.LEDGER, CASE_NOTE],
         "models": dict(MODELS),
         "island_hours": [[int(p), int(h)] for p, h in hours],
         "not_viable_hours": [list(x) for x in _pairs(f, ("period", "hour", "reason"), lambda d: ~d["viable"].astype(bool))],

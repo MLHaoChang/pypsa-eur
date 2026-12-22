@@ -199,7 +199,7 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 
 #: Columns a later contract added (``trip_s``: the frequency check's trip
 #: floor). A run written before them reads them as empty, not as off the contract.
-_LATER_COLUMNS = frozenset({"trip_s"})
+_LATER_COLUMNS = frozenset({"trip_s", "ikss_min_end_ka"})
 
 
 def _read(path, columns, missing, notes=None, note_column=None):

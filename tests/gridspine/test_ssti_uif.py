@@ -14,6 +14,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.static import ssti_uif as su
 from gridspine.templates.grid_codes import load_grid_code, validate_profile
 from tests.gridspine.test_campus import campus_spec, t
+from tests.gridspine.fixed_cable_temperature import cables_at_80_degc  # noqa: F401
 
 
 def test_two_machine_hand_calculation():

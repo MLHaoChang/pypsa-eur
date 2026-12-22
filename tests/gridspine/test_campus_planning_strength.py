@@ -592,7 +592,7 @@ def test_a_period_with_no_converged_hour_fails(sized):
     assert out["verdict"] == "fail" and out["not_converged"] == ["period 2040"]
 
 
-def test_a_poc_at_exactly_1_kv_carries_no_c_min():
+def test_a_poc_at_exactly_1_kv_is_low_voltage_and_says_so():
     spec = _spec(caps=())
     spec["campus"]["buses"]["LV"] = {"vn_kv": 1.0}
     spec["campus"]["transformers"]["TL"] = _trafo(
@@ -600,10 +600,10 @@ def test_a_poc_at_exactly_1_kv_carries_no_c_min():
     )
     spec["campus"]["units"]["PVL"] = _ibr("pv", "LV", 1.0)
     lv = _at(_strength(spec)[0], "LV")
-    # pandapower applies c_min = 0.95 strictly below 1 kV only
+    # E2-08: 1 kV is low voltage in every study, so c_min = 0.95 there
     z_tl = 0.01 / 1000.0 * 0.95 * 1.1 / (1 + 0.6 * 0.01)
-    assert lv["sk_intact_mva"] == pytest.approx(1 / (1 / SK_MV2 + z_tl), rel=5e-4)
-    assert LV_C_NOTE not in str(lv["note"])
+    assert lv["sk_intact_mva"] == pytest.approx(0.95 / (1 / SK_MV2 + z_tl), rel=5e-4)
+    assert str(lv["note"]).count(LV_C_NOTE) == 1
 
 
 def test_source_tags_come_from_the_spec():

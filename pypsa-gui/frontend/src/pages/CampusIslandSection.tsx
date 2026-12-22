@@ -67,7 +67,7 @@ const COLUMN_WORDS: Record<string, string> = {
   unit_id: 'Unit', control: 'Control mode', role: 'Role', p0_mw: 'Power before (MW)', p_mw: 'Power (MW)',
   q_mvar: 'Reactive power (MVAr)', k_mw_per_hz: 'Droop gain (MW/Hz)', saturated: 'At current limit',
   loading_pct: 'Loading (%)', bus: 'Bus', vm_pu: 'Voltage (pu)', in_band: 'In band', branch: 'Branch',
-  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)',
+  ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)', ikss_min_end_ka: 'Min fault current, hot cables (kA)',
   ikss_min_n1_ka: 'Min fault current, one out (kA)', largest_out: 'Largest unit out', method_min: 'Min-current method',
   relay: 'Relay', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
   initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
