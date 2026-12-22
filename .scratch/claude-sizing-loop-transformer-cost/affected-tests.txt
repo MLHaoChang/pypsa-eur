@@ -1,0 +1,9 @@
+# affected-tests 2026-12-22 11:36:51 161 files, 4 jobs
+tests/test_availability_wire_conformance.py  PASS  6p 0f  10s
+tests/test_adequacy_metrics.py  PASS  10p 0f  11s
+tests/test_assistant_route_parity.py  PASS  49p 0f  36s
+tests/test_bess_four_stage.py  PASS  77p 0f  27s
+tests/test_bundle_campus.py  PASS  6p 0f  13s
+tests/test_bess_floor_cut.py  PASS  64p 0f  43s
+tests/test_aa06_displayed_s6c.py  PASS  157p 0f  71s
+tests/test_campus_control_settings_sheet.py  PASS  49p 0f  26s
