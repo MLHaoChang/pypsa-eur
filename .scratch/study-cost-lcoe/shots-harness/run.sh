@@ -6,7 +6,7 @@
 #   SHOTS_DIR=<scratch dir> .scratch/study-cost-lcoe/shots-harness/run.sh [seed|noseed] [name prefix]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); fe=$here/../../../pypsa-gui/frontend; py=${PYTHON:-/root/.venv-pypsa-gui/bin/python}
-export SHOTS_DIR NODE_PATH=$(npm root -g) PYPSAGUI_APP_DATA_DIR=$SHOTS_DIR/data PROJECTS_ROOT=$SHOTS_DIR/data/projects; mkdir -p "$SHOTS_DIR/data" "$SHOTS_DIR/shots"
+export SHOTS_DIR NODE_PATH=$(npm root -g) PYPSAGUI_APP_DATA_DIR=$SHOTS_DIR/data PROJECTS_ROOT=$SHOTS_DIR/data/projects; mkdir -p "$SHOTS_DIR/data" "$SHOTS_DIR/shots"; rm -f "$SHOTS_DIR/login.json"
 cleanup() { kill $(jobs -p) 2>/dev/null || true; rm -f "$fe"/{vite.shots-8010.config.ts,shots3060.tmp.html,.shots3060.vite.mjs} "$fe/src/.shots3060.tmp.tsx"; }
 trap cleanup EXIT
 cp "$here/../../grid-compliance/shots/vite.shots-8010.config.ts" "$fe/"; cp "$here/vite.mjs" "$fe/.shots3060.vite.mjs"; cp "$here/harness.tsx" "$fe/src/.shots3060.tmp.tsx"

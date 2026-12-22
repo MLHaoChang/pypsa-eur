@@ -49,9 +49,7 @@ for (const [name,proj,c,theme,mock,tid] of J) {
   await p.goto(`http://127.0.0.1:5181/shots3060.tmp.html?c=${c}&theme=${theme}&project=${encodeURIComponent(proj)}`)
   if (['eh','frontier','front'].includes(c)) { await p.waitForTimeout(1500); const btn=p.getByTestId('harness').locator('button').first(); if (await btn.getAttribute('aria-expanded')!=='true') await btn.click() }
   if (c==='improve') { const w=p.getByTestId('harness').getByRole('button',{name:/Why/}).first(); await w.click({timeout:15000}).catch(()=>console.log('no Why')) }
-  if (c==='summary') for (let k=3;;k--) {  // the line the shot is for; Vite may answer 504 while it rebuilds its dependency cache
-    try { await p.getByTestId('summary-study-cost-reason').waitFor({timeout:40000}); break } catch(e) { if(k===1) throw e; console.log('reload'); await p.reload() }
-  }
+  if (c==='summary') await p.getByTestId('summary-study-cost-reason').waitFor({timeout:90000})  // the line the shot is for
   await p.waitForTimeout(3500)
   let el=p.getByTestId('harness')
   if (tid && await p.getByTestId(tid).count()) el=p.getByTestId(tid).first(); else if (tid) console.log('no',tid)

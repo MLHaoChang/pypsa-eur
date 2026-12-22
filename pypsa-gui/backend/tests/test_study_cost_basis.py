@@ -907,3 +907,80 @@ def test_a_cost_per_mwh_missing_for_no_known_reason_still_says_something():
     tea = R.compute_tea(cost_eur=None, served_energy_mwh=1.0)
     assert tea.lcoe_status == "not_established"
     assert "recorded no cost or no served electricity" in tea.lcoe_note
+
+
+@pytest.mark.parametrize("objective", [float("nan"), float("inf")])
+def test_an_objective_that_is_no_number_is_no_cost(objective):
+    n = _staged()
+    n._objective = objective
+    assert SB.study_cost(n, None) == (None, SB.OBJECTIVE_NOT_FINITE)
+
+
+def test_a_solve_that_recorded_no_shed_costs_its_objective():
+    n = _staged()
+    n._objective = 100.0
+    assert SB.study_cost(n, None) == (100.0, None)
+    # A shed cost whose energy was not kept cannot be taken off.
+    lost = {**_capture(n), "lost_load_t": pd.DataFrame()}
+    assert SB.study_cost(n, lost) == (None, SB.WEIGHTS_UNKNOWN)
+
+
+def test_a_site_that_asks_for_no_electricity_has_no_cost_per_mwh():
+    n = _staged()
+    n.loads.loc["el", "p_set"] = 0.0
+    assert SB.served_electricity_mwh(n, None) == (None, SB.NO_ENERGY)
+
+
+def test_an_unsolved_network_reads_its_own_demand_not_a_left_over_dispatch():
+    n = _staged()
+    n.loads_t.p = pd.DataFrame({"el": 99.0}, index=n.snapshots)
+    assert SB._demand(n, ["el"])["el"].tolist() == [10.0, 10.0]
+
+
+def test_a_heat_load_without_a_carrier_takes_its_bus_carrier():
+    n = _staged()
+    n.add("Bus", "h", carrier="heat")
+    n.add("Load", "warm", bus="h", p_set=1.0)
+    n.loads["carrier"] = n.loads["carrier"].astype(object)
+    n.loads.loc["warm", "carrier"] = np.nan
+    assert SB._is_heat(n, "warm") and not SB._is_heat(n, "el")
+
+
+def test_the_report_words_a_cost_per_mwh_only_where_it_is_missing():
+    note = "Left out: a product"
+    assert "49.1" in E._study_cost_per_mwh(
+        {"lcoe_eur_per_mwh": 49.12, "lcoe_note": note}
+    )
+    assert E._study_cost_per_mwh({"lcoe_eur_per_mwh": None, "lcoe_note": note}) == note
+    assert E._study_cost_per_mwh({"lcoe_eur_per_mwh": None}) == E.F.NOT_ESTABLISHED
+
+
+def test_the_headline_cost_has_its_basis_or_its_reason():
+    def cost(value, note):
+        rows = E._t_headline({"cost_at_target_eur": value}, note).rows
+        return next(v for k, v in rows if "cost" in k.lower() and "MWh" not in k)
+
+    assert cost(None, "why") == "why"
+    assert cost(None, None) == E.F.NOT_ESTABLISHED
+    for note in ("why", None):
+        assert cost(1000.0, note).endswith("excludes load-shedding cost)")
+
+
+def test_a_product_source_that_ran_empty_has_no_row_unless_it_says_why():
+    slack = {"process_role": "buy_in", "carrier": "NH3", "p_nom": 1.0}
+    rows = [
+        {**slack, "energy": None},
+        {**slack, "energy": 0.0},
+        {**slack, "energy": 0.0, "energy_note": "why"},
+        {**slack, "energy": 5.0},
+    ]
+    cells = [r[1] for r in E._slack_rows({"product_slacks": rows})]
+    assert len(cells) == 2 and cells[0].endswith("why") and "undiscounted" in cells[1]
+
+
+def test_a_table_lists_each_reason_once_and_reads_past_plain_items():
+    options = [{"cost_reason": "why"}, {"cost_reason": "why"}, {"cost_reason": None}]
+    rows = E._t_generic("levers", {"options": options, "names": ["a", "b"]}).rows
+    assert [r for r in rows if r[0] == "Cost not established"] == [
+        ["Cost not established", "why"]
+    ]
