@@ -87,6 +87,17 @@ def _start_sensitivities(client) -> None:
     _poll(lambda: client.get(SENS).json()["status"] != "running" or None, 120)
 
 
+def _run_case_for(client, owner: str) -> None:
+    assert client.post(IC, json={"owner": owner}).status_code == 200
+    body = _poll(
+        lambda: (lambda b: b if b["status"] != "running" else None)(
+            client.get(IC).json()
+        ),
+        120,
+    )
+    assert body["status"] == "done", (owner, body.get("error"))
+
+
 def _verdicts(client) -> dict:
     """What each reader of the one case says now."""
     return {
@@ -191,16 +202,25 @@ def test_the_business_case_runs_for_the_owner_the_case_ran_for(ipp):  # noqa: F8
     _put_flows(client, flows)
     # Each owner's own case: `done` means the rebuilt case has the stored case's hash.
     for owner in ("ipp", "bess_co"):
-        assert client.post(IC, json={"owner": owner}).status_code == 200
-        body = _poll(
-            lambda: (lambda b: b if b["status"] != "running" else None)(
-                client.get(IC).json()
-            ),
-            120,
-        )
-        assert body["status"] == "done", (owner, body.get("error"))
+        _run_case_for(client, owner)
+        if owner == "bess_co":
+            # The first owner's business case is not this case's (the key names no owner).
+            after = client.get(BC_URL).json()["staleness"]
+            assert (after["stale"], after["changed"]) == (True, ["investment_case"])
+            _run_case_for(client, "ipp")
+            assert client.get(BC_URL).json()["staleness"]["stale"] is False
+            _run_case_for(client, owner)
         got = _run_business_case(client)
         assert got["status"] == "done", (owner, got.get("error"))
+    # The sensitivities step the saved project, from the second owner's NPV.
+    r = client.post(f"/api/projects/{NAME}", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    _start_sensitivities(client)
+    assert _verdicts(client) == _all(False)
+    _run_case_for(client, "ipp")
+    assert client.get(SENS).json()["out_of_date"] is True
+    _run_case_for(client, "bess_co")
+    assert _verdicts(client) == _all(False)
     # The owner is removed again: that case is out of date, so nothing runs for them.
     flows["participants"].pop()
     for o in flows["asset_owners"]:

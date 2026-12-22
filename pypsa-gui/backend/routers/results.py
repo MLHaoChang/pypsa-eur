@@ -3277,7 +3277,7 @@ def get_investment_case_sensitivities():
     The investment case's sensitivities: the stored run (base NPV and IRR,
     the drivers and step sizes, each step's state and values), with
     `out_of_date` true when the investment case changed since the run started
-    (its report's assumptions hash differs, or the report is stale). 204 when
+    (its report's assumptions hash or owner differs, or the report is stale). 204 when
     no run is recorded.
     """
     from services.finance.investment_case_runner import staleness
@@ -3289,7 +3289,9 @@ def get_investment_case_sensitivities():
     if not rec:
         return Response(status_code=204)
     stored = _ics_stored_report()
-    if not stored or stored.get("assumptions_hash") != (rec.get("base") or {}).get("report_hash"):
+    run_base = rec.get("base") or {}
+    if (not stored or stored.get("assumptions_hash") != run_base.get("report_hash")
+            or _ics_owner(stored) != run_base.get("owner")):  # the hash names no owner
         out_of_date = True
     else:
         current, why = _ic_current_assumptions()
@@ -3739,7 +3741,7 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     """The stored business-case report's staleness now: on its own inputs digest and on
     the current investment case, which must still have a current report. `ic_key` is an
     already-read `_ic_current_assumptions()` result, so one response reads it once."""
-    from services.business_case.runner import staleness
+    from services.business_case.runner import ic_report_key, staleness
 
     if not stored:
         return staleness(None, inputs_raw=None, ic_current=(None, None))
@@ -3753,8 +3755,11 @@ def _bc_staleness_now(stored: dict | None, ic_key: tuple | None = None) -> dict:
     # run leaves the case's key as it was, so the key alone does not say the case is out of date.
     from services.finance.investment_case_runner import staleness as ic_staleness
 
-    ic = _ic_report_after_stale_run(ic_staleness(_ics_stored_report(), current, reason=why))
-    if current and ic["stale"] and "investment_case" not in out["changed"]:
+    ic_report = _ics_stored_report()
+    ic = _ic_report_after_stale_run(ic_staleness(ic_report, current, reason=why))
+    # The key names no owner: the case may since have been run for another one.
+    other_case = stored.get("ic_case_hash") != ic_report_key(ic_report)[1]
+    if current and (ic["stale"] or other_case) and "investment_case" not in out["changed"]:
         out = {**out, "stale": True, "changed": [*out["changed"], "investment_case"],
                "reason": "inputs_changed"}
     return out

@@ -1402,3 +1402,24 @@ def test_the_check_reads_the_stored_report_only_when_none_is_given(
     assert given[0] and given[1] and reads == []
     assert R._bc_ic_check() == given
     assert reads == [1]
+
+
+def test_the_business_case_is_one_owners_own(
+    client, install_network, session_state, monkeypatch
+):
+    """The case's key names no owner: after the case is re-run for another owner, the
+    business case reads out of date, and current again once its own case is back."""
+    import routers.results as R
+
+    _with_ic(client, install_network, monkeypatch)
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    own = session_state(client)["investment_case_report"]
+    other = _with_owner(own, "owner_b")
+    other["sections"]["project"]["payload"]["provenance"]["finance_case_hash"] = "b"
+    for report, stale in ((own, False), (other, True), (own, False)):
+        monkeypatch.setattr(R, "_ics_stored_report", lambda report=report: report)
+        st = client.get(BC_URL).json()["staleness"]
+        assert st["stale"] is stale
+        assert st["changed"] == (["investment_case"] if stale else [])
