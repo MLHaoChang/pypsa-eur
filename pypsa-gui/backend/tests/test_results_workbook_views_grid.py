@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import numpy as np
@@ -20,6 +22,7 @@ import pytest
 from fastapi import HTTPException
 from openpyxl import load_workbook
 
+from db.models import Project, Session
 from services import results_workbook as RW
 from services import run_evidence
 from services.loadflow_summary import get_loadflow_view
@@ -80,6 +83,20 @@ def active_lf(install_network, monkeypatch):
     return n
 
 
+def _open_as_project(ctx, session_local, identity):
+    """Open `ctx` as PROJECT the way the app does: a row, and the session's pointer to it."""
+    now = datetime.now(UTC)
+    with session_local() as db:
+        db.add(Project(id=uuid.UUID(PROJECT), org_id=identity["org_id"], name="Base",
+                       created_by=identity["user_id"], storage_path="base",
+                       created_at=now, updated_at=now))
+        db.flush()
+        db.query(Session).filter_by(user_id=identity["user_id"]).update(
+            {"active_project_id": uuid.UUID(PROJECT)})
+        db.commit()
+    PyPSAService.register(ctx.registry_key, ctx)
+
+
 def _scenario_context(n: pypsa.Network):
     """A scenario's own saved context, as `workflow_tools._load_context` builds it."""
     from services import workflow_tools
@@ -127,12 +144,14 @@ def _about(wb) -> dict:
 # ── condition 1: the lifted load-flow read changes nothing ───────────────
 
 def test_loadflow_route_json_is_unchanged_and_a_context_read_of_the_active_run_equals_it(
-        client, active_lf, monkeypatch):
+        client, active_lf, _auth_db, seeded_identity, monkeypatch):
     plain = get_loadflow_view()
     assert plain["status"] == "ok"
     # Passing the active context explicitly reads exactly what the default reads.
     active = PyPSAService.get_active_context()
     monkeypatch.setattr(active, "project_uuid", PROJECT, raising=False)
+    monkeypatch.setattr(active, "org_id", str(seeded_identity["org_id"]))
+    _open_as_project(active, _auth_db[1], seeded_identity)
     dump = lambda x: json.dumps(x, sort_keys=True)  # noqa: E731
     assert dump(get_loadflow_view(context=active)) == dump(plain)
     windows = {(a, b): get_loadflow_view("lopf", a, b) for a, b in ((0, 1), (2, 3))}
