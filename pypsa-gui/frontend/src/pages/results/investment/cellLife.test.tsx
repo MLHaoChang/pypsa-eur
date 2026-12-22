@@ -12,7 +12,7 @@ describe('the cell life note', () => {
   it('names one battery with both lives and what to do', () => {
     render(<CellLifeNote cells={[cells('bess')]} />)
     expect(screen.getByTestId('ic-cell-life').textContent).toBe(
-      '“bess”: the sizing assumes that the cells last 25 years. With this use they wear out after 7 years. '
+      '“bess”: the sizing assumes that the cells last 25 years. With this use they last 7 years. '
       + 'The battery may be too large, and the NPV pays for new cells that the sizing did not count. '
       + 'To size with a shorter life, enter it as the battery\'s “Energy part: lifetime” and solve again.')
   })
@@ -43,7 +43,7 @@ describe('the cell life note', () => {
       <CellLifeRow name="other" cells={[cells('bess')]} columns={9} />
     </tbody></table>)
     expect(screen.getByTestId('cell-life-bess').textContent).toBe(
-      'Sized with cells that last 9.6 years. With this use they wear out after 7 years, so the battery may be too large.')
+      'Sized with cells that last 9.6 years. With this use they last 7 years, so the battery may be too large.')
     expect(screen.queryByTestId('cell-life-other')).toBeNull()
   })
 })

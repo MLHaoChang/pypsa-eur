@@ -17,7 +17,7 @@ export function CellLifeNote({ cells }: { cells: ShortLivedCells[] | null | unde
   const many = shown.length > 1
   const line = (c: ShortLivedCells) =>
     `“${c.asset}”: the sizing assumes that the cells last ${yearsText(c.sizing_years)} years. `
-    + `With this use they wear out after ${yearsText(c.finance_years)} years.`
+    + `With this use they last ${yearsText(c.finance_years)} years.`
   const outcome = `${many ? 'These batteries' : 'The battery'} may be too large, and the NPV pays for new cells that the sizing did not count.`
   const advice = shown.every(c => c.part === 'energy')
     ? " To size with a shorter life, enter it as the battery's “Energy part: lifetime” and solve again." : ''
@@ -42,7 +42,7 @@ export function CellLifeRow({ name, cells, columns }:
   return (
     <tr>
       <td colSpan={columns} className="px-2 pb-1 text-[11px] text-warn" data-testid={`cell-life-${name}`}>
-        Sized with cells that last {yearsText(c.sizing_years)} years. With this use they wear out after{' '}
+        Sized with cells that last {yearsText(c.sizing_years)} years. With this use they last{' '}
         {yearsText(c.finance_years)} years, so the battery may be too large.
       </td>
     </tr>

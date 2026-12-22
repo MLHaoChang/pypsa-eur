@@ -37,7 +37,7 @@ function staleOf(a: AssetCostRow) {
 
 function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; defaultLife?: number }) {
   const d = a.tonne_bus ? TONNE_DISPLAY[a.basis] ?? DISPLAY[a.basis] : DISPLAY[a.basis]
-  const priced = a.parts.length > 0
+  const priced = a.parts.length > 0 || !!a.upfront_error
   // A part with no lifetime of its own inherits the project default.
   const life = [...new Set(a.parts.map(p => p.lifetime != null ? `${p.lifetime} y`
     : defaultLife != null ? `${defaultLife} y (default)` : 'default'))].join(' / ')
@@ -50,7 +50,8 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
         {a.carrier && <span className="text-muted"> ({a.carrier})</span>}
       </td>
       <td className="px-2 py-1 text-xs font-mono">
-        {!priced ? <span className="text-muted">not priced</span> : a.parts.length === 1 && a.parts[0].name === 'investment'
+        {a.upfront_error ? <span className="font-sans text-warn">cannot be worked out: {a.upfront_error}</span>
+          : !priced ? <span className="text-muted">not priced</span> : a.parts.length === 1 && a.parts[0].name === 'investment'
           ? `${money(a.parts[0].upfront_per_unit, d.scale)} ${d.unit}`
           : a.parts.map(p => `${p.name} ${money(p.upfront_per_unit, d.scale)}`).join(' + ') + ` ${d.unit}`}
         {a.parts.some(p => p.derived_from_capital_cost) && (
@@ -61,7 +62,7 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
         <ProvenanceChip entry={stamp} testId={`asset-cost-prov-${a.component}-${a.name}`} />
         {!stamp?.stale && <StaleChip entry={staleOf(a)} testId={`asset-cost-prov-${a.component}-${a.name}-stale`} />}
       </td>
-      <td className="px-2 py-1 text-xs font-mono">{priced ? life : '—'}</td>
+      <td className="px-2 py-1 text-xs font-mono">{a.parts.length > 0 ? life : '—'}</td>
       <td className="px-2 py-1 text-xs font-mono">{priced ? `${money(a.capital_cost, d.scale)} ${d.unit}/yr` : '—'}</td>
       <td className="px-2 py-1 text-xs font-mono">{a.fom_cost ? `${money(a.fom_cost, d.scale)} ${d.unit}/yr` : '—'}</td>
     </tr>
@@ -80,7 +81,7 @@ export default function AssetCostsTable() {
   if (isError || !data) return <p className="p-3 text-xs text-danger">Could not load the asset costs.</p>
   if (!data.assets.length) return <p className="p-3 text-xs text-muted">No generators, links, storage, stores, lines or transformers yet.</p>
   const outOfDate = data.assets.filter(a => staleOf(a))
-  const unpriced = data.assets.filter(a => !a.parts.length).length
+  const unpriced = data.assets.filter(a => !a.parts.length && !a.upfront_error).length
   return (
     <div className="p-3 flex flex-col gap-2">
       <p className="text-[10px] text-muted">

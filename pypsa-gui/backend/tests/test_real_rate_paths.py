@@ -508,6 +508,27 @@ def test_the_asset_costs_table_works_an_annual_cost_back_at_the_real_rate(
     assert part["upfront_per_unit"] == pytest.approx(90 / crf(REAL, 25))
 
 
+def test_one_asset_with_an_unusable_rate_leaves_the_other_asset_costs(
+    client, install_network
+):
+    n = net()
+    n.add("Generator", "other", bus=n.buses.index[0], capital_cost=90.0, lifetime=25.0)
+    n.generators.loc["typed", "discount_rate"] = 0.01
+    install_network(n)
+    r = client.put(URL, json={"discount_rate": 0.07, "inflation_rate": 0.02})
+    assert r.status_code == 200, r.text
+    r = client.get("/api/network/asset_costs")
+    assert r.status_code == 200, r.text
+    rows = {a["name"]: a for a in r.json()["assets"]}
+    typed = rows["typed"]
+    assert (typed["parts"], typed["upfront_per_unit"]) == ([], None)
+    assert typed["upfront_total"] is None
+    assert typed["capital_cost"] == 90
+    assert "1 %" in typed["upfront_error"] and "2 %" in typed["upfront_error"]
+    assert rows["other"]["upfront_error"] is None
+    assert rows["other"]["upfront_per_unit"] == pytest.approx(90 / crf(REAL, 25))
+
+
 def test_the_campus_library_annualises_at_the_real_rate():
     from services.campus_electrical_service import _project_rate
 

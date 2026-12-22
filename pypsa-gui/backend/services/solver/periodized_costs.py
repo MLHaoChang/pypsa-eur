@@ -96,6 +96,10 @@ def real_rate(nominal: float, inflation: float) -> float:
     return (1.0 + nominal) / (1.0 + inflation) - 1.0
 
 
+class UnusableRealRate(ValueError):
+    """The inflation leaves no usable real rate; the message names both inputs."""
+
+
 @dataclass(frozen=True)
 class Rates:
     """The project's nominal discount rate and the inflation that makes a rate real for costs in constant money.
@@ -114,8 +118,8 @@ class Rates:
         rate = real_rate(nominal, self.inflation) if self.inflation > -1 else float("nan")
         problem = "it is below 0" if rate < 0 else discount_rate_problem(rate)
         if problem:
-            raise ValueError(f"Discount rate {nominal * 100:g} % with inflation {self.inflation * 100:g} % gives no "
-                             f"usable real rate ({problem})")
+            raise UnusableRealRate(f"Discount rate {nominal * 100:g} % with inflation {self.inflation * 100:g} % "
+                                   f"gives no usable real rate ({problem})")
         return rate
 
 

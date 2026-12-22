@@ -332,7 +332,7 @@ describe('InvestmentCaseView', () => {
     const short_lived_cells = [{ asset: 'bess', part: 'energy', sizing_years: 25, finance_years: 7 }]
     api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, verdict: { state: 'fresh', broken: [] } }, short_lived_cells })
     renderView()
-    expect((await screen.findByTestId('ic-cell-life')).textContent).toContain('they wear out after 7 years')
+    expect((await screen.findByTestId('ic-cell-life')).textContent).toContain('they last 7 years')
     cleanup()
     api.getInvestmentCase.mockResolvedValue({ status: 'done', report: { present: true, stale: true }, short_lived_cells })
     renderView()

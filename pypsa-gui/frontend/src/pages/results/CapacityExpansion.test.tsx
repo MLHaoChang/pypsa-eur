@@ -632,6 +632,6 @@ it('says under a battery\'s size when its cells wear out before the life it was 
   vi.mocked(networkApi.getStorageUnits).mockResolvedValue([{ ...extendableBattery, p_nom_opt: 5, max_hours: 4 } as unknown as StorageUnit])
   renderPage()
   const note = await screen.findByTestId('cell-life-Battery')
-  expect(note.textContent).toContain('they wear out after 7 years, so the battery may be too large')
+  expect(note.textContent).toContain('they last 7 years, so the battery may be too large')
   expect(note.closest('tr')!.previousElementSibling!.textContent).toContain('Battery')
 })
