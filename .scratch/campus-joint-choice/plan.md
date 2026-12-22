@@ -1,0 +1,53 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# The joint optimisation chooses the campus's electrical assets (E8-21 to E8-24)
+
+Status: plan, waits for GK GridSpine
+
+Findings: `claude/engine-check-e8-loops` @978f510ba7, `.scratch/engine-check-2026-12-22/issues/e8-21` to `e8-24`. Direction from the coordinator: one optimisation, accuracy before speed, up to 24 h. The joint optimisation decides by default; the pick need by need is its start value and a named fallback, never "least cost".
+
+## What the code does today
+
+- **The pick** (`campus_invest.select_assets`) chooses each need on its own and escalates it while an AC check fails.
+- **The joint optimisation** (`campus_milp.select_assets_milp`) exists, starts from the pick, and returns only points that pass the AC check. On 55 random campuses against every combination solved directly it had the same cost in 48, agreed that none exists in 6, and differed once inside the 0.01 Mvar tolerance. So no new optimiser is needed.
+- It runs only when the user presses a button. Without that, the pick goes into the investment case (owner decision of 12 October, "MILP when fresh, else least cost").
+
+It is a loop of linear models around the AC point, so it proves no global optimum. The page may say "the cheapest design the joint optimisation found", not "the least cost".
+
+## Slice 1, engine (`gridspine/static/`, review GK GridSpine, second pass)
+
+**E8-21, `campus_reactive.reactive_need`.** Judge each number of steps by the range the continuous sources can reach with it, from full output to zero, not by full output alone.
+- Take the fewest steps whose range touches the band. If none does, the steps whose range comes nearest.
+- Two load flows per step count instead of one. Backing off still never goes past zero.
+- An hour that a step count brings into the band today keeps that count and its figures.
+
+**E8-22, `campus_invest.select_assets`.** A need without a further candidate no longer stops the others.
+- The loop ends when nothing fails, or when no failing need can move.
+- Whatever still fails at the end is marked unresolved with its last check, so the list of unmet needs is complete.
+
+**Tests first.** The 25.2 MW campus of E8-21 (one bank, on, in the band), and the same mirrored for a reactor. The two switchgear libraries of E8-22 give the same bank. Hours that pass today are unchanged. The three campuses of E8-23, and two of the six that wrongly read "could not meet", against the enumeration in the test, which uses neither module.
+
+## Slice 2, app (service, page, chat texts; review GK B and UX, after slice 1)
+
+- **The study run starts the joint optimisation itself** once the pick is there, as the background job that exists today, with progress and cancel.
+- **The investment case takes the joint result.** Until it is there, or once it is out of date, see question 2.
+- **Words (E8-23).** The pick reads "chosen need by need", its unmet needs "not met by this method". When the joint optimisation keeps the pick because nothing cheaper passes, the page says it was confirmed. When it finds no design at all, that is the result, with the checks that fail.
+- **E8-24.** With `c8_feasible` false: "the choice need by need does not pass, so there is no comparison", without the figure.
+- Tests: page tests for each state, service tests for the source of the owner's assets, and the chat tool texts.
+
+## Questions
+
+**For GK GridSpine**
+
+1. **Margin on the banks.** The pick asks the banks for the gap plus 20 %; the joint optimisation asks them only to reach the band in the AC check. That is why one campus fails the first and passes the second. My proposal: the joint rule. The AC check already covers every selected hour and outage, and the owner's margin rule of 6 October is about transformers. If you see a reason for a reserve in Mvar, it belongs in both. This goes to the owner once you have answered.
+2. **While the joint result is missing or out of date:** (a) the pick's costs, marked "preliminary, not the cheapest", or (b) no electrical assets in the case, and the case says so. My proposal: (a), since (b) would show a cheaper project than either. Also for the owner.
+3. **Run time.** I measure the joint optimisation on the shipped templates before it becomes the default. Is there a site size at which you expect it to fail?
+
+**For the planning lead**
+
+4. The reliability search (P6) also chooses the number of site transformers. My proposal: that number is a lower limit for the joint optimisation, which may choose size and type but not take a redundant unit away. Compliance (P7) then runs on its result. Is that how P6 and P7 expect it?
+
+## Not in this work
+
+A proof of the global optimum. Several hours at once, cables and switchgear in the enumeration: the finder did not cover them; slice 1 adds one case with two hours. The pick's own sizing of the bank for the old transformer stays, because it is only a start value.
