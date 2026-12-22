@@ -500,11 +500,15 @@ def _added(notes, spec, no_record) -> list:
     return out
 
 
+def _removed_name(x) -> str:
+    word = f"the {WORD[x['section']]} " if x["section"] in WORD else ""
+    return f"{word}“{x['name']}”"
+
+
 def _removed(x) -> str:
     if x["section"] == "units" and x["from"] != "load":
         return f"Removed, because the latest solve no longer builds it: “{x['name']}”."
-    word = f"the {WORD[x['section']]} " if x["section"] in WORD else ""
-    return f"Removed, because the project no longer has it: {word}“{x['name']}”."
+    return f"Removed, because the project no longer has it: {_removed_name(x)}."
 
 
 def _tie(x) -> str | None:
@@ -595,15 +599,20 @@ def kept_ratings(changes) -> str | None:
     )
 
 
-def _no_record(unreadable, listed: int, changed) -> str:
+def _no_record(unreadable, values: int, removed: list, changed) -> str:
     text = (
         "The app's record of the values it wrote could not be read"
         if unreadable
         else "This project was saved before the app recorded which values it wrote"
     )
-    if listed == 1:
-        text += ", so this was taken as the app's own. If you typed it, enter it again in the campus file"
-    elif listed:
+    if values == 1 and not removed:
+        text += ", so the value below was taken as the app's own. If you typed it, enter it again in the campus file"
+    elif len(removed) == 1 and not values:
+        text += (
+            f", so {_removed_name(removed[0])} was taken as the app's own. If you added it yourself, add it again in "
+            "the campus file"
+        )
+    elif values or removed:
         text += ", so all of these were taken as the app's own. If you typed one of them, enter it again in the campus file"
     if changed:
         return (
@@ -626,7 +635,7 @@ def _lines(done, *, no_record, unreadable, changed, spec) -> list:
     if not apart and (unreadable or (no_record and changed)):
         line(
             "no_record",
-            _no_record(unreadable, sum(map(len, updated)) + len(removed), changed),
+            _no_record(unreadable, sum(map(len, updated)), removed, changed),
             True,
         )
     for x in apart:

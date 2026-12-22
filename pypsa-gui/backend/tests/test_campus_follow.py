@@ -665,24 +665,45 @@ def test_the_first_run_without_a_record_lists_every_value():
     )
 
 
-@pytest.mark.parametrize("notes, many", [
-    (("p_mw",), False), (("removed",), False), (("p_mw", "s_mva"), True), (("p_mw", "removed"), True),
+ONE_VALUE = "so the value below was taken as the app's own. If you typed it, enter it again in the campus file."
+ONE_UNIT = "so “x” was taken as the app's own. If you added it yourself, add it again in the campus file."
+ONE_CABLE = "so the cable “x” was taken as the app's own. If you added it yourself, add it again in the campus file."
+ALL = "so all of these were taken as the app's own. If you typed one of them, enter it again in the campus file."
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+@pytest.mark.parametrize("values, gone, end", [
+    (("p_mw",), (), ONE_VALUE), ((), ("units",), ONE_UNIT), ((), ("cables",), ONE_CABLE), (("p_mw", "s_mva"), (), ALL),
+    (("p_mw",), ("units",), ALL), ((), ("units", "cables"), ALL),
 ])  # fmt: skip
-def test_one_value_without_a_record_is_told_as_one(notes, many):
-    listed = [
-        note("removed", name="x")
-        if f == "removed"
-        else note("updated", field=f, old=1.0, new=2.0)
-        for f in notes
-    ]
-    text = told_by(listed, no_record=True)[0]["text"]
-    assert (
-        "so all of these were taken as the app's own. If you typed one of them, enter it again"
-        in text
-    ) is many
-    assert (
-        "so this was taken as the app's own. If you typed it, enter it again" in text
-    ) is not many
+def test_what_was_changed_without_a_record_is_told_with_its_way_back(
+    values, gone, end, unreadable
+):
+    listed = [note("updated", field=f, old=1.0, new=2.0) for f in values]
+    listed += [note("removed", section, name="x") for section in gone]
+    start = (
+        "The app's record of the values it wrote could not be read"
+        if unreadable
+        else "This project was saved before the app recorded which values it wrote"
+    )
+    text = told_by(listed, no_record=True, unreadable=unreadable)[0]["text"]
+    assert text.startswith(f"{start}, {end} An exported project holds")
+
+
+def test_a_unit_removed_without_a_record_stays_once_the_user_adds_it_again(ext_hub):  # noqa: F811
+    _resolve(ext_hub, pv2=5.0)
+    assert cf.write(ext_hub, plan(ext_hub))
+    unit = _campus(ext_hub)["units"]["PV2"]
+    record_of(ext_hub).unlink()
+    _resolve(ext_hub)
+    p = plan(ext_hub)
+    assert len(texts(p, "removed")) == 1 and "so “pv2” was" in texts(p, "no_record")[0]
+    assert cf.write(ext_hub, p) and "PV2" not in _campus(ext_hub)["units"]
+    edit(ext_hub, lambda c: c["units"].update(PV2=unit))
+    for _ in range(2):
+        p = plan(ext_hub)
+        assert p.spec["campus"]["units"]["PV2"] == unit and not texts(p, "removed")
+        assert cf.write(ext_hub, p)
 
 
 def test_a_kind_is_told_in_the_apps_words():
