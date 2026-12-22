@@ -20,8 +20,7 @@ either way (MW) or the droop gain ΣK (MW/Hz). Here they are:
 - taken back (``remove_cut``, ``clear_cuts``).
 
 The cuts are heuristic where gridspine says so, and the estimate is primal:
-neither is a certificate. Bridge-energy failures (E4, ``ups_bridged``) get
-no cut (``LIMIT``).
+neither is a certificate. What never gets a cut is in ``LIMIT``.
 """
 from __future__ import annotations
 
@@ -40,9 +39,8 @@ CUT_COLUMNS = ("period", "hour", "scenario", "event", "kind", "required", "curre
                "binding", "derivation", "heuristic", "feasible", "note")
 FREQ_CUTS_CSV = "campus_freq_cuts.csv"
 MAX_TRIALS = 3
-LIMIT = ("Bridge-energy and pickup failures (E4, ups_bridged) get no cut: a cut bounds the "
-         "inertia, headroom or droop gain at the instant of islanding, not the UPS energy or "
-         "the gensets' pickup.")
+LIMIT = ("There are no cuts for a lack of stored energy, a UPS that runs empty, a start from a dead bus or planned "
+         "islanding: a cut is made only for the moment the grid opens, a load step, a unit trip or a loss of PV.")
 #: What identifies an applied cut: one per hour, scenario and kind.
 _KEY = ("period", "hour", "scenario", "kind")
 
@@ -155,8 +153,8 @@ def get_cuts(project) -> dict:
                    label=est["label"] if est else "")
     state = _state(project)
     for trial in state["trials"]:
-        if trial.get("verdict") == "pass" and "judged" not in trial:
-            trial["verdict"] = NO_CUT      # an older trial read the cuts alone, never what fails without one
+        if "judged" not in trial and trial.get("verdict") == OLD_PASS:
+            trial["verdict"] = NO_CUT      # it read the cuts alone, never what fails without one
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}
     from services.campus_island_report import _finite
@@ -164,9 +162,10 @@ def get_cuts(project) -> dict:
     return _finite(json.loads(json.dumps(out, default=ce._jsonable)))
 
 
-#: How an older trial's "pass" reads: it was only ever that no cut was proposed.
-NO_CUT = "no cut proposed"
-NO_CUT_FIXES = "no cut can fix what still fails"
+#: The verdict an older trial (without ``judged``) stored when no cut was
+#: proposed, and how it reads now.
+OLD_PASS = "pass"
+NO_CUT = "no cut proposed. Whether everything passes was not checked."
 
 
 def _judge(project, proposed, new):
@@ -183,10 +182,9 @@ def _cuts_to_apply(project, applied) -> list[dict]:
     proposed = _proposed_rows(project)
     new = _new_cuts(proposed, applied)
     if not new:
-        found = _judge(project, proposed, new)
-        why = "" if found.verdict == "pass" else f". {found.verdict[0].upper()}{found.verdict[1:]}"
         raise HTTPException(status_code=422, detail=(
-            "nothing to apply: the last campus run proposes no cut the hub can take" + why))
+            "Nothing to apply: the last campus run proposes no new cut that the hub solve can take"
+            + _judge(project, proposed, new).refusal))
     return new
 
 
@@ -320,7 +318,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
     campus results made from it."""
     state = _state(project)
     new = _cuts_to_apply(project, state["cuts"])
-    trials, stopped, refused = [], "N reached", None
+    trials, stopped, refused = [], f"all {MAX_TRIALS} trials were used", None
     files = _trial_files(project)
     for i in range(MAX_TRIALS):
         before, read, step = _snapshot(files), set(), "cuts"
@@ -355,7 +353,7 @@ def apply_loop(project, *, solve, rerun, stop_event, may_write=lambda: None) -> 
             stopped = found.stopped
             break
         if not new:
-            stopped = NO_CUT_FIXES
+            stopped = found.dead_end
             break
         if stop_event.is_set():
             stopped = "stopped by the user"
