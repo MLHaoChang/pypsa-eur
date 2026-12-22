@@ -14,6 +14,9 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-03](issues/e2-03-ac-power-flow-fails-on-a-bus-without-a-generator.md) | The AC power flow fails with "None" on the data-centre, hydrogen and microgrid templates | C |
 | [E2-04](issues/e2-04-ieee39-template-ac-power-flow-never-converges.md) | The AC power flow finds no solution in any hour of the IEEE 39-bus template | C |
 | [E2-05](issues/e2-05-ac-power-flow-serves-load-the-optimisation-did-not.md) | The AC power flow serves load that the optimisation left unserved | B |
+| [E2-06](issues/e2-06-fault-levels-leave-out-motors.md) | Fault levels leave out motors and do not say so | A |
+| [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B |
+| [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11).
 
@@ -29,3 +32,20 @@ Known, not repeated: the chosen slack bus is ignored and a grown transformer kee
 | Storage unit, store, shunt, second island with the same branch types | MW | `*_t.p` | power balance by hand | equal |
 | Generator reactive limits | Mvar | none | - | not applied: PyPSA's flow has no limits, and the app states none (to be judged with the voltage figures) |
 | Losses total and share | MWh, % | `results/losses.py` | sum by hand | equal when every hour converges; otherwise E2-02 |
+
+## 2. Fault levels (`campus_sc.py`, `island_sc.py`, `island_sc_seq.py`, `shortcircuit.py`)
+
+Recomputed with an own IEC 60909-0 calculation in ohm (numpy, no pandapower): factor c, K_T, K_G, grid feeder, cable temperature, converters as current sources, peak factor by the equivalent frequency.
+
+| Figure | Unit | Where | Case | Result |
+|---|---|---|---|---|
+| Ik'' max, three-phase | kA | `campus_fault_levels` | 3 buses, 50 and 60 Hz; grid alone, with a genset, with genset, battery and PV | equal, 4 decimals, 18 of 18 |
+| Peak ip | kA | same | same | equal, 18 of 18 |
+| Ik'' min, three-phase | kA | same | same; converters are left out on purpose, as the standard does | equal at 80 °C; the temperature is E2-07 |
+| Ik'' max and min, one-phase to earth and two-phase | kA | `unbalanced_fault_levels` | grid alone, Dyn transformers earthed at 20 kV: PCC, 20 kV bus, end of cable | max equal in 6 of 6; min not recomputed |
+| Ik'' and S_k'' max and min on the 39-bus case | kA, MVA | `fault_levels` | all 39 buses, 10 machines, 3 converters | min equal (6e-15); max within 1.6e-4, from adding the converter currents by angle |
+| Rated peak factor 2.5 (50 Hz), 2.6 (60 Hz) | - | `PEAK_FACTOR` | IEC 62271-1, time constant 45 ms: from memory, no text here | not checked against the text |
+| Thermal current Ith, m | kA | `campus_ratings.dc_factor_m` | integral of the decaying DC part by hand | same expression |
+| Breaking current Ib | kA | `switchgear_duty` | mu = 1 is assumed and shown as assumed | on the safe side |
+| Motors | kA | none | - | left out: E2-06 |
+| Island minimum, relay currents, lambda, earth-fault relays | kA | `relay_check`, `earth_fault_relay_check` | - | not checked yet |
