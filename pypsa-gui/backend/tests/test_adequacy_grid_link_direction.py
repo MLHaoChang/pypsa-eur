@@ -136,7 +136,9 @@ def test_a_plant_without_load_that_sells_to_a_town_gets_the_note(turned, towards
     assert "“grid” as the site" in note and "mark a critical bus" in note
     # a mark on the plant's side settles it, and the note goes
     n.buses["eh_critical"] = [b == "site" for b in n.buses.index]
-    assert loop_scope(n).excluded_buses == ["grid"] and loop_scope(n).site_assumed is None
+    assert (
+        loop_scope(n).excluded_buses == ["grid"] and loop_scope(n).site_assumed is None
+    )
     assert sites_marked_since([row], n) == ["tie"]
 
 
@@ -146,7 +148,9 @@ def test_two_links_the_load_reads_against_the_drawing_get_one_note():
     n.links["eh_role"] = "grid_import"
     n.links.loc["tie2", ["outage_rate_value", "mttr_hours"]] = [0.02, 10.0]
     scope = loop_scope(n)
-    assert scope.excluded_buses == ["grid"] and scope.import_cap_mw == pytest.approx(17.0)
+    assert scope.excluded_buses == ["grid"] and scope.import_cap_mw == pytest.approx(
+        17.0
+    )
     assert [row["link"] for row in scope.site_assumed] == ["tie"]
 
 
@@ -167,8 +171,14 @@ def test_a_link_that_can_only_send_away_from_the_load_brings_nothing(turned):
     assert scope.import_cap_mw == pytest.approx(np.zeros(6))
     for keep in (False, True):
         said, link = sampled_fleet(n, keep_zero_capacity=keep).fleet_notes
-        assert said.startswith("This figure takes “site” as the site") and "only the “site” side has load" in said
-        assert link == "import Link tie: it can only send power away from the site; not counted"
+        assert (
+            said.startswith("This figure takes “site” as the site")
+            and "only the “site” side has load" in said
+        )
+        assert (
+            link
+            == "import Link tie: it can only send power away from the site; not counted"
+        )
 
 
 # ── nothing decides ─────────────────────────────────────────────────────────
@@ -204,8 +214,10 @@ def test_a_critical_bus_on_both_sides_decides_nothing(turned):
     only_site_load = loop_scope(_net(turned, town=0.0, towards_grid=1.0, critical=both))
     assert only_site_load.excluded_buses == ["grid"]
     if turned:
-        assert "because both sides have a critical bus and only the “site” side has load" in (
-            only_site_load.site_assumed[0]["text"])
+        assert (
+            "because both sides have a critical bus and only the “site” side has load"
+            in (only_site_load.site_assumed[0]["text"])
+        )
     else:
         assert only_site_load.site_assumed is None
     # else the drawing does, and the note says which marks stand in the way
@@ -453,11 +465,16 @@ def test_each_status_answer_names_the_links_a_mark_has_settled(monkeypatch, stud
     record = {"status": "done", "site_assumed": rows}
     if study == "mc":
         record = {"status": "done", "result": {"metrics": {"site_assumed": rows}}}
-    monkeypatch.setattr(results.PyPSAService, "get_network", lambda: _net(critical=("site",)))
+    monkeypatch.setattr(
+        results.PyPSAService, "get_network", lambda: _net(critical=("site",))
+    )
     monkeypatch.setitem(results._state, study, record)
     monkeypatch.setattr(results._study_state, "edited_since", lambda st: True)
     app = FastAPI()
     app.include_router(results.results_router)
-    path = next(r.path for r in results.results_router.routes
-                if r.path.endswith(f"/{study}") and "GET" in r.methods)
+    path = next(
+        r.path
+        for r in results.results_router.routes
+        if r.path.endswith(f"/{study}") and "GET" in r.methods
+    )
     assert TestClient(app).get(path).json()["sites_marked"] == ["tie"]
