@@ -780,7 +780,9 @@ def test_the_confirmation_shows_the_effects_of_known_size_of_the_chosen_set(exac
         return index(value, **ends, sized=sized, draws=None, proof="closed form")
 
     ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
-    sets = [row(u, figure(*r, BREAKER)) for u, r in zip(SETS, ranges)]
+    sets = [
+        row(u, figure(*r, *([BREAKER] if u == G else []))) for u, r in zip(SETS, ranges)
+    ]
     up = upgrade(sets, C.PROVEN, 2, confirm=True)
     result(up=up)
     fresh = {} if exact else dict(draws=FRESH)
@@ -808,9 +810,109 @@ def test_the_confirmation_may_size_an_effect_where_the_search_judged_nothing():
         confirm(sized, nothing)
 
 
-def test_the_effects_of_known_size_may_differ_from_set_to_set():
-    first, *rest = rows(MISS, MISS, HIT, HIT, HIT, HIT)
-    result([row(NOTHING, R(first.indices[0], sized=(BREAKER,))), *rest])
+def test_an_effect_of_known_size_that_the_site_has_is_also_in_the_answer():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    figure = {u: r.indices[0] for u, r in zip(SETS, sets)}
+    breaker = R(BREAKER, adds=0.5)
+
+    def sized(**by):
+        names = dict(nothing=NOTHING, chosen=G)
+        with_ = {names[k]: v for k, v in by.items()}
+        return [row(u, R(figure[u], sized=with_.get(u, ()))) for u in SETS]
+
+    # Units bring effects of their own, and make one that is there larger or smaller.
+    result(sized(chosen=(breaker,)))
+    for adds in (0.0, 0.2, 0.7):
+        result(sized(nothing=(breaker,), chosen=(R(breaker, adds=adds),)))
+    for lost in ((), (R(breaker, id="another"),)):
+        with refused("that the site has"):
+            result(sized(nothing=(breaker,), chosen=lost))
+    # Another figure, or one that is judged in one of the two only, is not compared.
+    late = dict(name="eens", unit="MWh/yr")
+    known = index(*MISS, sized=(breaker,), **late)
+    for after in (None, not_judged(**late)):
+        more = [
+            row(u, figure[u], *([known] if u == NOTHING else [after] if after else []))
+            for u in SETS
+        ]
+        result(more)
+
+
+def test_a_drawn_figure_has_one_confidence_in_every_row():
+    sets = rows(MISS, MISS, HIT, HIT, HIT, HIT)
+    weak = index(*MISS, draws=R(DRAWS, count=1, confidence=0.01))
+    for at in (0, 1, 5):
+        other = [*sets]
+        other[at] = row(SETS[at], R(sets[at].indices[0], draws=weak.draws))
+        with refused("one confidence"):
+            result(other)
+    with refused("one confidence"):
+        result(sets, baseline=baseline(C.FIRST_DIMENSIONED, "note", row(NOTHING, weak)))
+    # Fewer draws are fine, as a search can stop early.
+    few = R(weak, draws=R(DRAWS, count=1))
+    result([row(NOTHING, few), *sets[1:]])
+    # The confirmation can be surer, and each figure has a confidence of its own.
+    up = upgrade(sets, C.PROVEN, 2)
+    sure = R(up.confirmed.indices[0], draws=R(FRESH, confidence=0.99))
+    result(up=R(up, confirmed=row(G, sure)))
+    late = dict(name="eens", unit="MWh/yr", draws=R(DRAWS, confidence=0.9))
+    result([row(u, x.indices[0], index(*HIT, **late)) for u, x in zip(SETS, sets)])
+
+
+def test_what_the_project_states_of_a_battery_is_the_same_in_every_row():
+    other = C.BatteryUse("b", C.BATTERY_HELD, "control_incomplete", "No time.")
+
+    def on(cheap, chosen, first=(), then=()):
+        """Set "b" with ``cheap`` and the control ``first``; set "g, b" with ``chosen`` and ``then``."""
+        ranges = (MISS, MISS, HIT, HIT, HIT, HIT)
+        ways = {B: (cheap, first), GB: (chosen, then), GGB: (chosen, then)}
+        sets = []
+        for u, r in zip(SETS, ranges):
+            use, controls = ways.get(u, (None, ()))
+            figure = index(*r, battery_matters=False if use else None)
+            more = dict(batteries=(use,), controls=controls) if use else {}
+            sets.append(row(u, figure, **more))
+        result(sets, candidates=STORAGE)
+
+    on(BY_CONTROL, BY_CONTROL, (CONTROL,), (CONTROL,))
+    for change in (
+        dict(failure_chance=1),
+        dict(response_s=9.0),
+        dict(source=ASSUMED),
+    ):
+        with refused("the same control in every row"):
+            on(BY_CONTROL, BY_CONTROL, (R(CONTROL, **change),), (CONTROL,))
+    # It can protect more than one thing.
+    on(
+        BY_CONTROL,
+        BY_CONTROL,
+        (CONTROL, R(CONTROL, protects="t2", failure_chance=1)),
+        (CONTROL,),
+    )
+    for code in ("no_control_stated", "no_control"):
+        none = R(HELD_B, code=code)
+        on(none, none)
+        for a, b, c, d in (
+            (none, BY_CONTROL, (), (CONTROL,)),
+            (BY_CONTROL, none, (CONTROL,), ()),
+        ):
+            with refused("no control is controlled in none"):
+                on(a, b, c, d)
+    # Whether a stated control is enough can depend on the set.
+    on(other, BY_CONTROL, (), (CONTROL,))
+
+
+def test_another_battery_without_a_control_says_nothing_about_this_one():
+    old = R(HELD_B, battery="old")
+    first = row(NOTHING, index(*MISS, battery_matters=False), batteries=(old,))
+    base = baseline(C.FIRST_DIMENSIONED, "x", first, batteries=("old",))
+    sets = [
+        row(u, *first.indices, batteries=(old, BY_CONTROL), controls=(CONTROL,))
+        if "b" in u.counts
+        else row(u, *first.indices, batteries=(old,))
+        for u in SETS
+    ]
+    result(sets, C.UNREACHABLE, 0, candidates=STORAGE, baseline=base)
 
 
 def test_every_row_counts_the_same_outages():
@@ -1978,6 +2080,20 @@ def test_one_figure_per_scope_and_period():
     with refused("a figure for each scope"):
         row(G, index(*HIT), index(*MISS))
     row(G, index(*HIT), index(*HIT, duration=C.LONG), index(*HIT, period="b"))
+
+
+def test_long_and_short_interruptions_are_together_all():
+    for name, unit in (("lole", "h/yr"), ("eens", "MWh/yr"), ("outage_hours", "h/yr")):
+        kw = dict(name=name, unit=unit)
+        long_ = index(0.3, 0.1, 1, duration=C.LONG, **kw)
+        short = index(0.1, 0.05, 1, duration=C.SHORT, **kw)
+        row(G, index(0.4, 0.05, 1, **kw), long_, short)
+        with refused("together all of them"):
+            row(G, index(1, 0.5, 2, **kw), long_, short)
+        # Without one of the two, the rest is not known.
+        row(G, index(1, 0.5, 2, **kw), long_)
+        row(G, index(1, 0.5, 2, **kw), short)
+        row(G, index(1, 0.5, 2, **kw), long_, not_judged(duration=C.SHORT, **kw))
 
 
 def test_long_and_short_interruptions_are_no_more_than_all():

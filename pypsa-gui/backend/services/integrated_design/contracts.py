@@ -29,8 +29,11 @@ neither can one be read from a file.
 
 Not compared, so a contradiction there is accepted: the ranges (not the values) of related figures with each other,
 the hours below a contract with the amount not delivered, the outage hours of the critical load with its missing
-energy, the yearly cost of a set with ``Candidate.annual_cost_eur``, the kind of a battery the baseline already has
-with how it is treated, and whether the engine ran what its words say.
+energy or its hours short, the long interruptions of the critical load with all interruptions of all load, a share
+delivered with the amount not delivered, whether a set serves its load when nothing fails with its hours short, grid
+outages counted with whether the site has a grid connection, a target on the critical load with whether the site names
+one, the yearly cost of a set with ``Candidate.annual_cost_eur``, the kind of a battery the baseline already has with
+how it is treated, and whether the engine ran what its words say.
 
 Pure: no pypsa, no route, no file. ``to_dict`` gives JSON, ``from_dict`` checks and rebuilds it and fails only with
 ``ContractError``.
@@ -92,11 +95,12 @@ BATTERY_USES = (
     BATTERY_UNKNOWN,
     BATTERY_NOT_COUNTED,
 )
+#: The codes of a battery for which the project states no control.
+NOTHING_STATED = ("no_control_stated", "no_control")
 #: The codes for why, for the uses that have a reason.
 BATTERY_CODES = {
     BATTERY_HELD: (
-        "no_control_stated",
-        "no_control",
+        *NOTHING_STATED,
         "control_incomplete",
         "connection_not_watched",
     ),
@@ -1158,6 +1162,13 @@ class Evaluated:
                     parts <= own or _same(parts, own),
                     "long and short interruptions are no more than all of them",
                 )
+                both = all(
+                    (index, subject, product, d, period) in value for d in (LONG, SHORT)
+                )
+                _need(
+                    not both or parts >= own or _same(parts, own),
+                    "long and short interruptions are together all of them",
+                )
             energy = value.get(("eens", subject, product, duration, period))
             _need(
                 index != "lole" or energy is None or (energy > 0) == (own > 0),
@@ -1868,6 +1879,41 @@ class Result:
                 counted.setdefault((*i.scope, i.period), same) == same,
                 "a figure counts the same outages in every row of a period",
             )
+
+        first = self.baseline.result
+        start = first.indices if first else ()
+        there = {(*i.scope, i.period): i for i in self.upgrade.answer.indices}
+        for i in start:
+            after = there.get((*i.scope, i.period))
+            _need(
+                after is None
+                or after.state != JUDGED
+                or {x.id for x in i.sized} <= {x.id for x in after.sized},
+                "an effect of known size that the site has is also in the answer",
+            )
+        confidence: dict[tuple, float] = {}
+        for i in (
+            i for r in rows if r is not self.upgrade.confirmed for i in r.indices
+        ):
+            _need(
+                i.draws is None
+                or confidence.setdefault((*i.scope, i.period), i.draws.confidence)
+                == i.draws.confidence,
+                "a figure from draws has one confidence in every row of a period",
+            )
+        controls: dict[tuple, Control] = {}
+        for x in (x for r in rows for x in r.controls):
+            _need(
+                controls.setdefault((x.battery, x.protects), x) == x,
+                "the project states the same control in every row",
+            )
+        without = {
+            x.battery for r in rows for x in r.batteries if x.code in NOTHING_STATED
+        }
+        _need(
+            not without & {battery for battery, _ in controls},
+            "a battery with no control is controlled in none of the rows",
+        )
 
         def shares(some: Iterable[Evaluated]) -> set[float | None]:
             return {
