@@ -138,6 +138,11 @@ class CableAssumptions:
         return K_FACTOR[self.conductor]
 
 
+def usable_i_ka(entry: dict, a: CableAssumptions = CableAssumptions()) -> float:
+    """The current one run of library cable ``entry`` carries as laid, kA: its rated current times ``a.derating``."""
+    return float(value(entry["max_i_ka"])) * a.derating
+
+
 def dc_factor_m(kappa: float, f_hz: float, tk_s: float) -> float:
     """
     IEC 60909-0 §4.8 heat factor of the DC component:
@@ -185,6 +190,29 @@ def thermal_current(
     """Ith = Ik'' sqrt(m + n) over ``tk_s`` (IEC 60909-0 §4.8), kA."""
     kappa = ip_ka / (math.sqrt(2) * ikss_ka) if ikss_ka > 0 else 0.0
     return ikss_ka * math.sqrt(dc_factor_m(kappa, f_hz, tk_s) + n)
+
+
+def bus_thermal_currents(short_circuit, f_hz: float, tk_s: float, n: float = 1.0) -> dict:
+    """Per bus of the short-circuit table, the largest Ith over ``tk_s`` of any period, kA; a bus whose fault level
+    was not evaluated is absent, never 0."""
+    ith: dict[str, float] = {}
+    for r in short_circuit.itertuples(index=False):
+        ikss, ip = pd.to_numeric(
+            pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce"
+        )
+        if _finite(ikss) and _finite(ip):
+            x = thermal_current(float(ikss), float(ip), f_hz, tk_s, n)
+            ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    return ith
+
+
+def cable_ith_ka(ith: dict, from_bus: str, to_bus: str) -> float:
+    """The larger end governs; either end unknown leaves the withstand not evaluated (NaN)."""
+    return (
+        max(ith[from_bus], ith[to_bus])
+        if from_bus in ith and to_bus in ith
+        else math.nan
+    )
 
 
 def switchgear_duty(
@@ -408,7 +436,7 @@ def cable_checks(
     out = {
         "ampacity": i_ka
         * (1 + margin)
-        / (n * float(value(entry["max_i_ka"])) * a.derating),
+        / (n * usable_i_ka(entry, a)),
         "voltage drop": vd_pct / a.vd_limit_pct,
         "_vd_pct": vd_pct,
         "_s_min_mm2": math.nan,

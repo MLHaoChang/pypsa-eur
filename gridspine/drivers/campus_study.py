@@ -206,7 +206,8 @@ from gridspine.static.campus_ratings import (
     choose_cable,
     choose_switchgear,
     join_flags,
-    thermal_current,
+    bus_thermal_currents,
+    cable_ith_ka,
 )
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.campus_taps import PCC_TAP_CONTROL  # noqa: F401  (re-exported: the backend's seam)
@@ -1093,13 +1094,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     short_circuit = pd.read_csv(_require(run_dir, SHORT_CIRCUIT_CSV))
     sg = choose_switchgear(short_circuit, lib, f_hz, criteria.margin, switchgear)
     lines = pd.read_csv(_require(run_dir, LF_LINE_CSV))
-    ith: dict[str, float] = {}   # per bus, the largest Ith over the clearing time; a bus with none is absent
-    for r in short_circuit.itertuples(index=False):
-        ikss, ip = pd.to_numeric(pd.Series([r.ikss_max_ka, r.ip_max_ka]), errors="coerce")
-        if not (math.isfinite(ikss) and math.isfinite(ip)):
-            continue                                # not evaluated there: never 0, never nan-poisoned
-        x = thermal_current(float(ikss), float(ip), f_hz, cables.t_clear_s, switchgear.n)
-        ith[str(r.bus)] = max(x, ith.get(str(r.bus), x))
+    ith = bus_thermal_currents(short_circuit, f_hz, cables.t_clear_s, switchgear.n)
     names = net.bus["name"].astype(str)
     rows = []
     for i, ln in net.line.iterrows():
@@ -1114,8 +1109,7 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
                          "governing": "no load flow reached this cable", "flag": "not_rated"})
             continue
         top = mine.loc[mine["i_ka"].idxmax()]
-        # the larger end governs; either end unknown leaves the withstand not evaluated
-        ith_ka = max(ith[fb], ith[tb]) if fb in ith and tb in ith else math.nan
+        ith_ka = cable_ith_ka(ith, fb, tb)
         c = choose_cable(lib, vn_kv=row["vn_kv"], length_km=row["length_km"], i_ka=float(top.i_ka), ith_ka=ith_ka,
                          margin=criteria.margin, a=cables, f_hz=f_hz)
         flag = ("no_library_cable" if c["chosen_id"] is None

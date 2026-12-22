@@ -465,6 +465,7 @@ class _Problem:
         self.skip = state.skip_buses
         self.needs = [n for n in state.needs if n.kind in ("transformer", "reactive", "cable", "switchgear")]
         self.not_judged = state.not_judged
+        self.cables = state.cables
         self.groups = {f"{n.target['hv_bus']}/{n.target['lv_bus']}" for n in self.needs if n.kind == "transformer"}
         # the inverters each hour may use, with their P (campus_reactive's rule)
         units = base.units
@@ -485,7 +486,7 @@ class _Problem:
         """The open candidates of every need, pruned by the upper bound."""
         self.options, self.by_need, self.x0, self.c8_labels = [], [], [], []
         for j, need in enumerate(self.needs):
-            cands = open_candidates(need, self.library, self.lib_by_id, self.criteria, self.f_hz)
+            cands = open_candidates(need, self.library, self.lib_by_id, self.criteria, self.f_hz, self.cables)
             want = c8_choice_items[j]
             self.c8_labels.append(need.choice.label if want is not None else "as described")
             cur = next((i for i, c in enumerate(cands) if (c.items, c.existing, c.keep) == want), None)
@@ -528,7 +529,7 @@ class _Problem:
 
     def realise(self, point):
         needs = [dataclasses.replace(n, pos=self.options[k].pos) for n, k in zip(self.needs, point.choice)]
-        spec, added = _apply(self.spec0, needs, self.lib_by_id)
+        spec, added = _apply(self.spec0, needs, self.lib_by_id, self.cables)
         return needs, spec, added
 
     def setpoints(self, point, spec, added):
@@ -581,7 +582,8 @@ class _Problem:
         if flows_only:
             return _Eval(point, spec, added, study, converged, g, {}, math.nan, None, False, [], ref_r)
         compliance = _compliance(study, self.req, self.profile) if converged else None
-        fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria, self.not_judged)
+        fails = ([f for f in _failures(study, compliance, needs, self.req, self.criteria, self.not_judged,
+                                         self.lib_by_id, self.cables)
                   if f[1] != "switchgear" or f[0].split(" ", 1)[1] not in self.skip] if converged
                  else [(None, "load_flow", "the re-solve did not converge", 0)])
         return _Eval(point, spec, added, study, converged, g, self._sens if linearise else {},
@@ -652,6 +654,9 @@ class _Problem:
         smallest = _smallest(group_of, rating)
         cap = {str(net.line.at[i, "name"]): float(net.line.at[i, "max_i_ka"]) * float(net.line.at[i, "df"])
                * float(net.line.at[i, "parallel"]) for i in net.line.index}
+        for need in self.needs:                 # a bought cable keeps the sizing margin, as in the equipment schedule
+            if need.kind == "cable":
+                cap[need.target["cable"]] /= 1 + self.criteria.margin
         pcc_bus = name_bus[int(net.ext_grid["bus"].iloc[0])]
         kv = dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float)))
         own = self.profile.get("campus_voltage")
