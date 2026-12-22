@@ -1,6 +1,6 @@
 # Every ready-made example starts 'Not ready to run' because it has no site location
 
-Status: needs-triage
+Status: needs-triage (rechecked 2026-12-22: still there)
 Severity: minor
 Area: microgrid (e2e walkthrough 2026-12-09)
 

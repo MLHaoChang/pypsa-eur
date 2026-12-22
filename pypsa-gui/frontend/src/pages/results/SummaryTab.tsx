@@ -359,7 +359,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             <>
               {!inStrip('system_cost') && <Headline value={totalCostWords(c.total).value}
                 sub={[`total system cost ${totalCostBasis(multiPeriod && c.period == null)}`, totalCostWords(c.total).note].filter(Boolean).join(' ')} />}
-              <Line label={COST_WORDS.capital} value={fmtCurrency(c.capital)} />
+              {/* Over the horizon this is the periods' sum, never a yearly figure. */}
+              <Line label={multiPeriod && c.period == null ? 'Capital cost, all periods' : COST_WORDS.capital} value={fmtCurrency(c.capital)} />
               <Line label="Operating cost" value={fmtCurrency(c.operating)} />
               {/* Horizon only (new build is not split per period). A null on
                   the horizon is a failed expansion compute: it reads as

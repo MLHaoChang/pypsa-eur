@@ -128,11 +128,14 @@ function horizonYearsOf(report: ReturnType<typeof useHubReport>): number | null 
   return typeof h === 'number' ? h : null
 }
 
-/** The study's likely range for the shortfall (`certification.lole_ci`), when it gave one. */
+/** The study's likely range for the shortfall in h/yr, when it gave one: `certification.lole_ci` is in hours
+ *  over the modelled horizon, and the figure it sits beside is per year. */
 export function loleCi(report: ReturnType<typeof useHubReport>): [number, number] | null {
   const ci = (report?.sections?.certification?.payload as { lole_ci?: unknown } | undefined)?.lole_ci
+  const years = horizonYearsOf(report) ?? 1
+  if (!(years > 0)) return null
   return Array.isArray(ci) && ci.length === 2 && ci.every(v => typeof v === 'number' && Number.isFinite(v))
-    ? [ci[0] as number, ci[1] as number] : null
+    ? [(ci[0] as number) / years, (ci[1] as number) / years] : null
 }
 
 export function ResultsCard() {
