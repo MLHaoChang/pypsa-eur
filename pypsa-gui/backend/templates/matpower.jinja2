@@ -11,13 +11,13 @@ mpc.baseMVA = {{ baseMVA }};
 %% bus data
 %%  bus_i  type  Pd     Qd     Gs  Bs  area  Vm   Va  baseKV       zone  Vmax  Vmin
 mpc.bus = [
-{% for b in buses %}	{{ b.bus_i }}  {{ b.type }}  {{ b.Pd }}  {{ b.Qd }}  {{ b.Gs }}  {{ b.Bs }}  1  1.0  0  {{ b.baseKV }}  1  1.1  0.9;
+{% for b in buses %}	{{ b.bus_i }}  {{ b.type }}  {{ b.Pd }}  {{ b.Qd }}  {{ b.Gs }}  {{ b.Bs }}  1  {{ b.Vm }}  0  {{ b.baseKV }}  1  1.1  0.9;
 {% endfor %}];
 
 %% generator data
 %%  bus  Pg  Qg  Qmax  Qmin  Vg    mBase  status  Pmax       Pmin
 mpc.gen = [
-{% for g in gens %}	{{ g.bus_i }}  {{ g.Pg }}  0  999  -999  1.0  100  {{ g.status }}  {{ g.Pmax }}  {{ g.Pmin }};
+{% for g in gens %}	{{ g.bus_i }}  {{ g.Pg }}  0  999  -999  {{ g.Vg }}  100  {{ g.status }}  {{ g.Pmax }}  {{ g.Pmin }};
 {% endfor %}];
 
 %% branch data

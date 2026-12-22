@@ -23,13 +23,11 @@ def _flow(n):
 
 
 def _back(n):
-    """``n`` exported and read back, with what the file does not hold set again: injections and controls."""
+    """``n`` exported and read back, with what the file does not hold set again: what each generator gives."""
     m = pypsa.Network()
     io_router._parse_matpower(m, io_router._matpower_text(n))
     m.generators["p_set"] = n.generators["p_set"].fillna(0.0).to_numpy()
     m.generators["q_set"] = n.generators["q_set"].fillna(0.0).to_numpy()
-    m.generators["control"] = n.generators["control"].to_numpy()
-    m.buses["v_mag_pu_set"] = n.buses["v_mag_pu_set"].to_numpy()
     return m
 
 
@@ -75,6 +73,101 @@ def test_a_transformer_comes_back_with_the_same_flow(transformer):
     assert own == pytest.approx(n.transformers_t.p0.iloc[0, 0], abs=0.1)
     if "g" not in transformer and "type" not in transformer:
         assert own == pytest.approx(n.transformers_t.p0.iloc[0, 0], abs=1e-6)
+
+
+def _voltages():
+    """``_pair`` with a second generator, set voltages, and a load and a generator that are off."""
+    n = _pair()
+    n.buses["v_mag_pu_set"] = [1.05, 1.0, 1.0, 1.03]
+    n.add("Generator", "g2", bus="end", control="PV", p_nom=30, p_set=5.0)
+    n.add("Generator", "off", bus="hv", control="PV", p_nom=50, active=False)
+    n.add("Load", "off", bus="mv", p_set=7.0, q_set=2.0, active=False)
+    return n
+
+
+def test_set_voltages_controls_and_what_is_off_come_back():
+    n = _voltages()
+    m = _back(n)
+    assert m.buses["v_mag_pu_set"].tolist() == [1.05, 1.0, 1.0, 1.03]
+    assert m.generators["control"].tolist() == ["Slack", "PV", "PQ"]
+    assert m.generators["active"].tolist() == [True, True, False]
+    assert m.loads["p_set"].tolist() == [12.0]
+    # A generator that is off holds no voltage; PyPSA's flow still lets it, so it is taken out here.
+    n.remove("Generator", "off")
+    before = _flow(n)
+    assert np.abs(before[[0, 3]]) == pytest.approx([1.05, 1.03])
+    np.testing.assert_allclose(_flow(m), before, atol=1e-6)
+
+
+def _types(n):
+    from harness.outcomes import _matpower_bus_types
+
+    return _matpower_bus_types(io_router._matpower_text(n))
+
+
+def test_the_reference_bus_is_there_before_any_flow():
+    n = build_ieee14()
+    assert set(n.buses["control"]) == {"PQ"}  # as built: PyPSA fills it in a flow
+    assert _types(n) == [3, 2, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1]
+
+
+def test_every_connected_part_with_a_generator_has_one_reference():
+    n = _voltages()
+    n.generators.loc["g2", "control"] = "Slack"
+    assert _types(n) == [3, 1, 1, 2]  # one part: the second Slack holds its voltage
+    n.lines.loc["cable", "active"] = False
+    assert _types(n) == [3, 1, 1, 3]
+    n.generators["control"] = "PQ"
+    assert _types(n) == [3, 1, 1, 3]  # none is set: the first one of the part
+    n.generators.loc["g", "active"] = False
+    assert _types(n) == [1, 1, 1, 3]  # a part with no generator on has none
+
+
+def test_the_chats_check_sees_a_lost_voltage_control_or_state():
+    from harness.outcomes import _matpower_holds
+
+    n = _voltages()
+    text = io_router._matpower_text(n)
+
+    def holds(text):
+        m = pypsa.Network()
+        io_router._parse_matpower(m, text)
+        return _matpower_holds(n, m, text)
+
+    assert holds(text) is True
+    grid, off = (
+        "\t1  50.0  0  999  -999  1.05  100  1  ",
+        "\t2  25.0  0  999  -999  1.0  100  0  ",
+    )
+    end = "\t4  1  0.0"
+    for old, new in (
+        (grid, grid.replace("1.05", "1.0")),
+        (off, off.replace("100  0  ", "100  1  ")),
+        ("\t1  3  ", "\t1  2  "),
+        ("\t4  2  ", end[:6]),
+        ("  1  1.0  0  20.0", "  1  1.01  0  20.0"),
+    ):
+        assert text.count(old) >= 1, old
+        assert holds(text.replace(old, new, 1)) is False, new
+
+
+def test_several_generators_at_the_reference_bus_give_one_slack():
+    m = pypsa.Network()
+    io_router._parse_matpower(
+        m,
+        """mpc.bus = [
+ 1 3 0 0 0 0 1 1.0 0 110 1 1.1 0.9;
+ 2 2 0 0 0 0 1 1.0 0 110 1 1.1 0.9;
+];
+mpc.gen = [
+ 1 0 0 9 -9 1.02 100 0 10 0;
+ 1 0 0 9 -9 1.04 100 1 10 0;
+ 1 0 0 9 -9 1.04 100 1 10 0;
+ 2 0 0 9 -9 1.01 100 1 10 0;
+];""",
+    )
+    assert m.generators["control"].tolist() == ["PQ", "Slack", "PV", "PV"]
+    assert m.buses["v_mag_pu_set"].tolist() == [1.04, 1.01]
 
 
 def test_the_14_bus_template_comes_back_in_one_piece():
@@ -322,3 +415,17 @@ def test_a_tap_ratio_of_zero_is_one_as_in_pypsas_flow():
     io_router._parse_matpower(m, io_router._matpower_text(_pair(tap_ratio=0.0)))
     assert m.transformers.at["transformer_1", "tap_ratio"] == 1.0
     assert m.lines.shape[0] == 2
+
+
+def test_set_voltages_given_by_the_hour_are_those_of_the_files_hour():
+    from harness.outcomes import _matpower_holds
+
+    n = _pair()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.loads_t.p_set["d"] = [12.0, 6.0]
+    n.buses_t.v_mag_pu_set["grid"] = [1.04, 1.01]
+    for at, volts in zip(n.snapshots, (1.04, 1.01)):
+        text, m = io_router._matpower_text(n, at), pypsa.Network()
+        io_router._parse_matpower(m, text)
+        assert m.buses["v_mag_pu_set"].iloc[0] == volts
+        assert _matpower_holds(n, m, text) is True

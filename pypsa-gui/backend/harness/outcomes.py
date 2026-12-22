@@ -1960,6 +1960,26 @@ def _matpower_bus_types(text: str) -> list[int]:
     return [int(float(row[1])) for row in rows if row]
 
 
+def _want_bus_types(gens, circuits, buses) -> list[int]:
+    """The bus types of the generators that are on: in each part of the network
+    joined by circuits that are on, the bus of the first Slack generator (or the
+    first of any) is the reference, and the other Slack and PV ones hold a voltage."""
+    import networkx as nx
+
+    graph = nx.Graph()
+    graph.add_nodes_from(buses)
+    graph.add_edges_from(
+        row[:2] for rows in circuits.values() for row in rows if row[-1]
+    )
+    out = dict.fromkeys(buses, 1)
+    for part in nx.connected_components(graph):
+        own = [(g.bus, g.control) for g in gens.itertuples() if g.bus in part]
+        out |= {bus: 2 for bus, control in own if control in ("PV", "Slack")}
+        if own:
+            out[next((b for b, c in own if c == "Slack"), own[0][0])] = 3
+    return [out[bus] for bus in buses]
+
+
 def _transformer_without_size(live):
     """Which transformers have neither a size nor a type that gives one: MATPOWER
     cannot hold them, since their impedance is per unit of that size."""
@@ -2050,13 +2070,11 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
         for bus in buses:
             if not same(
                 parsed.buses.at[name[bus], "v_nom"], live.buses.at[bus, "v_nom"]
+            ) or not same(
+                parsed.buses.at[name[bus], "v_mag_pu_set"],
+                value("Bus", "v_mag_pu_set")[bus],
             ):
                 return False
-        types = [
-            _MATPOWER_BUS_TYPE.get(live.buses.at[bus, "control"], 1) for bus in buses
-        ]
-        if _matpower_bus_types(text) != types:
-            return False
         # Demand sits on the bus: one load per bus with any, the sums of those on.
         want = {}
         for i, bus in enumerate(buses):
@@ -2108,6 +2126,15 @@ def _matpower_holds(live, parsed, text: str) -> bool | _Uncomparable:
             _branch_circuits(ours),
             _branch_circuits(theirs),
         )
+        types = _want_bus_types(now.generators[now.generators.active], want_c, buses)
+        if _matpower_bus_types(text) != types:
+            return False
+        # The controls that the parsed network has at each bus say the same.
+        for bus, kind in zip(buses, types, strict=True):
+            on = parsed.generators[parsed.generators.active]
+            read = on.control[on.bus == name[bus]].map(_MATPOWER_BUS_TYPE)
+            if max(read, default=1) != kind:
+                return False
         if not all(
             rounded(b, a)
             for a, b in zip(
