@@ -107,3 +107,8 @@ W5c. The third test asserts the whole outcome: which earlier record is cited or 
 W5d. A window whose snapshot is missing from the 07 manifest's `schedule` gets its own reason, not "07 load differs from 06". A snapshot that appears twice is refused by name. Neither ever falls back to the index.
 W5e. Match the snapshot with its period on a staged network, since the same hour exists in each period; add that test.
 W5f. If other code pairs 06 and 07 by index (you say the inherited code did), check whether it is on master. If it is, file it with a repro or fix it here if it is the same function.
+
+### PR-2 builder's notes on W5e and W5f, 2026-12-22
+
+- W5e: neither the 06 nor the 07 manifest holds an investment period. Both runs' windows lie on the first phase's year (`dc_load_profile._basis_snapshots`), whatever periods the network has, so the full time stamp is the whole key and there is no period to match. A test pairs the windows of a project whose saved network has two periods. An hour that either run holds twice is refused by name, so a run that ever held one hour per period could not be paired by accident.
+- W5f: `load_smoothing_view` on master pairs the two runs by index. It is filed with its figures as issue 86.
