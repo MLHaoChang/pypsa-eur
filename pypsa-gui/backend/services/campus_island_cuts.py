@@ -133,7 +133,7 @@ def get_cuts(project) -> dict:
 
     proposed = _proposed_rows(project)
     applicable = [r for r in proposed if r["applicable"]]
-    estimates, refused = {}, ""
+    estimates = {}
     if applicable:
         island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
         if island is not None:
@@ -141,25 +141,16 @@ def get_cuts(project) -> dict:
                 island["f_hz"] = campus_f_hz(project_registry.project_dir(project))
             except IslandRefusal as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            nc = ce._network(project)
-            try:
-                ce.checked_solve(project, nc)
-            except HTTPException as exc:
-                # The list stays (it is also the answer to taking a cut back); only the estimates go.
-                if not isinstance(exc.detail, dict):
-                    raise
-                refused = exc.detail["message"]
-            else:
-                with ce._netcdf_lock():
-                    n = ce.cs.load_solved_network(nc)
-                for rec, est in zip(applicable, cut_estimates(n, island, applicable)):
-                    estimates[id(rec)] = est
+            with ce._netcdf_lock():
+                n = ce.cs.load_solved_network(ce._network(project))
+            for rec, est in zip(applicable, cut_estimates(n, island, applicable)):
+                estimates[id(rec)] = est
     for rec in proposed:
         est = estimates.get(id(rec))
         rec.update(candidate=est["candidate"] if est else None,
                    added_mw=est["added_mw"] if est else None,
                    estimate=est["estimate"] if est else None,
-                   label=est["label"] if est else refused if rec["applicable"] else "")
+                   label=est["label"] if est else "")
     state = _state(project)
     out = {"limit": LIMIT, "max_trials": MAX_TRIALS, "proposed": proposed,
            "applied": state["cuts"], "trials": state["trials"]}

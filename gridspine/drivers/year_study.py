@@ -341,7 +341,7 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS, network_sha256
     a bundle made from it is traceable to the solve it came from.
 
     With `network_sha256`, the file the caller judged, a network saved since
-    then is refused (`SourceChanged`) before anything is written.
+    then is refused (`SourceChanged`) before any table is written.
     """
     src = Path(src)
     outdir = Path(outdir)
@@ -354,13 +354,14 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS, network_sha256
 
         stage = "dispatch"
         n = load_solved_network(src)
-        if network_sha256 is not None and _sha256(src) != network_sha256:
+        read_sha256 = _sha256(src)
+        if network_sha256 is not None and read_sha256 != network_sha256:
             raise SourceChanged("the source project was saved while the study was reading it; try again")
         dispatch, loads, commitment = tables_from_network(n, net, registry)
         _write_stage_tables(outdir, loads, dispatch)
         dispatch_source = {
             "network": str(src),
-            "network_sha256": _sha256(src),
+            "network_sha256": read_sha256,
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
             "commitment": commitment,
         }

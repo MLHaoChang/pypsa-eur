@@ -22,10 +22,12 @@ from fastapi import HTTPException
 from services.provenance_graph import runs
 from services.provenance_graph.runs import SavedRun
 
-#: Beside a study run's results: ``{state, reason, network, network_sha256}``.
+#: Beside a study run's results: ``{state, reason, network, network_sha256, solved}``.
 CHECK_FILE = "solve_check.json"
 #: A study whose source was used before this check existed.
 UNCHECKED = "its dispatch was taken before solves were checked"
+#: A study whose source network no longer exists, so its verdict cannot be checked again.
+GONE = "the project network its dispatch was made from is gone"
 
 
 def _whose(name: str) -> str:
@@ -90,6 +92,7 @@ def write_check(run_dir, run: SavedRun, network) -> None:
                 "reason": run.reason,
                 "network": str(network),
                 "network_sha256": run.network_sha256,
+                "solved": run.solved,
             }
         ),
     )
@@ -104,6 +107,22 @@ def read_check(run_dir) -> dict | None:
     return (
         data if isinstance(data, dict) and isinstance(data.get("state"), str) else None
     )
+
+
+def same_solve(check: dict, network) -> bool:
+    """Whether ``network`` still holds the solve a run's ``check`` recorded: the same file, or a file saved
+    again whose solve is current and was made from the same inputs (a finance edit)."""
+    if runs.file_sha256(network) == check.get("network_sha256"):
+        return True
+    if not check.get("solved"):
+        return False
+    try:
+        now = require(Path(network).parent)
+    except HTTPException as exc:
+        if exc.detail["error_kind"] == "saved_solve_moved":
+            raise
+        return False
+    return now.solved is not None and list(now.solved) == list(check["solved"])
 
 
 def sentence(exc: BaseException) -> str:

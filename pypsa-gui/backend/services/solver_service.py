@@ -1154,6 +1154,7 @@ def run_simulation(
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
                 # `_real_restore`; `*_nom_opt` is never stashed (a failed
                 # solve writes none, so the previous sizes stay).
+                _writes.remember_sizes()
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1233,6 +1234,7 @@ def run_simulation(
                     if _restore_done["v"]:
                         return
                     _real_restore()
+                    _writes.keep_sizes()
                     # Marked AFTER the restore, not before. The defensive second
                     # call in the KeyboardInterrupt handler exists for exactly
                     # one case — an interrupt landing mid-restore — and with the

@@ -11,6 +11,7 @@ and the real solver.
 
 import time
 import uuid
+from dataclasses import replace
 
 import pandas as pd
 import pypsa
@@ -22,10 +23,8 @@ from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
 from services import gridspine_service as gs
 from services import project_registry, saved_solve, solve_queue
-from services.dispatch_status import EDIT_KEPT_KEY
 from services.provenance_graph import runs
 from tests.test_campus_electrical_service import hub_network
-from tests.test_campus_island_service import project as island_hub  # noqa: F401 — fixture
 from tests.test_gridspine_network_source import (  # noqa: F401 — fixtures
     CONFIG,
     _solved_template_nc,
@@ -152,29 +151,6 @@ def test_a_draft_and_a_ratings_refresh_are_refused(client, hub):
     refused(lambda: ce.draft(hub, overwrite=True))
     refused(lambda: cic.refresh_ratings(hub))
     assert campus.read_bytes() == before
-
-
-def test_the_cuts_list_stays_and_its_estimates_go(island_hub, user_and_db):  # noqa: F811
-    from tests.test_campus_island_cuts import _propose, _row
-    from tests.test_campus_island_service import _config
-
-    ce.save_island(island_hub, _config())
-    _propose(
-        island_hub,
-        [_row(), _row(feasible=False, note="collapse: no grid-forming unit")],
-    )
-    assert cic.get_cuts(island_hub)["proposed"][0]["estimate"] is not None
-    nc = project_registry.project_dir(island_hub) / "network.nc"
-    n = pypsa.Network(str(nc))
-    n.generators_t.p = pd.DataFrame(
-        1.0, index=n.snapshots, columns=n.generators.index
-    )  # a kept dispatch
-    n.meta[EDIT_KEPT_KEY] = True
-    n.export_to_netcdf(str(nc))
-    cut, infeasible = cic.get_cuts(island_hub)["proposed"]
-    assert cut["estimate"] is None and cut["candidate"] is None and cut["applicable"]
-    assert "out of date" in cut["label"] and runs.CHANGED in cut["label"]
-    assert infeasible["label"] == ""
 
 
 def test_a_queued_campus_run_judges_the_solve_again_and_says_why_in_words(
@@ -410,6 +386,23 @@ def test_a_planning_study_is_refused_at_the_source_the_start_and_the_worker(
     assert saved_solve.read_check(run_dir)["state"] == "current"
     finished = {p.name: p.read_bytes() for p in run_dir.glob("*.csv")}
 
+    # A file saved again without an input edit is still the same solve.
+    nc = project_registry.project_dir(grid) / "network.nc"
+    n = pypsa.Network(str(nc))
+    n.meta["note"] = "saved again"
+    n.export_to_netcdf(str(nc))
+    # Resuming a study whose project is gone goes on, not verified.
+    away = nc.rename(nc.with_suffix(".away"))
+    resumed = replace(
+        gs.read_config(study), from_network=None, from_dispatch=str(run_dir)
+    )
+    found, _ = gs.check_dispatch_source(resumed, gs.gridspine_dir(study))
+    assert (found.state, found.reason) == ("unknown", saved_solve.GONE)
+    away.rename(nc)
+    assert (
+        gs.check_dispatch_source(resumed, gs.gridspine_dir(study))[0].state == "current"
+    )
+
     derate(client)
     save(client, "Grid")
     refused(lambda: gs.set_dispatch_source(db, study, source, user=user))
@@ -461,8 +454,9 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
     assert (found.state, found.reason) == ("unknown", saved_solve.UNCHECKED)
 
 
+@pytest.mark.parametrize("queued", [True, False])
 def test_a_network_saved_between_the_check_and_the_load_is_refused(
-    user_and_db, study, solved, monkeypatch
+    client, user_and_db, study, solved, monkeypatch, queued
 ):
     db, user = user_and_db
     gs.set_dispatch_source(db, study, {"from_project": solved.name}, user=user)
@@ -470,18 +464,19 @@ def test_a_network_saved_between_the_check_and_the_load_is_refused(
     real = gs.run_study
 
     def swap(*args, **kw):
-        n = pypsa.Network(str(nc))
-        n.generators["p_nom"] += 1.0
-        n.export_to_netcdf(str(nc))
+        shift(nc)
         return real(*args, **kw)
 
     monkeypatch.setattr(gs, "run_study", swap)
-    with pytest.raises(HTTPException) as err:
-        gs.run_pipeline(db, study, user, queued=False)
-    assert (
-        err.value.detail["error_kind"] == "saved_solve_moved"
-        and "Try again" in err.value.detail["message"]
-    )
+    if queued:
+        job = _ok(client.post(f"/api/gridspine/{study.name}/run"))
+        done = wait_job(client, job.get("id") or job["job_id"])
+        assert done["status"] == "failed"
+        assert done["error"].startswith("The study could not start: ") and done[
+            "error"
+        ].endswith("Try again.")
+    else:
+        moved(lambda: gs.run_pipeline(db, study, user, queued=False))
     assert not (gs.run_dir(study) / "dispatch.csv").exists()
 
 

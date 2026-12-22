@@ -27,7 +27,6 @@ Nothing here is derived from a stored path: the run directory is always
 `<project dir>/gridspine/run`, so a project that is copied, restored from a
 bundle or moved by a rename keeps working.
 """
-import hashlib
 import json
 import math
 import os
@@ -36,6 +35,7 @@ import shutil
 import tempfile
 import threading
 import zipfile
+from dataclasses import replace
 from datetime import datetime, UTC
 from pathlib import Path
 
@@ -232,8 +232,8 @@ def check_dispatch_source(config: StudyConfig, gs_dir, name: str = ""):
     dispatch or reads the client's tables. A 409 when that solve is out of date (`saved_solve.require`).
 
     A finished study's dispatch (`from_dispatch`) answers for the network it was made from: refused when that
-    study reads stale on it, or when the network its own check recorded has changed since (the only record of
-    it once a study resumes from its own directory); else its answer carries over."""
+    study reads stale on it. A study with no network of its own to compare (it resumed a dispatch) is refused
+    when the network its check recorded holds another solve now. Else its answer carries over."""
     if config.from_network is not None:
         nc = Path(config.from_network)
         if not nc.is_file():
@@ -245,24 +245,27 @@ def check_dispatch_source(config: StudyConfig, gs_dir, name: str = ""):
     changed = saved_solve.out_of_date(
         "", "the project network behind the chosen study changed after it ran",
         fix="Run that study again, then take its dispatch.")
-    if _normalized(src) != _normalized(Path(gs_dir) / "run") and (
-            "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", [])):
+    record, _reason = _read_run_record(src)
+    sources = record["sources"] if record is not None else {}
+    # The study's own stale check compares its network, unless this is that study resuming from its own folder.
+    compared = "from_network" in sources and _normalized(src) != _normalized(Path(gs_dir) / "run")
+    if compared and "from_network" in stage_status_for_dir(src.parent).get("stale_inputs", []):
         raise changed
     check = saved_solve.read_check(src)
     if check is not None:
         network = Path(str(check.get("network")))
-        if network.is_file() and _file_sha256(network) != check.get("network_sha256"):
-            raise changed
-        return SavedRun(check["state"], check.get("reason"), str(check.get("network_sha256"))), network
-    record, _reason = _read_run_record(src)
-    if record is not None and not {"from_network", "from_dispatch"} & set(record["sources"]):
+        solved = check.get("solved")
+        found = SavedRun(check["state"], check.get("reason"), str(check.get("network_sha256")),
+                         tuple(solved) if solved else None)
+        if network.is_file():
+            if not compared and not saved_solve.same_solve(check, network):
+                raise changed
+        elif found.state == "current":
+            found = replace(found, state="unknown", reason=saved_solve.GONE)
+        return found, network
+    if record is not None and not {"from_network", "from_dispatch"} & set(sources):
         return None  # that study solved its own dispatch, or read a client's tables
     return SavedRun("unknown", saved_solve.UNCHECKED, ""), src
-
-
-def _file_sha256(path: Path) -> str:
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def stage_status_for_dir(gs_dir) -> dict:

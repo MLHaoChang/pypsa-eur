@@ -49,7 +49,7 @@ def rewrite(project, *, drop_record=False, meta=None, condition=None):
     d = project_registry.project_dir(project)
     n = pypsa.Network(str(d / "network.nc"))
     if drop_record:
-        for key in partial_dispatch._FINGERPRINTS:
+        for key in partial_dispatch.FINGERPRINTS:
             assert n.meta.pop(key), key
     n.meta.update(meta or {})
     n.export_to_netcdf(str(d / "network.nc"))
@@ -227,27 +227,32 @@ def test_an_operational_rolling_solve_that_fails_part_way(client, hub, row):
     assert judged(row).reason == runs.PARTIAL
 
 
-def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
-    set_series(client, [40.0] * 6 + [55.0] * 6)
-    assert solve(client, **ROLLING)["condition"] == "optimal"
-    save(client)
-
-    set_pv(client, 10.0)
+def abort_between_windows(client, monkeypatch):
+    """A rolling solve the user aborts once window 1 is written and window 2 is solved but not written."""
     real, writes, between = partial_dispatch.note_write, [], threading.Event()
 
     def note_write(n):
         real(n)
         writes.append(1)
-        if len(writes) == 2:  # window 1 is written, window 2 is solved but not
+        if len(writes) == 2:
             between.set()
             for _ in range(2000):
                 time.sleep(0.01)
 
-    monkeypatch.setattr(partial_dispatch, "note_write", note_write)
-    _ok(client.post("/api/simulation/run", json={}))
-    assert between.wait(30)
-    assert _ok(client.post("/api/simulation/abort"))["cleanup_complete"]
-    monkeypatch.setattr(partial_dispatch, "note_write", real)
+    with monkeypatch.context() as m:
+        m.setattr(partial_dispatch, "note_write", note_write)
+        _ok(client.put("/api/simulation/solver_config", json=ROLLING))
+        _ok(client.post("/api/simulation/run", json={}))
+        assert between.wait(60)
+        assert _ok(client.post("/api/simulation/abort"))["cleanup_complete"]
+
+
+def test_an_abort_between_two_windows(client, hub, row, monkeypatch):
+    set_series(client, [40.0] * 6 + [55.0] * 6)
+    assert solve(client, **ROLLING)["condition"] == "optimal"
+    save(client)
+    set_pv(client, 10.0)
+    abort_between_windows(client, monkeypatch)
     set_pv(client, 20.0)
     save(client)
     assert judged(row).reason == runs.PARTIAL
@@ -273,8 +278,100 @@ def test_a_myopic_solve_that_fails_in_its_second_period(
     assert judged(row).reason == runs.PARTIAL
 
 
-def test_a_rolling_solve_keeps_the_storage_initial_state(client, hub):
-    assert solve(client, **ROLLING)["condition"] == "optimal"
+@pytest.fixture
+def stored_hub(client, install_network, tmp_projects_dir, row):
+    """The hub with a store and initial states above zero, saved."""
+    n = hub_network(solved=False, priced=True)
+    n.storage_units["state_of_charge_initial"] = 7.0
+    n.add("Store", "tank", bus="mv", e_nom=20.0, e_initial=5.0)
+    n.loads_t.p_set["dc_load"] = [40.0] * 6 + [55.0] * 6
+    install_network(n)
     save(client)
-    n = pypsa.Network(str(project_registry.project_dir(hub) / "network.nc"))
-    assert n.storage_units.at["bess", "state_of_charge_initial"] == 0.0
+    return n.copy()
+
+
+def initial_state(client, row):
+    save(client)
+    n = pypsa.Network(str(project_registry.project_dir(row()) / "network.nc"))
+    return n.storage_units.at["bess", "state_of_charge_initial"], n.stores.at[
+        "tank", "e_initial"
+    ]
+
+
+def test_a_rolling_solve_keeps_the_initial_state_and_pypsas_dispatch(
+    client, stored_hub, row
+):
+    assert solve(client, **ROLLING)["condition"] == "optimal"
+    assert initial_state(client, row) == (7.0, 5.0)
+    assert judged(row).state == "current"
+    saved = pypsa.Network(str(project_registry.project_dir(row()) / "network.nc"))
+    stored_hub.optimize.optimize_with_rolling_horizon(
+        horizon=6, overlap=0, solver_name="highs"
+    )
+    assert stored_hub.storage_units.at["bess", "state_of_charge_initial"] != 7.0, (
+        "PyPSA leaves window 2's start"
+    )
+    pd.testing.assert_series_equal(
+        saved.generators_t.p["grid_supply"],
+        stored_hub.generators_t.p["grid_supply"],
+        check_freq=False,
+    )
+
+
+def test_an_aborted_rolling_solve_keeps_the_initial_state(
+    client, stored_hub, row, monkeypatch
+):
+    abort_between_windows(client, monkeypatch)
+    assert initial_state(client, row) == (7.0, 5.0)
+
+
+# ── a failed solve that wrote nothing leaves the kept results as they were ──
+
+
+def test_a_failed_solve_keeps_the_vintage_sizes(
+    client, install_network, tmp_projects_dir, row
+):
+    """Undoing the vintages sums them into the parent's size, solved or not."""
+    n = hub_network(solved=False, priced=True)
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2035], n.snapshots]))
+    n.investment_periods = [2030, 2035]
+    n.generators.loc["pv", ["p_nom_extendable", "capital_cost", "lifetime"]] = [
+        True,
+        1.0,
+        20.0,
+    ]
+    n.generators.loc["pv", ["p_nom", "p_nom_max"]] = [0.0, 100.0]
+    n.meta["vintage_bounds"] = {
+        "Generator": {"pv": {"2030": {"p_nom_min": 80.0, "p_nom_max": 100.0}}}
+    }
+    install_network(n)
+    save(client)
+    assert solve(client, multi_investment_periods=True)["condition"] == "optimal"
+    save(client)
+
+    def sizes():
+        n = pypsa.Network(str(project_registry.project_dir(row()) / "network.nc"))
+        return n.generators.at["pv", "p_nom_opt"], n.meta["vintage_results"]
+
+    before = sizes()
+    assert before[0] >= 80.0
+    set_load(client, 5000.0)
+    assert solve(client)["condition"] != "optimal"
+    set_load(client, 40.0)
+    save(client)
+    assert judged(row).state == "current"
+    assert sizes() == before
+
+
+def test_a_failed_solve_does_not_rescale_the_kept_prices(client, hub, row):
+    assert solve(client, user_objective_scale=10.0)["condition"] == "optimal"
+    save(client)
+    nc = project_registry.project_dir(hub) / "network.nc"
+    before = pypsa.Network(str(nc)).buses_t.marginal_price
+    assert before.to_numpy().any()
+    set_load(client, 95.0)
+    assert solve(client)["condition"] != "optimal"
+    set_load(client, 40.0)
+    save(client)
+    assert judged(row).state == "current"
+    pd.testing.assert_frame_equal(pypsa.Network(str(nc)).buses_t.marginal_price, before)

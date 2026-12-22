@@ -16,6 +16,7 @@ import math
 import pandas as pd
 import pypsa  # noqa: F401 — resolves the `"pypsa.Network"` annotations below
 
+from services.solver import partial_dispatch
 from services.solver.runtime import _safe_log
 
 
@@ -784,6 +785,8 @@ def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None) -> 
         pass
     if not _math.isfinite(scale_f) or scale_f <= 0.0 or abs(scale_f - 1.0) < 1e-12:
         return
+    if partial_dispatch.nothing_written(network):
+        return  # the prices and duals are the last solve's, already in EUR
 
     inv = 1.0 / scale_f
 

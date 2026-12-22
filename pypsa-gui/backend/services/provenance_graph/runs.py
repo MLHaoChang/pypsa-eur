@@ -29,7 +29,7 @@ import hashlib
 import threading
 import weakref
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Callable
 
 from services.provenance_graph import pins
@@ -38,8 +38,7 @@ from services.solver import partial_dispatch
 
 KINDS = ("optimisation", "study", "loadflow")
 
-_SOLVED = "assistant_solve_input_fingerprint"
-_SOLVED_EXACT = "assistant_solve_exact_input_fingerprint"
+_SOLVED, _SOLVED_EXACT = partial_dispatch.FINGERPRINTS
 
 
 def results_id(kind: str) -> str:
@@ -590,17 +589,27 @@ UNREADABLE = "the project's inputs could not be checked against the solve"
 UNRECORDED = "the project file does not record which inputs its results were solved from"
 
 # Conditions that end a solve with a result: a success, or a limit reached with an incumbent.
-_WITH_RESULT = ("optimal", "ok", "lopf+ac_pf", "ac_pf", "time_limit", "iteration_limit", "suboptimal")
+_WITH_RESULT = (
+    "optimal", "ok", "lopf+ac_pf", "ac_pf",
+    "time_limit", "iteration_limit", "terminated_by_limit", "suboptimal", "imprecise",
+)
 
 
 @dataclass(frozen=True)
 class SavedRun:
     """Whether a saved project's dispatch matches its saved inputs. `state`: none (no dispatch), current,
-    out_of_date, or unknown (nothing recorded to compare with). `network_sha256` is the `network.nc` judged."""
+    out_of_date, or unknown (nothing recorded to compare with). `network_sha256` is the `network.nc` judged,
+    `solved` the input fingerprints its solve recorded."""
 
-    state: str
+    state: Literal["none", "current", "out_of_date", "unknown"]
     reason: str | None
     network_sha256: str
+    solved: tuple[str, str] | None = None
+
+
+def file_sha256(path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def saved_run_state(project_dir, name: str) -> SavedRun:
@@ -612,8 +621,7 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     from services.user_timeseries import _reapply_user_ts_to_network
 
     before = ics._saved_stamp(project_dir)
-    with open(f"{project_dir}/network.nc", "rb") as f:
-        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    sha = file_sha256(f"{project_dir}/network.nc")
     ctx = ics._load_saved(str(project_dir), name)
     if ics._saved_stamp(project_dir) != before:
         raise ics.StepStale("the saved project was being saved while it was read: run again")
@@ -645,7 +653,7 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
         return out(UNREADABLE)
     if results_verdicts(r)["optimisation"].state != "fresh":
         return out(CHANGED)
-    return SavedRun("current", None, sha)
+    return SavedRun("current", None, sha, r.solved)
 
 
 def kept_run_withheld(n) -> bool:
