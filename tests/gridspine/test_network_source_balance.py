@@ -704,6 +704,13 @@ def test_a_growth_factor_of_zero_is_refused_as_one(grid, grown):
         tables_from_network(grown, *grid)
 
 
+def test_five_notes_are_all_there_is_to_say(grid, grown):
+    for i, name in enumerate(grown.loads.index[:4]):
+        grown.loads_t.p_set.loc[[2040], name] *= 1.3 + i / 10
+    notes = tables_from_network(grown, *grid)[2]["notes"]
+    assert len(notes) == 5 and not any("more group" in note for note in notes)
+
+
 def test_a_small_growth_is_named_with_its_digits(grid, grown):
     grown.loads_t.p.loc[[2040]] /= 1.2 / 1.00002
     grown.generators_t.p.loc[[2040]] /= 1.2 / 1.00002
