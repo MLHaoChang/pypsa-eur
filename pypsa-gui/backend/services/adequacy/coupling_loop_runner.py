@@ -458,7 +458,7 @@ def start_coupling_loop(
         metrics = site_shortfall.sample(
             site, draws=draws, seed=seed, max_draws=draws, stop_event=None
         )
-        metrics = {**metrics, "withheld": site_shortfall.groups_left_out(record)
+        metrics = {**metrics, "withheld": site_shortfall.left_out_inputs(record)
                    or site_shortfall.withheld(site, metrics, target)}
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
@@ -737,7 +737,7 @@ def start_coupling_loop(
                 err = str(exc)
         finally:
             status = (res or {}).get("status") or "failed"
-            if held := site_shortfall.not_shown(site, status, target):
+            if held := site_shortfall.not_shown(site, record, status, target):
                 status = "not_confident"
             eps_star = (res or {}).get("eps_star")
             try:

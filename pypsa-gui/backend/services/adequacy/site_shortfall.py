@@ -26,6 +26,7 @@ from services.adequacy.scope_statements import (
     no_rate_text,
     not_started_text,
     supply_not_counted_text,
+    supply_not_sized_text,
 )
 
 
@@ -62,7 +63,17 @@ FEED_NOT_COUNTED = "feeder_not_counted"
 GROUPS = "common_cause"
 GROUPS_LEFT_OUT_TEXT = (
     "This project has common-cause groups, and this search does not count them. The "
-    "Monte Carlo run on the Reliability tab does."
+    "Monte Carlo run on the Reliability tab does: enter this plan's sizes and run it."
+)
+#: ... where the search found no plan
+GROUPS_NO_PLAN_TEXT = (
+    "This project has common-cause groups, and this search does not count them. They "
+    "can also lower the expected shortfall, so a plan may still reach the goal."
+)
+#: ... and for one with maintenance windows, which only take capacity away.
+MAINTENANCE = "maintenance"
+WINDOWS_LEFT_OUT_TEXT = GROUPS_LEFT_OUT_TEXT.replace(
+    "common-cause groups", "maintenance windows"
 )
 ONE_SIDED_TEXT = (
     "The outages of the grid's own units are not counted, because this project "
@@ -203,16 +214,17 @@ def screened(site: SampledSite, metrics: dict) -> dict:
     return res
 
 
-def _uncounted_supply(site: SampledSite, target_h: float, pockets) -> list[tuple]:
-    """``(feeders, names)`` for each of ``pockets`` whose feeders alone are above
-    the goal and behind which a loop may build supply that no figure counts."""
+def _supply_behind(site: SampledSite, target_h: float, pockets, *, counted: bool):
+    """``[(feeders, names)]`` for each of ``pockets`` whose feeders alone are above
+    the goal and behind which a loop may build supply that the figures count, or
+    that none does."""
     drawn = {str(x.name) for x in (*site.inputs.units, *site.inputs.storage)}
     out = []
     for p in pockets:
         # Behind a sampled feeder the draws run on the supply they carry.
-        counted = drawn if p.sampled else set()
+        known = drawn if p.sampled else set()
         built = [x for bus in p.pocket_buses for x in site.to_build.get(bus, ())
-                 if x not in counted]  # fmt: skip
+                 if (x in known) == counted]  # fmt: skip
         hours, _ = cf.pocket_terms([p], np.asarray(site.inputs.weights, dtype=float))
         if built and hours > target_h:
             out.append((sorted({*p.feeders, *p.no_data}), built))
@@ -232,14 +244,17 @@ def out_of_reach(site: SampledSite, target_h: float | None) -> dict | None:
     if barred:
         return {"error_kind": FEED_NOT_COUNTED, "message": not_started_text(barred)}
     # Every plan of the search would read the same hours for a pocket not sampled.
-    same = _uncounted_supply(site, target_h, [p for p in site.pockets if not p.sampled])
+    unsampled = [p for p in site.pockets if not p.sampled]
+    same = _supply_behind(site, target_h, unsampled, counted=False)
     if same:
         said = supply_not_counted_text(same)
         return {
             "error_kind": FEED_NOT_COUNTED,
             "message": f"The loop did not start: {said[0].lower()}{said[1:]}",
         }
-    rows = [r for r in site.feeders if not site.to_build.keys() & set(r["pocket_buses"])]
+    rows = [
+        r for r in site.feeders if not site.to_build.keys() & set(r["pocket_buses"])
+    ]
     chained = [r for r in rows if r.get("chained") and not r.get("no_load")]
     fed = {f for r in rows for f in r["feeders"]}
     fixed = [p for p in site.pockets
@@ -272,20 +287,34 @@ def loop_note(site: SampledSite, status: str, target_h: float) -> str:
     return f" {note}" if note else ""
 
 
-def not_shown(site: SampledSite, status: str, target_h: float) -> dict | None:
-    """Why a loop that ended ``unreachable`` proves nothing: behind a feeder whose
+def not_shown(site: SampledSite, record: dict, status: str, target_h: float) -> dict | None:  # fmt: skip
+    """Why a loop that ended ``unreachable`` proves nothing. Behind a feeder whose
     hours alone are above the goal it may build supply that the check does not
-    count. ``{"reason", "names", "text"}`` as ``withheld``, or None. The record
-    then reads ``not_confident``."""
+    count, or that it counts but never sizes for the feeder; or the project's
+    common-cause groups are left out, which can also lower the hours, since a
+    unit's own share of its outages falls. ``withheld``'s dict with
+    ``found_no_plan``, or None. The record then reads ``not_confident``."""
     if status != "unreachable":
         return None
-    over = _uncounted_supply(site, target_h, site.pockets)
-    if not over:
+    for counted, reason, say in (
+        (False, "supply_not_counted", supply_not_counted_text),
+        (True, "supply_not_sized", supply_not_sized_text),
+    ):
+        if over := _supply_behind(site, target_h, site.pockets, counted=counted):
+            names = [f for feeders, _ in over for f in feeders]
+            return {
+                "reason": reason,
+                "names": names,
+                "text": say(over),
+                "found_no_plan": True,
+            }
+    if not record.get("common_cause_note"):
         return None
     return {
-        "reason": "supply_not_counted",
-        "names": [f for feeders, _ in over for f in feeders],
-        "text": supply_not_counted_text(over),
+        "reason": GROUPS,
+        "names": [],
+        "text": GROUPS_NO_PLAN_TEXT,
+        "found_no_plan": True,
     }
 
 
@@ -296,12 +325,16 @@ def beside(site: SampledSite, status: str) -> dict:
     return {"not_counted": note} if note else {}
 
 
-def groups_left_out(record: dict) -> dict | None:
-    """``withheld`` for a loop on a project with stored common-cause groups, which
-    neither loop models yet (E4-22)."""
-    if not record.get("common_cause_note"):
-        return None
-    return {"reason": GROUPS, "names": [], "text": GROUPS_LEFT_OUT_TEXT}
+def left_out_inputs(record: dict) -> dict | None:
+    """``withheld`` for a loop on a project with stored common-cause groups or
+    maintenance windows, which neither loop models yet (E4-22)."""
+    for key, reason, text in (
+        ("common_cause_note", GROUPS, GROUPS_LEFT_OUT_TEXT),
+        ("maintenance_note", MAINTENANCE, WINDOWS_LEFT_OUT_TEXT),
+    ):
+        if record.get(key):
+            return {"reason": reason, "names": [], "text": text}
+    return None
 
 
 def withheld(site: SampledSite, metrics: dict, target_h: float | None) -> dict | None:

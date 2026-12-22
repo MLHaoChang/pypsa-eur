@@ -672,8 +672,12 @@ def _feeders_note(n) -> dict:
         logger.exception("front: the feeders could not be read")
         return {}
     names = [r["name"] for r in scope.critical_feeders if not r.get("no_load")]
-    names += [f["name"] for f in scope.uncounted_feeds if f["has_rate"]]
-    return {"feeders_note": front_feeders_text(sorted(set(names)))} if names else {}
+    feeds = [f for f in scope.uncounted_feeds if f["has_rate"]]
+    names += [f["name"] for f in feeds if not f.get("too_small")]
+    small = [f for f in feeds if f.get("too_small")]
+    if not names and not small:
+        return {}
+    return {"feeders_note": front_feeders_text(sorted(set(names)), small)}
 
 
 def _mc_record(res: dict, cov_target: float) -> dict:

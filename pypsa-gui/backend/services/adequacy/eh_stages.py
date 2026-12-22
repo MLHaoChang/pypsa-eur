@@ -384,7 +384,7 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
            "import_links": list(scope.import_links)}
     scope.critical_feeders = critical_feeder_rows(n, **hub)
     # Of feeders side by side, the figures count only the hours all are out, as
-    # if each alone could carry the load (E4-18).
+    # if each alone could carry the load (E4-23).
     alone = {r["name"] for r in scope.critical_feeders
              if len({*r["feeders"], *r["no_data_feeders"]}) == 1}
     scope.uncounted_feeds = uncounted_feeds(n, **hub, counted=alone)

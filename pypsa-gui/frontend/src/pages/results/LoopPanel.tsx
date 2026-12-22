@@ -19,6 +19,7 @@ import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
 import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 import { StepClockNote } from './StepClockNote'
+import { LoopNotStarted, notStartedReason } from './LoopNotStarted'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
 //
@@ -320,6 +321,9 @@ export function LoopPanel() {
   const { target: goalTarget } = useReliabilityGoal()
   const [restore, setRestore] = useState<'base' | 'final'>('base')
   const [blocked, setBlocked] = useState<string | null>(null)
+  // Why the last start came to nothing, and for which project.
+  const [notStarted, setNotStarted] = useState<{ project: string | null; reason: string } | null>(null)
+  const refused = notStarted?.project === currentProject ? notStarted?.reason ?? null : null
 
   const { data } = useQuery({
     queryKey: nk(currentProject, 'results', 'coupling_loop'),
@@ -331,8 +335,10 @@ export function LoopPanel() {
       (q.state.data as CouplingLoopPayload | null)?.status === 'running'
         ? 2000 : false,
   })
-  const payload = (data ?? null) as CouplingLoopPayload | null
-  useStudyFinishedInvalidation(data === undefined ? undefined : payload?.status ?? null)
+  const stored = (data ?? null) as CouplingLoopPayload | null
+  useStudyFinishedInvalidation(data === undefined ? undefined : stored?.status ?? null)
+  // An earlier verdict is not this start's.
+  const payload = refused ? null : stored
   const running = payload?.status === 'running'
 
   // Same query keys McPanel and AdequacyTab use, so this reads the cache the
@@ -377,13 +383,18 @@ export function LoopPanel() {
     },
     onSuccess: () => {
       setBlocked(null)
+      setNotStarted(null)
       void qc.invalidateQueries({
         queryKey: nk(currentProject, 'results', 'coupling_loop') })
     },
     // The server's own words: the 409 detail NAMES which of the five mesh
     // members holds the surface, which is the only actionable part of the
     // refusal, and the 422 detail explains a refusal the user can fix.
-    onError: (e: unknown) => setBlocked(blockerMessage(e)),
+    onError: (e: unknown) => {
+      const reason = notStartedReason(e)
+      setNotStarted(reason === null ? null : { project: currentProject, reason })
+      setBlocked(reason === null ? blockerMessage(e) : null)
+    },
   })
 
   const abort = useMutation({
@@ -491,7 +502,8 @@ export function LoopPanel() {
               result of zero — the same discipline the engine-comparison table
               keeps for its own empty cells — so it is said, not implied by an
               empty box. */}
-          {!payload && (
+          {refused && <LoopNotStarted reason={refused} testId="loop-not-started" />}
+          {!payload && !refused && (
             <p className="text-[10px] text-muted" data-testid="loop-not-run">
               No coupling loop has been run in this session. Nothing below is a
               result of zero: there is no result. A run costs up to{' '}

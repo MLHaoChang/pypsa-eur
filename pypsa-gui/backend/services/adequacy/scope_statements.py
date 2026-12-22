@@ -177,12 +177,36 @@ def quoted(names) -> str:
 
 def withheld_text(feeds: list[dict]) -> str:
     """Why a goal isn't called met: ``single_feeds.uncounted_feeds`` entries
-    with an outage rate."""
-    without = "it" if len(feeds) == 1 else "them"
+    with ``has_rate``."""
+    texts = [_too_small_text(small)] if (small := _too_small(feeds)) else []
+    if out := [f["name"] for f in feeds if not f.get("too_small")]:
+        without = "it" if len(out) == 1 else "them"
+        texts.append(
+            f"The outages of {quoted(out)} are not counted, although a load can't be "
+            f"fully supplied without {without}."
+        )
+    return " ".join(texts)
+
+
+def _too_small(feeds: list[dict]) -> list[dict]:
+    return [f for f in feeds if f.get("too_small")]
+
+
+def _too_small_text(feeds: list[dict]) -> str:
+    """What the draws miss: a shortfall without any outage."""
+    ways = [f["name"] for f in feeds if f["component"] != "buses"]
+    if not ways:
+        cut = quoted([f["name"] for f in feeds])
+        return f"Not all of the plant's supply can reach {cut}, and this shortfall is not counted."
+    bring = "is" if len(ways) == 1 else "are together"
+    behind = "it" if len(ways) == 1 else "them"
     return (
-        f"The outages of {quoted([f['name'] for f in feeds])} are not counted, although "
-        f"a load can't be fully supplied without {without}."
+        f"{quoted(ways)} {bring} too small for the load behind {behind} even with "
+        "everything in service, and this shortfall is not counted."
     )
+
+
+_SECOND_PATH = "Add a second supply path to the load."
 
 
 def not_started_text(feeds: list[dict]) -> str:
@@ -190,15 +214,25 @@ def not_started_text(feeds: list[dict]) -> str:
     said = withheld_text(feeds).rstrip(".")
     return (
         f"The loop did not start: {said[0].lower()}{said[1:]}, so no plan can be "
-        "shown to reach the goal. Add a second supply path to the load."
+        f"shown to reach the goal. {_SECOND_PATH}"
     )
 
 
 def no_rate_text(feeds: list[dict]) -> str | None:
     """What a verdict leaves out for want of outage data; None with nothing."""
-    names = [f["name"] for f in feeds if not f["has_rate"]]
-    if not names:
-        return None
+    small = [f["name"] for f in _too_small(feeds) if not f["has_rate"]]
+    less = "carries" if len(small) == 1 else "carry"
+    texts = [
+        f"Not counted: {quoted(small)} {less} less than the highest load behind "
+        f"{'it' if len(small) == 1 else 'them'}, so storage there has to cover the rest."
+    ] if small else []  # fmt: skip
+    names = [f["name"] for f in feeds if not f["has_rate"] and not f.get("too_small")]
+    if names:
+        texts.append(_without_data_text(names))
+    return " ".join(texts) or None
+
+
+def _without_data_text(names: list[str]) -> str:
     if len(names) == 1:
         lost, enter = f"{quoted(names)}, which has", "its"
     else:
@@ -231,7 +265,9 @@ def _with_hours(entries: list[dict]) -> str:
 
 
 def _they_feed(entries: list[dict]) -> str:
-    return "it feeds" if len(entries) == len(entries[0]["feeders"]) == 1 else "they feed"
+    return (
+        "it feeds" if len(entries) == len(entries[0]["feeders"]) == 1 else "they feed"
+    )
 
 
 def feeders_held_text(entries: list[dict]) -> str:
@@ -267,23 +303,46 @@ def feeders_miss_text(entries: list[dict]) -> str:
     )
 
 
-def front_feeders_text(names: list[str]) -> str:
-    """Beside the front, whose shortfalls leave the feeders out."""
-    return (
+def front_feeders_text(names: list[str], small: list[dict]) -> str:
+    """Beside the front, whose shortfalls leave the feeders out. ``small``: the
+    ``too_small`` ones."""
+    texts = [
         f"The shortfalls here leave out the outages of {quoted(names)}, so the real ones "
-        "can be higher. No design here is shown to meet the goal; run the energy hub "
-        "study on the one you choose."
+        "can be higher."
+    ] if names else []  # fmt: skip
+    if small:
+        texts.append(_too_small_text(small))
+    return " ".join(texts) + (
+        " No design here is shown to meet the goal; run the energy hub study on the one "
+        "you choose."
     )
 
 
 def supply_not_counted_text(over: list[tuple[list[str], list[str]]]) -> str:
     """Why a loop that found no plan proves nothing. ``over``: (feeders, what the
     loop may build behind them) for each."""
-    behind = _listed([f"{quoted(built)} behind {quoted(f)}" for f, built in over])
     return (
         "This check can't show that the goal is reached, because it does not count "
-        f"{behind}."
+        f"{_behind(over)}. {_SECOND_PATH}"
     )
+
+
+def supply_not_sized_text(over: list[tuple[list[str], list[str]]]) -> str:
+    """The same where the check counts what the loop may build there: the energy cap
+    and the reserve margin don't see the feeders' outages, so no plan of the search
+    has more of it for them."""
+    return (
+        f"This search can't reach the goal, because it never makes {_behind(over)} larger "
+        "for the outages of the feeder. Enter a larger size by hand, add supply on the "
+        "load's own side or a second supply path, or use equipment with fewer outages."
+    )
+
+
+def _behind(over: list[tuple[list[str], list[str]]]) -> str:
+    parts = [f"{quoted(built)} behind {quoted(f)}" for f, built in over[:_LINKS_NAMED]]
+    if (k := len(over) - _LINKS_NAMED) > 0:
+        parts.append(f"supply behind {k} more")
+    return _listed(parts)
 
 
 def _study(known: set[str]) -> str:
@@ -310,15 +369,19 @@ def _feeders(entries: list[dict]) -> tuple[list[dict], list[dict]]:
         say(
             "feeder_not_counted",
             left_out,
-            lambda e: f"Outages of {_with_hours(e)} are not counted here, although "
-            f"{_they_feed(e)} loads that must stay on. The real shortfall can be "
-            f"higher. The energy hub study{_study({x['known'] for x in e})}.",
+            lambda e: (
+                f"Outages of {_with_hours(e)} are not counted here, although "
+                f"{_they_feed(e)} loads that must stay on. The real shortfall can be "
+                f"higher. The energy hub study{_study({x['known'] for x in e})}."
+            ),
         ),
         say(
             "feeder_counted",
             counted,
-            lambda e: f"Outages of {_with_hours(e)} are counted, because "
-            f"{_they_feed(e)} loads that must stay on.",
+            lambda e: (
+                f"Outages of {_with_hours(e)} are counted, because "
+                f"{_they_feed(e)} loads that must stay on."
+            ),
         ),
     )
 
@@ -381,7 +444,5 @@ def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
     print them. ``but``: ids the surface already says in its own words."""
     return [
-        s["text"]
-        for s in (scope or {}).get("statements", ())
-        if s["id"] not in but
+        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] not in but
     ]

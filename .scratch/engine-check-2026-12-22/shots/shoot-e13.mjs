@@ -77,7 +77,7 @@ try {
     shoot('not-decided-guided-dark', 'card', 'dark', [], 'text=Not decided'),
     shoot('goal-met-feeder-without-data-guided', 'met', 'light', [], 'text=Not counted'),
     shoot('goal-met-feeder-without-data-expert', 'mc', 'light', ['[data-testid=mc-panel-toggle], button'], '[data-testid=mc-goal-not-counted]'),
-    shoot('loop-does-not-start', 'loop', 'light', ['[data-testid=loop-toggle]', '[data-testid=loop-run]'], '[data-testid=loop-blocked]'),
+    shoot('loop-does-not-start', 'loop', 'light', ['[data-testid=loop-toggle]', '[data-testid=loop-run]'], '[data-testid=loop-not-started]'),
   ])
   await b.close()
 } finally { vite?.kill(); fs.rmSync(html, { force: true }); fs.rmSync(tsx, { force: true }) }

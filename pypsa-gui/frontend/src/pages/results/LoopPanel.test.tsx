@@ -718,6 +718,23 @@ describe('LoopPanel iteration table', () => {
   }, 10_000)
 })
 
+  // E4-13: the reason stands where "met" stood, and the old "met" is gone.
+  it('gives the reason in the place of the verdict when the loop does not start', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(MET)
+    const message = 'The loop did not start: outages of “feeder” (87.6 h/yr) cut off loads. Add a second supply path.'
+    vi.mocked(resultsApi.startCouplingLoop).mockRejectedValue(
+      httpError(422, { error_kind: 'goal_out_of_reach', message } as never))
+    const { user } = await openPanel()
+    await screen.findByTestId('loop-verdict')
+    await waitFor(() => expect((screen.getByRole('button', { name: /run loop/i }) as HTMLButtonElement)
+      .disabled).toBe(false))
+    await user.click(screen.getByRole('button', { name: /run loop/i }))
+    expect((await screen.findByTestId('loop-not-started')).textContent).toBe(`not started${message}`)
+    for (const gone of ['verdict', 'status', 'blocked', 'not-run']) {
+      expect(screen.queryByTestId(`loop-${gone}`)).toBeNull()
+    }
+  })
+
 describe('LoopPanel run controls', () => {
   // ★ Bite: the 409 handler discards the server detail and stores 'busy'. The
   // mesh has five members now (solve / sweep / frontier / MC / loop) and the
