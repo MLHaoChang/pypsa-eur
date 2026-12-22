@@ -1,4 +1,7 @@
-# affected-tests 2026-12-22 07:04:23 206 files, 4 jobs
-tests/test_bundle_campus.py  PASS  6p 0f  43s
-tests/test_bus_flag_truthy.py  PASS  118p 0f  88s
-tests/test_assistant_route_parity.py  PASS  49p 0f  113s
+# affected-tests 2026-12-22 07:10:52 220 files, 3 jobs
+tests/test_aa36_card_text.py  PASS  110p 0f  34s
+tests/test_assistant_route_parity.py  PASS  49p 0f  46s
+tests/test_bundle_campus.py  PASS  6p 0f  15s
+tests/test_bus_flag_truthy.py  PASS  118p 0f  31s
+tests/test_business_case_chat_tools.py  PASS  82p 0f  42s
+tests/test_aa06_displayed_s6c.py  PASS  157p 0f  93s
