@@ -17,8 +17,9 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-06](issues/e2-06-fault-levels-leave-out-motors.md) | Fault levels leave out motors and do not say so | A |
 | [E2-07](issues/e2-07-minimum-fault-current-at-80-degrees.md) | The minimum fault current takes cables at 80 °C, the cable check at 250 °C | B |
 | [E2-08](issues/e2-08-low-voltage-factor-edition-and-1-kv.md) | The low-voltage factor names no edition, and two parts disagree at 1 kV | D |
+| [E2-09](issues/e2-09-outage-screens-judge-one-end-of-a-branch.md) | The outage screens look at one end of each branch, and pass an overloaded transformer | A |
 
-Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11).
+Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
 ## 1. AC power flow (`ac_pf_service.py`)
 
@@ -49,3 +50,40 @@ Recomputed with an own IEC 60909-0 calculation in ohm (numpy, no pandapower): fa
 | Breaking current Ib | kA | `switchgear_duty` | mu = 1 is assumed and shown as assumed | on the safe side |
 | Motors | kA | none | - | left out: E2-06 |
 | Island minimum, relay currents, lambda, earth-fault relays | kA | `relay_check`, `earth_fault_relay_check` | - | not checked yet |
+
+## 3. Outages (`contingency.py`, `lodf.py`, `planning_criteria.py`)
+
+Recomputed with an own Newton solver and an own DC model in numpy, each outage on a grid built without the branch.
+
+| Figure | Unit | Where | Case | Result |
+|---|---|---|---|---|
+| Worst loading, lowest and highest voltage per outage | %, pu | `screen_n1` | 39-bus case, all 46 branches at 0.9, 1.0 and 1.05 of the load | equal, 3.5e-12 |
+| Same, one unit out | %, pu | `screen_n1` | 13 units | equal, 3.3e-10; the one without a solution has none in either |
+| Outages that cut the grid in two | - | `islanded` | 11 of 46 single, 473 of 1035 double | equal, every one |
+| Outage factors: flows after one and two outages | MW | `n1_dc_flows`, `n2_dc_flows` | all 35 and all 562 connected | equal, 1e-10 MW |
+| Loading against the rating | % | `branch_loading_pct` | the other end of each branch | E2-09 |
+| Remedial walk, redispatch, angle limit, voltage bands | - | `screen_planning` | - | read, not recomputed |
+
+## 4. Campus load flow (`campus_flow.py`, `campus_reactive.py`)
+
+Recomputed with the same own solver: two transformers with their magnetising branch at the middle of the T model, cable with its charging. Three hours: heavy load, genset with a charging battery, export.
+
+| Figure | Unit | Where | Result |
+|---|---|---|---|
+| Exchange at the connection, voltages, losses | MW, Mvar, pu | `solve_cases` | equal, 2e-12; one transformer out: 1e-9 |
+| Transformer power and loading, cable current | MVA, %, kA | same | equal, 1.5e-9 |
+| Reactive exchange before and after correction, Q of the converters | Mvar | `reactive_need` | equal in six cases, three decimals; within 0.01 Mvar of the band edge, the stated tolerance |
+
+## 5. Round trips to PSS/E and PowerFactory and back
+
+Written by the app's writer, read by the app's reader, solved with PyPSA, compared with pandapower on the original.
+
+| Case | PSS/E: voltage, angle | PowerFactory: voltage, angle |
+|---|---|---|
+| Campus | 1.3e-4 pu, 0.003° (rounding: GridSpine coherence 14) | 2e-16 pu |
+| Campus, tap -3 on the high-voltage side | 1.3e-4 pu | 1e-15 pu |
+| Campus, transformer clock 11 | 1.3e-4 pu | 8e-11 pu |
+| Campus, bank with two steps in | **0.029 pu** (GC-01k) | 9e-16 pu |
+| 39-bus case | 8.5e-11 pu | refused by name: the grid has no fault level |
+
+Number of lines and transformers, total load and generation are equal in every case. Not compared yet: ratings, fault-level data and names, element by element.
