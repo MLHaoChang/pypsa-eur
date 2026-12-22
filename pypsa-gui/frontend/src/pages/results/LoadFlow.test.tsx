@@ -365,6 +365,56 @@ it.each([
   expect(await screen.findByText(shown)).toBeTruthy()
 })
 
+describe('AC PF figures that leave something out', () => {
+  const status = {
+    available: true, slack_bus_used: 'B1', stripped_voll_slacks: [], converged_list: [],
+    converged_per_snapshot: {}, converged_count: 3, total_snapshots: 4, known_converged_count: 3, unknown_count: 0,
+  }
+  const losses = (solved: number) => ({
+    enabled: true, by_branch: [],
+    total_mwh: solved ? 7.95 : null, peak_mw: solved ? 2.65 : null,
+    total_demand_mwh: solved ? 180 : null, loss_pct_of_demand: solved ? 4.416 : null,
+    hours: { total: 4, solved, left_out: [{ snapshot: '2030-01-01T03:00:00', period: null }] },
+  })
+  const load = (solved: number) => vi.mocked(resultsApi.getLosses).mockImplementation(async source =>
+    (source === 'ac_pf' ? losses(solved) : { ...losses(4), total_mwh: 9, hours: null }) as never)
+
+  it('names the snapshots without a solution and draws no comparison with the LP', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(3)
+    renderPage()
+    expect(await screen.findByText(/The AC figures cover 3 of 4 snapshots\. No solution for .*03:00/)).toBeTruthy()
+    expect(screen.queryByText(/Approximation error/)).toBeNull()
+  })
+
+  it('compares with the LP when every snapshot has a solution', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(4)
+    renderPage()
+    expect(await screen.findByText(/Approximation error/)).toBeTruthy()
+    expect(screen.queryByText(/The AC figures cover/)).toBeNull()
+  })
+
+  it('shows no loss figures when no snapshot has a solution', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue(status as never)
+    load(0)
+    renderPage()
+    expect(await screen.findByText(/No loss figures: the AC power flow found no solution for any of the 4 snapshots/)).toBeTruthy()
+  })
+
+  it('says what the flow did that the optimisation did not', async () => {
+    vi.mocked(resultsApi.getAcPfStatus).mockResolvedValue({ ...status, notes: {
+      unserved: { hours: 1, peak_mw: 5 },
+      above_rating: [{ generator: 'Gen 1', hours: 2, worst_mw: 15.02, limit_mw: 15 }],
+      without_generator: [{ bus: 'Site', buses: 3, max_mw: 0.4 }],
+    } } as never)
+    renderPage()
+    expect(await screen.findByText(/left load unserved in 1 snapshot, up to 5 MW/)).toBeTruthy()
+    expect(screen.getByText(/Gen 1 runs above its limit in 2 snapshots: 15\.02 MW, limit 15 MW/)).toBeTruthy()
+    expect(screen.getByText(/The 3 buses around Site have no generator of their own/)).toBeTruthy()
+  })
+})
+
 // ── "Add to report" on the bus-voltage chart ────────────────────────────────
 describe('bus voltage chart · report', () => {
   // 28 days (one 12:00 stamp each) in every season: weekly and monthly are both available.

@@ -914,6 +914,8 @@ def get_ac_pf_status():
         # DGS-SEED-1: non-empty when the flow was seeded by lpf() because
         # these transformers shift phase.
         "seeded_by": s.get("ac_pf_seeded_by") or [],
+        # Null for a flow run before these notes existed.
+        "notes": s.get("ac_pf_notes"),
         # `converged_per_snapshot` is the legacy `{iso: bool}` dict; on
         # multi-period the same ISO can map to multiple periods so the map
         # is ambiguous. New consumers should use `converged_list` —
@@ -965,6 +967,7 @@ def get_losses_summary(source: str = "lopf"):
     n = run.network
     payload = compute_losses_summary(
         n, source, run.state.get("ac_pf_results") is not None, result_df=run.result_df,
+        convergence=run.state.get("ac_pf_convergence_list"),
     )
     return _not_solved() if payload is None else payload
 

@@ -1,0 +1,286 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""The AC power flow's figures say what they cover (engine check E2-02, E2-03, E2-05).
+
+Losses of the two-bus line are worked out here from the line's own equation, not read from the engine.
+"""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import queue
+import sys
+
+import numpy as np
+import pandas as pd
+import pypsa
+import pytest
+
+from services.ac_pf_service import run_ac_pf_stage
+from services.results.losses import MAX_NAMED_HOURS, compute_losses_summary
+from services.solver_service import SolverConfig
+
+HERE = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "project_templates"))
+import eh_templates as T  # noqa: E402
+
+from tests._year_base import build_for_solve  # noqa: E402
+
+
+def _flow(n):
+    return run_ac_pf_stage(n, SolverConfig(), queue.Queue())
+
+
+def _solve(n):
+    n.optimize(solver_name="highs")
+    return _flow(n)
+
+
+def _net(hours=1):
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
+    return n
+
+
+def _two_buses(p_set, hours=1, p_nom=1000.0, r=6.0, x=40.0):
+    n = _net(hours)
+    n.add("Bus", ["a", "b"], v_nom=110.0)
+    n.add("Generator", "g", bus="a", p_nom=p_nom, marginal_cost=1, control="Slack")
+    n.add("Line", "l", bus0="a", bus1="b", r=r, x=x, s_nom=500)
+    n.add("Load", "d", bus="b", p_set=p_set, q_set=20.0)
+    return n
+
+
+def _line_loss(p, q=20.0, r=6.0, x=40.0, v=110.0):
+    """MW lost on a line that delivers p + jq to its far end, from the quadratic for the far end's voltage."""
+    b = 2 * (r * p + x * q) - v**2
+    v2 = (-b + math.sqrt(b**2 - 4 * (r**2 + x**2) * (p**2 + q**2))) / 2
+    return r * (p**2 + q**2) / v2
+
+
+def _losses(n, out, source="ac_pf"):
+    def frame(_n, table, attr, which):
+        return out["ac_pf_results" if which == "ac_pf" else "lopf_results"].get(
+            f"{table}.{attr}"
+        )
+
+    return compute_losses_summary(
+        n, source, True, result_df=frame, convergence=out["ac_pf_convergence_list"]
+    )
+
+
+# --- E2-02: hours without a solution --------------------------------------------------------
+
+
+def test_every_hour_solved():
+    n = _two_buses([60, 60, 60, 110], 4)
+    s = _losses(n, _solve(n))
+    want = 3 * _line_loss(60) + _line_loss(110)
+    assert s["total_mwh"] == pytest.approx(want, rel=1e-4)
+    assert s["loss_pct_of_demand"] == pytest.approx(100 * want / 290, rel=1e-4)
+    assert s["hours"] == {"total": 4, "solved": 4, "left_out": []}
+    assert s["validity"]["complete"] is True
+
+
+@pytest.mark.parametrize("p", [120, 150])
+def test_an_hour_without_a_solution_counts_in_neither_losses_nor_demand(p):
+    """At 120 MW PyPSA leaves huge trial values, at 150 MW missing ones."""
+    n = _two_buses([60, 60, 60, p], 4)
+    s = _losses(n, _solve(n))
+    assert s["total_mwh"] == pytest.approx(3 * _line_loss(60), rel=1e-4)
+    assert s["peak_mw"] == pytest.approx(_line_loss(60), rel=1e-4)
+    assert s["total_demand_mwh"] == pytest.approx(180)
+    assert s["loss_pct_of_demand"] == pytest.approx(100 * _line_loss(60) / 60, rel=1e-4)
+    assert s["by_branch"][0]["loss_mwh"] == pytest.approx(s["total_mwh"])
+    assert s["hours"] == {
+        "total": 4,
+        "solved": 3,
+        "left_out": [{"snapshot": "2030-01-01T03:00:00", "period": None}],
+    }
+    assert s["validity"]["complete"] is False
+
+
+def test_no_hour_solved_gives_no_total():
+    n = _two_buses([150, 150], 2)
+    s = _losses(n, _solve(n))
+    assert s["hours"]["solved"] == 0
+    assert [
+        s[k] for k in ("total_mwh", "peak_mw", "total_demand_mwh", "loss_pct_of_demand")
+    ] == [None] * 4
+
+
+@pytest.mark.parametrize(
+    "record", [None, [], [{"ok": True}], [{"ok": None}] * 2, ["yes", 1]]
+)
+def test_a_convergence_record_that_does_not_say_solved_counts_nothing(record):
+    n = _two_buses([60, 60], 2)
+    out = _solve(n) | {"ac_pf_convergence_list": record}
+    s = _losses(n, out)
+    assert (s["hours"]["total"], s["hours"]["solved"], s["total_mwh"]) == (2, 0, None)
+
+
+def test_the_named_hours_are_bounded_and_the_count_is_not():
+    k = MAX_NAMED_HOURS + 5
+    n = _two_buses([60] * k, k)
+    out = _solve(n)
+    out["ac_pf_convergence_list"] = [
+        r | {"ok": i == 0} for i, r in enumerate(out["ac_pf_convergence_list"])
+    ]
+    s = _losses(n, out)
+    assert s["hours"]["solved"] == 1 and len(s["hours"]["left_out"]) == MAX_NAMED_HOURS
+
+
+def test_the_optimisations_own_losses_have_no_such_hours():
+    n = _two_buses([60, 150], 2)
+    s = _losses(n, _solve(n), source="lopf")
+    assert s["hours"] is None and s["total_demand_mwh"] == pytest.approx(210)
+
+
+# --- E2-03: parts that PyPSA cannot solve as they are ----------------------------------------
+
+
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_h2_hub", "eh_microgrid"])
+def test_the_flow_runs_on_the_templates(tid):
+    n = build_for_solve(T, tid)
+    n.set_snapshots(n.snapshots[:6])
+    before = n.generators.dtypes.copy(), list(n.generators.index), list(n.buses.index)
+    out = _solve(n)
+    assert (out["ac_pf_converged_count"], out["ac_pf_total_snapshots"]) == (6, 6)
+    assert (list(n.generators.index), list(n.buses.index)) == before[1:]
+    pd.testing.assert_series_equal(n.generators.dtypes, before[0])
+    assert not [
+        c
+        for t in out["ac_pf_results"].values()
+        for c in t.columns
+        if "stand-in" in str(c)
+    ]
+
+
+@pytest.mark.parametrize("extra", ["fed", "store", "alone"])
+def test_a_bus_without_a_generator_leaves_the_ac_part_as_it_was(extra):
+    plain = _two_buses(60)
+    want = _solve(plain)["ac_pf_results"]
+    n = _two_buses(60)
+    n.add("Bus", "h2", carrier="H2")
+    if extra != "alone":
+        n.add("Link", "electrolyser", bus0="a", bus1="h2", p_nom=5, efficiency=0.7)
+        n.add("Load", "offtake", bus="h2", p_set=2.1)
+    if extra == "store":
+        n.add("Store", "tank", bus="h2", e_nom=10)
+    out = _solve(n)
+    assert out["ac_pf_converged_count"] == 1
+    got = out["ac_pf_results"]
+    for table in ("lines_t.p0", "lines_t.p1", "lines_t.q0"):
+        np.testing.assert_allclose(got[table]["l"], want[table]["l"], atol=1e-6)
+    np.testing.assert_allclose(
+        got["buses_t.v_mag_pu"]["b"], want["buses_t.v_mag_pu"]["b"], atol=1e-9
+    )
+    assert out["ac_pf_notes"]["without_generator"] == []
+
+
+def test_a_site_fed_only_by_a_link_is_balanced_where_the_link_arrives():
+    n = _net()
+    n.add("Bus", ["grid", "far", "site"], v_nom=110.0)
+    n.add("Generator", "supply", bus="grid", p_nom=1000, marginal_cost=1)
+    n.add("Link", "poc", bus0="grid", bus1="site", p_nom=500)
+    n.add("Line", "l", bus0="far", bus1="site", r=6.0, x=40.0, s_nom=500)
+    n.add("Load", "d", bus="far", p_set=60.0, q_set=20.0)
+    out = _solve(n)
+    assert out["ac_pf_converged_count"] == 1
+    (part,) = out["ac_pf_notes"]["without_generator"]
+    assert (part["bus"], part["buses"]) == ("site", 2)
+    assert part["max_mw"] == pytest.approx(_line_loss(60), rel=1e-4)
+
+
+def test_one_part_of_lines_and_one_of_transformers():
+    n = _two_buses(60)
+    n.add("Bus", ["c", "d"], v_nom=110.0)
+    n.add("Generator", "g2", bus="c", p_nom=50, marginal_cost=1)
+    n.add("Transformer", "t", bus0="c", bus1="d", x=0.1, r=0.01, s_nom=50)
+    n.add("Load", "d2", bus="d", p_set=20.0)
+    out = _solve(n)
+    assert out["ac_pf_converged_count"] == 1
+    frames = out["ac_pf_results"]
+    assert frames["lines_t.p0"]["l"].iloc[0] == pytest.approx(
+        60 + _line_loss(60), rel=1e-4
+    )
+    # r on the transformer's own 50 MVA base; |V| is within 1 % of 1.
+    loss = (frames["transformers_t.p0"] + frames["transformers_t.p1"])["t"].iloc[0]
+    assert loss == pytest.approx(0.01 / 50 * 20**2, rel=0.02)
+
+
+# --- E2-05: load that the optimisation left unserved ------------------------------------------
+
+
+def _short(load=20.0):
+    n = _two_buses(load, p_nom=15.0, r=1.0, x=5.0)
+    n.loads.at["d", "q_set"] = 4.0
+    n.add(
+        "Generator",
+        "voll_slack_d",
+        bus="b",
+        p_nom=1e3,
+        marginal_cost=1e4,
+        carrier="load_shedding",
+    )
+    return n
+
+
+def test_the_flow_carries_only_the_served_load():
+    n = _short()
+    entered = n.loads.copy()
+    out = _solve(n)
+    frames, notes = out["ac_pf_results"], out["ac_pf_notes"]
+    loss = _line_loss(15.0, 3.0, 1.0, 5.0)
+    assert frames["loads_t.p"]["d"].iloc[0] == pytest.approx(15)
+    assert frames["loads_t.q"]["d"].iloc[0] == pytest.approx(3)
+    assert frames["generators_t.p"]["g"].iloc[0] == pytest.approx(15 + loss, rel=1e-4)
+    assert notes["unserved"] == {"hours": 1, "peak_mw": pytest.approx(5)}
+    (over,) = notes["above_rating"]
+    assert (over["generator"], over["hours"], over["limit_mw"]) == ("g", 1, 15)
+    assert over["worst_mw"] == pytest.approx(15 + loss, rel=1e-4)
+    # the network keeps the load as entered, and the optimisation's result
+    pd.testing.assert_frame_equal(n.loads, entered)
+    assert n.loads_t.p_set.empty and n.loads_t.q_set.empty
+    assert n.loads_t.p["d"].iloc[0] == pytest.approx(20)
+    assert _losses(n, out)["total_demand_mwh"] == pytest.approx(15)
+
+
+def test_the_unserved_load_of_a_bus_is_shared_by_size():
+    n = _short(12.0)
+    n.add("Load", "e", bus="b", p_set=8.0)
+    n.add("Load", "elsewhere", bus="a", p_set=0.0)
+    frames = _solve(n)["ac_pf_results"]
+    assert frames["loads_t.p"].iloc[0].to_dict() == pytest.approx(
+        {"d": 9.0, "e": 6.0, "elsewhere": 0.0}
+    )
+
+
+@pytest.mark.parametrize("losses", [False, True])
+def test_a_served_load_is_left_alone(losses):
+    n = _two_buses(60)
+    n.optimize(solver_name="highs", transmission_losses=2 if losses else False)
+    out = _flow(n)
+    assert out["ac_pf_notes"] == {
+        "unserved": None,
+        "above_rating": [],
+        "without_generator": [],
+    }
+    assert out["ac_pf_results"]["loads_t.p"]["d"].iloc[0] == pytest.approx(60)
+
+
+def test_the_flow_carries_the_load_as_the_optimisation_scaled_it():
+    n = _two_buses(60)
+    n.loads.at["d", "p_set"] = 66.0
+    n.optimize(solver_name="highs")
+    n.loads.at["d", "p_set"] = 60.0  # the solve's scaling is undone before the flow
+    frames = _flow(n)["ac_pf_results"]
+    assert frames["loads_t.p"]["d"].iloc[0] == pytest.approx(66)
+    assert frames["loads_t.q"]["d"].iloc[0] == pytest.approx(22)
+
+
+def test_an_hour_without_a_solution_is_not_judged_against_the_rating():
+    n = _two_buses([60, 150], 2)
+    n.generators.at["g", "p_nom"] = 151.0
+    assert _solve(n)["ac_pf_notes"]["above_rating"] == []

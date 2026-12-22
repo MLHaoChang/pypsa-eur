@@ -306,6 +306,9 @@ def _snapshot_dispatch_fix_state(n) -> dict:
             snap["__col__generators.control"] = n.generators["control"].copy()
     except Exception:
         pass
+    # The served load written by `_fix_served_load`.
+    for attr in ("p_set", "q_set"):
+        snap[f"loads_t.{attr}"] = n.loads_t[attr].copy()
     return snap
 
 
@@ -356,7 +359,7 @@ def _fix_dispatch_for_ac_pf(n) -> None:
         the LP's p0 reproduces every port's flow (multi-port and
         time-varying efficiency included). A user-set Link p_set already
         pinned p0 in the LP, so the copy keeps it.
-      • Loads: already populated from input — no change.
+      • Loads: `_fix_served_load`.
       • Generators with control='PV' are left alone on the P side (set p_set
         from LP) but get v_mag_pu_set from the connected bus's existing
         value (PyPSA's PF default). v1: we don't expose voltage setpoints.
@@ -386,6 +389,79 @@ def _fix_dispatch_for_ac_pf(n) -> None:
             # Best-effort — a missing accessor or unwritable attribute should
             # not block the PF call. The PF will diverge loudly if needed.
             pass
+
+
+#: A bus whose optimised balance is short by less than this (MW) is balanced.
+_BALANCE_TOL_MW = 1e-3
+
+
+def _unserved_by_bus(n) -> pd.DataFrame:
+    """What each bus is short of in the optimisation's own dispatch, in MW: the load that the removed VOLL and
+    demand-response slacks stood in for. Read from the balance and not from the run's lost-load record, so a
+    standalone run after a reload has it too."""
+    short = pd.DataFrame(0.0, index=n.snapshots, columns=n.buses.index)
+
+    def take(values, buses) -> None:
+        nonlocal short
+        if values is None or values.empty:
+            return
+        values = values.fillna(0.0)
+        by_bus = values.T.groupby(buses.reindex(values.columns).astype(str)).sum().T
+        short = short.add(by_bus.reindex(columns=short.columns, fill_value=0.0), fill_value=0.0)
+
+    for c in ("Generator", "StorageUnit", "Store", "Load"):
+        table = n.c[c].static
+        take(-n.c[c].dynamic["p"] * table["sign"].reindex(n.c[c].dynamic["p"].columns), table["bus"])
+    for c in ("Line", "Transformer", "Link"):
+        table = n.c[c].static
+        for port in [x[3:] for x in table.columns if x.startswith("bus") and x[3:].isdigit()]:
+            take(n.c[c].dynamic.get(f"p{port}"), table[f"bus{port}"])
+    return short.where(short > _BALANCE_TOL_MW, 0.0)
+
+
+def _fix_served_load(n) -> dict | None:
+    """Give the flow the load that the optimisation served, at each load's own power factor, instead of the load as
+    entered (E2-05): else the slack generator supplies the rest, above its rating. The optimisation's load is its own
+    record, since a scaling of the load is undone before the flow runs. A bus's unserved power is shared between its
+    loads by their size. Returns the hours with unserved load and its peak (MW), or None without any."""
+    if n.loads.empty or n.loads_t.p.empty:
+        return None
+    entered = n.get_switchable_as_dense("Load", "p_set")
+    load = n.loads_t.p.reindex(index=n.snapshots, columns=n.loads.index)
+    load = load.where(load.notna(), entered)
+    bus, drawn = n.loads["bus"], load.clip(lower=0.0)
+    at_bus = drawn.T.groupby(bus).sum().T
+    short = _unserved_by_bus(n).reindex(columns=at_bus.columns)
+    share = (1.0 - short / at_bus.where(at_bus > 0)).clip(0.0, 1.0).fillna(1.0)
+    served = load * share[bus].set_axis(n.loads.index, axis=1).where(load > 0, 1.0)
+    changed = (served - entered).abs() > _BALANCE_TOL_MW
+    if changed.any(axis=None):
+        ratio = (served / entered.where(entered != 0)).fillna(1.0)
+        n.loads_t.q_set = n.get_switchable_as_dense("Load", "q_set") * ratio
+        n.loads_t.p_set = served
+    unserved = (load - served).sum(axis=1)
+    if not (unserved > 0).any():
+        return None
+    return {"hours": int((unserved > 0).sum()), "peak_mw": float(unserved.max())}
+
+
+def _above_rating(n, lp_p: pd.DataFrame, converged: list[bool | None]) -> list[dict]:
+    """The generators that the flow moved above their rating, in the hours it solved. It balances the network's losses
+    on one generator per part, whatever that unit can deliver."""
+    ok = np.array([x is True for x in converged])
+    p = n.generators_t.p.loc[ok]
+    if p.empty:
+        return []
+    size = n.generators["p_nom_opt"].where(n.generators["p_nom_extendable"].astype(bool), n.generators["p_nom"])
+    limit = n.get_switchable_as_dense("Generator", "p_max_pu").loc[ok].mul(size, axis=1)
+    moved = (p - lp_p.reindex(index=p.index, columns=p.columns).fillna(0.0)).abs() > _BALANCE_TOL_MW
+    over = (p - limit[p.columns]).where(moved).clip(lower=0.0).fillna(0.0)
+    out = []
+    for name in over.columns[(over > _BALANCE_TOL_MW).any()]:
+        worst = over[name].idxmax()
+        out.append({"generator": str(name), "hours": int((over[name] > _BALANCE_TOL_MW).sum()),
+                    "worst_mw": float(p.at[worst, name]), "limit_mw": float(limit.at[worst, name])})
+    return out
 
 
 def _convergence_rows(pf_result, snapshots) -> list[bool | None]:
@@ -540,6 +616,11 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
     ensure_link_port_frames(network)
     dispatch_fix_snapshot = _snapshot_dispatch_fix_state(network)
     _fix_dispatch_for_ac_pf(network)
+    lp_dispatch = network.generators_t.p.copy()
+    unserved = _fix_served_load(network)
+    if unserved:
+        phase(f"Stage 2: The optimisation left load unserved in {unserved['hours']} hour(s), up to "
+              f"{unserved['peak_mw']:.4g} MW. The flow carries the served load.")
 
     # 4. Resolve slack bus.
     slack_bus = _pick_ac_pf_slack_bus(network, config)
@@ -555,14 +636,19 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         try:
             from services.solver.pf_seed import run_pf
 
-            pf_result, seeded_by = run_pf(
-                network,
+            from services.solver import pf_parts
+
+            (pf_result, seeded_by), fed_by_links = pf_parts.solve(network, lambda m: run_pf(
+                m,
                 phase,
-                snapshots=network.snapshots,
+                snapshots=m.snapshots,
                 x_tol=config.ac_pf_x_tol,
                 use_seed=False,
                 distribute_slack=False,
-            )
+            ))
+            for part in fed_by_links:
+                phase(f"Stage 2: No generator in the part around bus '{part['bus']}' ({part['buses']} buses): "
+                      f"the flow balances it there, up to {part['max_mw']:.4g} MW.")
         except Exception as exc:
             # Per-snapshot non-convergence shouldn't raise — but bad config (e.g.
             # zero-impedance lines, missing slack) does. Surface and re-raise so
@@ -633,6 +719,7 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
 
     # 6. Snapshot AC PF result state.
     ac_pf_snapshot = _snapshot_result_state(network)
+    above_rating = _above_rating(network, lp_dispatch, oks)
 
     return {
         "lopf_results": lopf_snapshot,
@@ -644,6 +731,8 @@ def _flow_and_capture(network, config: SolverConfig, phase, lopf_snapshot: dict,
         # DGS-SEED-1: transformers whose phase shift made the flow start from
         # lpf() (`pf(use_seed=True)`); empty when it started flat.
         "ac_pf_seeded_by": seeded_by,
+        # What the flow did that the optimisation did not (E2-03, E2-05).
+        "ac_pf_notes": {"unserved": unserved, "above_rating": above_rating, "without_generator": fed_by_links},
         "ac_pf_converged_count": n_ok,
         "ac_pf_unknown_count": n_unknown,
         "ac_pf_total_snapshots": n_total,

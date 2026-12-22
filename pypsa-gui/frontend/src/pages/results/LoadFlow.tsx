@@ -7,7 +7,7 @@ import {
 } from 'recharts'
 import { Download } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { resultsApi, isPricesWithheld, type AcPfConvergenceRow } from '../../api/simulation'
+import { resultsApi, isPricesWithheld, type AcPfConvergenceRow, type AcPfNotes } from '../../api/simulation'
 import { networkApi } from '../../api/network'
 import { displayedResultsApi } from '../../api/displayedResults'
 import type { Bus } from '../../api/types'
@@ -922,14 +922,15 @@ export default function LoadFlow() {
         ) : (
           <div className="grid grid-cols-3 gap-2">
             <KPI label="Total energy lost"
-              value={lossesData ? `${lossesData.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh` : '—'} />
+              value={lossesData?.total_mwh != null ? `${lossesData.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh` : '—'} />
             <KPI label="Peak loss"
-              value={lossesData ? `${lossesData.peak_mw.toLocaleString(undefined, { maximumFractionDigits: 2 })} MW` : '—'} />
+              value={lossesData?.peak_mw != null ? `${lossesData.peak_mw.toLocaleString(undefined, { maximumFractionDigits: 2 })} MW` : '—'} />
             <KPI label="% of demand"
-              value={lossesData ? `${lossesData.loss_pct_of_demand.toFixed(3)} %` : '—'} />
+              value={lossesData?.loss_pct_of_demand != null ? `${lossesData.loss_pct_of_demand.toFixed(3)} %` : '—'} />
           </div>
         )}
-        {lossesData && lossesData.by_branch.length > 0 && lossesData.total_mwh > 0 && (
+        {resultSource === 'ac_pf' && <LossHoursNote hours={lossesAcPf?.hours} />}
+        {lossesData && lossesData.by_branch.length > 0 && (lossesData.total_mwh ?? 0) > 0 && (
           <div className="mt-2 border border-border rounded overflow-auto max-h-48">
             <table className="w-full text-xs border-collapse">
               <thead className="sticky top-0 bg-bg-2 z-10">
@@ -969,10 +970,10 @@ export default function LoadFlow() {
           <div className="grid grid-cols-2 gap-2">
             <div className="border border-border rounded p-2">
               <p className="text-[10px] text-muted uppercase tracking-wider mb-1">LOPF (LP approximation)</p>
-              {lossesLopf.enabled ? (
+              {lossesLopf.enabled && lossesLopf.total_mwh != null ? (
                 <>
                   <p className="text-base font-mono text-text">{lossesLopf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
-                  <p className="text-[10px] text-muted">{lossesLopf.loss_pct_of_demand.toFixed(3)} % of demand · peak {lossesLopf.peak_mw.toFixed(3)} MW</p>
+                  <p className="text-[10px] text-muted">{(lossesLopf.loss_pct_of_demand ?? 0).toFixed(3)} % of demand · peak {(lossesLopf.peak_mw ?? 0).toFixed(3)} MW</p>
                 </>
               ) : (
                 <p className="text-[11px] text-muted italic">transmission_losses was off; LP modelled no losses.</p>
@@ -980,11 +981,17 @@ export default function LoadFlow() {
             </div>
             <div className="border border-border rounded p-2">
               <p className="text-[10px] text-muted uppercase tracking-wider mb-1">AC PF (real losses)</p>
-              <p className="text-base font-mono text-text">{lossesAcPf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
-              <p className="text-[10px] text-muted">{lossesAcPf.loss_pct_of_demand.toFixed(3)} % of demand · peak {lossesAcPf.peak_mw.toFixed(3)} MW</p>
+              {lossesAcPf.total_mwh != null ? (
+                <>
+                  <p className="text-base font-mono text-text">{lossesAcPf.total_mwh.toLocaleString(undefined, { maximumFractionDigits: 3 })} MWh</p>
+                  <p className="text-[10px] text-muted">{(lossesAcPf.loss_pct_of_demand ?? 0).toFixed(3)} % of demand · peak {(lossesAcPf.peak_mw ?? 0).toFixed(3)} MW</p>
+                </>
+              ) : <p className="text-base font-mono text-text">—</p>}
             </div>
           </div>
-          {lossesLopf.enabled && lossesAcPf.total_mwh > 0 && (
+          {resultSource !== 'ac_pf' && <LossHoursNote hours={lossesAcPf.hours} />}
+          {lossesLopf.enabled && lossesLopf.total_mwh != null && lossesAcPf.total_mwh != null && lossesAcPf.total_mwh > 0
+            && (lossesAcPf.hours == null || lossesAcPf.hours.solved === lossesAcPf.hours.total) && (
             <p className="text-[10px] text-muted mt-1.5">
               Approximation error:{' '}
               <span className="font-mono">
@@ -1012,6 +1019,7 @@ export default function LoadFlow() {
           {acPfText.note && (
             <p className="text-[11px] text-muted mt-2">{acPfText.note}</p>
           )}
+          <FlowNotes notes={acPfStatus.notes} />
           {/* List of non-converged snapshots — clickable to jump the canvas's
               snapshot picker there so the user can inspect the LP fallback. */}
           {(() => {
@@ -1445,6 +1453,53 @@ export default function LoadFlow() {
 }
 
 /** Seed tile: a count (names in the tooltip) so the value never outgrows its quarter-width tile. */
+type LossHours = NonNullable<Awaited<ReturnType<typeof resultsApi.getLosses>>>['hours']
+
+/** Names the snapshots that the AC loss figures leave out, because the flow found no solution for them. */
+function LossHoursNote({ hours }: { hours: LossHours }) {
+  if (hours == null || hours.solved === hours.total) return null
+  if (hours.solved === 0) {
+    return <p className="text-[11px] text-danger mt-1.5">No loss figures: the AC power flow found no solution for any of the {hours.total} snapshots.</p>
+  }
+  const left = hours.total - hours.solved
+  const shown = hours.left_out.slice(0, 5)
+    .map(h => h.period != null ? `${h.period} · ${shortStamp(h.snapshot)}` : shortStamp(h.snapshot))
+  const more = left - shown.length
+  return (
+    <p className="text-[11px] text-danger mt-1.5">
+      The AC figures cover {hours.solved} of {hours.total} snapshots. No solution
+      for {shown.join(', ')}{shown.length === 0 ? `${left} snapshots` : more > 0 ? ` and ${more} more` : ''}.
+    </p>
+  )
+}
+
+const mw = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 })
+const snapshotsText = (k: number) => `${k} ${k === 1 ? 'snapshot' : 'snapshots'}`
+
+/** What the AC power flow did that the optimisation did not. */
+function FlowNotes({ notes }: { notes?: AcPfNotes | null }) {
+  if (notes == null) return null
+  return (
+    <>
+      {notes.unserved && (
+        <p className="text-[11px] text-muted mt-2">
+          The optimisation left load unserved in {snapshotsText(notes.unserved.hours)}, up to {mw(notes.unserved.peak_mw)} MW. The flow carries only the load that was served.
+        </p>
+      )}
+      {notes.above_rating.map(g => (
+        <p key={g.generator} className="text-[11px] text-danger mt-2">
+          {g.generator} runs above its limit in {snapshotsText(g.hours)}: {mw(g.worst_mw)} MW, limit {mw(g.limit_mw)} MW. It balances the network, so it also supplies the losses.
+        </p>
+      ))}
+      {notes.without_generator.map(p => (
+        <p key={p.bus} className="text-[11px] text-muted mt-2">
+          The {p.buses} buses around {p.bus} have no generator of their own. The flow balances them at {p.bus}, with up to {mw(p.max_mw)} MW that the optimisation did not plan.
+        </p>
+      ))}
+    </>
+  )
+}
+
 function SeededByKPI({ seededBy }: { seededBy: string[] }) {
   const n = seededBy.length
   if (n === 0) return <KPI label="Seeded by" value="Flat start" hint="No active phase-shifting transformer: the flow started flat." />
