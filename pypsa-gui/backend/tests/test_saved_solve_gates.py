@@ -437,6 +437,11 @@ def test_an_unverified_source_is_accepted_and_the_mark_travels(
     assert gs.run_pipeline(db, study, user, queued=False)["status"] == "completed"
     check = saved_solve.read_check(gs.run_dir(study))
     assert check["state"] == "unknown" and check["reason"] == runs.UNRECORDED
+    nc = project_registry.project_dir(solved) / "network.nc"
+    assert (check["network"], check["network_sha256"]) == (
+        str(nc),
+        runs.file_sha256(nc),
+    )
 
     other = db.get(
         Project, uuid.UUID(gs.create_study(db, user, "Second", config=CONFIG)["id"])

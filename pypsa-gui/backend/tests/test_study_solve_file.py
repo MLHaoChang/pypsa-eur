@@ -589,6 +589,8 @@ def test_a_queued_campus_run_carries_the_study_run_it_was_asked_on(
     monkeypatch.setattr(ces, "campus_dir", lambda p: d)
     monkeypatch.setattr(ces, "profiles", lambda p: {})
     monkeypatch.setattr(ces, "_settings", lambda s, prof, p: dict(s))
+    # The files here are stand-ins, not networks; test_saved_solve_gates.py covers the check.
+    monkeypatch.setattr(ces, "checked_solve", lambda p, nc: None)
     monkeypatch.setattr(ces.project_registry, "registry_key", lambda p: "o:P")
     monkeypatch.setattr(ces.project_registry, "ensure_project_dir", lambda p: tmp_path)
     queued = []

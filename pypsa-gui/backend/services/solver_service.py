@@ -900,7 +900,7 @@ def run_simulation(
             target=_tail_log_file, args=(tmp_log, log_queue, tail_stop), daemon=True
         )
         tail_thread.start()
-        with lock:
+        with lock, _writes:
             # SP-1: held before the first lasting normalisation, so a reader
             # outside the lock hashes the inputs the solve started from until
             # `refresh()` below publishes the normalised ones: never a mix.
@@ -1154,7 +1154,6 @@ def run_simulation(
                 # connection agreement pins the connection (a fixed design). The bounds are always restored, last of all, by
                 # `_real_restore`; `*_nom_opt` is never stashed (a failed
                 # solve writes none, so the previous sizes stay).
-                _writes.remember_sizes()
                 _unfreeze = lambda: None   # noqa: E731
                 _fixed = getattr(config, "fixed_sizes", "off")
                 if _fixed != "off":
@@ -1234,7 +1233,7 @@ def run_simulation(
                     if _restore_done["v"]:
                         return
                     _real_restore()
-                    _writes.keep_sizes()
+                    _writes.keep_results()
                     # Marked AFTER the restore, not before. The defensive second
                     # call in the KeyboardInterrupt handler exists for exactly
                     # one case — an interrupt landing mid-restore — and with the
@@ -1245,6 +1244,7 @@ def run_simulation(
                     _restore_done["v"] = True
 
                 restore_modelling = _guarded_restore
+                _writes.modelled = True
                 # Clear any stale loss DataFrames from a previous solve. PyPSA
                 # only writes `lines_t.loss` / `transformers_t.loss` when the LP
                 # is built with transmission_losses=True; toggling the kwarg

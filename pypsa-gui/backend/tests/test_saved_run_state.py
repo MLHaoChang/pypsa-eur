@@ -19,10 +19,11 @@ import pytest
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
-from services import project_registry, saved_solve
+from services import project_registry, saved_solve, solve_snapshot, workflow_tools
 from services.provenance_graph import runs
 from services.solver import partial_dispatch
 from tests.test_campus_electrical_service import hub_network
+from tests.test_campus_island_cuts_e2e import _sidecar
 from tests.test_dc_architecture import _stage_dc
 from tests.test_input_recipes import newer_recipe
 from tests.test_investment_case_routes import _s2_inputs
@@ -44,7 +45,7 @@ from tests.test_saved_solve_gates import (  # noqa: F401 — fixtures
 OPERATIONAL = {**ROLLING, "fixed_sizes": "nameplate"}
 
 
-def rewrite(project, *, drop_record=False, meta=None, condition=None):
+def rewrite(project, *, drop_record=False, meta=None, condition=...):
     """Change what the saved project records about its solve, as an older app version or a failed solve leaves it."""
     d = project_registry.project_dir(project)
     n = pypsa.Network(str(d / "network.nc"))
@@ -53,7 +54,7 @@ def rewrite(project, *, drop_record=False, meta=None, condition=None):
             assert n.meta.pop(key), key
     n.meta.update(meta or {})
     n.export_to_netcdf(str(d / "network.nc"))
-    if condition is not None:
+    if condition is not ...:
         path = d / "metadata.json"
         path.write_text(
             json.dumps({**json.loads(path.read_text()), "condition": condition})
@@ -120,7 +121,7 @@ def test_no_record_with_a_failed_condition_is_out_of_date(hub, row, condition):
     assert (judged(row).state, judged(row).reason) == ("out_of_date", runs.FAILED)
 
 
-@pytest.mark.parametrize("condition", ["optimal", "time_limit"])
+@pytest.mark.parametrize("condition", ["optimal", "time_limit", None])
 def test_no_record_with_a_condition_that_leaves_a_result_is_not_verified(
     hub, row, condition
 ):
@@ -212,6 +213,16 @@ def test_the_data_centre_template_reads_current(
     assert judged(row, "DC").state == "current"
 
 
+def test_a_solve_recorded_since_an_unverified_run_is_another_solve(hub, row):
+    """A run whose check recorded no solve matches only the very file it judged."""
+    nc = project_registry.project_dir(row()) / "network.nc"
+    assert judged(row).solved
+    unverified = {"state": "unknown", "network_sha256": "another file", "solved": None}
+    assert not saved_solve.same_solve(unverified, nc)
+    same_file = unverified | {"network_sha256": runs.file_sha256(nc)}
+    assert saved_solve.same_solve(same_file, nc)
+
+
 # ── solves that stop part-way ──
 
 
@@ -223,6 +234,17 @@ def test_an_operational_rolling_solve_that_fails_part_way(client, hub, row):
     set_pv(client, 3.0)
     assert solve(client)["condition"] != "optimal"
     set_pv(client, 20.0)
+    save(client)
+    assert judged(row).reason == runs.PARTIAL
+
+
+def test_an_operational_run_that_fails_in_its_first_window(client, hub, row):
+    """Nothing is assigned, but the failed window's hours are blanked."""
+    assert solve(client, **OPERATIONAL)["condition"] == "optimal"
+    save(client)
+    set_load(client, 95.0)
+    assert solve(client)["condition"] != "optimal"
+    set_load(client, 40.0)
     save(client)
     assert judged(row).reason == runs.PARTIAL
 
@@ -328,7 +350,7 @@ def test_an_aborted_rolling_solve_keeps_the_initial_state(
 # ── a failed solve that wrote nothing leaves the kept results as they were ──
 
 
-def test_a_failed_solve_keeps_the_vintage_sizes(
+def test_a_failed_solve_keeps_the_vintage_run(
     client, install_network, tmp_projects_dir, row
 ):
     """Undoing the vintages sums them into the parent's size, solved or not."""
@@ -349,18 +371,21 @@ def test_a_failed_solve_keeps_the_vintage_sizes(
     assert solve(client, multi_investment_periods=True)["condition"] == "optimal"
     save(client)
 
-    def sizes():
-        n = pypsa.Network(str(project_registry.project_dir(row()) / "network.nc"))
-        return n.generators.at["pv", "p_nom_opt"], n.meta["vintage_results"]
-
-    before = sizes()
-    assert before[0] >= 80.0
+    nc = project_registry.project_dir(row()) / "network.nc"
+    set_load(client, 5000.0)
+    set_load(client, 40.0)
+    save(client)
+    before = saved_values(nc)
+    n = pypsa.Network(str(nc))
+    assert n.generators.at["pv", "p_nom_opt"] >= 80.0 and n.meta["vintage_results"]
     set_load(client, 5000.0)
     assert solve(client)["condition"] != "optimal"
     set_load(client, 40.0)
     save(client)
     assert judged(row).state == "current"
-    assert sizes() == before
+    after = saved_values(nc)
+    changed = {k for k in before | after if before.get(k) != after.get(k)}
+    assert not changed - MAY_DIFFER, sorted(changed)
 
 
 def test_a_failed_solve_does_not_rescale_the_kept_prices(client, hub, row):
@@ -375,3 +400,188 @@ def test_a_failed_solve_does_not_rescale_the_kept_prices(client, hub, row):
     save(client)
     assert judged(row).state == "current"
     pd.testing.assert_frame_equal(pypsa.Network(str(nc)).buses_t.marginal_price, before)
+
+
+def saved_values(nc):
+    """Everything a saved network holds, by name: ``meta`` keys, attributes, static columns, series. Not the
+    sub-networks: PyPSA derives them from the branches again whenever it needs them."""
+    n = pypsa.Network(str(nc))
+    out = {f"meta.{k}": json.dumps(v, sort_keys=True) for k, v in n.meta.items()}
+    for k, v in vars(n).items():
+        if isinstance(v, int | float | str):
+            out[k] = repr(v)
+    for c in n.components:
+        if c.name == "SubNetwork":
+            continue
+        for k in c.static:
+            out[f"{c.name}.{k}"] = c.static[k].to_csv()
+        for k, frame in c.dynamic.items():
+            if not frame.empty:
+                out[f"{c.name}_t.{k}"] = frame.to_csv()
+    return out
+
+
+#: The one thing a failed solve may drop from the kept run: the tag of the copy kept for a stale run
+#: (``solve_snapshot.begin``). The copy goes with it.
+MAY_DIFFER = {f"meta.{solve_snapshot.TAG_KEY}"}
+
+#: What the settings below record on the network: the list a new record joins.
+RECORDED = {
+    "meta.firm_power",
+    "meta.scuc",
+    "meta.contingency_dispatch",
+    "Line_t.loss",
+    "Transformer_t.loss",
+    "_objective_constant",
+}
+
+# Settings whose rows and passes write to the network before the solver answers.
+RECORDING = {
+    "transmission_losses": True,
+    "firm_power_k": 1,
+    "firm_power_bess_duration_h": 2.0,
+    "scuc": True,
+    "contingency_scenarios": [
+        {
+            "kind": "grid_loss",
+            "frequency_per_year": 0.1,
+            "duration_h": 4.0,
+        }
+    ],
+}
+
+
+@pytest.fixture
+def recording_hub(client, install_network, tmp_projects_dir, row):
+    """A hub with a line and a transformer (losses) and gensets (firm power, contingencies), solved and saved."""
+    n = hub_network(solved=False, priced=True)
+    for carrier in ("AC", "grid", "solar", "gas", "battery"):
+        n.add("Carrier", carrier, color="#777777", nice_name=carrier)
+    n.add("Bus", "far", v_nom=20.0)
+    n.add("Bus", "low", v_nom=20.0)
+    n.add("Line", "feeder", bus0="mv", bus1="far", x=0.5, r=0.5, s_nom=30.0)
+    n.add("Transformer", "tr", bus0="far", bus1="low", x=0.1, r=0.02, s_nom=30.0)
+    n.add("Generator", "remote", bus="low", carrier="solar", p_nom=5.0)
+    for i in range(3):
+        n.add(
+            "Generator",
+            f"genset{i}",
+            bus="mv",
+            carrier="gas",
+            p_nom=60.0,
+            marginal_cost=200.0 + i,
+            capital_cost=1.0,
+            committable=True,
+        )
+    n.links["eh_role"] = "grid_import"
+    n.generators["curtailment_cost"] = 0.0
+    n.generators.loc["pv", "curtailment_cost"] = 1.0
+    install_network(n)
+    save(client)
+    island = {
+        **_sidecar(),
+        "units": {"dc_load": {"kind": "load", "critical": True}},
+    }
+    (project_registry.project_dir(row()) / "island_config.json").write_text(
+        json.dumps(island)
+    )
+    status = solve(client, voll=10000.0, **RECORDING)
+    assert status["condition"] == "optimal", status
+    save(client)
+    return project_registry.project_dir(row()) / "network.nc"
+
+
+def set_import(client, **values):
+    base = {
+        "name": "grid_import",
+        "bus0": "grid",
+        "bus1": "mv",
+        "p_nom": 60.0,
+        "efficiency": 0.99,
+        "p_min_pu": 0.0,
+        "capital_cost": 0.0,
+        "eh_role": "grid_import",
+    }
+    _ok(client.put("/api/network/links/grid_import", json=base | values))
+
+
+# Settings of the failing solve: the rows on, off, refused while they are built, refused before the solve holds
+# the network.
+OFF = {"scuc": False, "firm_power_k": None, "contingency_scenarios": []}
+NOT_THERE = {**RECORDING["contingency_scenarios"][0], "outaged": [["Link", "gone"]]}
+FAILS = {
+    "infeasible": {},
+    "infeasible, rows off": OFF,
+    "firm power": {},
+    "contingency_refused": {"contingency_scenarios": [NOT_THERE]},
+}
+
+
+@pytest.mark.parametrize("fails", FAILS)
+def test_a_failed_solve_that_wrote_nothing_leaves_the_whole_run_as_it_was(
+    client, recording_hub, row, fails
+):
+    """A new record written while the model is built, or cleared before it, fails here. Compared with the
+    same edit and undo without a solve."""
+
+    def edit():
+        if fails == "firm power":
+            set_load(client, 5000.0)  # more than the fleet can carry after the trip
+        else:  # a must-run import the site cannot take; its cost moves the constant
+            set_import(client, p_nom=400.0, p_min_pu=1.0, capital_cost=9.0)
+
+    def undo():
+        set_load(client, 40.0)
+        set_import(client)
+        save(client)
+        assert judged(row).state == "current", judged(row).reason
+        return saved_values(recording_hub)
+
+    edit()
+    before = undo()
+    assert RECORDED <= set(before)
+    edit()
+    condition = solve(client, **FAILS[fails])["condition"]
+    assert fails.split(",")[0] in condition, condition
+    _ok(client.put("/api/simulation/solver_config", json=RECORDING))
+    after = undo()
+    changed = {k for k in before | after if before.get(k) != after.get(k)}
+    assert not changed - MAY_DIFFER, sorted(changed)
+
+
+# ── the watch acts on the watched network only ──
+
+
+def with_load(n, mw):
+    n.loads.loc["dc_load", "p_set"] = mw
+    assert n.optimize(solver_name="highs")[0] == "ok"
+    return n.generators_t.p["grid_supply"].sum()
+
+
+def test_a_copy_made_during_a_watched_solve_solves_for_itself():
+    n = hub_network(solved=False, priced=True)
+    n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
+    watch = partial_dispatch.Watch(n)
+    try:
+        by_deepcopy = n.copy()
+        n.optimize(solver_name="highs")
+        watch.complete()
+        n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
+        copies = [by_deepcopy, workflow_tools._network_copy(n)]
+        live = n.generators_t.p.copy(), n._objective, dict(n.meta)
+        assert n.generators_t.p["grid_supply"].sum() > 0
+        for copy in copies:
+            assert with_load(copy, 20.0) < live[0]["grid_supply"].sum() / 1.5
+        pd.testing.assert_frame_equal(n.generators_t.p, live[0])
+        assert (n._objective, dict(n.meta)) == live[1:]
+    finally:
+        watch.close()
+
+
+def test_the_copy_a_solve_keeps_solves_for_itself(client, hub, session_ctx):
+    ctx = session_ctx(client)
+    n, snap = ctx.network, solve_snapshot.held(ctx)
+    live = n.generators_t.p.copy(), dict(n.meta)
+    assert with_load(snap.copy(), 20.0) < live[0]["grid_supply"].sum() / 1.5
+    pd.testing.assert_frame_equal(n.generators_t.p, live[0])
+    assert dict(n.meta) == live[1]
