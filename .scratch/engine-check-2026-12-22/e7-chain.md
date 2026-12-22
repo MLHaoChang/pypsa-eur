@@ -33,10 +33,6 @@ Known, not filed again: the server process ended when a report was made while a 
 | Workbook | refused, "nothing has been solved" | same | same |
 | Report | refused, "nothing to report on" | **made** (content to be read) | **made** (same) |
 
-## Open
-
-(b) hand-off table with both numbers, finance included; (c) change test, undo, Save As, copy, export, import; (d) the way back; (e) one chain test per use case; Guided's own step list; input sources (SOURCE-FLAG-1).
-
 ## (b) Hand-offs that hold, checked with numbers from the runs
 
 | Quantity | From, to | Both sides |
@@ -79,3 +75,18 @@ Undo gives every figure back. The solve reads "fresh" again; the hub study, Mont
 | Outage hours above the goal, data centre | the loop reads "met … the certified plan" at 1.25 h/yr; the hub study fails the same plan at 44.4 h/yr. Known: asset-investment 09, the loops do not sample feeders inside the hub and carry a note | nothing to buy |
 | Grid equipment needed | does not change the plan | yes, after the investment case is run again; it is marked out of date until then |
 
+## (e) Chain tests
+
+`pypsa-gui/backend/tests/test_engine_chain.py`, one per use case; expected values come from the saved network file.
+
+| Test | Holds | Time here |
+|---|---|---|
+| Power producer | sizes in the campus file; first investment; first-year money against the solve's objective; IRR by hand; one edit marks the case and the grid run | 30 s |
+| Data centre | sizes, connection and cost in the hub study; the grid equipment's cost in the investment case, to the euro | 73 s |
+| Microgrid | changed and rerun equals new; outage hours not below the only feeder's own | 104 s |
+
+Each hand-off broken on purpose failed its test: contingency left out; battery 10 % smaller in the campus file; grid equipment at half price. The faults E7-01 to 06 are not asserted.
+
+## Open
+
+Guided's own step list; input sources (SOURCE-FLAG-1); whether the report made before the first solve says that nothing was solved.
