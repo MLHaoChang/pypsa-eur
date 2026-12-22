@@ -6,7 +6,7 @@ import pypsa
 import pytest
 
 from services.adequacy.slack import INVOLUNTARY_SLACK_CARRIER
-from services.finance.added_energy import added_costs
+from services.finance.added_energy import added_costs, not_established_words
 from services.finance.case import Template, TemplateLine
 from services.finance.engine import run_case
 from services.finance.report import _project_payload
@@ -88,10 +88,11 @@ def test_an_enlarged_unit_is_new_by_the_share_it_grew():
     assert _lcoe(r) is not None
 
 
-@pytest.mark.parametrize("mwh,site_mwh", [({"pv": None}, {}), ({"pv": 5.0}, {"old": None})])
-def test_unknown_generation_on_either_site_is_not_established(mwh, site_mwh):
+@pytest.mark.parametrize("mwh,site_mwh,unit", [({"pv": None}, {}, "pv"), ({"pv": 5.0}, {"fuel_cell": None}, "fuel_cell")])
+def test_unknown_generation_on_either_site_names_the_unit(mwh, site_mwh, unit):
     r = _run((BILL,), (SITE_BILL,), mwh=mwh, site_mwh=site_mwh)
-    assert _lcoe(r) is None and "lcoe_not_established:generation_unknown" in r.flags
+    assert _lcoe(r) is None and f"lcoe_not_established:generation_unknown:{unit}" in r.flags
+    assert unit.replace("_", " ") in not_established_words(r.flags)
     assert from_finance_result(r).levelised_per_mwh is None
 
 

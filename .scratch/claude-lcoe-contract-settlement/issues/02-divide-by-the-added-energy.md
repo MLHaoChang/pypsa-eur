@@ -3,7 +3,7 @@
 
 # 02 · E5-02: with a comparison site, divide by the energy the investment adds
 
-Status: needs-triage; plan for the finance review, not built
+Status: ready-for-human; built, one rule waits for the owner's answer (product equipment, below)
 
 Finding: `.scratch/engine-check-2026-12-22/issues/e5-02-*.md` on `claude/engine-check-e5-economics`. Owner decision BC-LCOE-1 (2026-12-22; `docs/agents/owner-decisions.md` on the coordinator's branch, not on master yet):
 
@@ -28,7 +28,7 @@ LCOE = PV(cost the investment adds) / PV(energy it adds), both at the cost of eq
 6. `lcoe_inputs` keeps its form (`value`, `energy_mwh`), now with the added energy, so the rebuilt figure in the checked results still equals the headline.
 7. The rule `lcoe` in the digest part `case_rules` goes up by one and is then present for every case with a comparison site, because the rule moves for each case with a comparison site.
 
-## Prototype, as shipped
+## First prototype (superseded by "As built" at the end)
 
 | Template | LCOE today | Energy added, share of own (discounted) | LCOE by this plan |
 |---|---|---|---|
@@ -85,3 +85,28 @@ Its generator `mine` feeds a bus counted in tonnes, and today's LCOE divides by 
 ## Tests
 
 Hand case with one old and one new unit: energy moved from the old to the new gives "not established"; energy added gives the hand figure. A shared fixed O&M line counts once. The hybrid's network charge counts. A comparison site with unknown generation gives a reason, never a number. NPV, IRR, tax and debt stay byte-equal.
+
+## As built
+
+The code is `services/finance/added_energy.py`; the finance conditions above and the later ones are in it:
+
+- The limit is 5 % of the new capacity's own output; where no new capacity runs, 5 % of all own output. "New" is capacity the comparison site lacks, never a unit that stands idle there.
+- Only electricity counts, on `site_peak.electric_bus` plus the unit of the bus: no heat, steam, hydrogen, ammonia, ore, product buy-in, shortfall or load shedding. Fuel cells and CHP Links count through `site_link_generation`.
+- The bill with bought energy and network, the bought products and the CO2 are each netted before an increase counts.
+- A reason stands in one sentence on the screen and in the workbook, the report and the chat. An unknown generation names its unit.
+
+Before (after ticket 01) and after, nominal EUR/MWh, on the nine shipped templates. NPV and IRR are equal in all of them:
+
+| Template | Before | After | If the owner picks "not established" with product equipment |
+|---|---|---|---|
+| `eh_ipp_hybrid` | 87.67 | 87.77 | 87.77 |
+| `eh_h2_hub` | 11.32 | 84.46 | not established: its electrolyser runs in place of bought hydrogen |
+| `eh_h2_hub_staged` | 8.82 | not established: the fuel cell runs on bought and own hydrogen on the comparison site | same |
+| `eh_ammonia_staged` | 7.74 | 57.65 | not established |
+| `eh_concentrator_staged` | 0.69 | 77.33 | 77.33: it buys PV and batteries |
+| `eh_datacenter` | 110.01 | not established: adds no electricity | same |
+| `eh_datacenter_staged` | 74.08 | not established: adds no electricity | same |
+| `eh_microgrid` | 18.71 | not established: adds almost none | same |
+| `eh_microgrid_staged` | 56.16 | not established: adds almost none | same |
+
+`eh_ammonia_staged` differs from the first plan (added cost -28.82, so "not established"): with bought products netted as one group, their saving is value and no longer a negative cost.

@@ -19,24 +19,27 @@ from services.finance.metrics import powers
 #: new capacity runs, of all the owner's output (discounted).
 LIMIT = 0.05
 
-GENERATION_UNKNOWN = "generation_unknown"
+GENERATION_UNKNOWN = "generation_unknown"         # followed by ":<unit>, <unit>"
 ALMOST_NO_ENERGY = "investment_adds_almost_no_energy"
 COST_NOT_ADDED = "investment_lowers_the_cost"
 NOT_ESTABLISHED = "lcoe_not_established:"
 
 #: Each reason in words, the one sentence the screen, the workbook, the report and the chat show.
 WORDS = {
-    GENERATION_UNKNOWN: "the electricity one of the owner's units makes is not known",
+    GENERATION_UNKNOWN: "the app cannot tell how much electricity {units} adds: its fuel is partly bought and "
+                        "partly made on the site, or its output has a unit the app does not know",
     ALMOST_NO_ENERGY: "the investment adds almost no electricity, so a cost per MWh of it says nothing. "
-                      "Read NPV and IRR; the study's “Cost per MWh served” prices the site's supply",
+                      "Read NPV and IRR; “Cost per MWh served (study)” prices the site's supply",
     COST_NOT_ADDED: "the investment saves the owner's units more running cost than it adds. Read NPV and IRR",
 }
 
 
 def not_established_words(flags) -> str | None:
     """Why the case has no LCOE, from its flags; None when it has one or gives no such reason."""
-    code = next((f[len(NOT_ESTABLISHED):] for f in flags if f.startswith(NOT_ESTABLISHED)), None)
-    return WORDS.get(code)
+    code = next((f[len(NOT_ESTABLISHED):] for f in flags if f.startswith(NOT_ESTABLISHED)), "")
+    code, _, units = code.partition(":")
+    return WORDS[code].format(units=units.replace("_", " ")) if code in WORDS else None
+
 
 #: One purchase under several names: a bill item, the energy bought behind it, its network charge.
 _BILL = frozenset({
@@ -80,11 +83,8 @@ def added_costs(op: Operating, cf_op: Operating | None) -> np.ndarray:
     return out
 
 
-def _total(op: Operating | None, n: int) -> np.ndarray | None:
-    units = {} if op is None else op.electricity()
-    if any(e is None for e in units.values()):
-        return None
-    return np.sum([np.zeros(n), *units.values()], axis=0)
+def _units(op: Operating | None) -> dict[str, np.ndarray | None]:
+    return {} if op is None else op.electricity()
 
 
 def added_energy(case: FinanceCase, op: Operating, cf_op: Operating | None,
@@ -92,9 +92,10 @@ def added_energy(case: FinanceCase, op: Operating, cf_op: Operating | None,
     """(the electricity the investment adds per year, why a cost per MWh of it is not established).
     `rate` discounts both sides of the limit."""
     n = op.tl.n
-    own, site = _total(op, n), _total(cf_op, n)
-    if own is None or site is None:
-        return None, GENERATION_UNKNOWN
+    unknown = sorted({u for o in (op, cf_op) for u, e in _units(o).items() if e is None})
+    if unknown:
+        return None, f"{GENERATION_UNKNOWN}:{', '.join(unknown)}"
+    own, site = (np.sum([np.zeros(n), *_units(o).values()], axis=0) for o in (op, cf_op))
     added = own - site
     if not case.counterfactual:
         return added, None
