@@ -812,7 +812,7 @@ def _campus_files(project) -> list:
         folder / ce.NETWORK_FILE,
         folder / study_solve.FILE,
         folder / study_solve.STAMP_FILE,
-        folder / template_marker.MARKER_FILE,
+        template_marker.own_path(folder),
         *_marker_source(folder),
         folder / template_marker.CASE_FILE,
         folder / "metadata.json",
