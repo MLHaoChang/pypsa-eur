@@ -73,6 +73,7 @@ describe('windows that a limit stopped (E8-10)', () => {
     renderIt()
     expect(text(await screen.findByTestId('operational-gap-stopped')))
       .toMatch(/stopped 2 of 12 windows at a plan that is not proven the cheapest\. Part of the gap may come from that\.$/)
+    expect(text(screen.getByTestId('operational-gap-lead'))).toMatch(/· 12 of 12 windows have a plan$/)
   })
 
   it('does not speak of a gap when the card shows none', async () => {
@@ -89,7 +90,7 @@ describe('windows that a limit stopped (E8-10)', () => {
   it('says nothing when every window reached its optimum', async () => {
     api.get.mockResolvedValue(payload())
     renderIt()
-    await screen.findByTestId('operational-gap-lead')
+    expect(text(await screen.findByTestId('operational-gap-lead'))).toMatch(/· 12 of 12 windows solved$/)
     expect(screen.queryByTestId('operational-gap-stopped')).toBeNull()
   })
 })

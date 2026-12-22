@@ -1,0 +1,131 @@
+KILLED adequacy/coupling.py:158 rows or [] → [] [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 14s
+KILLED adequacy/coupling.py:158 rows or [] → rows and [] [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 12s
+KILLED adequacy/coupling.py:159 r.get('solve_status') not in _OPTIMAL and (not _is_infeasible(r.get('solve_status'), r.get → not _is_infeasible(r.get('solve_status'), r.get('condition')) [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 27s
+KILLED adequacy/coupling.py:159 r.get('solve_status') not in _OPTIMAL and (not _is_infeasible(r.get('solve_status'), r.get → r.get('solve_status') not in _OPTIMAL [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 35s
+KILLED adequacy/coupling.py:159 r.get('solve_status') not in _OPTIMAL and (not _is_infeasible(r.get('solve_status'), r.get → r.get('solve_status') not in _OPTIMAL or not _is_infeasible(r.get('solve_status'), r.get(' [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 31s
+KILLED adequacy/coupling.py:159 r.get('solve_status') not in _OPTIMAL → r.get('solve_status') in _OPTIMAL [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 10s
+KILLED adequacy/coupling.py:161 if not failed: → if False: [test_the_words_when_no_solve_gave_a_plan[rows0-None]] 27s
+KILLED adequacy/coupling.py:161 if not failed: → if not not failed: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 13s
+KILLED adequacy/coupling.py:163 if not any((r.get('solve_status') in _OPTIMAL for r in rows)): → if not not any((r.get('solve_status') in _OPTIMAL for r in rows)): [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 12s
+KILLED adequacy/coupling.py:163 r.get('solve_status') in _OPTIMAL → r.get('solve_status') not in _OPTIMAL [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 12s
+KILLED adequacy/coupling.py:166 if max_solves is not None and len(rows) < max_solves: → if not (max_solves is not None and len(rows) < max_solves): [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 30s
+KILLED adequacy/coupling.py:166 len(rows) < max_solves → len(rows) <= max_solves [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 37s
+KILLED adequacy/coupling.py:166 len(rows) < max_solves → len(rows) >= max_solves [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 33s
+KILLED adequacy/coupling.py:166 max_solves is not None and len(rows) < max_solves → len(rows) < max_solves [test_the_words_when_no_solve_gave_a_plan[rows1-None]] 38s
+KILLED adequacy/coupling.py:166 max_solves is not None and len(rows) < max_solves → max_solves is not None [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 40s
+KILLED adequacy/coupling.py:166 max_solves is not None and len(rows) < max_solves → max_solves is not None or len(rows) < max_solves [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 28s
+KILLED adequacy/coupling.py:166 max_solves is not None → max_solves is None [test_a_search_that_stops_early_does_not_say_its_budget_was_spent] 36s
+KILLED adequacy/coupling.py:171 failed[0].get('condition') or failed[0].get('solve_status') → failed[0].get('condition') and failed[0].get('solve_status') [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 14s
+KILLED adequacy/coupling.py:171 failed[0].get('condition') or failed[0].get('solve_status') → failed[0].get('solve_status') [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 13s
+KILLED adequacy/coupling.py:485 if not unsolved: → if not not unsolved: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/margin_loop]] 20s
+KILLED adequacy/coupling_loop_runner.py:701 if unsolved is not None: → if False: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 13s
+KILLED adequacy/coupling_loop_runner.py:701 if unsolved is not None: → if not unsolved is not None: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 15s
+KILLED adequacy/coupling_loop_runner.py:701 unsolved is not None → unsolved is None [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/coupling_loop]] 15s
+KILLED adequacy/dtc.py:478 refuse_stopped(…) → call removed [test_the_island_stress_table_refuses_a_stopped_dispatch] 9s
+KILLED adequacy/dtc.py:513 status in ('ok', 'optimal') → status not in ('ok', 'optimal') [test_the_island_stress_table_refuses_a_stopped_dispatch] 9s
+KILLED adequacy/dtc.py:515 {'critical_unserved_mwh': _bus_unserved_mwh(nn, critical, sink=sink) if solved_ok else Non → {'critical_unserved_mwh': _bus_unserved_ … (element 0 dropped) [test_the_island_stress_table_refuses_a_stopped_dispatch] 8s
+KILLED adequacy/dtc.py:518 {'critical_unserved_mwh': _bus_unserved_mwh(nn, critical, sink=sink) if solved_ok else Non → {'critical_unserved_mwh': _bus_unserved_ … (element 1 dropped) [test_the_island_stress_table_refuses_a_stopped_dispatch] 10s
+KILLED adequacy/dtc.py:700 refuse_stopped(…) → call removed [test_the_island_planning_table_refuses_a_stopped_plan] 11s
+KILLED adequacy/dtc.py:712 if status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.empty) → if not (status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.e [test_the_island_planning_table_refuses_a_stopped_plan] 10s
+KILLED adequacy/dtc.py:712 status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.empty) → nn.generators is not None and (not nn.generators.empty) [test_the_island_planning_table_refuses_a_stopped_plan] 9s
+KILLED adequacy/dtc.py:712 status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.empty) → status in ('ok', 'optimal') or nn.generators is not None or (not nn.generators.empty) [test_the_island_planning_table_refuses_a_stopped_plan] 10s
+KILLED adequacy/dtc.py:712 status in ('ok', 'optimal') → status not in ('ok', 'optimal') [test_the_island_planning_table_refuses_a_stopped_plan] 9s
+KILLED adequacy/eh_study.py:274 refuse_stopped(…) → call removed [test_the_energy_hub_study_fails_on_a_stopped_plan] 9s
+KILLED adequacy/levers.py:401 refuse_stopped(…) → call removed [test_the_lever_table_refuses_a_stopped_plan] 9s
+KILLED adequacy/margin_loop_runner.py:956 if unsolved is not None: → if False: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/margin_loop]] 14s
+KILLED adequacy/margin_loop_runner.py:956 if unsolved is not None: → if not unsolved is not None: [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/margin_loop]] 15s
+KILLED adequacy/margin_loop_runner.py:956 unsolved is not None → unsolved is None [test_a_stopped_loop_round_is_neither_sampled_nor_an_answer[False-options0-time_limit-/api/results/margin_loop]] 13s
+KILLED adequacy/redundancy.py:626 refuse_stopped(…) → call removed [test_the_redundancy_table_refuses_a_stopped_plan] 8s
+KILLED adequacy/sizing_loop_runner.py:249 last.get('basis') == 'full_year' → last.get('basis') != 'full_year' [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 13s
+KILLED adequacy/sizing_loop_runner.py:253 if out.get('status') == 'failed' and last.get('status') == 'warning' and (words := stop_wo → if not (out.get('status') == 'failed' and last.get('status') == 'warning' and (words := st [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 11s
+KILLED adequacy/sizing_loop_runner.py:253 last.get('status') == 'warning' → last.get('status') != 'warning' [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 11s
+KILLED adequacy/sizing_loop_runner.py:253 out.get('status') == 'failed' and last.get('status') == 'warning' and (words := stop_words → out.get('status') == 'failed' and last.get('status') == 'warning' [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 11s
+KILLED adequacy/sizing_loop_runner.py:253 out.get('status') == 'failed' and last.get('status') == 'warning' and (words := stop_words → out.get('status') == 'failed' or last.get('status') == 'warning' or (words := stop_words(l [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 12s
+KILLED adequacy/sizing_loop_runner.py:253 out.get('status') == 'failed' → out.get('status') != 'failed' [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 10s
+KILLED adequacy/sizing_loop_runner.py:701 if info['uc'] != UC_BINARY: → if not info['uc'] != UC_BINARY: [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 12s
+KILLED adequacy/sizing_loop_runner.py:701 info['uc'] != UC_BINARY → info['uc'] == UC_BINARY [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 10s
+KILLED adequacy/sizing_loop_runner.py:703 judge(…) → call removed [test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round] 12s
+KILLED adequacy/sweep.py:355 refuse_stopped(…) → call removed [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 25s
+KILLED adequacy/sweep.py:399 condition or status → condition [test_a_finished_solve_is_kept_by_the_studies[None]] 23s
+KILLED adequacy/sweep.py:399 condition or status → condition and status [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 26s
+KILLED adequacy/sweep.py:399 condition or status → status [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 23s
+KILLED adequacy/sweep.py:399 if status not in ('ok', 'optimal') or restore_is_clean(condition or status): → if False: [test_a_finished_solve_is_kept_by_the_studies[optimal]] 22s
+KILLED adequacy/sweep.py:399 if status not in ('ok', 'optimal') or restore_is_clean(condition or status): → if not (status not in ('ok', 'optimal') or restore_is_clean(condition or status)): [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 23s
+KILLED adequacy/sweep.py:399 status not in ('ok', 'optimal') or restore_is_clean(condition or status) → restore_is_clean(condition or status) [test_a_failed_solve_passes_through_the_check] 19s
+KILLED adequacy/sweep.py:399 status not in ('ok', 'optimal') or restore_is_clean(condition or status) → status not in ('ok', 'optimal') [test_a_finished_solve_is_kept_by_the_studies[optimal]] 22s
+KILLED adequacy/sweep.py:399 status not in ('ok', 'optimal') or restore_is_clean(condition or status) → status not in ('ok', 'optimal') and restore_is_clean(condition or status) [test_a_finished_solve_is_kept_by_the_studies[optimal]] 16s
+KILLED adequacy/sweep.py:399 status not in ('ok', 'optimal') → status in ('ok', 'optimal') [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 18s
+KILLED adequacy/sweep.py:405 ':' in word → ':' not in word [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 21s
+KILLED adequacy/sweep.py:407 gap is None → gap is not None [test_a_stopped_frontier_point_has_no_numbers[True-options2-terminated_by_limit]] 24s
+KILLED solver/island.py:572 optimum_only(…) → call removed [test_the_cost_of_islanding_needs_two_optima[time_limit]] 8s
+KILLED solver/myopic.py:1103 if kept: → if not kept: [test_each_path_finishes_without_a_stop[myopic_sized]] 10s
+KILLED solver/myopic.py:768 _no_solution_is_a_failure(…) → call removed [test_a_really_stopped_lp_fails_on_each_path[myopic_fixed]] 17s
+KILLED solver/myopic.py:771 if stopped.is_stopped(op_condition) and op_status != 'ok': → if not (stopped.is_stopped(op_condition) and op_status != 'ok'): [test_each_path_finishes_without_a_stop[myopic_sized]] 10s
+KILLED solver/myopic.py:771 op_status != 'ok' → op_status == 'ok' [test_one_stopped_lp_solve_fails_the_run_and_is_named[myopic_sized-2-period] 20s
+KILLED solver/myopic.py:771 stopped.is_stopped(op_condition) and op_status != 'ok' → stopped.is_stopped(op_condition) [test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal[myopic_sized-2-period]] 25s
+KILLED solver/myopic.py:771 stopped.is_stopped(op_condition) and op_status != 'ok' → stopped.is_stopped(op_condition) or op_status != 'ok' [test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal[myopic_sized-2-period]] 26s
+KILLED solver/myopic.py:783 if stopped.is_stopped(op_condition): → if not stopped.is_stopped(op_condition): [test_each_path_finishes_without_a_stop[myopic_sized]] 10s
+KILLED solver/myopic.py:979 if status in ('ok', 'optimal') and stopped.is_stopped(condition): → if not (status in ('ok', 'optimal') and stopped.is_stopped(condition)): [test_each_path_finishes_without_a_stop[myopic_sized]] 11s
+KILLED solver/myopic.py:979 status in ('ok', 'optimal') and stopped.is_stopped(condition) → status in ('ok', 'optimal') [test_each_path_finishes_without_a_stop[myopic_sized]] 10s
+KILLED solver/myopic.py:979 status in ('ok', 'optimal') and stopped.is_stopped(condition) → status in ('ok', 'optimal') or stopped.is_stopped(condition) [test_each_path_finishes_without_a_stop[myopic_sized]] 9s
+KILLED solver/objective.py:755 judge(…) → call removed [test_a_stopped_lp_is_a_failed_run_with_no_cost[options0-time_limit]] 10s
+KILLED solver/operational.py:389 judge(…) → call removed [test_a_really_stopped_lp_fails_on_each_path[operational]] 12s
+KILLED solver/operational_gap.py:178 optimum_only(…) → call removed [test_a_stopped_full_horizon_reference_gives_no_gap[time_limit]] 34s
+KILLED solver/operational_gap.py:216 w.get('status') == 'ok' and stopped.is_stopped(w.get('condition')) → w.get('status') == 'ok' [test_the_operational_gap_counts_the_windows_a_limit_stopped[False]] 26s
+KILLED solver/operational_gap.py:216 w.get('status') == 'ok' and stopped.is_stopped(w.get('condition')) → w.get('status') == 'ok' or stopped.is_stopped(w.get('condition')) [test_the_operational_gap_counts_the_windows_a_limit_stopped[False]] 27s
+KILLED solver/operational_gap.py:216 w.get('status') == 'ok' → w.get('status') != 'ok' [test_the_operational_gap_counts_the_windows_a_limit_stopped[True]] 31s
+KILLED solver/process_uc.py:507 optimum_only(…) → call removed [test_the_binary_check_needs_two_optima[time_limit]] 11s
+KILLED solver/stopped.py:102 judge(…) → call removed [test_a_really_stopped_lp_fails_on_each_path[rolling]] 28s
+KILLED solver/stopped.py:104 if is_stopped(condition): → if not is_stopped(condition): [test_each_path_finishes_without_a_stop[rolling]] 10s
+KILLED solver/stopped.py:105 status in _OK → status not in _OK [test_one_stopped_lp_solve_fails_the_run_and_is_named[rolling-2-window] 88s
+KILLED solver/stopped.py:29 str(condition) in LIMITS → str(condition) not in LIMITS [test_each_path_finishes_without_a_stop[rolling]] 11s
+KILLED solver/stopped.py:42 limit in str(condition) → limit not in str(condition) [test_the_words_when_no_solve_gave_a_plan[rows4-ended] 42s
+KILLED solver/stopped.py:50 len(m.binaries) or len(m.integers) or len(m.semi_continuous) → len(m.binaries) and len(m.integers) and len(m.semi_continuous) [test_the_operational_gap_counts_the_windows_a_limit_stopped[True]] 39s
+KILLED solver/stopped.py:50 len(m.binaries) or len(m.integers) or len(m.semi_continuous) → len(m.binaries) or len(m.integers) [test_only_a_mip_with_a_plan_survives_a_stop[time_limit-semi_continuous-1.0-ok]] 44s
+KILLED solver/stopped.py:50 len(m.binaries) or len(m.integers) or len(m.semi_continuous) → len(m.binaries) or len(m.semi_continuous) [test_only_a_mip_with_a_plan_survives_a_stop[time_limit-integer-1.0-ok]] 43s
+KILLED solver/stopped.py:50 len(m.binaries) or len(m.integers) or len(m.semi_continuous) → len(m.integers) or len(m.semi_continuous) [test_the_operational_gap_counts_the_windows_a_limit_stopped[True]] 41s
+KILLED solver/stopped.py:52 return False → return True [test_a_stop_without_a_readable_model_is_a_failure] 42s
+KILLED solver/stopped.py:57 math.isfinite(float(n.objective)) and _is_mip(n) → _is_mip(n) [test_only_a_mip_with_a_plan_survives_a_stop[time_limit-integer-nan-warning]] 42s
+KILLED solver/stopped.py:57 math.isfinite(float(n.objective)) and _is_mip(n) → math.isfinite(float(n.objective)) [test_a_really_stopped_lp_fails_on_each_path[full]] 21s
+KILLED solver/stopped.py:57 math.isfinite(float(n.objective)) and _is_mip(n) → math.isfinite(float(n.objective)) or _is_mip(n) [test_a_really_stopped_lp_fails_on_each_path[full]] 20s
+KILLED solver/stopped.py:59 return False → return True [test_only_a_mip_with_a_plan_survives_a_stop[time_limit-integer-None-warning]] 41s
+KILLED solver/stopped.py:65 if status in _OK and is_stopped(condition) and (not _has_plan(n)): → if False: [test_a_really_stopped_lp_fails_on_each_path[full]] 20s
+KILLED solver/stopped.py:65 if status in _OK and is_stopped(condition) and (not _has_plan(n)): → if not (status in _OK and is_stopped(condition) and (not _has_plan(n))): [test_each_path_finishes_without_a_stop[rolling]] 11s
+KILLED solver/stopped.py:65 status in _OK and is_stopped(condition) and (not _has_plan(n)) → status in _OK and (not _has_plan(n)) [test_each_path_finishes_without_a_stop[rolling]] 10s
+KILLED solver/stopped.py:65 status in _OK and is_stopped(condition) and (not _has_plan(n)) → status in _OK and is_stopped(condition) [test_the_operational_gap_counts_the_windows_a_limit_stopped[True]] 37s
+KILLED solver/stopped.py:65 status in _OK and is_stopped(condition) and (not _has_plan(n)) → status in _OK or is_stopped(condition) or (not _has_plan(n)) [test_each_path_finishes_without_a_stop[rolling]] 10s
+KILLED solver/stopped.py:65 status in _OK → status not in _OK [test_a_really_stopped_lp_fails_on_each_path[full]] 23s
+KILLED solver/stopped.py:74 if status in _OK and str(condition) not in _OK: → if False: [test_a_solve_compared_with_another_must_be_an_optimum[time_limit-warning]] 39s
+KILLED solver/stopped.py:74 if status in _OK and str(condition) not in _OK: → if not (status in _OK and str(condition) not in _OK): [test_a_solve_compared_with_another_must_be_an_optimum[time_limit-warning]] 39s
+KILLED solver/stopped.py:74 status in _OK and str(condition) not in _OK → status in _OK [test_a_solve_compared_with_another_must_be_an_optimum[optimal-ok]] 46s
+KILLED solver/stopped.py:74 status in _OK and str(condition) not in _OK → status in _OK or str(condition) not in _OK [test_a_solve_compared_with_another_must_be_an_optimum[optimal-ok]] 44s
+KILLED solver/stopped.py:74 status in _OK → status not in _OK [test_a_solve_compared_with_another_must_be_an_optimum[time_limit-warning]] 41s
+KILLED solver/stopped.py:74 str(condition) not in _OK → str(condition) in _OK [test_a_solve_compared_with_another_must_be_an_optimum[time_limit-warning]] 40s
+KILLED solver/stopped.py:97 if name.startswith('_'): → if not name.startswith('_'): [test_each_path_finishes_without_a_stop[rolling]] 10s
+KILLED solver_service.py:1837 if status in ('ok', 'optimal') and (captured.get('lost_load_t') is not None or captured.ge → if not (status in ('ok', 'optimal') and (captured.get('lost_load_t') is not None or captur [test_a_really_stopped_lp_fails_on_each_path[rolling]] 16s
+KILLED solver_service.py:1837 status in ('ok', 'optimal') and (captured.get('lost_load_t') is not None or captured.get(' → captured.get('lost_load_t') is not None or captured.get('lost_production') [test_a_stopped_lp_publishes_no_shedding_and_no_co2_price[True]] 22s
+KILLED solver_service.py:1837 status in ('ok', 'optimal') and (captured.get('lost_load_t') is not None or captured.get(' → status in ('ok', 'optimal') or (captured.get('lost_load_t') is not None or captured.get('l [test_a_stopped_lp_publishes_no_shedding_and_no_co2_price[True]] 22s
+KILLED solver_service.py:1884 _co2 is not None and status not in ('ok', 'optimal') → _co2 is not None [test_a_stopped_lp_publishes_no_shedding_and_no_co2_price[False]] 23s
+KILLED solver_service.py:1884 _co2 is not None and status not in ('ok', 'optimal') → _co2 is not None or status not in ('ok', 'optimal') [test_a_really_stopped_lp_fails_on_each_path[rolling]] 16s
+KILLED solver_service.py:1884 _co2 is not None and status not in ('ok', 'optimal') → status not in ('ok', 'optimal') [test_a_really_stopped_lp_fails_on_each_path[rolling]] 18s
+KILLED solver_service.py:1884 if _co2 is not None and status not in ('ok', 'optimal'): → if not (_co2 is not None and status not in ('ok', 'optimal')): [test_each_path_finishes_without_a_stop[rolling]] 10s
+KILLED solver_service.py:1886 _co2 = dict(_co2, rows=[dict(r, mu=None, shadow_price_eur_per_t=None) for r in _co2['rows' → pass [test_a_stopped_lp_publishes_no_shedding_and_no_co2_price[True]] 21s
+SURVIVED adequacy/coupling.py:158 rows = list(rows or []) → pass [None] 173s
+SURVIVED adequacy/coupling.py:158 rows or [] → rows [None] 192s
+SURVIVED adequacy/coupling.py:171 failed[0].get('condition') or failed[0].get('solve_status') → failed[0].get('condition') [None] 193s
+SURVIVED adequacy/dtc.py:712 nn.generators is not None → nn.generators is None [None] 185s
+SURVIVED adequacy/dtc.py:712 status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.empty) → status in ('ok', 'optimal') and (not nn.generators.empty) [None] 186s
+SURVIVED adequacy/dtc.py:712 status in ('ok', 'optimal') and nn.generators is not None and (not nn.generators.empty) → status in ('ok', 'optimal') and nn.generators is not None [None] 186s
+SURVIVED solver/myopic.py:1049 if stopped.is_stopped(condition): → if not stopped.is_stopped(condition): [None] 162s
+SURVIVED solver/myopic.py:1050 condition = f'{condition}: period {current_period}' → pass [None] 161s
+SURVIVED solver/myopic.py:771 stopped.is_stopped(op_condition) and op_status != 'ok' → op_status != 'ok' [None] 162s
+SURVIVED solver/myopic.py:979 status in ('ok', 'optimal') and stopped.is_stopped(condition) → stopped.is_stopped(condition) [None] 164s
+SURVIVED solver/myopic.py:979 status in ('ok', 'optimal') → status not in ('ok', 'optimal') [None] 163s
+SURVIVED solver/objective.py:756 if judged != status: → if not judged != status: [None] 160s
+SURVIVED solver/objective.py:756 judged != status → judged == status [None] 162s
+SURVIVED solver/operational_gap.py:216 w.get('status') == 'ok' and stopped.is_stopped(w.get('condition')) → stopped.is_stopped(w.get('condition')) [None] 161s
+SURVIVED solver/stopped.py:120 ensure_link_port_frames(…) → call removed [None] 165s
+SURVIVED solver/stopped.py:65 status in _OK and is_stopped(condition) and (not _has_plan(n)) → is_stopped(condition) and (not _has_plan(n)) [None] 157s
+SURVIVED solver/stopped.py:74 status in _OK and str(condition) not in _OK → str(condition) not in _OK [None] 148s
+SURVIVED solver/stopped.py:97 if name.startswith('_'): → if False: [None] 151s
+SURVIVED solver/stopped.py:98 raise AttributeError(name) → pass [None] 166s

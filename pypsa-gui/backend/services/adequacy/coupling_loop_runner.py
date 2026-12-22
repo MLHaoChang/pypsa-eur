@@ -19,7 +19,7 @@ from pydantic import BaseModel as _BaseModel
 
 from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample, sampled_fleet
-from services.adequacy.coupling import nothing_solved_copy
+from services.adequacy.coupling import nothing_solved_copy, unsolved_end
 from services.adequacy.coupling import snapshot_hash as _snapshot_hash
 from services.adequacy.eh_study_runner import voll_refusal
 from services.adequacy.lever_text import format_lever_value
@@ -903,6 +903,9 @@ def start_coupling_loop(
                 final=(res or {}).get("final"),
                 nearest=(res or {}).get("nearest"),
                 confident=bool((res or {}).get("confident")),
+                # E8-10: the chip must not say the budget was spent.
+                unsolved=(unsolved_end(iterations, max_solves)
+                          if status == "budget_exhausted" else None),
                 # Adequacy loops 04 (D3): the goal verdict's numbers the
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.

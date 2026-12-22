@@ -508,6 +508,13 @@ describe('LoopPanel verdict', () => {
       .toMatch(/REWORDED-BY-BACKEND/)
   })
 
+  it.each([['no_result', 'No result'], ['not_decided', 'Not decided'], [null, 'Budget used up']] as const)(
+    'names how a search without an answer ended: %s', async (unsolved, word) => {
+      vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({ ...UNREACHABLE, status: 'budget_exhausted', unsolved })
+      await openPanel()
+      expect((await screen.findByTestId('loop-status')).textContent).toBe(word)
+    })
+
   it('shows the machine-readable status as a chip beside it', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(UNREACHABLE)
     await openPanel()

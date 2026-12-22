@@ -231,6 +231,7 @@ def test_a_stopped_loop_round_is_neither_sampled_nor_an_answer(
     assert says in out["verdict"] and word not in out["verdict"], out["verdict"]
     assert "Raise max_solves" not in out["verdict"], out["verdict"]
     assert "limit in the solver settings" in out["verdict"], out["verdict"]
+    assert out["unsolved"] == "no_result", out
 
 
 # ── every path of the main run ──────────────────────────────────────────────
@@ -451,22 +452,24 @@ def test_one_stopped_lp_solve_fails_a_single_solve(
     assert any("Solver stopped (time_limit)" in line for line in lines), lines
 
 
+# "myopic_sized" sizes in its first period and only dispatches in its second:
+# two different solve calls. The operational run solves its reference first.
 @pytest.mark.parametrize(
-    "path, total, unit",
+    "path, which, total, unit",
     [
-        ("rolling", 4, "window"),
-        ("operational", 4, "window"),
-        ("myopic_sized", 2, "period"),
-        ("myopic_fixed", 2, "period"),
+        ("rolling", 2, 4, "window"),
+        ("operational", 3, 4, "window"),
+        ("myopic_sized", 1, 2, "period"),
+        ("myopic_sized", 2, 2, "period"),
+        ("myopic_fixed", 2, 2, "period"),
     ],
 )
 def test_a_run_with_one_stopped_mip_solve_completes_and_never_reads_optimal(
-    reset_backend, stop_solve, path, total, unit
+    reset_backend, stop_solve, path, which, total, unit
 ):
-    reference = path == "operational"
-    calls = stop_solve(2 + reference)
+    calls = stop_solve(which)
     _, status, condition, state, _ = _solve_path(reset_backend, path, uc=True)
-    assert len(calls) == total + reference
+    assert len(calls) == total + (path == "operational")
     assert (status, condition) == (
         "ok",
         f"time_limit: 1 of {total} {unit}s stopped before the optimum",
@@ -945,7 +948,11 @@ def test_a_power_flow_after_a_stopped_mip_keeps_the_limit(
 
 def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
     """A miss, a tighter value that did not solve, then an infeasible one."""
-    from services.adequacy.coupling import nothing_solved_copy, run_coupling_loop
+    from services.adequacy.coupling import (
+        nothing_solved_copy,
+        run_coupling_loop,
+        unsolved_end,
+    )
 
     seen = iter(
         [("ok", "optimal"), ("warning", "time_limit"), ("warning", "infeasible")]
@@ -976,8 +983,16 @@ def test_a_search_that_stops_early_does_not_say_its_budget_was_spent():
     text = nothing_solved_copy(out["iterations"], 8)
     assert "stopped after 3 of 8 solves" in text and "1 of them did not finish" in text
     assert "hit the time limit" in text and "budget does not help" in text
+    assert unsolved_end(out["iterations"], 8) == "not_decided"
     # With every solve spent, the caller's own words about the budget are right.
     assert nothing_solved_copy(out["iterations"], 3) is None
+    assert unsolved_end(out["iterations"], 3) is None
+
+
+def test_a_search_without_rows_has_no_unsolved_end():
+    from services.adequacy.coupling import nothing_solved_copy, unsolved_end
+
+    assert unsolved_end(None) is None and nothing_solved_copy(None) is None
 
 
 def test_an_infeasible_first_value_is_still_unreachable():
@@ -998,6 +1013,7 @@ def test_an_infeasible_first_value_is_still_unreachable():
             [("warning", "validation_failed")],
             "ended with: validation_failed. Fix that first",
         ),
+        ([("error", None)], "ended with: error. Fix that first"),
         ([("warning", "time_limit")], "(1 of 1 did not finish)"),
         ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
     ],
