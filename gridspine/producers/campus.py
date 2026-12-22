@@ -53,8 +53,8 @@ Translation, in the order the draft is built:
   energy or fuel-autonomy checks.
 * **Lines** become cables with their own r, x and b, the capacitance taken
   from b at the network's frequency.
-* **Frequency**: ``f_hz`` as stated, else the network's ``meta["f_hz"]``,
-  else 50 (``campus_f_hz``'s rule: 50 or 60). It sets both the campus's
+* **Frequency**: ``f_hz`` as stated, else the network's
+  (``ingest.frequency``), else 50 (``campus_f_hz``'s rule: 50 or 60). It sets both the campus's
   ``f_hz`` and the b-to-capacitance conversion, so the two agree.
 * **Generators** are typed by carrier (``CARRIER_KIND``). An unknown carrier
   is refused with its name, so the user can add it rather than have it
@@ -80,6 +80,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
+from gridspine.ingest.frequency import kept_note, network_frequency
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -726,8 +727,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     docstring for what becomes what). ``island`` is the hub sidecar as
     ``schema.island.validate_island_config`` returns it; with it, the draft
     carries the island data (``_attach_island``). ``f_hz`` is the nominal
-    frequency; unstated, the network's ``meta["f_hz"]``, else 50, which
-    ``skipped`` then notes as assumed. The two stated differently are refused.
+    frequency the campus file being replaced states. It wins over the
+    network's (``ingest.frequency``), and ``skipped`` names both when they
+    differ. Unstated, the network's is used, else 50, which ``skipped`` then
+    notes as assumed.
 
     ``layout`` (DC 14, ``check_layout``) expands the campus into deployment
     units: the critical bus and its feeder Link, found from topology
@@ -735,10 +738,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     units keep their lumped element's ``pypsa_name`` with a ``pypsa_share``.
     Without it, the draft is unchanged."""
     meta = getattr(n, "meta", None) or {}
-    if f_hz is not None and "f_hz" in meta and meta["f_hz"] != f_hz:
-        raise ContractError(f"f_hz={f_hz!r} was given but the network's meta['f_hz'] is {meta['f_hz']!r}; "
-                            "state one frequency")
-    f0 = int(campus_f_hz({"f_hz": f_hz} if f_hz is not None else meta))
+    f0, f_note = network_frequency(meta) if f_hz is None else (f_hz, None)
+    f0 = int(campus_f_hz({"f_hz": f0}))
+    if f_hz is not None:
+        f_note = kept_note(f0, meta)
     buses = n.buses
     carrier = buses["carrier"].fillna("AC") if "carrier" in buses.columns else pd.Series("AC", index=buses.index)
     ac = [b for b in buses.index if carrier[b] in _AC]
@@ -755,7 +758,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if tree.crit == pcc:
             raise ContractError(f"the critical bus {pcc!r} is the PCC; a deployment-unit layout cannot replace it")
         ac = [b for b in ac if b != tree.crit]
-    skipped = [] if f_hz is not None or "f_hz" in meta else [f"f_hz {f0} assumed (no frequency on the network)"]
+    skipped = [f_note] if f_note else []
 
     bus_ids = dict(zip(ac, short_names(ac)))
     pcc_kv = float(buses.at[pcc, "v_nom"])

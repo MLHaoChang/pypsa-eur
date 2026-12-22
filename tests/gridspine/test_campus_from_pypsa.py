@@ -355,8 +355,9 @@ def test_a_stated_frequency_drafts_at_that_frequency_and_agrees_with_the_network
 def test_a_stated_frequency_that_differs_from_the_networks_is_refused_naming_both():
     n = _feeder(60)
     n.meta["f_hz"] = 50
-    with pytest.raises(ContractError, match=r"f_hz=60.*meta\['f_hz'\] is 50"):
-        draft_campus(n, f_hz=60)
+    draft = draft_campus(n, f_hz=60)
+    assert draft.spec["campus"]["f_hz"] == 60
+    assert "f_hz 60 kept from the campus file (the imported network states 50 Hz)" in draft.skipped
 
 
 def test_the_draft_says_when_it_assumed_50_hz():

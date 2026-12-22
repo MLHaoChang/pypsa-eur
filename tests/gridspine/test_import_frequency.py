@@ -17,6 +17,7 @@ from gridspine.producers.campus import draft_campus
 from tests.gridspine import test_dgs_import as D
 from tests.gridspine import test_excel_workbook as X
 from tests.gridspine import test_psse_import as P
+from tests.gridspine.test_campus_from_pypsa import hub
 
 #: Per unit on 100 MVA and 110 kV: 0.0121 p.u. is 1e-4 S.
 CHARGING_PU, CHARGING_S = 0.0121, 1e-4
@@ -56,8 +57,69 @@ def test_a_psse_case_without_a_frequency_reads_assumed(tmp_path):
     """PSS/E's own default is 60 Hz; the draft uses it and says the file states none."""
     campus, skipped = _campus(_raw(tmp_path, None), "A")
     assert campus["f_hz"] == 60
-    (line,) = _assumed_lines(skipped)
-    assert "60" in line and "assumed" in line
+    assert _assumed_lines(skipped) == [
+        "f_hz 60 assumed (the imported file states no frequency)"
+    ]
+
+
+#: What the draft assumes for a stated frequency the studies cannot use.
+ODD = [("59.94", 60), ("16.7", 50), ("0.0", 50)]
+
+
+@pytest.mark.parametrize("stated, used", ODD)
+@pytest.mark.parametrize("fmt", ["psse", "dgs"])
+def test_a_frequency_the_studies_cannot_use_is_warned_and_never_silent(
+    tmp_path, fmt, stated, used
+):
+    if fmt == "psse":
+        head = f" 0, 100.00, 33, 0, 0, {stated}"
+        res = P._case(
+            tmp_path, head=head, BUS=P._BUSES, GENERATOR=[P._SWING], BRANCH=[LINE]
+        )
+    else:
+        res = _dgs(tmp_path, f"2;Grid;{stated}")
+    value = f"{float(stated):g}"
+    (w,) = [w for w in res.report.warnings if "frequency" in w]
+    assert f"states a grid frequency of {value} Hz" in w and f"{used} Hz" in w
+    if fmt == "dgs":
+        _keep_only_the_grid(res.network)
+    campus, skipped = _campus(res.network, "A" if fmt == "psse" else "EHV")
+    assert campus["f_hz"] == used
+    assert _assumed_lines(skipped) == [
+        f"f_hz {used} assumed (the imported file states {value} Hz; the studies run at 50 or 60)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "meta, note",
+    [
+        ({}, None),
+        ({"f_hz": 50}, None),
+        (
+            {"f_hz": 60},
+            "f_hz 50 kept from the campus file (the imported network states 60 Hz)",
+        ),
+        (
+            {"f_hz": 60, "f_hz_assumed": True},
+            "f_hz 50 kept from the campus file (the imported file states none; 60 was assumed)",
+        ),
+        (
+            {"f_hz_file": 59.94},
+            "f_hz 50 kept from the campus file (the imported network states 59.94 Hz)",
+        ),
+    ],
+)
+def test_the_campus_file_s_frequency_wins_and_the_note_names_both(meta, note):
+    n = hub()
+    n.meta.update(meta)
+    draft = draft_campus(n, f_hz=50)
+    assert draft.spec["campus"]["f_hz"] == 50
+    assert _assumed_lines(draft.skipped) == ([note] if note else [])
+
+
+def _keep_only_the_grid(n):
+    """The fixture's other machines are on buses the draft would have to type."""
+    n.remove("Generator", [g for g in n.generators.index if g != "Grid"])
 
 
 def _dgs(tmp_path, *grids):
@@ -72,15 +134,19 @@ def test_a_powerfactory_file_sets_its_own_frequency(tmp_path, freq):
 
 def test_the_powerfactory_frequency_reaches_the_draft(tmp_path):
     n = _dgs(tmp_path, "2;Grid;60.0").network
-    n.remove("Generator", [g for g in n.generators.index if g != "Grid"])
+    _keep_only_the_grid(n)
     campus, skipped = _campus(n, "EHV")
     assert campus["f_hz"] == 60 and _assumed_lines(skipped) == []
 
 
-@pytest.mark.parametrize("freq", ["", "0.0"])
-def test_a_powerfactory_file_without_a_frequency_leaves_it_unset(tmp_path, freq):
-    res = _dgs(tmp_path, f"2;Grid;{freq}")
-    assert "f_hz" not in res.network.meta
+def test_a_powerfactory_file_without_a_frequency_leaves_it_unset(tmp_path):
+    res = _dgs(tmp_path, "2;Grid;")
+    assert dict(res.network.meta) == {}
+    assert not any("frequency" in w for w in res.report.warnings)
+    _keep_only_the_grid(res.network)
+    campus, skipped = _campus(res.network, "EHV")
+    assert campus["f_hz"] == 50
+    assert _assumed_lines(skipped) == ["f_hz 50 assumed (no frequency on the network)"]
 
 
 def test_powerfactory_grids_of_two_frequencies_are_warned_and_left_unset(tmp_path):
@@ -90,13 +156,22 @@ def test_powerfactory_grids_of_two_frequencies_are_warned_and_left_unset(tmp_pat
     assert "North" in w and "South" in w and "50" in w and "60" in w
 
 
-@pytest.mark.parametrize("freq", [50, 60, 60.0])
-def test_the_workbook_carries_the_frequency(tmp_path, freq):
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"f_hz": 50},
+        {"f_hz": 60},
+        {"f_hz": 60, "f_hz_assumed": True},
+        {"f_hz_file": 59.94},
+    ],
+)
+def test_the_workbook_carries_the_frequency_and_whether_it_is_assumed(tmp_path, meta):
     n = X._network(False)
-    n.meta["f_hz"] = freq
+    n.meta.update(meta)
     res = X._read(X._write(n, tmp_path))
-    assert res.network.meta["f_hz"] == freq
+    assert dict(res.network.meta) == meta
     assert X._um(res) == []
+    assert len(res.report.warnings) == ("f_hz_file" in meta)
 
 
 def test_a_workbook_without_a_frequency_leaves_it_unset(tmp_path):
@@ -113,7 +188,7 @@ def test_a_workbook_without_a_frequency_leaves_it_unset(tmp_path):
     assert "f_hz" not in res.network.meta and X._um(res) == []
 
 
-@pytest.mark.parametrize("bad", [55, "fifty", True])
+@pytest.mark.parametrize("bad", ["fifty", True])
 def test_a_workbook_frequency_the_studies_cannot_use_is_reported(tmp_path, bad):
     path = X._write(X._network(False), tmp_path)
     wb = openpyxl.load_workbook(path)

@@ -5,6 +5,7 @@ PowerFactory DGS import, step 2: the parsed tables as a pypsa network.
 or 7.x) or its Excel form (``dgs_xlsx``) and returns the shared
 ``ImportResult``. What becomes what:
 
+- ``ElmNet`` ``frnom`` → the network's frequency (``ingest.frequency``).
 - ``ElmTerm`` → Bus (``uknom`` kV). Terminals joined by a closed coupler
   (``ElmCoup`` ``on_off`` 1) of the same voltage become one bus, named after
   the first; every original name stays in the name map. An open coupler joins
@@ -76,6 +77,7 @@ from typing import Any
 import pypsa
 
 from gridspine.ingest.dgs_parse import LINE_COLUMN, DgsTables, parse_dgs
+from gridspine.ingest.frequency import set_frequency
 from gridspine.ingest.import_result import (
     Assumed,
     ImportFormatError,
@@ -354,8 +356,27 @@ class _Mapper:
         )
         self.counts[PLAIN[cls]] = self.counts.get(PLAIN[cls], 0) + 1
 
+    def _frequency(self):
+        """``ElmNet.frnom``; grids that disagree leave the frequency unset, warned."""
+        grids = {}  # label → Hz, for the grids that state one
+        for oid, row in self.rows("ElmNet"):
+            f = self.get(row, "frnom")
+            if f is not None:
+                grids[self.label("ElmNet", oid, row)] = f
+        if len(set(grids.values())) > 1:
+            stated = "; ".join(f"{name}: {f:g} Hz" for name, f in grids.items())
+            self.warnings.append(
+                f"The file's grids state different frequencies ({stated}), so the "
+                "network has none; a campus drafted from it assumes 50 Hz."
+            )
+        elif grids:
+            warning = set_frequency(self.n, next(iter(grids.values())))
+            if warning:
+                self.warnings.append(warning)
+
     # --- the run ----------------------------------------------------------
     def run(self) -> ImportResult:
+        self._frequency()
         self._switches()
         self._buses()
         self._lines()

@@ -24,6 +24,7 @@ import pandas as pd
 from openpyxl.utils import get_column_letter
 
 from gridspine.ingest import excel_layout as L
+from gridspine.ingest.frequency import ASSUMED, F_HZ, IN_FILE
 
 _VALIDATION_ROWS = 2000
 
@@ -459,6 +460,8 @@ def _write_horizon(wb, n, solver: Mapping, template: bool, exact: list) -> None:
             str(int(p)) for p in solver.get("investment_periods") or ()
         ),
         "snapshot_kind": "dates" if template else _snapshot_kind(n.snapshots),
+        "f_hz": n.meta.get(F_HZ, n.meta.get(IN_FILE)),
+        "f_hz_assumed": True if n.meta.get(ASSUMED) else None,
     }
     for i, (key, label, unit, scale) in enumerate(L.HORIZON_SETTINGS, start=2):
         L.put(ws, i, 1, label)
