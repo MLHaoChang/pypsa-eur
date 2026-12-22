@@ -26,6 +26,6 @@ In `tests/test_harness_immutable_solve.py`, before `_enqueued(eh, site)`: put a 
 
 ## Proposed fix (no gatekeeper has seen it)
 
-- In `_apply_capture`, under the locks it already holds and after `unchanged` passed, copy a finished `eh_study` and the pending pin from `probe` to `solved` before `_save_context`. A running study is not copied: a save is refused while one runs.
-- If the pin file cannot be written the save keeps the pin pending on `solved`; put it back on the resident context after its re-hydrate.
+- In `_apply_capture`, under the locks it already holds and after `unchanged` passed, copy a finished `eh_study` from `probe` to `solved` before `_save_context`. A running study is not copied: a save is refused while one runs.
+- The pin cannot travel the same way: `_save_context` ignores a pending pin when it is given `solver_config_override`, as here. Keep the pin aside and put it back on the resident context after its re-hydrate, still pending, or flush it to the project folder explicitly after the save. The plan picks one.
 - Add the common-cause file to `solve_capture.sidecars()`. Ask whether `adequacy_maintenance.json` belongs there too: check whether a solve reads it.
