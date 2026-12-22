@@ -586,12 +586,21 @@ PARTIAL = "the last solve failed after writing part of the dispatch"
 SHAPE = "assets were added or removed after the solve"
 FAILED = "the last solve did not finish, so the results are an earlier solve's"
 UNREADABLE = "the project's inputs could not be checked against the solve"
-UNRECORDED = "the project file does not record which inputs its results were solved from"
+UNRECORDED = (
+    "the project file does not record which inputs its results were solved from"
+)
 
 # Conditions that end a solve with a result: a success, or a limit reached with an incumbent.
 _WITH_RESULT = (
-    "optimal", "ok", "lopf+ac_pf", "ac_pf",
-    "time_limit", "iteration_limit", "terminated_by_limit", "suboptimal", "imprecise",
+    "optimal",
+    "ok",
+    "lopf+ac_pf",
+    "ac_pf",
+    "time_limit",
+    "iteration_limit",
+    "terminated_by_limit",
+    "suboptimal",
+    "imprecise",
 )
 
 
@@ -624,7 +633,9 @@ def saved_run_state(project_dir, name: str) -> SavedRun:
     sha = file_sha256(f"{project_dir}/network.nc")
     ctx = ics._load_saved(str(project_dir), name)
     if ics._saved_stamp(project_dir) != before:
-        raise ics.StepStale("the saved project was being saved while it was read: run again")
+        raise ics.StepStale(
+            "the saved project was being saved while it was read: run again"
+        )
     n = ctx.network
     r = read(ctx)
 

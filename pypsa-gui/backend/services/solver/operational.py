@@ -415,7 +415,9 @@ def run_windows(
         }
         records.append(record)
         if status != "ok":
-            partial_dispatch.note_write(n)  # blanking is a write too, in window 1 as well
+            partial_dispatch.note_write(
+                n
+            )  # blanking is a write too, in window 1 as well
             _blank_from(n, snapshots[start:])
             _record(record)
             raise OperationalWindowFailed(record)
