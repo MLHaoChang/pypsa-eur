@@ -3,7 +3,7 @@
 
 # Slice 3: a campus with switches can be saved and studied
 
-Status: needs-triage (waits for GK GridSpine (12) and UX (68))
+Status: ready-for-agent (GO of GK GridSpine (12) and of UX (68), 22 December, on 8a6fe9bd, with the conditions at the end; where they differ from the text, they win)
 Parent: `switches.md` (S1 to S10), `switches-handoff.md`. On top of #3114.
 
 After this slice a user can save a campus file with switches and run it: critical hours, sizing, grid-code table and fault levels are calculated. Every study that does not know switches yet gives its reason in its own place, as today when one cannot run.
@@ -75,3 +75,33 @@ One PR, at most about 1,500 lines. If it gets larger, it is cut in two and the s
 - Save refused: switches with island data.
 - Without switches: all nine templates, every file of the run byte for byte as before (S10).
 - Mutation run on each changed engine module.
+
+## Cut in two
+
+- **PR A, engine:** ranking, sizing, fault levels, compliance rows. The save, the start of a run and the page stay closed: no user reaches it.
+- **PR B, the save:** the page, the closed studies, purchases, old results, every way in.
+
+## Conditions of GK GridSpine (12)
+
+1. A position with an element out fails the row: the interlocks allow it. (a) That element is really out of service in the calculation. (b) The limit follows from the measured time, about 10 s per period; a position other than the normal one needs only the max case. Above the limit: the normal position and those with one operation, each also with one element out. (c) A refusal of `allowed_positions` becomes "not judged" with the reason and does not stop the run. (d) Order: fail, unknown, not rated, pass.
+2. Every position is judged on Ik'' and on the peak; the one with the highest utilisation of either is named, with the element that is out. `ikss_min_ka` says which position it belongs to. `campus_short_circuit.csv` keeps one row per bus and period with the worst figures (read by `rate_campus`, `campus_ratings`, `campus_invest`, `campus_milp`); the figures per position get their own table.
+3. Fault current of a switch: (a) first the full Ik'' and peak of the bus; both within the rating is a pass. (b) Only above that its own share, and only without another closed way beside it: there pandapower gives 0.0 kA. (c) Checked at run time: the shares of the two sides add up to the full Ik'' within 1 %, else, or with a NaN, 0 or missing figure, the full figure counts. (d) The share is judged on its peak too. The making current stays in the notes. (e) Tests: hand sum; second coupler; way over a third board; a side with only converters; switches in series.
+4. Ranking: from topology and the hourly table, for all hours, the power on buses without supply (`P_TOL_MW`, and the cases with a transformer out). Each period with such an hour gets the one with the most power cut off, with its own reason. Text: "of the studied hours". Test: a dead board with a load only in one hour of low consumption fails.
+5. `solve_cases` takes a transformer out only in groups of two or more, so nothing checks one transformer that carries both boards after a coupler closes. The table says for each such group: "Not judged: loading and voltage after switching over".
+6. A bus without supply in every position has no figure, and `switchgear` does not pass if it has a rating. With a machine or converter on it: its own fault current is not calculated. Without supply in some positions only: the others count.
+7. (B) A closed study shows no result from before the switches were added: outdated or not calculated, also in reports, chat, readiness and exports. Test with harmonics results and a switch added later.
+8. (B) "Not calculated" is never a pass: every reader that sums studies up (readiness, assurance, reports, chat, comparison) is listed, with one test.
+9. (B) Every way in uses the same gate: save, chat edit card, import, copy or restore of a project, API routes.
+10. `campus_lf_switch.csv` is always written when the campus has switches, also without rows; a missing file says why, never "no switches".
+11. Byte-for-byte equality of all files for the nine templates.
+
+## Answers of UX (68), for PR B
+
+- Purchases: the run ends normally; no 0 and no total without them anywhere; investment case with the amber flag "The purchases are not calculated, so the case does not include their cost."
+- Closed studies: "Not calculated: this study does not support switches yet." Once at the top of the results: "This campus has switches. Not calculated yet: harmonics, ..., purchases.", from the source of the gate. The headline does not read complete or compliant.
+- Save refused: "Not saved: switches together with island data are not supported yet, because the island checks would read every switch as missing. Take either the switches or the island data out of the file, then save again."
+- Short circuit: "Highest with “BC” closed", "Highest with “BC” closed and “TR1” out", "Highest with “TS-PUMPS” in position B" with the file's name of the position; normal position: nothing; "No supply". Beyond the limit: "4 of 36 switch positions are not calculated, so this is not judged."
+- Rows "Current through switches" and "Fault current through switches". Details "“BC”: 11.19 kA of 20.10 kA."; "“BC”: the full fault current of the bus is used, because its own share is not known."; "The peak current when a switch closes onto a fault is not checked."
+- "After the run" shows the new rows with the same names and states.
+- At the campus file, Expert: "Switches can be entered in the file only; there are no fields for them yet."
+- Pictures as in section 6, and: short circuit with a named position and a "No supply" bus; the line at the top with one closed place; purchases "Not calculated" with the amber flag; the save refused. The second or third in dark.

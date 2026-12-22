@@ -65,7 +65,13 @@ ranks these columns (``ISLAND_CRITERIA``) with the base ones when they are
 present; without them the selection is unchanged.
 
 Engine cage: pandas/numpy only, plus the campus and switch schemas and
-``select``. A campus with switches is refused: the groups ignore them.
+``select``.
+
+**Switches** stand in their normal position. Buses that a closed one joins
+count as one, so transformers that feed them form one group, and an open one
+is no way. What stands on buses without supply still counts in
+``consumption_mw`` and ``renewable_mw``, so that such an hour is selected and
+its study can fail, and is downstream of no transformer.
 """
 from collections import deque
 
@@ -75,7 +81,7 @@ import pandas as pd
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.campus import validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.switches import refuse_switches
+from gridspine.schema.switches import contacts, refuse_switches
 
 BASE_CRITERIA = (
     ("max_import_mw", "import_mw"),
@@ -104,14 +110,20 @@ def _downstream(campus_spec):
     c = campus_spec["campus"]
     pcc = str(c["pcc"]["bus"])
     buses = {pcc, *map(str, c.get("buses") or {})}
+    node = {b: b for b in buses}                      # one name for buses that closed switches join
+    for name, row in (c.get("switches") or {}).items():
+        for _, a, b, closing in contacts(name, row):
+            if row["normal_position"] == closing:
+                node = {k: node[a] if v == node[b] else v for k, v in node.items()}
     groups = {}
     for name, tr in (c.get("transformers") or {}).items():
-        key = frozenset((str(tr["hv_bus"]), str(tr["lv_bus"])))
+        key = frozenset((node[str(tr["hv_bus"])], node[str(tr["lv_bus"])]))
         groups.setdefault(key, []).append(str(name))
-    edges = [frozenset((str(cb["from_bus"]), str(cb["to_bus"]))) for cb in (c.get("cables") or {}).values()]
+    edges = [ends for cb in (c.get("cables") or {}).values()
+             if len(ends := frozenset((node[str(cb["from_bus"])], node[str(cb["to_bus"])]))) == 2]
 
     def reach(skip):
-        adj = {b: set() for b in buses}
+        adj = {b: set() for b in node.values()}
         for key in groups:
             if key != skip:
                 a, b = tuple(key)
@@ -119,16 +131,16 @@ def _downstream(campus_spec):
         for e in edges:
             a, b = tuple(e)
             adj[a].add(b), adj[b].add(a)
-        seen, todo = {pcc}, deque([pcc])
+        seen, todo = {node[pcc]}, deque([node[pcc]])
         while todo:
             for nxt in adj[todo.popleft()] - seen:
                 seen.add(nxt)
                 todo.append(nxt)
-        return seen
+        return {b for b in buses if node[b] in seen}
 
-    out = {}
+    out, supplied = {}, reach(None)
     for key, names in groups.items():
-        cut = buses - reach(key)
+        cut = supplied - reach(key)
         if cut:
             out["+".join(sorted(names))] = cut
     return out

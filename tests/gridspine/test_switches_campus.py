@@ -26,7 +26,6 @@ from gridspine.drivers import campus_study as cs
 from gridspine.ingest import campus as ingest
 from gridspine.ingest.aggregate import aggregate, freeze
 from gridspine.ingest.campus import build_campus, load_campus
-from gridspine.ranking.campus import campus_metrics
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_invest import select_assets
@@ -118,7 +117,6 @@ ENTRIES = {
     "aggregate": lambda s, d: aggregate(s),
     "freeze": lambda s, d: freeze(s, {}),
     "freeze, detailed only": lambda s, d: freeze(s, {}, aggregated=False),
-    "campus_metrics": lambda s, d: campus_metrics(None, None, s),
 }
 
 
@@ -166,14 +164,6 @@ def test_a_block_beside_the_campus_is_refused_for_a_listed_reader_too(up):
         f"Campus file: {named} stand beside “campus”, where no study reads them. "
         "Move them under “campus”, or take them out of the file."
     )
-
-
-def test_the_ranking_refuses_switches_also_when_the_study_reads_them(monkeypatch):
-    listed = S.SWITCH_READERS | {"gridspine.drivers.campus_study"}
-    monkeypatch.setattr(S, "SWITCH_READERS", listed)
-    S.refuse_switches(two_bars(), cs.__name__)
-    with pytest.raises(ContractError, match="switches are not supported yet"):
-        campus_metrics(None, None, two_bars())
 
 
 @pytest.mark.parametrize("select", [select_assets, select_assets_milp])
