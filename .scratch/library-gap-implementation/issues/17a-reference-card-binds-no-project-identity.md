@@ -3,7 +3,7 @@
 
 # LG-17a: a library-reference edit card binds no project identity
 
-Status: done (fixed by #3026; pending tests tightened by the follow-up PR)
+Status: done (#3026, #3029)
 Type: bug
 Found by: LG-17 PR1 (GK B (111) probe, confirmed by `test_a_card_shown_for_one_project_refuses_in_another_with_identical_rows`)
 
