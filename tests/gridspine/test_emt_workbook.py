@@ -476,6 +476,15 @@ UNSUFFIXED_UNITS = {
     "tap_min": "-",
     "tap_max": "-",
     "tap_pos": "-",
+    # DC 50: the network tables
+    "b_us": "uS",
+    "g_us": "uS",
+    "b0_us": "uS",
+    "parallel": "-",
+    "shift_degree": "deg",
+    "va_degree": "deg",
+    "step": "-",
+    "max_step": "-",
 }
 
 
