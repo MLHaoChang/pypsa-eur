@@ -18,19 +18,39 @@ Branch `claude/g2-load-kinds`, from master 05ac647b. No PR is open and no review
 
 WECC MVS, "Interim Data Center Load Representation in the WECC Composite Load Model", September 2025, draft, wecc.org/wecc-document/25791, pages 2, 3 and 5. Fel 0.90 is the share of the whole data centre: 0.90 IT/UPS beside 0.10 cooling fans, at a PUE of 1.05 to 1.10. The value stays, marked assumed; the note and the source text of the Fel row say it. The screen does not show it yet: words to be agreed with UX.
 
-## Asked, no answer yet
+## Answers on the two open points: yes from both, 22 December
 
-One message each to GK GridSpine (9) `session_01G7qCunJt3QEuSrQaq8jNCQ` and UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg`:
+These add to L1 to L8 and to UX's five conditions. Except where a line says "done", they are **not in the pushed commit**.
 
-- (a) engine `missing`, screen "Static load", with one more sentence in the note: "The case does not show how it rides through a voltage dip." The first commit already does this.
-- (b) the campus file form shows "Load kind" on every load, and the draft writes it where the site states it, as a second commit with the changed drafts listed.
-- To UX also: for an older campus file the form shows the known kind already chosen, with "from the template" beside it, and writes it on the next save.
-- To the gatekeeper also: L7 above; the app resolves component and name to campus unit ids, so the engine takes `{unit id: kind}`.
+**GK GridSpine (9)** `session_01G7qCunJt3QEuSrQaq8jNCQ`
+
+- **M1** Only the chip changes. Every count, README line or readiness check that treats `missing` as open keeps doing so for a static load. Test: a case with one static load does not read as complete.
+- **M2** The kind carries its source, written at drafting: from the project's template, or the user's pick. The form shows which. Never worked out later by comparing with the site facts. The gatekeeper's example: tagged like the draft's other values, plain text read as the user's entry.
+- **M3** `load_models` in the manifest names per unit the kind and where it came from: campus file (user or template), site facts, or not stated. Today it has the kind only.
+- **M4** The test of the changed draft lines counts load units; every part of a split `it_load` gets a line.
+- **M5** An unknown kind, or a kind on a unit that is not a load, is refused by name with the allowed list. Done for plain text, but the refusal on a non-load is the general "unknown field" one: check that it satisfies this.
+- **M6** "Draft again" keeps a kind the user chose. If it replaces the whole file anyway (it does today, `_planned_draft`), the PR body says so and GridSpine 02 `session_01G7qCunBzYyJzVrXyLNwniq` adds the key to its merge.
+- **M7** The engine refuses an id that is not a load unit of the campus. Done, tested.
+- **M8** A name that is both a Load and a Link is not stated: done, tested. The file's own kind still wins there: add a test.
+- Fel: settled. The source text must say "draft, September 2025"; it says "September 2025 (interim; posted as a draft)" today.
+- Size: one PR; above about 1,500 lines without tests and shots, split engine and app, and the engine half then changes no export by itself.
+
+**UX (66)** `session_01G7qCuo5vSsVxFTLKPHe9qg`
+
+- "Static load" only for a load that is static because of its kind (another kind, or not stated). An IT load without a model stays "No model". Decided from a data field, never from the note's text. Tests: IT, another kind, not stated. The commit decides from status and unit kind, and reads the load kind out of the note: change both.
+- A static load counts as "kept static", never also as "no model". Done.
+- The dip sentence has a GO in both notes. Done.
+- Older file, kind known: chosen in the list with "from the project" beside it (not "from the template"). The mark goes once the file holds the kind. This prefilled kind is no unsaved edit: it neither enables Save nor asks about discarding.
+- The line naming loads without a kind leaves these loads out, in the form and in the results.
+- The user can set such a load to "Not stated"; that is saved and wins over the project's kind at the next run. UX wants to hear how the file tells "never asked" from "chosen as not stated".
+- One more shot: the form with one kind "from the project" and one load "Not stated".
+
+**Proposed form that meets M2 and UX (not yet sent to either):** `load_kind: {value: <kind or not_stated>, source: template | user}`; plain text is read as the user's; no key means never asked. The manifest row and the assignment row then carry kind and source as fields, which the screen reads. Two points to settle with UX: the mark goes once the file holds the kind, while M2 wants the form to show the source of a kind in the file; and the screen words for the Fel sentence.
 
 ## Second commit, not started
 
 1. `_planned_draft` in `campus_electrical_service.py` adds `load_kind` from `site_facts.kinds_of_units` after `cs.draft_from_project`; `refresh_ratings` in `campus_island_cuts.py` drafts too and adds new units, so it needs the same. gridspine's own draft stays byte-identical.
-2. `CampusFileForm.tsx`: a "Load kind" list on every load unit, also when the file has no key ("Not stated" removes the key). Words: `LOAD_KINDS` and `NOT_STATED` in `loadKinds.ts`; `NOT_STATED` is unused until then.
+2. `CampusFileForm.tsx`: a "Load kind" list on every load unit, also when the file has no key ("Not stated" is saved, see above). Words: `LOAD_KINDS` and `NOT_STATED` in `loadKinds.ts`; `NOT_STATED` is unused until then.
 3. A test that lists the changed draft lines per template. Unchanged: eh_ipp_hybrid, eh_site, imported networks.
 4. Check that the chat's draft card and readback still agree with the written file (`harness/edit_card_campus.py`, `harness/campus_file_readback.py`; both call `planned_draft`).
 
@@ -40,7 +60,7 @@ One message each to GK GridSpine (9) `session_01G7qCunJt3QEuSrQaq8jNCQ` and UX (
 - Run `.scratch/generic-engine/g2_export_all.py` on the templates for the before-and-after list of the PR body (L8). It calls `psse_campus` without `load_kinds`, so pass them. Cooling and offices change on both data centres.
 - Shots, Guided and Expert: a mixed case (IT, electrolysis, not stated; also dark), the older run, the form.
 - `mp-code-review`, mutants on `site_facts.py` and `campus_bundle.py`, `scripts/coord/prepush.sh`.
-- Reviews: GK GridSpine (9), UX (66), GK app (7) `session_01G7qCuje3dK4SLk9ZUMaGsH`, second pass (14) `session_01G7qCukauPd98ULVQMoALzN`. #3062 and #3079 also change `campus_bundle.py`, #3081 `campus_electrical_service.py`.
+- Reviews: GK GridSpine (9), UX (66), GK app (7) `session_01G7qCuje3dK4SLk9ZUMaGsH`, second pass (15) `session_01G7qCumFoxMknDZ4qG1YRyL`. #3062 and #3079 also change `campus_bundle.py`, #3081 `campus_electrical_service.py`.
 
 ## G1: field names, settled with P0
 
