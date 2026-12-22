@@ -10,7 +10,8 @@ Draft for the coordinator, 22 December 2026, before the spec. What exists: `stat
 1. **The study chain becomes the integrated run.** `study_chain` is opened to every template and gets the stages *baseline* and *compliance*. `feedback.run_feedback` stays the outer loop: plan, checks, limits, plan again. No second chain.
 2. **The plan step becomes a search over real units.** A cost solve proposes the cheapest set of units; the outage simulation judges it; a miss rules out that set and every smaller one; repeat. The first set that passes is the cheapest, proven for the offered units.
 3. **One set of outage draws for all candidates.** Every offered unit gets its own outage history once; a design uses its part of it (`mc.simulate(exclude=…)` does this already). Differences between designs then come from the design.
-4. **Cheap check first.** The network can only add shortfall. A set that misses without load flow is out; only a set that passes gets the load flow of its outage states.
+4. **Cheap check first, full check for the result.** The search without load flow only sorts candidates. Every candidate that could still be the cheapest gets the full outage simulation with load flow of every state it reaches. Without batteries the network can only add shortfall, so a miss without load flow is final. With batteries that is **not proven** (an earlier cut leaves more energy for later), so a miss within a stated margin also gets the full check.
+   Candidates are compared on the same draws, the same branch states and the same checked set, never on the upper end of the range (second pass P5). The upper end decides only whether a design is certified.
 5. **A failed grid check never rules out larger sets.** Fault level or voltage can get worse with more assets, so it rules out that one design, or sets the limit the check names.
 
 **Tried** (`repro/joint_search.py`, generators and batteries, no load flow, 4,000 draws): on the data-centre and the microgrid template the search found the same design as trying all 49 combinations, for goals of 10, 3, 1 and 0.3 h/yr, with 1 to 14 simulations. All 49 took 7 to 8 s.
@@ -23,6 +24,14 @@ Draft for the coordinator, 22 December 2026, before the spec. What exists: `stat
 
 These are method figures, not results: the unit size of 5 MW is mine, and the ranges show that 4,000 draws do not yet settle either goal.
 
+**Limits of this test:** two kinds of units, one week of hours, no network. More units never made the shortfall worse in these 98 cases. That is a test, not a proof: the search checks it as it runs and tries every set if it fails.
+
+## Owner decisions that came in after the first draft
+
+- **ACCURACY-FIRST-1:** a simplification needs missing data or a measured run time above the limit. The spec carries a table of all of them. The final run uses a full year and AC load flow.
+- **RUNTIME-24H-1:** up to 24 h for the whole chain. A long run is its own job, resumes after a restart and never changes a result by a time limit. A quick estimate is offered and labelled as one.
+- **SWITCHING-1:** switches that exist in the electrical model count in the base figure, with their time, interlocks, fault level and own failure. Shifting output between running units is shown separately. The campus file has no such switches today, so they are a package of their own.
+
 ## Packages
 
 | # | Package | Main files (new files in **bold**) | Needs | Review |
@@ -31,11 +40,13 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 | P1 | Goal: what is minimised, several reliability goals, sustainability, limits, proposed defaults with source | `reliability_goal.py`, `study_chain/basis.py`, `SolverConfig` fields | P0 | GK A, GK B |
 | P2 | Reliability of a design: outage frequency, outage hours of the critical load, share per outage type, common cause and maintenance inside, batteries that fail | **`adequacy/design_reliability.py`**, small changes in `mc.py` | P0, E4 fixes | GK A |
 | P3 | Judge one outage state by load flow, and the smallest cut (network plan S2, S3) | **`gridspine/static/outage_state.py`** | - | GK GridSpine |
-| P4 | Load flow of outage states in the reliability figure (network plan S4) | **`adequacy/network_states.py`** | P2, P3, GS 02 | GK A |
+| P3b | Switch data in the campus file: ties, couplers, transfer switches, with time, interlocks, failure on demand, ratings; editor. Then switching in the outage state | `gridspine/ingest/campus.py`, `producers/campus.py`, `CampusFileForm.tsx`, then `outage_state.py` | own plan first; switching itself after P3 | GK GridSpine, UX, Security |
+| P4 | Load flow of outage states in the reliability figure (network plan S4) | **`adequacy/network_states.py`** | P2, P3, GS 02; P3b for sites with switches | GK A |
 | P5 | Offered units: size, cost per purchase year, failure rate, common-cause share, fade, each with source | **`integrated_design/candidates.py`**, defaults pack, campus library, `bop.py` rows | P0 | GK A, finance |
 | P6 | Joint search, curve and knee, value of each asset and goal, blocking goal and nearest reachable value | **`integrated_design/search.py`**, **`solver/unit_choice.py`** | P2, P5; P4 for the certified figure | GK A |
 | P7 | Compliance on the final design with its control strategy; failed check to limit or remedy | **`integrated_design/compliance.py`**, `control_strategy.py`, `campus_island_cuts.py` | P0, GS 02, 03, 17 | GK GridSpine |
 | P8 | Chain for every template; background job; the "validated" rule | `study_chain/*`, `run_profiles.py` | P0, #3059 merged | GK B |
+| P8b | Long run: own process, progress and time estimate, saved steps, resume, cancel, memory limit | `solve_queue.py`, `solve_job_store.py`, **`integrated_design/run_job.py`** | P0, #3059 merged | GK B, Security |
 | P9a | Goal setup, Guided and Expert | `hubDesign/cards/GoalCard.tsx`, `components/reliabilityGoal/` | P1; UX first | UX |
 | P9b | Result page: baseline beside upgrade, curve, compliance | **`pages/results/integrated/`** | P0; UX first | UX |
 | P9c | Report, workbook, chat, finance | `reports/chapters.py`, `results_workbook/`, chat fragments | P6, P7 | GK B, UX |
@@ -45,8 +56,8 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 
 ## Order
 
-- **Now, in parallel:** P0, P3, P12 (starts with sourcing the 1989 line data), and the UX design for P9a and P9b.
-- **After P0 merges:** P1, P5, P7, and P2 once the E4 fixes are on master. P8 once #3059 is merged.
+- **Now, in parallel:** P0, the data half of P3b (plan first), P12 (starts with sourcing the 1989 line data), and the UX design for P9a and P9b. P3 once E4-01 to E4-04 are on master (gatekeeper's condition).
+- **After P0 merges:** P1, P5, P7, and P2 once the E4 fixes are on master. P8, then P8b, once #3059 is merged.
 - **Then:** P4 and P6 in parallel, P9a and P9b.
 - **Last:** P9c, P10, P11.
 
@@ -54,7 +65,7 @@ At most six builders at once. Only P0 changes `contracts.py` before it merges; a
 
 ## P0, the first slice
 
-**Template:** data centre, single period. It is the only one with a chain, a goal, a control strategy and a campus with transformers. The microgrid comes second, because it needs the island load flow.
+**Template:** data centre, single period. It is the only one with a chain, a goal, a control strategy and a campus with transformers. The microgrid comes second.
 
 What the user sees, on one page in Results:
 
@@ -62,7 +73,7 @@ What the user sees, on one page in Results:
 2. **Baseline:** shortfall without upgrades.
 3. **Upgrade:** the cheapest units of the two kinds the template offers (generator, battery), and the curve from the search.
 4. **Compliance:** the campus study on exactly that design, with its checks listed.
-5. **Verdict:** in this slice always "not validated", with the reason: no load flow of the outage states yet.
+5. **Verdict:** in this slice always "not validated", with the reason: no load flow of the outage states yet. On this template every hour short of power has the grid connection out (second pass P1), so the island load flow decides the later verdict.
 
 It uses existing engines only and changes none of them. Two PRs: backend with stored result and route, then the page after UX.
 **Done when:** the result names one design version for steps 2 to 4; changing the load marks all of them out of date; the test finds the brute-force optimum; run time is measured.
