@@ -333,6 +333,26 @@ def test_outages_last_the_repair_time_in_hours(step):
     assert share == pytest.approx(0.2, rel=0.03)
 
 
+def test_a_simulation_draws_its_outages_on_the_step():
+    k, step = 400, np.full(400, 3.0)
+    unit = CoptUnit("u", 10.0, 0.2, mttr_hours=12.0)
+    inp = M.MCInputs(
+        units=(unit,), residual=np.full(k, 10.0), weights=step,
+        periods=(("ALL", 0, k),), nyears=1.0, step_h=step,
+    )  # fmt: skip
+    up = M.sample_unit_states((unit,), k, 5, 3, step_h=step)[0]
+    lole, eue = M.simulate(inp, draws=5, seed=3)
+    assert lole.tolist() == ((~up).sum(axis=1) * 3.0).tolist()
+    assert eue == pytest.approx(lole * 10.0)
+
+
+@pytest.mark.parametrize("step, warned", [(1.0, True), (3.0, False)])
+def test_only_an_hourly_axis_raises_a_short_repair_to_an_hour(step, warned, caplog):
+    # On other steps the result's own note names the repair.
+    M.transition_probs(0.2, 0.5, name="u", step_h=step)
+    assert ("floored to 1 h" in caplog.text) is warned
+
+
 def test_a_repair_shorter_than_the_step_keeps_the_rate():
     length, share = _outage_hours(3.0, mttr=1.0)
     assert length == pytest.approx(3.0, rel=0.03)  # one step
