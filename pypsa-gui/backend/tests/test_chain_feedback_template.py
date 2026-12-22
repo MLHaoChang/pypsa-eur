@@ -132,7 +132,9 @@ def test_the_ram_check_judges_the_planned_grid_connection_not_the_saved_one(
         ("p_nom_extendable", True),
         ("p_nom", 0.0),
         ("capital_cost", 20000.0),
-        ("p_nom_max", 58.0),
+        ("p_nom_max", 63.0),
+        ("pq_s_n_mva", 63.0),
+        ("pq_p_cap_mw", 63.0),
         ("p_nom_opt", saved_mw),
     ):
         n.links.at[M.LINK, col] = v
