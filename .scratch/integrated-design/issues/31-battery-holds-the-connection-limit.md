@@ -3,7 +3,7 @@
 
 # 31 A battery counts at the grid connection only with a stated control
 
-Status: ready-for-agent, the coordinator opens the builder; plan to GK A2 (11) first. Decided by the owner (BATTERY-RELIEF-2)
+Status: ready-for-agent, builder session_01G7qCujZiBEkeCEKka7LKRG waits for a place; plan to GK A2 (11) first. Decided by the owner (BATTERY-RELIEF-2)
 Size: M
 Review: GK A2, GK GridSpine (the control's record), GK app if a page changes, second pass; the owner sees the list before the merge
 Blocked by: -. Merges before P0's PR 2

@@ -43,6 +43,7 @@ Approved by the coordinator on 22 December 2026, changed the same day for ALL-TE
 - **BATTERY-RELIEF-1:** a battery relieves an overloaded branch only with a stated automatic control; else it is held and its help is shown beside the result.
 - **BATTERY-RELIEF-2:** the same rule at the grid connection. The owner sees a before and after list of existing figures, all templates, before anything of it merges (issue 31).
 - **REAL-RATE-1:** sizing and finance use the same rate; fixed first, own PR, before and after for all nine templates to the owner (issues 06, 15).
+- **REAL-RATE-2:** old projects get the corrected rate when opened; old results stay visible, marked out of date. A design result of the integrated design is marked the same way.
 - **MONEY-YEAR-2 and -3:** all 2025 costs (purchase, yearly fixed upkeep, grid equipment) converted to the project's money year at the case's 2 % escalation, assumed. Issue 29.
 - **GENERIC-1:** the engine takes facts, never a template name. Package G, inventory and split in `generic.md`.
 
