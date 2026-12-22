@@ -18,6 +18,8 @@ The grid-code table and the transformer sizing now say when a case has no load f
 
 The hour that finds no solution is often the one with the most load, so the margin can be read at a smaller load than the study has.
 
+The size of the compensation (`size_compensation`) also comes from the hours with a result only. The reactive power row beside it no longer passes, but the size itself does not say so.
+
 ## Wanted
 
 Each step names the hours it could not use, and does not pass when one of them has more import (or export) than the hour it chose. The import of such an hour is known from the hourly table (`campus_pcc.csv`).

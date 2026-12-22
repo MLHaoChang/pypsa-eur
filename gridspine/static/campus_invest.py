@@ -455,7 +455,7 @@ def _compliance(study, req, profile) -> pd.DataFrame:
     note = compliance_note(study.tapper, study.bus, study.taps, study.hunted)
     if note:
         at = out.index[out["check"] == "campus_voltage"]
-        out.loc[at, "detail"] = out.loc[at, "detail"] + "; " + note
+        out.loc[at, "detail"] = out.loc[at, "detail"].str.rstrip(".") + "; " + note
     line = study.line
     if len(line):
         j = line["loading_pct"].astype(float).idxmax()
@@ -465,11 +465,12 @@ def _compliance(study, req, profile) -> pd.DataFrame:
             f"worst {line.at[j, 'cable']} ({line.at[j, 'case']})"
         case = str(line.at[j, "case"])
     else:
-        peak, status, where, detail, case = math.nan, "pass", (None, None), "no cable", None
+        peak, status, where, detail, case = math.nan, "pass", (None, None), "" if len(net.line) else "no cable", None
     cable = {"check": "cable_loading", "status_as_is": status, "status_with_measures": status, "value": peak,
              "limit": 100.0, "unit": "%", "worst_period": where[0], "worst_hour": where[1], "worst_case": case,
              "clause": "equipment rating (not a grid-code clause)", "source": "assumed", "detail": detail}
-    hold_back_unsolved([cable], _pcc_table(study), study.q)
+    if len(net.line):
+        hold_back_unsolved([cable], _pcc_table(study), study.q)
     return pd.concat([out, pd.DataFrame([cable])], ignore_index=True)
 
 
@@ -759,6 +760,9 @@ def _needs(spec, study, library, criteria, periods, lib_by_id, skip_buses=frozen
         hv, lv = buses[r.group]
         s_tot = float(r.max_s_intact_mva)
         s_n1 = float(r.max_s_n1_mva) * (r.units - 1) if r.units >= 2 else s_tot
+        if r.unconverged_hours:        # the hours with a result are no reason to buy less than there is
+            has = r.unit_rating_mva / (1 + criteria.margin)
+            s_tot, s_n1 = max(s_tot, r.units * has), max(s_n1, max(r.units - 1, 1) * has)
         existing = {m: copy.deepcopy(trafos[m]) for m in members if trafos[m].get("existing")}
         cands = _rank(_trafo_candidates(library, kv[hv], kv[lv], s_tot, s_n1, int(r.units), criteria)
                       + _add_candidates(library, kv[hv], kv[lv], existing, s_tot, _outage_total(study, members),

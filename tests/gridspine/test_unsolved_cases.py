@@ -138,3 +138,29 @@ def test_the_purchase_says_why_the_present_units_do_not_do(n_minus_1, want):
     needs = I._needs(lopsided(), got, library, F.SizingCriteria(margin=0.0), [2030], by_id)
     failed = next(n for n in needs if n.kind == "transformer").target["failed"]
     assert (want in failed) if want else ("no solution" not in failed)
+
+
+def test_no_smaller_transformers_are_bought_than_there_are():
+    """The hours with a result carry almost nothing, so on their own they would ask for 2 x 16 MVA."""
+    spec = lopsided(40.0)
+    spec["campus"]["transformers"]["TR1"]["sn_mva"] = t(40.0)
+    library = load_asset_library(None)
+    by_id = {r["id"]: r for rows in library.values() if isinstance(rows, list) for r in rows}
+    for loads, floor in (((3.0,), 0.0), ((3.0, 5000.0), 40.0)):
+        got, _ = study(spec, *loads)
+        assert got.sizing["unconverged_hours"].tolist() == [len(loads) - 1]
+        for margin in (0.0, 0.2):
+            needs = I._needs(spec, got, library, F.SizingCriteria(margin=margin), [2030], by_id)
+            cands = next(n for n in needs if n.kind == "transformer").candidates
+            smallest = min(by_id[lid]["s_mva"]["value"] * n / 2 for c in cands for kind, lid, n in c.items)
+            assert smallest >= floor and (smallest < 40.0) == (floor == 0.0)
+
+
+def test_only_a_campus_with_a_cable_has_one_that_is_not_judged():
+    spec = lopsided()
+    assert study(spec, 25.0)[1].at["cable_loading", "status_as_is"] == "unknown"
+    c = spec["campus"]
+    del c["cables"], c["buses"]["MV2"]
+    c["units"]["DC_LOAD"]["bus"] = "MV1"
+    row = study(spec, 25.0)[1].loc["cable_loading"]
+    assert (row["status_as_is"], row["detail"]) == ("pass", "no cable")
