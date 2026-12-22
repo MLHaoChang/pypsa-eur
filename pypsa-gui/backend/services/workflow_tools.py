@@ -995,6 +995,11 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # E1-06: a CO2 price charges an hourly efficiency by the hour; a solve from before did not. Appended only
+    # for a network with such an emitter and a price.
+    from services.co2_override import priced_by_hourly_efficiency
+    if priced_by_hourly_efficiency(n, ctx.solver_state["solver_config"]):
+        both("co2-hourly-efficiency/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]

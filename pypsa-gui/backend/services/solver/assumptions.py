@@ -31,7 +31,7 @@ import math
 import pandas as pd
 
 from services import fuel_curve as _fuel_curve
-from services.co2_override import has_override, override_series
+from services.co2_override import flat_t_per_mwh, has_override, intensity_series
 from services import period_utils as _period_utils
 from services.adequacy.slack import (
     DSR_SLACK_CARRIER,
@@ -808,32 +808,33 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                         [period_price.get(int(p), cfg.co2_price) for p in period_lvl],
                         index=n.snapshots, dtype=float,
                     )
-                # A generator with a per-snapshot intensity (`services.co2_override`) is priced at it
-                # whatever its carrier says; every other emitter keeps its carrier's figure, bit for bit.
-                ovr_mask = pd.Series([has_override(n, g) for g in gens.index], index=gens.index)
-                mask = (gens["carrier"].isin(co2.index) | ovr_mask) & (gens["efficiency"] > 0)
+                # A generator whose t per MWh el varies by snapshot (`services.co2_override.intensity_series`:
+                # an override, whatever its carrier says, else its hourly efficiency) is priced snapshot by
+                # snapshot, as every emissions view counts it; every other emitter keeps its carrier's
+                # single figure, bit for bit.
+                emitter = gens["carrier"].isin(co2.index)
+                by_snapshot = {}
+                for g in gens.index:
+                    if emitter[g] or has_override(n, g):
+                        fuel_t = float(co2.get(gens.at[g, "carrier"], 0.0))
+                        series = intensity_series(n, g, fuel_t, flat_t_per_mwh(gens.loc[g], fuel_t))
+                        if series is not None:
+                            by_snapshot[g] = series
+                mask = (emitter & (gens["efficiency"] > 0)) | gens.index.isin(list(by_snapshot))
                 if mask.any():
                     idx = gens.index[mask]
                     # homer-parity 02e (GK B H1): a curve genset's CO2 per MWh follows its slope, the fuel its
                     # marginal cost prices; every other emitter keeps `/ efficiency`, bit for bit (GK B F1).
                     # An overridden generator is priced at its override whatever its curve says: the slope is
-                    # only its fallback on a snapshot the override leaves empty (`_ovr_fallback`).
+                    # only its fallback on a snapshot the override leaves empty.
                     slopes = {
                         g: s for g in idx
-                        if not ovr_mask.loc[g] and (s := _fuel_curve.curve_slope(gens.loc[g])) is not None
+                        if g not in by_snapshot and (s := _fuel_curve.curve_slope(gens.loc[g])) is not None
                     }
-
-                    def _ovr_fallback(g):
-                        """t CO2 per MWh el of an overridden generator where its override has no figure: its
-                        carrier's intensity (0 when the carrier has none) x its curve slope, else / efficiency,
-                        as the Emissions views fall back (`services.co2_override`)."""
-                        intensity = float(co2.get(gens.at[g, "carrier"], 0.0))
-                        slope = _fuel_curve.curve_slope(gens.loc[g])
-                        return intensity * slope if slope is not None else intensity / float(gens.at[g, "efficiency"])
                     if has_per_period_price:
                         # Build the time-varying surcharge per emitting generator:
                         # surcharge[g, t] = price_series[t] × co2[carrier(g)] / efficiency[g]
-                        # (× slope[g] for a curve genset)
+                        # (× slope[g] for a curve genset; × by_snapshot[g][t] where that varies)
                         intensity_per_gen = gens.loc[idx, "carrier"].map(co2).fillna(0.0)
                         eff_per_gen = gens.loc[idx, "efficiency"]
 
@@ -841,7 +842,7 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             "Generator", "marginal_cost", inds=idx)
                         # outer = snapshot × generator; broadcast price (T,) × intensity (G,)
                         surcharge = pd.DataFrame(
-                            {g: price_series * override_series(n, g, _ovr_fallback(g)) if ovr_mask.loc[g]
+                            {g: price_series * by_snapshot[g] if g in by_snapshot
                              else price_series * float(intensity_per_gen.loc[g]) * slopes[g] if g in slopes
                              else price_series * float(intensity_per_gen.loc[g]) / float(eff_per_gen.loc[g])
                              for g in idx},
@@ -874,8 +875,8 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                         for g, slope in slopes.items():
                             add_per_mwh.loc[g] = float(co2[gens.at[g, "carrier"]]) * cfg.co2_price * slope
                         # A per-snapshot intensity is priced on the dense cost below, not as a scalar.
-                        ovr_gens = [g for g in idx if ovr_mask.loc[g]]
-                        for g in ovr_gens:
+                        varying = [g for g in idx if g in by_snapshot]
+                        for g in varying:
                             add_per_mwh.loc[g] = 0.0
                         original_mc = gens.loc[idx, "marginal_cost"].copy()
                         gens.loc[idx, "marginal_cost"] = original_mc + add_per_mwh
@@ -887,15 +888,15 @@ def _apply_modelling_assumptions(n, cfg: "SolverConfig", phase, *, sclopf: bool 
                             for g in with_series:
                                 n.generators_t.marginal_cost[g] = mc_t[g] + float(add_per_mwh.loc[g])
                             undo_actions.append(("t_marginal_cost", saved_t_mc, []))
-                        if ovr_gens:
-                            saved_ovr = n.generators_t.marginal_cost[
-                                [g for g in ovr_gens if g in n.generators_t.marginal_cost.columns]].copy()
-                            new_ovr = [g for g in ovr_gens if g not in n.generators_t.marginal_cost.columns]
-                            base_ovr = n.get_switchable_as_dense("Generator", "marginal_cost", inds=ovr_gens)
-                            for g in ovr_gens:
-                                t_per_mwh = override_series(n, g, _ovr_fallback(g))
-                                n.generators_t.marginal_cost[g] = base_ovr[g] + cfg.co2_price * t_per_mwh
-                            undo_actions.append(("t_marginal_cost", saved_ovr, new_ovr))
+                        if varying:
+                            saved = n.generators_t.marginal_cost[
+                                [g for g in varying if g in n.generators_t.marginal_cost.columns]].copy()
+                            added = [g for g in varying if g not in n.generators_t.marginal_cost.columns]
+                            base = n.get_switchable_as_dense("Generator", "marginal_cost", inds=varying)
+                            for g in varying:
+                                n.generators_t.marginal_cost[g] = base[g] + cfg.co2_price * by_snapshot[g]
+                                add_per_mwh.loc[g] = cfg.co2_price * by_snapshot[g].mean()    # for the log line
+                            undo_actions.append(("t_marginal_cost", saved, added))
                         phase(
                             f"Applied CO2 price {cfg.co2_price:.1f} EUR/tCO2 to {len(idx)} "
                             f"fossil generator(s) (sum surcharge {add_per_mwh.sum():.2f} EUR/MWh)."

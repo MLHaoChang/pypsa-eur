@@ -89,3 +89,22 @@ def intensity_series(
     varying = t_per_mwh_series(n, name, t_per_mwh_fuel, index)
     ovr = override_series(n, name, flat if varying is None else varying, index)
     return varying if ovr is None else ovr
+
+
+def priced_by_hourly_efficiency(n, cfg) -> list[str]:
+    """The emitters a CO2 price in ``cfg`` charges by their hourly efficiency. Solves
+    from before E1-06 charged them by the single value, so the input fingerprint
+    marks a network that has one."""
+    prices = [getattr(cfg, "co2_price", 0.0) or 0.0]
+    prices += (getattr(cfg, "co2_price_per_period", None) or {}).values()
+    if not any(float(p or 0.0) > 0 for p in prices):
+        return []
+    if "co2_emissions" not in n.carriers.columns:
+        return []
+    fuel_t = n.carriers["co2_emissions"]
+    return [
+        str(g)
+        for g, carrier in n.generators["carrier"].items()
+        if carrier in fuel_t.index
+        and t_per_mwh_series(n, g, float(fuel_t[carrier])) is not None
+    ]

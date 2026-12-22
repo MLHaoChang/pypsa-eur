@@ -450,6 +450,26 @@ def test_an_emitting_unit_with_no_fuel_path_is_named_as_not_scaled():
     )
 
 
+def test_fuel_price_reads_the_hourly_efficiency_the_solve_reads():
+    """E1-06: a unit burns fuel by its hourly efficiency, whatever its single value says."""
+    n = _net()
+    for name, single in (("hourly", 1.0), ("hourly_import", 0.5)):
+        n.add(
+            "Generator",
+            name,
+            bus="el",
+            carrier="fossil_x",
+            p_nom=5,
+            marginal_cost=150.0,
+            efficiency=single,
+        )
+    n.generators_t.efficiency["hourly"] = 0.5
+    n.generators_t.efficiency["hourly_import"] = 1.0
+    B.apply_fuel_price(n, 2.0)
+    assert n.generators.at["hourly", "marginal_cost"] == 300.0
+    assert n.generators.at["hourly_import", "marginal_cost"] == 150.0
+
+
 def test_fuel_price_scales_a_time_varying_marginal_cost():
     n = _net()
     n.generators_t.marginal_cost["genset"] = 100.0
