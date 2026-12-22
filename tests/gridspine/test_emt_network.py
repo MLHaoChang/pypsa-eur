@@ -85,8 +85,8 @@ def test_transformer_hand_case_tapped_hv_parallel_and_rated_not_bus_kv():
 
 def test_line_hand_case_totals_with_parallel_and_given_zero_sequence():
     """
-    R 0.1, x 0.4 ohm/km, c 10 nF/km, g 1 uS/km, 5 km, parallel 2:
-    R 0.25, X 1.0 ohm, B = 2 pi 50 x 10e-9 x 5 x 2 = 31.4159 uS, G 10 uS;
+    R 0.1, x 0.4 ohm/km, c 10 nF/km, g 2 uS/km, 5 km, parallel 2:
+    R 0.25, X 1.0 ohm, B = 2 pi 50 x 10e-9 x 5 x 2 = 31.4159 uS, G 20 uS;
     r0 0.3, x0 1.2 ohm/km, c0 6 nF/km: R0 0.75, X0 3.0 ohm, B0 18.8496 uS.
     """
     net, a, _ = two_bus()
@@ -99,7 +99,7 @@ def test_line_hand_case_totals_with_parallel_and_given_zero_sequence():
         r_ohm_per_km=0.1,
         x_ohm_per_km=0.4,
         c_nf_per_km=10.0,
-        g_us_per_km=1.0,
+        g_us_per_km=2.0,
         max_i_ka=1.0,
         parallel=2,
         name="L1",
@@ -114,7 +114,7 @@ def test_line_hand_case_totals_with_parallel_and_given_zero_sequence():
         pytest.approx(1.0),
     )
     assert ln["b_us [uS]"] == pytest.approx(31.41592654, rel=1e-9)
-    assert ln["g_us [uS]"] == pytest.approx(10.0)
+    assert ln["g_us [uS]"] == pytest.approx(20.0)
     assert (ln["r0_ohm [ohm]"], ln["x0_ohm [ohm]"]) == (
         pytest.approx(0.75),
         pytest.approx(3.0),
@@ -184,6 +184,25 @@ def test_the_bundles_branches_match_its_raw_record_for_record(tmp_path):
     rt = raw.tables["transformer"]
     assert emt_t == sorted(zip(rt["I"], rt["J"], rt["CKT"].astype(str).str.strip()))
     assert len(pd.read_csv(b.path / "emt" / NET.BUSES_CSV)) == len(raw.tables["bus"])
+
+
+def test_series_capacitor_hand_case_in_ohm_with_zero_sequence_equal():
+    """SC1 on 20 kV: r 0.0001, x -0.00025 pu on its 1 MVA; Zbase = 20^2 / 1 = 400 ohm:
+    R = 0.04 ohm, X = -0.1 ohm; R0, X0 the same (per-phase bank)."""
+    from gridspine.static import series_caps as SC
+
+    net = build_campus(cap_spec()).net
+    k = SC.series_caps(net).index[0]
+    net.impedance.loc[k, ["rft_pu", "rtf_pu"]] = 0.0001
+    c = row(NET.network_tables(net).branches, "SC1")
+    assert (c["r_ohm [ohm]"], c["x_ohm [ohm]"]) == (
+        pytest.approx(0.04),
+        pytest.approx(-0.1),
+    )
+    assert (c["r0_ohm [ohm]"], c["x0_ohm [ohm]"]) == (
+        pytest.approx(0.04),
+        pytest.approx(-0.1),
+    )
 
 
 def test_a_dead_series_capacitor_and_its_closed_bypass_are_kept_and_listed():
@@ -305,9 +324,10 @@ def test_injections_match_the_raw_of_the_same_bundle_unit_by_unit(tmp_path):
 
 def test_a_setpoint_the_network_does_not_hold_is_listed_never_zero():
     net, a, b = two_bus()
-    pp.create_sgen(net, b, p_mw=5.0, q_mvar=float("nan"), name="PV")
+    pp.create_sgen(net, b, p_mw=5.0, q_mvar=float("nan"), sn_mva=6.5, name="PV")
     t = NET.network_tables(net)
     assert pd.isna(row(t.injections, "PV")["q_mvar [Mvar]"])
+    assert row(t.injections, "PV")["sn_mva [MVA]"] == 6.5
     assert {
         "sheet": NET.SHEET,
         "element": "PV",
