@@ -69,6 +69,7 @@ export const REFERENCE_CONDITION_WORDS: Record<string, string> = {
   unbounded: 'has no bounded answer',
   time_limit: 'hit the time limit',
   iteration_limit: 'hit the iteration limit',
+  terminated_by_limit: 'stopped at a solver limit',
   suboptimal: 'did not converge',
   numeric: 'did not converge',
 }

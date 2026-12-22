@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
 import { EDITED_TEXT } from '../hubDesign/cards/ResultsCard'
 import {
-  FrontierPanel, curveIsFlat, kneeMessage,
+  FrontierPanel, curveIsFlat, kneeMessage, noPointWords,
   type FrontierPayload, type FrontierRow,
 } from './FrontierPanel'
 
@@ -39,6 +39,17 @@ const row = (target: number, ens: number, cost: number): FrontierRow => ({
     total_system_cost_eur: cost, engine: 'lp_proxy',
     fidelity: 'deterministic_scenario',
   },
+})
+
+describe('noPointWords', () => {
+  it('says that no plan exists only for an infeasible solve (E8-10)', () => {
+    expect(noPointWords('infeasible')).toBe('no plan meets this target (infeasible)')
+    expect(noPointWords('infeasible_or_unbounded')).toMatch(/^no plan meets/)
+    expect(noPointWords('time_limit')).toBe('no result: the solve hit the time limit (time_limit)')
+    expect(noPointWords('terminated_by_limit (gap 0.31)'))
+      .toBe('no result: the solve stopped at a solver limit (terminated_by_limit (gap 0.31))')
+    expect(noPointWords('cost_not_established')).toBe('no result: the cost is not established')
+  })
 })
 
 describe('kneeMessage', () => {

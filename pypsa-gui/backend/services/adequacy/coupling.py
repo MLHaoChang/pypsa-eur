@@ -96,6 +96,7 @@ import math
 
 from services.adequacy.lole_verdict import lole_verdict
 from services.adequacy.mc import MAX_DRAWS
+from services.solver.stopped import LIMITS
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,25 @@ def _f(v) -> float | None:
     except (TypeError, ValueError):
         return None
     return out if math.isfinite(out) else None
+
+
+def nothing_solved_copy(rows) -> str | None:
+    """The verdict of a search in which no solve gave a plan, or None when one
+    did, or when none failed. More solves can't help there; the first failure can."""
+    rows = list(rows or [])
+    failed = [r for r in rows if r.get("solve_status") not in _OPTIMAL
+              and not _is_infeasible(r.get("solve_status"), r.get("condition"))]
+    if not failed or any(r.get("solve_status") in _OPTIMAL for r in rows):
+        return None
+    word = str(failed[0].get("condition") or failed[0].get("solve_status"))
+    limit = any(w in word for w in LIMITS)
+    return (
+        f"No solve in this search gave a plan to check ({len(failed)} of {len(rows)} "
+        f"did not finish), so nothing here says whether the target can be met. "
+        f"The first one ended with: {word}. "
+        + ("Raise or remove that limit in the solver settings" if limit
+           else "Fix that first")
+        + " and run the study again; a larger solve budget does not help.")
 
 
 def _is_infeasible(status, condition) -> bool:
@@ -434,6 +454,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     met_eps: float | None = None
     met_hash = None
     miss_eps: float | None = None
+    unsolved = False                 # a value whose solve ended without a plan
 
     while True:
         if _aborted():
@@ -449,13 +470,17 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         if kind == "infeasible":
             # Nested feasibility: every tighter ε is infeasible too. No met
             # iterate can exist here (one would have left this loop), so the
-            # standard is out of reach for this network.
-            verdict = "unreachable"
+            # standard is out of reach for this network. Not when a looser
+            # value did not solve (E8-10): that one may still meet it, so the
+            # search stopped without an answer.
+            if not unsolved:
+                verdict = "unreachable"
             break
         if kind == "met":
             met_eps, met_hash = eps, plan_hash
             break
         if kind == "failed":
+            unsolved = True
             # Not monotone in ε and carries no ens/cap to inform a step.
             nxt = _tighten(eps, None, None)
             if nxt >= eps:

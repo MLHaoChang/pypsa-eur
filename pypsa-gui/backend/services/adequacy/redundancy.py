@@ -22,6 +22,7 @@ import threading
 from typing import Any, Callable, Iterable
 
 from models.energy_hub import AvailabilityTarget, ImportOverlaySpec
+from services.adequacy.sweep import refuse_stopped
 
 logger = logging.getLogger("pypsa_gui.redundancy")
 
@@ -622,6 +623,7 @@ def compare_redundancy_scenarios(
                 cfg_i, nn, lock, stop_event, log_queue,
                 state_update=lambda **kw: sink.update(kw),
             )
+            status, condition = refuse_stopped(nn, status, condition, sink)
             rep = sink.get("adequacy_report") if isinstance(
                 sink.get("adequacy_report"), dict) else {}
             tgt = (rep or {}).get("target") or {}

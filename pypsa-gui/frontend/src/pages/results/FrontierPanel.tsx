@@ -11,6 +11,7 @@ import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvali
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
 import { CHART_GRID, downloadCSV, refLine } from './shared'
+import { solveWords } from './solveWords'
 import { signFirstEuro } from '../../utils/format'
 
 // The cost-vs-availability frontier (spec §5.6, Phase 5) — the trade-off the
@@ -75,6 +76,16 @@ const eur = (v: number) => {
   return a >= 1e9 ? signFirstEuro(v, `${(a / 1e9).toFixed(2)}bn`)
     : a >= 1e6 ? signFirstEuro(v, `${(a / 1e6).toFixed(1)}m`)
       : signFirstEuro(v, a.toLocaleString(undefined, { maximumFractionDigits: 0 }))
+}
+
+/** Whether the solver proved that no plan meets the target. */
+const noPlan = (status: string) => status.includes('infeasible')
+
+/** Why a swept target has no point. Only an infeasible solve is an answer. */
+export function noPointWords(status: string): string {
+  if (noPlan(status)) return `no plan meets this target (${status})`
+  if (status === 'cost_not_established') return 'no result: the cost is not established'
+  return `no result: the solve ${solveWords(status)} (${status})`
 }
 
 /**
@@ -173,7 +184,10 @@ export function FrontierPanel({ goalMwh }: {
     [rows],
   )
   const okRows = rows.filter(r => r.status === 'ok' && r.point)
-  const unreachable = rows.filter(r => r.status !== 'ok')
+  // Only an infeasible solve says that no plan meets the target. Any other
+  // ending (a limit, an error) says nothing about it (E8-10).
+  const unreachable = rows.filter(r => noPlan(r.status))
+  const unsolved = rows.filter(r => r.status !== 'ok' && !noPlan(r.status))
   const knee = payload?.knee
   const kneePt = knee != null && okRows[knee]?.point
     ? { ens: okRows[knee].point!.achieved_ens_mwh,
@@ -316,7 +330,7 @@ export function FrontierPanel({ goalMwh }: {
                         </>
                       ) : (
                         <td colSpan={4} className="pl-3 font-sans text-warn">
-                          no plan meets this target ({r.status})
+                          {noPointWords(r.status)}
                         </td>
                       )}
                     </tr>
@@ -331,6 +345,13 @@ export function FrontierPanel({ goalMwh }: {
               {unreachable.length} target{unreachable.length > 1 ? 's are' : ' is'} unreachable
               and shown as such rather than interpolated over — a standard no plan can meet
               is a real answer.
+            </p>
+          )}
+
+          {unsolved.length > 0 && (
+            <p className="text-[10px] text-muted">
+              {unsolved.length} target{unsolved.length > 1 ? 's have' : ' has'} no result. That says
+              nothing about whether a plan can meet {unsolved.length > 1 ? 'them' : 'it'}.
             </p>
           )}
         </div>
