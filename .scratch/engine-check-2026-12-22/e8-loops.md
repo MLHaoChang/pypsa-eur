@@ -58,3 +58,36 @@ Checked:
 - **Nothing carried over.** The coupling loop reuses one copy for all rounds; its cost at a cap of 50 equals the cost on a fresh copy (1,424,217.5 EUR).
 - **Front.** Six points against a merit-order dispatch and cost sum written by hand: total cost and CO2 agree to the euro and the tonne; the CO2 limit holds; the front marking is right.
 - **Stops.** E8-10. The front reads the condition and is right.
+
+## Hand-off, 2026-12-22
+
+Loops 1 to 3 are checked. Still open, in this order:
+
+4. **Campus loops.** Only `services/campus_island_cuts.py` was read; nothing was run. Table so far:
+
+   | Item | Frequency cuts (`apply_loop`) |
+   |---|---|
+   | Each round | Merges the proposed cuts into `island_cuts.json`, re-solves the hub, refreshes the campus ratings, reruns the campus study, reads the next proposals |
+   | Stop | No proposals ("all pass"); no new cut; stop request; 3 trials ("N reached") |
+   | State | `island_cuts.json` and the campus file; each trial is written before its solve as "not finished" |
+
+   To test first, **not confirmed**: "all pass" and the verdict "pass" are read from an empty list of proposed cuts, not from the events. `_proposed_rows` also returns an empty list when `campus_freq_cuts.csv` is missing, and the module says bridge-energy failures (E4) get no cut. So a loop may end "all pass" while an event still fails. Check whether `frequency.propose_cuts` and `cut_events` write a row for every failing event, E4 included, then run an hour that fails on E4 only.
+
+   Also to test: a cut is dropped when an equal or tighter one is already applied, so an hour that still fails under its own cut ends as "no cut can fix what still fails"; and the last trial's cuts stay on disk when the loop ends "N reached".
+
+   The session building GridSpine 02 and 03 changes this loop, so read its branch first.
+
+   Not started: island tuning, unit scheduling (`campus_milp.py`), reinforcement (`campus_invest.py`), reactive power and voltage.
+5. Chain feedback (`study_chain/feedback.py`, #3059): not started. It reads the sizing loop's `cost_eur`, so E8-01 reaches its cost comparison and its "cost fell" warning.
+6. Numerical iterations and debt sculpting: not started.
+7. Loops after each other on one project: not started.
+
+Not covered in loops 1 to 3:
+
+- the sizing loop on a real reduced year (the campus case has no timestamps to cluster), its `import_cap` cut, and unit commitment;
+- stop, server restart and a second user, for every loop: read in part, not run;
+- "apply final" of the coupling and margin loops, and applying a front point: read, not run;
+- more than one investment period, storage, and the energy-hub study's own use of these loops;
+- the small test per loop that the brief asks for in the suite. The harness cases stay in `harness/` because most of them show an open fault.
+
+Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `harness/e8_exact_lole.py`. The sizing-loop figures of E8-01 to E8-05 come from the network in `tests/test_sizing_loop_runner.py`; the scripts are `harness/e8_sizing_*.py`.
