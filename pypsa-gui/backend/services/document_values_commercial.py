@@ -366,6 +366,12 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
         if src.get("kind") == LIVE:
             _agree(doc["values"][page - 1], exact, target, slot, c)
         # The unit the quote states wins over a cited one of another scale (GK B at #3045).
+        foreign = _foreign_sub_unit(quote) if slot["money"] else None
+        if foreign:
+            unmapped.append(_gap("unit_mismatch", f"The quote states {foreign}; of the sub-units only ct/kWh is "
+                                 "converted, so nothing is applied.", c,
+                                 accepted_units=[_label(u) for u in slot["units"] if u in _DECLARED_MINOR]))
+            continue
         stated_units = _quote_units(quote)
         minor_units = [u for u in slot["units"] if slot["units"][u] != scale and u.split("/")[0] in _MINOR
                        and _states(stated_units, u)]
@@ -904,6 +910,21 @@ def _states(quote_units: str, per: str) -> bool:
     return per in quote_units
 
 
+# A sub-unit as a quote may write it ("c/kWh", "Rp/kWh", "ct/MWh", "Cent pro kWh"), and the
+# ones `TARIFF_UNITS` declares; any other is refused by name, never scaled or read as euros.
+_SUB_UNIT = re.compile(r"(?<![a-z])(cents?|ct|c|¢|rp|p)\.?\s*(?:/|\s(?:per|je|pro)\s)\s*([a-z][a-z/]*)", re.I)
+_DECLARED_MINOR = {u for units in TARIFF_UNITS.values() for u in units if u.split("/")[0] in _MINOR}
+
+
+def _foreign_sub_unit(quote: str) -> str | None:
+    """The first sub-unit the quote writes that is not a declared one, as written."""
+    for m in _SUB_UNIT.finditer(D.normal(quote)):
+        sub = "ct" if m.group(1).lower().startswith("cent") else m.group(1).lower()
+        if f"{sub}/{m.group(2).lower()}" not in _DECLARED_MINOR:
+            return m.group(0).strip()
+    return None
+
+
 def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> tuple[str | None, str]:
     """`(unit, text)`: the slot's unit the quote writes beside the number read, if any, and
     that text (`_quote_units`). Units follow their numbers ("7.25 ct/kWh (72.50 EUR/MWh)")
@@ -921,9 +942,15 @@ def _own_unit(quote: str, text: str, decimal_mark: str | None, units: dict) -> t
         beside = quote[found[at - 1]["end"] if at else 0:found[at]["start"]]
     else:
         beside = quote[found[at]["end"]:found[at + 1]["start"] if at + 1 < len(found) else len(quote)]
+    after = _quote_units(quote[found[at]["end"]:])
+    # A slot unit written right after the number is its unit, whatever follows or precedes it
+    # ("Preis je kWh: 7.25 ct/kWh, gueltig ab 2030"; second pass at #3045).
+    direct = next((u for u in sorted(units, key=len, reverse=True)
+                   if re.match(rf"(?:[a-z]{{3}}|[€£$])?/?{re.escape(u)}(?![a-z])", after)), None)
+    if direct:
+        return direct, direct
     # "Preis je kWh: 7.25 ct": a bare minor unit right after the number is its unit, whatever
     # the label says (GK B at #3045).
-    after = _quote_units(quote[found[at]["end"]:])
     minor = next((u for u in units if u.split("/")[0] in _MINOR
                   and re.match(rf"(?:eur|€)?-?{re.escape(u.split('/')[0])}(?![a-z/])", after)), None)
     if minor:
