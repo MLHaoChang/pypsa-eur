@@ -8,9 +8,11 @@ flows show how much rests on that, over the loads whose ``pf`` is still
     Every such load at a worse value: an IT load at 0.95, an electrolyser
     at 0.82 (one simulated 12-pulse thyristor design without filters), any
     other at 0.90 (a judgement, not a cited value). An electrolyser with an
-    active front end has no lower value. The study's selected hours. Read
-    from it: transformer and cable loading, the lower side of the campus
-    voltage, and what the site draws at the connection.
+    active front end has no lower value. A load whose project now says
+    another kind than the template's in the file takes the project's. The
+    study's selected hours. Read from it: every row of the compliance table
+    a load's Mvar can move, of the campus voltage the lower side and of the
+    exchange at the connection what the site draws.
 ``unity``
     Every such load at 1.0, IT included. A load without its reactive draw no
     longer holds the voltage down. Hours: the selected ones picked for the
@@ -40,11 +42,14 @@ from gridspine.templates.grid_codes import band_for
 LOWER, UNITY = "lower", "unity"
 IT_LOWER_PF, ELECTROLYSIS_LOWER_PF, LOWER_PF = 0.95, 0.82, 0.90
 UNITY_REASONS = frozenset({"max_export_mw", "max_renewable_mw"})
-#: The whole row of these checks is read at ``lower``; the voltage and the reactive exchange are read by side.
-LOWER_CHECKS = ("transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor")
+#: Read by side, not as the table's row.
+BY_SIDE = ("campus_voltage", "pcc_reactive")
+#: Rows no load's power factor moves: the held grid voltage and the fault current. ``lower`` reads every other row.
+UNMOVED = ("pcc_voltage", "switchgear")
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
            "source")
-LOAD_COLUMNS = ("case", "unit", "load_kind", "pf", "pf_case")
+#: ``project_kind`` only where the project now contradicts the file's ``load_kind``.
+LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case")
 
 
 def _kind(unit):
@@ -52,9 +57,10 @@ def _kind(unit):
     return kind.get("value") if isinstance(kind, dict) else kind
 
 
-def lower_pf(unit, active_front_end=False) -> float | None:
-    """The worse power factor to try for one load, or None when it has none below its own."""
-    kind = _kind(unit)
+def lower_pf(unit, active_front_end=False, project_kind=None) -> float | None:
+    """The worse power factor to try for one load, or None when it has none below its own. ``project_kind`` is the
+    kind the project says now, where it contradicts the file's."""
+    kind = project_kind or _kind(unit)
     if kind == "electrolysis":
         value = None if active_front_end else ELECTROLYSIS_LOWER_PF
     else:
@@ -62,9 +68,9 @@ def lower_pf(unit, active_front_end=False) -> float | None:
     return value if value is not None and value < float(unit["pf"]["value"]) else None
 
 
-def with_load_pf(spec, case, active_front_ends=frozenset()):
+def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None):
     """``(spec, loads)``: a copy of ``spec`` with the assumed loads at the ``case``'s power factor, and one row per load
-    that moved. A load somebody gave a power factor stays."""
+    that moved. A load somebody gave a power factor stays. ``project_kinds``: ``{unit: kind}`` of the contradicted."""
     if case not in (LOWER, UNITY):
         raise ContractError(f"unknown load power factor case {case!r}; allowed {[LOWER, UNITY]}")
     out, loads = copy.deepcopy(spec), []
@@ -72,11 +78,12 @@ def with_load_pf(spec, case, active_front_ends=frozenset()):
         pf = u.get("pf")
         if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") != "assumed":
             continue
-        value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends)
+        now = (project_kinds or {}).get(str(uid))
+        value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends, now)
         if value is None or value == float(pf["value"]):
             continue
-        loads.append({"case": case, "unit": str(uid), "load_kind": _kind(u), "pf": float(pf["value"]),
-                      "pf_case": value})
+        loads.append({"case": case, "unit": str(uid), "load_kind": _kind(u), "project_kind": now,
+                      "pf": float(pf["value"]), "pf_case": value})
         pf["value"] = value
     return out, loads
 
@@ -126,12 +133,12 @@ def _exchange(case, study, req):
 
 
 def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: SizingCriteria = SizingCriteria(), k=3,
-                  pcc_tap_control="campus", active_front_ends=frozenset()) -> dict:
+                  pcc_tap_control="campus", active_front_ends=frozenset(), project_kinds=None) -> dict:
     """``{"checks", "loads"}`` (``COLUMNS``, ``LOAD_COLUMNS``) for the campus as ``spec`` has it, bought equipment
     included. A case that moves no load has no row in either."""
     checks, moved = [], []
     for case in (LOWER, UNITY):
-        varied, loads = with_load_pf(spec, case, active_front_ends)
+        varied, loads = with_load_pf(spec, case, active_front_ends, project_kinds)
         if not loads:
             continue
         moved += loads
@@ -140,20 +147,20 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
         rows_of = {(p, h): hourly[(hourly["period"] == p) & (hourly["hour"] == h)] for p, h in hours}
         study = _study(build_campus(varied), hours, rows_of, _installed(hourly), req, criteria, recheck=True,
                        profile=profile, pcc_tap_control=pcc_tap_control)
-        names = [("campus_voltage", "low" if case == LOWER else "high"),
-                 ("pcc_reactive", "drawing" if case == LOWER else "feeding")]
         if not study.converged:
-            checks += [_row(case, c, s, "no_solution") for c, s in
-                       names + ([(c, None) for c in LOWER_CHECKS] if case == LOWER else [])]
+            # the table refuses an unsolved study; ``withdraw_unsolved`` (#3129) will judge the solved hours instead
+            sides = zip(BY_SIDE, ("low", "drawing") if case == LOWER else ("high", "feeding"))
+            rest = ("transformer_loading", "cable_loading", "pcc_q_band", "pcc_power_factor") if case == LOWER else ()
+            checks += [_row(case, c, s, "no_solution") for c, s in [*sides, *((c, None) for c in rest)]]
             continue
         compliance = _compliance(study, req, profile)
+        whole = compliance[~compliance["check"].isin(BY_SIDE + UNMOVED)] if case == LOWER else compliance.iloc[:0]
         checks += [_voltage(case, study, compliance, profile), _exchange(case, study, req)]
-        if case == LOWER:
-            for r in compliance[compliance["check"].isin(LOWER_CHECKS)].itertuples(index=False):
-                if r.check == "cable_loading" and study.line.empty:
-                    continue                            # no cable, so nothing that could hold
-                # as is: this study is of the equipment in place, and a larger size on offer is no pass
-                checks.append(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
-                                   (r.worst_period, r.worst_hour, r.worst_case), r.source))
+        for r in whole.itertuples(index=False):
+            if r.check == "cable_loading" and study.line.empty:
+                continue                                # no cable, so nothing that could hold
+            # as is: this study is of the equipment in place, and a larger size on offer is no pass
+            checks.append(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
+                               (r.worst_period, r.worst_hour, r.worst_case), r.source))
     return {"checks": pd.DataFrame(checks, columns=list(COLUMNS)),
             "loads": pd.DataFrame(moved, columns=list(LOAD_COLUMNS))}

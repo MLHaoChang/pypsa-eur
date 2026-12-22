@@ -667,13 +667,16 @@ def _strength(run: Path, profile: str, profile_dirs) -> None:
                  call, STRENGTH_ERROR, STRENGTH_META)
 
 
-def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs) -> None:
+def _load_pf(run: Path, s: dict, criteria: SizingCriteria, profile_dirs, load_kinds: dict | ContractError) -> None:
     """The checks a load's assumed power factor can turn, at a lower value and at 1.0
     (``campus_study.load_pf_campus``), with the run's own settings. After investing, so with the bought equipment
-    when there is any. The CSVs and ``LOAD_PF_META``, or the reason in ``LOAD_PF_ERROR``."""
+    when there is any. The CSVs and ``LOAD_PF_META``, or the reason in ``LOAD_PF_ERROR``.
+    ``load_kinds`` as ``_psse_bundles`` takes it."""
     def call():
+        if isinstance(load_kinds, ContractError):
+            raise load_kinds
         cs.load_pf_campus(run, criteria, s["profile"], s["pf"], profile_dirs, k=int(s["k"]),
-                          pcc_tap_control=s["pcc_tap_control"])
+                          pcc_tap_control=s["pcc_tap_control"], load_kinds=load_kinds)
         return {"equipment": "bought" if (run / cs.INVESTED_YAML).is_file() else "as described"}
 
     _gc03_screen(run, (cs.LOAD_PF_CSV, cs.LOAD_PF_LOADS_CSV, LOAD_PF_META, LOAD_PF_ERROR), "load power factor",
@@ -2936,7 +2939,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 except BaseException:
                     _clear_investment(published)
                     raise
-            _load_pf(published, s, criteria, profile_dirs)      # last, so with the bought equipment
+            _load_pf(published, s, criteria, profile_dirs, load_kinds)      # last, so with the bought equipment
             (d / SETTINGS_FILE).write_text(json.dumps(s))
         finally:
             # A failure here must not hide the abort or the refusal.

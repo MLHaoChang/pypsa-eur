@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from gridspine.schema.contracts import ContractError
+import gridspine.static.campus_load_pf as clp
 from gridspine.static.campus_load_pf import (
     COLUMNS,
     LOAD_COLUMNS,
@@ -89,12 +90,35 @@ def test_only_assumed_loads_move_and_the_spec_given_stays():
     before = copy.deepcopy(s)
     out, loads = with_load_pf(s, "lower")
     assert s == before
-    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "pf": 0.95, "pf_case": 0.82}]
+    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "project_kind": None, "pf": 0.95, "pf_case": 0.82}]
     assert out["campus"]["units"]["GIVEN"] == units["GIVEN"] and out["campus"]["units"]["GEN1"] == units["GEN1"]
     assert with_load_pf(s, "lower", {"ely"}) == (s, [])       # an active front end has no lower value
     assert with_load_pf(s, "unity", {"ely"})[1][0]["pf_case"] == 1.0
     with pytest.raises(ContractError, match="unknown load power factor case 'leading'"):
         with_load_pf(s, "leading")
+
+
+def test_the_projects_kind_now_sets_the_lower_value_and_the_file_keeps_its_number():
+    s = spec(pf=0.98, kind="it")
+    assert with_load_pf(s, "lower")[1][0]["pf_case"] == 0.95
+    out, (row,) = with_load_pf(s, "lower", project_kinds={"DC_LOAD": "cooling"})
+    assert row == {"case": "lower", "unit": "DC_LOAD", "load_kind": "it", "project_kind": "cooling", "pf": 0.98, "pf_case": 0.90}
+    assert out["campus"]["units"]["DC_LOAD"]["pf"]["value"] == 0.90
+
+
+def test_a_new_row_of_the_compliance_table_is_read_without_naming_it(monkeypatch):
+    real = clp._compliance
+
+    def more(*a):
+        row = {"check": "switch_loading", "status_as_is": "fail", "status_with_measures": "pass", "value": 120.0,
+               "limit": 100.0, "unit": "%"}
+        return pd.concat([real(*a), pd.DataFrame([row])], ignore_index=True)
+
+    monkeypatch.setattr(clp, "_compliance", more)
+    out = cases()
+    assert check(out, "lower", "switch_loading")["status"] == "fail"
+    assert not {"switchgear", "pcc_voltage"} & set(out["checks"]["check"])
+    assert set(out["checks"].query("case == 'unity'")["check"]) == {"campus_voltage", "pcc_reactive"}
 
 
 def test_other_plant_a_bare_number_and_a_load_already_there_do_not_move():

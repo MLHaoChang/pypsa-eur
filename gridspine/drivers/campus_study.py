@@ -1065,21 +1065,29 @@ LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
 
 
 def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
-                   pf: float | None = None, profile_dirs=(), k: int = DEFAULT_K, pcc_tap_control: str = "campus") -> dict:
+                   pf: float | None = None, profile_dirs=(), k: int = DEFAULT_K, pcc_tap_control: str = "campus",
+                   load_kinds: dict | None = None) -> dict:
     """The checks a load's assumed power factor can turn, at a lower value and at 1.0 (``static/campus_load_pf``), on
     the campus with its bought equipment, or as described when the run bought none. Takes the settings of the run.
+    ``load_kinds`` (``{unit: kind}``) is what the project says now: where it contradicts a template's kind in the file
+    (``kinds_of_loads``), the file's number stays and the lower value goes by the project's kind.
     Writes ``campus_load_pf.csv`` (one row per case and check) and ``campus_load_pf_loads.csv`` (the loads that moved);
     both are empty when every load's power factor was given. Returns ``{"checks", "loads"}``."""
+    from gridspine.handoff.campus_bundle import kinds_of_loads
+
     run_dir = Path(run_dir)
     hourly, pcc = campus_tables(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
-    req, _, _ = _requirement(code, load_run_campus(run_dir), pcc, pf)
+    campus = load_run_campus(run_dir)
+    req, _, _ = _requirement(code, campus, pcc, pf)
+    now = {u: k.contradicts[1] for u, k in kinds_of_loads(campus, load_kinds).items() if k.contradicts}
     invested = run_dir / INVESTED_YAML
     spec = yaml.safe_load((invested if invested.is_file() else _require(run_dir, CAMPUS_YAML)).read_text())
     links = _unchanged_project(run_dir).links
     fronts = links.index[links["harmonic_source"] == "active-front-end"] if "harmonic_source" in links else ()
     out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
-                        criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)))
+                        criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)),
+                        project_kinds=now)
     _write_text_atomic(run_dir / LOAD_PF_CSV, out["checks"].to_csv(index=False))
     _write_text_atomic(run_dir / LOAD_PF_LOADS_CSV, out["loads"].to_csv(index=False))
     return out

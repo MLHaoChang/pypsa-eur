@@ -4,11 +4,15 @@
 """The campus run's checks at another load power factor (LOAD-PF-1): solved with the run's settings and its bought
 equipment, out of date with the run, and a failure is shown with the results and never fails the run."""
 
+import json
+
 import pytest
 import yaml
 
 from gridspine.schema.contracts import ContractError
 from services import campus_electrical_service as ce
+from services import project_registry
+from services.template_marker import MARKER_FILE
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import SETTINGS
 
@@ -57,6 +61,31 @@ def test_a_given_power_factor_leaves_nothing_to_check(hub):  # noqa: F811
     path.write_text(yaml.safe_dump(spec, sort_keys=False))
     ce.run(hub, {**SETTINGS, "invest": False})
     assert _results(hub)["rows"] == [] == _results(hub)["loads"]
+
+
+def _site(project, kind):
+    marker = {
+        "id": "none_shipped",
+        "site": {"loads": [{"component": "Load", "name": "dc_load", "kind": kind}]},
+    }
+    (project_registry.project_dir(project) / MARKER_FILE).write_text(json.dumps(marker))
+
+
+def test_a_contradicted_kind_keeps_its_number(hub):  # noqa: F811
+    _site(hub, "it")
+    ce.draft(hub)
+    _site(hub, "cooling")
+    ce.run(hub, {**SETTINGS, "invest": False})
+    (row,) = [r for r in _results(hub)["loads"] if r["case"] == "lower"]
+    assert (row["load_kind"], row["project_kind"]) == ("it", "cooling")
+    assert (row["pf"], row["pf_case"]) == (0.98, 0.90)
+
+
+def test_kinds_that_cannot_be_read_are_said_with_the_results(hub, monkeypatch):  # noqa: F811
+    ce.draft(hub)
+    monkeypatch.setattr(ce, "_run_load_kinds", lambda *a: ContractError("no kinds"))
+    state = ce.run(hub, {**SETTINGS, "invest": False})
+    assert state["results"]["load_pf"] == {"error": "no kinds", "verdict": "error"}
 
 
 @pytest.mark.parametrize("exc", [ContractError("no such hour"), RuntimeError("boom")])
