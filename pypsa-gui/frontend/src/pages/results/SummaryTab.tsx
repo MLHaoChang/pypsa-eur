@@ -240,8 +240,11 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
+  const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h ?? null : null
+  const studyCertified = review?.status === 'ok' ? review.summary?.certified ?? null : null
   const studyReliability = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr, `
+    : `${studyCertified === false ? 'Not certified: ' : ''}${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
+      + (studyCertified === false && studyGoal != null ? ` (goal ${studyGoal} h/yr), ` : ', ')
       + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
         + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
 
@@ -338,9 +341,10 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               : [totalCostWords(c.total).value, totalCostBasis(multiPeriod && c.period == null), totalCostWords(c.total).note].filter(Boolean).join(' '),
               ll?.total_mwh != null && ll.total_mwh > 0 && !inStrip('unserved_energy') ? `${fmtEnergy(ll.total_mwh)} unserved` : null,
             ].filter(Boolean).join(' · '),
-          reliability: target
-            ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
-            : rm ? `Reserve margin ${rm.text}` : studyReliability,
+          // The study's certificate leads: the solve's energy target can be met while the study fails its goal.
+          reliability: [studyReliability, target
+            ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed in the solve`
+            : rm ? `Reserve margin ${rm.text}` : null].filter(Boolean).join(' · ') || null,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
           grid: readiness && readiness.rows.length > 0 ? readiness.count.text.headline
             : null,

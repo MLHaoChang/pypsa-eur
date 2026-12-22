@@ -39,7 +39,8 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
           onClick={() => openReliabilityGoalFrom(origin)}>Set in Goal ›</button>
       </p>
       <DcBackupArchFields embedded />
-      <DcCandidateFields />
+      {/* The gas and fuel-cell candidates belong to a data-centre load: no other site has any to read. */}
+      {spec && <DcCandidateFields />}
       <BackupInputs embedded />
       {anyAssumed && <AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId="backup-assumed-key" />}
       {!island.isLoading && !island.data?.config && (

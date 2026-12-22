@@ -3,7 +3,7 @@
 
 // DC COH 16: one "Backup and power" card; the four requirements use one word set.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { campusApi, type IslandConfig } from '../../../api/campusElectrical'
@@ -13,7 +13,7 @@ import { BackupAndPowerCard } from './BackupAndPowerCard'
 
 vi.mock('../../../api/campusElectrical', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, island: vi.fn() } }
+  return { ...actual, campusApi: { ...actual.campusApi, island: vi.fn(), getDcLoad: vi.fn() } }
 })
 vi.mock('../../../hooks/useReliabilityGoal', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../hooks/useReliabilityGoal')>()
@@ -35,6 +35,8 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'Demo' })
   vi.mocked(campusApi.island).mockResolvedValue(
     { config: CONFIG, revision: 'r1', study: null, presets: [], services: [], warnings: [] } as never)
+  // An island or a plant has no data-centre load: the route refuses.
+  vi.mocked(campusApi.getDcLoad).mockRejectedValue({ response: { status: 422, data: { detail: { error_kind: 'dc_load_invalid' } } } })
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -51,5 +53,14 @@ describe('BackupAndPowerCard', () => {
     expect(screen.getAllByText(/Backup and power/)).toHaveLength(1)
     await userEvent.setup().click(screen.getByTestId('backup-goal-open'))
     expect(useUIStore.getState().solverBlockRequest).toBeTruthy()
+  })
+
+  it('shows no candidate block, and no read error, on a site without a data-centre load', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><BackupAndPowerCard /></QueryClientProvider>)
+    await screen.findByTestId('backup-and-power')
+    await waitFor(() => expect(campusApi.getDcLoad).toHaveBeenCalled())
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByTestId('dc-candidate-load-error')).toBeNull()
   })
 })

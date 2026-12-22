@@ -22,6 +22,7 @@ the default.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable, Mapping
@@ -88,6 +89,23 @@ def _quiet(ctx) -> int | None:
         return None
     lock.release()
     return epoch if ctx.write_epoch.value == epoch else None
+
+
+#: How long one try of a page read waits for the lock (s). A short read that
+#: holds it, such as ``GET .../dc-load``, lets go well within this.
+QUIET_WAIT_S = 0.5
+
+
+def quiet_wait(ctx) -> int | None:
+    """``_quiet``, waiting up to ``QUIET_WAIT_S`` for the network to hold still.
+
+    A read holds the mutation lock too, and a page sends its reads together, so
+    one try calls a neighbour's read a write. For a page read only: the flow
+    poll and the pins keep ``_quiet``, which never waits."""
+    deadline = time.monotonic() + QUIET_WAIT_S
+    while (epoch := _quiet(ctx)) is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return epoch
 
 
 def network_probe(name: str, registry_key: str) -> NetworkProbe:

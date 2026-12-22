@@ -1514,6 +1514,8 @@ export interface GraphVerdict {
 export interface InvestmentCaseStudy {
   status: 'idle' | 'running' | 'done' | 'aborted' | 'error' | 'refused' | 'failed' | (string & {})
   study?: string
+  /** The tax pack the case ran with, null without one. */
+  tax_pack_id?: string | null
   /** A fraction in [0, 1], or a stage record. */
   progress?: number | Record<string, unknown> | null
   stage?: string | null

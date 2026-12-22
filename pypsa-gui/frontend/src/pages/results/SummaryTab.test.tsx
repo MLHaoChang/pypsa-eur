@@ -383,6 +383,20 @@ describe('the Summary card rows (W10 R1)', () => {
     expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('No reliability result yet')
   })
 
+  // E2E microgrid 2026-12-22: Expert read "0 MWh unserved of 27.67 MWh allowed" for a run Guided called not certified.
+  it('a study that failed its goal leads the reliability row, before the solve\'s met energy target', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'off_grid', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false,
+      summary: { verdict: 'fail', certified: false, mc_lole_h_per_year: 87.6, target_lole_h: 3 } })
+    api.getAdequacy.mockResolvedValue({ engine: 'lp_proxy', target: { energy_target_set: true, binding: 'voll', zones: [],
+      system: { cap_mwh: 27.67, achieved_ens_mwh: 0, achieved_shed_hours: 0, by_period: [] } }, metrics: {} })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toContain('Not certified: Expected shortfall 87.6 h/yr (goal 3 h/yr), from the study · 0 MWh unserved of 27.67 MWh allowed in the solve'))
+  })
+
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
     api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })

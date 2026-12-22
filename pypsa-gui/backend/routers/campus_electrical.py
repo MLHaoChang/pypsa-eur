@@ -1303,13 +1303,13 @@ def _smoothing_ctx(proj: AuthorizedProject):
 
 def _quiet_read(ctx, read):
     """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
-    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
-    a 409 ``network_busy`` (GK B (98) 5)."""
+    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once (each
+    try waits briefly, ``quiet_wait``: another read holds the lock too), then a 409 ``network_busy`` (GK B (98) 5)."""
     from services import study_chain
     from services.profile_gen.apply import commercial_timezone
 
     for _ in range(2):
-        epoch = study_chain._quiet(ctx)
+        epoch = study_chain.quiet_wait(ctx)
         if epoch is None:
             continue
         try:

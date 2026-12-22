@@ -94,7 +94,8 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
   const solving = useProjectRun()?.name === RUN_NAME.solve
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
-    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
+    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null,
+      countRead: readiness.isLoading ? 'reading' : readiness.isError ? 'failed' : undefined },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
     operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
       current: dispatchRun?.solved ? dispatchRun.current : undefined },

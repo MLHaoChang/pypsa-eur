@@ -71,7 +71,7 @@ def assumptions_payload(proj: AuthorizedProject) -> dict:
     links: frozenset[str] = frozenset()
     if ctx is not None and getattr(ctx, "network", None) is not None:
         for _ in range(2):
-            epoch = study_chain._quiet(ctx)
+            epoch = study_chain.quiet_wait(ctx)
             if epoch is None:
                 continue
             try:
