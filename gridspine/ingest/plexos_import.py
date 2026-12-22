@@ -309,14 +309,22 @@ def _bad_member(name: str) -> str | None:
     return None
 
 
+def _os_reason(exc: OSError) -> str:
+    """Why a file could not be read, without the full path ``str(exc)`` holds:
+    an upload is read from a temporary folder on the server."""
+    return exc.strerror or "the file could not be opened"
+
+
 def _read_zip(path: Path) -> _Input:
     try:
         zf = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError) as exc:
-        # An OSError's own text holds the full path, a server folder for an upload.
-        why = exc.strerror if isinstance(exc, OSError) else exc
+    except zipfile.BadZipFile as exc:
         raise ImportFormatError(
-            f"{path.name} is not a readable zip file: {why}"
+            f"{path.name} is not a readable zip file: {exc}"
+        ) from exc
+    except OSError as exc:
+        raise ImportFormatError(
+            f"{path.name} is not a readable zip file: {_os_reason(exc)}"
         ) from exc
     with zf:
         infos = zf.infolist()
@@ -418,7 +426,9 @@ def _read_input(paths: Sequence[Path]) -> _Input:
         try:
             size = p.stat().st_size
         except OSError as exc:
-            raise ImportFormatError(f"{p.name} cannot be read: {exc.strerror}") from exc
+            raise ImportFormatError(
+                f"{p.name} cannot be read: {_os_reason(exc)}"
+            ) from exc
         if p.name in loose:
             raise ImportFormatError(f"two data files are named {p.name}")
         if size > MAX_CSV_BYTES:
@@ -439,7 +449,9 @@ def _read_input(paths: Sequence[Path]) -> _Input:
     try:
         xml = path.read_bytes()
     except OSError as exc:
-        raise ImportFormatError(f"{path.name} cannot be read: {exc.strerror}") from exc
+        raise ImportFormatError(
+            f"{path.name} cannot be read: {_os_reason(exc)}"
+        ) from exc
     return _Input(path.name, xml, loose, [path.name, *names])
 
 

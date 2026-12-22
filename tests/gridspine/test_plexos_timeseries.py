@@ -1034,6 +1034,25 @@ def test_an_unreadable_model_is_named_without_its_folder(tmp_path, name):
     assert str(tmp_path) not in str(e.value)
 
 
+def test_a_damaged_zip_keeps_its_own_reason(tmp_path):
+    path = tmp_path / "bad.zip"
+    path.write_bytes(b"not a zip")
+    with pytest.raises(ImportFormatError) as e:
+        _read_input([path])
+    assert str(e.value) == (
+        "bad.zip is not a readable zip file: File is not a zip file"
+    )
+
+
+def test_an_unexplained_read_error_is_put_in_plain_words(tmp_path, monkeypatch):
+    def refuse(*_a, **_k):
+        raise OSError("no error number")
+
+    monkeypatch.setattr("zipfile.ZipFile", refuse)
+    with pytest.raises(ImportFormatError, match=": the file could not be opened$"):
+        _read_input([tmp_path / "m.zip"])
+
+
 def test_loose_csv_refusals(tmp_path):
     for d in ("a", "b"):
         (tmp_path / d).mkdir()

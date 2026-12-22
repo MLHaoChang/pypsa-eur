@@ -413,6 +413,25 @@ def test_an_unreadable_file_is_refused_naming_it(tmp_path, content, words):
     assert str(tmp_path) not in str(e.value)
 
 
+def test_a_bad_line_names_the_file_without_its_folder(tmp_path):
+    path = tmp_path / "bad.dgs"
+    path.write_bytes(b"1;a data row before any class header\n")
+    with pytest.raises(ContractError) as e:
+        parse_dgs(path)
+    assert str(e.value).startswith("DGS bad.dgs, line 1: ")
+    assert str(tmp_path) not in str(e.value)
+
+
+def test_an_unexplained_read_error_is_put_in_plain_words(tmp_path, monkeypatch):
+    def refuse(self):
+        raise OSError("no error number")
+
+    monkeypatch.setattr("pathlib.Path.read_bytes", refuse)
+    with pytest.raises(ContractError) as e:
+        parse_dgs(tmp_path / "bad.dgs")
+    assert str(e.value) == "DGS bad.dgs: cannot be read (the file could not be opened)"
+
+
 def test_a_file_with_a_byte_order_mark_is_read(tmp_path):
     path = tmp_path / "bom.dgs"
     path.write_bytes(b"\xef\xbb\xbf" + GOLDEN.encode("utf-8"))

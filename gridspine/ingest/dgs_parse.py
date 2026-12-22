@@ -134,7 +134,9 @@ def parse_dgs(path) -> DgsTables:
     try:
         raw = path.read_bytes()
     except OSError as e:
-        raise ContractError(f"DGS {path.name}: cannot be read ({e.strerror})") from e
+        # Not `e`: its text holds the full path.
+        why = e.strerror or "the file could not be opened"
+        raise ContractError(f"DGS {path.name}: cannot be read ({why})") from e
     for encoding in ("utf-8-sig", "cp1252"):
         try:
             return parse_dgs_text(raw.decode(encoding), source=path.name)
