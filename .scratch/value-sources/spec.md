@@ -135,7 +135,7 @@ One backend helper returns the assumed inputs behind a figure or verdict; every 
 | Surface | Text |
 |---|---|
 | Verdict on an assumed limit | "Pass (assumed limit)", as SAGC-ASSUMED-1 and its gatekeeper conditions 10 to 16 rule. Built by the data centre answers session; this plan uses its helper |
-| Verdict on a real limit with assumed inputs | Owner question 1 |
+| Verdict on a real limit with assumed inputs | "Pass, on 2 assumed values", counted as a pass (INPUT-ASSUMED-1, provisional) |
 | Result cards | "Rests on 2 assumed values: load power factor, grid fault level", with a link to each value; at most five names, then "and N more" |
 | Report | the study inputs table gets the shared words, the reference and "Calculated from"; limitations list assumed values that move the result |
 | Workbook | the same table as a sheet, and an assumed count beside each verdict |
@@ -185,7 +185,8 @@ Tests that must fail first:
 
 | PR | Content |
 |---|---|
-| 2 | Rated power factors of gensets, batteries and converters (0.8 and 0.95, after #3074), and the load power factor used by the power-quality check, intent comparison and data-centre layout |
+| 2 | One default load power factor, 0.95 (LOAD-PF-1), on its own, with the before and after table for the nine templates |
+| 2b | Rated power factors of gensets, batteries and converters (0.8 and 0.95, after #3074); each keeps its own value |
 | 3 | The remaining frontend word maps replaced by the shared file; one typed-value word everywhere |
 | 4 | Grid strength, X/R, transformer and cable data, earthing |
 | 5 | Reliability: outage rates, repair times, common cause |
@@ -215,17 +216,41 @@ PRs 4 to 7 take their inputs from the engine check's tables and are reordered by
 
 UX has answered its three questions; see the conditions below.
 
-## Questions for the owner (sent through the coordinator)
+## Owner questions: decided provisionally
 
-**1. A check passes against a real limit, but some of its input values are assumed. What should it read?**
-- (Recommended) "Pass", with "on 2 assumed values" beside it, and counted as a pass. Almost every early study has assumed inputs, so the result stays usable and the weakness is visible.
-- "Pass (assumed values)", counted separately from plain passes. Stricter; most early studies would show few plain passes.
-- "Not decided" until the values are confirmed. Safest; early studies would show almost no verdicts.
+Decided on 22 December under the owner's night rule and relayed by the coordinator. The owner sees them at 02:00Z on 23 December and can change them. Until the coordinator confirms, nothing merges that shows INPUT-ASSUMED-1's words or changes LOAD-PF-1's default. GK GridSpine keeps the last word on the method.
 
-**2. The same load is assumed at power factor 0.98 in the campus study and 0.95 in the power-quality check and the comparison. Which default?** (Needed for PR 2, not for PR 1.)
-- (Recommended) One value for the site, 0.95. For 100 MW that is 32.9 instead of 20.3 Mvar, so transformers and compensation can come out larger; existing campus results change when run again.
-- One value for the site, 0.98. The campus stays as it is; the power-quality figures change.
-- Keep both, each labelled. Nothing moves; the two studies keep disagreeing.
+### INPUT-ASSUMED-1: "Pass, on 2 assumed values", counted as a pass
+
+1. The words stay with "Pass" on every screen, export and chat answer; totals read "8 passes, 5 on assumed values".
+2. Count and name only the inputs behind that check.
+3. If a listed alternative value flips the verdict, say so: "Pass, but fails at power factor 0.95".
+4. An assumed limit still reads "Pass (assumed limit)", counted separately (SAGC-ASSUMED-1); a list of assumptions that can't be read never counts as zero.
+
+On 3: a campus verdict at another power factor needs another load flow over the selected hours. Proposed: the line shows only for alternatives that were calculated, and a check whose alternatives were not calculated says so. GK GridSpine to rule.
+
+### LOAD-PF-1: one default for a load, 0.95, marked assumed
+
+It is the fallback, with a value per load that the user can change; never keyed to a template name.
+
+1. Low load and on-site generation: 0.95 lagging can hide a voltage rise, so add a unity power factor case there, or say it is not checked.
+2. Generating plants keep their own rated power factors.
+3. The comparison's required 0.95 is a separate value from the load's own, else the load's Mvar cancel out.
+4. Find every other 0.98.
+5. Table for the nine templates with changed verdicts and sizes, not only Mvar, to the coordinator before the merge. Its own PR.
+
+Load kinds are coordinated with generic engine (3), `claude/g2-load-kinds`.
+
+Checked in the code (reading only):
+
+- **Point 3.** `ASSUMED_PF` and `ASSUMED_PF_REQ` are already two constants (`services/compare/intent_inputs.py:53-54`). The comparison does not take the load's Mvar from `pf`: it uses the loads' own `q_set`, and `pf` only enters the transformer's losses (`services/solver/pcs_statcom.py:14-24`). The cancelling would start only if the default power factor were used to fill `q_set`. PR 2 must not do that without a separate required value.
+- **Point 4.** 0.98 as a load power factor stands in:
+  - `gridspine/producers/campus.py:102` (campus loads)
+  - `gridspine/static/connection.py:80`, `static/capacity.py:81, 99`, `drivers/connection.py:45` (a new load at a grid bus)
+  - `routers/gridspine.py:306`, `services/chat_tools.py:5374`, `harness/gridspine_readback.py:271`, `harness/catalogue.py:3050`
+  - `project_templates/eh_site.py:993` (ledger row)
+  - `src/pages/GridspinePanel.tsx:944, 1057`, `src/pages/hubDesign/cards/SiteCard.tsx:308`
+- `capacity.py:98` gives a reason for its 0.98: "typical of a data centre with power-factor correction", without a citation. The ledger row calls 0.98 "optimistic for a motor-heavy site".
 
 ## Reviewers' conditions
 
