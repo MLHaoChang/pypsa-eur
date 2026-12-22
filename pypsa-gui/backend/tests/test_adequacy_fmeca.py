@@ -774,6 +774,15 @@ def test_a_capped_search_finds_every_single_point_of_failure(monkeypatch, cap):
     assert min(none_found, with_groups, standbys) >= 20
 
 
+@pytest.mark.parametrize("form, walks", [({"k": 3}, 6), ({"threshold_mw": 3.0}, 15)])
+def test_a_walk_of_exactly_the_cap_is_done(monkeypatch, form, walks):
+    # 3 of 4: C(4, 2) sets by count; by MW, every set of the four units.
+    bank = KofN("bank", tuple(_c(f"u{i}", 0.01, cap=1.0) for i in range(4)), **form)
+    for cap, capped in ((walks, False), (walks - 1, True)):
+        monkeypatch.setattr(fmeca, "MAX_COMBINATIONS", cap)
+        assert _rows(bank)[0]["capped"] is capped
+
+
 def test_an_uncapped_tree_is_not_marked_capped():
     t, _ = _rows(Parallel("p", (_c("a", 0.01), _c("b", 0.01))))
     assert t["capped"] is False
