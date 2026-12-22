@@ -150,6 +150,7 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Frequency cuts, load changed, solve, campus run, cuts again | **E8-35**: battery 382.9 MW, 262.5 MW from a fresh start |
    | Frequency cuts, tuning, cuts | tuning answers "capacity is needed" at 10, 60, 150 and 260 MW, so nothing changes. An order where both act was not found |
    | Frequency cuts, taken back, solve, cuts again | **E8-39**: 327.4 MW instead of 382.9 MW |
+   | Control strategy, solve, campus run, again | settles after one round at 60 MVA (weak grid), nothing to change at 300 and 2,000 MVA. Both starts, grid-following and grid-forming, end the same at 60 MVA. One grid transformer: **E8-41** |
    | Campus run stopped before its purchases | **E8-40**: old settings beside the new sizing |
    | Frequency cuts that cannot be met, then a plain solve | **E8-34**: the project stays infeasible |
    | Margin then unserved-energy loop, and the other way round, each kept | Same plan both ways. The second loop leaves the first one's setting in force. The margin loop says so, the unserved-energy loop does not |
