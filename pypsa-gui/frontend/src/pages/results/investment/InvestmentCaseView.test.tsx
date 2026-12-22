@@ -482,15 +482,21 @@ describe('InvestmentCaseView: costs in another money year or currency (MONEY-YEA
     const [head, inv, fom] = within(screen.getByTestId('ic-money-converted')).getAllByRole('row').map(r =>
       Array.from(r.children).map(c => c.textContent))
     expect(head).toEqual(['Asset', 'Cost', 'Recorded', 'Money year', 'In 2030 EUR'])
-    expect(inv.slice(0, 2)).toEqual(['Wind 1', 'investment'])
+    expect(inv.slice(0, 2)).toEqual(['wind 1', 'investment'])
     expect(inv[3]).toBe('2025')
-    expect(inv[2]).toMatch(/EUR$/)
+    expect([inv[2], inv[4]]).toEqual(['1,000,000 EUR', '1,104,081 EUR'])
     expect(fom[1]).toBe('yearly fixed O&M')
     expect(fom[3]).toBe('2025, taken from its investment cost Assumed')
     expect(fom[2]).toMatch(/EUR per year$/)
     expect(fom[4]).toMatch(/EUR per year$/)
     expect(screen.queryByTestId('ic-currency-warning')).toBeNull()
     expect(screen.queryByTestId('ic-money-kept')).toBeNull()
+  })
+
+  it('writes no cents, except below 100', async () => {
+    await renderCampus(block({ converted: [row(1, { amount: 1234.56, converted: 99.456 })] }))
+    const cells = within(screen.getByTestId('ic-money-converted')).getAllByRole('cell').map(c => c.textContent)
+    expect([cells[2], cells[4]]).toEqual(['1,235 EUR', '99.46 EUR'])
   })
 
   it("names the default escalation while a template's is untouched, and the case's own after an edit", async () => {

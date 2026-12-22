@@ -67,14 +67,14 @@ def test_title_lead_and_kept_words():
     assert "sizing" not in T.lead({**done, "sized_as_recorded": False})
     only = _block([_kept("bess", reason="no_money_year", item="power")])
     assert (T.title(only), T.lead(only)) == ("Costs used as recorded", None)
-    assert T.kept(only["kept"][0]) == "Bess, power part: no money year is recorded"
+    assert T.kept(only["kept"][0]) == "bess, power part: no money year is recorded"
     assert T.kept(_kept("wind_farm"), 2030) == (
-        "Wind farm, investment: priced in GBP, so it is not converted to 2030 money"
+        "wind farm, investment: priced in GBP, so it is not converted to 2030 money"
     )
-    assert T.kept(_kept("wind_farm")) == "Wind farm, investment: priced in GBP, so it is not converted"
-    assert T.kept(_kept("w", "no_currency")) == "W, investment: no currency is recorded, so it is not converted"
+    assert T.kept(_kept("wind_farm")) == "wind farm, investment: priced in GBP, so it is not converted"
+    assert T.kept(_kept("w", "no_currency")) == "w, investment: no currency is recorded, so it is not converted"
     assert T.kept(_kept("w", "no_case_year", item="fixed_om", period="2030")) == (
-        "W, yearly fixed O&M (2030): the case states no “Currency year”, so it is not converted"
+        "w, yearly fixed O&M (2030): the case states no “Currency year”, so it is not converted"
     )
 
 

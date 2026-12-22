@@ -1094,6 +1094,9 @@ export interface MoneyConversionView {
   to: string; converted: MoneyCost[]; kept: string[]
 }
 
+/** A converted cost on the page: no cents, which an assumed rate cannot promise; below 100 they stay (UX). */
+const wholeAmount = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 })
+
 /** The costs recorded in another money year or currency than the case's (MONEY-YEAR-2, -3), in the
  *  report's own sentences (`services/finance/money_text.py`, which the files use too); null when the
  *  report has none, or is older than the conversion. */
@@ -1104,10 +1107,10 @@ export function moneyConversion(report: InvestmentCaseReportPayload | null | und
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
   const converted = rows(b.converted).map((c, i) => {
     const unit = `${String(c.currency)}${c.item === 'fixed_om' ? ' per year' : ''}`
-    const said = (v: unknown) => { const x = established(v); return x === null ? NOT_ESTABLISHED : `${fmtAmount(x)} ${unit}` }
+    const said = (v: unknown) => { const x = established(v); return x === null ? NOT_ESTABLISHED : `${wholeAmount(x)} ${unit}` }
     return {
       id: `${String(c.asset)}:${String(c.item)}:${i}`,
-      name: sentenceStart(assetLabel(String(c.asset ?? NOT_ESTABLISHED))), item: text(c.item_text) ?? '',
+      name: assetLabel(String(c.asset ?? NOT_ESTABLISHED)), item: text(c.item_text) ?? '',
       amount: said(c.amount), converted: said(c.converted), year: String(c.money_year),
       yearAssumed: c.year_from_investment === true,
     }

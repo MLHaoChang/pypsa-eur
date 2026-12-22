@@ -74,12 +74,11 @@ def lead(block: dict, *, default_rate: bool = False) -> str | None:
 
 
 def kept(row: dict, to_year: int | None = None) -> str:
-    """"Battery, power part: no money year is recorded": why a cost was used as recorded. `to_year` is the
+    """"battery, power part: no money year is recorded": why a cost was used as recorded. `to_year` is the
     case's money year: the sentence on another currency names it."""
     to = f" to {to_year} money" if to_year is not None else ""
     why = _KEPT.get(row["reason"]) or f"priced in {row['currency']}, so it is not converted{to}"
-    name = asset(row["asset"])
-    return f"{name[:1].upper()}{name[1:]}, {item(row)}: {why}"
+    return f"{asset(row['asset'])}, {item(row)}: {why}"
 
 
 def converted(row: dict, to_year: int) -> str:
