@@ -181,6 +181,12 @@ def test_a_link_that_can_only_send_away_from_the_load_brings_nothing(turned):
         )
 
 
+def test_a_link_that_carries_nothing_is_not_said_to_send_power_away():
+    n = _net(False, town=0.0, towards_site=0.0, towards_grid=0.0)
+    notes = sampled_fleet(n, keep_zero_capacity=True).fleet_notes
+    assert not any("send power away" in note for note in notes)
+
+
 # ── nothing decides ─────────────────────────────────────────────────────────
 
 
