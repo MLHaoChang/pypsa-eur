@@ -231,7 +231,7 @@ UNSTATED = "unstated_connections"
 SPLIT_CHECKS = ("transformer_loading", "campus_voltage", "pcc_reactive", "pcc_q_band", "pcc_power_factor")
 #: What a result says before the reason (``unstated_reason``): a pass that does not count, and a fail that stays.
 UNJUDGED_NOTE = "Not judged: "
-SPLIT_FAIL_NOTE = "The split of the flow over two links may cause this fail: "
+SPLIT_FAIL_NOTE = "The split of the flow over two links may be the only cause: "
 SPLIT_FAULT_NOTE = "links that may be one connection count as two here, the higher fault level"
 METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
