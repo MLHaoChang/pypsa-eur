@@ -111,7 +111,7 @@ def test_the_sizing_table_of_a_stated_connection_is_as_before(tmp_path, texts):
 
 
 @pytest.mark.parametrize("method", METHODS)
-@pytest.mark.parametrize("pair_mva", [None, 20.0])
+@pytest.mark.parametrize("pair_mva", [None, 40.0, 20.0])
 def test_nothing_is_bought_for_two_transformers_that_may_be_one(
     tmp_path, method, pair_mva
 ):
@@ -125,7 +125,7 @@ def test_nothing_is_bought_for_two_transformers_that_may_be_one(
         if u["reason"].startswith(f"{UNJUDGED_NOTE}{REASON}")
     ]
     assert said["need"].startswith("transformer ") and [u["need"] for u in more] == (
-        ["reactive"] if pair_mva is None else []
+        ["reactive"] if pair_mva != 20.0 else []
     )
     table = pd.read_csv(out / INVESTMENT_CSV)
     rows = table[table["need"] == said["need"]]
@@ -137,6 +137,32 @@ def test_nothing_is_bought_for_two_transformers_that_may_be_one(
     assert (others["status"] == "chosen").any() and others["capex_eur"].sum() > 0
     bought = yaml.safe_load((out / INVESTED_YAML).read_text())
     assert halves(bought) == halves(spec) and len(halves(spec)) == 2
+    assert not table.duplicated().any()
+    if method == "milp" and pair_mva != 20.0:
+        # 40 MVA: overloaded with one half out, which keeps no point from being feasible; at 20 MVA one half alone
+        # cannot hold the voltage either
+        assert result["summary"]["c8_feasible"]
+        assert result["summary"]["stop"] == "converged"
+
+
+def test_a_plan_of_the_joint_method_names_what_it_did_not_judge(tmp_path, monkeypatch):
+    """The step-by-step choice priced at twice its cost, so that the joint method's own plan is the result."""
+    from gridspine.static import campus_milp
+
+    real = campus_milp.ranked_annual
+    monkeypatch.setattr(campus_milp, "ranked_annual", lambda inv: 2 * real(inv))
+    n, spec = site(None)
+    out = run(tmp_path, n, spec=spec)
+    result = invest_campus(out, method="milp")
+    assert result["summary"]["fallback"] is False
+    pair = "transformer GRID_EXPORT+GRID_IMPORT"
+    assert pair in {u["need"] for u in result["unresolved"]}
+    table = pd.read_csv(out / INVESTMENT_CSV)
+    assert not table["need"].duplicated().any()
+    assert table.set_index("need").loc[pair, ["status", "capex_eur"]].tolist() == [
+        "unresolved",
+        0.0,
+    ]
 
 
 @pytest.mark.parametrize("method", METHODS)
