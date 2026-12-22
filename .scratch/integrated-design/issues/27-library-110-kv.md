@@ -3,7 +3,7 @@
 
 # 27 Library: a 110 kV cable and 110/33 kV transformers
 
-Status: ready-for-agent once 24 is on master, session_01G7qCujfujxKpm3zCBww1Jf after 28; the transformers wait for nothing
+Status: ready-for-agent, no builder yet: the transformers wait for nothing, the cable for 24 on master
 Size: S
 Review: GK GridSpine
 Blocked by: 24 for the cable

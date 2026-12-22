@@ -83,6 +83,19 @@ Two separate words:
 - **"Reliability goal reached / not reached / not decided"** is the answer of the outage simulation.
 - **"Validated"** needs all four: goal reached, load flow of the outage states done, every grid check passed, every step complete on one design. Else "Not validated", with the reasons.
 
+**What is left out (VALIDATED-1, owner, 22 December; rules of GK A2 (12)).** Three kinds, never mixed:
+
+| Kind | What happens | Examples |
+|---|---|---|
+| **Known size** | added to the bad end of the range as a line of its own, with its source; the goal is judged on that end. Separately for hours, energy and number of outages: a size for hours is no size for the others. Library values count and are marked "assumed" | breaker that fails to open, 0.015 h/yr with 19 branches; a protection that trips without a fault |
+| **No size known, a limit of the method** | stands in a short list right beside the word, on every page, report and export. The list is fixed in the code, the same for every project; a run cannot add to it | voltage dips; outages taken as independent, only where no common cause is stated |
+| **Left out by this run** | refuses the word | a missing input or failure rate, a week or a window repeated for the year, a capped search, states not judged, a step not run, a stated common cause not counted, an overload with load behind it on a site without data on schemes and relays |
+
+- Example, data centre with a second transformer and two generators: 0.8 (0.7 to 0.9) h/yr; a known effect of 0.1 (made-up) gives 1.0 at the bad end, within 3.
+- A week that stands for the year does not refuse the word only when nothing in the model changes over the year. The code checks that on the inputs; the user cannot declare it.
+- Library and assumed rates and prices do not refuse it; "assumed" stands beside the word.
+- **No template gets the word as shipped.** What each one needs: issue 32.
+
 ### Run time
 
 Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, estimate, saved steps, resume and cancel. A time limit never changes a figure; it ends as "not decided". A quick estimate is labelled as one.
@@ -160,7 +173,7 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Load flow of outage states only from the cheapest set upwards until one passes | for every set | time: about 3 h (connected) to 15 h (island) on one core per design and period, calculated | adds shortfall to the other sets; not known | curve points say "without load flow" |
 | Three or more branches with an outage in the same year are drawn as one group, not each combination | each combination by itself | time | counted as whole lost years they would add 2.2 h/yr at the upper end with 19 branches (GK A2), so they are drawn | share covered |
 | An overload costs only the smallest load cut | without an automatic scheme that sheds load before the relay trips, the remaining branch trips too and everything behind it is lost | missing data on schemes and relays | not measured; figures too good on a site without one. At 167 % load a relay can trip within 2 to 7 s (GK GridSpine, calculated with assumed settings) | named |
-| A breaker that fails to open is not counted | a state per breaker | time | about 0.015 h/yr with 19 branches (calculated from assumed library values, issue 07) | named |
+| A breaker that fails to open is not counted | a state per breaker | time | about 0.015 h/yr with 19 branches (calculated from assumed library values, issue 07) | named, added to the bad end |
 | Standby generators always start | failure to start on demand | not built yet, issue 05 adds it | not measured; figures too good | named |
 | Stores start every modelled week full | weeks in sequence, or a run-in | not built yet, issue 05 adds it | not measured; figures too good | named |
 | One week, repeated | a year of weather | missing data in the week-based templates | not measured | hours covered, scaled to a year |
@@ -168,6 +181,8 @@ ACCURACY-FIRST-1: only for missing data or a run time above the limit. Each one 
 | Outages are independent unless a common cause is entered | shared causes from data | missing data | figures too good | named |
 | Library failure rates and repair times | the site's own | missing data | decides the result on some sites, see above | marked assumed or library, editable |
 | Transformers, cables, switchgear and UPS keep today's price | falling or rising price | missing data | not measured | marked assumed |
+| A protection that trips without a fault is not counted | a state per protection | not built yet | library: 0.05 a year, 2 h, so 0.1 h/yr per source bus, both judgement | named, added to the bad end |
+| Shared fuel supply, cooling and plant controls are not counted | units of their own, shared by what hangs on them | not built yet; the library has values, judgement | fuel store 0.05 a year x 24 h = 1.2 h/yr for all generators on it: **on the microgrid 2.3 could become up to 3.5 and miss the goal of 3**; cooling two of three out 0.2 h/yr (calculated); a pair of controllers about 0 | open with GK A2 (13): count, or add to the bad end |
 | Voltage dips during the fault are not counted | time simulation per fault | missing data on ride-through | not measured | named |
 
 Not simplifications but owner decisions: re-dispatch shown separately, library rates count, a state that cannot be judged raises the upper end.
@@ -186,10 +201,11 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 
 ## Issues
 
-`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data, 31 the battery at the grid connection. The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
+`issues/01` to `22`, one per package; 23 to 28 are faults in today's grid checks, found on the way, to be fixed before P7; 29 is the conversion of money years, 30 the missing failure data, 31 the battery at the grid connection, 32 what stands between each template and "Validated". The network's are `../reliability-network/issues/02` (P3) and `03` (P3b). Every issue has the table of templates. A package that works only on the data centre is not done.
 
 ## Open
 
 - Failure data for wind, solar, synthesis, crushers and mills: without them the hybrid plant and concentrate stay "not decided" (issue 30).
+- A full year of load and weather in eight templates (issue 32).
 - The grid connection's 0.2 % and 12 h in seven templates have no source yet (OUTAGE-DATA-3, own PR). They decide the data centre's figures.
 - Prices of transformers above 40 MVA.

@@ -17,6 +17,7 @@ Blocked by: 08, 09
 1. All read the one stored result; none calculates its own.
 2. An out-of-date result says so everywhere.
 3. Finance takes the chosen units with their purchase years, first dimensioning on its own line.
+4. Wherever "Validated" stands, the fixed list of effects without a size stands in the same place (VALIDATED-1).
 
 ## Tests, each with a mutant that fails it
 

@@ -15,7 +15,7 @@ Blocked by: 01; 05, 08, 11 for the later blocks
 ## Conditions
 
 1. P0's third PR builds the first version; this package adds causes, frequency, quick estimate, resume and "Use this design".
-2. Two separate marks: the reliability goal, and validated or not.
+2. Two separate marks: the reliability goal, and validated or not. Beside "Validated", without a click: the fixed list of effects without a size, and what is assumed. Effects with a size are lines of the range (VALIDATED-1). UX agrees the words.
 3. The unit follows the goal: hours, share of the contract, MWh.
 4. Sets that break a project rule are marked on the curve; the cheapest set without the rule stands beside the answer.
 5. P6's curve replaces today's front on this page; the front stays in Expert until the curve carries CO₂.

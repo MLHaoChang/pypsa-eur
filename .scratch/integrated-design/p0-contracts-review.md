@@ -128,9 +128,9 @@ Open, none blocks this PR:
 - **Example for the owner:** yes, checked by hand by GK A2 (12), with "made-up" at the 0.1 and the sentence about the one modelled week.
 - **Options:** A accepted. B correct but not reachable. C correct and never appears. D refused: a known gap that breaks the goal would still read "Validated".
 
-**What A means for the shipped templates** (built and counted on 22 December): seven have one modelled week, with loads that change by the hour, the concentrator 1,030 time steps a period, only the hybrid plant all 8,760 hours; that one lacks failure data for wind and solar (issue 30). So none gets the word as shipped. The data centre needs a year of load and weather, and a failure rate for its rooftop solar. **Open for issues 01, 10 and 30:** are the concentrator's weighted steps a full year in the sense of this rule?
+**What A means for the shipped templates** (built and counted on 22 December): seven have one modelled week, with loads that change by the hour, the concentrator 1,030 time steps a period, only the hybrid plant all 8,760 hours; that one lacks failure data for wind and solar (issue 30). So none gets the word as shipped. The data centre needs a year of load and weather, and a failure rate for its rooftop solar. The concentrator's steps are one window of 1,030 hours in a row, scaled to the year, so it refuses the word like a repeated week (issue 32).
 
-### Question for the owner, sent to the coordinator on 22 December with A, B and C
+### Question for the owner: DECIDED for A, VALIDATED-1, 22 December. The rule is in `spec.md`, Verdict
 
 When may the page say "Validated"? As the records are built, everything left out must be able to make the figure only better. The full run still leaves out things that can make it worse, or move it either way (one week repeated for a year).
 
