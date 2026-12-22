@@ -1139,6 +1139,28 @@ def _ibr_q_curve_not_computed(run: Path) -> bool:
     return "q_capability_unit" in code
 
 
+def _unsolved(run: Path) -> dict | None:
+    """What the page says about cases without a load flow solution: ``out``,
+    the grid-code table it shows (after the measures, if there are any) names
+    one with equipment out; ``older``, the study had such a case and is from
+    before its table said so. None when there is nothing to say."""
+    from gridspine.static.campus_flow import NO_SOLUTION
+
+    def said(name, column="detail"):
+        return [d for d in pd.read_csv(run / name)[column].fillna("") if NO_SOLUTION in d]
+
+    lost = pd.Series(dtype=str)
+    if (run / cs.LF_PCC_CSV).is_file():
+        pcc = pd.read_csv(run / cs.LF_PCC_CSV)
+        lost = pcc.loc[~pcc["converged"].astype(bool), "case"]
+    as_is = said(cs.COMPLIANCE_CSV)
+    after = run / cs.COMPLIANCE_INVESTED_CSV
+    shown = said(after.name, "detail_with_measures") if after.is_file() else as_is
+    out = bool(shown) and (bool((lost != "intact").any()) or any("” out." in d for d in shown))
+    older = len(lost) > 0 and not as_is
+    return {"out": out, "older": older} if out or older else None
+
+
 def _results(run: Path):
     if not (run / cs.COMPLIANCE_CSV).is_file():
         return None
@@ -1152,6 +1174,7 @@ def _results(run: Path):
         "compensation": _read_csv(run / cs.SIZING_COMP_CSV),
         "short_circuit": _read_csv(run / cs.SHORT_CIRCUIT_CSV),
         "compliance": _read_csv(run / cs.COMPLIANCE_CSV),
+        "unsolved": _unsolved(run),
         "reactive": _read_csv(run / cs.REACTIVE_CSV),
         # DC 15: each IBR unit against the grid code's per-unit reactive capability curve; None when the grid
         # code has no curve or the campus no IBR unit, and for a run from before the table was kept.

@@ -366,6 +366,18 @@ SIZING_COLUMNS = ["group", "units", "unit_rating_mva", "max_s_intact_mva", "max_
 SIZING_REASON = "not_judged"
 
 
+NO_SOLUTION = "found no solution"
+
+
+def no_solution(count, total, first, of="cases") -> str:
+    """How many ``of`` a study have no load flow solution, to follow "the load
+    flow"; ``first`` is ``(period, hour, case)``."""
+    period, hour, case = first
+    if case.startswith("N-1:"):
+        case = f"with “{case[4:]}” out"
+    return f"{NO_SOLUTION} in {count} of {total} {of}. First one: period {period}, hour {hour}, {case}."
+
+
 def _supply_reason(members, flows) -> str:
     """Why the group ``members`` cannot be judged on ``flows``, or "": an hour
     has units without supply, or the group is without supply in every hour."""
@@ -386,7 +398,11 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
     With switches the table has the column ``not_judged``. A group with a
     reason there is not adequate and is never recommended smaller than it is:
     an hour with units without supply counts and has no figures, and a
-    transformer without supply in every hour was not tested."""
+    transformer without supply in every hour was not tested.
+
+    ``unconverged_hours`` counts the hours in which the load flow has no
+    solution, intact or with a unit of the group out. Such a group is not
+    adequate either and keeps at least its size."""
     switched = bool(getattr(campus, "switches", None))
     net = campus.net
     rating = dict(zip(net.trafo["name"].astype(str), net.trafo["sn_mva"].astype(float)))
@@ -399,7 +415,7 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
         n = len(members)
         best = {"need": -1.0, "period": None, "hour": None}
         max_intact = max_n1 = 0.0
-        unconverged = 0
+        unsolved = set()
         worst = {"util": 0.0, "unit": None, "excess": -math.inf}
 
         def judge(s_by_unit):
@@ -412,7 +428,8 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
         for (period, hour), cases in flows.items():
             intact = cases["intact"]
             if not intact.converged:
-                unconverged += not intact.no_supply
+                if not intact.no_supply:
+                    unsolved.add((period, hour))
                 continue
             t = intact.trafo.set_index("trafo")["s_mva"].reindex(members).fillna(0.0)
             total = float(t.sum())
@@ -421,7 +438,11 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
             if n >= 2 and criteria.n_minus_1:
                 for name in members:
                     case = cases.get(f"N-1:{name}")
-                    if case is None or not case.converged:
+                    if case is None:
+                        continue
+                    if not case.converged:
+                        if not case.no_supply:
+                            unsolved.add((period, hour))
                         continue
                     surv = case.trafo.set_index("trafo")["s_mva"].reindex([x for x in members if x != name])
                     n1 = max(n1, float(surv.max()))
@@ -434,16 +455,16 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
         required = max(best["need"], 0.0) * (1.0 + m)
         reason = _supply_reason(members, flows) if switched else ""
         recommended = _standard_up(required)
-        if reason and not math.isnan(recommended):          # NaN: no standard size is large enough, which stays said
+        if (reason or unsolved) and not math.isnan(recommended):          # NaN: no standard size is large enough, which stays said
             recommended = max(unit_rating, recommended)
         rows.append({
             "group": group, "units": n, "unit_rating_mva": unit_rating,
             "max_s_intact_mva": max_intact, "max_s_n1_mva": max_n1,
             "required_unit_mva": required, "recommended_unit_mva": recommended,
-            "adequate": bool(worst["excess"] <= 1e-9) and not reason,
+            "adequate": bool(worst["excess"] <= 1e-9) and not reason and not unsolved,
             "utilisation": worst["util"], "worst_unit": worst["unit"],
             "worst_period": best["period"], "worst_hour": best["hour"],
-            "unconverged_hours": unconverged, "margin": m,
+            "unconverged_hours": len(unsolved), "margin": m,
             "n_minus_1": bool(criteria.n_minus_1 and n >= 2),
             SIZING_REASON: reason,
         })

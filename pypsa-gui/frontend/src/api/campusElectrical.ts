@@ -62,6 +62,8 @@ export interface TransformerSizing {
   required_unit_mva: number
   recommended_unit_mva: number | null
   adequate: boolean
+  /** The largest load over the rating with the margin, 1 = just adequate; absent in an older run. */
+  utilisation?: number
   worst_period: number | null
   worst_hour: number | null
   unconverged_hours: number
@@ -376,6 +378,9 @@ export interface CampusResults {
   compensation: CompensationSizing[]
   short_circuit: FaultLevel[]
   compliance: ComplianceRow[]
+  /** Cases without a load flow solution, null when there is nothing to say. `out`: the shown table names one with
+   *  equipment out. `older`: the study had such a case and is from before its table said so. */
+  unsolved?: { out: boolean; older: boolean } | null
   requirement: Requirement
   /** Needs an RMS study; empty for a run from before it was kept. */
   reported_requirements?: ReportedRequirement[]

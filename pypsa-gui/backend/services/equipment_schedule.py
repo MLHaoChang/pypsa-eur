@@ -351,6 +351,7 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             "recommended_unit_mva",
             "units",
             "unit_rating_mva",
+            "unconverged_hours",
         ),
     )
     trafos = spec.get("transformers") or {}
@@ -375,6 +376,12 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
             f"{flow} + {_fmt(r.margin, '.0%')} margin = {_fmt(r.required_unit_mva, '.1f', ' MVA')} per unit, "
             f"period {_fmt(r.worst_period, '.0f')} hour {_fmt(r.worst_hour, '.0f')}"
         )
+        lost = _num(r.unconverged_hours)
+        if lost:
+            governing += (
+                f"; the load flow found no solution in {lost:.0f} hour{'' if lost == 1 else 's'}, "
+                "so this size is not checked there"
+            )
         rated, units = _num(r.recommended_unit_mva), _num(r.units)
         units = int(units) if units is not None else None
         hit = [
