@@ -257,8 +257,8 @@ def test_the_readiness_row_says_why_there_is_no_verdict(tmp_path):
     assert _row(_solve(_site()), tmp_path)["verdict"] == "pass"
 
 
-def _swing(tmp_path, n, *phases, limit=1.0):
-    """The oscillation row for load phases ``(cod year, MW peak to peak)`` against a limit in %."""
+def _inputs(tmp_path, n, *phases, limit=1.0):
+    """The scorecard's inputs for load phases ``(cod year, MW peak to peak)`` and an oscillation limit in %."""
     inp = G._Inputs(tmp_path, n, None, None, None, None)
     rows = [
         {
@@ -274,7 +274,11 @@ def _swing(tmp_path, n, *phases, limit=1.0):
         "max": {"oscillation_amplitude_mw": worst, "oscillation_period_s": 1.0},
     }
     inp.user_limits = {"oscillation": {"value": limit, "source": "test"}}
-    return G._oscillation_row(inp)
+    return inp
+
+
+def _swing(*args):
+    return G._oscillation_row(_inputs(*args))
 
 
 def test_one_swing_for_a_connection_built_in_stages_is_not_decided(tmp_path):
@@ -305,3 +309,45 @@ def test_one_swing_is_decided_where_every_stage_agrees(tmp_path, swing, verdict)
 def test_one_swing_that_starts_in_the_last_stage_reads_the_full_connection(tmp_path):
     row = _swing(tmp_path, _staged_sizes(), (2040, 0.2))
     assert row["verdict"] == "pass" and row["project_value"] == pytest.approx(0.6667)
+
+
+@pytest.mark.parametrize(
+    ("phases", "verdict"),
+    [(((2030, 0.4),), "unknown"), (((2030, 0.4), (2040, 0.4)), "fail")],
+)
+def test_after_the_battery_the_swing_is_read_against_its_own_stage_too(
+    tmp_path, monkeypatch, phases, verdict
+):
+    """The battery leaves 0.2 MW peak to peak of 0.4: 2 % of 10 MW, 0.67 % of 30 MW, limit 1 %."""
+    from services.adequacy import smoothing
+
+    asked = {}
+
+    def screen(_n, _island, envelope, *, connection_mw, **_kw):
+        asked.update({ph["cod"]: connection_mw(ph["cod"]) for ph in envelope["phases"]})
+        rows = [
+            {"cod": ph["cod"], "units": ["bess"], "verdict": "covered", "note": ""}
+            for ph in envelope["phases"]
+        ]
+        return {"phases": rows}
+
+    after = {
+        "step_mw": 0.0,
+        "residual_step_mw": 0.0,
+        "residual_amplitude_mw": 0.1,
+        "period_s": 1.0,
+        "covered_battery_mw": 0.0,
+        "covered_ups_mw": 0.0,
+        "ups_ramp_mw_per_min": 0.0,
+        "ups_walk_in_s": 0.0,
+    }
+    monkeypatch.setattr(smoothing, "smoothing_screen", screen)
+    monkeypatch.setattr(smoothing, "after_mitigation", lambda _ph: after)
+    inp = _inputs(tmp_path, _staged_sizes(), *phases)
+    inp.island_raw = {"units": {}}
+    osc = G._oscillation_row(inp)
+    ramp = {"id": "ramp_rate", "limit": 5.0, "project_value": 1.0}
+    G._after_battery(inp, [ramp, osc])
+    assert osc["after_battery"]["value"] == pytest.approx(2.0)
+    assert osc["after_battery"]["verdict"] == verdict
+    assert asked["2030-01-01"] == pytest.approx(10.0)
