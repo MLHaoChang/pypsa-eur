@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import threading
 
 import numpy as np
 import pandas as pd
@@ -293,6 +294,91 @@ def test_the_statcom_in_a_comparison_is_priced_at_the_real_rate():
     assert statcom_cost(PC.rates_in_force(cfg()).real())[0] < statcom_cost(0.07)[0]
 
 
+def test_the_comparison_route_prices_at_the_real_rate(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from routers import compare
+    from services.adequacy import grid_readiness
+
+    monkeypatch.setattr(grid_readiness, "grid_readiness_for", lambda *a, **k: {})
+    monkeypatch.setattr(
+        compare.intent_inputs, "resolve", lambda n, req, *, rate, **k: rate
+    )
+    project = SimpleNamespace(directory=tmp_path)
+    assert compare._intent_inputs(None, project, None, cfg(), {}) == pytest.approx(REAL)
+
+
+def test_the_reliability_comparison_prices_its_candidates_with_the_project(monkeypatch):
+    from services.adequacy import redundancy
+
+    seen = []
+
+    def scenario(n, sid, *, cfg=None):
+        seen.append(cfg)
+        return (lambda: None), {
+            "not_applicable": True,
+            "cost_basis": "none",
+            "applied": [],
+        }
+
+    monkeypatch.setattr(redundancy, "apply_redundancy_scenario", scenario)
+    c = cfg(discount_rate=0.09, ens_cap_permyriad=1.0)
+    redundancy.compare_redundancy_scenarios(
+        net(),
+        c,
+        lock=threading.RLock(),
+        stop_event=threading.Event(),
+        scenarios=["n1_generation"],
+    )
+    assert seen and all(x is c for x in seen)
+
+
+@pytest.mark.parametrize(
+    ("own", "charged"),
+    [(float("nan"), REAL), (0.05, 1.05 / 1.02 - 1)],
+    ids=["project", "own"],
+)
+def test_the_investment_budget_counts_the_upfront_cost_at_the_real_rate(
+    monkeypatch, own, charged
+):
+    """An annual cost typed directly: what it stands for upfront is worked back at the rate the solve charges. The
+    solve has made the asset's own rate real already; it is not made real again."""
+    from services.solver import objective
+
+    seen = []
+    real = objective.budget_coefficient
+
+    def coefficient(*a):
+        seen.append((a[2], *real(*a)))
+        return seen[-1][1:]
+
+    monkeypatch.setattr(objective, "budget_coefficient", coefficient)
+    n = net()
+    n.generators["build_year"] = 2030
+    n.generators.loc["typed", "discount_rate"] = own
+    c = cfg(capex_budget_per_period={"2030": 1e9})
+    with PC.with_periodized_cost_defaults(n, c):
+        n.optimize.create_model()
+        objective._wrap_with_capex_budget(n, None, c)(n, n.snapshots)
+    assert {k: v for k, v, _ in seen}["typed"] == pytest.approx(90 / crf(charged, 25))
+
+
+def test_the_cost_log_annuitises_at_the_real_rate(monkeypatch):
+    from services.solver import diagnostics
+
+    rates = []
+    monkeypatch.setattr(
+        diagnostics, "_annuity", lambda r, life: rates.append(r) or crf(r, life)
+    )
+    n = net()
+    n.generators["build_year"] = 2030
+    n.generators["p_nom_opt"] = 10.0
+    diagnostics._log_cost_decomposition_post_solve(
+        n, cfg(), n.snapshots, None, lambda *a: None
+    )
+    assert sorted(rates) == pytest.approx([1.05 / 1.02 - 1, REAL])
+
+
 # ── a copy of a network inside a fill ─────────────────────────────────────
 
 
@@ -400,6 +486,33 @@ def test_the_island_cost_study_charges_the_real_rate(project, monkeypatch):
         assert out["cost_of_seamless"] == pytest.approx(
             10 * 1000 * crf(rate, 25) * share, rel=1e-6
         )
+
+
+def test_making_rates_real_re_derives_a_battery_at_the_real_rate():
+    n = net()
+    PC.make_rates_real(n, cfg())
+    want = 100 * crf(REAL, 10) + 4 * 50 * crf(REAL, 25)
+    assert n.storage_units.at["bat", "capital_cost"] == pytest.approx(want)
+
+
+def test_the_asset_costs_table_works_an_annual_cost_back_at_the_real_rate(
+    client, install_network
+):
+    n = net()
+    n.generators.loc["typed", "discount_rate"] = float("nan")
+    install_network(n)
+    r = client.put(URL, json={"discount_rate": 0.07, "inflation_rate": 0.02})
+    assert r.status_code == 200, r.text
+    assets = client.get("/api/network/asset_costs").json()["assets"]
+    (part,) = next(a for a in assets if a["name"] == "typed")["parts"]
+    assert part["upfront_per_unit"] == pytest.approx(90 / crf(REAL, 25))
+
+
+def test_the_campus_library_annualises_at_the_real_rate():
+    from services.campus_electrical_service import _project_rate
+
+    assert _project_rate(cfg()) == pytest.approx(REAL)
+    assert _project_rate(cfg(annuity_rate_basis="nominal")) == 0.07
 
 
 def test_making_rates_real_without_inflation_writes_nothing():
