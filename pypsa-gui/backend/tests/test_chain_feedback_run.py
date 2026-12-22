@@ -626,3 +626,122 @@ def test_the_probe_reads_busy_on_a_real_held_mutation_lock(monkeypatch, tmp_path
         )
         assert time.monotonic() - t0 < 1.0
     assert out == "inputs_unverified"
+
+
+# ── guards each on its own (K9) ────────────────────────────────────────────
+
+
+def test_a_lease_ends_at_its_own_instant(tmp_path, monkeypatch):
+    """At ``lease_until`` exactly the worker may no longer write and another process may settle: never both."""
+    _running_log(tmp_path, until=50.0)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    with pytest.raises(S.FeedbackSuperseded):
+        S.save_round(
+            tmp_path, "run-1", ROW, lease=FR.lease_for("job-1", ME, lambda: 50.0)
+        )
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    assert FR._gone(S.read(tmp_path), clock=lambda: 49.9) is None
+    assert "lease expired" in FR._gone(S.read(tmp_path), clock=lambda: 50.0)
+
+
+def test_a_renewed_lease_outlives_the_one_set_at_the_start(tmp_path, monkeypatch):
+    _running_log(tmp_path, until=50.0)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: "running")
+    S.renew(tmp_path, "run-1", FR.lease_for("job-1", ME, lambda: 0.0), 90.0)
+    S.save_round(tmp_path, "run-1", ROW, lease=FR.lease_for("job-1", ME, lambda: 60.0))
+    assert len(S.read(tmp_path)["rounds"]) == 1
+    monkeypatch.setattr(FR, "_replica", lambda: "replica-new")
+    assert FR._gone(S.read(tmp_path), clock=lambda: 60.0) is None
+
+
+def test_the_job_status_is_the_queues_own(monkeypatch):
+    from services import solve_queue as sq
+
+    known = uuid.uuid4()
+    monkeypatch.setattr(
+        sq.solve_queue,
+        "get_job",
+        lambda job_id: {"status": "running"} if job_id == known else None,
+    )
+    assert FR._job_status(str(known)) == "running"
+    assert FR._job_status(str(uuid.uuid4())) is None
+    assert FR._job_status(None) is None
+
+
+@pytest.mark.parametrize("state,word", [(None, "gone"), ("aborted", "aborted")])
+def test_an_interrupted_run_names_what_became_of_its_job(
+    tmp_path, monkeypatch, state, word
+):
+    _running_log(tmp_path)
+    monkeypatch.setattr(FR, "_replica", lambda: ME)
+    monkeypatch.setattr(FR, "_job_status", lambda job_id: state)
+    assert f"its job is {word} and" in FR.settle(tmp_path)[0]["verdict"]
+
+
+@pytest.mark.parametrize(
+    "change,active",
+    [
+        ({}, True),
+        ({"status": "running"}, True),
+        ({"kind": "solve"}, False),
+        ({"project_key": "o:other"}, False),
+        ({"status": "completed"}, False),
+    ],
+)
+def test_only_this_projects_unfinished_feedback_job_is_active(
+    monkeypatch, change, active
+):
+    from services import solve_queue as sq
+
+    job = {"kind": "chain_feedback", "project_key": "o:p", "status": "queued", **change}
+    monkeypatch.setattr(sq.solve_queue, "list_jobs", lambda: [job])
+    assert FR._active_job("o:p") == (job if active else None)
+
+
+@pytest.mark.parametrize(
+    "budget,change,ended",
+    [
+        (10.0, {}, True),
+        (10.0, {"seconds": 10.5}, True),
+        (None, {}, False),
+        (10.0, {"status": "failed"}, False),
+        (10.0, {"seconds": 9.9}, False),
+        (10.0, {"seconds": None}, False),
+        (10.0, {"verdict": "not converged after 4 rounds"}, False),
+        (10.0, {"verdict": None}, False),
+    ],
+)
+def test_budget_ended_needs_every_part(budget, change, ended):
+    out = {
+        "status": F.NOT_CONVERGED,
+        "seconds": 10.0,
+        "verdict": "not converged: the 10 s budget ended after round 1",
+        **change,
+    }
+    assert FR._budget_ended(out, budget) is ended
+
+
+def test_a_project_with_no_readable_save_is_refused_as_unsaved(monkeypatch):
+    from services import ic_sensitivity as ics
+
+    for exc in (ics.StepStale("the save moved"), FileNotFoundError("network.nc")):
+
+        def load(sd, name, exc=exc):
+            raise exc
+
+        monkeypatch.setattr(ics, "_load_saved", load)
+        with pytest.raises(FR.FeedbackRunError) as got:
+            FR._load("sd", "p")
+        assert got.value.code == "chain_feedback_unsaved"
+
+
+def test_the_view_reads_a_log_without_its_optional_parts(tmp_path, monkeypatch):
+    monkeypatch.setattr(FR, "_active_job", lambda key: None)
+    log = {"run_id": "run-1", "status": "aborted"}
+    monkeypatch.setattr(S, "read", lambda d: log)
+    run = FR.view(tmp_path, "o:p")["run"]
+    assert (run["round"], run["of"], run["stages_run"]) == (0, None, 0)
+    assert run["rounds"] == [] and run["not_run"] == []
+    log.update(rounds=[{"round": 1}], not_run=["dispatch"])
+    run = FR.view(tmp_path, "o:p")["run"]
+    assert run["stages_run"] == 1 and run["not_run"] == ["dispatch"]

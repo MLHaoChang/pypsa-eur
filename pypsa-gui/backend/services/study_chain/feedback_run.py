@@ -90,7 +90,7 @@ def outcome(status: Any) -> dict:
         "status": status if known else "unknown",
         "words": STATUS_WORDS[status]
         if known
-        else f"not converged (status {status!r} is not known)",
+        else f"not converged (status {status} is not known)",
         "converged": status == "converged",
         "settled": status != FS.RUNNING,
     }
