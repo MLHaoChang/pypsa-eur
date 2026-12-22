@@ -2805,10 +2805,11 @@ def save_project(
     if project is None and expect == name:
         # The tab saves the project it has open, and it was renamed or deleted
         # elsewhere. Refused before `create_root`, which would bring it back.
-        raise HTTPException(
-            409, f"Project '{name}' no longer exists: it was renamed or deleted. "
-            "Reopen the project from the Projects page."
-        )
+        raise HTTPException(409, {
+            "error_kind": "project_gone",
+            "message": f"The project {name} no longer exists: it was renamed or deleted. "
+                       "Reopen it from the Projects page.",
+        })
     if project is None:
         # First save of a new project — register a root row in the DB.
         project = project_registry.create_root(

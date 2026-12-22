@@ -544,6 +544,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   const setCurrentProject = useUIStore(s => s.setCurrentProject)
   const setProjectName    = useUIStore(s => s.setProjectName)
   const currentProject    = useUIStore(s => s.currentProject)
+  const readOnly          = useUIStore(s => s.readOnly)
   const openInWorkbench = useOpenInWorkbench()
   const [sourceId, setSourceId] = useState<string | null>(initialSource ?? null)
   const [newName, setNewName]   = useState('')
@@ -584,8 +585,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // — otherwise saving the clone would 409 against the stale `src` binding.
       // expect is omitted: this is a deliberate save-under-a-new-name.
       // Duplicating the open project: its unsaved edits belong in the copy, and
-      // load(src) would drop them from memory, so save them first.
-      if (src === currentProject && dirty) await projectsApi.save(src)
+      // load(src) would drop them from memory, so save them first. In a
+      // read-only tab they are someone else's: load(src) saves those itself,
+      // and this caller's save would be refused.
+      if (src === currentProject && dirty && !readOnly) await projectsApi.save(src, false, true, src)
       await projectsApi.load(src)
       const res = await projectsApi.save(dest, false, true, undefined, true)
       return res
@@ -646,9 +649,10 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
   const willOverwrite = destExisting !== undefined && destExisting.bus_count > 0
   // Will the load step lose unsaved edits to the current project? Only when
   // there's an active project AND it's different from both src/dest AND there
-  // are pending undo steps. If src === currentProject, no edits to lose
-  // (load(src) just reloads the project the user already has open).
-  const willDropDirty = dirty && currentProject != null && currentProject !== sourceId
+  // are pending undo steps. If src === currentProject, the clone saves them
+  // to the source first (see cloneMut).
+  const willDropDirty = dirty && currentProject != null && sourceId != null && currentProject !== sourceId
+  const willSaveSource = dirty && sourceId != null && currentProject === sourceId
   const canClone = sourceId && trimmed && trimmed !== sourceId
 
   return (
@@ -677,6 +681,11 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             ))
           )}
         </div>
+        {willSaveSource && (
+          <p className="mt-1.5 text-xs text-muted">
+            {sourceId} has unsaved edits: they are saved to {sourceId} first, so both copies keep them.
+          </p>
+        )}
       </div>
 
       <label className="flex flex-col gap-1.5">
@@ -739,6 +748,8 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
             ? 'Overwrite & Clone'
             : willDropDirty
             ? 'Discard edits & Clone'
+            : willSaveSource
+            ? 'Save & clone'
             : 'Duplicate project'}
         </button>
       </div>

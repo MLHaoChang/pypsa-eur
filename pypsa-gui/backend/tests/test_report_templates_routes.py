@@ -551,6 +551,32 @@ def test_plan_job_runs_propose_mapping_through_the_seams_and_stores_the_plan(
     assert ab.status_code == 200 and ab.json()["aborting"] is False
 
 
+def test_plan_job_for_a_project_that_is_not_open_reads_only_its_own_report(
+        client, api_project, project_storage_dir, session_state, fixtures, monkeypatch):
+    """Unlike generate and regenerate, the job takes nothing from the session's evidence."""
+    from services.reports import prompts, templates
+
+    rid = _report(client, api_project("tpl-plan-b"), title="Report of B")
+    tpl = _upload(client, "tpl-plan-b", "corporate.docx", fixtures["corporate_untagged.docx"])
+    bound = _bind(client, "tpl-plan-b", rid, tpl["file_id"])
+    _report(client, api_project("tpl-plan-a"), session_state, title="Report of A")
+    assert client.post("/api/projects/tpl-plan-a/activate").status_code == 200
+    _store_eh_report(session_state(client))
+    provider = _install_provider(monkeypatch, FakeProvider([_turn(_plan_for(bound["outline"]))]))
+
+    r = client.post(f"/api/projects/tpl-plan-b/reports/{rid}/template/plan", json={"language": "en"})
+    assert r.status_code == 200, r.text[:400]
+    assert _poll(client, "tpl-plan-b")["status"] == "done"
+    doc = store.load_report(project_storage_dir("tpl-plan-b"), rid)
+    outline = templates.read_outline(fixtures["corporate_untagged.docx"])
+    [request] = provider.requests
+    [message] = request.messages
+    sent = message["content"]
+    text = sent if isinstance(sent, str) else sent[0]["text"]
+    assert text == prompts.mapping_user_message(outline, doc, language="en")
+    assert store.load_meta(project_storage_dir("tpl-plan-b"), rid).mapping_plan is not None
+
+
 def test_plan_job_defaults_the_language_to_the_templates(
         client, api_project, session_state, fixtures, fake_untagged, monkeypatch):
     name = api_project("tpl-plan-lang")

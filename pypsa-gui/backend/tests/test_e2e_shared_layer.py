@@ -179,7 +179,9 @@ def test_a_stale_tab_does_not_bring_a_renamed_or_deleted_project_back(shared):
         == 200
     )
     save = {"expect": "Shared", "rebind": True, "clear_undo": False}
-    assert tab.post("/api/projects/Shared", params=save).status_code == 409
+    refused = tab.post("/api/projects/Shared", params=save)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_kind"] == "project_gone"
     assert _names(owner) == ["Renamed"]
     assert owner.delete("/api/projects/Renamed").status_code == 200
     assert (
@@ -227,7 +229,7 @@ def test_a_report_is_refused_for_a_project_that_is_not_open(
 
 
 @pytest.mark.parametrize(
-    "kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, sq.KIND_IC_SENSITIVITY]
+    "kind", [sq.KIND_CAMPUS, sq.KIND_PROFILE_GEN, *sq.CHAINED_KINDS]
 )
 def test_run_again_keeps_the_jobs_kind(
     client,
@@ -261,7 +263,8 @@ def test_run_again_keeps_the_jobs_kind(
 
     monkeypatch.setattr(sq.solve_queue, "enqueue_unique", enqueue)
     response = client.post(f"/api/simulation/queue/{job.id}/requeue")
-    if kind == sq.KIND_IC_SENSITIVITY:
+    if kind in sq.CHAINED_KINDS:
+        assert response.status_code == 409
         assert response.json()["detail"]["error_kind"] == "requeue_not_supported"
         assert asked == []
     else:

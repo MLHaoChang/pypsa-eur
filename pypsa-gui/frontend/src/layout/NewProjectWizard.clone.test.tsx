@@ -13,12 +13,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import toast from 'react-hot-toast'
 import NewProjectWizard from './NewProjectWizard'
 import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import type { ProjectInfo } from '../api/types'
+import { useUIStore } from '../store/uiStore'
 
 vi.mock('../api/projects')
 vi.mock('../api/network', () => ({ networkApi: { undoInfo: vi.fn() } }))
@@ -51,10 +52,10 @@ function renderWizard() {
 // Picks the source project and fires Clone. `newName` autofills to
 // `${sourceId}_copy` the first time a source is picked (CloneTab's own
 // effect), so no typing is required to reach a clonable state.
-async function driveClone() {
+async function driveClone(button = 'Duplicate project') {
   renderWizard()
   await userEvent.click(await screen.findByRole('button', { name: /^source/ }))
-  const cloneBtn = await screen.findByRole('button', { name: 'Duplicate project' })
+  const cloneBtn = await screen.findByRole('button', { name: button })
   await userEvent.click(cloneBtn)
 }
 
@@ -116,19 +117,47 @@ describe('CloneTab onError — solver_in_flight refusal', () => {
 })
 
 describe('CloneTab — duplicating the open project with unsaved edits', () => {
-  it.each([[1, ['save', 'load', 'save']], [0, ['load', 'save']]])(
-    'undo depth %i calls %j', async (depth, expected) => {
-      const { useUIStore } = await import('../store/uiStore')
-      useUIStore.getState().setCurrentProject('source')
-      vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth, unsaved: depth > 0 })
-      const calls: string[] = []
-      vi.mocked(projectsApi.load).mockImplementation(async () => { calls.push('load'); return {} as never })
-      vi.mocked(projectsApi.save).mockImplementation(async name => {
-        calls.push('save'); return { saved: name } as never
-      })
-      await driveClone()
-      await waitFor(() => expect(calls).toEqual(expected))
-      if (depth) expect(vi.mocked(projectsApi.save).mock.calls[0][0]).toBe('source')
-      useUIStore.getState().setCurrentProject(null)
+  afterEach(() => useUIStore.setState({ currentProject: null, readOnly: false }))
+
+  it.each([
+    [1, false, 'Save & clone', ['save source', 'load source', 'save source_copy']],
+    [0, false, 'Duplicate project', ['load source', 'save source_copy']],
+    // Someone else's edits: the server saves them on load, this caller may not.
+    [1, true, 'Save & clone', ['load source', 'save source_copy']],
+  ])('undo depth %i, read-only %s: "%s" calls %j', async (depth, readOnly, button, expected) => {
+    useUIStore.setState({ currentProject: 'source', readOnly })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth, unsaved: depth > 0 })
+    const calls: string[] = []
+    vi.mocked(projectsApi.load).mockImplementation(async name => { calls.push(`load ${name}`); return {} as never })
+    vi.mocked(projectsApi.save).mockImplementation(async name => {
+      calls.push(`save ${name}`); return { saved: name } as never
     })
+    await driveClone(button)
+    await waitFor(() => expect(calls).toEqual(expected))
+  })
+
+  it('says the source is saved first, only once it is the picked source', async () => {
+    useUIStore.setState({ currentProject: 'source' })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1, unsaved: true })
+    renderWizard()
+    const source = await screen.findByRole('button', { name: /^source/ })
+    await waitFor(() => expect(networkApi.undoInfo).toHaveBeenCalled())
+    expect(screen.queryByText(/unsaved edits/)).toBeNull()
+    await userEvent.click(source)
+    expect(await screen.findByText(
+      'source has unsaved edits: they are saved to source first, so both copies keep them.')).toBeTruthy()
+  })
+
+  it('warns of discarded edits only once another source is picked', async () => {
+    useUIStore.setState({ currentProject: 'open-one' })
+    vi.mocked(networkApi.undoInfo).mockResolvedValue({ depth: 1, unsaved: true })
+    renderWizard()
+    const source = await screen.findByRole('button', { name: /^source/ })
+    await waitFor(() => expect(networkApi.undoInfo).toHaveBeenCalled())
+    expect(screen.queryByText('discarded')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Discard edits & Clone' })).toBeNull()
+    await userEvent.click(source)
+    expect(await screen.findByText('discarded')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Discard edits & Clone' })).toBeTruthy()
+  })
 })

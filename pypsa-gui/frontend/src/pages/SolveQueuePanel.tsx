@@ -17,6 +17,7 @@ import {
 } from '../hooks/useSolveQueue'
 import { useAuth } from '../auth/AuthProvider'
 import { signFirstEuro } from '../utils/format'
+import { RUN_FROM_STUDY, isStudyStep } from '../utils/runStatus'
 
 const STATUS_META: Record<SolveJobStatus, { label: string; cls: string; Icon: typeof Clock }> = {
   queued:      { label: 'Queued',      cls: 'text-muted bg-panel border-border',                Icon: Clock },
@@ -342,6 +343,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
   const [expanded, setExpanded] = useState(false)
   const canAbort = job.status === 'queued' || job.status === 'running'
   const canRequeue = canRequeueJob(job)
+  const studyStep = isStudyStep(job)
   // Straight from the server, never derived from the status. Dismissal is
   // owner-gated on `enqueued_by_user_id`, which the payload deliberately does
   // not carry, so `isTerminal(job)` would render an enabled control on every
@@ -398,6 +400,7 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
             {job.status === 'interrupted' && (
               <span>Did not finish — stopped by a restart, not by you</span>
             )}
+            {canRequeue && studyStep && <span>{RUN_FROM_STUDY}</span>}
           </div>
         </div>
         <StatusBadge status={job.status} />
@@ -405,9 +408,9 @@ function JobRow({ job, viewOnly, onAbort, onRequeue, onDismiss }: {
           <button
             onClick={() => onRequeue(job.id)}
             aria-label="Run again"
-            disabled={viewOnly}
+            disabled={viewOnly || studyStep}
             className="p-1 rounded text-muted hover:text-accent hover:bg-accent/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : 'Queue this project to solve again, with the same solver settings this run used'}
+            title={viewOnly ? readOnlyMessage('viewer') ?? undefined : studyStep ? RUN_FROM_STUDY : 'Queue this project to solve again, with the same solver settings this run used'}
           >
             <RotateCcw size={14} />
           </button>
