@@ -313,8 +313,9 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
                     * bn.generators_t.p["reference_supply:h2_offtake"]).sum())
     assert bought == pytest.approx(64_120.0, rel=0.05)              # MWh of H2 a year
     # The demo's NPV, pinned (measured 2026-10-28, live solve): re-derive it if the
-    # baseline or the solver changes, never loosen the tolerance.
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(7_823_212.0, rel=0.01)
+    # baseline or the solver changes, never loosen the tolerance. 7,823,212 before E5-24:
+    # the first investment is paid a year earlier, in that year's money, a 1.02nd less.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(8_891_400.0, rel=0.01)
     # Without the reference purchase the case is still established: the hub
     # as it stands today serves the flat 25 MW offtake with its existing 60 MW
     # electrolyser (40.8 MW of H2), so nothing is unserved and nothing is
@@ -329,7 +330,7 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_440_773.0, rel=0.01)
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(12_508_960.0, rel=0.01)
 
 
 @pytest.mark.live_solve
