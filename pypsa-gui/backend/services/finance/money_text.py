@@ -14,7 +14,11 @@ MAX_NAMES = 5
 #: The two fields the sentences name, as Commercial & finance labels them.
 CURRENCY_YEAR = "“Currency year”"
 
-_ITEMS = {"fixed_om": "yearly fixed O&M", "power": "power part", "energy": "energy part"}
+_ITEMS = {
+    "fixed_om": "yearly fixed O&M",
+    "power": "power part",
+    "energy": "energy part",
+}
 _KEPT = {
     "no_money_year": "no money year is recorded",
     "no_currency": "no currency is recorded, so it is not converted",
@@ -35,7 +39,7 @@ def _first(words: list[str], every: bool = False) -> str:
 
 
 def number(v: float) -> str:
-    """"1,234.5": thousands separated, at most two decimals (more for an amount below 1)."""
+    """A number as "1,234.5": thousands separated, at most two decimals (more for an amount below 1)."""
     if abs(v) < 1:
         return f"{v:.3g}"
     return f"{v:,.2f}".rstrip("0").rstrip(".")
@@ -60,7 +64,11 @@ def rate(r: float) -> str:
 
 
 def title(block: dict) -> str:
-    return f"Costs converted to {block['to_year']} {block['currency']}" if block["converted"] else TITLE_KEPT
+    return (
+        f"Costs converted to {block['to_year']} {block['currency']}"
+        if block["converted"]
+        else TITLE_KEPT
+    )
 
 
 def lead(block: dict, *, default_rate: bool = False) -> str | None:
@@ -74,25 +82,38 @@ def lead(block: dict, *, default_rate: bool = False) -> str | None:
 
 
 def kept(row: dict, to_year: int | None = None) -> str:
-    """"battery, power part: no money year is recorded": why a cost was used as recorded. `to_year` is the
+    """Say why ("battery, power part: no money year is recorded") a cost was used as recorded. `to_year` is the
     case's money year: the sentence on another currency names it."""
     to = f" to {to_year} money" if to_year is not None else ""
-    why = _KEPT.get(row["reason"]) or f"priced in {row['currency']}, so it is not converted{to}"
+    why = (
+        _KEPT.get(row["reason"])
+        or f"priced in {row['currency']}, so it is not converted{to}"
+    )
     return f"{asset(row['asset'])}, {item(row)}: {why}"
 
 
 def converted(row: dict, to_year: int) -> str:
     """One converted cost in the files: both amounts, each with its money year."""
-    unit = f"{row['currency']} per year" if row["item"] == "fixed_om" else row["currency"]
-    return (f"{asset(row['asset'])}, {item(row)}: {number(row['amount'])} {unit} in {row['money_year']} money, "
-            f"{number(row['converted'])} {unit} in {to_year} money"
-            + (f" ({row['money_year']}, taken from its investment cost)" if row.get("year_from_investment") else ""))
+    unit = (
+        f"{row['currency']} per year" if row["item"] == "fixed_om" else row["currency"]
+    )
+    return (
+        f"{asset(row['asset'])}, {item(row)}: {number(row['amount'])} {unit} in {row['money_year']} money, "
+        f"{number(row['converted'])} {unit} in {to_year} money"
+        + (
+            f" ({row['money_year']}, taken from its investment cost)"
+            if row.get("year_from_investment")
+            else ""
+        )
+    )
 
 
 def upfront(c) -> str:
-    """"upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)", of a `MoneyConversion`."""
-    return (f"upfront costs in {c.money_year} {c.currency}, converted to {c.to_year} {c.currency} "
-            f"at {rate(c.rate)} a year (assumed)")
+    """Say "upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)", of a `MoneyConversion`."""
+    return (
+        f"upfront costs in {c.money_year} {c.currency}, converted to {c.to_year} {c.currency} "
+        f"at {rate(c.rate)} a year (assumed)"
+    )
 
 
 def basis(money_years: Iterable[int], r: float) -> str:
@@ -121,16 +142,31 @@ def other_currency(block: dict, *, every: bool = False) -> str | None:
 
     if len(prices) == 1:
         ((name, of),) = prices.items()
-        currency = next(r["currency"] for r in block["kept"] if r["reason"] == "other_currency")
-        counts = (f"{said(of)} count{'s' if len(of) == 1 else ''} as {said(of, case)}" if of
-                  else f"the amount counts as if it were in {case}")
+        currency = next(
+            r["currency"] for r in block["kept"] if r["reason"] == "other_currency"
+        )
+        counts = (
+            f"{said(of)} count{'s' if len(of) == 1 else ''} as {said(of, case)}"
+            if of
+            else f"the amount counts as if it were in {case}"
+        )
         cost = "costs" if len(of) > 1 else "cost"
-        return (f"“{asset(name)}” has its {cost} in {currency}, but this case is in {case}. The app does not "
-                f"convert currencies, so {counts}. Enter the {cost} in {case}.")
-    names = _first([f"“{asset(name)}”" + (f" ({said(of)})" if of else "") for name, of in prices.items()], every)
-    return (f"{len(prices)} assets have their cost in another currency than this case ({case}). The app does not "
-            f"convert currencies, so each amount counts as if it were in {case}. Enter these costs in {case}: "
-            f"{names}.")
+        return (
+            f"“{asset(name)}” has its {cost} in {currency}, but this case is in {case}. The app does not "
+            f"convert currencies, so {counts}. Enter the {cost} in {case}."
+        )
+    names = _first(
+        [
+            f"“{asset(name)}”" + (f" ({said(of)})" if of else "")
+            for name, of in prices.items()
+        ],
+        every,
+    )
+    return (
+        f"{len(prices)} assets have their cost in another currency than this case ({case}). The app does not "
+        f"convert currencies, so each amount counts as if it were in {case}. Enter these costs in {case}: "
+        f"{names}."
+    )
 
 
 # ── the refusals ─────────────────────────────────────────────────────────────
@@ -144,20 +180,26 @@ def _due(due: list[tuple[str, int]]) -> tuple[str, str]:
 
 def refuse_no_rate(due, to_year: int) -> str:
     costs, money = _due(due)
-    return (f"Escalation capex: enter a rate, or 0 for none. The {costs} {_be(costs)} {money}, and the case "
-            f"converts {_them(costs)} to its {to_year} money at this rate.")
+    return (
+        f"Escalation capex: enter a rate, or 0 for none. The {costs} {_be(costs)} {money}, and the case "
+        f"converts {_them(costs)} to its {to_year} money at this rate."
+    )
 
 
 def refuse_real_basis(due, to_year: int) -> str:
     costs, money = _due(due)
-    return (f"Price basis: choose nominal, or enter the costs in {to_year} money. The {costs} {_be(costs)} "
-            f"{money}, and a case in real prices has no rate to convert {_them(costs)}.")
+    return (
+        f"Price basis: choose nominal, or enter the costs in {to_year} money. The {costs} {_be(costs)} "
+        f"{money}, and a case in real prices has no rate to convert {_them(costs)}."
+    )
 
 
 def refuse_after_base_year(due, to_year: int, base_year: int) -> str:
     costs, money = _due(due)
-    return (f"Currency year: enter {base_year} or earlier. {to_year} is after the case's base year, {base_year}, "
-            f"so the price rise would count twice for the {costs}, which {_be(costs)} {money}.")
+    return (
+        f"Currency year: enter {base_year} or earlier. {to_year} is after the case's base year, {base_year}, "
+        f"so the price rise would count twice for the {costs}, which {_be(costs)} {money}."
+    )
 
 
 def _be(costs: str) -> str:

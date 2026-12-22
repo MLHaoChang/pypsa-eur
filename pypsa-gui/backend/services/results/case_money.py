@@ -74,7 +74,9 @@ def _stamp_money(entry: dict | None) -> _Money:
         year = None
     currency = entry.get("currency")
     pack = str(entry.get("source") or "").partition("#")[0]
-    if not currency and pack.startswith(_PACK_SOURCE) and "+" not in pack:  # "+uk": a regional pack
+    if (
+        not currency and pack.startswith(_PACK_SOURCE) and "+" not in pack
+    ):  # "+uk": a regional pack
         currency = "EUR"
     return _Money(year, str(currency).upper() if currency else None)
 
@@ -94,10 +96,20 @@ def _upkeep_money(stamps: dict) -> _Money:
     if own.year is not None or not fom or not inv or _hand_typed(fom):
         return own
     source, investment = fom.get("source"), _stamp_money(inv)
-    if not source or source != inv.get("source") or investment.year is None or \
-            (own.currency and investment.currency and own.currency != investment.currency):
+    if (
+        not source
+        or source != inv.get("source")
+        or investment.year is None
+        or (
+            own.currency and investment.currency and own.currency != investment.currency
+        )
+    ):
         return own
-    return dataclasses.replace(investment, currency=investment.currency or own.currency, note="year_from_investment")
+    return dataclasses.replace(
+        investment,
+        currency=investment.currency or own.currency,
+        note="year_from_investment",
+    )
 
 
 def _verdict(m: _Money, fin) -> str | None:
@@ -142,14 +154,18 @@ def _refuse(due: list[tuple[str, int]], fin, base_year: int) -> None:
         return
     to = fin.currency_year
     if fin.price_basis == "real":
-        raise FinanceRefused("money_year_real_basis", money_text.refuse_real_basis(due, to))
+        raise FinanceRefused(
+            "money_year_real_basis", money_text.refuse_real_basis(due, to)
+        )
     if to > base_year:
         raise FinanceRefused(
             f"money_year_after_base_year:{to}:{base_year}",
             money_text.refuse_after_base_year(due, to, base_year),
         )
     if _rate(fin) is None:
-        raise FinanceRefused("escalation_missing:capex", money_text.refuse_no_rate(due, to))
+        raise FinanceRefused(
+            "escalation_missing:capex", money_text.refuse_no_rate(due, to)
+        )
 
 
 def _price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
@@ -160,7 +176,9 @@ def _price(n, comp: str, name: str, field: str) -> tuple[float, str] | None:
     if v is None or spec is None:
         return None
     own = cost_units(n, comp, name).get(field)
-    unit, scale = (own["unit"], own["scale"]) if own else (spec.unit_display, spec.scale)
+    unit, scale = (
+        (own["unit"], own["scale"]) if own else (spec.unit_display, spec.scale)
+    )
     currency, _, per = unit.partition("/")
     if currency != "EUR" or not per:
         return None
@@ -227,20 +245,30 @@ def _upkeep(n, comp: str, name: str, fin) -> _Upkeep:
         return _Upkeep(m, why)
     factor = None if None in factors else \
         sum(w * f for w, f in zip(weights, factors)) / sum(weights)  # fmt: skip
-    return _Upkeep(dataclasses.replace(due[0], note="year_from_investment"), _DUE, factor)
+    return _Upkeep(
+        dataclasses.replace(due[0], note="year_from_investment"), _DUE, factor
+    )
 
 
 def _upkeep_lines(t: Template, plan: dict[str, _Upkeep]) -> Template:
     def moved(ln):
-        up = plan.get(ln.source_id) if ln.source == "asset" and ln.stream == "fom" else None
+        up = (
+            plan.get(ln.source_id)
+            if ln.source == "asset" and ln.stream == "fom"
+            else None
+        )
         if up is None or up.why != _DUE or ln.amount is None:
             return ln
-        return dataclasses.replace(ln, amount=None if up.factor is None else ln.amount * up.factor)
+        return dataclasses.replace(
+            ln, amount=None if up.factor is None else ln.amount * up.factor
+        )
 
     return dataclasses.replace(t, lines=tuple(moved(ln) for ln in t.lines))
 
 
-def _upkeep_records(name: str, key: str, up: _Upkeep, templates, fin, price=None) -> list[MoneyConversion]:
+def _upkeep_records(
+    name: str, key: str, up: _Upkeep, templates, fin, price=None
+) -> list[MoneyConversion]:
     """One record per period, or one for all of them when the yearly amount is the same."""
     paid = [(ln.period, -ln.amount) for t in templates for ln in t.lines
             if ln.source == "asset" and ln.source_id == key and ln.amount]  # fmt: skip
@@ -253,7 +281,9 @@ def _upkeep_records(name: str, key: str, up: _Upkeep, templates, fin, price=None
     return out
 
 
-def to_case_money(n, owned, assets, templates, counterfactual, fin, base_year: int) -> CaseMoney:
+def to_case_money(
+    n, owned, assets, templates, counterfactual, fin, base_year: int
+) -> CaseMoney:
     """The network's part of the case: `assets` (the invested ones), and the fixed upkeep of every owned
     asset in `templates` and in `counterfactual`, where a kept asset pays it too. Refused by `_refuse`.
     Call it once, before the case is built. `owned` is the owner's `(component, name)` pairs."""
@@ -273,7 +303,9 @@ def to_case_money(n, owned, assets, templates, counterfactual, fin, base_year: i
         plan[key] = up = _upkeep(n, comp, name, fin)
         if up.why == _DUE:
             due.append((name, up.money.year))
-        records += _upkeep_records(name, key, up, templates, fin, _price(n, comp, name, "fom_cost"))
+        records += _upkeep_records(
+            name, key, up, templates, fin, _price(n, comp, name, "fom_cost")
+        )
     _refuse(due, fin, base_year)
     return CaseMoney(tuple(out), tuple(_upkeep_lines(t, plan) for t in templates),
                      tuple(_upkeep_lines(t, plan) for t in counterfactual), tuple(records))  # fmt: skip
@@ -300,7 +332,15 @@ def extras_to_case_money(extras, fin, base_year: int
             cost = p.upfront_per_unit * q
             upkeep += p.fom_share * cost
             if cost:
-                records += _entry(e.name, p.name, cost, m, fin, why, _convert(cost, m, fin) if convert else None)
+                records += _entry(
+                    e.name,
+                    p.name,
+                    cost,
+                    m,
+                    fin,
+                    why,
+                    _convert(cost, m, fin) if convert else None,
+                )
         for r in e.renewals:
             if r.amount:
                 records += _entry(e.name, f"{r.part}, bought {r.build_year}", r.amount, m, fin, why,
@@ -344,7 +384,11 @@ def money_years_digest(n, commercial, fin) -> str | None:
         entries = vf.get("asset_owners") if isinstance(vf, dict) else None
         due = []
         for o in entries if isinstance(entries, list) else ():
-            comp, name = (o.get("component"), o.get("asset_id")) if isinstance(o, dict) else (None, None)
+            comp, name = (
+                (o.get("component"), o.get("asset_id"))
+                if isinstance(o, dict)
+                else (None, None)
+            )
             if comp not in CLASS_ATTR or not isinstance(name, str):
                 continue
             df = getattr(n, CLASS_ATTR[comp])
@@ -358,7 +402,9 @@ def money_years_digest(n, commercial, fin) -> str | None:
             if number(df.loc[name].get("fom_cost")):
                 up = _upkeep(n, comp, name, fin)
                 if up.why == _DUE:
-                    due.append([comp, name, "fixed_om", up.money.year, up.money.currency])
+                    due.append(
+                        [comp, name, "fixed_om", up.money.year, up.money.currency]
+                    )
         return json_digest({"method": METHOD, "costs": sorted(due)}) if due else None
     except Exception as exc:  # noqa: BLE001 — a digest never raises
         return json_digest({"error": type(exc).__name__})

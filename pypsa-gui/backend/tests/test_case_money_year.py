@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from types import SimpleNamespace
 
 import pytest
 
 from project_templates import eh_templates as T
 from services.asset_schema import provenance
 from services.finance import money_text as T_
-from services.finance.case import ExtraOwnerAsset, FinanceRefused
+from services.finance.case import ExtraOwnerAsset, FinanceRefused, TemplateLine
 from services.finance.money_year import in_money_of
 from tests.test_eh_ipp import TID, _case, _module_backend, _solve  # noqa: F401  (fixture)
 
@@ -57,7 +58,12 @@ def _costs(case):
 
 
 def _fom(case, side="templates"):
-    return {ln.source_id: ln.amount for t in getattr(case, side) for ln in t.lines if ln.stream == "fom"}
+    return {
+        ln.source_id: ln.amount
+        for t in getattr(case, side)
+        for ln in t.lines
+        if ln.stream == "fom"
+    }
 
 
 def _block(case):
@@ -67,7 +73,11 @@ def _block(case):
 
 
 def _records(case, converted=True):
-    return {(c.asset, c.item): c for c in case.money_conversions if (c.converted is not None) is converted}
+    return {
+        (c.asset, c.item): c
+        for c in case.money_conversions
+        if (c.converted is not None) is converted
+    }
 
 
 # ── the formula ──────────────────────────────────────────────────────────────
@@ -90,7 +100,9 @@ def test_the_years_agree_and_every_figure_stays(ipp):
     for k, v in UNCONVERTED.items():
         assert res.metrics[k] == pytest.approx(v, abs=0.01)
     assert res.metrics["project_post_tax_irr"] == pytest.approx(0.0798706, abs=1e-7)
-    assert sum(a.overnight_cost for a in case.assets) == pytest.approx(122241220.23, abs=0.01)
+    assert sum(a.overnight_cost for a in case.assets) == pytest.approx(
+        122241220.23, abs=0.01
+    )
 
 
 def test_the_plant_is_converted_part_by_part_with_its_upkeep(ipp):
@@ -101,9 +113,16 @@ def test_the_plant_is_converted_part_by_part_with_its_upkeep(ipp):
     assert _fom(case) == pytest.approx({k: v * F5 for k, v in _fom(before).items()})
     for a in case.assets:
         assert a.overnight_cost == pytest.approx(sum(p.overnight_cost for p in a.parts))
+
     # Only the costs move: prices, bills and the variable O&M are the case's own money.
     def rest(c):
-        return [(ln.key, ln.amount) for t in c.templates for ln in t.lines if ln.stream != "fom"]
+        return [
+            (ln.key, ln.amount)
+            for t in c.templates
+            for ln in t.lines
+            if ln.stream != "fom"
+        ]
+
     assert rest(case) == rest(before)
     for k, v in CONVERTED.items():
         assert res.metrics[k] == pytest.approx(v, abs=0.01)
@@ -134,9 +153,9 @@ def test_a_second_build_gives_the_same_case(ipp):
     meta = copy.deepcopy(n.meta)
     first, second = _case(n, cfg)[0], _case(n, cfg)[0]
     assert finance_case_hash(first) == finance_case_hash(second)
-    assert n.meta == meta and n.generators.at["wind_farm", "overnight_cost"] == pytest.approx(
-        _costs(first)["wind_farm", "investment"] / F5 / 60.0
-    )
+    assert n.meta == meta and n.generators.at[
+        "wind_farm", "overnight_cost"
+    ] == pytest.approx(_costs(first)["wind_farm", "investment"] / F5 / 60.0)
 
 
 def test_a_replacement_is_converted_once_and_escalated_once(ipp):
@@ -157,7 +176,9 @@ def test_the_typed_part_of_the_battery_stays_and_the_pack_part_moves(ipp, stamps
     assert now["bess", "power"] == was["bess", "power"]
     assert now["bess", "energy"] == pytest.approx(was["bess", "energy"] * F5)
     bess = next(a for a in case.assets if a.name == "bess")
-    assert bess.overnight_cost == pytest.approx(now["bess", "power"] + now["bess", "energy"])
+    assert bess.overnight_cost == pytest.approx(
+        now["bess", "power"] + now["bess", "energy"]
+    )
     kept = _records(case, converted=False)
     assert kept["bess", "power"].note == "no_money_year"
     # The battery's upkeep is a share of the power part only, so it stays with it.
@@ -166,7 +187,9 @@ def test_the_typed_part_of_the_battery_stays_and_the_pack_part_moves(ipp, stamps
 
 
 @pytest.mark.parametrize("edit", ["typed_cost", "typed_upkeep", "other_source"])
-def test_upkeep_without_a_year_moves_only_with_its_own_pack_investment(ipp, stamps, edit):
+def test_upkeep_without_a_year_moves_only_with_its_own_pack_investment(
+    ipp, stamps, edit
+):
     n, cfg = ipp
     before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
     if edit == "typed_cost":
@@ -179,21 +202,30 @@ def test_upkeep_without_a_year_moves_only_with_its_own_pack_investment(ipp, stam
     wind, pv = "fom:Generator:wind_farm", "fom:Generator:pv_plant"
     assert _fom(case)[wind] == pytest.approx(_fom(before)[wind])
     assert _fom(case)[pv] == pytest.approx(_fom(before)[pv] * F5)
-    assert _records(case, converted=False)["wind_farm", "fixed_om"].note == "no_money_year"
+    assert (
+        _records(case, converted=False)["wind_farm", "fixed_om"].note == "no_money_year"
+    )
 
 
-def test_upkeep_in_another_currency_is_still_named_after_the_investment_is_typed(ipp, stamps):
+def test_upkeep_in_another_currency_is_still_named_after_the_investment_is_typed(
+    ipp, stamps
+):
     """The user follows the warning for the purchase cost only: the upkeep still counts GBP as EUR."""
     n, cfg = ipp
     for field in ("overnight_cost", "fom_cost"):
         stamps["Generator"]["wind_farm"][field].update(currency="GBP")
     provenance.mark_customised(n, "Generator", "wind_farm", ["overnight_cost"])
     case, _ = _case(n, cfg)
-    assert _records(case, converted=False)["wind_farm", "fixed_om"].note == "other_currency"
+    assert (
+        _records(case, converted=False)["wind_farm", "fixed_om"].note
+        == "other_currency"
+    )
     assert "wind farm" in _block(case)["warning"]
 
 
-def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(ipp, stamps):
+def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(
+    ipp, stamps
+):
     n, cfg = ipp
     before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
     stamps["Generator"]["wind_farm"]["overnight_cost"]["currency"] = "GBP"
@@ -204,7 +236,9 @@ def test_a_cost_in_another_currency_or_of_an_unknown_one_stays_and_is_named(ipp,
         assert _records(case, converted=False)[name, "investment"].note == why
 
 
-@pytest.mark.parametrize("year", [2030, 2024, None], ids=["same_year", "other_year", "no_year"])
+@pytest.mark.parametrize(
+    "year", [2030, 2024, None], ids=["same_year", "other_year", "no_year"]
+)
 @pytest.mark.parametrize("case_year", [2030, None])
 def test_another_currency_is_named_whatever_the_years(ipp, stamps, year, case_year):
     """GK finance: a 2024 GBP price in a 2024 EUR case is read as EUR, and must not look right."""
@@ -212,17 +246,28 @@ def test_another_currency_is_named_whatever_the_years(ipp, stamps, year, case_ye
     before, _ = _case(n, cfg, _fin(cfg, currency_year=2025))
     entry = stamps["Generator"]["wind_farm"]["overnight_cost"]
     entry.update(currency="GBP", currency_year=year)
-    stamps["Generator"]["wind_farm"]["fom_cost"].update(currency="GBP", currency_year=year)
+    stamps["Generator"]["wind_farm"]["fom_cost"].update(
+        currency="GBP", currency_year=year
+    )
     case, res = _case(n, cfg, _fin(cfg, currency_year=case_year))
     kept = _records(case, converted=False)
-    assert _costs(case)["wind_farm", "investment"] == _costs(before)["wind_farm", "investment"]
+    assert (
+        _costs(case)["wind_farm", "investment"]
+        == _costs(before)["wind_farm", "investment"]
+    )
     per_kw = n.generators.at["wind_farm", "overnight_cost"] / 1000
     r = kept["wind_farm", "investment"]
-    assert (r.note, r.currency, r.price) == ("other_currency", "GBP", (pytest.approx(per_kw), "per kW"))
+    assert (r.note, r.currency, r.price) == (
+        "other_currency",
+        "GBP",
+        (pytest.approx(per_kw), "per kW"),
+    )
     assert kept["wind_farm", "fixed_om"].note == "other_currency"
     assert kept["wind_farm", "fixed_om"].price[1] == "per kW per year"
     warning = _block(case)["warning"]
-    assert warning.startswith("“wind farm” has its costs in GBP, but this case is in EUR.")
+    assert warning.startswith(
+        "“wind farm” has its costs in GBP, but this case is in EUR."
+    )
     assert f"{T_.number(per_kw)} GBP per kW and " in warning and "in EUR." in warning
     # A figure is still given, and the warning is not in the case hash (GK finance: a warning is enough).
     assert res.metrics["project_post_tax_npv"] is not None
@@ -329,7 +374,11 @@ def test_the_grid_equipment_its_upkeep_and_its_renewals_are_converted(ipp):
     case = _case_with(n, cfg, e)
     got = next(a for a in case.assets if a.name == e.name)
     assert got.overnight_cost == pytest.approx(2e6 * F5)
-    fom = next(ln.amount for ln in case.templates[0].lines if ln.key == f"extra_asset_fom:{e.name}")
+    fom = next(
+        ln.amount
+        for ln in case.templates[0].lines
+        if ln.key == f"extra_asset_fom:{e.name}"
+    )
     assert fom == pytest.approx(-0.015 * 2e6 * F5)
     kept = case.extra_assets[0]
     assert kept.renewals[0].amount == pytest.approx(2e6 * F5)
@@ -352,10 +401,58 @@ def test_grid_equipment_in_the_cases_money_keeps_the_case_hash(ipp):
 def test_grid_equipment_alone_refuses_without_a_rate(ipp, stamps):
     n, cfg = ipp
     stamps.clear()
-    fin = _fin(cfg, escalation={k: v for k, v in cfg.finance["escalation"].items() if k != "capex"})
+    fin = _fin(
+        cfg,
+        escalation={k: v for k, v in cfg.finance["escalation"].items() if k != "capex"},
+    )
     with pytest.raises(FinanceRefused) as exc:
         _case_with(n, cfg, _transformer(), fin)
-    assert exc.value.code == "escalation_missing:capex" and "“TR #1” is in 2025 money" in str(exc.value)
+    assert (
+        exc.value.code == "escalation_missing:capex"
+        and "“TR #1” is in 2025 money" in str(exc.value)
+    )
+
+
+def _fom_template(period, amount):
+    line = TemplateLine(
+        key="fom",
+        esc_class="opex",
+        stream="fom",
+        amount=-amount,
+        source="asset",
+        source_id="k",
+        period=period,
+    )
+    return SimpleNamespace(lines=(line,))
+
+
+@pytest.mark.parametrize(
+    "amounts,said",
+    [
+        ((5.0,), [(None, 5.0)]),
+        ((5.0, 5.0), [(None, 5.0)]),
+        ((5.0, 7.0), [("p0", 5.0), ("p1", 7.0)]),
+    ],
+)
+def test_upkeep_is_recorded_once_unless_the_periods_differ(amounts, said):
+    from services.results import case_money as C
+
+    templates = [_fom_template(f"p{i}", v) for i, v in enumerate(amounts)]
+    up = C._Upkeep(C._Money(2025, "EUR"), "due", 1.1)
+    fin = SimpleNamespace(currency_year=2030, escalation={"capex": 0.02})
+    got = C._upkeep_records("bess", "k", up, templates, fin)
+    assert [(r.period, r.amount) for r in got] == said
+    assert [r.converted for r in got] == pytest.approx([v * 1.1 for _p, v in said])
+
+
+@pytest.mark.parametrize("year", ["2025", 2025.0, True, None])
+def test_a_stamp_whose_year_is_not_a_whole_number_records_none(year):
+    from services.results.case_money import _stamp_money
+
+    assert (
+        _stamp_money({"source": "x", "currency": "eur", "currency_year": year}).year
+        is None
+    )
 
 
 # ── stored results ───────────────────────────────────────────────────────────
@@ -381,6 +478,21 @@ def test_a_stored_case_with_a_conversion_due_goes_out_of_date(ipp, stamps):
     assert _key(n, cfg, price_basis="real")["money_years"] == parts["money_years"]
     stamps["Generator"]["wind_farm"]["overnight_cost"]["currency_year"] = 2024
     assert _key(n, cfg)["money_years"] != parts["money_years"]
+
+
+def test_a_case_without_finance_inputs_or_currency_year_has_no_money_part(ipp):
+    from services.results.case_money import money_years_digest
+
+    n, _cfg = ipp
+    commercial = {
+        "value_flows": {
+            "asset_owners": [{"component": "Generator", "asset_id": "wind_farm"}]
+        }
+    }
+    assert money_years_digest(n, commercial, None) is None
+    assert (
+        money_years_digest(n, commercial, SimpleNamespace(currency_year=None)) is None
+    )
 
 
 def test_another_way_of_converting_puts_a_stored_case_out_of_date(ipp, monkeypatch):
@@ -417,8 +529,17 @@ def test_every_reader_takes_the_converted_costs(ipp, stamps):
     """GK finance, condition 5: the converted case is the case of the same plant typed in 2030 money, in every
     figure of the report (contingency, tax, a grant, LCOE and storage cost, terminal value, replacements)."""
     n, cfg = ipp
-    fin = _fin(cfg, incentives=[{"kind": "grant", "rate": 0.1, "grant_tax_treatment": "reduces_basis"}])
-    assert fin["contingency_share"] and fin["tax_pack_id"] and fin["replacement_rule"] == "part_lifetimes"
+    fin = _fin(
+        cfg,
+        incentives=[
+            {"kind": "grant", "rate": 0.1, "grant_tax_treatment": "reduces_basis"}
+        ],
+    )
+    assert (
+        fin["contingency_share"]
+        and fin["tax_pack_id"]
+        and fin["replacement_rule"] == "part_lifetimes"
+    )
     assert fin["terminal_value"]["method"] == "remaining_life_annuity"
     got = _sections(*_case(n, cfg, fin))
     of = ((n.generators, ["overnight_cost", "fom_cost"]),
@@ -438,7 +559,11 @@ def test_every_reader_takes_the_converted_costs(ipp, stamps):
             df[cols] = was
     a, b = got["sections"]["project"]["payload"], want["sections"]["project"]["payload"]
     assert a.pop("money_conversion") and "money_conversion" not in b
-    assert a.pop("basis_statement") == b.pop("basis_statement") + ". Costs in 2025 money are converted at 2 % a year."
+    assert (
+        a.pop("basis_statement")
+        == b.pop("basis_statement")
+        + ". Costs in 2025 money are converted at 2 % a year."
+    )
     _same(got, want)
 
 
@@ -460,16 +585,31 @@ def _same(a, b, at=""):
 def test_the_report_block(ipp):
     n, cfg = ipp
     b = _block(_case(n, cfg)[0])
-    assert (b["title"], b["to_year"], b["currency"], b["rate"]) == ("Costs converted to 2030 EUR", 2030, "EUR", 0.02)
+    assert (b["title"], b["to_year"], b["currency"], b["rate"]) == (
+        "Costs converted to 2030 EUR",
+        2030,
+        "EUR",
+        0.02,
+    )
     assert b["assumed"] is b["sized_as_recorded"] is True
     assert b["kept"] == [] and b["warning"] is None
-    assert "its capex escalation of 2 % a year" in b["lead"] and "the default capex" in b["lead_default_rate"]
+    assert (
+        "its capex escalation of 2 % a year" in b["lead"]
+        and "the default capex" in b["lead_default_rate"]
+    )
     rows = {(r["asset"], r["item"]): r for r in b["converted"]}
     assert len(rows) == 7
     wind, fom = rows["wind_farm", "investment"], rows["wind_farm", "fixed_om"]
     assert (wind["item_text"], fom["item_text"]) == ("investment", "yearly fixed O&M")
-    assert (wind["currency"], wind["money_year"], wind["year_from_investment"]) == ("EUR", 2025, False)
-    assert wind["converted"] == pytest.approx(wind["amount"] * F5) and fom["year_from_investment"] is True
+    assert (wind["currency"], wind["money_year"], wind["year_from_investment"]) == (
+        "EUR",
+        2025,
+        False,
+    )
+    assert (
+        wind["converted"] == pytest.approx(wind["amount"] * F5)
+        and fom["year_from_investment"] is True
+    )
 
 
 def test_a_case_of_typed_costs_has_no_block(ipp, stamps):
@@ -477,7 +617,9 @@ def test_a_case_of_typed_costs_has_no_block(ipp, stamps):
     stamps.clear()
     case, res = _case(n, cfg)
     assert case.money_conversions == ()
-    assert "money_conversion" not in _sections(case, res)["sections"]["project"]["payload"]
+    assert (
+        "money_conversion" not in _sections(case, res)["sections"]["project"]["payload"]
+    )
 
 
 def test_converted_grid_equipment_keeps_its_price_as_passed(ipp, stamps):
@@ -489,9 +631,15 @@ def test_converted_grid_equipment_keeps_its_price_as_passed(ipp, stamps):
     (row,) = _extra_assets_block(case)
     assert row["parts"][0]["upfront_per_unit_as_passed"] == pytest.approx(1e6)
     assert row["overnight_cost"] == pytest.approx(2e6 * F5)
-    assert row["money_year"] == "upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)"
+    assert (
+        row["money_year"]
+        == "upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)"
+    )
     # The sizing did not choose it on these costs, so the block does not say so.
-    assert _block(case)["sized_as_recorded"] is False and "sizing" not in _block(case)["lead"]
+    assert (
+        _block(case)["sized_as_recorded"] is False
+        and "sizing" not in _block(case)["lead"]
+    )
 
 
 def test_the_ledger_states_the_year_the_pack_stamps(ipp):

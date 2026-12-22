@@ -516,7 +516,7 @@ class ExtraOwnerAsset:
         if self.money_year is not None and (
                 isinstance(self.money_year, bool) or not isinstance(self.money_year, numbers.Integral)
                 or not 1900 <= self.money_year <= 2200):
-            bad("money_year", f"{self.money_year!r} is not a year in 1900..2200")
+            bad("money_year", f"{self.money_year} is not a year in 1900..2200")
         if not isinstance(self.existing_renewal, bool):
             bad("existing_renewal", f"{self.existing_renewal!r} is not a bool")
         if self.service_to is not None:
