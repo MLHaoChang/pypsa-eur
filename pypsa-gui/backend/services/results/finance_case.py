@@ -1924,20 +1924,32 @@ def _run_hour_life(n, name: str, parts: tuple[AssetPart, ...], life: float | Non
             [f"run_hour_lifetime:{name}", *flags])
 
 
-def _assets(n, owned_list, *, discount_rate: float | None = None
+def _assets(n, owned_list, *, discount_rate: float | None = None,
+            kept: dict[tuple[str, str], float] | None = None
             ) -> tuple[tuple[AssetFinance, ...], dict[str, float | None], list[str]]:
     """The owner's `AssetFinance`s with their parts (S1, S2), their own
     discount rates, and the flags (`upfront_only_from_capital_cost:<a>`).
     `discount_rate` is the config's: passed so a back-calculation from
-    `capital_cost` is detected and flagged rather than read as None."""
+    `capital_cost` is detected and flagged rather than read as None. `kept`:
+    the size of an asset the solved baseline keeps (`BaselinePlan.fixed`). It
+    is on both sides of the case, so only the size above it is bought (E1-14):
+    no capex, renewal or end value, flagged `start_size_not_charged:<a>:<size>`
+    where the asset has a price."""
     assets, rates, flags = [], {}, []
+    kept = kept or {}
     for comp, name in owned_list:
         df = getattr(n, _frame_of(comp) or "", None)
         if df is None or name not in df.index:
             raise FinanceRefused("owner_asset_missing", f"{comp} {name!r} is not in the network")
         cap = _capacity(df, name, _CAPACITY_COLS[comp])
+        there = kept.get((comp, name), 0.0)
+        if cap is not None and there > _EPS_MW:
+            cap = max(cap - there, 0.0)
         parts, f = _parts(n, comp, name, df, cap, discount_rate=discount_rate)
         flags += f
+        if there > _EPS_MW and parts and _fin(df.loc[name].get("overnight_cost")) != 0.0:
+            unit = "MWh" if comp == "Store" else "MW"
+            flags.append(f"start_size_not_charged:{name}:{_num(there)} {unit}")
         costs = [p.overnight_cost for p in parts]
         overnight = None if (not parts or any(c is None for c in costs)) else float(sum(costs))
         life = _fin(df.at[name, "lifetime"]) if "lifetime" in df.columns else None
@@ -2331,15 +2343,37 @@ def network_rules(n) -> dict[str, int]:
     whose figures it can move. Raise the version when the rule changes.
 
     `running_costs` 1: the case counts start-up costs weighted like the objective (E5-06) and the opex
-    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). Never raises (a network
-    it cannot read is version 0); the caller holds the network lock."""
+    sensitivity moves a generator's or a link's stand-by and fuel-curve costs (E5-05). `start_size` 1: the size
+    an asset starts with is not charged where the comparison site keeps it (E1-14). Never raises (a network it
+    cannot read is version 0); the caller holds the network lock."""
     from services.fuel_curve import running_costs
     from services.solver.process_uc import counts_starts
 
-    try:
-        return {"running_costs": 1} if counts_starts(n) or running_costs(n) else {}
-    except Exception:                               # noqa: BLE001 — a key part never raises
-        return {"running_costs": 0}
+    rules = {"running_costs": lambda: counts_starts(n) or running_costs(n),
+             "start_size": lambda: _priced_start_sizes(n)}
+    out = {}
+    for rule, touches in rules.items():
+        try:
+            if touches():
+                out[rule] = 1
+        except Exception:                           # noqa: BLE001 — a key part never raises
+            out[rule] = 0
+    return out
+
+
+def _priced_start_sizes(n) -> list[str]:
+    """The assets that may grow from a size above 0 and are not typed as free (E1-14)."""
+    from services.results.baseline import _FRAMES
+
+    out = []
+    for comp, (frame, col) in _FRAMES.items():
+        df = getattr(n, frame)
+        if df.empty:
+            continue
+        grows = df[f"{col}_extendable"].astype(bool) & (df[col] > _EPS_MW)
+        out += [name for name in df.index[grows]
+                if has_parts(comp, df.loc[name]) or _fin(df.loc[name].get("overnight_cost")) != 0.0]
+    return out
 
 
 def degradation_digest(n, commercial) -> str | None:
@@ -2803,7 +2837,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     flags += list(ledger.flags) + list(conservation.flags)
 
     lp_rate = _fin(getattr(cfg, "discount_rate", None))
-    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate)
+    kept = {(c, a): size for c, a, size in baseline.plan.fixed} if cf_lines and baseline is not None else {}
+    assets, rates, asset_flags = _assets(n, invest_list, discount_rate=lp_rate, kept=kept)
     dates, cod_flags = _asset_cods(n, fin, invest_list)
     cod = min(dates.values())
     extra_dates, extra_cod_flags = _extra_cods(fin, extras, cod)

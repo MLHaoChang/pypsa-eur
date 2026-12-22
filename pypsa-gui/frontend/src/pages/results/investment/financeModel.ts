@@ -927,6 +927,10 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   counterfactual_commodity_omitted: v => `The comparison omits the commodity line: ${v.replace(/_/g, ' ')}.`,
   counterfactual_keeps_contract: v => `The comparison keeps contract ${v}, which exists without the owner's assets.`,
   baseline_removed: v => `The site-today baseline removes ${assetLabel(v)}.`,
+  start_size_not_charged: v => {
+    const split = v.lastIndexOf(':')
+    return `${assetLabel(v.slice(0, split))}: ${v.slice(split + 1)} is already there and not charged; only the size added is bought. If the project buys it, type a start size of 0.`
+  },
   counterfactual_baseline_unserved: v => `The site-today baseline cannot serve ${assetLabel(v)}.`,
   counterfactual_baseline_shed_unknown: v => `Shed load in the site-today baseline is not established for ${assetLabel(v)}.`,
   counterfactual_shed_unpriced: v => `Shed load in the comparison is unpriced because no value of lost load is set${v.includes(':') ? ` (period ${v.slice(v.indexOf(':') + 1)})` : ''}.`,

@@ -1,0 +1,123 @@
+"""E1-14: one rule for both sites of the case. The size the comparison site keeps is not bought by the project."""
+
+import numpy as np
+import pytest
+
+from services.finance.engine import run_case
+from services.results import baseline as B
+from services.results.finance_case import network_rules
+from tests.test_finance_baseline import _baseline_case, _case, _existing, _fin, _site
+from tests.test_value_flow_reconciliation import _commercial, _solve
+from tests.test_finance_case_adapter import OWNED, _edge7
+
+PRICE = 500_000.0
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    B.clear_cache()
+    yield
+    B.clear_cache()
+
+
+def _pv(start, final, price=PRICE, battery_exists=True):
+    """The site's PV may grow from `start`; its final size is forced to `final` MW."""
+    if battery_exists:
+        n, com = _site()
+    else:
+        n, com = _edge7(), _commercial(OWNED, contracts=[])
+        com.pop("connection")
+        n.storage_units["p_nom_extendable"] = False
+        n.storage_units[["overnight_cost", "discount_rate"]] = [1_000.0, 0.07]
+    n.generators.loc["pv", ["p_nom_extendable", "p_nom", "p_nom_min", "p_nom_max"]] = [
+        True,
+        start,
+        final,
+        final,
+    ]
+    n.generators.loc["pv", ["overnight_cost", "discount_rate", "lifetime"]] = [
+        price,
+        0.07,
+        25.0,
+    ]
+    return _solve(n, com)
+
+
+def _capex(case):
+    return {a.name: a.overnight_cost for a in case.assets}
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize(
+    "start, final, added", [(5.0, 5.0, 0.0), (5.0, 9.0, 4.0), (0.0, 5.0, 5.0)]
+)
+def test_only_the_size_added_to_the_start_size_is_bought(
+    reset_backend, start, final, added
+):
+    case, base = _baseline_case(*_pv(start, final))
+    assert _capex(case)["pv"] == pytest.approx(added * PRICE)
+    assert sum(size for _c, a, size in base.plan.fixed if a == "pv") == start
+    told = [f for f in case.flags if f.startswith("start_size_not_charged:")]
+    assert told == (["start_size_not_charged:pv:5 MW"] if start else [])
+
+
+@pytest.mark.live_solve
+def test_a_plan_that_adds_nothing_to_a_priced_start_size_is_worth_nothing(
+    reset_backend,
+):
+    """Upkeep is on both sides and there is no purchase, renewal or end value, so every year nets to 0."""
+    n, cfg = _pv(5.0, 5.0)
+    n.generators.loc["pv", "lifetime"] = 5.0  # a renewal would fall inside the case
+    case, _base = _baseline_case(
+        n, cfg, _fin(annualise=True, replacement_rule="part_lifetimes")
+    )
+    result = run_case(case)
+    assert np.allclose(result.op_incremental["net"], 0.0, atol=0.01)
+    assert abs(result.metrics["project_pre_tax_npv"]) < 1.0
+
+
+@pytest.mark.live_solve
+def test_a_plan_below_the_start_size_gets_no_refund(reset_backend):
+    case, _base = _baseline_case(*_pv(5.0, 3.0))
+    assert _capex(case)["pv"] == 0.0
+
+
+@pytest.mark.live_solve
+def test_without_a_comparison_site_the_start_size_is_bought(reset_backend):
+    """Nothing existing is kept, so no comparison site has the PV: the case charges all of it."""
+    from services.results.finance_case import baseline_plan
+
+    n, cfg = _pv(5.0, 9.0, battery_exists=False)
+    assert not baseline_plan(n, cfg).needed
+    case = _case(n, cfg, _fin(annualise=True))
+    assert _capex(case)["pv"] == pytest.approx(9.0 * PRICE)
+    assert not [f for f in case.flags if f.startswith("start_size_not_charged:")]
+
+
+def test_the_note_names_the_size_and_how_to_buy_it():
+    text = B.flag_text("start_size_not_charged:fuel_cell:10 MW")
+    assert "fuel_cell: 10 MW is already there" in text and "start size of 0" in text
+
+
+@pytest.mark.parametrize(
+    "start, price, extendable, touched",
+    [
+        (5.0, PRICE, True, True),
+        (0.0, PRICE, True, False),
+        (5.0, 0.0, True, False),
+        (5.0, PRICE, False, False),
+    ],
+)
+def test_the_case_key_changes_only_for_a_priced_start_size(
+    start, price, extendable, touched
+):
+    n = _edge7()
+    _existing(n, "bess", comp="StorageUnit")
+    n.generators["p_nom_extendable"] = False
+    n.links["p_nom_extendable"] = False
+    n.generators.loc["pv", ["p_nom", "overnight_cost", "p_nom_extendable"]] = [
+        start,
+        price,
+        extendable,
+    ]
+    assert (network_rules(n).get("start_size") == 1) is touched

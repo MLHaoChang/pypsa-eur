@@ -34,6 +34,10 @@ _PLAIN = {
 _GROWTH_LABELS = {"it_mw": "The IT load", "energized_mw": "The energized import",
                   "h2_offtake_mw": "The H2 offtake", "load_scale": "The load growth",
                   "nh3_delivery_tpd": "The NH3 delivery"}
+#: ``start_size_not_charged:<asset>:<size>`` (E1-14).
+_START_TEXT = ("{a}: {size} is already there, so the case does not charge it; only the size added is "
+               "bought. Its upkeep is on both sides, and its renewal is left out on both. If the project buys "
+               "it, type a start size of 0.")
 _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the same stage, "
                 "not set for this year): the plan and this case rest on it.")
 
@@ -56,5 +60,8 @@ def flag_text(flag: str) -> str | None:
     if code == "growth_placeholder":
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)
+    if code == "start_size_not_charged":
+        name, _sep, size = asset.rpartition(":")
+        return _START_TEXT.format(a=name, size=size)
     tpl = _PLAIN.get(code)
     return tpl.format(a=asset) if tpl else None
