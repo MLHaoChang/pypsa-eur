@@ -659,27 +659,20 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
 
 /** The sizing verdict describes the campus file's drafted rating. When the
  *  investment buys the group anyway (for N-1, or because the drafted rating is
- *  a placeholder), the group is planned, and the verdict is shown as context. */
+ *  a placeholder), the group is planned, and the verdict is shown as context.
+ *  A rating is never adequate while an hour has no load-flow solution; the
+ *  solved hours are enough to show that it is undersized. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
-  // not adequate only because an hour, or an outage in it, has no load flow result
-  const open = !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
-  const verdict = t.adequate ? 'adequate' : open ? 'not checked' : 'undersized'
-  const unsolved = !t.adequate && t.unconverged_hours > 0 && (
-    <span className="block text-[11px] text-muted">
-      The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so {bought ? 'the drafted' : 'this'} size is not checked there.
-    </span>
-  )
-  if (!bought) return <><Tag tone={t.adequate ? 'ok' : open ? 'neutral' : 'err'}>{verdict}</Tag>{unsolved}</>
+  const open = t.unconverged_hours > 0 && (t.adequate || (t.utilisation != null && t.utilisation <= 1))
+  const verdict = open ? 'not confirmed' : t.adequate ? 'adequate' : 'undersized'
+  if (!bought) return <Tag tone={open ? 'warn' : t.adequate ? 'ok' : 'err'}>{verdict}</Tag>
   return (
-    <>
-      <span className="whitespace-nowrap">
+    <span className="whitespace-nowrap">
       <Tag tone="accent">planned</Tag>{' '}
       <span className="text-muted">
-        (drafted rating {verdict}; bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
+        (drafted rating {verdict} · bought as {bought.units} × <span title={bought.library_id ?? undefined}>{bought.library_id ? assetLabel(bought.library_id) : '—'}</span>{t.n_minus_1 ? ' for N-1' : ''})
       </span>
-      </span>
-      {unsolved}
-    </>
+    </span>
   )
 }
 
@@ -1030,7 +1023,10 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
                   <td className="pr-3 tabular-nums">{num(t.max_s_intact_mva)} MVA</td>
                   <td className="pr-3 tabular-nums">{t.n_minus_1 ? `${num(t.max_s_n1_mva)} MVA` : '—'}</td>
                   <td className="pr-3 tabular-nums">{num(t.required_unit_mva)} MVA</td>
-                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA</td>
+                  <td className="pr-3 whitespace-nowrap tabular-nums">{t.units} × {num(t.recommended_unit_mva)} MVA
+                    {t.unconverged_hours > 0 && <span className="block max-w-[11rem] whitespace-normal text-muted">
+                      Not confirmed: {t.unconverged_hours === 1 ? '1 hour without a load-flow solution is'
+                        : `${t.unconverged_hours} hours without a load-flow solution are`} left out.</span>}</td>
                   <td data-testid={`trafo-verdict-${t.group}`}><TrafoVerdict t={t} bought={boughtFor(r.investment, t.group)} /></td>
                 </tr>
               ))}

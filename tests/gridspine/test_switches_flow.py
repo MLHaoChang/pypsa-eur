@@ -558,6 +558,27 @@ def test_a_bus_a_closed_switch_joins_to_the_connection_point_is_judged_there_onl
     assert "HV2" not in rows.at["campus_voltage", "detail"]
 
 
+def test_an_hour_without_supply_is_not_named_as_one_without_solution():
+    campus = _campus(mill("open"))
+    cut, lost = hour(campus), hour(campus, PUMPS=0.0, PRESS=5000.0)
+    flows, _, sizing, rows = report(campus, cut, lost, hour(campus, PUMPS=0.0))
+    intact = [flows[2030, h]["intact"] for h in (0, 1)]
+    assert [bool(f.no_supply) for f in intact] == [True, False]
+    assert not any(f.converged for f in intact)
+    assert set(sizing["unconverged_hours"]) == {1}
+    for check in ("campus_voltage", "transformer_loading", "pcc_voltage"):
+        detail = rows.at[check, "detail"]
+        assert (
+            "No result in 1 of the 3 studied hours. First one: period 2030, hour 0"
+            in detail
+        )
+        assert "period 2030 hour 1 intact" in detail and "hour 0 intact" not in detail
+    report(campus, cut, lost)  # a cut hour says what to change, so it stands
+    # without a cut hour a study without any solution is refused, as before
+    with pytest.raises(ContractError, match="no selected hour has a load-flow"):
+        report(campus, lost)
+
+
 def test_a_failed_check_stays_failed_beside_a_cut_hour():
     campus = _campus(mill("open"))
     _, _, _, rows = report(campus, hour(campus), sc_ok=False)
@@ -828,10 +849,9 @@ def test_a_case_without_a_solution_keeps_the_switches_from_passing(rated, status
     assert row["status_as_is"] == status
     assert row["status_with_measures"] in (status, "not_rechecked")
     assert (
-        "found no solution in 1 of 3 cases. First one: period 2030, hour 0, with “TA” out."
-        in row["detail"]
+        "No load-flow solution in 1 case: period 2030 hour 0 N-1:TA." in row["detail"]
     )
-    assert row["detail"].startswith("worst “BC” (") == (status == "fail")
+    assert row["detail"].startswith("worst “BC” (")
 
 
 def test_an_overloaded_switch_fails_beside_one_that_is_not_judged():
