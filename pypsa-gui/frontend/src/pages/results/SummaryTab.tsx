@@ -241,22 +241,25 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   // DC-02 (owner): a dispatch solve clears the adequacy payload but not the study; its figure stays, labelled.
   const earlierSolve = studyFromEarlierSolve(review, study)
   const studyLole = review?.status === 'ok' ? review.summary?.mc_lole_h_per_year ?? null : null
-  const studyReliability = studyLole == null ? null
-    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr, `
-      + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
-        + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
+  const studyFigure = studyLole == null ? null
+    : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr`
+  const studyOrigin = earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
+    + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : '')
   // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
   const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
   const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
   const solveReliability = target
     ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
     : rm ? `Reserve margin ${rm.text}` : null
-  const reliabilityLine = studyReliability != null
+  // The solve is named only once the read says which one answered: with no dispatch solve it is the study's.
+  const solveName = decompositionRead?.served_from === 'study' ? "In the study's solve: "
+    : decompositionRead?.served_from === 'live' ? 'In the dispatch solve: ' : ''
+  const reliabilityLine = studyFigure != null
     && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
-    ? [`${verdictWord(studyVerdict)}: ${studyReliability}${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}`,
-      // With no dispatch solve of the project's own, the figure is the study's solve's.
-      solveReliability && `In ${fromStudy ? "the study's" : 'the dispatch'} solve: ${solveReliability}`].filter(Boolean).join(' · ')
-    : solveReliability ?? studyReliability
+    ? [`${verdictWord(studyVerdict)}: ${studyFigure.charAt(0).toLowerCase()}${studyFigure.slice(1)}`
+        + `${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}, ${studyOrigin}`,
+      solveReliability && `${solveName}${solveReliability}`].filter(Boolean).join(' · ')
+    : solveReliability ?? (studyFigure == null ? null : `${studyFigure}, ${studyOrigin}`)
 
   // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).
   if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {

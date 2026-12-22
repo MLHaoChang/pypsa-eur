@@ -22,7 +22,7 @@ function renderSummary() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={qc}><RamSummary spofCount={0} /></QueryClientProvider>)
 }
-const study = (edited: boolean) => vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+const study = (edited: boolean | null) => vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
   { status: 'done', archetype: 'weak_flexible', report: STAGED, edited_since_study: edited } as never)
 
 beforeEach(() => {
@@ -47,9 +47,13 @@ describe('RamSummary', () => {
     expect(screen.getByTestId('ram-summary').textContent).not.toContain('Out of date')
   })
 
-  it('after an edit, says out of date', async () => {
-    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
-    study(true)
+  // Each cause on its own: an edit, and a stale review whose edit state the server could not tell.
+  it.each([
+    ['after an edit', false, true],
+    ['when the review is stale and the edit state is unknown', true, null],
+  ])('says out of date %s', async (_, stale, edited) => {
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale }))
+    study(edited)
     renderSummary()
     await waitFor(() => expect(screen.getByTestId('ram-summary').textContent).toContain('Out of date'))
     expect(screen.queryByText('From the earlier solve')).toBeNull()
