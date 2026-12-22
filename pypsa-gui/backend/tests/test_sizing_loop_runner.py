@@ -468,6 +468,7 @@ SET = "You set the size of the transformer “trafo” to 110 MW, so it was not 
     ({}, 125.0, []),
     ({"p_nom": 40.0, "capital_cost": 0.0}, 125.0, []),         # no price, so nothing is left out
     ({"p_nom": 40.0, "capital_cost": 0.0, "fom_cost": 5.0}, 125.0, [ABOVE]),
+    ({"p_nom": 40.0, "capital_cost": 0.0, "overnight_cost": 1e6}, 125.0, [ABOVE]),
     ({"p_nom_set": 110.0, "pq_s_n_mva": 110.0}, 110.0, [SET + " That size is in the cost."]),
     ({"p_nom_set": 110.0, "pq_s_n_mva": 110.0, "capital_cost": 0.0}, 110.0, [SET]),
     ({"p_nom_set": 110.0, "p_nom": 40.0}, 110.0, [SET + " Its rating is 125 MVA.", ABOVE]),
@@ -488,7 +489,8 @@ def test_a_set_capacitys_check_does_not_call_it_an_existing_transformer():
 
 def test_an_assumed_rating_is_not_named_on_a_transformer_the_loop_sizes():
     out = run_sizing(_campus_24h(), _config(), _inputs(rating_assumed=True), freeze_after=1)
-    assert not [c for c in out["final"]["checks"] if "assumed rating" in c["note"]]
+    assert out["rounds"][0]["frozen"] == {}                   # a round before the size is fixed reads it too
+    assert not [c for r in [*out["rounds"], out["final"]] for c in r["checks"] if "assumed rating" in c["note"]]
     assert out["notes"] == []
 
 

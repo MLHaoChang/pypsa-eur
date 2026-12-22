@@ -218,7 +218,7 @@ def cost_left_out(chosen: dict, read_link) -> bool | None:
     comparison ran on, or None; it is called for an older pick only."""
     try:
         return _cost_left_out(chosen, read_link)
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
         return None
 
 
