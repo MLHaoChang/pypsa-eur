@@ -95,8 +95,8 @@ _BUNDLE_FILES = PC.names(PC.BUNDLE, group=PC.SIDECAR)
 _FORK_SKIPPED_FILES = frozenset(f for f in _BUNDLE_FILES if PC.FORK not in PC.entry(f).carried_by)
 
 # The campus electrical study's files under `campus_electrical/` (plan C9):
-# exported and imported with the bundle, each only when it exists; not copied
-# by Save-As, snapshots or forks.
+# exported and imported with the bundle, each only when it exists. Save-As and
+# a scenario copy the study through `services.campus_copy`; snapshots do not.
 _BUNDLE_CAMPUS_FILES = PC.names(PC.BUNDLE, group=PC.CAMPUS)
 
 # Per-project folders every project-to-project transition carries (Save-As,
@@ -2914,7 +2914,7 @@ def _carry_sidecars_on_move(
     db=None,
     user=None,
     force: bool = False,
-) -> None:
+) -> str | None:
     """
     Carry a project's sidecars when a save's TARGET differs from its binding.
 
@@ -2937,6 +2937,10 @@ def _carry_sidecars_on_move(
       because the save has already written the correct ones. Before this loop
       only chat and uploads travelled, so Save-As, Save-a-Copy and the Clone
       wizard silently lost `layout.json`.
+
+    * The grid study under `campus_electrical/`: copied as one set
+      (`services.campus_copy`). Returns a sentence for the user when it was
+      not copied, else None.
 
     Callers: `_save_context` only. `create_scenario` copies the bundle tuples
     directly and never calls this.
@@ -3028,6 +3032,14 @@ def _carry_sidecars_on_move(
                 shutil.copy2(src_file, dest / fname)
             except OSError:
                 logger.exception("save: sidecar copy %s (%s → %s) failed", fname, loaded, name)
+
+        from services.campus_copy import GridStudyNotCopied, copy_grid_study
+
+        try:
+            copy_grid_study(src_dir, dest, op=PC.SAVE_AS)
+        except GridStudyNotCopied as exc:
+            return str(exc)
+    return None
 
 
 
@@ -3698,7 +3710,7 @@ def _write_context(
 
         chat_service.discard_overwritten_chat(ctx, dest)
 
-    _carry_sidecars_on_move(
+    grid_study_warning = _carry_sidecars_on_move(
         ctx, loaded=loaded, name=name, rebind=rebind,
         dest=dest, db=db, user=user, force=force,
     )
@@ -3737,6 +3749,7 @@ def _write_context(
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
         **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
+        **({"grid_study_warning": grid_study_warning} if grid_study_warning else {}),
     }
 
 
@@ -4697,6 +4710,17 @@ def _copy_scenario_db(db, user, base: str, req: CreateScenarioRequest) -> Projec
         _copy_bundle_dirs(base_dir, child_dir)
         from services import gridspine_service
         gridspine_service.clear_dispatch_source_in_dir(child_dir)
+        from services.campus_copy import GridStudyNotCopied, copy_grid_study
+
+        try:
+            copy_grid_study(base_dir, child_dir, op=PC.FORK)
+        except GridStudyNotCopied as exc:
+            raise HTTPException(409, {
+                "error_kind": "grid_study_not_copied",
+                "message": "The scenario was not created: a grid study is running on this project. "
+                           "Create it again when the study has finished." if exc.busy else
+                           "The scenario was not created: the project's grid study could not be copied. Try again.",
+            }) from exc
         # The conversation travels with the branch, which is what
         # `SAVE_LINEAGE_SCENARIO_COPY` documents for the legacy path — this
         # one carried the bundle and left the history behind, so a scenario

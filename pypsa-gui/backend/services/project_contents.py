@@ -140,10 +140,16 @@ TABLE: tuple[Entry, ...] = (
     ),
     *(_importer(p) for p in IMPORTER_SIDECARS),
     _f("import_report.json", _ALL, "what a model import read, mapped and assumed"),
-    # The campus electrical study (plan C9): bundle only. The grid-code
-    # documents and drafts stay with their licensee.
+    # The campus electrical study (plan C9). A bundle carries the named files; Save As and a scenario carry
+    # these outside `run/`, and both run folders below (E7-05, `services.campus_copy`). A snapshot carries none.
+    # The grid-code documents and drafts stay with their licensee, so an uploaded grid code does too.
     *(
-        _f(f"campus_electrical/{p}", {BUNDLE}, "campus electrical study", group=CAMPUS)
+        _f(
+            f"campus_electrical/{p}",
+            {BUNDLE} if p.startswith("run/") else {BUNDLE, SAVE_AS, FORK},
+            "campus electrical study",
+            group=CAMPUS,
+        )
         for p in (
             "campus_input.yaml",
             # DC 14 S3: the layout the campus file was drafted from, and the
@@ -157,8 +163,7 @@ TABLE: tuple[Entry, ...] = (
             "run/campus_compliance_invested.csv",
             "run/campus_invest_scope.json",
             "island_study.json",
-            # The project's grid code (GRID-04). Bundle only like the rest of the campus study: a fork,
-            # Save-As or snapshot falls back to the last run or the default until campus files travel there.
+            # The project's grid code (GRID-04).
             "grid_code.json",
             # The background harmonics measurement the user uploaded, and its record (grid-compliance 29).
             "background/measurement.csv",
@@ -169,6 +174,40 @@ TABLE: tuple[Entry, ...] = (
             "contingency_list/tso.conmap.csv",
             "contingency_list/meta.json",
         )
+    ),
+    _f(
+        "campus_electrical/settings.json",
+        {SAVE_AS, FORK},
+        "the last grid run's settings (N-1, margin, grid code), which the next run starts from",
+        group=CAMPUS,
+    ),
+    _f(
+        "campus_electrical/draft_notes.json",
+        {SAVE_AS, FORK},
+        "what drafting the campus file left out, shown beside it",
+        group=CAMPUS,
+    ),
+    *(
+        Entry(
+            f"campus_electrical/{d}",
+            DIR,
+            CAMPUS,
+            frozenset({SAVE_AS, FORK}),
+            "a grid run's results, whole, so that the copy can tell whether they are current (E7-05)",
+            skip={
+                op: (
+                    "psse",
+                    "powerfactory",
+                    "psse_status.json",
+                    "powerfactory_status.json",
+                    "compliance",
+                    "judgment_source.json",
+                    ".emt_results",
+                )
+                for op in (SAVE_AS, FORK)
+            },
+        )
+        for d in ("run", "run_milp")
     ),
     Entry("uploads", DIR, FOLDER, _ALL, "chat uploads"),
     Entry("reports", DIR, FOLDER, _ALL, "study reports"),
@@ -253,8 +292,6 @@ NOT_CARRIED: dict[str, str] = {
     "psse_status.json": "campus: derived on every run (the PSS/E bundle outcome)",
     "powerfactory_status.json": "campus: derived on every run (the PowerFactory bundle outcome)",
     "judgment_source.json": "campus: which EMT bundle a run's judgment came from; stays with that judgment",
-    "draft_notes.json": "campus: a grid-code draft stays with its licensee",
-    "settings.json": "campus: per-install settings",
     "gfm_applied.json": "campus island tuning: derived from island_config.json",
     "market_prices.json": "the ENTSO-E zone pick: a copy decides again from the site pin",
 }

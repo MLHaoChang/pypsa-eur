@@ -1160,6 +1160,8 @@ export interface ResultsSummary {
 export interface SaveResult {
   saved: string; path: string
   ts_columns_saved: number; bus_count: number; snapshot_count: number
+  /** Save As / Save a Copy only: why the copy has no grid study, a sentence for the user. */
+  grid_study_warning?: string
 }
 export interface BundleImportResult {
   imported: string; summary: ImportSummary

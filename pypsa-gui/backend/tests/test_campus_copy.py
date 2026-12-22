@@ -1,0 +1,543 @@
+"""Save As, Save a Copy and a new scenario carry the grid study (engine check E7-05).
+
+One data-centre project is solved and its grid run buys equipment, once for the module's long test; the folder
+tests need no solve."""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import time
+
+import openpyxl
+import pytest
+
+from services import campus_copy as CC
+from services import campus_electrical_service as ce
+from services import project_contents as PC
+from tests.test_campus_electrical_milp_job import FakeEngine
+
+pytestmark = pytest.mark.skipif(
+    not ce.CAMPUS_AVAILABLE, reason="gridspine is not in this build"
+)
+
+FILES = {
+    "campus_input.yaml": "campus: {}\n",
+    "campus_assets.yaml": "a: 1\n",
+    "settings.json": '{"margin": 0.3, "profile": "my_code"}',
+    "draft_notes.json": "[]",
+    "grid_code.json": '{"profile": "my_code"}',
+    "background/measurement.csv": "order\n5\n",
+    "run/campus_investment.csv": "need\nx\n",
+    "run/campus_hourly.csv": "a\n1\n",
+    "run/island_unit_hourly.csv": "a\n1\n",
+    "run_milp/campus_investment.csv": "need\ny\n",
+}
+LEFT = {
+    "grid_codes/my_code.yaml": "title: Mine\n",
+    "grid_codes/documents/x.pdf": "%PDF",
+    "run/psse/DC_p2030_h1/case.raw": "raw",
+    "run/powerfactory/DC_p2030_h1/x.dgs": "dgs",
+    "run/compliance/judgment.json": "{}",
+    "run/judgment_source.json": "{}",
+}
+
+
+def _write(root, files, network=b"net"):
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "network.nc").write_bytes(network)
+    for rel, text in files.items():
+        path = root / "campus_electrical" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def _tree(root) -> dict:
+    d = root / "campus_electrical"
+    return {
+        str(p.relative_to(d)): p.read_text()
+        for p in sorted(d.rglob("*"))
+        if p.is_file()
+    }
+
+
+def _no_leftovers(root):
+    assert not [p.name for p in root.iterdir() if p.name.startswith(".")]
+
+
+@pytest.mark.parametrize("op", [PC.SAVE_AS, PC.FORK])
+def test_the_copy_holds_the_study_and_not_the_licensed_or_hand_off_files(tmp_path, op):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, {**FILES, **LEFT})
+    _write(b, {})
+    CC.copy_grid_study(a, b, op=op)
+    assert _tree(b) == FILES
+    _no_leftovers(b)
+
+
+def test_a_snapshot_carries_none_of_it():
+    assert PC.entries(PC.SNAPSHOT, group=PC.CAMPUS) == ()
+
+
+@pytest.mark.parametrize("source", [{}, {"campus_input.yaml": "new"}])
+def test_a_project_copied_over_keeps_nothing_of_its_own_study_but_its_licensed_files(
+    tmp_path, source
+):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, source)
+    _write(b, {**FILES, **LEFT})
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    kept = {k: v for k, v in LEFT.items() if k.startswith("grid_codes/")}
+    assert _tree(b) == {**source, **kept}
+
+
+@pytest.mark.parametrize("busy", ["a", "b"])
+def test_nothing_is_copied_while_a_grid_run_holds_either_project(tmp_path, busy):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    _write(b, {"run/campus_investment.csv": "own"})
+    with ce._lock(tmp_path / busy / "campus_electrical" / "run"):
+        with pytest.raises(CC.GridStudyNotCopied) as exc:
+            CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert exc.value.busy
+    # The source's run: the copy holds neither study. The destination's own: it is left to finish.
+    assert _tree(b) == ({} if busy == "a" else {"run/campus_investment.csv": "own"})
+    for root in (a, b):
+        assert not ce._lock(root / "campus_electrical" / "run").locked()
+    _no_leftovers(b)
+
+
+def test_nothing_is_copied_while_a_joint_optimisation_runs(tmp_path, monkeypatch):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    _write(b, {})
+    monkeypatch.setitem(
+        ce._MILP_JOBS,
+        str(a / "campus_electrical"),
+        {"state": "running", "thread": None},
+    )
+    with pytest.raises(CC.GridStudyNotCopied):
+        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == {}
+
+
+@pytest.mark.parametrize("step", ["copytree", "place"])
+def test_a_copy_that_fails_part_way_leaves_nothing_of_either_study(
+    tmp_path, monkeypatch, step
+):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    _write(b, {"run/campus_investment.csv": "old", "campus_input.yaml": "old"})
+    if step == "copytree":
+        real = shutil.copytree
+
+        def fail(src, *args, **kw):
+            if src.name == "run_milp":
+                raise OSError("disk full")
+            return real(src, *args, **kw)
+
+        monkeypatch.setattr(CC.shutil, "copytree", fail)
+    else:
+        real_replace = CC.os.replace
+
+        def fail(src, dst):
+            if ".new-" in str(src) and str(src).endswith("run_milp"):
+                raise OSError("disk full")
+            return real_replace(src, dst)
+
+        monkeypatch.setattr(CC.os, "replace", fail)
+    with pytest.raises(CC.GridStudyNotCopied) as exc:
+        CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert not exc.value.busy and _tree(b) == {}
+    monkeypatch.undo()
+    _no_leftovers(b)
+
+
+def _net(path, name="one", load=10.0, objective=1.0):
+    import pypsa
+
+    n = pypsa.Network(name=name)
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=load)
+    n.meta["objective"] = objective
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_netcdf(str(path))
+    return ce._sha256_file(path)
+
+
+@pytest.mark.parametrize(
+    "other, same",
+    [({"name": "two"}, True), ({"load": 11.0}, False), ({"objective": 2.0}, False)],
+)
+def test_two_network_files_are_the_same_when_only_the_name_differs(
+    tmp_path, other, same
+):
+    a, b = tmp_path / "a.nc", tmp_path / "b.nc"
+    assert _net(a) != _net(b, **other)
+    assert CC.same_network(a, b) is same
+    shutil.copy(a, b)
+    assert CC.same_network(a, b) is True
+
+
+def test_two_network_files_with_other_tables_are_not_the_same(tmp_path):
+    import pypsa
+
+    a, b = tmp_path / "a.nc", tmp_path / "b.nc"
+    _net(a)
+    n = pypsa.Network(str(a))
+    n.add("Generator", "g", bus="b")
+    n.export_to_netcdf(str(b))
+    assert CC.same_network(a, b) is False and CC.same_network(b, a) is False
+
+
+@pytest.mark.parametrize(
+    "ran_on, copied, current",
+    [
+        ("source", {"name": "two"}, True),  # a Save As
+        (
+            "source",
+            {"load": 11.0},
+            False,
+        ),  # a Save As with an edit the source was not saved with
+        ("older", {"name": "two"}, False),  # a study already out of date in the source
+    ],
+)
+def test_the_copied_run_is_current_only_when_it_was_and_the_network_is_the_same(
+    tmp_path, ran_on, copied, current
+):
+    a, b = tmp_path / "a", tmp_path / "b"
+    source = _net(a / "network.nc")
+    now = _net(b / "network.nc", **copied)
+    ran = source if ran_on == "source" else "0" * 64
+    manifest = json.dumps(
+        {"network_path": str(a / "network.nc"), "network_sha256": ran, "units": 3}
+    )
+    own = json.dumps(
+        {"network_path": str(a / "network.nc"), "network_sha256": "1" * 64}
+    )
+    for rel, text in {
+        "run/campus_manifest.json": manifest,
+        "run_milp/campus_manifest.json": manifest,
+    }.items():
+        (a / "campus_electrical" / rel).parent.mkdir(parents=True)
+        (a / "campus_electrical" / rel).write_text(text)
+    was = ce._sha256_file(a / "campus_electrical/run/campus_manifest.json")
+    basis = a / "campus_electrical/run_milp" / ce.MILP_BASIS_FILE
+    basis.write_text(
+        json.dumps(
+            {"settings": {}, "inputs": {ce.cs.CAMPUS_MANIFEST: was, "campus.yaml": "x"}}
+        )
+    )
+
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    d = b / "campus_electrical"
+    for run in ("run", "run_milp"):
+        got = json.loads((d / run / "campus_manifest.json").read_text())
+        assert got == {
+            "network_path": str(b / "network.nc"),
+            "network_sha256": now if current else ran,
+            "units": 3,
+        }
+    inputs = json.loads((d / "run_milp" / ce.MILP_BASIS_FILE).read_text())["inputs"]
+    assert inputs == {
+        ce.cs.CAMPUS_MANIFEST: ce._sha256_file(d / "run/campus_manifest.json"),
+        "campus.yaml": "x",
+    }
+    for name in ("psse_status.json", "powerfactory_status.json"):
+        assert json.loads((d / "run" / name).read_text()) == {
+            "skipped": CC.BUNDLES_LEFT
+        }
+
+    # A joint optimisation made from another run stays out of date; one of another network keeps its record.
+    (a / "campus_electrical/run_milp/campus_manifest.json").write_text(own)
+    basis.write_text(
+        json.dumps({"settings": {}, "inputs": {ce.cs.CAMPUS_MANIFEST: "other"}})
+    )
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert json.loads((d / "run_milp" / ce.MILP_BASIS_FILE).read_text())["inputs"] == {
+        ce.cs.CAMPUS_MANIFEST: "other"
+    }
+    assert (
+        json.loads((d / "run_milp/campus_manifest.json").read_text())["network_sha256"]
+        == "1" * 64
+    )
+
+
+# ── through the app ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def studied(client, api_project, project_storage_dir):
+    """A saved project, open, with a grid study's files in its folder."""
+    name = api_project("grid study base")
+    _ok(client.get(f"/api/projects/{name}"))
+    nc = (project_storage_dir(name) / "network.nc").read_bytes()
+    _write(project_storage_dir(name), {**FILES, **LEFT}, network=nc)
+    return name
+
+
+def test_save_as_says_when_a_running_grid_study_was_not_copied(
+    client, studied, project_storage_dir
+):
+    d = project_storage_dir(studied) / "campus_electrical"
+    with ce._lock(d / "run"):
+        got = _save(client, "grid study copy", rebind=False)
+    assert got["grid_study_warning"] == CC.BUSY
+    assert not _tree(project_storage_dir("grid study copy"))
+    assert "grid_study_warning" not in _save(client, "grid study copy", rebind=False)
+    assert _tree(project_storage_dir("grid study copy")) == FILES
+
+
+@pytest.mark.parametrize("why", ["busy", "failed"])
+def test_a_scenario_is_refused_whole_when_the_grid_study_cannot_be_copied(
+    client, studied, project_storage_dir, monkeypatch, why
+):
+    lock = ce._lock(project_storage_dir(studied) / "campus_electrical" / "run")
+    if why == "busy":
+        lock.acquire()
+    else:
+        monkeypatch.setattr(
+            CC, "_bind", lambda *a: (_ for _ in ()).throw(OSError("disk full"))
+        )
+    try:
+        r = client.post(
+            f"/api/projects/{studied}/scenarios", json={"name": "grid study scenario"}
+        )
+    finally:
+        if why == "busy":
+            lock.release()
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "grid_study_not_copied"
+    )
+    assert ("is running" in r.json()["detail"]["message"]) is (why == "busy")
+    assert "grid study scenario" not in [
+        p["name"] for p in _ok(client.get("/api/projects/"))
+    ]
+
+
+def test_a_copy_names_the_uploaded_grid_code_it_does_not_have(
+    client, studied, project_storage_dir
+):
+    """The document stays with its licensee: the copy says which code is missing and never takes the default."""
+    from services import grid_code_setting as gcs
+
+    _ok(client.post(f"/api/projects/{studied}/scenarios", json={"name": "set"}))
+    child = project_storage_dir("set")
+    got = gcs.resolve_dir(child)
+    assert (got["id"], got["source"], got["missing"]) == ("my_code", "set", True)
+    # The code only the last run was held to is missing the same way.
+    (child / "campus_electrical" / "grid_code.json").unlink()
+    got = gcs.resolve_dir(child)
+    assert (got["id"], got["source"], got["missing"]) == ("my_code", "last_run", True)
+
+
+def test_a_decision_studys_options_take_no_grid_study(tmp_path):
+    """They write another network or other assumptions, so the base's equipment is not theirs."""
+    from services.study import forks
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    _write(a, FILES)
+    b.mkdir()
+    forks._copy_walk(a, b)
+    assert (b / "network.nc").is_file() and not (b / "campus_electrical").exists()
+
+
+# ── a real grid run ──────────────────────────────────────────────────────────
+
+
+def _ok(r):
+    assert r.status_code < 300, r.text[:400]
+    return r.json()
+
+
+def _until(read, done, timeout=600.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if done(got := read()):
+            return got
+        time.sleep(0.3)
+    raise AssertionError(f"timed out on {got}")
+
+
+def _job(client, job):
+    got = _until(
+        lambda: next(
+            j
+            for j in _ok(client.get("/api/simulation/queue"))["jobs"]
+            if j["id"] == job["id"]
+        ),
+        lambda j: j["status"] in ("completed", "failed", "aborted", "interrupted"),
+    )
+    assert got["status"] == "completed", got
+
+
+def _save(client, name, **params):
+    return _ok(
+        client.post(
+            f"/api/projects/{name}", params={"force": True, "rebind": True, **params}
+        )
+    )
+
+
+def _assets(client, name):
+    got = _ok(client.get(f"/api/campus-electrical/{name}/owner-assets"))
+    return {k: got[k] for k in ("assets", "source_hash", "stale", "study_method")}
+
+
+def _state(client, name):
+    got = _ok(client.get(f"/api/campus-electrical/{name}"))
+    for key in ("run_job", "hub_cost_reason"):
+        got.pop(key)
+    got["milp"].pop("status")
+    return got
+
+
+def _case(client):
+    _ok(client.post("/api/results/investment_case", json={}))
+    got = _until(
+        lambda: client.get("/api/results/investment_case").json(),
+        lambda b: b.get("status") != "running",
+    )
+    assert got["status"] == "done", got
+    book = openpyxl.load_workbook(
+        io.BytesIO(client.get("/api/results/investment_case/export.xlsx").content),
+        data_only=True,
+    )
+    head, *rows = book["CashflowLines"].iter_rows(values_only=True)
+    return sorted(
+        (
+            r[head.index("year")],
+            r[head.index("value_stream")],
+            round(r[head.index("amount")], 2),
+        )
+        for r in rows
+    )
+
+
+def _solve_edit(client, name):
+    row = next(
+        x for x in _ok(client.get("/api/network/loads")) if x["name"] == "it_load"
+    )
+    _ok(
+        client.put(
+            "/api/network/loads/it_load",
+            json={**row, "p_set": float(row["p_set"]) * 1.1},
+        )
+    )
+
+
+@pytest.mark.live_solve
+@pytest.mark.slow
+def test_a_copy_counts_the_same_equipment_and_knows_when_it_is_out_of_date(
+    client, project_storage_dir, monkeypatch
+):
+    base = "Copied data centre"
+    _ok(client.post("/api/projects/from_template/eh_datacenter", params={"name": base}))
+    _ok(
+        client.put(
+            f"/api/projects/{base}/site-anchor",
+            json={
+                "anchor": {
+                    "lat": 52.0,
+                    "lng": 8.0,
+                    "confirmed": True,
+                    "source": "manual",
+                },
+                "expected_revision": 0,
+            },
+        )
+    )
+    _save(client, base)
+    before = _ok(
+        client.post(
+            f"/api/projects/{base}/snapshots", json={"label": "before the solve"}
+        )
+    )
+    _job(client, _ok(client.post("/api/simulation/queue", json={"project_id": base})))
+    _save(client, base)
+    api = f"/api/campus-electrical/{base}"
+    _ok(client.post(f"{api}/draft", json={"overwrite": True}))
+    _job(
+        client,
+        _ok(client.post(f"{api}/run", json={"k": 1, "invest": True, "margin": 0.25})),
+    )
+
+    def scenario(name):
+        _ok(client.post(f"/api/projects/{base}/scenarios", json={"name": name}))
+
+    def open_(name):
+        _ok(client.get(f"/api/projects/{name}"))
+
+    def check(tag, method):
+        """Both copies, unchanged: the whole state of the study is the original's."""
+        original, state = _assets(client, base), _state(client, base)
+        case = _case(client)
+        _save(client, base)
+        assert (
+            original["assets"]
+            and original["stale"] is False
+            and original["study_method"] == method
+        )
+        assert "grid_study_warning" not in _save(client, f"{tag} save as")
+        open_(base)
+        scenario(f"{tag} scenario")
+        for copy in (f"{tag} save as", f"{tag} scenario"):
+            assert _assets(client, copy) == original, copy
+            assert _state(client, copy) == state, copy
+            assert state["settings"]["margin"] == 0.25
+            # The kept report is current, and the case made again in the copy has the same cash flows.
+            open_(copy)
+            assert (
+                _ok(client.get("/api/results/investment_case"))["report"]["stale"]
+                is False
+            ), copy
+            assert _case(client) == case, copy
+
+    check("least", "least_cost")
+
+    # The network changed in the copy: the study reads out of date there, and still current in the original.
+    open_("least save as")
+    _solve_edit(client, "least save as")
+    _save(client, "least save as")
+    assert _assets(client, "least save as")["stale"] is True
+    assert _assets(client, base)["stale"] is False
+
+    # Save As with an edit the original was never saved with: out of date from the start.
+    open_(base)
+    _solve_edit(client, base)
+    _save(client, "unsaved edit")
+    assert _assets(client, "unsaved edit")["stale"] is True
+
+    # The campus file changed in the scenario: out of date.
+    d = project_storage_dir("least scenario") / "campus_electrical" / ce.CAMPUS_FILE
+    d.write_text(d.read_text().replace("f_hz: 50", "f_hz: 60"))
+    assert _assets(client, "least scenario")["stale"] is True
+
+    # With a joint optimisation of its own, the copy counts that one.
+    open_(base)
+    engine = FakeEngine(
+        iterations=2
+    )  # a point of its own, one euro cheaper; the real MILP takes minutes
+    engine.step.release()
+    monkeypatch.setattr(ce, "_milp_engine", engine)
+    _ok(client.post(f"{api}/milp", json={"k": 1, "invest": True, "margin": 0.25}))
+    done = _until(
+        lambda: _ok(client.get(api))["milp"]["status"],
+        lambda s: s and s["state"] != "running",
+    )
+    assert done["state"] == "done", done
+    check("joint", "milp")
+
+    # A snapshot carries no grid study: an older version restored has another network than the study read, so the
+    # study is out of date. One that is out of date in the original is so in its copies.
+    open_(base)
+    _ok(client.post(f"/api/projects/{base}/snapshots/{before['id']}/restore"))
+    open_(base)
+    assert _assets(client, base)["stale"] is True
+    _save(client, "late save as")
+    open_(base)
+    scenario("late scenario")
+    for copy in ("late save as", "late scenario"):
+        assert _assets(client, copy)["stale"] is True, copy
