@@ -111,16 +111,17 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
         <Kpi testId="hub-plant-irr" label={IRR_POST} value="" state={tile?.state === 'unavailable' ? 'unavailable' : 'not_run'} />
       </>)
     }
+    // A blocker's reason stands in the run panel below, once (as the study headline does).
     return (<>
       <Kpi testId="hub-plant-npv" label={figureName(npv.id)}
         value={npv.value != null ? signedMoney(npv.value, icCurrency) : '—'} state={npv.value != null ? 'ready' : 'unavailable'}
         basis={npv.id === 'project_npv' ? figureBasis('project_npv') : NO_TAX_PACK_BASIS}
-        reason={npv.value != null ? undefined
+        reason={npv.value != null || icRun.blocker ? undefined
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />
       <Kpi testId="hub-plant-irr" label={irr.label}
         value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
-        reason={irr.value != null ? undefined
+        reason={irr.value != null || icRun.blocker ? undefined
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}

@@ -396,6 +396,20 @@ describe('Guided Results on a plant with no load', () => {
     expect(screen.getByTestId('hub-plant-equity-npv').textContent).not.toContain('€')
   })
 
+  it('a refused case: the checklist says what to enter, the figures do not repeat it', async () => {
+    const said = 'Currency year: enter 2030 or earlier. 2031 is after the case\'s base year, 2030.'
+    vi.mocked(financeApi.getInvestmentCase).mockResolvedValue({ ...IC_DONE, status: 'refused',
+      error_code: 'money_year_after_base_year:2031:2030', error: said } as never)
+    vi.mocked(financeApi.getReport).mockResolvedValue({ created_at: 1, npv_at_wacc: null, sections: { project: {
+      status: 'not_established', note: `refused:money_year_after_base_year:2031:2030 (${said})`, payload: {} } } } as never)
+    mount()
+    await waitFor(() => expect(screen.getByTestId('ic-needs').textContent).toContain(said))
+    for (const id of ['hub-plant-npv', 'hub-plant-irr']) {
+      expect(screen.getByTestId(id).getAttribute('data-state')).toBe('unavailable')
+      expect(screen.getByTestId(id).textContent).not.toMatch(/refused|Currency year/)
+    }
+  })
+
   it('a refusal before the case can run comes back as its needs, at once (GK B3 P5)', async () => {
     const refusal = Object.assign(new Error('409'), { response: { status: 409, data: { detail: {
       code: 'not_solved', message: 'solve the network first', needs: ['not_solved'] } } } })
