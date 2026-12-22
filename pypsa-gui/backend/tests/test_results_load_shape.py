@@ -16,7 +16,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from services.adequacy.energization import apply_energization
+from services.adequacy.energization import apply_energization, wrap_lp
 from services.results.load_shape import _limit_words, import_limit, load_shape
 from tests.golden import fixture as gf
 
@@ -160,6 +160,71 @@ def test_a_week_is_flagged_against_its_own_hours_limits():
         w = load_shape(n, week=week)["week"]
         assert w["flag_basis"] == [f"grid import at the connection's limit of {mw} MW, below its size of {size:g} MW"]
         assert len(w["flagged"]) == 24 * 7
+
+
+def _tie(idx, load, schedule=None, pu=1.0, periods=None, **link):
+    """A grid connection of 40 MW into a site with dearer power of its own, solved with its schedule."""
+    n = pypsa.Network(snapshots=idx)
+    if periods:
+        n.investment_periods = periods
+    n.add("Bus", ["site", "grid"])
+    n.add("Carrier", "grid")
+    n.add("Generator", "grid_supply", bus="grid", carrier="grid", p_nom=100, marginal_cost=50)
+    n.add("Generator", "own", bus="site", p_nom=100, marginal_cost=90)
+    n.add("Link", "tie", bus0="grid", bus1="site", eh_role="grid_import",
+          p_max_pu=pd.Series(pu, index=idx), **{"p_nom": 40, **link})
+    n.add("Load", "demand", bus="site", p_set=pd.Series(load, index=idx))
+    if schedule is not None:
+        n.links_t["eh_energization_mw"] = pd.DataFrame({"tie": np.broadcast_to(schedule, len(idx))}, index=idx)
+    undo = apply_energization(n)
+    status, _ = n.optimize(solver_name="highs", extra_functionality=wrap_lp(n, None),
+                           multi_investment_periods=bool(periods))
+    undo()
+    assert status == "ok"
+    return n
+
+
+@pytest.mark.parametrize(("schedule", "words"), [
+    (None, "grid import at 40 MW connection"),
+    (30.0, "grid import at the connection's limit of 30 MW, below its size of 40 MW")])
+def test_the_week_reads_the_solved_size_of_a_connection_the_solve_sizes(schedule, words):
+    """Entered at 10 MW, sized to 40 MW: the limit is not the entered size."""
+    n = _tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 60.0], schedule,
+             p_nom=10, p_nom_extendable=True, p_nom_min=40, p_nom_max=40)
+    week = load_shape(n)["week"]
+    assert week["flagged"] == [1] and week["flag_basis"] == [words]
+
+
+@pytest.mark.parametrize(("schedule", "pu"), [(None, [1.0, 1.0, 0.5, 0.5]), ([40.0, 40.0, 20.0, 20.0], 1.0)])
+def test_each_period_is_flagged_against_its_own_limits(schedule, pu):
+    """20 MW is at the limit in 2040 only."""
+    idx = pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-03-04", periods=2, freq="h")],
+                                     names=["period", "timestep"])
+    n = _tie(idx, [5.0, 20.0, 5.0, 20.0], schedule, pu, periods=[2030, 2040])
+    for period, flagged, mw in ((2030, [], "40 MW connection"),
+                                (2040, [1], "the connection's limit of 20 MW, below its size of 40 MW")):
+        week = load_shape(n, period=period)["week"]
+        assert week["flagged"] == flagged and week["flag_basis"] == [f"grid import at {mw}"], period
+
+
+def test_the_second_week_flags_only_the_hours_at_its_own_limit():
+    """4 MW is above the first week's limit and has room in the second."""
+    hours = 24 * 7
+    n = _tie(pd.date_range("2030-03-04", periods=2 * hours, freq="h"), [4.0] * (2 * hours - 1) + [12.0],
+             np.repeat([3.0, 6.0], hours))
+    assert load_shape(n, week=0)["week"]["flagged"] == list(range(hours))
+    assert load_shape(n, week=1)["week"]["flagged"] == [hours - 1]
+
+
+def test_an_hour_closed_by_the_schedule_is_not_at_the_limit():
+    week = load_shape(_tie(pd.date_range("2030-03-04", periods=2, freq="h"), [20.0, 20.0], [0.0, 10.0]))["week"]
+    assert week["flagged"] == [1]
+
+
+def test_a_negative_schedule_value_takes_nothing_off_another_connections_limit():
+    links = [{"p_nom_opt": 10.0, "p_max_pu": [1.0, 1.0], "schedule_mw": [-5.0, 4.0]},
+             {"p_nom_opt": 6.0, "p_max_pu": [1.0, 1.0]}]
+    assert import_limit(links, 2).tolist() == [6.0, 10.0]
 
 
 @pytest.mark.parametrize(("limit", "size", "words"), [

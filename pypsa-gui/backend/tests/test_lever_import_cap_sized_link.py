@@ -111,6 +111,30 @@ def test_beside_a_link_the_solve_sizes_a_fixed_link_keeps_its_own_limit():
     assert far["cap_without_effect_mw"] is None and far["exceeds_pack_cap"] is True
 
 
+def test_the_entered_size_of_a_link_the_solve_sizes_is_not_the_connections_rating():
+    n = with_fixed_import(20.0)
+    n.links.loc[LINK, "p_nom"] = 80.0
+    [o] = table(n, (60.0,))
+    assert o["exceeds_pack_cap"] is True
+
+
+def test_a_cap_above_only_one_of_two_largest_sizes_has_an_effect():
+    n = network(None)
+    n.add(
+        "Link",
+        "second",
+        bus0="grid",
+        bus1="site",
+        p_nom_extendable=True,
+        p_nom_max=40.0,
+        capital_cost=CC,
+        eh_role="grid_import",
+    )
+    between, above = table(n, (60.0, 120.0))
+    assert between["cap_without_effect_mw"] is None
+    assert above["cap_without_effect_mw"] == {LINK: 100.0, "second": 40.0}
+
+
 @pytest.mark.parametrize(
     "column,words", [("p_nom_min", "minimum size"), ("p_nom_set", "set capacity")]
 )

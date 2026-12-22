@@ -405,6 +405,43 @@ def test_the_links_own_limit_is_named_where_it_is_below_the_schedule(network):
     assert f["facts"][2]["value"] == 50.0
 
 
+def test_the_limit_named_is_the_one_of_the_worst_hour(network):
+    """Hour 0 is 10 MW beyond the schedule, hour 1 is 20 MW beyond the link's own limit."""
+    link(network, [40.0, 120.0])
+    schedule(network, [30.0, 200.0])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert f["facts"][0]["snapshot"] == str(network.snapshots[1])
+    assert f["facts"][2]["source"] == "p_max_pu * rating"
+
+
+def test_a_schedule_equal_to_the_links_own_limit_leaves_the_own_limit_named(network):
+    link(network, [40.0, 0.0], p_max_pu=0.5, p_nom=60.0)
+    schedule(network, [30.0, 30.0])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert f["facts"][2]["source"] == "p_max_pu * rating"
+
+
+def test_a_high_schedule_does_not_widen_the_tolerance(network):
+    link(network, [101.0, 0.0])
+    schedule(network, [1e9, 1e9])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert f["facts"][4]["value"] == pytest.approx(1e-4)
+
+
+def test_a_link_without_a_schedule_is_not_told_of_one(network):
+    link(network, [120.0, 0.0])
+    (f,) = flagged(
+        evaluate(network, capture=None, schedule_known=True), "branch_overload"
+    )
+    assert "schedule" not in f["basis"]
+
+
 def test_reverse_flow_is_not_limited_by_the_schedule(network):
     link(network, [-80.0, 0.0], p_min_pu=-1.0)
     schedule(network, [30.0, 30.0])
