@@ -49,6 +49,7 @@ New record fields: `search_version`, `standard_needed` (False when no cap is nee
 - **A10** Scale test (100 kW, 100 MW, 10 GW): the same rows too, not only the same end.
 - **A11** Name each old and new test expectation in the PR body. Keep a test for each reason the clamp existed: nothing above the ceiling solved, the ceiling at most once, reported equals solved.
 - **A12** A failed first solve with no answer yet, and both halves failed: neither may end `unreachable`.
+- **A13** (GK A2 (11), 2026-12-22) `infeasible_or_unbounded` in either loop does not prove that no plan exists. Solve once more with HiGHS presolve off, counted in the solves. "Unreachable" only on a clear "infeasible"; otherwise the loop ends as "could not be judged" and names the condition. One test per loop with such an ending, plus one for the clear infeasible case.
 - With #3060 (same files, `cost_reason` on the rows): whoever merges second runs both PRs' loop tests at the trial merge.
 - Reviews: GK, a second pass, UX for the texts and the start row.
 
