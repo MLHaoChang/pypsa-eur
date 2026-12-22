@@ -389,15 +389,14 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   const words = (s: ScopeStatement) => guided
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)
     : s.text
+  // The warnings lead, with how many more there are: the user acts on them, the rest only explains.
+  const rest = shown.findIndex((s, i) => s.id !== 'link_unmarked' && s.id !== 'link_bypassed' && !(i && s.id === 'link_more'))
+  const warnings = rest < 0 ? shown : shown.slice(0, rest)
+  const paragraphs = [[warnings, 'text-warn'], [shown.slice(warnings.length), 'text-muted']] as const
   return (
-    <p className="basis-full text-[11px] text-muted" data-testid={testId}>
-      {shown.map((s, i) => (
-        <span key={i} data-statement={s.id}
-          className={s.id === 'link_unmarked' || s.id === 'link_bypassed' ? 'text-warn' : undefined}>
-          {i > 0 && ' '}{words(s)}
-        </span>
-      ))}
-    </p>
+    <div className="basis-full flex flex-col gap-1 text-[11px]" data-testid={testId}>
+      {paragraphs.map(([part, tone]) => part.length > 0 && <p key={tone} className={tone}>{part.map(words).join(' ')}</p>)}
+    </div>
   )
 }
 

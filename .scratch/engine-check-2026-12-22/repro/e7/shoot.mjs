@@ -60,7 +60,7 @@ try {
     shoot('link-open-expert', 'open', 'light', 'expert', false),
     shoot('link-not-marked-dark', 'unmarked', 'dark', 'expert', false),
     shoot('several-years-with-failure-modes', 'years', 'light', 'expert', true),
-    shoot('most-sentences-guided', 'longest', 'light', 'guided', false),
+    shoot('most-sentences-guided', 'longest', 'dark', 'guided', false),
     shoot('most-sentences-with-failure-modes', 'longest', 'light', 'expert', true),
   ])
   await b.close()
