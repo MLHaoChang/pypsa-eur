@@ -543,9 +543,9 @@ def test_switchgear_is_costed_per_bay_of_the_joint_choice_and_the_pcc_is_a_study
     out = select_assets_milp(spec, table, sel, lib, req, PROFILE, pcc_switchgear=pcc_switchgear)
     a20, a110 = annual(20e3, 40, 0.01), annual(150e3, 40, 0.01)
     pcc = 2 * a110 if pcc_switchgear else 0.0
-    c8_cost = annual(TA[3], 40, 0.01) + annual(CAP[3], 25, 0.02) + (3 + 2) * a20 + pcc
+    c8_cost = annual(TA[3], 40, 0.01) + annual(CAP[3], 25, 0.02) + (3 + 2) * a20 + pcc    # MV1: T_A, cable, bank; MV2: cable, load
     assert out["summary"]["c8_cost"] == pytest.approx(c8_cost)
-    assert out["summary"]["milp_cost"] == pytest.approx(annual(TB[3], 40, 0.01) + (2 + 2) * a20 + pcc)
+    assert out["summary"]["milp_cost"] == pytest.approx(annual(TB[3], 40, 0.01) + (2 + 2) * a20 + pcc)    # MV1: T_B, cable
     inv = out["investment"].set_index("need")
     assert (inv.at["switchgear MV1", "units"], inv.at["switchgear MV2", "units"]) == (2, 2)
     assert ("switchgear PCC" in inv.index) is pcc_switchgear
@@ -554,6 +554,23 @@ def test_switchgear_is_costed_per_bay_of_the_joint_choice_and_the_pcc_is_a_study
         "pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": ParallelRules().scope(),
         "pcc_tap_control": "campus"}
     assert out["scope"]["horizon"]["period_years"] == {2030: 1}                 # plan C14: one period, one year
+
+
+def test_a_unit_that_exists_and_stands_at_zero_has_its_bay(tmp_path):
+    """The case above with ``status`` 1 at 0 MW for the battery, PV and genset: switched off, but there.
+    Its inverters then supply the reactive power, so no bank is bought."""
+    from gridspine.static.campus_invest import _bays, _installed, ever_built
+    from gridspine.static.campus_milp import select_assets_milp
+    spec, table, sel, lib, req = joint_case(tmp_path)
+    table = table.assign(status=1)
+    lib["switchgear"] = [sg("SG20", 20.0, 31.5, 20e3), sg("SG110", 110.0, 31.5, 150e3)]
+    out = select_assets_milp(spec, table, sel, lib, req, PROFILE)
+    inv = out["investment"].set_index("need")
+    assert inv.at["switchgear MV1", "units"] == 4    # T_A, cable, battery, PV
+    assert inv.at["switchgear MV2", "units"] == 3    # cable, load, genset
+    campus = out["spec"]["campus"]
+    campus["compensation"] = [{"bus": "MV1"}]
+    assert _bays(campus, "MV1", ever_built(_installed(table))) == 5    # and a bank
 
 
 def test_bays_a_choice_adds_are_priced_in_the_milp(tmp_path):
@@ -589,7 +606,7 @@ def test_bays_a_choice_adds_are_priced_in_the_milp(tmp_path):
     cmp_ = out["comparison"].set_index("need")
     assert cmp_.at["reactive", "milp_choice"] == "1 x CAP_B"
     assert out["investment"].set_index("need").at["switchgear MV1", "units"] == 3    # T100, cable, bank; no battery or PV in this period
-    want = 1.5e6 * (crf(RATE, 40) + 0.01) + bank(160e3) + (3 + 2) * bay
+    want = 1.5e6 * (crf(RATE, 40) + 0.01) + bank(160e3) + (3 + 2) * bay    # MV2: cable, load
     assert out["summary"]["milp_cost"] == pytest.approx(want)
     assert_judged_rows_pass(out["compliance"])
     # priced right, the MILP never proposes the two small banks: no rejected
