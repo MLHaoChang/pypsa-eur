@@ -37,6 +37,14 @@ def test_only_a_reached_project_without_the_record_is_outdated(rule, monkeypatch
     assert R.outdated(new, None) == ("battery",)
 
 
+def test_without_a_rule_no_stored_plan_is_outdated(monkeypatch):
+    """An old solve (no record) and one from another version (a rule since removed) both stay current."""
+    monkeypatch.setattr(R, "RULES", {})
+    old, other = _net(), _net()
+    other.meta[R.META_KEY] = {"gone": 3}
+    assert R.outdated(old, None) == () and R.outdated(other, None) == ()
+
+
 def test_a_rule_that_cannot_be_read_counts_as_reaching(monkeypatch):
     monkeypatch.setattr(R, "RULES", {"broken": (1, lambda n, cfg: n.nothing_here)})
     n = _net()
