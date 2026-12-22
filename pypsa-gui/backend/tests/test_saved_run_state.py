@@ -719,6 +719,8 @@ def test_a_copy_made_during_a_watched_solve_solves_for_itself():
     n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
     with partial_dispatch.Watch(n) as watch:
         by_deepcopy = n.copy()
+        assert partial_dispatch.nothing_written(n)
+        assert not partial_dispatch.nothing_written(by_deepcopy)
         n.optimize(solver_name="highs")
         watch.complete()
         n.meta.update(dict.fromkeys(partial_dispatch.FINGERPRINTS, "x"))
