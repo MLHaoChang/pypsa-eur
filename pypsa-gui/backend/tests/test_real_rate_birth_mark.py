@@ -16,7 +16,9 @@ MARK = {"born": True}
 
 @pytest.fixture
 def meta(project_storage_dir):
-    return lambda name: json.loads((project_storage_dir(name) / "metadata.json").read_text())
+    return lambda name: json.loads(
+        (project_storage_dir(name) / "metadata.json").read_text()
+    )
 
 
 def make(client, name, tid="eh_microgrid"):
@@ -47,7 +49,9 @@ def save(client, name, **params):
 
 
 @pytest.mark.parametrize("tid", [*NINE, "eh_site"])
-def test_a_project_made_from_a_template_with_an_inflation_is_marked(client, meta, project_storage_dir, tid):
+def test_a_project_made_from_a_template_with_an_inflation_is_marked(
+    client, meta, project_storage_dir, tid
+):
     make(client, "p", tid)
     assert meta("p")["real_rate"] == MARK
     stored = json.loads((project_storage_dir("p") / "solver_config.json").read_text())
@@ -59,8 +63,15 @@ def test_no_inflation_or_the_nominal_basis_gives_no_mark():
     from routers.projects import _real_rate_birth_mark
 
     assert _real_rate_birth_mark(SolverConfig()) == {}
-    assert _real_rate_birth_mark(SolverConfig(inflation_rate=0.02, annuity_rate_basis="nominal")) == {}
-    assert _real_rate_birth_mark(SolverConfig(inflation_rate=0.02)) == {"real_rate": MARK}
+    assert (
+        _real_rate_birth_mark(
+            SolverConfig(inflation_rate=0.02, annuity_rate_basis="nominal")
+        )
+        == {}
+    )
+    assert _real_rate_birth_mark(SolverConfig(inflation_rate=0.02)) == {
+        "real_rate": MARK
+    }
 
 
 def copy_save(client, src):
@@ -87,8 +98,10 @@ def copy_scenario(client, src):
 def copy_bundle(client, src):
     data = client.get(f"/api/projects/{src}/bundle")
     assert data.status_code == 200, data.text
-    r = client.post("/api/projects/import_bundle?name=to",
-                    files={"file": ("p.zip", data.content, "application/zip")})
+    r = client.post(
+        "/api/projects/import_bundle?name=to",
+        files={"file": ("p.zip", data.content, "application/zip")},
+    )
     assert r.status_code == 200, r.text
     return "to"
 
@@ -102,7 +115,14 @@ def copy_restore(client, src):
     return src
 
 
-COPIES = [copy_save, copy_save_as, copy_save_a_copy, copy_scenario, copy_bundle, copy_restore]
+COPIES = [
+    copy_save,
+    copy_save_as,
+    copy_save_a_copy,
+    copy_scenario,
+    copy_bundle,
+    copy_restore,
+]
 
 
 @pytest.mark.parametrize("way", COPIES)
@@ -129,12 +149,16 @@ def test_a_forced_save_as_takes_the_sources_mark(client, born, old, meta):
     assert "real_rate" not in meta("born")
 
 
-def test_a_forced_save_as_over_an_older_project_brings_the_mark(client, old, born, meta):
+def test_a_forced_save_as_over_an_older_project_brings_the_mark(
+    client, old, born, meta
+):
     save(client, "old", force=True, rebind=True)
     assert meta("old")["real_rate"] == MARK
 
 
-def test_a_save_keeps_a_mark_of_another_type_as_it_is(client, born, meta, project_storage_dir):
+def test_a_save_keeps_a_mark_of_another_type_as_it_is(
+    client, born, meta, project_storage_dir
+):
     path = project_storage_dir("born") / "metadata.json"
     path.write_text(json.dumps({**meta("born"), "real_rate": "broken"}))
     save(client, "born")

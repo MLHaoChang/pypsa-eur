@@ -1,11 +1,11 @@
 {
  "tid": "eh_ammonia_staged",
  "issues": [],
- "solve_s": 0.6271350383758545,
+ "solve_s": 31.26386833190918,
  "status": {
-  "status": "failed",
-  "condition": "validation_failed",
-  "objective": null
+  "status": "completed",
+  "condition": "optimal",
+  "objective": 124754840.51873386
  },
  "cfg": {
   "discount_rate": 0.07,
@@ -13,26 +13,66 @@
   "annuity_rate_basis": "real",
   "solver_options": {}
  },
- "objective": null,
+ "objective": 124754840.51873386,
  "sizes": {
-  "links:electrolyser_new_2030": 0.0,
-  "links:electrolyser_new_2035": 0.0,
-  "stores:h2_storage": 0.0,
-  "stores:nh3_tank": 0.0
+  "generators:wind_new_2027": -0.0,
+  "generators:solar_new_2027": -0.0,
+  "generators:wind_new_2030": -0.0,
+  "generators:solar_new_2030": -0.0,
+  "generators:wind_new_2035": -0.0,
+  "generators:solar_new_2035": 1e-06,
+  "links:electrolyser_new_2027": -0.0,
+  "links:electrolyser_new_2030": 18.43673342627208,
+  "links:electrolyser_new_2035": 10.490449261498878,
+  "storage_units:bess_new_2027": -0.0,
+  "storage_units:bess_new_2030": -0.0,
+  "storage_units:bess_new_2035": -0.0,
+  "stores:h2_storage": 22.560337562738514,
+  "stores:nh3_tank": 446.90650566609014
  },
  "build_year": {
+  "generators:wind_new_2027": 2027.0,
+  "generators:solar_new_2027": 2027.0,
+  "generators:wind_new_2030": 2030.0,
+  "generators:solar_new_2030": 2030.0,
+  "generators:wind_new_2035": 2035.0,
+  "generators:solar_new_2035": 2035.0,
+  "links:electrolyser_new_2027": 2027.0,
   "links:electrolyser_new_2030": 2030.0,
   "links:electrolyser_new_2035": 2035.0,
+  "storage_units:bess_new_2027": 2027.0,
+  "storage_units:bess_new_2030": 2030.0,
+  "storage_units:bess_new_2035": 2035.0,
   "stores:h2_storage": 2027.0,
   "stores:nh3_tank": 2027.0
  },
  "overnight": {
+  "generators:wind_new_2027": 1383305.9000000001,
+  "generators:solar_new_2027": 482478.5,
+  "generators:wind_new_2030": 1383305.9000000001,
+  "generators:solar_new_2030": 482478.5,
+  "generators:wind_new_2035": 1383305.9000000001,
+  "generators:solar_new_2035": 482478.5,
+  "links:electrolyser_new_2027": 1886001.9,
   "links:electrolyser_new_2030": 1886001.9,
   "links:electrolyser_new_2035": 1886001.9,
+  "storage_units:bess_new_2027": 973371.9,
+  "storage_units:bess_new_2030": 973371.9,
+  "storage_units:bess_new_2035": 973371.9,
   "stores:h2_storage": 60046.9,
   "stores:nh3_tank": 211.8256
  },
  "unserved_mwh": 0.0,
  "constant": 0.0,
- "lost_load": null
+ "unserved_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "shortfall_h_by_period": {
+  "2027": 0.0,
+  "2030": 0.0,
+  "2035": 0.0
+ },
+ "lost_load": "{'solve_basis': {'discount': {'ref_year': 2027, 'real_rate': 0.0490196078431373, 'factors': {'2027': 3.0, '2030': 4.331309186697936, '2035': 6.8191642719235555}}, 'strategy': 'full'}, 'lost_load_t':                             process_load  nh3_delivery\nperiod timestep                                       \n2027   2030-07-01 00:00:00          -0.0          -0.0\n       2030-07-01 01:00:00          -0.0          -0.0\n       2030-07-01 02:00:00          -0.0          -0.0\n       2030-07-01 03:00:00          -0.0          -0.0\n       2030-07-01 04:00:00          -0.0          -0.0\n...                                  ...           ...\n2035   2030-07-07 19:00:00          -0.0          -0.0\n       2030-07-07 20:00:00          -0.0          -0.0\n       2030-07-07 21:00:00          -0.0          -0.0\n       2030-07-07 22:00:00          -0.0          -0.0\n       2030-07-07 23:00:00          -0.0          -0.0\n\n[504 rows x 2 columns], 'lost_load_total_mwh': 0.0, 'lost_load_cost_eur': 0.0, 'lost_load_load_period_mwh':         process_load  nh3_delivery\nperiod                            \n2027             0.0           0.0\n2030             0.0           0.0\n2035             0.0           0.0, 'lost_load_bus_period_mwh':         hub  nh3\nperiod          \n2027    0.0  0.0\n2030    0.0  0.0\n2035    0.0  0.0, 'shed_hours_electrical': {'total': 0.0, 'by_period': {2027: 0.0, 2030: 0.0, 2035: 0.0}}, 'voll_eur_per_mwh': 5000.0}"
 }

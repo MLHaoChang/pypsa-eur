@@ -351,6 +351,12 @@ export function openVollField(from?: string): void {
   }, false, from)
 }
 
+/** The finance inputs (section 7) from the investment case, without a mode flip; Back returns there. */
+export function openFinanceInputs(): void {
+  const guided = useUIStore.getState().uiMode === 'guided'
+  withReturn(null, () => (guided ? openSectionInGuided : openSectionInExpert)('commercial'), false, 'Investment case')
+}
+
 /** The Rates form's inflation field (`data-field`). */
 export const INFLATION_FIELD = 'inflation_rate'
 

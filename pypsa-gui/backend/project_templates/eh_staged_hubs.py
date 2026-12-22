@@ -793,7 +793,7 @@ def _mg_meta(T, planning=None) -> dict:
              "note": _measured("measured 2026-12-22 on this plan, sized at the real rate: battery 6 (existing) + "
                      "6.39 / 6.39 / 2.65 MW built in 2027 / 2030 / 2035, demo pre-tax NPV "
                      "+37.6 M EUR; checked 2026-11-13 on the sizes of that date (6.08 / 6.08 / "
-                     "3.27 MW) with the retuned grid-forming settings (study-harness 40): no "
+                     "3.27 MW) with the retuned grid-forming settings: no "
                      "island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},

@@ -399,7 +399,7 @@ def evaluate(
             result_df=rdf0,
             lost_load=ctx.solver_state.get("last_lost_load"),
         )
-        rate_in_force(getattr(cfg0, "discount_rate", None))      # a null is refused
+        rate_in_force(getattr(cfg0, "discount_rate", None))  # a null is refused
         rate = rates_in_force(cfg0)
         step = capex_step if d.key == "capex" else opex_step
         detail["assets"] = step(n, owned, 1.0 + delta, rate)

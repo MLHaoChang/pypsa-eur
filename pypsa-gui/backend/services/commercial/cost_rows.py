@@ -266,6 +266,9 @@ def commercial_cost_terms(n, commercial: dict | None, *, years=None) -> dict:
                 items.append(("ppa_settlement", None if period is None else int(period), 0.0,
                               float(v)))
             block["ppa_settlement"] = weighted("ppa_settlement")
+            if ppa.get("inflation") and isinstance(n.snapshots, pd.MultiIndex):
+                # The amount as the objective charged it, not the invoice (REAL-RATE-1).
+                block["ppa_settlement_money_year"] = int(n.snapshots.get_level_values(0)[0])
         if ppa.get("hash") != (_lp.ppa_dispatch_hash(cfg_now, _H.version_of(ppa))
                                if cfg_now is not None else None):
             drifted()

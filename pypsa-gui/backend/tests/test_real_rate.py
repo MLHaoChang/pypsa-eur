@@ -27,8 +27,17 @@ from services.solver import periodized_costs as PC  # noqa: E402
 from services.solver_service import SolverConfig  # noqa: E402
 
 REAL = 1.07 / 1.02 - 1
-NINE = ("eh_ammonia_staged", "eh_concentrator_staged", "eh_datacenter", "eh_datacenter_staged", "eh_h2_hub",
-        "eh_h2_hub_staged", "eh_ipp_hybrid", "eh_microgrid", "eh_microgrid_staged")
+NINE = (
+    "eh_ammonia_staged",
+    "eh_concentrator_staged",
+    "eh_datacenter",
+    "eh_datacenter_staged",
+    "eh_h2_hub",
+    "eh_h2_hub_staged",
+    "eh_ipp_hybrid",
+    "eh_microgrid",
+    "eh_microgrid_staged",
+)
 
 
 def crf(r, life):
@@ -43,15 +52,57 @@ def net(hours=24) -> pypsa.Network:
     n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=10.0)
-    n.add("Generator", "own", bus="b", p_nom_extendable=True, overnight_cost=1000.0, lifetime=25, discount_rate=0.05,
-          fom_cost=10.0)
-    n.add("Generator", "blank", bus="b", p_nom_extendable=True, overnight_cost=1000.0, lifetime=25)
-    n.add("Generator", "typed", bus="b", p_nom_extendable=True, capital_cost=90.0, discount_rate=0.05, lifetime=25)
-    n.add("StorageUnit", "bat", bus="b", p_nom_extendable=True, max_hours=4.0, discount_rate=0.07)
-    apply_parts(n, "StorageUnit", "bat",
-                {"inv_power_overnight": 100.0, "inv_power_lifetime": 10.0, "inv_power_fom_share": 0.02,
-                 "inv_energy_overnight": 50.0, "inv_energy_lifetime": 25.0}, discount_rate=0.07)
-    n.generators["p_nom_max"] = n.storage_units["p_nom_max"] = 100.0      # the pre-flight check wants a finite one
+    n.add(
+        "Generator",
+        "own",
+        bus="b",
+        p_nom_extendable=True,
+        overnight_cost=1000.0,
+        lifetime=25,
+        discount_rate=0.05,
+        fom_cost=10.0,
+    )
+    n.add(
+        "Generator",
+        "blank",
+        bus="b",
+        p_nom_extendable=True,
+        overnight_cost=1000.0,
+        lifetime=25,
+    )
+    n.add(
+        "Generator",
+        "typed",
+        bus="b",
+        p_nom_extendable=True,
+        capital_cost=90.0,
+        discount_rate=0.05,
+        lifetime=25,
+    )
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        p_nom_extendable=True,
+        max_hours=4.0,
+        discount_rate=0.07,
+    )
+    apply_parts(
+        n,
+        "StorageUnit",
+        "bat",
+        {
+            "inv_power_overnight": 100.0,
+            "inv_power_lifetime": 10.0,
+            "inv_power_fom_share": 0.02,
+            "inv_energy_overnight": 50.0,
+            "inv_energy_lifetime": 25.0,
+        },
+        discount_rate=0.07,
+    )
+    n.generators["p_nom_max"] = n.storage_units["p_nom_max"] = (
+        100.0  # the pre-flight check wants a finite one
+    )
     return n
 
 
@@ -60,8 +111,12 @@ def cfg(**kw) -> SolverConfig:
 
 
 def columns(n):
-    return {c: getattr(n, c)[["capital_cost", "discount_rate", "fom_cost", "lifetime"]].copy()
-            for c in ("generators", "storage_units")}
+    return {
+        c: getattr(n, c)[
+            ["capital_cost", "discount_rate", "fom_cost", "lifetime"]
+        ].copy()
+        for c in ("generators", "storage_units")
+    }
 
 
 def assert_same(a, b):
@@ -71,18 +126,22 @@ def assert_same(a, b):
 
 # ── the one function ──────────────────────────────────────────────────────
 
+
 def test_real_rate_is_fisher_and_exact_without_inflation():
     assert PC.real_rate(0.07, 0.02) == pytest.approx(0.0490196, abs=1e-7)
-    assert PC.real_rate(0.07, 0.0) == 0.07          # not (1.07 / 1) - 1
+    assert PC.real_rate(0.07, 0.0) == 0.07  # not (1.07 / 1) - 1
     assert PC.real_rate(0.02, 0.02) == 0.0
 
 
-@pytest.mark.parametrize("nominal, inflation", [(0.02, 0.03), (0.07, -1.0), (0.07, float("nan")), (0.07, 1e9)])
+@pytest.mark.parametrize(
+    "nominal, inflation",
+    [(0.02, 0.03), (0.07, -1.0), (0.07, float("nan")), (0.07, 1e9)],
+)
 def test_an_unusable_real_rate_is_refused_naming_both_inputs(nominal, inflation):
     with pytest.raises(ValueError, match="inflation"):
         PC.Rates(nominal, inflation).real()
     with pytest.raises(ValueError, match="inflation"):
-        PC.Rates(0.09, inflation).real(nominal)      # an asset's own rate alike
+        PC.Rates(0.09, inflation).real(nominal)  # an asset's own rate alike
 
 
 def test_an_unknown_basis_is_refused_by_name():
@@ -92,6 +151,7 @@ def test_an_unknown_basis_is_refused_by_name():
 
 # ── the fill ──────────────────────────────────────────────────────────────
 
+
 def test_every_priced_asset_is_charged_at_the_real_rate():
     n = net()
     ny = 24 / 8760
@@ -99,9 +159,10 @@ def test_every_priced_asset_is_charged_at_the_real_rate():
         g = v.c["Generator"].capital_cost
         assert g["own"] == pytest.approx(1000 * crf(1.05 / 1.02 - 1, 25) * ny)
         assert g["blank"] == pytest.approx(1000 * crf(REAL, 25) * ny)
-        assert g["typed"] == pytest.approx(90.0 * ny)            # an annual cost stays as typed
+        assert g["typed"] == pytest.approx(90.0 * ny)  # an annual cost stays as typed
         assert v.c["StorageUnit"].capital_cost["bat"] == pytest.approx(
-            (100 * crf(REAL, 10) + 200 * crf(REAL, 25)) * ny)
+            (100 * crf(REAL, 10) + 200 * crf(REAL, 25)) * ny
+        )
 
 
 @pytest.mark.parametrize("back", [False, True])
@@ -112,9 +173,16 @@ def test_a_nested_fill_converts_once(back):
         with PC.with_periodized_cost_defaults(n, cfg(), for_back_calculation=back):
             assert_same(once, columns(n))
         with PC.periodized_cost_view(n, cfg(), for_back_calculation=True) as v:
-            assert v.generators.at["own", "discount_rate"] == pytest.approx(1.05 / 1.02 - 1)
-            assert v.generators.at["typed", "discount_rate"] == pytest.approx(1.05 / 1.02 - 1)
-            assert v.storage_units.at["bat", "capital_cost"] == once["storage_units"].at["bat", "capital_cost"]
+            assert v.generators.at["own", "discount_rate"] == pytest.approx(
+                1.05 / 1.02 - 1
+            )
+            assert v.generators.at["typed", "discount_rate"] == pytest.approx(
+                1.05 / 1.02 - 1
+            )
+            assert (
+                v.storage_units.at["bat", "capital_cost"]
+                == once["storage_units"].at["bat", "capital_cost"]
+            )
 
 
 def test_a_blank_rate_filled_by_a_nested_fill_is_real():
@@ -146,7 +214,9 @@ def test_the_upfront_cost_of_a_typed_annual_cost_is_worked_back_at_the_real_rate
     from services.asset_schema.access import upfront_parts
 
     n = net()
-    part = upfront_parts(n, "Generator", "typed", discount_rate=PC.rates_in_force(cfg()))[0]
+    part = upfront_parts(
+        n, "Generator", "typed", discount_rate=PC.rates_in_force(cfg())
+    )[0]
     assert part.upfront_per_unit == pytest.approx(90 / crf(1.05 / 1.02 - 1, 25))
     facts = PC.periodized_capital_costs(n, cfg())["generators"]["typed"]
     assert facts["overnight_cost"] == pytest.approx(part.upfront_per_unit)
@@ -154,11 +224,18 @@ def test_the_upfront_cost_of_a_typed_annual_cost_is_worked_back_at_the_real_rate
 
 # ── the solve ─────────────────────────────────────────────────────────────
 
+
 def solve(n, c):
     from services.solver_service import run_simulation
 
-    return run_simulation(c, n, threading.RLock(), threading.Event(), queue.SimpleQueue(),
-                          state_update=lambda **kw: None)
+    return run_simulation(
+        c,
+        n,
+        threading.RLock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
 
 
 def test_the_objective_charges_the_real_annuity_and_the_network_stays_nominal():
@@ -194,12 +271,20 @@ def test_no_save_can_read_the_network_while_it_carries_the_real_rate(monkeypatch
         raise RuntimeError("stop here")
 
     monkeypatch.setattr(type(n.optimize), "__call__", optimize)
-    S.run_simulation(cfg(), n, lock, threading.Event(), queue.SimpleQueue(), state_update=lambda **kw: None)
+    S.run_simulation(
+        cfg(),
+        n,
+        lock,
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     assert seen[0] is False and seen[1] == pytest.approx(1.05 / 1.02 - 1)
     assert n.generators.at["own", "discount_rate"] == 0.05
 
 
 # ── stored configs ────────────────────────────────────────────────────────
+
 
 def load(**d):
     from routers.projects import _solver_config_from_dict
@@ -236,6 +321,7 @@ def test_the_basis_enters_a_fingerprint_only_when_it_changes_the_solve():
 
 # ── the templates ─────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("tid", NINE)
 def test_a_template_sizes_and_values_at_one_rate(tid):
     from models.finance import FinanceInputs
@@ -245,8 +331,12 @@ def test_a_template_sizes_and_values_at_one_rate(tid):
     raw = T.solver_config(tid)
     c, fin = load(**raw), FinanceInputs.model_validate(raw["finance"])
     assert c.annuity_rate_basis == "real"
-    assert PC.rates_in_force(c).real() == pytest.approx((1 + fin.wacc_nominal) / (1 + fin.inflation) - 1, abs=1e-12)
-    legs = rate_legs(fin, LpBasis(c.discount_rate, c.inflation_rate, c.auto_discount_periods))
+    assert PC.rates_in_force(c).real() == pytest.approx(
+        (1 + fin.wacc_nominal) / (1 + fin.inflation) - 1, abs=1e-12
+    )
+    legs = rate_legs(
+        fin, LpBasis(c.discount_rate, c.inflation_rate, c.auto_discount_periods)
+    )
     assert set(legs.values()) == {"ok"}
 
 
@@ -257,7 +347,9 @@ def test_a_template_battery_stores_the_annual_cost_the_solve_charges(tid):
     stored = n.storage_units.capital_cost.copy()
     ny = PC.fom_horizon_factor(n)
     with PC.periodized_cost_view(n, c) as v:
-        np.testing.assert_allclose(v.storage_units.capital_cost, stored * ny, rtol=1e-12)
+        np.testing.assert_allclose(
+            v.storage_units.capital_cost, stored * ny, rtol=1e-12
+        )
 
 
 def test_the_period_weights_and_the_annuity_use_one_rate():
@@ -270,12 +362,22 @@ def test_the_period_weights_and_the_annuity_use_one_rate():
 
 # ── the finance step ──────────────────────────────────────────────────────
 
+
 def _legs(lp, **fin):
     from models.finance import FinanceInputs
     from services.finance.engine import rate_legs
 
-    return rate_legs(FinanceInputs.model_validate({"financial_close": "2026-01-01", "wacc_nominal": 0.07,
-                                                    "inflation": 0.02, **fin}), lp)
+    return rate_legs(
+        FinanceInputs.model_validate(
+            {
+                "financial_close": "2026-01-01",
+                "wacc_nominal": 0.07,
+                "inflation": 0.02,
+                **fin,
+            }
+        ),
+        lp,
+    )
 
 
 def test_the_rate_check_names_an_inflation_the_sizing_left_out():
@@ -289,20 +391,26 @@ def test_the_rate_check_names_an_inflation_the_sizing_left_out():
     # Errors that cancel in the real rate stay visible.
     assert "differs" in _legs(LpBasis(1.07 * 1.03 / 1.02 - 1, 0.03)).values()
     # A real case states no inflation.
-    assert set(_legs(LpBasis(0.07, 0.0), price_basis="real", inflation=None).values()) == {"ok"}
+    assert set(
+        _legs(LpBasis(0.07, 0.0), price_basis="real", inflation=None).values()
+    ) == {"ok"}
 
 
 # ── contracts ─────────────────────────────────────────────────────────────
+
 
 def test_a_dispatch_contract_price_is_deflated_once():
     from services.commercial.lp_bindings import constant_money
 
     price = np.array([50.0, 50.0, 60.0])
     years = np.array([2027, 2030, 2035])
-    np.testing.assert_allclose(constant_money(price, years, 0.02),
-                               [50.0, 50 / 1.02**3, 60 / 1.02**8])
+    np.testing.assert_allclose(
+        constant_money(price, years, 0.02), [50.0, 50 / 1.02**3, 60 / 1.02**8]
+    )
     assert constant_money(price, years, 0.0) is price
-    assert constant_money(price, None, 0.02) is price        # one modelled year is the base year
+    assert (
+        constant_money(price, None, 0.02) is price
+    )  # one modelled year is the base year
 
 
 def test_the_redundancy_candidate_takes_the_project_rate():
@@ -317,4 +425,5 @@ def test_the_redundancy_candidate_takes_the_project_rate():
     assert math.isnan(n.generators.at["eh_spare_gen", "discount_rate"])
     with PC.periodized_cost_view(n, c) as v:
         assert v.c["Generator"].capital_cost["eh_spare_gen"] == pytest.approx(
-            row["capital_cost"] * PC.fom_horizon_factor(n))
+            row["capital_cost"] * PC.fom_horizon_factor(n)
+        )

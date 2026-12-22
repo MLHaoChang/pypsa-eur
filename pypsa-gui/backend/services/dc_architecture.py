@@ -586,8 +586,8 @@ def compare(
     from services.adequacy.dc_backup import (
         DcBackupError,
         _check_years,
-        real_rate,
     )
+    from services.solver.periodized_costs import real_rate
     from services.adequacy.grid_readiness import service_verdict
     from services.adequacy.site_peak import peak_check
 
@@ -705,7 +705,7 @@ def compare(
             f"finance case wacc {rk['rate']:g} (real price basis)",
         )
     else:
-        r = real_rate(float(rk["rate"]), rk.get("inflation"))
+        r = real_rate(float(rk["rate"]), rk.get("inflation") or 0.0)
         rate_source = (
             f"finance case nominal wacc {rk['rate']:g} made real with its inflation "
             f"{rk.get('inflation') or 0.0:g}"

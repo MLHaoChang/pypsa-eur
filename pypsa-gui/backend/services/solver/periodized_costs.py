@@ -114,7 +114,7 @@ class Rates:
         rate = real_rate(nominal, self.inflation) if self.inflation > -1 else float("nan")
         problem = "it is below 0" if rate < 0 else discount_rate_problem(rate)
         if problem:
-            raise ValueError(f"a discount rate of {nominal:g} with an inflation of {self.inflation:g} gives no "
+            raise ValueError(f"Discount rate {nominal * 100:g} % with inflation {self.inflation * 100:g} % gives no "
                              f"usable real rate ({problem})")
         return rate
 
@@ -127,8 +127,12 @@ def rates_in_force(cfg) -> Rates:
     """The rates a solver config annuitises with; `cfg` is a `SolverConfig` or its stored dict."""
     nominal = float(_cfg_value(cfg, "discount_rate", 0.07))
     inflation = float(_cfg_value(cfg, "inflation_rate", 0.0) or 0.0)
-    basis = _cfg_value(cfg, "annuity_rate_basis", None) or stored_basis(cfg)
-    return Rates(nominal, inflation if basis == "real" else 0.0)
+    return Rates(nominal, inflation if basis_in_force(cfg) == "real" else 0.0)
+
+
+def basis_in_force(cfg) -> str:
+    """The basis a solver config annuitises on: the one it names, else `stored_basis`."""
+    return _cfg_value(cfg, "annuity_rate_basis", None) or stored_basis(cfg)
 
 
 def stored_basis(cfg) -> str:

@@ -6,4 +6,4 @@
 
 * Fix(pypsa-gui): A contract price fixed in nominal money that takes part in dispatch is now deflated to the money of the first modelled year in the sizing. Billing and the finance step are unchanged.
 
-* Change(pypsa-gui): A discount rate and an inflation that leave a real rate below 0 % are refused, naming both. Cost figures for reliability upgrades change where the project's rate is not 7 %.
+* Change(pypsa-gui): A discount rate and an inflation that leave a real rate below 0 % are refused, naming both; a stored project, snapshot or bundle with such rates is not opened, and the open project stays as it was. Cost figures for reliability upgrades change where the project's rate is not 7 %.

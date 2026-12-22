@@ -31,7 +31,7 @@ import { PartyViewBlock } from './PartyView'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
-import { openInflationRate, openSectionInExpert, openSectionInGuided } from '../../../layout/flowNavigation'
+import { openFinanceInputs, openInflationRate } from '../../../layout/flowNavigation'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
 import { useHeadlineKpis } from '../HeadlineStrip'
@@ -390,7 +390,6 @@ export function withUncertaintyWords(rows: CompletenessRow[]): CompletenessRow[]
 }
 
 function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
-  const expert = useUIStore(s => s.uiMode === 'expert')
   const notes = inflationNotes(report)
   if (notes.length === 0) return null
   return (
@@ -400,7 +399,7 @@ function InflationNotes({ report }: { report: InvestmentCaseReportPayload }) {
           {note.fix === 'inflation_rate'
             ? <button type="button" className="underline" onClick={openInflationRate}>Inflation rate &gt;</button>
             : <button type="button" className="underline"
-                onClick={() => (expert ? openSectionInExpert : openSectionInGuided)('commercial')}>Finance inputs &gt;</button>}
+                onClick={openFinanceInputs}>Finance inputs &gt;</button>}
         </p>
       ))}
     </div>

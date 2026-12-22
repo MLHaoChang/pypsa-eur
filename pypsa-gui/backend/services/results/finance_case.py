@@ -224,7 +224,7 @@ from services.finance.cashflow import esc_class_for
 from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
-from services.solver.periodized_costs import stored_basis
+from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
 COMMODITY_TOL = 0.01                    # plan C13: the ledger cross-check, a cent …
@@ -2821,7 +2821,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                  inflation_rate=_fin(getattr(cfg, "inflation_rate", None)),
                  auto_discount_periods=bool(getattr(cfg, "auto_discount_periods", False)),
                  asset_discount_rates=rates,
-                 annuity_rate_basis=getattr(cfg, "annuity_rate_basis", None) or stored_basis(cfg))
+                 annuity_rate_basis=basis_in_force(cfg))
     case = FinanceCase(inputs=fin, owner=owner, base_year=base_year, cod=cod,
                        templates=tuple(templates), assets=assets + extra_finance,
                        flags=tuple(dict.fromkeys(flags)),

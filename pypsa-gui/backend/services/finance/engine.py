@@ -513,6 +513,14 @@ def _tranche_rates(debt: Debt) -> list[float]:
 
 # ── the WACC gate (C10) ──────────────────────────────────────────────────────
 
+def _assets_with_other_rates(fin, lp) -> list[str]:
+    """The assets the sizing annuitised at another rate than the finance inputs'."""
+    if lp is None or fin.wacc_nominal is None:
+        return []
+    return [a for a, r in sorted(lp.asset_discount_rates.items())
+            if r is not None and abs(r - fin.wacc_nominal) > GATE_TOL]
+
+
 def rate_legs(fin, lp) -> dict[str, str | None]:
     """The sizing's rates against the finance inputs', one leg each, so two errors that cancel in the real rate
     stay visible: `ok`, `differs`, or None when a needed value is unknown. The inflation counts whether or not
@@ -525,11 +533,10 @@ def rate_legs(fin, lp) -> dict[str, str | None]:
         return None if a is None or b is None else "ok" if abs(a - b) <= GATE_TOL else "differs"
 
     inflation = 0.0 if fin.inflation is None and fin.price_basis == "real" else fin.inflation
-    others = [r for r in lp.asset_discount_rates.values() if r is not None] if known else []
     return {
         "discount_rate": same(wacc, None if lp is None else lp.discount_rate),
         "asset_rates": None if not known else
-        "differs" if any(same(r, wacc) == "differs" for r in others) else "ok",
+        "differs" if _assets_with_other_rates(fin, lp) else "ok",
         "inflation": same(inflation, None if lp is None else lp.inflation_rate),
         "annuity_basis": None if lp is None else
         "differs" if lp.inflation_rate and lp.annuity_rate_basis != "real" else "ok",
@@ -542,14 +549,11 @@ def wacc_gate(case: FinanceCase) -> dict:
     bases the LP used; never feeds back into the LP."""
     fin, lp = case.inputs, case.lp_basis
     legs = rate_legs(fin, lp)
-    differing = [a for a, r in sorted(lp.asset_discount_rates.items())
-                 if r is not None and abs(r - fin.wacc_nominal) > GATE_TOL] \
-        if lp is not None and fin.wacc_nominal is not None else []
     consistent = None if any(v is None for v in legs.values()) else all(v == "ok" for v in legs.values())
     return {
         "wacc_vs_discount_rate_consistent": consistent,
         "legs": legs,
-        "assets_with_other_rates": differing,
+        "assets_with_other_rates": _assets_with_other_rates(fin, lp),
         "values": {"wacc_nominal": fin.wacc_nominal,
                    "lp_discount_rate": None if lp is None else lp.discount_rate,
                    "inflation": fin.inflation,

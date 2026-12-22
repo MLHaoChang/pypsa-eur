@@ -39,7 +39,7 @@ from services.carrier_catalog import ensure_carrier
 from services.component_names import require_valid_name
 from services.pypsa_service import PyPSAService
 from services.serialization import df_to_json
-from services.solver.periodized_costs import Rates, _cfg_value, discount_rate_problem, rates_in_force
+from services.solver.periodized_costs import Rates, basis_in_force, discount_rate_problem
 from services.study_state import refuse_edit_during_live_study
 from services.user_timeseries import (
     _user_ts_delete_asset,
@@ -336,8 +336,9 @@ def _project_rates(*, own=None) -> Rates:
     """The open project's rates for `effective_discount_rate`. With an asset's `own` rate only the inflation is
     read: a bad project rate must not refuse an asset that never uses it."""
     cfg = PyPSAService.get_solver_state().get("solver_config")
-    inflation = 0.0 if cfg is None else rates_in_force({"discount_rate": 0.0, "inflation_rate": _cfg_value(
-        cfg, "inflation_rate", 0.0), "annuity_rate_basis": _cfg_value(cfg, "annuity_rate_basis", None)}).inflation
+    inflation = 0.0
+    if cfg is not None and basis_in_force(cfg) == "real":
+        inflation = float(getattr(cfg, "inflation_rate", None) or 0.0)
     return Rates(_global_discount_rate() if number(own) is None else 0.0, inflation)
 
 

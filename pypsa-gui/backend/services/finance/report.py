@@ -399,7 +399,7 @@ def _project_payload(result, case) -> dict[str, Any]:
 
 TERMINAL_RATE_BASIS = ("each part's remaining life is valued on an annuity at the asset's own discount "
                        "rate (else the LP's), discounted at the LP's discount rate, both as stated, with "
-                       "no inflation taken off — the LP's rates, not the WACC")
+                       "no inflation taken off: the LP's rates, not the WACC")
 TERMINAL_BASE_BASIS = ("a part's base is what its last purchase cost: the part's overnight cost "
                        "for the initial purchase (no contingency), a replacement's escalated "
                        "(nominal) cost, annuitised at the asset's own discount rate, else the "

@@ -826,7 +826,7 @@ def update_solver_config(
                 rates_in_force(merged).real()
             except ValueError as exc:
                 raise HTTPException(422, {"code": "invalid_discount_rate", "error_kind": "invalid_discount_rate",
-                                          "message": f"Refused: {exc}. Nothing was changed."}) from exc
+                                          "message": f"{exc}. Nothing was changed."}) from exc
         _state["solver_config"] = SolverConfig(**merged)
         # LC-40 (LC40-COUNTER-1): a solver-config change moves the same edit
         # counter as a network edit, so every stale reader sees it. At the

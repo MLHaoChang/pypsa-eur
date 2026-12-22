@@ -1331,6 +1331,8 @@ def _engine_library(project, d: Path) -> tuple:
     it is never used to convert a cost: the library's costs stay in the
     library's price year, with no escalation, and ``price_year_mismatch`` says
     when the two differ. Raises ``ContractError`` when the library does not load."""
+    from services.solver.periodized_costs import rates_in_force
+
     path = _effective_library(d)
     lib = cs.load_asset_library(path)
     cfg = _saved_solver_config(project)
@@ -1349,6 +1351,8 @@ def _engine_library(project, d: Path) -> tuple:
              "library_price_year": library_year,
              "price_year_mismatch": year is not None and year != library_year,
              "currency": lib["currency"]}
+    if overridden and (inflation := rates_in_force(cfg).inflation):
+        basis["inflation_rate"] = inflation
     return text, overridden, basis
 
 

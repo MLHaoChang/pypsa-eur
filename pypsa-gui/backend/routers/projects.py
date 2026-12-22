@@ -1533,7 +1533,7 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
     import pypsa
 
     from services.network_crud import rederive_imported_parts
-    from services.solver.periodized_costs import rate_in_force, rates_in_force
+    from services.solver.periodized_costs import rates_in_force
     from services.solver_service import SolverConfig
 
     if "solver_config.json" in zf.namelist():
@@ -1541,17 +1541,22 @@ def _bundle_network_owning_its_costs(zf: zipfile.ZipFile):
             loaded = json.loads(zf.read("solver_config.json").decode("utf-8"))
             if not isinstance(loaded, dict):
                 raise ValueError("not an object")
-            # The raw value, before the dataclass coerces it: a bool or a string is not a rate (GK B 63).
-            # A null is refused here as on project load (TCU 12): one reader, `rate_in_force`.
-            if "discount_rate" in loaded:
-                rate_in_force(loaded["discount_rate"])
-            rate = rates_in_force(_solver_config_from_dict(loaded))
+            # The raw values, before the dataclass coerces them: a bool or a string is not a rate (GK B 63).
+            # Refused here as on project load (TCU 12): a project that is imported can be opened.
+            refused = _stored_rates_problem(loaded)
+            rate = None if refused else rates_in_force(_solver_config_from_dict(loaded))
         except Exception as exc:  # noqa: BLE001 - any unreadable settings file refuses, by name
             raise HTTPException(422, {
                 "error_kind": "import_unreadable",
                 "message": f"The bundle's solver settings (solver_config.json) cannot be read "
                            f"({type(exc).__name__}); nothing was imported.",
             }) from exc
+        if refused:
+            raise HTTPException(422, {
+                "error_kind": "import_unreadable",
+                "message": f"The bundle's solver settings (solver_config.json) cannot be used ({refused}); "
+                           "nothing was imported.",
+            })
         source = "bundle"
     else:
         rate, source = float(SolverConfig().discount_rate), "default"
@@ -2163,31 +2168,41 @@ def _eh_site_module():
     return mod
 
 
-def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, project_name: str) -> None:
-    """422 `invalid_solver_config_rate` when a project's solver_config.json holds a discount rate the annuity
-    cannot take (a null included), as the bundle import refuses it (TCU 12). Called before anything is reset,
-    so the open project stays as it was. A missing key is the default, not a null; an unreadable file is
-    left to the loader."""
-    from services.solver.periodized_costs import rate_in_force, rates_in_force
+def _stored_rates_problem(data: dict) -> str | None:
+    """Why the rates of a stored solver_config.json cannot be used, or None: a discount rate the annuity cannot
+    take (a null included; a missing key is the default), an unknown `annuity_rate_basis`, or an inflation that
+    leaves no usable real rate."""
+    from services.solver.periodized_costs import ANNUITY_RATE_BASES, rate_in_force, rates_in_force
 
+    basis = data.get("annuity_rate_basis")
+    if basis is not None and basis not in ANNUITY_RATE_BASES:
+        return f"annuity_rate_basis must be one of {', '.join(ANNUITY_RATE_BASES)} (got {basis})"
+    try:
+        if "discount_rate" in data:
+            rate_in_force(data["discount_rate"])
+        rates_in_force(data).real()
+    except (TypeError, ValueError) as exc:
+        return str(exc)
+    return None
+
+
+def _refuse_unusable_stored_rate(cfg_path: pathlib.Path, what: str) -> None:
+    """422 `invalid_solver_config_rate` when a project's solver_config.json holds rates that cannot be used
+    (`_stored_rates_problem`), as the bundle import refuses them (TCU 12). Called before anything is reset, so
+    the open project stays as it was. An unreadable file is left to the loader."""
     if not cfg_path.exists():
         return
     try:
         data = json.loads(cfg_path.read_text())
     except (OSError, ValueError):
         return
-    if not isinstance(data, dict) or "discount_rate" not in data:
-        return
-    try:
-        rate_in_force(data["discount_rate"])
-        rates_in_force(data).real()
-    except ValueError as exc:
+    if isinstance(data, dict) and (problem := _stored_rates_problem(data)):
         raise HTTPException(422, {
             "code": "invalid_solver_config_rate",
             "error_kind": "invalid_solver_config_rate",
-            "message": f"Project '{project_name}' was not opened: its solver_config.json discount_rate "
-                       f"cannot be used ({exc}). Fix the file; the open project is unchanged.",
-        }) from exc
+            "message": f"{what} was not opened: its solver_config.json discount_rate "
+                       f"cannot be used ({problem}). Fix the file; the open project is unchanged.",
+        })
 
 
 def _solver_config_from_dict(data: dict):
@@ -2221,7 +2236,8 @@ def _solver_config_from_dict(data: dict):
         logger.warning("solver_config: ignoring invalid %s=%r", key, value)
         clean[key] = None
     from services.solver.periodized_costs import stored_basis
-    clean.setdefault("annuity_rate_basis", stored_basis(clean))
+    if clean.get("annuity_rate_basis") is None:
+        clean["annuity_rate_basis"] = stored_basis(clean)
     return SolverConfig(**clean)
 
 
@@ -4331,7 +4347,7 @@ def load_project(
     nc_path = src / "network.nc"
     if not nc_path.exists():
         raise HTTPException(404, f"Project '{name}' not found")
-    _refuse_unusable_stored_rate(src / "solver_config.json", name)
+    _refuse_unusable_stored_rate(src / "solver_config.json", f"Project '{name}'")
 
     # TWO INDEPENDENT REFUSALS guard this route, for two different kinds of
     # work in flight. A queued solve and a live study are separate states:

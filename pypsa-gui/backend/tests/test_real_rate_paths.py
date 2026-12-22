@@ -19,13 +19,27 @@ from tests import test_finance_staged as FS
 from tests import test_lp_ppa_dispatch as PPA
 from tests import test_sizing_loop_commercial as SL
 from tests.test_bundle_manifest import _bundle_from, _dry, _post
-from tests.test_real_rate import NINE, REAL, T, cfg, columns, assert_same, crf, load, net
+from tests.test_real_rate import (
+    NINE,
+    REAL,
+    T,
+    cfg,
+    columns,
+    assert_same,
+    crf,
+    load,
+    net,
+)
 
 project, user_and_db = _island.project, _island.user_and_db
 
 URL = "/api/simulation/solver_config"
-PARTS = {"inv_power_overnight": 100.0, "inv_power_lifetime": 10.0, "inv_energy_overnight": 50.0,
-         "inv_energy_lifetime": 25.0}
+PARTS = {
+    "inv_power_overnight": 100.0,
+    "inv_power_lifetime": 10.0,
+    "inv_energy_overnight": 50.0,
+    "inv_energy_lifetime": 25.0,
+}
 
 
 def two_part(r, hours=4.0):
@@ -33,6 +47,7 @@ def two_part(r, hours=4.0):
 
 
 # ── a config by every route ───────────────────────────────────────────────
+
 
 @pytest.fixture
 def old(client, api_project, session_ctx):
@@ -44,8 +59,13 @@ def old(client, api_project, session_ctx):
 
 
 def test_no_partial_write_moves_an_old_project_to_the_real_rate(client, old):
-    assert client.put(URL, json={"voll": 5000.0, "inflation_rate": 0.03}).status_code == 200
-    assert client.put("/api/simulation/finance", json={"finance": None}).status_code == 200
+    assert (
+        client.put(URL, json={"voll": 5000.0, "inflation_rate": 0.03}).status_code
+        == 200
+    )
+    assert (
+        client.put("/api/simulation/finance", json={"finance": None}).status_code == 200
+    )
     c = old.solver_state["solver_config"]
     assert (c.annuity_rate_basis, c.inflation_rate) == ("nominal", 0.03)
     assert client.get(URL).json()["annuity_rate_basis"] == "nominal"
@@ -53,21 +73,38 @@ def test_no_partial_write_moves_an_old_project_to_the_real_rate(client, old):
     assert old.solver_state["solver_config"].annuity_rate_basis == "real"
 
 
-def test_a_saved_old_project_opens_on_the_basis_it_was_solved_with(client, old, project_storage_dir, session_ctx):
-    assert client.post("/api/projects/old", params={"force": True, "rebind": True}).status_code == 200
+def test_a_saved_old_project_opens_on_the_basis_it_was_solved_with(
+    client, old, project_storage_dir, session_ctx
+):
+    assert (
+        client.post(
+            "/api/projects/old", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     path = project_storage_dir("old") / "solver_config.json"
     stored = json.loads(path.read_text())
     assert stored["annuity_rate_basis"] == "nominal"
-    del stored["annuity_rate_basis"]                        # as every file from before is
+    del stored["annuity_rate_basis"]  # as every file from before is
     path.write_text(json.dumps(stored))
     assert client.get("/api/projects/old").status_code == 200
-    assert session_ctx(client).solver_state["solver_config"].annuity_rate_basis == "nominal"
+    assert (
+        session_ctx(client).solver_state["solver_config"].annuity_rate_basis
+        == "nominal"
+    )
 
 
-@pytest.mark.parametrize("body", [{"inflation_rate": 0.09}, {"discount_rate": 0.01, "inflation_rate": 0.02},
-                                  {"inflation_rate": -1.0}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"inflation_rate": 0.09},
+        {"discount_rate": 0.01, "inflation_rate": 0.02},
+        {"inflation_rate": -1.0},
+    ],
+)
 def test_a_rate_and_inflation_without_a_usable_real_rate_are_refused_and_nothing_changes(
-        client, api_project, session_ctx, body):
+    client, api_project, session_ctx, body
+):
     api_project("refuse")
     state = session_ctx(client).solver_state
     before = dataclasses.asdict(state["solver_config"])
@@ -77,16 +114,48 @@ def test_a_rate_and_inflation_without_a_usable_real_rate_are_refused_and_nothing
     assert dataclasses.asdict(state["solver_config"]) == before
 
 
-def test_a_stored_unusable_pair_is_refused_on_load_and_on_import(client, api_project, project_storage_dir):
+@pytest.mark.parametrize(
+    ("bad", "says"),
+    [
+        (
+            b'{"discount_rate": 0.01, "inflation_rate": 0.05, "annuity_rate_basis": "real"}',
+            "Discount rate 1 % with inflation 5 %",
+        ),
+        (b'{"inflation_rate": 0.1, "annuity_rate_basis": "real"}', "inflation 10 %"),
+        (
+            b'{"discount_rate": 0.07, "annuity_rate_basis": "foo"}',
+            "annuity_rate_basis must be one of real, nominal (got foo)",
+        ),
+    ],
+)
+def test_stored_rates_that_cannot_be_used_are_refused_on_load_restore_and_import(
+    client, api_project, project_storage_dir, bad, says
+):
     d = project_storage_dir(api_project("badpair"))
-    bad = b'{"discount_rate": 0.01, "inflation_rate": 0.05, "annuity_rate_basis": "real"}'
+    snap = client.post("/api/projects/badpair/snapshots", json={}).json()["id"]
+    snap_dir = next(d.rglob(snap))
+    (snap_dir / "solver_config.json").write_bytes(bad)
+    r = client.post(f"/api/projects/badpair/snapshots/{snap}/restore")
+    assert r.status_code == 422 and says in r.json()["detail"]["message"], r.text
     data = _bundle_from(d, {"solver_config.json": bad})
     (d / "solver_config.json").write_bytes(bad)
     api_project("other")
     r = client.get("/api/projects/badpair")
-    assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_solver_config_rate"
-    # An import refuses where it has a rate to use: a battery to derive (`rederive_imported_parts`).
-    assert _dry(client, data, "badpair_dst").status_code == 200
+    assert (
+        r.status_code == 422
+        and r.json()["detail"]["code"] == "invalid_solver_config_rate"
+        and says in r.json()["detail"]["message"]
+    ), r.text
+    r = _dry(client, data, "badpair_dst")
+    assert r.status_code == 422 and says in r.json()["detail"]["message"], r.text
+
+
+def test_a_stored_null_basis_reads_as_a_config_that_names_none():
+    assert (
+        load(inflation_rate=0.02, annuity_rate_basis=None).annuity_rate_basis
+        == "nominal"
+    )
+    assert load(annuity_rate_basis=None).annuity_rate_basis == "real"
 
 
 def test_preflight_names_the_asset_whose_rate_the_inflation_leaves_unusable():
@@ -102,31 +171,69 @@ def test_preflight_names_the_asset_whose_rate_the_inflation_leaves_unusable():
 
 # ── stored annual costs of a battery ──────────────────────────────────────
 
+
 def _battery(client, name="battery"):
-    return {s["name"]: s for s in client.get("/api/network/storage_units").json()}[name]["capital_cost"]
+    return {s["name"]: s for s in client.get("/api/network/storage_units").json()}[
+        name
+    ]["capital_cost"]
 
 
 def test_a_created_edited_and_imported_battery_stores_what_the_solve_charges(
-        client, install_network, session_ctx):
+    client, install_network, session_ctx
+):
     n = pypsa.Network()
     n.add("Bus", "site")
     install_network(n, name="bat")
-    assert client.put(URL, json={"discount_rate": 0.07, "inflation_rate": 0.02}).status_code == 200
-    r = client.post("/api/network/storage_units", json={"name": "battery", "bus": "site", "p_nom_extendable": True,
-                                                        "max_hours": 4.0, **PARTS})
+    assert (
+        client.put(
+            URL, json={"discount_rate": 0.07, "inflation_rate": 0.02}
+        ).status_code
+        == 200
+    )
+    r = client.post(
+        "/api/network/storage_units",
+        json={
+            "name": "battery",
+            "bus": "site",
+            "p_nom_extendable": True,
+            "max_hours": 4.0,
+            **PARTS,
+        },
+    )
     assert r.status_code == 201, r.text
     assert _battery(client) == pytest.approx(two_part(REAL))
-    r = client.put("/api/network/storage_units/battery",
-                   json={"name": "battery", "bus": "site", "max_hours": 8.0, "discount_rate": 0.05})
+    r = client.put(
+        "/api/network/storage_units/battery",
+        json={
+            "name": "battery",
+            "bus": "site",
+            "max_hours": 8.0,
+            "discount_rate": 0.05,
+        },
+    )
     assert r.status_code == 200, r.text
     assert _battery(client) == pytest.approx(two_part(1.05 / 1.02 - 1, 8.0))
-    row = {a["name"]: a for a in client.get("/api/network/asset_costs").json()["assets"]}["battery"]
+    row = {
+        a["name"]: a for a in client.get("/api/network/asset_costs").json()["assets"]
+    }["battery"]
     assert row["capital_cost"] == pytest.approx(two_part(1.05 / 1.02 - 1, 8.0))
 
-    assert client.post("/api/projects/bat", params={"force": True, "rebind": True}).status_code == 200
+    assert (
+        client.post(
+            "/api/projects/bat", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     ctx = session_ctx(client)
-    ctx.network.storage_units.loc["battery", "capital_cost"] = 1.0          # a stale annual cost travels
-    assert client.post("/api/projects/bat", params={"force": True, "rebind": True}).status_code == 200
+    ctx.network.storage_units.loc["battery", "capital_cost"] = (
+        1.0  # a stale annual cost travels
+    )
+    assert (
+        client.post(
+            "/api/projects/bat", params={"force": True, "rebind": True}
+        ).status_code
+        == 200
+    )
     data = client.get("/api/projects/bat/bundle").content
     assert _post(client, data, "bat_dst").status_code in (200, 201)
     assert _battery(client) == pytest.approx(two_part(1.05 / 1.02 - 1, 8.0))
@@ -136,19 +243,36 @@ def test_an_edit_refuses_a_rate_the_inflation_leaves_unusable(client, install_ne
     n = pypsa.Network()
     n.add("Bus", "site")
     install_network(n)
-    assert client.put(URL, json={"discount_rate": 0.07, "inflation_rate": 0.02}).status_code == 200
-    r = client.post("/api/network/storage_units", json={"name": "b", "bus": "site", "discount_rate": 0.01,
-                                                        "max_hours": 4.0, **PARTS})
+    assert (
+        client.put(
+            URL, json={"discount_rate": 0.07, "inflation_rate": 0.02}
+        ).status_code
+        == 200
+    )
+    r = client.post(
+        "/api/network/storage_units",
+        json={
+            "name": "b",
+            "bus": "site",
+            "discount_rate": 0.01,
+            "max_hours": 4.0,
+            **PARTS,
+        },
+    )
     assert r.status_code == 422 and "inflation" in r.json()["detail"]["message"]
 
 
 # ── what a reader works back ──────────────────────────────────────────────
 
+
 def test_a_stated_overnight_cost_does_not_move_with_the_rate():
     """The integrated design reads `overnight_cost` from here (its P0)."""
     n = net()
     n.remove("Generator", "typed")
-    plain, real = (PC.periodized_capital_costs(n, cfg(inflation_rate=i))["generators"] for i in (0.0, 0.02))
+    plain, real = (
+        PC.periodized_capital_costs(n, cfg(inflation_rate=i))["generators"]
+        for i in (0.0, 0.02)
+    )
     for name in ("own", "blank"):
         assert plain[name]["overnight_cost"] == real[name]["overnight_cost"] == 1000.0
 
@@ -160,6 +284,7 @@ def test_the_statcom_in_a_comparison_is_priced_at_the_real_rate():
 
 
 # ── a copy of a network inside a fill ─────────────────────────────────────
+
 
 def test_a_copy_of_a_filled_network_carries_real_rates_and_no_marker():
     """Why no solve may copy a network inside a fill and fill the copy: `network.copy()` loses the marker, so the
@@ -173,26 +298,47 @@ def test_a_copy_of_a_filled_network_carries_real_rates_and_no_marker():
 
 # ── the other solves ──────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("frozen", [{}, {SL.LINK: 60.0}], ids=["free", "frozen-transformer"])
-def test_the_sizing_loop_and_the_project_solve_charge_one_annual_cost(monkeypatch, frozen):
+
+@pytest.mark.parametrize(
+    "frozen", [{}, {SL.LINK: 60.0}], ids=["free", "frozen-transformer"]
+)
+def test_the_sizing_loop_and_the_project_solve_charge_one_annual_cost(
+    monkeypatch, frozen
+):
     """The annuity per MW, as PyPSA reads it when each builds its LP, with a priced transformer that is frozen or not."""
     n = SL._campus()
-    n.links.loc[SL.LINK, ["overnight_cost", "lifetime", "discount_rate"]] = [90_000.0, 30.0, 0.07]
+    n.links.loc[SL.LINK, ["overnight_cost", "lifetime", "discount_rate"]] = [
+        90_000.0,
+        30.0,
+        0.07,
+    ]
     config = load(**T.solver_config("eh_datacenter"))
     config.commercial, config.island_constraints = SL._block(n, tariff=False), False
     seen = []
 
     def optimize(accessor, *a, **k):
         m = accessor._n if hasattr(accessor, "_n") else accessor.n
-        seen.append({c: m.c[c].capital_cost.copy() for c in ("Generator", "Link", "StorageUnit")})
+        seen.append(
+            {
+                c: m.c[c].capital_cost.copy()
+                for c in ("Generator", "Link", "StorageUnit")
+            }
+        )
         raise RuntimeError("the costs are read")
 
     monkeypatch.setattr(type(n.optimize), "__call__", optimize)
     SL._project_solve(n.copy(), copy.deepcopy(config))
-    SL.slr.solve_once(n, config, SL._inputs(), {"cuts": {}, "frozen": frozen}, reduce=False)
+    SL.slr.solve_once(
+        n, config, SL._inputs(), {"cuts": {}, "frozen": frozen}, reduce=False
+    )
     assert len(seen) == 2
     for c in seen[0]:
-        pd.testing.assert_series_equal(seen[0][c], seen[1][c].reindex(seen[0][c].index), check_exact=False, rtol=1e-12)
+        pd.testing.assert_series_equal(
+            seen[0][c],
+            seen[1][c].reindex(seen[0][c].index),
+            check_exact=False,
+            rtol=1e-12,
+        )
     share = PC.fom_horizon_factor(n)
     assert seen[0]["Link"][SL.LINK] == pytest.approx(90_000.0 * crf(REAL, 30) * share)
 
@@ -200,7 +346,9 @@ def test_the_sizing_loop_and_the_project_solve_charge_one_annual_cost(monkeypatc
 def _staged_ppa_site():
     n = PPA._site()
     n.set_investment_periods([2030, 2040])
-    n.investment_period_weightings["years"] = n.investment_period_weightings["objective"] = 10.0
+    n.investment_period_weightings["years"] = n.investment_period_weightings[
+        "objective"
+    ] = 10.0
     return n, PPA._commercial({**PPA.PPA, "price": 10.0})
 
 
@@ -222,15 +370,26 @@ def test_the_island_cost_study_charges_the_real_rate(project, monkeypatch):
 
     d = project_registry.project_dir(project)
     n = pypsa.Network(str(d / "network.nc"))
-    n.storage_units.loc[:, ["capital_cost", "overnight_cost", "lifetime", "discount_rate"]] = [0.0, 1000.0, 25.0, 0.07]
+    n.storage_units.loc[
+        :, ["capital_cost", "overnight_cost", "lifetime", "discount_rate"]
+    ] = [0.0, 1000.0, 25.0, 0.07]
     n.export_to_netcdf(str(d / "network.nc"))
     _island.ce.save_island(project, _island._config())
     share = float(n.snapshot_weightings.objective.sum()) / 8760
     for inflation, rate in ((0.0, 0.07), (0.02, REAL)):
-        (d / "solver_config.json").write_text(json.dumps(
-            {"discount_rate": 0.07, "inflation_rate": inflation, "annuity_rate_basis": "real"}))
+        (d / "solver_config.json").write_text(
+            json.dumps(
+                {
+                    "discount_rate": 0.07,
+                    "inflation_rate": inflation,
+                    "annuity_rate_basis": "real",
+                }
+            )
+        )
         out = _island.ce.run_island_study(project)
-        assert out["cost_of_seamless"] == pytest.approx(10 * 1000 * crf(rate, 25) * share, rel=1e-6)
+        assert out["cost_of_seamless"] == pytest.approx(
+            10 * 1000 * crf(rate, 25) * share, rel=1e-6
+        )
 
 
 def test_making_rates_real_without_inflation_writes_nothing():
@@ -243,9 +402,14 @@ def test_making_rates_real_without_inflation_writes_nothing():
 
 # ── a dispatch contract over two periods ──────────────────────────────────
 
+
 def test_a_dispatch_contract_is_charged_in_money_of_the_first_period_and_the_rows_add_up():
+    from services.commercial.cost_rows import commercial_cost_terms
+
     n, commercial = _staged_ppa_site()
-    config = PPA._solve(n, commercial, multi_investment_periods=True, inflation_rate=0.02)
+    config = PPA._solve(
+        n, commercial, multi_investment_periods=True, inflation_rate=0.02
+    )
     gap, rows = PPA._rows(n, config)
     assert abs(gap) < 1e-6
     w = n.snapshot_weightings.objective * 10.0
@@ -253,20 +417,31 @@ def test_a_dispatch_contract_is_charged_in_money_of_the_first_period_and_the_row
     want = paid[2030] + paid[2040] / 1.02**10
     assert paid[2040] > 0
     assert rows["ppa_settlement"] == pytest.approx(want, rel=1e-9)
-    assert (n.generators_t["ic_ppa_price"]["pv"] == 10.0).all()          # the contract's own price stays nominal
+    block = commercial_cost_terms(n, commercial)["block"]
+    assert block["ppa_settlement_money_year"] == 2030
+    assert (
+        n.generators_t["ic_ppa_price"]["pv"] == 10.0
+    ).all()  # the contract's own price stays nominal
 
 
 def test_nothing_is_deflated_on_the_nominal_basis_or_for_a_network_solved_before():
     from services.commercial.lp_bindings import META_PPA, ppa_lp_prices
 
     n, commercial = _staged_ppa_site()
-    PPA._solve(n, commercial, multi_investment_periods=True, inflation_rate=0.02, annuity_rate_basis="nominal")
+    PPA._solve(
+        n,
+        commercial,
+        multi_investment_periods=True,
+        inflation_rate=0.02,
+        annuity_rate_basis="nominal",
+    )
     assert "inflation" not in n.meta[META_PPA]
     frame = n.generators_t["ic_ppa_price"]
     pd.testing.assert_frame_equal(ppa_lp_prices(n, frame), frame, check_exact=True)
 
 
 # ── the finance step ──────────────────────────────────────────────────────
+
 
 def test_the_terminal_value_of_a_fixed_design_does_not_move():
     """Out of this change on purpose (issue 02): it still reads the stated rate."""
@@ -275,12 +450,21 @@ def test_the_terminal_value_of_a_fixed_design_does_not_move():
     from services.finance.timeline import build_timeline
 
     def terms(lp):
-        case = FS._case(parts=(FS.AssetPart("all", 500.0, 8.0),), lp=lp, fin_over={
-            "replacement_rule": "part_lifetimes",
-            "terminal_value": FS.TerminalValueRule(method="remaining_life_annuity")})
+        case = FS._case(
+            parts=(FS.AssetPart("all", 500.0, 8.0),),
+            lp=lp,
+            fin_over={
+                "replacement_rule": "part_lifetimes",
+                "terminal_value": FS.TerminalValueRule(method="remaining_life_annuity"),
+            },
+        )
         return remaining_life_terms(case, build_timeline(case))
 
-    assert terms(LpBasis(0.07)) == terms(LpBasis(0.07, 0.02)) == terms(LpBasis(0.07, 0.02, annuity_rate_basis="nominal"))
+    assert (
+        terms(LpBasis(0.07))
+        == terms(LpBasis(0.07, 0.02))
+        == terms(LpBasis(0.07, 0.02, annuity_rate_basis="nominal"))
+    )
 
 
 def test_a_stored_finance_case_keeps_its_key_unless_the_real_rate_changed_the_sizing():
@@ -288,7 +472,9 @@ def test_a_stored_finance_case_keeps_its_key_unless_the_real_rate_changed_the_si
     from services.results.finance_case import _canon
 
     assert "annuity_rate_basis" not in _canon(LpBasis(0.07, 0.0))
-    assert "annuity_rate_basis" not in _canon(LpBasis(0.07, 0.02, annuity_rate_basis="nominal"))
+    assert "annuity_rate_basis" not in _canon(
+        LpBasis(0.07, 0.02, annuity_rate_basis="nominal")
+    )
     assert _canon(LpBasis(0.07, 0.02))["annuity_rate_basis"] == "real"
 
 
@@ -296,7 +482,11 @@ def test_a_stored_finance_case_keeps_its_key_unless_the_real_rate_changed_the_si
 def test_a_template_as_stored_before_keeps_its_solve_key(tid):
     from services.reliability_goal import goal_free_config
 
-    before = {k: v for k, v in T.solver_config(tid).items() if k not in ("inflation_rate", "annuity_rate_basis")}
+    before = {
+        k: v
+        for k, v in T.solver_config(tid).items()
+        if k not in ("inflation_rate", "annuity_rate_basis")
+    }
     assert "annuity_rate_basis" not in goal_free_config(load(**before))
 
 

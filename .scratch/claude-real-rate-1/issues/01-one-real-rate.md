@@ -352,3 +352,15 @@ Issue 24 is now with session_01G7qCum1zGFAQA3HZmjbogh (`claude/one-connection-ch
 Money year is now with session_01G7qCuj7yNRsgpdjcyBPvaQ (`claude/money-year-2`, stacked on #3066). Their table and hybrid plant pins are measured again after whichever lands first. "Out of date" is one shared mechanism, the investment case's existing key. PR A adds none; PR B extends that one.
 
 Coordinator: the owner's table lists which part of each change comes from PR A and which from the cell life (the split above); issue 05 is the next PR; whether A waits for it is the owner's choice.
+
+## mp-code-review, 22 December (two axes, on `003561d7`)
+
+Fixed: an unknown `annuity_rate_basis`, or a rate pair without a usable real rate, is refused by name on load, snapshot restore and bundle import before anything is swapped (before: a crash after the swap; a bundle that imported but could not be reopened). A null basis reads as "names none". The commercial cost block states the money year of a deflated contract amount (`ppa_settlement_money_year`). The campus page names the inflation beside the rate. One `real_rate` function, one `basis_in_force`. "Finance inputs >" has Back. Internal ids out of two template notes.
+
+Left, with reasons:
+- `RatesForm.realRate` repeats the formula in the browser: it previews input that is not saved yet; the server still decides.
+- The birth mark has no reader yet: PR B needs it on projects made from now on, and a later mark could not tell them apart (GK finance: it belongs in A).
+- With inflation 0 a save writes one new key, `annuity_rate_basis: "real"`; fingerprints leave it out. For GK A2 to confirm (condition 8).
+- The contract's money year is in the server's cost block only; the cost table shows no words for it. For GK finance.
+
+Table: ammonia with the old sizes ran once the size bound was 1e-6 instead of a fixed 0 (pre-flight refuses a fixed 0): extra cost EUR 0.17 m on 124.6, below its 1 % tolerance.

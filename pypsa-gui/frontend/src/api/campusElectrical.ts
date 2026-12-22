@@ -327,6 +327,8 @@ export interface HubCost {
 export interface CostBasis {
   discount_rate: number
   discount_rate_from: 'project solver config' | 'asset library'
+  /** The inflation taken out of the project's rate to give `discount_rate`; absent when none was. */
+  inflation_rate?: number
   price_year: number
   price_year_from: 'project finance inputs' | 'asset library'
   library_price_year: number
