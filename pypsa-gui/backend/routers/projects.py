@@ -3017,9 +3017,9 @@ def _carry_sidecars_on_move(
             src_dir = None  # not accessible; the save itself is already on disk
         if src_dir is None:  # or the source project no longer exists
             return (
-                f"{name} was saved, but the chat, uploads, layout and other side files of "
-                "the project it was saved from were not copied, because that project is no "
-                "longer available to you."
+                f"“{name}” was saved, but without the chat, uploads, layout, reports, studies "
+                "and run history, because the project it was saved from is no longer available "
+                "to you."
             )
 
         try:

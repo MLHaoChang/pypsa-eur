@@ -375,7 +375,9 @@ def test_a_save_whose_access_ends_midway_still_reports_the_save(
     monkeypatch.setattr(projects, "_carry_sidecars_on_move", access_ends_first)
     r = client.post("/api/projects/Copy", params={"rebind": True})
     assert r.status_code == 200, r.text
-    assert "were not copied" in r.json()["side_files_warning"]
+    assert r.json()["side_files_warning"].startswith(
+        "“Copy” was saved, but without the chat"
+    )
     with shared["session_local"]() as db:
         copy = project_registry.project_dir(
             db.query(Project).filter_by(name="Copy").one()

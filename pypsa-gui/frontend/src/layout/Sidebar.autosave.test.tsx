@@ -21,6 +21,7 @@ import { WRITABLE } from '../utils/lockState'
 import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { simulationApi } from '../api/simulation'
+import { downloadProjectBundle } from '../utils/projectActions'
 
 vi.mock('../hooks/useSolveQueue', () => ({
   useSolveQueue: () => ({ data: { jobs: [], running: [], paused: false } }),
@@ -30,6 +31,7 @@ vi.mock('../api/projects')
 vi.mock('../utils/projectActions', async (orig) => ({
   ...(await orig<typeof import('../utils/projectActions')>()),
   abortRunningSim: vi.fn().mockResolvedValue(true),
+  downloadProjectBundle: vi.fn().mockResolvedValue('download'),
 }))
 
 const SENTENCE = 'This tab shows demo, but the app is now on other. Changes from this tab are paused.'
@@ -124,5 +126,19 @@ describe('autosave while the tab and the backend disagree', () => {
       .toEqual({ tab: 'demo', backend: 'other' }))
     expect(logLines().filter(l => / WARN Autosave skipped/.test(l))).toHaveLength(1)
     expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('what a finished duplicate says', () => {
+  it.each([[undefined, 1], ['the notice of the save', 0]])('with side_files_warning %j: %i success toast', async (side_files_warning, toasts) => {
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo_copy', bus_count: 3, ts_columns_saved: 0, side_files_warning } as never)
+    renderSidebar()
+    await userEvent.click(screen.getByRole('button', { name: 'Project menu' }))
+    await userEvent.click(await screen.findByText('Duplicate project'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(downloadProjectBundle).toHaveBeenCalled())
+    await act(async () => {})
+    expect(projectsApi.save).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledTimes(toasts)
   })
 })

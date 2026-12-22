@@ -89,3 +89,13 @@ describe('header Save refusals', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Cannot save: network is empty. Load the project first.'))
   })
 })
+
+describe('what a finished header Save says', () => {
+  it.each([[undefined, 1], ['the notice of the save', 0]])('with side_files_warning %j: %i success toast', async (side_files_warning, toasts) => {
+    vi.mocked(projectsApi.save).mockResolvedValue({ saved: 'demo', bus_count: 3, ts_columns_saved: 0, side_files_warning } as never)
+    renderHeader()
+    await userEvent.click(screen.getByRole('button', { name: 'Save project' }))
+    await waitFor(() => expect(useSimulationStore.getState().logLines.some(l => l.includes("Save 'demo'"))).toBe(true))
+    expect(toast.success).toHaveBeenCalledTimes(toasts)
+  })
+})

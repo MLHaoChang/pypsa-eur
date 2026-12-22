@@ -589,7 +589,9 @@ function ProjectSectionContent({
             : layoutFlushResult === 'error'
               ? ` · ⚠ layout flush failed`
               : ''
-      if (mode === 'cancelled') {
+      if (result.side_files_warning) {
+        // The notice already says that the project was saved.
+      } else if (mode === 'cancelled') {
         // User cancelled the save dialog; backend save still succeeded.
         toast(`Saved on server · ${name}${layoutHint}`, { icon: '💾' })
       } else {
