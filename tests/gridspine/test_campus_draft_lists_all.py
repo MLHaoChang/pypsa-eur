@@ -144,6 +144,42 @@ def test_a_bus_only_switched_off_branches_connect_goes_with_its_elements():
     build_campus(draft.spec)
 
 
+def test_a_section_behind_a_switched_off_feeder_goes_as_a_whole():
+    """Its buses are joined to each other in service, by a Link and a Line."""
+    n = site()
+    for bus in ("sec_a", "sec_b", "sec_c"):
+        n.add("Bus", bus, v_nom=20.0)
+    n.add("Link", "feeder", bus0="mv", bus1="sec_a", p_nom=9.0, active=False)
+    n.add("Link", "inner", bus0="sec_a", bus1="sec_b", p_nom=9.0)
+    n.add("Line", "wire", bus0="sec_b", bus1="sec_c", s_nom=9.0, x=0.1, r=0.1)
+    n.add("Generator", "sec_gen", bus="sec_a", carrier="gas", p_nom=5.0)
+    n.add("Load", "sec_load", bus="sec_c", p_set=5.0)
+    draft = draft_campus(n)
+    assert names(draft) == {"it", "genset"}
+    for bus in ("sec_a", "sec_b", "sec_c"):
+        assert [s for s in draft.skipped if s.startswith(f"bus {bus}: left out")]
+    for name in ("inner", "wire", "sec_gen", "sec_load"):
+        (line,) = lines_about(draft, name)
+        assert "left out" in line
+    assert balance(draft) == []
+    build_campus(draft.spec)
+
+
+def test_a_layout_whose_section_is_switched_off_is_refused_by_name():
+    n = DU.du_hub()
+    crit = _critical(n)
+    mv = n.links.at[_feeder(n), "bus0"]
+    for tbl in (n.links, n.lines):
+        at_mv = ((tbl["bus0"] == mv) | (tbl["bus1"] == mv)) & (tbl["bus1"] != crit)
+        ac = tbl["bus0"].map(n.buses["carrier"]) == tbl["bus1"].map(n.buses["carrier"])
+        tbl.loc[at_mv & ac, "active"] = False
+    n.add("Bus", "other", v_nom=20.0)
+    poc = n.buses.index[n.buses["eh_poc"].fillna(False).astype(bool)][0]
+    n.add("Link", "to_other", bus0=poc, bus1="other", p_nom=5.0)
+    with pytest.raises(ContractError, match=f"switched-off.*critical bus.*{crit}"):
+        draft_campus(n, layout=DU.layout())
+
+
 def test_a_bus_nothing_connects_is_still_refused():
     n = site()
     n.add("Bus", "alone", v_nom=20.0)
@@ -497,3 +533,31 @@ def test_an_unsolved_network_or_an_unreadable_flow_reads_not_checked():
     assert "not checked" in line
     (line,) = balance(draft_campus(_unsolved(site())))
     assert "not checked" in line and "not solved" in line
+
+
+@pytest.mark.parametrize(
+    "table, attr, name",
+    [
+        ("links_t", "p1", "tr"),
+        ("generators_t", "p", "genset"),
+        ("loads_t", "p", "it"),
+        ("lines_t", "p1", "wire"),
+    ],
+)
+def test_text_in_a_flow_reads_not_checked(table, attr, name):
+    n = site()
+    n.add("Bus", "end", v_nom=20.0)
+    n.add("Line", "wire", bus0="mv", bus1="end", s_nom=9.0, x=0.1, r=0.1)
+    _set(n, table, attr, **{name: "x" * 5000})
+    (line,) = balance(draft_campus(n))
+    assert "not checked" in line and "xxx" in line and len(line) < 300
+
+
+def test_a_ports_flow_that_is_text_is_listed_as_unreadable():
+    n = site()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "chp", bus0="gas", bus1="heat", bus2="mv", p_nom=20.0)
+    _set(n, "links_t", "p2", chp="many")
+    (line,) = lines_about(draft_campus(n), "chp")
+    assert "its flow cannot be read" in line

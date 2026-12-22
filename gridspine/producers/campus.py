@@ -241,6 +241,21 @@ def _branch_ends(n, ac) -> list:
     return out
 
 
+def _reached(start, pairs) -> set:
+    """The buses that the ``(bus, bus)`` pairs join to ``start``, and it."""
+    out, todo = {start}, [start]
+    near = {}
+    for a, b in pairs:
+        near.setdefault(a, []).append(b)
+        near.setdefault(b, []).append(a)
+    while todo:
+        for b in near.get(todo.pop(), ()):
+            if b not in out:
+                out.add(b)
+                todo.append(b)
+    return out
+
+
 def _rating(df, name, col="p_nom"):
     """The optimised capacity of an extendable asset, else its fixed capacity
     (``col`` is ``p_nom`` or, for lines, ``s_nom``)."""
@@ -801,12 +816,12 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         )
     pcc = poc[0]
     all_ac, ends = list(ac), _branch_ends(n, ac)
-    joined = {b for _, b0, b1, _off in ends for b in (b0, b1)}
-    live = {b for _, b0, b1, off in ends if not off for b in (b0, b1)}
-    if pcc in joined - live:
+    joined = _reached(pcc, [(b0, b1) for _, b0, b1, _off in ends])
+    live = _reached(pcc, [(b0, b1) for _, b0, b1, off in ends if not off])
+    if joined != {pcc} == live:
         raise ContractError(f"every branch at the connection point {pcc!r} is switched off, so it has no campus "
                             "behind it; switch one on")
-    cut = joined - live                                # only switched-off branches reach these buses
+    cut = joined - live                # only switched-off branches join these buses to the connection point
     ac = [b for b in ac if b not in cut]
     tree = None
     if layout is not None:
@@ -814,10 +829,13 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         tree = _unit_tree(n, all_ac)
         if tree.crit == pcc:
             raise ContractError(f"the critical bus {pcc!r} is the PCC; a deployment-unit layout cannot replace it")
+        if tree.crit in cut:
+            raise ContractError(f"only switched-off branches join the critical bus {tree.crit!r} to the connection "
+                                "point; a deployment-unit layout cannot replace it")
         ac = [b for b in ac if b != tree.crit]
     skipped = [] if f_hz is not None or "f_hz" in meta else [f"f_hz {f0} assumed (no frequency on the network)"]
 
-    skipped += [f"bus {b}: left out, every branch to it is switched off" for b in all_ac if b in cut]
+    skipped += [f"bus {b}: left out, only switched-off branches join it to the connection point" for b in all_ac if b in cut]
 
     def where(bus):
         return f"on bus {bus}, which is left out" if bus in cut else f"on non-electrical bus {bus}"
@@ -854,7 +872,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         if p <= 0:
             skipped.append(f"link {lname}: built at 0 MW")
             continue
-        extra = [f"bus{k} on {links.at[lname, f'bus{k}']} (at most {_port_peak(n, lname, k, p):.1f} MW)"
+        extra = [f"bus{k} on {links.at[lname, f'bus{k}']} ({_port_peak(n, lname, k, p)})"
                  for k in _ports(links) if int(k) > 1 and links.at[lname, f"bus{k}"] in all_ac]
         if extra:
             skipped.append(f"link {lname}: not drafted at its port {', '.join(extra)}")
@@ -893,6 +911,9 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     ln = getattr(n, "lines", pd.DataFrame())
     for lname in _in_service(ln, "line", skipped):
         b0, b1 = ln.at[lname, "bus0"], ln.at[lname, "bus1"]
+        if cut & {b0, b1}:
+            skipped.append(f"line {lname}: {where(b0 if b0 in cut else b1)}")
+            continue
         length = float(ln.at[lname, "length"]) if float(ln.at[lname, "length"]) > 0 else 1.0
         kv, s_nom = float(buses.at[b0, "v_nom"]), _rating(ln, lname, col="s_nom")
         if s_nom <= 0:
@@ -985,13 +1006,15 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
     return CampusDraft(spec={"campus": spec}, skipped=skipped)
 
 
-def _port_peak(n, lname, k, rating) -> float:
-    """The largest flow of a Link's port ``k`` in MW: the solved one, else
+def _port_peak(n, lname, k, rating) -> str:
+    """The largest flow of a Link's port ``k``, in words: the solved one, else
     its rating times the port's efficiency."""
     frame = getattr(n.links_t, f"p{k}", pd.DataFrame())
     if lname in frame.columns:
-        return float(frame[lname].abs().max())
-    return 0.0 if is_solved(n) else rating * abs(float(n.links.at[lname, f"efficiency{k}"]))
+        peak = pd.to_numeric(frame[lname], errors="coerce").abs().max(skipna=False)
+    else:
+        peak = 0.0 if is_solved(n) else rating * abs(float(n.links.at[lname, f"efficiency{k}"]))
+    return f"at most {peak:.1f} MW" if np.isfinite(peak) else "its flow cannot be read"
 
 
 def _list_unread(n, drafted, carrier, where, cut, skipped):
@@ -1019,16 +1042,21 @@ BALANCE_TOL_MW, BALANCE_TOL_OF_LOAD = 0.1, 1e-3
 
 
 def _balance_note(n, spec, ac) -> list:
-    """What the draft's hours miss: per hour, the drafted units (a load is
-    negative) + import - losses of the Lines and Links between the buses
-    ``ac``. One line naming the worst hour beyond the tolerance, one saying
-    that it was not checked, or none."""
+    """``_balance``'s line, or one saying why it was not checked: the project
+    is not solved, or a value in it is not a number."""
     if not is_solved(n):
         return ["hourly balance: not checked (the project is not solved)"]
     try:
-        hourly, pcc = campus_hourly(n, spec)
-    except ContractError as exc:
-        return [f"hourly balance: not checked ({exc})"]
+        return _balance(n, spec, ac)
+    except (ContractError, ValueError, TypeError) as exc:
+        return [f"hourly balance: not checked ({str(exc)[:200]})"]
+
+
+def _balance(n, spec, ac) -> list:
+    """What the draft's hours miss: per hour, the drafted units (a load is
+    negative) + import - losses of the Lines and Links between the buses
+    ``ac``. One line naming the worst hour beyond the tolerance, or none."""
+    hourly, pcc = campus_hourly(n, spec)
     loss = pd.Series(0.0, index=n.snapshots)
     for tbl in ("lines", "links"):
         df, flows = getattr(n, tbl), getattr(n, f"{tbl}_t")
@@ -1041,7 +1069,7 @@ def _balance_note(n, spec, ac) -> list:
     out = pcc.set_index(key)["import_mw"].to_frame()
     out["loss"] = np.concatenate([loss.loc[sns].to_numpy() for _, sns in _periods(n)])
     if out["loss"].isna().any():
-        return ["hourly balance: not checked (a branch flow cannot be read)"]
+        raise ContractError("a branch flow cannot be read")
     kinds = {uid: u["kind"] for uid, u in spec["campus"]["units"].items()}
     out["units"] = hourly.groupby(key)["p_mw"].sum()
     out["load"] = -hourly[hourly["unit_id"].map(kinds) == "load"].groupby(key)["p_mw"].sum()

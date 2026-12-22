@@ -45,3 +45,13 @@ def test_the_draft_lists_a_switched_off_genset_and_an_undrafted_store(user_and_d
 def test_a_solved_hub_that_balances_has_no_balance_line(user_and_db):  # noqa: F811
     _, drafted = _draft(user_and_db, hub_network())
     assert not [s for s in drafted["skipped"] if "balance" in s]
+
+
+def test_text_in_a_branch_flow_or_a_units_power_still_drafts(user_and_db):  # noqa: F811
+    n = hub_network()
+    n.links_t.p1["grid_import"] = "many"
+    n.generators_t.p = n.generators_t.p.astype(str) + " MW"
+    row, drafted = _draft(user_and_db, n)
+    (line,) = [s for s in drafted["skipped"] if "balance" in s]
+    assert "not checked" in line
+    assert ce.draft(row, overwrite=True)["skipped"] == drafted["skipped"]
