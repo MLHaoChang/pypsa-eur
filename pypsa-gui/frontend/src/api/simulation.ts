@@ -537,6 +537,8 @@ export interface CouplingLoopPayload {
   nearest?: CouplingIteration | null
   /** Why its pass was withheld, when something that can fail is not counted (E4-13). */
   held?: McGoalVerdict['held']
+  /** A load's feeds without outage data, beside a met goal. */
+  not_counted?: string
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   warning: string
@@ -669,6 +671,8 @@ export interface MarginLoopPayload {
   nearest?: MarginIteration | null
   /** Why its pass was withheld, when something that can fail is not counted (E4-13). */
   held?: McGoalVerdict['held']
+  /** A load's feeds without outage data, beside a met goal. */
+  not_counted?: string
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   warning: string
@@ -1201,6 +1205,7 @@ export type EhReview =
         archetype?: EhArchetype | null
         certified?: boolean | null
         verdict?: string | null
+        feeds_without_rate_note?: string
         feeder_bound?: EhFeederBound | null
         mc_lole_h_per_year?: number | null
         target_lole_h?: number | null

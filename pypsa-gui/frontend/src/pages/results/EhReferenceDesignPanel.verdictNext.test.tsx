@@ -65,7 +65,7 @@ describe('certificationHeadline.next', () => {
     const bound = { pockets: [], chained: [], uncounted: ['t1'], uncounted_text: 'x' }
     const next = (feeder_bound: unknown) => certificationHeadline(
       report({ verdict: 'inconclusive', target_lole_h: 3, feeder_bound }))!.next
-    expect(next(bound)).toBe('Next: add a second feed to the load; more simulation draws would not settle this verdict.')
+    expect(next(bound)).toBe('Next: add a second feeder to the load. More simulation runs would not settle this verdict.')
     expect(next({ ...bound, chained: ['f'] })).toMatch(/must-stay-on bus/)
   })
 

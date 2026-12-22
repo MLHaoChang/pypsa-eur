@@ -1052,6 +1052,7 @@ def start_margin_loop(
                 # gate reads, from the nearest (not-confident) or final
                 # iterate.
                 **goal_fields(nearest_out, final_out),
+                **site_shortfall.beside(site, status),
                 lever_star=m_star,
                 solves_used=int((res or {}).get("solves_used") or 0),
                 resolution_floor_h=eval_state["floor"],

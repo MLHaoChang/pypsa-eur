@@ -256,8 +256,8 @@ def review_report(report: dict, record: dict | None = None,
         only_uncounted = bool(uncounted) and not feeders
         add("certification_inconclusive", "medium", title,
             {**ev, "feeder_bound": fb},
-            "Not a failure: the study does not count this feed yet. A second "
-            "feed settles it; more simulation draws do not." if only_uncounted else
+            "Not a failure: the study does not count this feeder yet. A second "
+            "feeder settles it; more simulation runs do not." if only_uncounted else
             why + " second feeder, a lower outage rate on the feeder or "
             "simulating the bus as its own area (the two-area treatment, "
             "issue 09) settles it; more simulation draws do not.")
@@ -577,6 +577,8 @@ def review_report(report: dict, record: dict | None = None,
         "certified": report.get("certified"),
         "verdict": verdict,
         # Why an inconclusive verdict is held (GK A F6'), or None.
+        **({"feeds_without_rate_note": cert["feeds_without_rate_note"]}
+           if cert.get("feeds_without_rate_note") else {}),
         "feeder_bound": (cert.get("feeder_bound")
                          if isinstance(cert.get("feeder_bound"), dict) else None),
         "mc_lole_h_per_year": lole,

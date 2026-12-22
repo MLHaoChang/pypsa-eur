@@ -24,6 +24,7 @@ from services.adequacy.scope_statements import (
     feeders_held_text,
     feeders_miss_text,
     no_rate_text,
+    not_started_text,
 )
 
 
@@ -32,7 +33,7 @@ class SampledSite:
     """What the sampler reads of a network, taken under the PyPSAService lock.
 
     ``zonal`` is None when nothing on the grid's side can fail. ``feeders``:
-    ``critical_feeders``' rows. ``uncounted``: ``critical_feeders.uncounted_feeds``.
+    ``critical_feeders``' rows. ``uncounted``: ``single_feeds.uncounted_feeds``.
     ``one_sided``: why the grid's units, which can
     fail, are not sampled; None when they are, or when there are none."""
 
@@ -43,6 +44,8 @@ class SampledSite:
     feeders: list = field(default_factory=list)
     uncounted: list = field(default_factory=list)
     one_sided: str | None = None
+    #: buses where a sizing loop may build supply of its own
+    to_build_at: set[str] = field(default_factory=set)
 
     @property
     def years(self) -> float:
@@ -51,6 +54,8 @@ class SampledSite:
 
 #: ``out_of_reach``'s ``error_kind``; ``run_gates`` reads it from the stored refusal.
 OUT_OF_REACH = "goal_out_of_reach"
+#: ... and for a feed whose outages no figure counts: no evidence either way.
+FEED_NOT_COUNTED = "feeder_not_counted"
 
 #: ``SampledSite.one_sided`` for a project with common-cause groups.
 GROUPS = "common_cause"
@@ -63,6 +68,7 @@ ONE_SIDED_TEXT = (
 def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> SampledSite:
     """``network`` as ``scope`` sees it. ``fleet``: ``assemble_fleet``'s options."""
     from services.adequacy.eh_stages import _critical_pockets, scope_fleet
+    from services.adequacy.single_feeds import buses_to_build_at
 
     inputs, zonal = scope_fleet(
         network, scope, cfg=cfg, import_model=import_model, **fleet
@@ -76,6 +82,7 @@ def read_site(network, scope, *, cfg=None, import_model="auto", **fleet) -> Samp
         mc_pockets,
         scope.critical_feeders,
         scope.uncounted_feeds,
+        to_build_at=buses_to_build_at(network, network.buses.index),
     )
 
 
@@ -192,13 +199,21 @@ def screened(site: SampledSite, metrics: dict) -> dict:
 
 
 def out_of_reach(site: SampledSite, target_h: float | None) -> dict | None:
-    """The typed refusal (``OUT_OF_REACH``) when no size of any plant can show a goal of ``target_h``
-    (over the horizon) met: the feeders alone are above it, or one of them has no bound.
-    None when nothing stands in the way."""
+    """The typed refusal of a sizing loop that can't end with the goal of
+    ``target_h`` (over the horizon) met, whatever it builds. ``OUT_OF_REACH``: the
+    feeders alone are above it, or one of them has no bound. ``FEED_NOT_COUNTED``:
+    a feed that nothing replaces is in no figure. None when nothing stands in the
+    way; supply that the loop may build behind a feeder leaves it open."""
     if target_h is None:
         return None
-    chained = [r for r in site.feeders if r.get("chained")]
-    fixed = [p for p in site.pockets if not p.sampled and (p.load > 0).any()]
+    barred = [f for f in site.uncounted if f["has_rate"] and f.get("no_way_round")]
+    if barred:
+        return {"error_kind": FEED_NOT_COUNTED, "message": not_started_text(barred)}
+    rows = [r for r in site.feeders if not site.to_build_at & set(r["pocket_buses"])]
+    chained = [r for r in rows if r.get("chained") and not r.get("no_load")]
+    fed = {f for r in rows for f in r["feeders"]}
+    fixed = [p for p in site.pockets
+             if not p.sampled and (p.load > 0).any() and fed >= set(p.feeders)]  # fmt: skip
     hours, _ = cf.pocket_terms(fixed, np.asarray(site.inputs.weights, dtype=float))
     if not chained and hours <= target_h:
         return None
@@ -225,6 +240,13 @@ def loop_note(site: SampledSite, status: str, target_h: float) -> str:
         ]
         note = feeders_miss_text(over) if over else None
     return f" {note}" if note else ""
+
+
+def beside(site: SampledSite, status: str) -> dict:
+    """``{"not_counted": …}`` for the record of a loop that ended ``met``: the
+    feeds without outage data, to stand beside it. ``{}`` with none."""
+    note = no_rate_text(site.uncounted) if status == "met" else None
+    return {"not_counted": note} if note else {}
 
 
 def withheld(site: SampledSite, metrics: dict, target_h: float | None) -> dict | None:

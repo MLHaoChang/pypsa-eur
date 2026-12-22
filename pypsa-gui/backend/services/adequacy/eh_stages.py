@@ -185,7 +185,7 @@ class FleetScope:
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
     # The only feed of some load that no figure counts, whatever its type
-    # (``critical_feeders.uncounted_feeds``).
+    # (``single_feeds.uncounted_feeds``).
     uncounted_feeds: list = field(default_factory=list)
 
     @property
@@ -373,10 +373,8 @@ def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
     path to an ``eh_critical`` bus (``critical_feeders``, walkthrough
     2026-11-17 issue 02): the copper plate merges every bus on the hub side,
     so an outage of such a Link is never drawn by the MC itself."""
-    from services.adequacy.critical_feeders import (
-        critical_feeder_rows,
-        uncounted_feeds,
-    )
+    from services.adequacy.critical_feeders import critical_feeder_rows
+    from services.adequacy.single_feeds import uncounted_feeds
 
     scope = _hub_fleet_scope(n, overlay, sample_links=sample_links,
                              boundary=boundary,

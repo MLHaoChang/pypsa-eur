@@ -262,7 +262,7 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason", "held",
+               "event_h", "settle_draws", "settle_reason", "held", "not_counted",
                # E4-13: the correction of the calculation it ran with (`engine_revision`).
                "reliability_engine",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
@@ -285,8 +285,8 @@ def _firm_import_words(loop):
 LOOP_NOT_CONFIDENT = "not_confident"
 # E4-13: a kept "met" that did not count every outage; run the loop again.
 LOOP_CORRECTED = "corrected"
-LOOP_CORRECTED_WORDS = ("an app update corrected the reliability calculation after this loop ran, so its \"met\" "
-                        "no longer counts; run the loop again")
+LOOP_CORRECTED_WORDS = ("An app update corrected the reliability calculation after this loop ran, so its “goal met” "
+                        "no longer counts. Run the loop again.")
 
 
 def _not_confident_words(loop):

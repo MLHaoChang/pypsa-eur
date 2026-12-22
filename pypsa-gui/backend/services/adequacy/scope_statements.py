@@ -64,7 +64,7 @@ def _named(links, say) -> list[dict]:
 
 
 def _import_link(m, alone: bool) -> dict | None:
-    """``alone``: no other link looks like the grid connection."""
+    """``alone``: no other link brings power from the grid."""
     through = f"The grid counts {'only ' * alone}through “{m.name}”, up to {m.cap_mw_max:,.4g} MW"
     if m.model == "sampled_unit":
         return _statement(
@@ -121,8 +121,11 @@ def scope_statements(n, scope, zonal, feeders=()) -> list[dict]:
     network: call under the PyPSAService lock. ``zonal``: the two-area inputs,
     else None. ``feeders``: ``critical_feeders.left_out_feeders``."""
     split = scope.mode == "hub_side"
-    unmarked = _unmarked_grid_links(n, set(scope.import_links))
     warned, counted = _feeders(feeders)
+    # A feeder of a load that must stay on is no grid connection.
+    fed = {f for e in feeders for f in e["feeders"]}
+    links = _unmarked_grid_links(n, set(scope.import_links))
+    unmarked = [lk for lk in links if lk not in fed]
     out = warned + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
@@ -130,7 +133,9 @@ def scope_statements(n, scope, zonal, feeders=()) -> list[dict]:
         names = [f["name"] for f in rated][:_LINKS_NAMED]
         out.append(_statement("only_feed_not_counted", withheld_text(rated), *names))
     out += counted
-    out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
+    open_links = [m for m in scope.link_models if m.model != "islanded"]
+    alone = not links and len(open_links) <= 1
+    out += _named(scope.link_models, lambda m: _import_link(m, alone=alone))
     if not split:
         out.append(
             _statement(
@@ -171,12 +176,21 @@ def quoted(names) -> str:
 
 
 def withheld_text(feeds: list[dict]) -> str:
-    """Why a goal isn't called met: ``critical_feeders.uncounted_feeds`` entries
+    """Why a goal isn't called met: ``single_feeds.uncounted_feeds`` entries
     with an outage rate."""
-    one = len(feeds) == 1
+    without = "it" if len(feeds) == 1 else "them"
     return (
         f"The outages of {quoted([f['name'] for f in feeds])} are not counted, although "
-        f"{'it is' if one else 'each is'} the only supply of a load."
+        f"a load can't be fully supplied without {without}."
+    )
+
+
+def not_started_text(feeds: list[dict]) -> str:
+    """Why a sizing loop doesn't start: nothing it may build replaces these feeds."""
+    said = withheld_text(feeds).rstrip(".")
+    return (
+        f"The loop did not start: {said[0].lower()}{said[1:]}. No plan can be shown to "
+        "reach the goal. Add a second feeder to the load."
     )
 
 
@@ -185,10 +199,13 @@ def no_rate_text(feeds: list[dict]) -> str | None:
     names = [f["name"] for f in feeds if not f["has_rate"]]
     if not names:
         return None
-    one = len(names) == 1
+    if len(names) == 1:
+        lost, enter = f"{quoted(names)}, which has", "its"
+    else:
+        lost, enter = f"{quoted(names)}, which have", "their"
     return (
-        f"Not counted: {quoted(names)} {'is' if one else 'are'} the only supply of "
-        f"{'a load' if one else 'some loads'} and {'has' if one else 'have'} no outage data."
+        f"Not counted: a load can't be fully supplied without {lost} no outage data. "
+        f"Enter {enter} outage data and run again."
     )
 
 
@@ -234,9 +251,10 @@ ELCC_SCOPE_TEXT = (
 def feeders_bar_text(entries: list[dict], goal_h_per_year: float) -> str:
     """Why a sizing loop doesn't start: no plant size makes up for a feeder."""
     return (
-        f"No plant size can show the goal of {goal_h_per_year:g} h/yr met: outages of "
-        f"{_with_hours(entries)} cut off loads that must stay on. Add a second feeder, "
-        "lower the feeder's outage rate or allow more shortfall."
+        f"The loop did not start: outages of {_with_hours(entries)} cut off loads that "
+        "must stay on, so no plant size on the grid's side can reach the goal of "
+        f"{goal_h_per_year:g} h/yr. Add a second supply path or supply on the load's own "
+        "side, use equipment with fewer outages, or allow more hours in the goal."
     )
 
 
@@ -244,7 +262,8 @@ def feeders_miss_text(entries: list[dict]) -> str:
     """What a loop that found no plan says of the feeders."""
     return (
         f"Outages of {_with_hours(entries)} cut off loads that must stay on. Only supply "
-        "on the load's own side, a second feeder or a lower outage rate helps against them."
+        "on the load's own side, a second supply path or equipment with fewer outages helps "
+        "against them."
     )
 
 
@@ -265,8 +284,8 @@ def _feeders(entries: list[dict]) -> tuple[list[dict], list[dict]]:
             "feeder_not_counted",
             left_out,
             lambda e: f"Outages of {_with_hours(e)} are not counted here, although "
-            f"{_they_feed(e)} loads that must stay on. The real shortfall is "
-            "higher. The energy hub study counts them.",
+            f"{_they_feed(e)} loads that must stay on. The real shortfall can be "
+            "higher. The energy hub study's verdict takes them into account.",
         ),
         say(
             "feeder_counted",
@@ -321,10 +340,14 @@ WARNINGS = (
 
 
 def warning_texts(scope: dict | None) -> list[str]:
-    """The warnings of a screening's scope, to stand right beside its figure."""
-    return [
-        s["text"] for s in (scope or {}).get("statements", ()) if s["id"] in WARNINGS
-    ]
+    """The warnings of a screening's scope, to stand right beside its figure, each
+    with how many more links it is about."""
+    out, more = [], False
+    for s in (scope or {}).get("statements", ()):
+        more = s["id"] in WARNINGS or (more and s["id"] == "link_more")
+        if more:
+            out.append(s["text"])
+    return out
 
 
 def statement_texts(scope: dict | None, but=()) -> list[str]:

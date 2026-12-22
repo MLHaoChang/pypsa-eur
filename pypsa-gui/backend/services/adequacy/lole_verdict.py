@@ -142,10 +142,11 @@ def not_confident_copy(
     not be the user's plan rather than claiming it is (GK A (26))."""
     goal = mc["goal"]
     if goal.get("held"):
+        missing = goal["held"]["text"]
         return (
             f"Not decided: at {lever} the plan estimates "
-            f"{float(mc['lole_hours']):.3g} h, at or below the goal of {target_h:g} h, "
-            f"but not everything that can fail is counted. {goal['held']['text']} "
+            f"{float(mc['lole_hours']):.3g} h, within the goal of {target_h:g} h, "
+            f"but {missing[0].lower()}{missing[1:]} "
             + _closing(base_restored)
         )
     hi = mc["lole_ci"][1]

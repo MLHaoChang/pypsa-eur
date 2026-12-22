@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
+import numpy as np
 import pytest
 
 from services.adequacy import critical_feeders as cf
@@ -165,7 +166,7 @@ def test_a_goal_is_not_met_while_a_loads_only_feed_is_left_out(
     n = _feed(kind, critical=critical)
     table = kind.lower() + "s"
     assert _uncounted(n) == [("feed", table, ["crit"], True)]
-    text = "The outages of “feed” are not counted, although it is the only supply of a load."
+    text = "The outages of “feed” are not counted, although a load can't be fully supplied without it."
     study = _run(n, _pack()).sections["certification"]
     assert study.payload["verdict"] == "inconclusive" and not study.payload["confident"]
     assert study.payload["feeder_bound"]["uncounted"] == ["feed"]
@@ -181,7 +182,10 @@ def test_a_feed_without_outage_data_is_named_beside_the_verdict(
 ):
     n = _feed("Transformer", rate=None)
     assert _uncounted(n) == [("feed", "transformers", ["crit"], False)]
-    note = "Not counted: “feed” is the only supply of a load and has no outage data."
+    note = (
+        "Not counted: a load can't be fully supplied without “feed”, which has no outage "
+        "data. Enter its outage data and run again."
+    )
     study = _run(n, _pack()).sections["certification"].payload
     assert (study["verdict"], study["feeds_without_rate_note"]) == ("pass", note)
     goal = _tab(client, install_network, n)["goal"]
@@ -198,14 +202,19 @@ def test_which_feeds_are_a_loads_only_one():
     assert _uncounted(n) == []
     n.lines.at["second", "s_nom"] = 0.0
     assert [f[0] for f in _uncounted(n)] == ["feed"]
+    # One that a solve may still build is no way round yet.
     n.lines.loc["second", ["s_nom_extendable"]] = True
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+    n.lines.loc["second", "s_nom_opt"] = 5.0
     assert _uncounted(n) == []
     n.lines.loc["second", "active"] = False
     assert [f[0] for f in _uncounted(n)] == ["feed"]
     # Supply of its own, then a second bus behind the first.
     n = _feed("Line")
-    n.add("Generator", "own", bus="crit", carrier="gas", p_nom=1.0)
+    n.add("Generator", "own", bus="crit", carrier="gas", p_nom=10.0)
     assert _uncounted(n) == []
+    n.generators.at["own", "p_nom"] = 9.9
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
     n = _feed("Line")
     n.add("Bus", "far", carrier="AC")
     n.add("Load", "far", bus="far", p_set=1.0)
@@ -219,6 +228,120 @@ def test_which_feeds_are_a_loads_only_one():
     assert _uncounted(n) == []
 
 
+def _series(n, frame, name, attr, values):
+    getattr(n, f"{frame}_t")[attr][name] = np.resize(values, len(n.snapshots)).astype(
+        float
+    )
+
+
+@pytest.mark.parametrize(
+    "supply",
+    [
+        ("Generator", dict(p_nom=0.01)),
+        ("Generator", dict(p_nom=50.0, active=False)),
+        ("Generator", dict(p_nom=0.0, p_nom_extendable=True)),
+        ("Generator", dict(p_nom=50.0, p_max_pu=0.0)),
+        ("StorageUnit", dict(p_nom=50.0, max_hours=4.0)),
+        ("Store", dict(e_nom=500.0)),
+        ("Link", dict(bus0="fuel", bus1="crit", p_nom=0.0)),
+        ("Link", dict(bus0="fuel", bus1="crit", p_nom=50.0)),
+    ],
+    ids=["small", "switched off", "not built", "no sun", "battery", "store",
+         "fuel link of 0 MW", "fuel link without fuel"],
+)  # fmt: skip
+def test_supply_that_can_not_carry_the_load_leaves_the_feed_named(supply):
+    kind, data = supply
+    n = _feed("Line")
+    n.add("Bus", "fuel", carrier="H2")
+    n.add(kind, "own", **({} if kind == "Link" else {"bus": "crit"}), **data)
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+
+
+def test_a_solar_panel_does_not_replace_a_feed_at_night():
+    n = _feed("Line")
+    n.add("Generator", "pv", bus="crit", p_nom=500.0)
+    assert _uncounted(n) == []
+    _series(n, "generators", "pv", "p_max_pu", [0.0, 0.9])
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+
+
+@pytest.mark.parametrize(
+    "case", ["closed", "closed at times", "built later", "one way"]
+)
+def test_a_way_round_that_is_not_always_there(case):
+    n = _feed("Line")
+    if case == "built later":
+        _staged(n)
+    n.add("Link", "round", bus0="island", bus1="crit", p_nom=20.0, carrier="AC")
+    assert _uncounted(n) == []
+    if case == "closed":
+        n.links.at["round", "p_max_pu"] = 0.0
+    elif case == "closed at times":
+        _series(n, "links", "round", "p_max_pu", [1.0, 0.0])
+    elif case == "built later":
+        n.links.at["round", "build_year"] = int(n.investment_periods[-1])
+    else:
+        n.links.loc["round", ["bus0", "bus1"]] = ["crit", "island"]
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
+
+
+@pytest.mark.parametrize("data", [dict(mttr_hours=float("nan")), dict(outage_rate_basis="EFOR")])  # fmt: skip
+def test_a_rate_that_can_not_be_used_is_still_outage_data(data):
+    n = _feed("Line")
+    for key, value in data.items():
+        n.lines.at["feed", key] = value
+    assert _uncounted(n) == [("feed", "lines", ["crit"], True)]
+
+
+def test_a_feed_that_brings_power_from_a_far_unit():
+    """The site can't cover its peak without the unit at the end of the line."""
+    n = _feed("Line")
+    n.loads.at["hospital", "p_set"] = 0.0
+    n.add("Generator", "far", bus="crit", p_nom=20.0)
+    assert _uncounted(n) == []  # 1,000 MW on the site for 50 MW
+    n.generators.loc[["gen_a", "gen_b"], "p_nom"] = 5.0
+    n.links.at["import_poc", "p_nom"] = 0.0
+    assert _uncounted(n) == [("feed", "lines", ["island"], True)]
+    n.generators.loc["gen_a", "p_nom"] = 45.0
+    assert _uncounted(n) == []
+
+
+@pytest.mark.parametrize("loop", ["coupling_loop", "margin_loop"])
+def test_no_search_while_a_feed_that_nothing_replaces_is_left_out(client, install_network, loop):  # fmt: skip
+    n = install_network(_feed("Line"))
+    _set_goal(voll=1000.0)
+    r = client.post(f"/api/results/{loop}", json={"target_lole_h": 9.0, "draws": 200})
+    assert (r.status_code, r.json()["detail"]) == (422, {
+        "error_kind": "feeder_not_counted",
+        "message": "The loop did not start: the outages of “feed” are not counted, although a "
+        "load can't be fully supplied without it. No plan can be shown to reach the goal. "
+        "Add a second feeder to the load.",
+    })  # fmt: skip
+    assert n.lines.at["feed", "s_nom"] == 20.0
+
+
+def test_a_loop_may_start_where_it_can_build_a_way_round():
+    reach = site_shortfall.out_of_reach
+    n = _feed("Line")
+    assert reach(_read(n), 9.0)
+    n.add("Line", "second", bus0="island", bus1="crit", s_nom=0.0, x=0.1, s_nom_extendable=True)  # fmt: skip
+    assert reach(_read(n), 9.0) is None
+    # Behind the feeder of a load that must stay on, a unit it may build.
+    for kind in ("Generator", "StorageUnit"):
+        n = _hub()
+        assert reach(_read(n), 1.0)["error_kind"] == "goal_out_of_reach"
+        n.add(kind, "own", bus="crit", p_nom=0.0, p_nom_extendable=True, p_nom_opt=5.0)
+        assert reach(_read(n), 1.0) is None
+
+
+def test_a_met_loop_names_the_feed_without_outage_data():
+    site = _read(_feed("Line", rate=None))
+    note = site_shortfall.beside(site, "met")["not_counted"]
+    assert "“feed”, which has no outage data" in note
+    assert site_shortfall.beside(site, "unreachable") == {}
+    assert site_shortfall.beside(_read(_feed("Line")), "met") == {}
+
+
 def test_a_link_feeds_only_the_way_it_can_carry():
     n = _feed("Link")
     n.links.loc["feed", ["bus0", "bus1"]] = ["crit", "island"]
@@ -229,8 +352,18 @@ def test_a_link_feeds_only_the_way_it_can_carry():
     n = _feed("Link")
     n.add("Bus", "gas", carrier="gas")
     n.add("Generator", "well", bus="gas", p_nom=9.0)
-    n.add("Link", "chp", bus0="gas", bus1="crit", p_nom=5.0, carrier="gas")
+    n.add(
+        "Link",
+        "chp",
+        bus0="gas",
+        bus1="crit",
+        p_nom=20.0,
+        efficiency=0.5,
+        carrier="gas",
+    )
     assert _uncounted(n) == []
+    n.links.at["chp", "efficiency"] = 0.49  # 9.8 MW for 10 MW
+    assert [f[0] for f in _uncounted(n)] == ["feed"]
 
 
 # ── The loops ─────────────────────────────────────────────────────────────
@@ -247,9 +380,10 @@ def test_no_search_for_a_goal_the_feeder_keeps_out_of_reach(client, install_netw
     detail = r.json()["detail"]
     assert detail["error_kind"] == "goal_out_of_reach"
     assert detail["message"] == (
-        "No plant size can show the goal of 1 h/yr met: outages of “crit_feeder” "
-        "(87.6 h/yr) cut off loads that must stay on. Add a second feeder, lower the "
-        "feeder's outage rate or allow more shortfall."
+        "The loop did not start: outages of “crit_feeder” (87.6 h/yr) cut off loads "
+        "that must stay on, so no plant size on the grid's side can reach the goal of "
+        "1 h/yr. Add a second supply path or supply on the load's own side, use "
+        "equipment with fewer outages, or allow more hours in the goal."
     )
     assert client.get(f"/api/results/{loop}").status_code == 204
     assert n.generators.p_nom.to_dict() == sizes
@@ -264,12 +398,15 @@ def test_which_goals_a_feeder_keeps_out_of_reach():
     reach = site_shortfall.out_of_reach
     assert reach(site, 87.5) and not reach(site, 87.6 * (1 + 1e-9))
     assert reach(site, None) is None
-    assert reach(_read(_feed("Line")), 0.1) is None
+    assert reach(_read(_feed("Line", rate=None)), 0.1) is None
     chained = _hub()
     chained.add("Bus", "mid", carrier="AC")
     chained.links.at["crit_feeder", "bus1"] = "mid"
     chained.add("Link", "f2", bus0="mid", bus1="crit", p_nom=20.0, carrier="AC",
                 outage_rate_value=1e-6, outage_rate_basis="FOR", mttr_hours=8.0)  # fmt: skip
+    # The first of the chain is in no figure; without its rate the last one bars it.
+    assert "“crit_feeder” are not counted" in reach(_read(chained), 1e6)["message"]
+    chained.links.at["crit_feeder", "outage_rate_value"] = 0.0
     assert "“f2” (hours not known here)" in reach(_read(chained), 1e6)["message"]
 
 
@@ -277,7 +414,7 @@ def test_what_a_loops_verdict_adds():
     note, site = site_shortfall.loop_note, _read(_hub())
     missed = (
         " Outages of “crit_feeder” (87.6 h/yr) cut off loads that must stay on. Only "
-        "supply on the load's own side, a second feeder or a lower outage rate helps "
+        "supply on the load's own side, a second supply path or equipment with fewer outages helps "
         "against them."
     )
     assert (
@@ -286,7 +423,7 @@ def test_what_a_loops_verdict_adds():
     assert note(site, "unreachable", 90.0) == note(site, "aborted", 1.0) == ""
     assert note(site, "met", 1.0) == ""
     bare = _read(_feed("Line", rate=None))
-    assert note(bare, "met", 1.0).startswith(" Not counted: “feed”")
+    assert note(bare, "met", 1.0).startswith(" Not counted: a load can't be")
     assert note(bare, "unreachable", 1.0) == ""
 
 
@@ -329,8 +466,8 @@ def test_only_a_pass_is_held():
         assert lv.hold(other, held) is other
     text = lv.not_confident_copy({"goal": out, "lole_hours": 0.5, "lole_ci": [0, 1]}, 1.0, "ε = 2‱")  # fmt: skip
     assert text == (
-        "Not decided: at ε = 2‱ the plan estimates 0.5 h, at or below the goal of 1 h, "
-        "but not everything that can fail is counted. Why. The study ran on a copy, so "
+        "Not decided: at ε = 2‱ the plan estimates 0.5 h, within the goal of 1 h, "
+        "but why. The study ran on a copy, so "
         "your network is unchanged and does not hold that plan."
     )
 
@@ -357,10 +494,10 @@ def test_a_bounded_feeder_holds_a_pass_by_the_studys_rule():
 def test_several_feeds_in_one_sentence():
     feeds = [{"name": x, "has_rate": x != "c"} for x in "abcd"]
     assert words.withheld_text(feeds[:2]) == (
-        "The outages of “a” and “b” are not counted, although each is the only supply of a load."
+        "The outages of “a” and “b” are not counted, although a load can't be fully supplied without them."
     )
     assert words.no_rate_text(feeds[:2]) is None
     two = [{**f, "has_rate": False} for f in feeds[2:]]
     assert words.no_rate_text(two) == (
-        "Not counted: “c” and “d” are the only supply of some loads and have no outage data."
+        "Not counted: a load can't be fully supplied without “c” and “d”, which have no outage data. Enter their outage data and run again."
     )
