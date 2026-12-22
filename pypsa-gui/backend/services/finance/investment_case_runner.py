@@ -43,6 +43,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from models.finance import FinanceInputs
+from models.report import FIGURES_FORMAT, known_figures_format
 from services import project_write_gate
 from services.finance.case import FinanceCase, FinanceRefused
 from services.reliability_goal import goal_free_config
@@ -198,6 +199,21 @@ def recorded_parts(stored: Any) -> dict:
     prov = (((stored.get("sections") or {}).get("project") or {}).get("payload") or {}) \
         .get("provenance") or {}
     return prov.get("inputs") or {}
+
+
+def case_source_unrecorded(stored: Any) -> bool:
+    """Whether a stored report may value a study's solve without the `figures_format` that every run
+    records. A live case from before it reads as recorded: its inputs name no `run_source`. One whose
+    inputs cannot be read, a refused run's included, does not."""
+    node = stored
+    for key in ("sections", "project", "payload", "provenance"):
+        node = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(node, dict):
+        return True
+    if known_figures_format(node.get("figures_format")) is not None:
+        return False
+    inputs = node.get("inputs")
+    return not isinstance(inputs, dict) or not inputs or "run_source" in inputs
 
 
 def recorded_dispatch(stored: Any) -> str | None:
@@ -399,7 +415,10 @@ def start_investment_case(
             finish("failed", error=project_write_gate.MESSAGE,
                    error_code=project_write_gate.KIND)
             return False
-        state_update(**{"investment_case_report": report.model_dump(mode="json")})
+        stored = report.model_dump(mode="json")
+        # Beside the inputs, not among them: no part of the staleness key.
+        stored["sections"]["project"]["payload"].setdefault("provenance", {})["figures_format"] = FIGURES_FORMAT
+        state_update(**{"investment_case_report": stored})
         return True
 
     def worker():
