@@ -829,7 +829,10 @@ def test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round():
         "time_limit",
     )
     assert out["final"].get("cost_eur") is None and out["sheet"] is None
-    assert "hit the time limit" in out["verdict"], out["verdict"]
+    assert out["verdict"] == (
+        "Failed: round 1 hit the time limit before it finished, so it has no result. Raise or remove "
+        "the time limit in the solver settings and run the sizing loop again."
+    )
 
 
 # ── the search controller and its words ─────────────────────────────────────
@@ -966,7 +969,8 @@ def test_an_infeasible_first_value_is_still_unreachable():
             [("warning", "time_limit"), ("error", "infeasible: x")],
             "1 of 2 did not finish",
         ),
-        ([("warning", "validation_failed")], "Fix that first"),
+        ([("warning", "validation_failed")], "ended with: validation_failed. Fix that first"),
+        ([("warning", "time_limit")], "(1 of 1 did not finish)"),
         ([("warning", "terminated_by_limit (gap 0.3)")], "Raise or remove that limit"),
     ],
 )
@@ -975,6 +979,8 @@ def test_the_words_when_no_solve_gave_a_plan(rows, says):
 
     text = nothing_solved_copy([{"solve_status": s, "condition": c} for s, c in rows])
     assert text is None if says is None else says in text
+    if text and "limit" not in str(rows):
+        assert "limit" not in text
 
 
 # ── LP or MIP, read from the solved model (T3) ──────────────────────────────

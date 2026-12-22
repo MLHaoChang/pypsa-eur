@@ -33,7 +33,9 @@ describe('solveWords', () => {
 describe('stopWords', () => {
   it('names the limit, and the gap where there is one', () => {
     expect(stopWords('time_limit')).toBe('hit the time limit')
-    expect(stopWords('terminated_by_limit (gap 0.314)')).toBe('stopped at a solver limit with a 31 % gap left')
+    expect(stopWords('terminated_by_limit (gap 0.314)')).toBe('stopped at a solver limit, and the cheapest plan may cost up to 31 % less')
+    expect(stopWords('time_limit (gap 1.4)')).toBe('hit the time limit')
+    expect(stopWords('time_limit (gap 0)')).toBe('hit the time limit')
     expect(stopWords('operational_window_failed: window 2: iteration_limit')).toBe('hit the iteration limit')
   })
 

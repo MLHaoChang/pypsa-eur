@@ -21,13 +21,16 @@ const LIMITS = ['time_limit', 'iteration_limit', 'terminated_by_limit']
 
 /**
  * A solve that a limit stopped, in plain words with the gap where the solver
- * gave one: "hit the time limit with a 31 % gap left". Null for any other ending.
+ * gave one. HiGHS measures the gap on this plan's own cost, so the optimum costs
+ * at most that share less. Null for any other ending.
  */
 export function stopWords(condition: string | null | undefined): string | null {
   const limit = LIMITS.find(l => condition?.includes(l))
   if (!limit) return null
   const gap = Number(/\(gap ([^)]+)\)/.exec(condition ?? '')?.[1] ?? NaN)
-  const at = Number.isFinite(gap) ? ` with a ${Number((100 * gap).toPrecision(2))} % gap left` : ''
+  // A gap of 100 % or more says nothing about the cost.
+  const at = gap > 0 && gap < 1
+    ? `, and the cheapest plan may cost up to ${Number((100 * gap).toPrecision(2))} % less` : ''
   return `${REFERENCE_CONDITION_WORDS[limit]}${at}`
 }
 

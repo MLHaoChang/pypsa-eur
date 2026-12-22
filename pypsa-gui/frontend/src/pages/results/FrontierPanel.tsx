@@ -357,6 +357,8 @@ export function FrontierPanel({ goalMwh }: {
             <p className="text-[10px] text-muted">
               {unsolved.length} target{unsolved.length > 1 ? 's have' : ' has'} no result. That says
               nothing about whether a plan can meet {unsolved.length > 1 ? 'them' : 'it'}.
+              {unsolved.some(r => stopWords(r.status))
+                && ' Raise or remove the limit in the solver settings and run the cost curve again.'}
             </p>
           )}
         </div>

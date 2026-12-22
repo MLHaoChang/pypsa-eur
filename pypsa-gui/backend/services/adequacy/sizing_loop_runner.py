@@ -251,7 +251,9 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
         out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
     elif out.get("status") == "failed" and last.get("status") == "warning" and (words := stop_words(last.get("condition"))):
-        out["verdict"] = f"Failed: {who} {words} before its optimum, so it has no result."
+        # `words` ends with the limit's name: "hit the time limit", "stopped at a solver limit".
+        out["verdict"] = (f"Failed: {who} {words} before it finished, so it has no result. Raise or remove the "
+                          f"{' '.join(words.split()[-2:])} in the solver settings and run the sizing loop again.")
     if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
         out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
                           "linearised, not binary.")

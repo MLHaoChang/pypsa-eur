@@ -137,7 +137,7 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "Solver iteration limit reached",
         "The solver stopped at the configured iteration limit before finishing, so "
         "there is no result. Raise or remove the iteration limit in the solver "
-        "options and re-run.",
+        "settings and re-run.",
     ),
     (
         ("terminated_by_limit",),
@@ -145,7 +145,7 @@ _RULES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
         "Solver stopped at a limit",
         "The solver stopped at one of its configured limits (such as nodes, solutions "
         "or memory) before finishing, so there is no result. Raise or remove that "
-        "limit in the solver options and re-run.",
+        "limit in the solver settings and re-run.",
     ),
     (
         ("singular", "numerical", "ill-conditioned", "ill conditioned",
