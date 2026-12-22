@@ -3,7 +3,7 @@
 Status: needs-triage
 Severity: major
 Review: GK A, high priority (GK A (59) 6: an unknown is never counted as passing)
-Area: grid (found while fixing issue 06)
+Area: grid (found while fixing issue 06, PR #3061)
 
 ## What is wrong
 
