@@ -28,6 +28,7 @@ from services.solver.assumptions import resolve_branch_outages
 from services.solver.diagnostics import _log_sclopf_post_solve
 from services.solver.pf_seed import run_pf
 from services.solver_service import SolverConfig, run_simulation
+from tests.test_energization_per_period import _fps
 from tests.test_link_port_frames import _SOLVE_CALLS, _app_sources
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
@@ -637,6 +638,37 @@ def test_an_optimisation_leaves_the_controls_pypsa_would(user, period):
     )
 
 
+def test_every_scenario_gets_the_slack_pypsa_would_pick():
+    """The promoted unit is Slack in each scenario, as with the dead one removed."""
+    kept, removed = _control_case(None), _control_case(None)
+    dead = ["dead", "dead 2", "alone"]
+    removed.remove("Generator", dead)
+    for n in (kept, removed):
+        # PyPSA alone fails on a PV unit in a network with scenarios.
+        n.generators.loc["third", "control"] = "PQ"
+        n.set_scenarios({"s1": 0.5, "s2": 0.5})
+        _solve(n)
+    controls = kept.generators.control
+    live = ~controls.index.get_level_values("name").isin(dead)
+    pd.testing.assert_series_equal(controls[live], removed.generators.control)
+    assert controls["s1", "cheap"] == controls["s2", "cheap"] == "Slack"
+
+
+def test_a_unit_on_a_bus_of_its_own_keeps_its_control():
+    """``cycle_matrix`` skips such a bus, so PyPSA leaves the unit there alone."""
+    kept, removed = _control_case(None), _control_case(None)
+    dead = ["dead", "dead 2", "alone"]
+    removed.remove("Generator", dead)
+    for n in (kept, removed):
+        n.add("Bus", "own", v_nom=110.0)
+        n.add("Generator", "own", bus="own", control="PV", p_nom=1.0)
+        n.cycle_matrix()
+    assert kept.generators.control["own"] == "PV"
+    pd.testing.assert_series_equal(
+        kept.generators.control.drop(dead), removed.generators.control
+    )
+
+
 def test_the_controls_come_back_when_pypsa_raises(monkeypatch):
     n = _control_case(None)
     before = n.generators.control.copy()
@@ -674,6 +706,44 @@ def test_only_the_snapshots_of_the_flow_are_cleared():
     n.generators_t.p["off"] = 7.0
     run_pf(n, snapshots=n.snapshots[1:])
     assert n.generators_t.p["off"].tolist() == [7.0, 0.0]
+
+
+def test_no_switched_off_part_keeps_an_old_flow():
+    n = _pf_case()
+    n.add("Line", "off", bus0="a", bus1="b", x=9.0, s_nom=9.0, active=False)
+    n.add("Transformer", "off", bus0="a", bus1="b", x=0.1, s_nom=9.0, active=False)
+    # Without one switched on, PyPSA's pf() fails (grid audit issue 27).
+    n.add("Bus", "lv", v_nom=20.0)
+    n.add("Transformer", "on", bus0="a", bus1="lv", x=0.1, s_nom=9.0)
+    _add_dead_regulator(n)
+    _add_dead_shunt(n)
+    _add_dead_battery(n)
+    n.add("Load", "off", bus="b", p_set=9.0, active=False)
+    n.add("Store", "off", bus="b", active=False)
+    _add_dead_multiport_link(n)
+    dead_link = n.links.index[~n.links.active][0]
+    old = [
+        (cls, attr, dead_link if cls == "Link" else "off")
+        for cls, attrs in {
+            "Line": ("p0", "p1", "q0", "q1"),
+            "Transformer": ("p0", "p1", "q0", "q1"),
+            "Link": ("p0", "p1", "p2"),
+            **dict.fromkeys(
+                ("Generator", "ShuntImpedance", "StorageUnit", "Load", "Store"),
+                ("p", "q"),
+            ),
+        }.items()
+        for attr in attrs
+    ]
+    for cls, attr, name in old:
+        n.c[cls].dynamic[attr][name] = 7.0
+    n.storage_units_t.state_of_charge["off"] = 7.0  # no result of a flow
+    run_pf(n)
+    _assert_v_at_b(n, _v_at_b())
+    assert {(c, a, n.c[c].dynamic[a].at["now", i]) for c, a, i in old} == {
+        (c, a, 0.0) for c, a, _ in old
+    }
+    assert n.storage_units_t.state_of_charge.at["now", "off"] == 7.0
 
 
 def _link_fed_island() -> pypsa.Network:
@@ -881,16 +951,21 @@ def test_an_island_that_needs_only_reactive_power_is_refused_too(loads):
         run_pf(n)
 
 
+@pytest.mark.parametrize("old", [7.0, np.nan])
 @pytest.mark.parametrize("load", [0.0, 6.0])
-def test_a_heat_bus_a_link_feeds_needs_no_generator(load):
+def test_a_heat_bus_a_link_feeds_needs_no_generator(load, old):
     """A switched-off boiler is PyPSA's slack there, but gives nothing."""
     n = _pf_case()
     n.add("Bus", "heat", carrier="heat")
     n.add("Generator", "boiler", bus="heat", p_nom=9.0, active=False)
     n.add("Load", "heat load", bus="heat", p_set=load)
     n.add("Link", "hp", bus0="a", bus1="heat", efficiency=3.0, p_set=load / 3.0)
+    # An old result must not count against it; there is no seed to clear it.
+    n.generators_t.p["boiler"] = old
+    n.generators_t.q["boiler"] = old
     log: list[str] = []
-    result, _ = run_pf(n, log.append)
+    result, seeded_by = run_pf(n, log.append)
+    assert seeded_by == []
     assert bool(result["converged"].all().all())
     _assert_v_at_b(n, _v_at_b())
     assert n.links_t.p1.at["now", "hp"] == pytest.approx(-load)
@@ -923,6 +998,34 @@ def test_pf_restores_the_inputs_when_it_raises(seeded):
     with pytest.raises(RuntimeError, match="pf failed"):
         run_pf(n)
     _assert_inputs(n, before)
+
+
+# ── results solved before the fix ─────────────────────────────────
+
+# Input digests (plain, exact) of `_ring()` on master 4ac43655, never by this branch.
+MASTER_FP = {
+    None: (
+        "7bd6919307cf8f586c0daccf6accb25207dd547763c48fd1efdb9475b9a1dd6f",
+        "b2f8791a195c717229bde953cc6a0494ee64498fdb21d8c2cd4a455665c6e0c8",
+    ),
+    _dead_diagonal: (
+        "a174d3f22ba80275565de6ef5b01f997ca1397da27f7d314b4427e0f89f3d254",
+        "1179937ae5f4b0ef281762037c177078e43ae7e03386aa4f6f050cd54a3ab6d6",
+    ),
+    _dead_transformer: (
+        "64d49148800ee73f198954adf4aa041b048c5dee5f807f8734c070a0c0ed4118",
+        "9dccd71bc95aec8ada7a84becaa711aba1e5704708bd17ca040322e49188666b",
+    ),
+}
+
+
+@pytest.mark.parametrize("add_dead", MASTER_FP)
+def test_only_a_dead_branch_puts_an_earlier_run_out_of_date(add_dead):
+    n = _ring()
+    if add_dead:
+        add_dead(n)
+    for now, then in zip(_fps(n), MASTER_FP[add_dead], strict=True):
+        assert (now == then) == (add_dead is None)
 
 
 # ── the app's own calls ───────────────────────────────────────────

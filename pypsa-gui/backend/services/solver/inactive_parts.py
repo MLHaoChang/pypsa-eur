@@ -50,13 +50,13 @@ def install() -> None:
     def determine_network_topology(
         self, investment_period=None, skip_isolated_buses=False
     ):
-        with _active_controls(self, investment_period) as (_, promoted):
+        controls = _active_controls(self, investment_period, skip_isolated_buses)
+        with controls as (_, promoted):
             result = original(self, investment_period, skip_isolated_buses)
             # With a period PyPSA drops the inactive branches itself.
             if investment_period is None and _drop_inactive_branches(self):
                 for sub_network in self.c.sub_networks.static.obj:
                     find_cycles(sub_network)
-                    sub_network.find_bus_controls()
         # As PyPSA leaves it when it picks a slack itself.
         self.c.generators.static.loc[promoted, "control"] = "Slack"
         return result
@@ -112,12 +112,15 @@ def _overridden(n, changes) -> Iterator[None]:
 
 
 @contextmanager
-def _active_controls(n, investment_period=None) -> Iterator[tuple[list, list]]:
+def _active_controls(
+    n, investment_period=None, skip_isolated_buses=False
+) -> Iterator[tuple[list, list]]:
     """Let PyPSA read ``control`` from the active generators only.
 
     It takes the first generator of an island without a Slack, active or not.
     So the inactive ones become PQ, and an island without an active Slack gets
-    its first active generator as Slack, for the call.
+    its first active generator as Slack, for the call. Like PyPSA, it marks that
+    generator in every scenario, and passes over a bus on its own when asked to.
 
     Yields the buses of each island whose generators are all inactive (PyPSA
     still needs one there as the slack), and the generators it made Slack.
@@ -129,12 +132,16 @@ def _active_controls(n, investment_period=None) -> Iterator[tuple[list, list]]:
     if len(inactive):
         generators = n.c.generators.static
         island = _islands(n, investment_period)
+        names = generators.index.get_level_values("name")
         for number, group in generators.groupby(generators["bus"].map(island)):
+            if skip_isolated_buses and (island == number).sum() == 1:
+                continue
             active = group[group["active"].astype(bool)]
             if active.empty:
                 sourceless.append(island.index[island == number])
             elif not (active["control"] == "Slack").any():
-                promoted.append(active.index[0])
+                first = active.index.get_level_values("name")[0]
+                promoted += list(generators.index[names == first])
     changes = [
         ("Generator", inactive, ["control"], "PQ"),
         ("Generator", promoted, ["control"], "Slack"),
@@ -155,15 +162,22 @@ def _to_serve(n, buses: pd.Index) -> list[str]:
 
 
 def zero_inactive_output(n, snapshots=None) -> None:
-    """Set p and q of the inactive generators to 0 in ``snapshots``.
+    """Set the flow results (p, q, p0, q1, ...) of every inactive part to 0.
 
-    PyPSA adds the slack's share to what is there and resets only the active
-    ones, so an old value, or that of a seeding ``lpf()``, would add up.
+    PyPSA resets only the active parts, so an old value would read as a result
+    of this flow. On a generator it would count: PyPSA adds the slack's share to
+    what is there, an old value or that of a seeding ``lpf()``.
     """
     sns = as_index(n, snapshots, "snapshots")
-    for attr in ("p", "q"):
-        out = n.c.generators.dynamic[attr]
-        out.loc[sns, out.columns.intersection(_inactive(n, "Generator"))] = 0.0
+    for c in n.components:
+        if c.static.empty or "active" not in c.static:
+            continue
+        inactive = _inactive(n, c.name)
+        if inactive.empty:
+            continue
+        for attr, out in c.dynamic.items():
+            if re.fullmatch(r"[pq]\d*", attr):
+                out.loc[sns, out.columns.intersection(inactive)] = 0.0
 
 
 def _converged(n, buses: pd.Index, pf_result) -> pd.Series | None:
@@ -223,7 +237,7 @@ def without_inactive(n, snapshots=None) -> Iterator[list[pd.Index]]:
     changed inputs are restored on exit, also when the call raises.
 
     Yields the buses of each island whose generators are all switched off, for
-    ``refuse_unserved``. p and q of every inactive generator are 0 afterwards.
+    ``refuse_unserved``. The flow results of every inactive part are 0 afterwards.
     """
     links = n.c.links.dynamic
     p_set = links["p_set"]

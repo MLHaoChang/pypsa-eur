@@ -995,6 +995,11 @@ def _walk_digests(ctx, forms, recipes=None):
     if part is not None:
         both("contingency-dispatch/1")
         both(part)
+    # Grid audit 01: a run solved before `inactive_parts` kept a switched-off line or transformer in its
+    # loops, so its flows and cost may be wrong. The mark makes such a run out of date; appended only when
+    # a passive branch is switched off (`active` itself is hashed above).
+    if any((~n.static(cls)["active"].astype(bool)).any() for cls in n.passive_branch_components):
+        both("inactive-branches/1")
     newest_only = recipes is None
     recipes = INPUT_RECIPES[:1] if newest_only else recipes
     cfg = ctx.solver_state["solver_config"]
