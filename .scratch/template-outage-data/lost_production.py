@@ -25,11 +25,13 @@ logging.disable(logging.WARNING)
 import project_templates.eh_templates as T  # noqa: E402
 import test_energy_hub_critical_feeder as H  # noqa: E402
 from models import energy_hub as M  # noqa: E402
-from services.adequacy import mc  # noqa: E402
-from services.adequacy import sweep  # noqa: E402
+from services.adequacy import (
+    mc,  # noqa: E402
+    sweep,  # noqa: E402
+)
 from services.adequacy.process_loss import expected_outage_loss  # noqa: E402
 
-tid = sys.argv[1]
+tid = sys.argv[1] if len(sys.argv) > 1 else ""
 orig_mc, orig_sweep = mc.mc_adequacy, sweep.run_class_b_sweep
 
 
@@ -44,18 +46,27 @@ def loss_first(network, *a, **k):
     for q, repair in (T.UNSOURCED_CONNECTION, T.grid_connection_outage(True)):
         out = expected_outage_loss(network, "grid_import", repair, q)
         print("LOSS", q, repair, json.dumps(out["by_period"], default=str), flush=True)
-    print("SWEEP", json.dumps([r.get("process_loss") for r in rows[0]], default=str)[:3000])
+    print(
+        "SWEEP",
+        json.dumps([r.get("process_loss") for r in rows[0]], default=str)[:3000],
+    )
     return rows
 
 
-mc.mc_adequacy, sweep.run_class_b_sweep = keep_inputs, loss_first
-for mod in list(sys.modules.values()):
-    for name, old, new in (
-        ("mc_adequacy", orig_mc, keep_inputs),
-        ("run_class_b_sweep", orig_sweep, loss_first),
-    ):
-        if getattr(mod, name, None) is old:
-            setattr(mod, name, new)
-pack = getattr(M, f"default_{T.TEMPLATE_META[tid]['recommended_archetype']}_pack")()
-stages = ("apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble")
-H._run_stages(T.BUILDERS[tid](), pack, stages)
+def main():
+    mc.mc_adequacy, sweep.run_class_b_sweep = keep_inputs, loss_first
+    for mod in list(sys.modules.values()):
+        for name, old, new in (
+            ("mc_adequacy", orig_mc, keep_inputs),
+            ("run_class_b_sweep", orig_sweep, loss_first),
+        ):
+            if getattr(mod, name, None) is old:
+                setattr(mod, name, new)
+    pack = getattr(M, f"default_{T.TEMPLATE_META[tid]['recommended_archetype']}_pack")()
+    stages = ("apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble")
+    H._run_stages(T.BUILDERS[tid](), pack, stages)
+
+
+# The simulation starts worker processes that import this file.
+if __name__ == "__main__":
+    main()

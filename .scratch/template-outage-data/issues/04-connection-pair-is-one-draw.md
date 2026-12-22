@@ -6,7 +6,7 @@
 Status: needs-triage
 Type: engine
 
-The hybrid plant imports through one link and exports through another. They are one connection and fail together. The Class-B link ranking takes both out in one contingency (`connection.connections`).
+The hybrid plant imports through one link and exports through another. They are one connection and fail together. The Class-B link ranking takes both out in one contingency (`connection.connections`), by the text in `physical_connection` or, where no text is entered, by the layout.
 
 The Monte Carlo does not run for this plant today: `archetypes.hub_boundary_copy` refuses it, because the export link still joins the site to the grid once the import link is removed. `test_the_monte_carlo_refuses_the_hybrid_plant` pins that refusal.
 

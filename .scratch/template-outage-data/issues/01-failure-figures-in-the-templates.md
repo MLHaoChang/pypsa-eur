@@ -9,7 +9,7 @@ Owner decision: OUTAGE-DATA-1 (22 December 2026)
 
 The unavailability and repair time of every asset in the nine templates, read from the networks the builders return on master 05ac647b. "Source" is what the code states today.
 
-OUTAGE-DATA-1 has changed two of these figures: the site transformer to 0.002065 and 1,178.5 h, the hospital feeder to 0.000222 and 93.45 h, both from published surveys. `grid_import` and `grid_export` keep their values and are now marked "assumed, no source". The tables below show the state before.
+OUTAGE-DATA-1 has changed two of these figures: the site transformer to 0.002065 and 1,178.5 h, the hospital feeder to 0.000222 and 93.45 h, both from published surveys. OUTAGE-DATA-4 has replaced the grid connection's: 0.0021 and 509.2 h with a transformer; the hybrid plant's breaker alone gives 0.31 h/yr. The tables below show the state before.
 
 ## Set on the asset
 
@@ -25,7 +25,7 @@ OUTAGE-DATA-1 has changed two of these figures: the site transformer to 0.002065
 | `electrolyser`, `electrolyser_new_*` | 0.04 | 48 | hydrogen hub, single and staged; ammonia | none |
 | `fuel_cell` | 0.05 | 36 | hydrogen hub, single and staged | none |
 
-The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h, gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each. Its ledger note on common-cause failure quotes 43.8 x beta h/yr, which follows from that 0.005. The site form's feeders (0.005 / 72 h) and that note are unchanged and still have no source; both have to change together.
+The generic site form (`eh_site.py`) is not one of the nine. It uses the same unsourced figures: `grid_import` 0.002 / 12 h (since OUTAGE-DATA-4 only up to 30 MW), gensets 0.03 / 24 h, and two critical feeders at 0.005 / 72 h each. Its ledger note on common-cause failure quotes 43.8 x beta h/yr, which follows from that 0.005. The site form's feeders (0.005 / 72 h) and that note are unchanged and still have no source; both have to change together.
 
 Offered in the data centre only when the load specification asks for it, so not in the shipped networks: a fuel cell at 0.03 / 24 h. The code calls it "generic, as the gensets", so it has no source of its own.
 

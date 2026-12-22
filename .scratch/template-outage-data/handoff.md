@@ -58,19 +58,41 @@ Scripts, run from the repo root: `measure.py <backend dir> <out.json> <template>
 
 ## PR 2, OUTAGE-DATA-4: the grid connection
 
-**Owner's answer (22 December): option 1**, one 110 kV breaker and one transformer without a spare, 18.4 h/yr. The hybrid plant has no transformer: breaker only, and import and export fail together. Branch `claude/grid-connection-outage-data`, on top of #3101. **The engine part waits for the gatekeeper's GO**; the template data are built on the branch.
+**Owner's answer (22 December): option 1**, one 110 kV breaker and one transformer without a spare, 18.4 h/yr. The hybrid plant has no transformer: breaker only, and import and export fail together. Branch `claude/grid-connection-outage-data`, on top of #3101. The gatekeeper (GK A2 (14)) gave GO with conditions, and UX (68) GO with changes; both are built. It also contains #3092 (`claude/link-sweep-solved-size`).
 
-### Plan for the gatekeeper
+### What is built
 
-1. **Library** (`services/adequacy/bop.py`): a row for the 110 kV circuit breaker (1/48 a year, 15 h; Bollen p. 21) and `grid_connection(transformer)`, which puts it in series with the row "transformer above 10 MVA" (1/65, 1,178.5 h). With the transformer 0.03622 failures a year, 509.2 h, 18.40 h/yr; breaker only 0.31 h/yr. The link carries one rate and one mean repair time: the hours are right, the spread of single repairs (15 or 1,178.5 h) is not modelled.
-2. **Templates:** both parts in the data centres (132/33 kV), hydrogen hubs and ammonia (220/110) and the concentrator (110/33); breaker only in the hybrid plant (110/110). The site form takes both only above 30 MW, where it builds a 110/20 kV connection; below that "assumed, no source" stays. Where the grid is not at 110 kV the row says the breaker value is for 110 kV. The row also names the range and that the line is not counted. The `grid_supply` rows say that CEER Table 2-18 is Slovenia's transmission grid only.
-3. **Hybrid plant** (`sweep.class_b_scan`): today the ranking treats the two meters as two failures and closes one at a time; its Monte Carlo does not run. New: a one-way link tagged `eh_role = grid_import` has as partner any one-way link with exactly the reversed buses. One failure closes both, listed under the import link, named "A and B (one connection)" (`services/adequacy/connection.py`). The partner is not ranked again when it has no failure data or the same as the import; with different data it keeps its own row too. The template puts the data on `grid_import` only. Networks without such a pair give byte-identical results.
-4. **Tests:** library and series values; every template's row equals its network; pair closed and restored with its time series; same, missing and different partner data; two-way and parallel links are no partners; drawn hours of the connection alone against 18.40 h/yr; before and after for all nine templates.
+1. **Library** (`services/adequacy/bop.py`): the 110 kV circuit breaker (1/48 a year, 15 h; Bollen p. 21) and `grid_connection(transformer)`, in series with "transformer above 10 MVA" (1/65, 1,178.5 h). With the transformer 0.03622 failures a year, 509.2 h, 18.40 h/yr; breaker only 0.31 h/yr. The link carries one rate and one mean repair time: the hours are right, the spread of single repairs (15 or 1,178.5 h) is not modelled.
+2. **Templates:** both parts in the data centres, hydrogen hubs, ammonia and the concentrator; breaker only in the hybrid plant. The site form takes both only above 30 MW, where it builds a 110/20 kV connection. Each row names its source, its assumption, the range, that the line is not counted, and what the averaged repair time does to that site's battery bridging.
+3. **One connection, one failure** (`services/adequacy/connection.py`), decided in this order:
+   - the same text in `physical_connection` on two or more links: one connection;
+   - two different texts: two connections;
+   - one link filled and one blank: not stated; a note names the blank link;
+   - no text at all: exactly two one-way links with reversed buses, and no other link between those buses, are taken as one connection, and the row says the project does not state it.
 
-Questions to the gatekeeper:
-1. Is pairing by tag and reversed buses acceptable? The alternative is an explicit column on the link, with a form field and UX.
-2. `test_template_is_feasible_tagged_and_mttr_safe` would name a second exact exception above 168 h: `grid_import` at 509.2 h. Accepted?
-3. O7 says "cost search": is the `frontier` stage enough, or is the opt-in `front` stage wanted?
+   A failure takes out all links of the connection. The same data, or data on one link only, give one row. Different data give a row each, with the sentence not to add them up. Every total counts a connection once.
+4. The field itself comes with issue 24 (`claude/one-connection-checks`), which also sets the hybrid plant's text. Until then the hybrid plant reads "(taken as one connection)". Whoever lands second removes one of the two copies of the text rule and adds the sentence "Say it in “Physical connection”.".
+5. The cost search (`frontier`) cannot move: outage rates and repair times are no input of that solve.
+
+### Before and after this PR, recommended pack, 2,000 draws
+
+Before is PR 1's "after" column.
+
+| Template | LOLE before (h/yr) | LOLE after (h/yr) | Verdict | Grid connection in the ranking, before / after (EUR a year) |
+|---|---|---|---|---|
+| Data centre | 37.06 | 23.40 (18.09 to 31.85) | fail, as before | 122,014 / 128,174 |
+| Data centre, staged | 27.46 | 25.32 (12.51 to 38.12) | fail, as before | 96,883 / 101,774 |
+| Microgrid | 1.948 | 1.948 | pass, as before | no such link |
+| Microgrid, staged | 1.948 | 1.948 | pass, as before | no such link |
+| Hydrogen hub | 1.408 | 0.834 (0 to 2.469) | no goal | not recorded / 7,472 |
+| Hydrogen hub, staged | 0.225 | 0.290 (0.071 to 0.508) | no goal | not recorded / 548 |
+| Ammonia | 0.343 | 0.271 (0.086 to 0.456) | no goal | not recorded / 367 |
+| Concentrator | 0 | 0 | pass, as before | not recorded / 6,177 |
+| Hybrid plant | no certificate | no certificate | - | two rows, 0 each / one row, 0 |
+
+The yearly outage of the connection rises from 17.5 to 18.4 h, so by formula the data centre goes from 35.6 to 36.5 h/yr. The lower figures above are chance: 2,000 draws hold few outages of 509 h. The long runs below are the better guide.
+
+One link against two separately drawn parts (`series.py`), hours short per year ± one standard error: hydrogen hub 3.79 ± 0.31 against 3.68 ± 0.31 (60,000 draws), and 3.40 ± 0.23 against 3.46 ± 0.23 (100,000 draws, another seed); ammonia 0.443 ± 0.029 against 0.442 ± 0.030 (40,000 draws).
 
 ### Measured before the owner's answer
 
@@ -90,10 +112,7 @@ Hours short per year in long runs, ± one standard error:
 No pass or fail changes. The hydrogen hubs, ammonia and the hybrid plant have no hours goal in their packs. A study at 2,000 draws scatters widely for the single hydrogen hub: 1.41 today where the long run gives 2.83.
 
 - **Condition 1 is measured** (`o2area.py` for the hubs, ammonia and the concentrator, `o2grid.py` for the data centres). With option 1, stores empty instead of full in weeks that begin with the connection out: 0 in both hydrogen hubs and ammonia (the modelled week begins with 24 h of surplus wind, which refills them; checked by hand with one draw), 0.02 ± 0.01 h/yr in the staged data centre, at most 0.12 ± 0.02 in the concentrator, no store in the single data centre. No verdict moves.
-- **Condition 2, half done:** the CEER report's Table 2-18 (p. 79) is **Slovenia's transmission grid**, 110 kV and up; the app's `grid_supply` note does not say so and should. Its whole value is 0.066 h/yr, so an overlap with the connection is at most that. The report does not say whether a customer's own substation is counted.
-- Conditions 3 to 5 are open.
-
-Constants: `GRID_CONNECTION_FOR`, `GRID_CONNECTION_MTTR_H`; `eh_ipp.py` has its own literals.
+- **Condition 2:** the CEER report's Table 2-18 (p. 79) is **Slovenia's transmission grid**, 110 kV and up; the app's `grid_supply` note now says so. Its whole value is 0.066 h/yr, so an overlap with the connection is at most that. The report does not say whether a customer's own substation is counted.
 
 ## Then
 
