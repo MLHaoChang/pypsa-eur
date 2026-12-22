@@ -52,7 +52,27 @@ def test_duplicating_leaves_every_source_file_unchanged(world, client, as_user, 
     assert _disk(source) == before
     copy = _folder(world, f"{who}_copy")
     assert copy != source
-    # The copy carries the conversation, as CHATBOT.md's lineage table says.
+    # The copy carries the conversation too (owner decision CHAT-COPY-1).
     for name, text in CHAT.items():
         assert (copy / name).read_text(encoding="utf-8") == text
     assert (copy / "uploads" / "u1" / "note.txt").read_text() == "reference"
+
+
+def test_after_a_duplicate_the_next_turn_is_written_to_the_copy(world, client):
+    from services import chat_service
+    from services.pypsa_service import PyPSAService
+
+    source = world["path"]
+    (source / "chat.jsonl").write_text(CHAT["chat.jsonl"], encoding="utf-8")
+    assert client.get(f"/api/projects/{world['project']}").status_code == 200
+    ctx = world["ctx"]
+    chat_service.get_persist_path(ctx)  # cached for the source
+    saved = client.post("/api/projects/next_turn_copy", params={"rebind": True})
+    assert saved.status_code == 200, saved.text
+
+    copy = _folder(world, "next_turn_copy")
+    bound = [
+        c for c in PyPSAService._contexts.values() if c.loaded_project == "next_turn_copy"
+    ]
+    assert bound
+    assert chat_service.get_persist_path(bound[0]) == copy / "chat.jsonl"

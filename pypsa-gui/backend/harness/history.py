@@ -708,7 +708,7 @@ def trim_session_messages(
 
 # Sentinel values for `mode` in handle_save_lineage. Kept as plain strings
 # so the call sites remain greppable across the repo.
-SAVE_LINEAGE_REBIND_MOVE: str = "rebind_move"
+SAVE_LINEAGE_REBIND: str = "rebind"
 
 
 SAVE_LINEAGE_COPY: str = "copy"
@@ -760,13 +760,14 @@ def handle_save_lineage(
     not exist (no-op).
 
     Modes:
-      * ``rebind_move`` (Save-As) — the active context's `loaded_project` is
-        being re-bound to `target_name`. The chat.jsonl currently at
-        ``<PROJECTS_DIR>/<source>/chat.jsonl`` is RENAMED (moved) to
-        ``<PROJECTS_DIR>/<target_name>/chat.jsonl``. The cached
+      * ``rebind`` (Save-As, Duplicate) — the active context's
+        `loaded_project` is being re-bound to `target_name`. The chat.jsonl at
+        ``<PROJECTS_DIR>/<source>/chat.jsonl`` is COPIED to
+        ``<PROJECTS_DIR>/<target_name>/chat.jsonl``; the source keeps its own
+        (owner decision CHAT-COPY-1). The cached
         ``ctx.chat_state.persist_path`` is invalidated so the next
         `get_persist_path(ctx)` resolves the new directory. The rotation
-        backup (``chat.jsonl.1``) is moved alongside.
+        backup (``chat.jsonl.1``) is copied alongside.
       * ``copy`` (Save-a-Copy) — the source binding is unchanged; the new
         ``target_name`` directory receives a COPY of the source's chat.jsonl
         so the branched project has the conversation history but the active
@@ -774,8 +775,8 @@ def handle_save_lineage(
       * ``scenario_copy`` (create_scenario) — same shape as `copy`: the
         scenario directory receives a copy of the BASE project's chat.jsonl.
 
-    Acquires ``ctx.chat_state.lock`` for the entire move/copy so a
-    concurrent append from another browser tab can't observe a half-moved
+    Acquires ``ctx.chat_state.lock`` for the entire copy so a
+    concurrent append from another browser tab can't observe a half-copied
     file. Errors are logged + swallowed — the user's project save must not
     fail because chat history could not be carried over.
     """
@@ -789,7 +790,7 @@ def handle_save_lineage(
     # (Save-a-Copy / scenario_copy paths where the binding stays put).
     source = source_name if source_name is not None else ctx.loaded_project
     if not source or not target_name:
-        return  # nothing to move/copy
+        return  # nothing to copy
 
     # Resolved directories win over names. Under tenancy the flat
     # `PROJECTS_DIR / name` path is not where either project lives, so
@@ -809,35 +810,21 @@ def handle_save_lineage(
 
     with ctx.chat_state.lock:
         try:
-            if mode == SAVE_LINEAGE_REBIND_MOVE:
-                # Save-As: MOVE source files to target dir. Both src and
-                # dst directories are guaranteed to exist post-save.
-                if src_path.exists():
-                    dst_path.parent.mkdir(parents=True, exist_ok=True)
-                    if dst_path.exists():
-                        # Save-As to an existing project — the v6 F1 backend
-                        # guard at projects.py:976 has already ensured the
-                        # user opted in (rebind=true). We overwrite the
-                        # destination chat.jsonl to reflect the new binding.
-                        dst_path.unlink()
-                    shutil.move(str(src_path), str(dst_path))
-                if src_backup.exists():
-                    if dst_backup.exists():
-                        dst_backup.unlink()
-                    shutil.move(str(src_backup), str(dst_backup))
-                # Invalidate the cached persist_path so the next
-                # `get_persist_path(ctx)` resolves the new project dir.
-                ctx.chat_state.persist_path = None
-
-            elif mode in (SAVE_LINEAGE_COPY, SAVE_LINEAGE_SCENARIO_COPY):
-                # Save-a-Copy / create_scenario: COPY the file. The active
-                # context keeps its persist_path pointing at the source
-                # (loaded_project hasn't changed).
+            if mode in (
+                SAVE_LINEAGE_REBIND, SAVE_LINEAGE_COPY, SAVE_LINEAGE_SCENARIO_COPY,
+            ):
+                # Always a COPY (owner decision CHAT-COPY-1): the source is a
+                # project other people may share, and the caller may only be
+                # allowed to read it. Replaces a chat already at the target.
                 if src_path.exists():
                     dst_path.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(str(src_path), str(dst_path))
                 if src_backup.exists():
                     shutil.copy2(str(src_backup), str(dst_backup))
+                if mode == SAVE_LINEAGE_REBIND:
+                    # The context now belongs to the target: the next
+                    # `get_persist_path(ctx)` must resolve its directory.
+                    ctx.chat_state.persist_path = None
 
             else:
                 logger.warning(
@@ -937,7 +924,7 @@ def handle_snapshot_lineage(
                 elif active_backup.exists():
                     active_backup.unlink()
                 # File content changed; the path didn't but the persist_path
-                # cache is invalidated for symmetry with the rebind_move
+                # cache is invalidated for symmetry with the rebind
                 # path.
                 ctx.chat_state.persist_path = None
             else:

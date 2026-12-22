@@ -101,7 +101,7 @@ from harness.history import (  # noqa: E402, F401 — moved (issue 08); re-expor
     append_turn,
     flush_to_disk,
     _rotate_chat_jsonl_unlocked,
-    SAVE_LINEAGE_REBIND_MOVE,
+    SAVE_LINEAGE_REBIND,
     SAVE_LINEAGE_COPY,
     SAVE_LINEAGE_SCENARIO_COPY,
     _project_chat_paths,

@@ -409,7 +409,7 @@ transition:
 | Transition | Behaviour |
 |---|---|
 | Routine re-save (loaded == name) | no change |
-| Save-As (`?rebind=true`) | chat.jsonl **moved** to new project dir; cache invalidated |
+| Save-As and Duplicate (`?rebind=true`) | chat.jsonl **copied** to new project dir, the original keeps its own (owner decision CHAT-COPY-1); cache invalidated |
 | Save-a-Copy (`?rebind=false`) | chat.jsonl **copied** to new project dir; active session continues on the source |
 | `create_scenario` | chat.jsonl **copied** to scenario dir |
 | `rename_project` | filesystem rename handles the file; persist_path cache invalidated |
