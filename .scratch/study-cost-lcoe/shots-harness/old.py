@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
-"""Turn the saved study of ``Data centre 2`` into one saved before PR 3060, for the 5-* shots:
-no marker in the file, no reason in the cost per MWh, and master's figure (500.6)."""
+"""
+Turn the saved study of ``Data centre 2`` into one saved before PR 3060, for the 5-* shots:
+no marker in the file, no reason in the cost per MWh, and master's figure (500.6).
+"""
 
 import pathlib
 import pickle
