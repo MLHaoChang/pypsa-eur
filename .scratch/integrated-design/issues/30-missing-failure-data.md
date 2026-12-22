@@ -19,13 +19,20 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 3. Per value: document, table or page, what was measured, unit it holds for, failures a year and hours to repair apart from planned stops, and whether it is per machine or per site.
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
 5. **Machines and stores without published failure data: a low and a high value (ASSUMED-RANGE-1).** Decided 22 December by the coordinator under the owner's night rule; the owner has yet to confirm and may change it. Keep it a separate, small change, last in the order.
-   - Allowed only if each end rests on a cited published figure for a comparable machine class or a design target, with the reason why it is comparable. Marked "assumed", editable by the user. Without such a figure the unit stays missing and the result "not decided".
+   - Allowed only if each end rests on a cited published figure for a comparable machine class (a design target for the good end only), with the reason why it is comparable. Marked "assumed", editable by the user. Without such a figure the unit stays missing and the result "not decided".
    - Failure rate and repair time each have their own ends. All bad ends run together across the machines, and all good ends.
    - Planned stops stay separate. A plant's design availability only checks the bad end.
    - The ends are fixed and committed before any template's result with them is seen.
    - "Reached" shows "rests on assumed failure data for ..." beside it, not only "Validated".
    - The ends disagree: "not decided", naming the machine that decides.
-   - GK A2 chooses the ends and may widen them, never invents one.
+   - GK A2 chooses the ends and may widen them, never invents one. Nothing that builds on this merges before the owner confirms it.
+   - **GK A2's conditions (22 December):**
+     - Bad means bad for that goal. A mill, crusher or electrolyser that fails uses less power: for a goal on electricity its bad end is "always running", for the yearly amount the high failure rate with the long repair.
+     - Bad end: highest rate with the longest repair, each from its own source; good end the reverse. The range covers hours, energy and yearly amount, not the number of outages.
+     - A design target may be a good end only. The bad end needs figures observed in operation; without them the unit stays without data.
+     - Per candidate: source with page, machine and size, number of machines and years observed, whether planned stops are in it, whether the repair time holds waiting for parts.
+     - All-bad against all-good is a true bracket without a battery or with one; with several of the same power, energy and efficiency it is tested (36,000 random cases), not proven. With several different ones, also run each machine flipped alone (all bad with this one good, all good with this one bad), same seeds. The range takes the lowest and highest of all runs, decided only if all agree, and the result says "checked by these runs, not proven".
+     - Whenever the two ends disagree, on every site, run the flips to find the deciding machine. Name it only if its flip alone changes the answer, else "several together".
 6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
 
 ## What each template lacks (22 December 2026)

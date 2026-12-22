@@ -26,7 +26,7 @@ Blocked by: 03, 05
 10. Each product has the time over which a shortfall may be made up with its source. LATE-DELIVERY-1 (owner): a missed delivery counts as delivered if real spare production makes it up in time; input, default 30 days from the missed delivery.
 11. The goal is judged on the mean delivered share with its range; the worst years stand beside it.
 12. Which load goes first when not all can be served is an input with a source.
-13. "Not decided" while a unit has no failure data. With a low and a high value (issue 30, point 5): "reached" or "not reached" only if all-bad and all-good agree, with the line "rests on assumed failure data for ..."; else "not decided", naming the deciding machine.
+13. "Not decided" while a unit has no failure data. With a low and a high value (issue 30, point 5): "reached" or "not reached" only if all-bad and all-good agree, with the line "rests on assumed failure data for ..."; else "not decided", naming the deciding machine or "several together".
 14. Every figure per year and per period, weights as in `mc.py`.
 
 ## Tests, each with a mutant that fails it
