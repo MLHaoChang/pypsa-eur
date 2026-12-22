@@ -41,7 +41,7 @@ Where the two differ, this one holds. Branch `claude/money-year-2`, stacked on #
 
 ## Left to do
 
-1. UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg` gave GO on the words and places, with these changes, NOT built yet (in
+1. UX is now UX (67) `session_01G7qCujmycTjSmrzEcewJDk`, which confirmed the GO: write to it, with your id. UX (66) gave GO on the words and places, with these changes, NOT built yet (in
    `money_text.py` and its tests):
    - Kept line: "Wind farm, investment: priced in GBP, so it is not converted to 2030 money".
    - Refusal c: "Currency year: enter 2030 or earlier. 2031 is after the case's base year, 2030, so the price rise would
