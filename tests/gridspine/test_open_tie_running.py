@@ -674,6 +674,32 @@ def test_only_an_open_tie_hour_of_the_ride_through_is_named_not_viable(
     assert [e[:2] for e in summary["not_viable_hours"]] == named
 
 
+@pytest.mark.parametrize(
+    "gen, tie_open, there, mw",
+    [
+        (2.0, (HOUR,), True, 2.5),  # one unit of four runs
+        (0.0, (HOUR,), False, None),  # none does: GEN1 is no source of the island
+        (2.0, (), True, 10.0),  # every built unit has joined
+    ],
+)
+def test_the_emt_flags_of_an_open_tie_hour_see_only_the_units_that_run(
+    monkeypatch, gen, tie_open, there, mw
+):
+    real, seen = F.emt_inputs, []
+    monkeypatch.setattr(
+        F,
+        "emt_inputs",
+        lambda campus, rows: seen.append((campus, rows)) or real(campus, rows),
+    )
+    camp, _ = study(several(), rows_(gen=gen), tie_open=tie_open)
+    ((campus, rows),) = seen
+    assert ("GEN1" in set(rows["unit_id"])) is there
+    if there:
+        got, built = campus.units.loc["GEN1"], camp.units.loc["GEN1"]
+        assert got["p_mw"] == pytest.approx(mw)
+        assert got["s_mva"] == pytest.approx(built["s_mva"] * mw / built["p_mw"])
+
+
 def test_the_ledger_says_from_which_output_a_genset_runs():
     assert any("0.1 % of the rating of one of its units" in line for line in F.LEDGER)
 
