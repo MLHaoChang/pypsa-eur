@@ -53,3 +53,18 @@ Built, 2026-12-22. What writes `pf_rated` or `cos_phi_r` in the campus file, and
 | The island settings form, `patch_island`, preset select | They write `island_config.json` only. The campus file keeps its own pair until it is drafted again (issue 03) |
 
 The MVA stays tagged "assumed" also where the power factor is stated, because the MW is the expansion's.
+
+Figures for the PR body (condition 5): the test hub with its four 10 MW gensets stated at 0.95 and its 20 MW battery at 0.8.
+
+| Value | Before | After |
+|---|---|---|
+| Genset / battery MVA, also the RAW machine base | 12.5 / 21.05 | 10.53 / 25.0 |
+| Largest fault current at DC_MV (33 kV) | 11.82 kA | 10.89 kA |
+| Smallest fault current at DC_MV | 10.44 kA | 9.51 kA |
+| Largest fault current at IT_BUS (11 kV) | 21.26 kA | 20.43 kA |
+| Genset inertia, sum of 2HS | 195.0 MWs | 171.3 MWs |
+| Rate of change of frequency, 10 MW step on the gensets | 2.56 Hz/s | 2.92 Hz/s |
+
+All 16 template entries of `repro/drafts/template_drafts.py` (on the issue 13 branch) draft byte-identical to master, 6 of them with island data.
+
+Condition 4, what the island plan can be the oracle for: it computes an MVA only for gensets and grid-forming batteries, so the backend test compares those (a Link genset at efficiency 0.4 among them). The grid-following preset, the fuel cell Link and the split battery are held to MW over power factor by hand.
