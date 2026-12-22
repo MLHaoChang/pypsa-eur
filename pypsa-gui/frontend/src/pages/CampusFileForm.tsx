@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
+import type { SiteLoadDemand } from '../api/campusElectrical'
 import { defaultLoadPf, kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -60,7 +61,7 @@ function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
   // gridspine takes `user` for a load's power factor only
   const words: Record<string, string> = path[path.length - 1] === 'pf'
-    ? { ...ISLAND_SOURCE_WORDS, user: 'Entered by hand' } : ISLAND_SOURCE_WORDS
+    ? { ...ISLAND_SOURCE_WORDS, user: 'Stated in the project (typed or imported)' } : ISLAND_SOURCE_WORDS
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
@@ -79,6 +80,24 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 
 /** What the project knows of each load, `{element name: load kind}`, for a file that does not state it. */
 const SiteLoadKinds = createContext<Record<string, string>>({})
+/** What the project states of each load's reactive demand now, `{element name: demand}`. */
+const SiteLoadDemands = createContext<Record<string, SiteLoadDemand>>({})
+
+/** Where a load's stated power factor comes from, or that the project's own demand is another one now. A power factor
+ *  with a document behind it stands on its own. */
+function DemandNote({ pf, demand }: { pf: unknown; demand?: SiteLoadDemand }) {
+  if (!demand || !isTagged(pf) || pf.source === 'measured' || pf.source === 'datasheet') return null
+  const n = (v: number) => String(Number(v.toPrecision(3)))
+  const text = demand.q_leading_mvar > 0
+    ? `The project states a leading demand of ${n(demand.q_leading_mvar)} Mvar on this load, which this file leaves out.`
+    : `${n(demand.pf)}, from ${n(demand.q_mvar)} Mvar at ${n(demand.p_mw)} MW`
+  const same = Math.abs(Number(pf.value) - demand.pf) < 5e-4
+  return (
+    <p data-testid="load-demand-note" className={same ? undefined : 'text-warn'}>
+      {demand.q_leading_mvar > 0 ? text : same ? `Power factor ${text}.` : `The project now states power factor ${text}. The study keeps the number in this file.`}
+    </p>
+  )
+}
 /** gridspine's word for a kind the user leaves open: an answer, which a file without the key is not. */
 const OPEN = 'not_stated'
 
@@ -89,6 +108,7 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
   const markId = useId()
   const inFile = unit.load_kind
   const known: unknown = site[String(unit.pypsa_name)]
+  const demand = useContext(SiteLoadDemands)[String(unit.pypsa_name)]
   const { value, source } = isTagged(inFile) ? inFile
     : inFile !== undefined ? { value: inFile, source: 'user' }
       : typeof known === 'string' ? { value: known, source: 'template' } : { value: OPEN, source: 'user' }
@@ -131,6 +151,7 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
       {onDefault && shown === 'electrolysis' && (
         <p data-testid="load-pf-note">A thyristor rectifier without filters draws more reactive power than this, above all at part load. Enter its own power factor.</p>
       )}
+      <DemandNote pf={pf} demand={demand} />
     </div>
   )
 }
@@ -175,20 +196,22 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
 }
 
 const NO_KINDS: Record<string, string> = {}
+const NO_DEMANDS: Record<string, SiteLoadDemand> = {}
 
-/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds` is the state's `site_load_kinds`. */
-export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, onSet, onRemove }: FormEdits & {
-  tree: Tree; siteLoadKinds?: Record<string, string>
+/** The form for a parsed Campus file (`{campus: {...}}`). `siteLoadKinds` and `siteLoadDemands` are the
+ *  state's `site_load_kinds` and `site_load_demands`. */
+export default function CampusFileForm({ tree, siteLoadKinds = NO_KINDS, siteLoadDemands = NO_DEMANDS, onSet, onRemove }: FormEdits & {
+  tree: Tree; siteLoadKinds?: Record<string, string>; siteLoadDemands?: Record<string, SiteLoadDemand>
 }) {
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <SiteLoadKinds.Provider value={siteLoadKinds}>
+    <SiteLoadKinds.Provider value={siteLoadKinds}><SiteLoadDemands.Provider value={siteLoadDemands}>
       <div className="flex flex-col gap-3" data-testid="campus-file-form">
         {Object.entries(campus).map(([k, v]) => (
           <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
         ))}
       </div>
-    </SiteLoadKinds.Provider>
+    </SiteLoadDemands.Provider></SiteLoadKinds.Provider>
   )
 }

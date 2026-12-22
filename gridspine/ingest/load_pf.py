@@ -12,6 +12,8 @@ in that column. A Link that draws power (an electrolyser,
 a mill) has no reactive demand in PyPSA, so for it only ``default_load_pf`` applies.
 """
 
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -25,6 +27,13 @@ LOAD_PF = 0.95
 IT_LOAD_PF = 0.98
 #: Column of ``n.loads`` that says who gave the reactive demand; empty: nobody did, or not recorded.
 Q_SET_SOURCE = "q_set_source"
+#: Hours at or below this share of a load's peak MW say nothing about its power factor.
+PART_LOAD_FROM = 0.1
+#: A demand up to this share of the load's peak MW is rounding, not a demand.
+ROUNDING = 0.001
+#: Two power factors closer than this are the same one.
+PF_SAME = 1e-6
+DEMAND_COLUMNS = ["p_mw", "q_mvar", "pf", "pf_lowest", "q_leading_mvar"]
 
 
 def default_load_pf(kind) -> float:
@@ -44,23 +53,40 @@ def stated_loads(n) -> pd.Series:
     return given
 
 
-def stated_load_pf(n) -> dict:
+def stated_demands(n) -> pd.DataFrame:
     """
-    ``{load name: power factor}`` of the loads whose reactive demand the project states, at the load's peak MW
-    (of several equal peaks, the one with the largest demand). Negative: leading. A load that never draws MW has
-    none, so it is left out.
+    The loads whose reactive demand the project states, by name; a load that never draws MW is left out.
+
+    ``p_mw``, ``q_mvar``, ``pf``: at the load's peak MW (of several equal peaks, the hour with the most Mvar). ``pf``
+    is negative for a leading demand. ``pf_lowest``: the lowest lagging power factor of its hours above
+    ``PART_LOAD_FROM`` of the peak, below ``pf`` where the Mvar do not follow the MW. ``q_leading_mvar``: the largest
+    leading demand of any hour, 0 up to ``ROUNDING`` of the peak MW.
     """
     stated = stated_loads(n)
-    p = n.get_switchable_as_dense("Load", "p_set")
-    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
-    out = {}
+    p_all = n.get_switchable_as_dense("Load", "p_set")
+    q_all = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)
+    rows = {}
     for name in stated.index[stated]:
-        peak = float(p[name].max())
+        p, q = p_all[name].astype(float), q_all[name].astype(float)
+        peak = float(p.max())
         if not peak > 0:
             continue
-        at_peak = q.loc[p[name] == peak, name]
-        demand = float(at_peak.iloc[int(np.argmax(at_peak.abs().to_numpy()))])
-        out[name] = float(
-            np.copysign(peak / np.hypot(peak, demand), demand if demand else 1.0)
-        )
-    return out
+        q = q.where(q.abs() > ROUNDING * peak, 0.0)
+        at_peak = q[p == peak]
+        demand = float(at_peak.max() if (at_peak >= 0).any() else at_peak.min())
+        drawn = p > PART_LOAD_FROM * peak
+        rows[str(name)] = {
+            "p_mw": peak,
+            "q_mvar": demand,
+            "pf": math.copysign(peak / math.hypot(peak, demand), demand or 1.0),
+            "pf_lowest": float((p / np.hypot(p, q.clip(lower=0.0)))[drawn].min()),
+            "q_leading_mvar": max(float(-q.min()), 0.0),
+        }
+    return pd.DataFrame.from_dict(rows, orient="index", columns=DEMAND_COLUMNS)
+
+
+def left_out_mvar(n, name, pf) -> float:
+    """The largest Mvar of any hour that load ``name`` states above what the constant power factor ``pf`` gives it."""
+    p = n.get_switchable_as_dense("Load", "p_set")[name]
+    q = n.get_switchable_as_dense("Load", "q_set").fillna(0.0)[name]
+    return max(float((q - p.clip(lower=0.0) * math.tan(math.acos(pf))).max()), 0.0)

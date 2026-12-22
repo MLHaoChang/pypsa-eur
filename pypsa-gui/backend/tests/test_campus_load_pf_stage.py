@@ -117,5 +117,39 @@ def test_a_reactive_demand_typed_on_the_load_reaches_the_study_and_is_not_varied
     spec = yaml.safe_load((ce.campus_dir(hub) / ce.CAMPUS_FILE).read_text())
     (u,) = [u for u in spec["campus"]["units"].values() if u["kind"] == "load"]
     assert u["pf"] == {"value": pytest.approx(0.8), "source": "user"}
-    assert _results(hub)["rows"] == []
-    assert "error" not in _results(hub)
+    out = _results(hub)
+    assert "error" not in out and {r["basis"] for r in out["loads"]} <= {"stated"}
+    assert not [r for r in out["loads"] if r["case"] == "unity"]
+    (d,) = out["demands"]
+    assert (d["load"], d["pf"], d["pf_project"]) == (
+        "dc_load",
+        pytest.approx(0.8),
+        pytest.approx(0.8),
+    )
+    demand = ce.get_state(hub)["site_load_demands"]["dc_load"]
+    assert demand["q_mvar"] == pytest.approx(0.75 * demand["p_mw"])
+
+
+def test_a_demand_typed_after_the_draft_is_named_with_both_values(hub):  # noqa: F811
+    ce.draft(hub)
+    nc = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    p = n.get_switchable_as_dense("Load", "p_set")["dc_load"]
+    n.loads_t.q_set["dc_load"] = (
+        p * 0.75
+    )  # follows the MW: power factor 0.8 in every hour
+    n.export_to_netcdf(str(nc))
+    ce.run(hub, {**SETTINGS, "invest": False})
+    out = _results(hub)
+    (d,) = out["demands"]
+    assert (d["pf"], d["source"], d["pf_project"]) == (
+        0.95,
+        "assumed",
+        pytest.approx(0.8),
+    )
+    (row,) = [r for r in out["loads"] if r["case"] == "lower"]
+    assert (row["pf"], row["pf_case"], row["basis"]) == (
+        0.95,
+        pytest.approx(0.8),
+        "stated",
+    )

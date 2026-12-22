@@ -390,7 +390,7 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds}
+        <CampusFileForm tree={tree} siteLoadKinds={state.site_load_kinds} siteLoadDemands={state.site_load_demands}
           onSet={(path, value) => editDoc(d => d.setIn(path, value))}
           onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (

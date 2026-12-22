@@ -178,6 +178,7 @@ import pandas as pd
 import yaml
 
 from gridspine.ingest.campus import Campus, build_campus
+from gridspine.ingest.load_pf import stated_demands
 from gridspine.producers.campus import (  # noqa: F401  (the GUI reads the *_by_pypsa_name maps through here)
     CampusDraft, campus_hourly, draft_campus, is_solved, period_weightings, unit_id_by_pypsa_name,
     units_by_pypsa_name,
@@ -197,7 +198,7 @@ from gridspine.static.campus_flow import (
 from gridspine.static.campus_reactive import ibr_q_capability, ibr_q_curve, reactive_need, requirement_from, size_compensation
 from gridspine.static.campus_compliance import OPEN_TIE_CLAUSE, campus_compliance
 from gridspine.static.campus_invest import ParallelRules, period_spans, select_assets
-from gridspine.static.campus_load_pf import load_pf_cases
+from gridspine.static.campus_load_pf import demand_table, load_pf_cases, withhold_leading
 from gridspine.static.campus_milp import select_assets_milp
 from gridspine.static.campus_ratings import (
     CableAssumptions,
@@ -247,6 +248,8 @@ SIZING_COMP_CSV = "campus_sizing_compensation.csv"
 REQUIREMENT_JSON = "campus_requirement.json"
 SHORT_CIRCUIT_CSV = "campus_short_circuit.csv"
 COMPLIANCE_CSV = "campus_compliance.csv"
+#: The reactive demands the project states on the campus loads, beside the file's power factors.
+LOAD_DEMANDS_CSV = "campus_load_demands.csv"
 #: IEEE 2800's IBR reactive capability, when the profile states it.
 IBR_CAPABILITY_CSV = "campus_ibr_capability.csv"
 IBR_Q_CURVE_CSV = "campus_ibr_q_curve.csv"
@@ -379,6 +382,10 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
     _write_text_atomic(run_dir / HOURLY_CSV, hourly.to_csv(index=False))
     _write_text_atomic(run_dir / PCC_CSV, pcc.to_csv(index=False))
     _write_text_atomic(run_dir / CAMPUS_MANIFEST, json.dumps(manifest, indent=2))
+    demands = demand_table(campus, stated_demands(n))
+    (run_dir / LOAD_DEMANDS_CSV).unlink(missing_ok=True)
+    if len(demands):
+        _write_text_atomic(run_dir / LOAD_DEMANDS_CSV, demands.to_csv(index=False))
     # The island tables (plan I3a) belong to the solve the run was prepared
     # from; whoever writes them does so after this, so an earlier run's go.
     from gridspine.schema.island import ISLAND_HOURLY_CSV, ISLAND_UNIT_HOURLY_CSV
@@ -908,6 +915,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         bus_kv=dict(zip(net.bus["name"].astype(str), net.bus["vn_kv"].astype(float))),
         held=held_transformers(campus), pcc=pd.DataFrame(pcc_rows),
     )
+    compliance = withhold_leading(compliance, _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_CSV, compliance.to_csv(index=False))
     # Beside the compliance table, never in it (the measure loop reads that):
     # the IBR capability, and the requirements no steady-state check can show.
@@ -1047,6 +1055,7 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     _write_text_atomic(run_dir / INVESTMENT_CSV, out["investment"].to_csv(index=False))
     _write_text_atomic(run_dir / COST_CSV, out["cost"].to_csv(index=False))
     _write_text_atomic(run_dir / INVESTED_YAML, yaml.safe_dump(out["spec"], sort_keys=False))
+    out["compliance"] = withhold_leading(out["compliance"], _load_demands(run_dir))
     _write_text_atomic(run_dir / COMPLIANCE_INVESTED_CSV, out["compliance"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_HISTORY_CSV, out["history"].to_csv(index=False))
     _write_text_atomic(run_dir / INVEST_DISPATCH_CSV, out["dispatch"].to_csv(index=False))
@@ -1062,6 +1071,12 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
 
 LOAD_PF_CSV = "campus_load_pf.csv"
 LOAD_PF_LOADS_CSV = "campus_load_pf_loads.csv"
+
+
+def _load_demands(run_dir):
+    """The run's ``LOAD_DEMANDS_CSV`` (``prepare_campus``), or None: no load of the project states a demand."""
+    path = Path(run_dir) / LOAD_DEMANDS_CSV
+    return pd.read_csv(path, dtype={"unit": str, "load": str}) if path.is_file() else None
 
 
 def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: str = DEFAULT_PROFILE,
@@ -1087,7 +1102,7 @@ def load_pf_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile
     fronts = links.index[links["harmonic_source"] == "active-front-end"] if "harmonic_source" in links else ()
     out = load_pf_cases(spec, hourly, pd.read_csv(_require(run_dir, METRICS_CSV)), selected_hours(run_dir), req, code,
                         criteria, k=k, pcc_tap_control=pcc_tap_control, active_front_ends=frozenset(map(str, fronts)),
-                        project_kinds=now)
+                        project_kinds=now, demands=_load_demands(run_dir))
     _write_text_atomic(run_dir / LOAD_PF_CSV, out["checks"].to_csv(index=False))
     _write_text_atomic(run_dir / LOAD_PF_LOADS_CSV, out["loads"].to_csv(index=False))
     return out

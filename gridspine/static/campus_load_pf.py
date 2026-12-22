@@ -9,7 +9,10 @@ flows show how much rests on that, over the loads whose ``pf`` is still
     at 0.82 (one simulated 12-pulse thyristor design without filters), any
     other at 0.90 (a judgement, not a cited value). An electrolyser with an
     active front end has no lower value. A load whose project now says
-    another kind than the template's in the file takes the project's. The
+    another kind than the template's in the file takes the project's. A load
+    whose own reactive demand reaches a lower power factor than the file's,
+    at part load or because the demand changed since the draft, takes the
+    lowest of its hours (``ingest.load_pf.stated_demands``). The
     study's selected hours. Read from it: every row of the compliance table
     a load's Mvar can move, of the campus voltage the lower side and of the
     exchange at the connection what the site draws.
@@ -32,6 +35,7 @@ import math
 import pandas as pd
 
 from gridspine.ingest.campus import IT_LOAD, LOAD_KIND, build_campus
+from gridspine.ingest.load_pf import PF_SAME
 from gridspine.ranking.select import _top_k_spread
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_compliance import Q_TOL
@@ -40,6 +44,12 @@ from gridspine.static.campus_invest import _compliance, _installed, _study
 from gridspine.templates.grid_codes import band_for
 
 LOWER, UNITY = "lower", "unity"
+#: The checks a leading demand left out of the campus file could turn from pass to fail.
+LEADING_CHECKS = ("pcc_reactive", "pcc_q_band", "pcc_power_factor", "campus_voltage")
+#: A power factor with a document behind it in the campus file; the project's own demand does not replace it.
+DOCUMENTED = frozenset({"measured", "datasheet"})
+#: One row per campus load whose project states a reactive demand: the file's number and the project's now.
+DEMAND_TABLE = ("unit", "load", "pf", "source", "pf_project", "p_mw", "q_mvar", "pf_lowest", "q_leading_mvar")
 IT_LOWER_PF, ELECTROLYSIS_LOWER_PF, LOWER_PF = 0.95, 0.82, 0.90
 UNITY_REASONS = frozenset({"max_export_mw", "max_renewable_mw"})
 #: Read by side, not as the table's row.
@@ -50,12 +60,46 @@ UNMOVED = ("pcc_voltage", "switchgear")
 COLUMNS = ("case", "check", "side", "status", "value", "limit", "unit", "worst_period", "worst_hour", "worst_case",
            "source")
 #: ``project_kind`` only where the project now contradicts the file's ``load_kind``.
-LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case")
+LOAD_COLUMNS = ("case", "unit", "load_kind", "project_kind", "pf", "pf_case", "basis")
 
 
 def _kind(unit):
     kind = unit.get(LOAD_KIND)
     return kind.get("value") if isinstance(kind, dict) else kind
+
+
+def demand_table(spec, demands) -> pd.DataFrame:
+    """``DEMAND_TABLE`` of the campus loads in ``demands`` (``ingest.load_pf.stated_demands``). A split load has a row
+    per unit, each with the whole load's MW and Mvar."""
+    rows = []
+    for uid, u in spec["campus"]["units"].items():
+        name = str(u.get("pypsa_name"))
+        if u.get("kind") == "load" and name in demands.index:
+            d = demands.loc[name]
+            rows.append({"unit": str(uid), "load": name, **{k: u["pf"][k] for k in ("source",)}, "pf": u["pf"]["value"],
+                         "pf_project": d["pf"], **{k: d[k] for k in ("p_mw", "q_mvar", "pf_lowest", "q_leading_mvar")}})
+    return pd.DataFrame(rows, columns=list(DEMAND_TABLE))
+
+
+def withhold_leading(table, demands, columns=("status_as_is", "status_with_measures")) -> pd.DataFrame:
+    """``table`` with a pass of ``LEADING_CHECKS`` turned into ``unknown`` in ``columns`` while a leading demand is
+    left out of the campus file, naming the loads and their Mvar in the detail. A fail stays a fail."""
+    if demands is None:
+        return table
+    left = demands[(demands["q_leading_mvar"] > 0) & ~demands["source"].isin(DOCUMENTED)].drop_duplicates("load")
+    if left.empty:
+        return table
+    out = table.copy()
+    said = ", ".join(f"{r.load} ({r.q_leading_mvar:.3g} Mvar)" for r in left.itertuples(index=False))
+    note = f"Not judged: a leading reactive demand is left out of the campus file: {said}."
+    for col in columns:
+        hit = out["check"].isin(LEADING_CHECKS) & (out[col] == "pass")
+        out.loc[hit, col] = "unknown"
+        detail = "detail_with_measures" if col == "status_with_measures" and "detail_with_measures" in out else "detail"
+        if detail in out:
+            out.loc[hit, detail] = [d if note in str(d) else f"{d.rstrip('.')}. {note}" if isinstance(d, str) and d
+                                    else note for d in out.loc[hit, detail]]
+    return out
 
 
 def lower_pf(unit, active_front_end=False, project_kind=None) -> float | None:
@@ -69,22 +113,29 @@ def lower_pf(unit, active_front_end=False, project_kind=None) -> float | None:
     return value if value is not None and value < float(unit["pf"]["value"]) else None
 
 
-def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None):
+def with_load_pf(spec, case, active_front_ends=frozenset(), project_kinds=None, demands=None):
     """``(spec, loads)``: a copy of ``spec`` with the assumed loads at the ``case``'s power factor, and one row per load
-    that moved. A load somebody gave a power factor stays. ``project_kinds``: ``{unit: kind}`` of the contradicted."""
+    that moved. A load somebody gave a power factor stays. ``project_kinds``: ``{unit: kind}`` of the contradicted. ``demands`` (``DEMAND_TABLE``): at
+    ``lower`` a load also takes the lowest power factor of its own stated demand (``basis`` "stated")."""
     if case not in (LOWER, UNITY):
         raise ContractError(f"unknown load power factor case {case!r}; allowed {[LOWER, UNITY]}")
     out, loads = copy.deepcopy(spec), []
+    lowest = {} if demands is None else dict(zip(demands["unit"].astype(str), demands["pf_lowest"].astype(float)))
     for uid, u in out["campus"]["units"].items():
         pf = u.get("pf")
-        if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") != "assumed":
+        if u.get("kind") != "load" or not isinstance(pf, dict) or pf.get("source") in DOCUMENTED:
             continue
+        value, basis = None, "default"
         now = (project_kinds or {}).get(str(uid))
-        value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends, now)
+        if pf.get("source") == "assumed":
+            value = 1.0 if case == UNITY else lower_pf(u, u.get("pypsa_name") in active_front_ends, now)
+        own = lowest.get(str(uid)) if case == LOWER else None
+        if own is not None and own < min(float(pf["value"]), value or 1.0) - PF_SAME:
+            value, basis = own, "stated"
         if value is None or value == float(pf["value"]):
             continue
         loads.append({"case": case, "unit": str(uid), "load_kind": _kind(u), "project_kind": now,
-                      "pf": float(pf["value"]), "pf_case": value})
+                      "pf": float(pf["value"]), "pf_case": value, "basis": basis})
         pf["value"] = value
     return out, loads
 
@@ -134,12 +185,13 @@ def _exchange(case, study, req):
 
 
 def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: SizingCriteria = SizingCriteria(), k=3,
-                  pcc_tap_control="campus", active_front_ends=frozenset(), project_kinds=None) -> dict:
+                  pcc_tap_control="campus", active_front_ends=frozenset(), project_kinds=None,
+                  demands=None) -> dict:
     """``{"checks", "loads"}`` (``COLUMNS``, ``LOAD_COLUMNS``) for the campus as ``spec`` has it, bought equipment
     included. A case that moves no load has no row in either."""
     checks, moved = [], []
     for case in (LOWER, UNITY):
-        varied, loads = with_load_pf(spec, case, active_front_ends, project_kinds)
+        varied, loads = with_load_pf(spec, case, active_front_ends, project_kinds, demands)
         if not loads:
             continue
         moved += loads
@@ -163,5 +215,6 @@ def load_pf_cases(spec, hourly, metrics, selection, req, profile, criteria: Sizi
             # as is: this study is of the equipment in place, and a larger size on offer is no pass
             checks.append(_row(case, r.check, None, r.status_as_is, r.value, r.limit, r.unit,
                                (r.worst_period, r.worst_hour, r.worst_case), r.source))
-    return {"checks": pd.DataFrame(checks, columns=list(COLUMNS)),
+    checks = withhold_leading(pd.DataFrame(checks, columns=list(COLUMNS)), demands, ("status",))
+    return {"checks": checks,
             "loads": pd.DataFrame(moved, columns=list(LOAD_COLUMNS))}

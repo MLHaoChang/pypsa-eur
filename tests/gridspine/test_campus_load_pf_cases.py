@@ -90,7 +90,7 @@ def test_only_assumed_loads_move_and_the_spec_given_stays():
     before = copy.deepcopy(s)
     out, loads = with_load_pf(s, "lower")
     assert s == before
-    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "project_kind": None, "pf": 0.95, "pf_case": 0.82}]
+    assert loads == [{"case": "lower", "unit": "DC_LOAD", "load_kind": "electrolysis", "project_kind": None, "pf": 0.95, "pf_case": 0.82, "basis": "default"}]
     assert out["campus"]["units"]["GIVEN"] == units["GIVEN"] and out["campus"]["units"]["GEN1"] == units["GEN1"]
     assert with_load_pf(s, "lower", {"ely"}) == (s, [])       # an active front end has no lower value
     assert with_load_pf(s, "unity", {"ely"})[1][0]["pf_case"] == 1.0
@@ -102,7 +102,7 @@ def test_the_projects_kind_now_sets_the_lower_value_and_the_file_keeps_its_numbe
     s = spec(pf=0.98, kind="it")
     assert with_load_pf(s, "lower")[1][0]["pf_case"] == 0.95
     out, (row,) = with_load_pf(s, "lower", project_kinds={"DC_LOAD": "cooling"})
-    assert row == {"case": "lower", "unit": "DC_LOAD", "load_kind": "it", "project_kind": "cooling", "pf": 0.98, "pf_case": 0.90}
+    assert row == {"case": "lower", "unit": "DC_LOAD", "load_kind": "it", "project_kind": "cooling", "pf": 0.98, "pf_case": 0.90, "basis": "default"}
     assert out["campus"]["units"]["DC_LOAD"]["pf"]["value"] == 0.90
 
 
@@ -248,6 +248,43 @@ def test_a_unity_case_without_a_solution_names_only_its_own_two_checks():
         ("campus_voltage", "high", "no_solution"), ("pcc_reactive", "feeding", "no_solution")]
 
 
+def demand(pf_file=0.82, source="user", **kw):
+    row = {"unit": "DC_LOAD", "load": "cooling", "pf": pf_file, "source": source, "pf_project": 0.82, "p_mw": 14.0,
+           "q_mvar": 9.9, "pf_lowest": 0.58, "q_leading_mvar": 0.0}
+    return pd.DataFrame([{**row, **kw}])
+
+
+def test_a_stated_load_takes_the_lowest_power_factor_of_its_own_hours_at_lower_only():
+    s = spec(pf=0.82, source="user")
+    (row,) = with_load_pf(s, "lower", demands=demand())[1]
+    assert (row["pf"], row["pf_case"], row["basis"]) == (0.82, 0.58, "stated")
+    assert with_load_pf(s, "unity", demands=demand()) == (s, [])
+    assert with_load_pf(s, "lower", demands=demand(pf_lowest=0.82)) == (s, [])      # the Mvar follow the MW
+    doc = spec(pf=0.9, source="datasheet")
+    assert with_load_pf(doc, "lower", demands=demand()) == (doc, [])
+
+
+def test_a_demand_changed_since_the_draft_is_tried_where_it_is_the_worse():
+    s = spec(pf=0.95)                                             # drafted at the default, 0.82 typed afterwards
+    (row,) = with_load_pf(s, "lower", demands=demand(pf_lowest=0.82))[1]
+    assert (row["pf"], row["pf_case"], row["basis"]) == (0.95, 0.82, "stated")
+    (row,) = with_load_pf(s, "lower", demands=demand(pf_lowest=0.93))[1]
+    assert (row["pf_case"], row["basis"]) == (0.90, "default")
+
+
+def test_a_pass_that_leaves_a_leading_demand_out_is_not_judged_and_a_fail_stays():
+    checks = [*clp.LEADING_CHECKS, "transformer_loading"]
+    table = pd.DataFrame({"check": checks, "status_as_is": ["pass", "fail", "pass", "pass", "pass"],
+                          "status_with_measures": ["pass"] * 5, "detail": ["worst GRID.", "x", None, "y", "z"]})
+    out = clp.withhold_leading(table, demand(q_leading_mvar=2.0))
+    assert list(out["status_as_is"]) == ["unknown", "fail", "unknown", "unknown", "pass"]
+    assert list(out["status_with_measures"]) == ["unknown"] * 4 + ["pass"]
+    said = "Not judged: a leading reactive demand is left out of the campus file: cooling (2 Mvar)."
+    assert list(out["detail"]) == [f"worst GRID. {said}", f"x. {said}", said, f"y. {said}", "z"]
+    for same in (demand(), demand(source="datasheet", q_leading_mvar=2.0), None):
+        pd.testing.assert_frame_equal(clp.withhold_leading(table, same), table)
+
+
 # --- the driver ----------------------------------------------------------------
 
 
@@ -288,3 +325,38 @@ def test_the_driver_reads_the_bought_equipment_and_the_projects_active_front_end
     monkeypatch.setattr(cs, "load_pf_cases", lambda *a, **kw: seen.update(kw) or real(*a, **kw))
     cs.load_pf_campus(tmp_path / "run2", k=1)
     assert seen["active_front_ends"] == {"grid_import"}
+
+
+@pytest.mark.parametrize("q", [-2.0, 2.0])
+def test_a_leading_demand_reaches_the_written_verdicts(tmp_path, q):
+    from gridspine.drivers import campus_study as cs
+    from tests.gridspine.test_campus_hourly import solved_hub
+
+    n = solved_hub()
+    nc = tmp_path / "n.nc"
+    n.export_to_netcdf(str(nc))
+    names = {u["pypsa_name"] for u in cs.draft_from_project(nc).spec["campus"]["units"].values() if u["kind"] == "load"}
+    (name,) = names & set(n.loads.index)
+    n.loads.loc[name, "q_set"] = q
+    n.export_to_netcdf(str(nc))
+    run = tmp_path / "run"
+    cs.prepare_campus(run, cs.draft_from_project(nc).spec, nc)
+    cs.rank_campus(run, k=1)
+    cs.size_campus(run)
+    cs.invest_campus(run)
+    out = cs.load_pf_campus(run, k=1)["checks"]
+    want = "unknown" if q < 0 else "pass"
+    for table, columns in ((cs.COMPLIANCE_CSV, ["status_as_is"]),
+                           (cs.COMPLIANCE_INVESTED_CSV, ["status_as_is", "status_with_measures"])):
+        rows = pd.read_csv(run / table).set_index("check")
+        for column in columns:
+            assert set(rows.loc[["pcc_reactive", "campus_voltage"], column]) == {want}, (table, column)
+        assert rows.at["transformer_loading", "status_as_is"] == "pass"
+        assert (name in str(rows.at["campus_voltage", "detail"])) == (q < 0)
+    assert set(out[out["check"].isin(["pcc_reactive", "campus_voltage"])]["status"]) <= {want}
+    row = pd.read_csv(run / cs.LOAD_DEMANDS_CSV).iloc[0]
+    assert (row["load"], row["q_mvar"], row["q_leading_mvar"]) == (name, q, max(-q, 0.0))
+    n.loads.loc[name, "q_set"] = 0.0
+    n.export_to_netcdf(str(nc))
+    cs.prepare_campus(run, cs.draft_from_project(nc).spec, nc)
+    assert not (run / cs.LOAD_DEMANDS_CSV).exists()

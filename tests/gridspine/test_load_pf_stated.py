@@ -15,7 +15,7 @@ import pytest
 from gridspine.ingest.load_pf import (
     Q_SET_SOURCE,
     default_load_pf,
-    stated_load_pf,
+    stated_demands,
     stated_loads,
 )
 from gridspine.producers.campus import draft_campus, state_default_load_pf
@@ -30,16 +30,20 @@ def net(**loads):
     return n
 
 
+def pfs(n):
+    return stated_demands(n)["pf"].to_dict()
+
+
 def test_a_stated_demand_gives_the_power_factor():
     n = net(cooling={"p_set": 14.0, "q_set": 9.9})
-    assert stated_load_pf(n) == {"cooling": pytest.approx(0.8165, abs=1e-4)}
+    assert pfs(n) == {"cooling": pytest.approx(0.8165, abs=1e-4)}
 
 
 def test_a_demand_on_one_load_does_not_move_the_others():
     assert not stated_loads(net(a={"p_set": 5.0}, b={"p_set": 5.0})).any()
     n = net(a={"p_set": 3.0, "q_set": 4.0}, b={"p_set": 5.0})
     assert dict(stated_loads(n)) == {"a": True, "b": False}
-    assert stated_load_pf(n) == {"a": pytest.approx(0.6)}
+    assert pfs(n) == {"a": pytest.approx(0.6)}
 
 
 def test_a_zero_with_a_source_is_stated_and_survives_saving(tmp_path):
@@ -47,20 +51,18 @@ def test_a_zero_with_a_source_is_stated_and_survives_saving(tmp_path):
     n.loads[Q_SET_SOURCE] = ["user", "", " "]
     n.export_to_netcdf(str(tmp_path / "n.nc"))
     n = pypsa.Network(str(tmp_path / "n.nc"))
-    assert stated_load_pf(n) == {"a": 1.0}
+    assert pfs(n) == {"a": 1.0}
 
 
 def test_a_profile_is_read_at_the_peak_hour_and_the_larger_demand_of_equal_peaks():
     n = net(a={"p_set": [4.0, 8.0, 8.0], "q_set": [9.0, 1.0, 6.0]}, idle={"q_set": 2.0})
-    assert stated_load_pf(n) == {
+    assert pfs(n) == {
         "a": pytest.approx(0.8)
     }  # 6 Mvar at 8 MW; the idle load has no MW
 
 
 def test_a_leading_demand_is_negative():
-    assert stated_load_pf(net(a={"p_set": 4.0, "q_set": -3.0})) == {
-        "a": pytest.approx(-0.8)
-    }
+    assert pfs(net(a={"p_set": 4.0, "q_set": -3.0})) == {"a": pytest.approx(-0.8)}
 
 
 def drafted(q):
@@ -105,7 +107,42 @@ def test_the_campus_solves_with_the_stated_mvar():
 def test_a_leading_demand_is_drafted_at_one_and_named():
     _, u, d = drafted(-2.0)
     assert u["pf"] == {"value": 1.0, "source": "user"}
-    assert [s for s in d.skipped if "leading" in s and u["pypsa_name"] in s]
+    (note,) = [x for x in d.skipped if "leading" in x]
+    assert u["pypsa_name"] in note and "2 Mvar" in note
+
+
+def test_mvar_that_do_not_follow_the_mw():
+    """9.9 Mvar at 14 MW and at 7 MW; the hour at 1 MW is below a tenth of the peak and counts for nothing."""
+    d = stated_demands(net(a={"p_set": [14.0, 7.0, 1.0], "q_set": 9.9})).loc["a"]
+    assert d["pf"] == pytest.approx(0.8165, abs=1e-4)
+    assert d["pf_lowest"] == pytest.approx(7 / math.hypot(7, 9.9))
+    d = stated_demands(
+        net(a={"p_set": [10.0, 8.0, 5.0], "q_set": [1.0, 6.0, 1.0]})
+    ).loc["a"]
+    assert d["pf_lowest"] == pytest.approx(0.8)
+    assert d["pf"] == pytest.approx(10 / math.hypot(10, 1))
+    even = stated_demands(net(a={"p_set": [10.0, 5.0, 2.0], "q_set": [7.5, 3.75, 1.5]}))
+    assert even.at["a", "pf_lowest"] == pytest.approx(even.at["a", "pf"])
+
+
+def test_rounding_is_no_demand_and_a_leading_hour_is_found_off_the_peak():
+    n = net(
+        a={"p_set": 10.0, "q_set": -0.009},
+        b={"p_set": [10.0, 5.0, 5.0], "q_set": [2.0, -3.0, 0.0]},
+    )
+    d = stated_demands(n)
+    assert (d.at["a", "pf"], d.at["a", "q_leading_mvar"]) == (1.0, 0.0)
+    assert d.at["b", "q_leading_mvar"] == 3.0 and d.at["b", "pf"] > 0
+
+
+def test_the_draft_names_the_mvar_its_one_power_factor_leaves_out():
+    n = solved_hub()
+    (name,) = [x for x in n.loads.index if x in _electric(n)]
+    p = n.get_switchable_as_dense("Load", "p_set")[name]
+    n.loads_t.p_set[name] = [p.max(), *[p.max() / 2] * (len(p) - 1)]
+    n.loads.loc[name, "q_set"] = p.max() * 0.75
+    (note,) = [x for x in draft_campus(n).skipped if "does not follow" in x]
+    assert name in note and f"{p.max() * 0.375:.3g} Mvar" in note
 
 
 def test_only_a_power_factor_takes_the_source_user():

@@ -54,16 +54,28 @@ it('source options read in words; an unknown source shows as "Unrecognised sourc
   expect(document.body.textContent).not.toMatch(/guess/)
 })
 
-it('a power factor taken from the project reads "Entered by hand"; no other field offers it', () => {
+it('a power factor taken from the project says so; no other field offers that source', () => {
   const load = { kind: 'load', bus: 'MV', p_mw: { value: 14, source: 'assumed' }, pf: { value: 0.82, source: 'user' } }
   render(<CampusFileForm tree={{ campus: { units: { COOLING: load } } }} onSet={() => {}} onRemove={() => {}} />)
   const sources = [...document.querySelectorAll('select')].filter(s => /: source$/.test(s.getAttribute('aria-label') ?? ''))
   const words = (s: HTMLSelectElement) => [...s.options].map(o => o.text)
   const pf = sources.filter(s => s.value === 'user')
   expect(pf).toHaveLength(1)
-  expect(pf[0].selectedOptions[0].text).toBe('Entered by hand')
+  expect(pf[0].selectedOptions[0].text).toBe('Stated in the project (typed or imported)')
   expect(words(pf[0])).not.toContain('Unrecognised source')
-  expect(sources.filter(s => words(s).includes('Entered by hand'))).toEqual(pf)
+  expect(sources.filter(s => words(s).includes('Stated in the project (typed or imported)'))).toEqual(pf)
+})
+
+it.each([
+  [{ value: 0.8165, source: 'user' }, {}, 'Power factor 0.816, from 9.9 Mvar at 14 MW.'],
+  [{ value: 0.95, source: 'assumed' }, {}, 'The project now states power factor 0.816, from 9.9 Mvar at 14 MW. The study keeps the number in this file.'],
+  [{ value: 1, source: 'user' }, { pf: -0.99, q_leading_mvar: 2 }, 'The project states a leading demand of 2 Mvar on this load, which this file leaves out.'],
+  [{ value: 0.9, source: 'datasheet' }, {}, null],
+])('says how a stated power factor was found, or that the project states another now: %j', (pf, over, want) => {
+  const load = { kind: 'load', bus: 'MV', pypsa_name: 'cooling', p_mw: { value: 14, source: 'assumed' }, pf }
+  const demand = { pf: 0.81649, p_mw: 14, q_mvar: 9.9, q_leading_mvar: 0, ...over }
+  render(<CampusFileForm tree={{ campus: { units: { COOLING: load } } }} siteLoadDemands={{ cooling: demand }} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.queryByTestId('load-demand-note')?.textContent ?? null).toBe(want)
 })
 
 it('removes a list row and toggles a flag', () => {

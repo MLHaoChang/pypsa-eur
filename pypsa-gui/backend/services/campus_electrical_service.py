@@ -116,6 +116,7 @@ try:
     from gridspine.handoff.dgs_writer import FILTER_PENDING as DGS_FILTER_PENDING
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.ingest.load_pf import stated_demands
     from gridspine.producers.campus import state_default_load_pf
     from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
@@ -1222,7 +1223,8 @@ def _results(run: Path):
                                   {"rows": cs.STRENGTH_CSV, "groups": cs.STRENGTH_GROUPS_CSV}),
         # LOAD-PF-1: the checks again at a lower load power factor and at 1.0; no rows when every load's was given.
         "load_pf": _gc03_results(run, LOAD_PF_META, LOAD_PF_ERROR,
-                                 {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV}),
+                                 {"rows": cs.LOAD_PF_CSV, "loads": cs.LOAD_PF_LOADS_CSV,
+                                  "demands": cs.LOAD_DEMANDS_CSV}),
     }
 
 
@@ -1573,6 +1575,8 @@ def get_state(project) -> dict:
         "campus_yaml": campus.read_text() if campus.is_file() else None,
         # {element name: kind}: what a load of the file is when the file does not state its load_kind.
         "site_load_kinds": _site_kinds_or_none(project) if campus.is_file() else {},
+        # The reactive demand the project states on a load now, for the form: {name: {pf, p_mw, q_mvar, q_leading_mvar}}.
+        "site_load_demands": _site_demands_or_none(project) if campus.is_file() else {},
         "skipped": json.loads(notes.read_text()) if notes.is_file() else [],
         "profiles": profiles(project),
         "settings": json.loads(settings.read_text()) if settings.is_file() else None,
@@ -2669,6 +2673,23 @@ def _read_site_kinds(nc_key: tuple, marker: str) -> dict:
     with _netcdf_lock():
         n = cs.load_solved_network(nc_key[0])
     return site_facts.kinds_by_name(json.loads(marker), n)
+
+
+@functools.lru_cache(maxsize=32)
+def _read_site_demands(nc_key: tuple) -> dict:
+    with _netcdf_lock():
+        n = cs.load_solved_network(nc_key[0])
+    return stated_demands(n)[["pf", "p_mw", "q_mvar", "q_leading_mvar"]].to_dict("index")
+
+
+def _site_demands_or_none(project) -> dict:
+    """``ingest.load_pf.stated_demands`` of the network the campus reads; like ``_site_kinds_or_none``, never fails
+    the state."""
+    try:
+        return _read_site_demands(_file_key(_network(project)))
+    except Exception:                                          # noqa: BLE001 - logged; the run itself refuses by name
+        logger.warning("campus load demands not read for %s", project.name, exc_info=True)
+        return {}
 
 
 def _site_kinds_or_none(project) -> dict:

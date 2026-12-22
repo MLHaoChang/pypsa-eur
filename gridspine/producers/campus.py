@@ -80,7 +80,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.ingest.campus import LOAD_KIND, PYPSA_SHARE, SHARE_TOL, _share, campus_f_hz
-from gridspine.ingest.load_pf import LOAD_PF, default_load_pf, stated_load_pf
+from gridspine.ingest.load_pf import LOAD_PF, PF_SAME, default_load_pf, left_out_mvar, stated_demands
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -186,16 +186,21 @@ def _t(value):
     return {"value": float(value), "source": "assumed"}
 
 
-def _load_pf(stated, name, skipped) -> dict:
-    """The tagged ``pf`` of one Load: the project's own (``stated``, from ``ingest.load_pf.stated_load_pf``), else the
-    default. A leading one cannot be drawn in a campus file: it stands at 1.0 and ``skipped`` says so."""
-    pf = stated.get(name)
-    if pf is None:
+def _load_pf(n, stated, name, skipped) -> dict:
+    """The tagged ``pf`` of one Load: the project's own demand (``stated``: ``ingest.load_pf.stated_demands``) at the
+    peak, else the default. One power factor cannot hold a leading demand (1.0 instead) or Mvar that do not follow the
+    MW; ``skipped`` names the load and the Mvar left out."""
+    if name not in stated.index:
         return _t(LOAD_PF)
-    if pf < 0:
-        skipped.append(f"load {name}: its reactive demand is leading (power factor {-pf:.3g}), which a campus load "
-                       f"cannot have; it is drafted at power factor 1")
-    return {"value": pf if pf > 0 else 1.0, "source": "user"}
+    d = stated.loc[name]
+    pf = float(d["pf"]) if d["pf"] > 0 else 1.0
+    if d["q_leading_mvar"] > 0:
+        skipped.append(f"load {name}: a leading demand of {d['q_leading_mvar']:.3g} Mvar, which a campus load cannot "
+                       f"have, is left out")
+    if d["pf_lowest"] < pf - PF_SAME:
+        skipped.append(f"load {name}: its reactive demand does not follow its MW; at power factor {pf:.3g} (its peak) "
+                       f"up to {left_out_mvar(n, name, pf):.3g} Mvar of another hour is left out")
+    return {"value": pf, "source": "user"}
 
 
 def state_default_load_pf(units: dict) -> None:
@@ -507,7 +512,7 @@ def _claim(eid, taken, what):
     return eid
 
 
-def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_pf):
+def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q):
     """Add the unit tree (D2) in place of the critical bus: the feeder's MV bus
     → one MV cable per unit → unit MV bus → one transformer per class
     instance → its LV bus → one load per lumped source at ``fraction /
@@ -524,7 +529,7 @@ def _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, s
             skipped.append(f"load {lname}: never draws power")
         else:
             peaks[src] = peak
-    pfs = {src: _load_pf(stated_pf, tree.loads[src], skipped) for src in peaks}
+    pfs = {src: _load_pf(n, stated_q, tree.loads[src], skipped) for src in peaks}
     computes = []
     for unit, classes in layout["units"].items():
         u_ = unit.upper()
@@ -902,7 +907,7 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
 
     p_set_t = getattr(getattr(n, "loads_t", None), "p_set", pd.DataFrame())
     loads = n.loads
-    stated_pf = stated_load_pf(n)
+    stated_q = stated_demands(n)
     for lname in loads.index:
         if tree is not None and lname in tree.loads.values():
             continue
@@ -917,10 +922,10 @@ def draft_campus(n, island=None, f_hz=None, layout=None) -> CampusDraft:
         (eid,) = ids([lname])
         pypsa_ids[lname] = [eid]
         spec["units"][eid] = {"kind": "load", "bus": bus_ids[bus], "pypsa_name": lname,
-                              "p_mw": _t(peak), "pf": _load_pf(stated_pf, lname, skipped)}
+                              "p_mw": _t(peak), "pf": _load_pf(n, stated_q, lname, skipped)}
 
     if tree is not None:
-        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_pf)
+        _expand(n, spec, tree, layout, bus_ids, taken, pypsa_ids, skipped, island, stated_q)
 
     p_conn = _open_tie_rating(n, pcc)
     if p_conn:
