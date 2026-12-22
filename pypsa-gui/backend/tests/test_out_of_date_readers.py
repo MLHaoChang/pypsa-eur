@@ -103,6 +103,11 @@ def test_a_dispatch_reader_carries_the_flows_verdict(client, solved_dc, url):
     assert state() == "out_of_date"
     _bulk(client, "Load", "offices", p_set=before)
     assert state() == "fresh"
+    # a solver-settings edit leaves no mark on the network; only the flow's verdict tells
+    voll = client.get("/api/simulation/solver_config").json()["voll"]
+    r = client.put("/api/simulation/solver_config", json={"voll": voll + 1.0})
+    assert r.status_code == 200, r.text
+    assert state() == "out_of_date"
 
 
 def test_the_verdict_is_of_the_context_it_is_given(
