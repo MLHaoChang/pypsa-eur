@@ -253,11 +253,12 @@ def warning_texts(scope: dict | None) -> list[str]:
     ]
 
 
-def statement_texts(scope: dict | None) -> list[str]:
+def statement_texts(scope: dict | None, but=()) -> list[str]:
     """The sentences of a payload's ``scope`` block, for the surfaces that
-    print them; the one about the tab's own Monte Carlo row stays on the tab."""
+    print them; the one about the tab's own Monte Carlo row stays on the tab.
+    ``but``: ids the surface already says in its own words."""
     return [
         s["text"]
         for s in (scope or {}).get("statements", ())
-        if s["id"] != "mc_differs"
+        if s["id"] not in ("mc_differs", *but)
     ]

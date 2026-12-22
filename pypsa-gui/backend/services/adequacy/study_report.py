@@ -292,7 +292,8 @@ def _disclosures(sections: list[dict]) -> list[str]:
             if note:
                 out.append(note.capitalize() + ".")
         if section["id"] == "copt" and section["status"] == "ok":
-            said = statement_texts(section["payload"].get("scope"))
+            # Its fixed sentence above already says no storage and no limits.
+            said = statement_texts(section["payload"].get("scope"), but=("no_limits", "storage"))
             if said:
                 out.append("COPT screening: " + " ".join(said))
     out += _engine_warnings(sections)
