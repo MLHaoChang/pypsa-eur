@@ -528,7 +528,8 @@ def _prepare(n, cfg, undo: list) -> dict:
     # assumptions, so its undo runs after theirs); never committed. One full-horizon LP: strategy "full".
     undo.append(connection.apply_commercial_for_solve(
         n, getattr(cfg, "commercial", None), solve_strategy="full",
-        multi_period=bool(getattr(cfg, "multi_investment_periods", False))).undo)
+        multi_period=bool(getattr(cfg, "multi_investment_periods", False)),
+        inflation=ss.rates_in_force(cfg).inflation).undo)
     undo.append(apply_energization(n))
     undo.append(ss._apply_modelling_assumptions(n, cfg, lambda _msg: None)[0])
     if getattr(cfg, "transmission_losses", False):

@@ -421,6 +421,18 @@ def fill_periodized_cost_defaults(
     return revert
 
 
+def make_rates_real(n, cfg: "SolverConfig") -> None:
+    """The real rates written onto `n` for good, batteries re-derived with them: for a throwaway network that is
+    solved without a fill. Nothing else of the fill (blank rates, the horizon's share of FOM) is applied, and
+    without an inflation nothing is written. Never call it on a network that is kept, or solved with a fill."""
+    from services.network_crud import rederive_imported_parts
+
+    rates = rates_in_force(cfg)
+    if rates.inflation:
+        rederive_imported_parts(n, global_rate=rates)
+        _make_stored_rates_real(n, rates, [])
+
+
 def _make_stored_rates_real(n, rates: Rates, undo: list) -> None:
     """Every asset's own `discount_rate` made real, whatever it is priced by: the marker says so for all of them."""
     for comp_attr in ("generators", "storage_units", "stores", "links", "lines", "transformers"):

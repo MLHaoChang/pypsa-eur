@@ -103,6 +103,23 @@ describe('the Finance tab (7d)', () => {
     expect(sent.inflation_rate).toBeCloseTo(0.02, 12)
   })
 
+  it('offers the real rate only to a project whose annuities leave the inflation out, and sends only that', async () => {
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'real' })
+    expect(screen.queryByTestId('economics-rates-nominal')).toBeNull()
+    cleanup()
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02, annuity_rate_basis: 'nominal' })
+    fireEvent.click(screen.getByRole('button', { name: 'Take inflation off the yearly costs' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ annuity_rate_basis: 'real' }))
+  })
+
+  it('says why the server refused a rate', async () => {
+    update.mockRejectedValueOnce({ response: { data: { detail: { message: 'Refused: no usable real rate. Nothing was changed.' } } } })
+    renderFinance({ discount_rate: 0.07, inflation_rate: 0.02 })
+    fireEvent.change(screen.getByLabelText(`${RATE_WORDS.inflationLp} (%)`), { target: { value: '9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save rates' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no usable real rate')
+  })
+
   it('cannot save an unchanged or empty rate', () => {
     renderFinance()
     const save = screen.getByRole('button', { name: 'Save rates' }) as HTMLButtonElement

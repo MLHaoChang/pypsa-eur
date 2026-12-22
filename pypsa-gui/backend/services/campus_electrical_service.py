@@ -2519,6 +2519,7 @@ def run_island_study(project, scenarios=None) -> dict:
     from services.adequacy.island_config import load_island_config
     from services.atomic_io import atomic_write_text
     from services.solver.island import IslandRefusal, campus_f_hz, island_study
+    from services.solver.periodized_costs import make_rates_real
 
     require_capacity_expansion(project)
     sidecar, study_path = _island_paths(project)
@@ -2536,6 +2537,11 @@ def run_island_study(project, scenarios=None) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with _netcdf_lock():
         n = pypsa.Network(str(nc))
+    try:
+        # The variants are plain solves, without the cost fill of the project's own (REAL-RATE-1).
+        make_rates_real(n, _solver_config(project))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"{exc}; change it in the solver settings") from exc
     try:
         out = island_study(n, island, scenarios=scenarios)
     except IslandRefusal as exc:

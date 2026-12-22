@@ -32,7 +32,7 @@ def test_measure(client):
             for a in df.index[df[f"{nom}_extendable"].astype(bool)]:
                 v = old[f"{f}:{a}"]
                 if v > 1e-6: df.loc[a, [f"{nom}_min", f"{nom}_max"]] = v
-                else: df.loc[a, f"{nom}_extendable"] = False; df.loc[a, nom] = 0.0
+                else: df.loc[a, [f"{nom}_min", f"{nom}_max"]] = [0.0, 1e-6]     # pre-flight refuses a fixed 0
     t = time.time(); r = client.post("/api/simulation/run"); assert r.status_code == 200, r.text
     st = wait(client, "/api/simulation/status", ("running", "queued")); out["solve_s"] = time.time() - t
     out["status"] = {k: st.get(k) for k in ("status", "condition", "objective")}
@@ -65,6 +65,9 @@ def test_measure(client):
             r = wait(client, "/api/results/investment_case", ("running",)); out["ic_status"] = {k: r.get(k) for k in ("status", "error")}
             rep = client.get("/api/results/investment_case/report", params={"detail": "full"}).json()
             json.dump(rep, open(OUT + ".report", "w"))
+            p = rep["sections"]["project"].get("payload") or {}
+            out["npv"] = {k: p.get(k) for k in ("project_post_tax_npv", "project_pre_tax_npv", "equity_post_tax_npv", "lifecycle_npv")}
+            out["gates"] = rep["sections"].get("gates", {}).get("payload")
             out["kpis"] = {k: rep.get(k) for k in rep if isinstance(rep.get(k), (int, float))}
         else: out["ic_status"] = r.text[:600]
     json.dump(out, open(OUT, "w"), indent=1, default=str)

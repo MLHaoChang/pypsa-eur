@@ -232,10 +232,11 @@ export interface SolverConfig {
   // restores originals after. Safe defaults reproduce pre-feature behaviour.
   discount_rate: number              // 0..1 (7% = 0.07)
   // Expected inflation rate (decimal). Combined with discount_rate via the
-  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real discount
-  // used in the cross-period PV factor when auto_discount_periods is on.
-  // Default 0.0 preserves prior behaviour (real ≡ nominal).
+  // Fisher relation real = (1+nom)/(1+infl) − 1 to derive the real rate of
+  // the annuity and of the cross-period PV factor. Default 0.0: real ≡ nominal.
   inflation_rate: number             // 0..1 (2% = 0.02)
+  /** 'nominal': a project from before REAL-RATE-1 whose annuities leave the inflation out. */
+  annuity_rate_basis?: 'real' | 'nominal'
   default_lifetime: number           // years; fallback when asset.lifetime is empty
   co2_price: number                  // €/tCO2 — added to fossil marginal_cost
   // Per-investment-period override of the scalar co2_price. Keyed by period

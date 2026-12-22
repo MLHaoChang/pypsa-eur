@@ -222,7 +222,7 @@ class TerminalValueRule(BaseModel):
     `fixed` an amount (SAM's salvage), `multiple_of_ebitda` a multiple,
     `book_value` the remaining tax basis, or `remaining_life_annuity` (IC S0b
     plan S6, decision D10) — each part's purchase still alive at the horizon
-    valued on the annuity the LP charged for it (GS's salvage); `value` is then
+    valued on an annuity at the LP's stated discount rate (GS's salvage); `value` is then
     unused and must be None."""
     model_config = ConfigDict(extra="forbid")   # a typo is refused, not dropped (review B3)
 
