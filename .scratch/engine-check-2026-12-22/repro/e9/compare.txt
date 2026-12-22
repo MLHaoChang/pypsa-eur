@@ -1,0 +1,389 @@
+
+### eh_ammonia_staged: 18 chosen of 504 hours
+  * comply pcc_reactive: pass/pass 22.425 lim 27.934 @2035.0/40.0 nan  ==> pass/pass 22.653 lim 27.934 @2035.0/105.0 nan
+  * comply pcc_voltage: pass/pass 1 lim 0.9 @2027.0/41.0 intact  ==> pass/pass 1 lim 0.9 @2027.0/0.0 intact
+  * comply campus_voltage: pass/pass 0.98879 lim 0.9 @2035.0/40.0 intact  ==> pass/pass 0.98868 lim 0.9 @2035.0/105.0 intact
+  = comply transformer_loading: pass/pass 24.795 lim 100 @2035.0/147.0 intact
+  = comply switchgear: not_rated/not_rated 14.348 lim nan @2027.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  * lf vm min: 0.9888 @2035/40 HUB intact  ==> 0.9887 @2035/105 HUB intact
+  * lf vm max: 1 @2027/41 GRID intact  ==> 1 @2027/0 GRID intact
+  = lf trafo max: 24.79 @2035/147 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 74.384 rec 80.0 ok=True util 0.2975 @2035/147
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  * reactive q0 max: 22.43 @2035/40  ==> 22.65 @2035/105
+  * reactive q0 min: 8.017 @2027/166  ==> 7.599 @2027/151
+  * reactive comp max/min: 0 @2027/41 / 0 @2027/41  ==> 0 @2027/0 / 0 @2027/0
+  = invest reactive: not_needed:nanx0
+  = invest switchgear HUB: chosen:SG_110_31p5x9
+  = invest transformer GRID_IMPORT: chosen:TR_220_110_125x1
+  = invest cost: {'period': 6092.0, 'capex_eur': 6700400.0, 'capex_replacement_eur': 0.0, 'annualised_eur_per_a': 1809292.0}
+  * invested pcc_reactive: pass 22.425 lim 27.934 @2035.0/40.0 nan  ==> pass 22.653 lim 27.934 @2035.0/105.0 nan
+  * invested pcc_voltage: pass 1 lim 0.9 @2027.0/41.0 intact  ==> pass 1 lim 0.9 @2027.0/0.0 intact
+  * invested campus_voltage: pass 0.98879 lim 0.9 @2035.0/40.0 intact  ==> pass 0.98868 lim 0.9 @2035.0/105.0 intact
+  = invested transformer_loading: pass 24.795 lim 100 @2035.0/147.0 intact
+  = invested switchgear: not_rated 14.348 lim nan @2027.0/nan nan
+  = invested pcc_q_band: unknown nan lim nan @nan/nan nan
+  = invested pcc_power_factor: unknown nan lim nan @nan/nan nan
+  = invested cable_loading: pass nan lim 100 @nan/nan nan
+
+### eh_concentrator_staged: 24 chosen of 3090 hours
+  = comply pcc_reactive: pass/pass 10.185 lim 16.8 @2035.0/672.0 nan
+  = comply pcc_voltage: pass/not_rechecked 1 lim 0.9 @2027.0/0.0 intact
+  = comply campus_voltage: pass/not_rechecked 0.97403 lim 0.9 @2035.0/672.0 intact
+  = comply transformer_loading: pass/pass 91.626 lim 100 @2035.0/672.0 intact
+  = comply switchgear: not_rated/not_rated 4.467 lim nan @2035.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  = lf vm min: 0.974 @2035/672 SITE intact
+  = lf vm max: 1 @2027/0 GRID intact
+  = lf trafo max: 91.63 @2035/672 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 43.98 rec 50.0 ok=False util 1.1 @2035/672
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  = reactive q0 max: 10.19 @2035/672
+  * reactive q0 min: 4.818 @2027/35  ==> 0.7405 @2027/881
+  = reactive comp max/min: 0 @2027/0 / 0 @2027/0
+
+### eh_datacenter: 15 chosen of 168 hours
+  = comply pcc_reactive: pass/pass 16.751 lim 19.2 @2030.0/158.0 nan
+  = comply pcc_voltage: pass/not_rechecked 1 lim 0.9 @2030.0/0.0 intact
+  = comply campus_voltage: pass/not_rechecked 0.9513 lim 0.9 @2030.0/158.0 intact
+  = comply transformer_loading: pass/pass 86.304 lim 100 @2030.0/158.0 intact
+  = comply switchgear: not_rated/not_rated 23.324 lim nan @2030.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  = lf vm min: 0.9513 @2030/158 IT_BUS intact
+  = lf vm max: 1 @2030/0 GRID intact
+  = lf trafo max: 86.3 @2030/158 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 51.782 rec 63.0 ok=False util 1.036 @2030/158
+  = size trafo SITE_TRANSFO: req 46.686 rec 50.0 ok=True util 0.4669 @2030/117
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  = reactive q0 max: 16.75 @2030/158
+  = reactive q0 min: 14.45 @2030/24
+  = reactive comp max/min: 0 @2030/0 / 0 @2030/0
+  = isl not viable hours: 0
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  = isl vm min: 0.9824 @2030/158 IT_BUS
+  * isl vm max: 0.9953 @2030/0 DC_MV  ==> 0.9955 @2030/24 DC_MV
+  = isl out of band hours: 0
+  * isl branch max: 38.82 @2030/158 SITE_TRANSFO  ==> 39.08 @2030/117 SITE_TRANSFO
+  = isl branch >100 hours: 0
+  * isl df min/max: -1.189 @2030/112 / -1.034 @2030/158  ==> -1.189 @2030/64 / -1.034 @2030/158
+  = isl unit max: 95 @2030/13 ROOFTOP_PV
+  * isl Ik max islanding: 8.147 @2030/112 IT_BUS islanding  ==> 8.147 @2030/64 IT_BUS islanding
+  = isl Ik min islanding: 0.306 @2030/0 GRID islanding
+  = isl Ik N-1 min islanding: 0 @2030/0 GRID islanding
+  = isl Ik max steady: 20.78 @2030/0 IT_BUS steady
+  = isl Ik min steady: 1.17 @2030/0 GRID steady
+  = isl Ik N-1 min steady: 0.8426 @2030/0 GRID steady
+  = isl Ik1 min islanding: 0 @2030/0 GRID islanding
+  = isl Ik1 min steady: 0 @2030/0 GRID steady
+  * isl earth lost islanding buses|hours: 1|9  ==> 1|168
+  * isl earth lost steady buses|hours: 1|9  ==> 1|168
+  * bridge ups fail hours: 0 of 9  ==> 0 of 168
+  * bridge ups worst: 636.1 @2030/158 UPS_BATTERY  ==> 631.6 @2030/117 UPS_BATTERY
+  * N-1 failing contingencies|hours|hours screened: 3 ['DC_MV-IT_BUS-1', 'GENSET_4', 'GRID-DC_MV-1']|2|2  ==> 4 ['DC_MV-IT_BUS-1', 'GENSET_4', 'GENSET_NEW', 'GRID-DC_MV-1']|168|168
+  * N-1 stage2_min_vm_pu: 0.9501 @2030/117 GENSET_4  ==> 0.9478 @2030/158 GENSET_NEW
+  * N-1 stage2_max_vm_pu: 1 @2030/130 GENSET_1  ==> 1 @2030/0 GENSET_1
+  = vc voltage_control_modes: unknown | unknown | nan | nan | nan
+  = vc q_v_droop: fail | fail | 18.13716883672993 | 0.0 | Mvar
+  = vc poc_pq_band: unknown | unknown | nan | nan | Mvar
+  * vc rows: 30  ==> 336
+  = vc converged False hours: 0
+  = invest reactive: not_needed:nanx0
+  = invest switchgear DC_MV: chosen:SG_33_25p0x12
+  = invest switchgear GRID: chosen:SG_132_31p5x2
+  = invest switchgear IT_BUS: chosen:SG_11_31p5x5
+  = invest transformer GRID_IMPORT: chosen:TR_132_33_63x1
+  = invest transformer SITE_TRANSFO: chosen:TR_33_11_25x3
+  = invest cost: {'period': 2030.0, 'capex_eur': 6800100.0, 'capex_replacement_eur': 0.0, 'annualised_eur_per_a': 612071.0}
+  = invested pcc_reactive: pass 16.751 lim 19.2 @2030.0/158.0 nan
+  = invested pcc_voltage: pass 1 lim 0.9 @2030.0/0.0 intact
+  = invested campus_voltage: pass 0.9513 lim 0.9 @2030.0/158.0 intact
+  = invested transformer_loading: pass 86.304 lim 100 @2030.0/158.0 intact
+  = invested switchgear: pass 23.324 lim nan @2030.0/nan nan
+  = invested pcc_q_band: unknown nan lim nan @nan/nan nan
+  = invested pcc_power_factor: unknown nan lim nan @nan/nan nan
+  = invested cable_loading: pass nan lim 100 @nan/nan nan
+
+### eh_datacenter_staged: 52 chosen of 504 hours
+  = comply pcc_reactive: pass/pass 17.568 lim 23.916 @2035.0/158.0 nan
+  = comply pcc_voltage: pass/not_rechecked 1 lim 0.9 @2027.0/0.0 intact
+  = comply campus_voltage: pass/not_rechecked 0.95757 lim 0.9 @2035.0/158.0 intact
+  = comply transformer_loading: pass/pass 84.443 lim 100 @2035.0/158.0 intact
+  = comply switchgear: not_rated/not_rated 21.359 lim nan @2035.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  = lf vm min: 0.9576 @2035/158 IT_BUS intact
+  = lf vm max: 1 @2027/0 GRID intact
+  = lf trafo max: 84.44 @2035/158 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 63.839 rec 80.0 ok=False util 1.013 @2035/158
+  = size trafo SITE_TRANSFO: req 47.111 rec 50.0 ok=True util 0.4711 @2035/75
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  = reactive q0 max: 17.57 @2035/158
+  * reactive q0 min: 3.68 @2027/0  ==> 3.57 @2027/24
+  = reactive comp max/min: 0 @2027/0 / 0 @2027/0
+  * isl not viable hours: 6  ==> 52
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  = isl vm min: 0.9817 @2035/158 IT_BUS
+  * isl vm max: 0.9975 @2027/0 DC_MV  ==> 0.9976 @2027/24 DC_MV
+  = isl out of band hours: 0
+  * isl branch max: 38.07 @2035/158 SITE_TRANSFO  ==> 38.73 @2035/75 SITE_TRANSFO
+  = isl branch >100 hours: 0
+  = isl df min/max: -1.637 @2035/158 / -0.6412 @2027/109
+  = isl unit max: 106 @2035/90 BESS_NEW_203
+  = isl Ik max islanding: 4.565 @2027/0 IT_BUS islanding
+  * isl Ik min islanding: 0 @2027/13 GRID islanding  ==> 0 @2027/9 GRID islanding
+  = isl Ik N-1 min islanding: 0 @2027/0 GRID islanding
+  * isl Ik max steady: 18.11 @2035/13 IT_BUS steady  ==> 18.11 @2035/0 IT_BUS steady
+  = isl Ik min steady: 0.9693 @2027/0 GRID steady
+  = isl Ik N-1 min steady: 0.8171 @2027/0 GRID steady
+  = isl Ik1 min islanding: 0 @2027/0 GRID islanding
+  = isl Ik1 min steady: 0 @2027/0 GRID steady
+  * isl earth lost islanding buses|hours: 1|36  ==> 1|504
+  * isl earth lost steady buses|hours: 1|36  ==> 1|504
+  * bridge ups fail hours: 36 of 36  ==> 504 of 504
+  * bridge ups worst: 636.1 @2035/158 UPS_BATTERY  ==> 631.6 @2035/117 UPS_BATTERY
+  * N-1 failing contingencies|hours|hours screened: 2 ['DC_MV-IT_BUS-1', 'GRID-DC_MV-1']|6|6  ==> 2 ['DC_MV-IT_BUS-1', 'GRID-DC_MV-1']|504|504
+  = N-1 stage2_min_vm_pu: 0.9569 @2035/158 ROOFTOP_PV
+  * N-1 stage2_max_vm_pu: 1 @2027/117 BESS_NEW_203  ==> 1 @2027/0 BESS_NEW_203
+  = vc voltage_control_modes: unknown | unknown | nan | nan | nan
+  = vc q_v_droop: fail | fail | 18.303900185060147 | 0.0 | Mvar
+  = vc poc_pq_band: unknown | unknown | nan | nan | Mvar
+  * vc rows: 104  ==> 1008
+  = vc converged False hours: 0
+  = invest reactive: not_needed:nanx0
+  = invest switchgear DC_MV: chosen:SG_33_25p0x14
+  = invest switchgear GRID: chosen:SG_132_31p5x2
+  = invest switchgear IT_BUS: chosen:SG_11_25p0x7
+  = invest transformer GRID_IMPORT: chosen:TR_132_33_80x1
+  = invest transformer SITE_TRANSFO: chosen:TR_33_11_25x3
+  = invest cost: {'period': 6092.0, 'capex_eur': 7221400.0, 'capex_replacement_eur': 0.0, 'annualised_eur_per_a': 1949976.0}
+  = invested pcc_reactive: pass 17.568 lim 23.916 @2035.0/158.0 nan
+  = invested pcc_voltage: pass 1 lim 0.9 @2027.0/0.0 intact
+  = invested campus_voltage: pass 0.95757 lim 0.9 @2035.0/158.0 intact
+  = invested transformer_loading: pass 84.443 lim 100 @2035.0/158.0 intact
+  = invested switchgear: pass 21.359 lim nan @2035.0/nan nan
+  = invested pcc_q_band: unknown nan lim nan @nan/nan nan
+  = invested pcc_power_factor: unknown nan lim nan @nan/nan nan
+  = invested cable_loading: pass nan lim 100 @nan/nan nan
+
+### eh_h2_hub: 18 chosen of 168 hours
+  = comply pcc_reactive: fail/pass 21.108 lim 15.538 @2030.0/105.0 nan
+  = comply pcc_voltage: pass/pass 1 lim 0.9 @2030.0/0.0 intact
+  = comply campus_voltage: pass/pass 0.98945 lim 0.9 @2030.0/105.0 intact
+  = comply transformer_loading: pass/pass 13.453 lim 100 @2030.0/71.0 intact
+  = comply switchgear: not_rated/not_rated 14.147 lim nan @2030.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  = lf vm min: 0.9894 @2030/105 HUB intact
+  = lf vm max: 1 @2030/0 GRID intact
+  = lf trafo max: 13.45 @2030/71 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 40.358 rec 50.0 ok=True util 0.1614 @2030/71
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  * reactive hours needing Q: 11  ==> 99
+  = reactive q0 max: 21.11 @2030/105
+  * reactive q0 min: 7.966 @2030/167  ==> 7.555 @2030/47
+  = reactive comp max/min: 0 @2030/0 / 0 @2030/0
+  * isl not viable hours: 13  ==> 109
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  * isl vm min: 0.9831 @2030/146 GRID  ==> 0.9702 @2030/80 GRID
+  * isl vm max: 0.9847 @2030/167 HUB  ==> 0.9855 @2030/47 HUB
+  = isl out of band hours: 0
+  * isl branch max: 0.09847 @2030/167 GRID_IMPORT  ==> 0.09855 @2030/47 GRID_IMPORT
+  = isl branch >100 hours: 0
+  * isl df min/max: -3.245 @2030/71 / -0.02303 @2030/117  ==> -3.245 @2030/71 / -0.02296 @2030/40
+  * isl unit max: 45.39 @2030/146 SITE_BATTERY  ==> 102.1 @2030/143 SITE_BATTERY
+  = isl Ik max islanding: 2.05 @2030/0 HUB islanding
+  = isl Ik min islanding: 0.05525 @2030/0 GRID islanding
+  = isl Ik N-1 min islanding: 0.05525 @2030/0 GRID islanding
+  = isl Ik max steady: 2.05 @2030/0 HUB steady
+  = isl Ik min steady: 0.05525 @2030/0 GRID steady
+  = isl Ik N-1 min steady: 0.05525 @2030/0 GRID steady
+  = isl Ik1 min islanding: 0 @2030/0 GRID islanding
+  = isl Ik1 min steady: 0 @2030/0 GRID steady
+  * isl earth lost islanding buses|hours: 1|15  ==> 1|168
+  * isl earth lost steady buses|hours: 1|15  ==> 1|168
+  * N-1 failing contingencies|hours|hours screened: 1 ['GRID-HUB-1']|2|2  ==> 1 ['GRID-HUB-1']|168|168
+  * N-1 stage2_min_vm_pu: 0.9911 @2030/58 SOLAR_PARK  ==> 0.9881 @2030/118 WIND_FARM
+  * N-1 stage2_max_vm_pu: 1 @2030/71 FUEL_CELL  ==> 1 @2030/0 FUEL_CELL
+  = vc voltage_control_modes: unknown | unknown | nan | nan | nan
+  = vc q_v_droop: unknown | unknown | nan | nan | Mvar
+  = vc poc_pq_band: unknown | unknown | nan | nan | Mvar
+  = invest reactive: not_needed:nanx0
+  = invest switchgear HUB: chosen:SG_110_31p5x9
+  = invest transformer GRID_IMPORT: chosen:TR_220_110_125x1
+  = invest cost: {'period': 2030.0, 'capex_eur': 6700400.0, 'capex_replacement_eur': 0.0, 'annualised_eur_per_a': 603097.0}
+  = invested pcc_reactive: pass 21.108 lim 15.538 @2030.0/105.0 nan
+  = invested pcc_voltage: pass 1 lim 0.9 @2030.0/0.0 intact
+  = invested campus_voltage: pass 0.98945 lim 0.9 @2030.0/105.0 intact
+  = invested transformer_loading: pass 13.453 lim 100 @2030.0/71.0 intact
+  = invested switchgear: not_rated 14.147 lim nan @2030.0/nan nan
+  = invested pcc_q_band: unknown nan lim nan @nan/nan nan
+  = invested pcc_power_factor: unknown nan lim nan @nan/nan nan
+  = invested cable_loading: pass nan lim 100 @nan/nan nan
+
+### eh_h2_hub_staged: 54 chosen of 504 hours
+  = comply pcc_reactive: pass/pass 20.879 lim 39.571 @2035.0/48.0 nan
+  = comply pcc_voltage: pass/pass 1 lim 0.9 @2027.0/0.0 intact
+  = comply campus_voltage: pass/pass 0.98943 lim 0.9 @2035.0/48.0 intact
+  = comply transformer_loading: pass/pass 34.146 lim 100 @2035.0/48.0 intact
+  = comply switchgear: not_rated/not_rated 14.03 lim nan @2035.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  = lf vm min: 0.9894 @2035/48 HUB intact
+  = lf vm max: 1 @2027/0 GRID intact
+  = lf trafo max: 34.15 @2035/48 GRID_IMPORT intact
+  = lf trafo >100% hours: 0
+  = size trafo GRID_IMPORT: req 102.44 rec 125.0 ok=True util 0.4098 @2035/48
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  = reactive q0 max: 20.88 @2035/48
+  * reactive q0 min: 7.871 @2030/163  ==> 7.545 @2027/47
+  = reactive comp max/min: 0 @2027/0 / 0 @2027/0
+  * isl not viable hours: 29  ==> 202
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  * isl vm min: 0.9711 @2027/105 GRID  ==> 0.9701 @2035/62 GRID
+  * isl vm max: 0.9847 @2035/167 HUB  ==> 0.9855 @2035/47 HUB
+  = isl out of band hours: 0
+  * isl branch max: 0.09847 @2035/167 GRID_IMPORT  ==> 0.09855 @2035/47 GRID_IMPORT
+  = isl branch >100 hours: 0
+  * isl df min/max: -8.267 @2035/48 / -0.0233 @2035/158  ==> -8.267 @2035/48 / -0.02323 @2035/135
+  * isl unit max: 103 @2027/45 SITE_BATTERY  ==> 115.3 @2030/30 SITE_BATTERY
+  = isl Ik max islanding: 1.816 @2035/0 HUB islanding
+  = isl Ik min islanding: 0.05525 @2027/0 GRID islanding
+  = isl Ik N-1 min islanding: 0.05525 @2027/0 GRID islanding
+  = isl Ik max steady: 1.816 @2035/0 HUB steady
+  = isl Ik min steady: 0.05525 @2027/0 GRID steady
+  = isl Ik N-1 min steady: 0.05525 @2027/0 GRID steady
+  = isl Ik1 min islanding: 0 @2027/0 GRID islanding
+  = isl Ik1 min steady: 0 @2027/0 GRID steady
+  * isl earth lost islanding buses|hours: 1|45  ==> 1|504
+  * isl earth lost steady buses|hours: 1|45  ==> 1|504
+
+### eh_microgrid: 15 chosen of 168 hours
+  * comply pcc_reactive: pass/pass 1.7699 lim 9.6 @2030.0/68.0 nan  ==> pass/pass 1.7986 lim 9.6 @2030.0/19.0 nan
+  * comply pcc_voltage: pass/pass 1 lim 0.9 @2030.0/6.0 intact  ==> pass/pass 1 lim 0.9 @2030.0/0.0 intact
+  * comply campus_voltage: pass/pass 0.99434 lim 0.9 @2030.0/68.0 intact  ==> pass/pass 0.99425 lim 0.9 @2030.0/19.0 intact
+  * comply transformer_loading: pass/pass 7.0804 lim 100 @2030.0/68.0 intact  ==> pass/pass 7.1953 lim 100 @2030.0/19.0 intact
+  = comply switchgear: not_rated/not_rated 14.817 lim nan @2030.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  * lf vm min: 0.9943 @2030/68 HOSPITAL intact  ==> 0.9943 @2030/19 HOSPITAL intact
+  * lf vm max: 1 @2030/6 MAINLAND intact  ==> 1 @2030/0 MAINLAND intact
+  * lf trafo max: 7.08 @2030/68 SUBSEA_TIE intact  ==> 7.195 @2030/19 SUBSEA_TIE intact
+  = lf trafo >100% hours: 0
+  = size cable HOSPITAL_FEE: design_i_ka=0.0913577012919795 design_case=intact, period 2030 hour 78 chosen_id=CB_11_AL240 flag=nan >declared h 0
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  * reactive q0 max: 1.77 @2030/68  ==> 1.799 @2030/19
+  * reactive q0 min: 1.039 @2030/74  ==> 1.019 @2030/0
+  * reactive comp max/min: 0 @2030/6 / 0 @2030/6  ==> 0 @2030/0 / 0 @2030/0
+  = isl not viable hours: 0
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  * isl vm min: 0.997 @2030/68 HOSPITAL  ==> 0.997 @2030/67 HOSPITAL
+  * isl vm max: 0.9983 @2030/104 ISLAND  ==> 0.9984 @2030/0 ISLAND
+  = isl out of band hours: 0
+  * isl branch max: 16.51 @2030/150 HOSPITAL_FEE  ==> 16.51 @2030/54 HOSPITAL_FEE
+  = isl branch >100 hours: 0
+  * isl df min/max: 0.0001638 @2030/68 / 0.0007218 @2030/6  ==> 0.0001003 @2030/43 / 0.001028 @2030/10
+  = isl unit max: 95.43 @2030/68 ISLAND_BATTE
+  * isl Ik max islanding: 4.943 @2030/74 ISLAND islanding  ==> 6.37 @2030/43 ISLAND islanding
+  * isl Ik min islanding: 0.249 @2030/6 MAINLAND islanding  ==> 0.249 @2030/0 MAINLAND islanding
+  * isl Ik N-1 min islanding: 0.249 @2030/6 MAINLAND islanding  ==> 0.249 @2030/0 MAINLAND islanding
+  * isl Ik max steady: 6.37 @2030/6 ISLAND steady  ==> 6.37 @2030/0 ISLAND steady
+  * isl Ik min steady: 1.298 @2030/6 MAINLAND steady  ==> 1.298 @2030/0 MAINLAND steady
+  * isl Ik N-1 min steady: 1.298 @2030/6 MAINLAND steady  ==> 1.298 @2030/0 MAINLAND steady
+  * isl Ik1 min islanding: 0 @2030/6 MAINLAND islanding  ==> 0 @2030/0 MAINLAND islanding
+  * isl Ik1 min steady: 0 @2030/6 MAINLAND steady  ==> 0 @2030/0 MAINLAND steady
+  * isl earth lost islanding buses|hours: 1|10  ==> 1|168
+  * isl earth lost steady buses|hours: 1|10  ==> 1|168
+  * N-1 failing contingencies|hours|hours screened: 2 ['ISLAND-HOSPITAL-1', 'MAINLAND-ISLAND-1']|2|2  ==> 2 ['ISLAND-HOSPITAL-1', 'MAINLAND-ISLAND-1']|168|168
+  * N-1 stage2_min_vm_pu: 0.9927 @2030/68 ISLAND_BATTE  ==> 0.9924 @2030/14 PV_PLANT
+  * N-1 stage2_max_vm_pu: 1 @2030/68 BESS_NEW  ==> 1 @2030/0 BESS_NEW
+  = vc voltage_control_modes: unknown | unknown | nan | nan | nan
+  = vc q_v_droop: unknown | unknown | nan | nan | Mvar
+  = vc poc_pq_band: unknown | unknown | nan | nan | Mvar
+  = invest reactive: not_needed:nanx0
+  = invest switchgear HOSPITAL: chosen:SG_11_25p0x2
+  = invest switchgear ISLAND: chosen:SG_11_25p0x10
+  = invest switchgear MAINLAND: chosen:SG_33_25p0x2
+  = invest cost: {'period': 2030.0, 'capex_eur': 621600.0, 'capex_replacement_eur': 0.0, 'annualised_eur_per_a': 55950.0}
+  * invested pcc_reactive: pass 1.7699 lim 9.6 @2030.0/68.0 nan  ==> pass 1.7986 lim 9.6 @2030.0/19.0 nan
+  * invested pcc_voltage: pass 1 lim 0.9 @2030.0/6.0 intact  ==> pass 1 lim 0.9 @2030.0/0.0 intact
+  * invested campus_voltage: pass 0.99434 lim 0.9 @2030.0/68.0 intact  ==> pass 0.99425 lim 0.9 @2030.0/19.0 intact
+  * invested transformer_loading: pass 7.0804 lim 100 @2030.0/68.0 intact  ==> pass 7.1953 lim 100 @2030.0/19.0 intact
+  = invested switchgear: pass 14.817 lim nan @2030.0/nan nan
+  = invested pcc_q_band: unknown nan lim nan @nan/nan nan
+  = invested pcc_power_factor: unknown nan lim nan @nan/nan nan
+  = invested cable_loading: pass 16.536 lim 100 @2030.0/78.0 intact
+
+### eh_microgrid_staged: 52 chosen of 504 hours
+  * comply pcc_reactive: pass/pass 2.47 lim 9.6 @2035.0/163.0 nan  ==> pass/pass 2.47 lim 9.6 @2035.0/43.0 nan
+  * comply pcc_voltage: pass/pass 1 lim 0.9 @2027.0/6.0 intact  ==> pass/pass 1 lim 0.9 @2027.0/0.0 intact
+  * comply campus_voltage: pass/pass 0.9921 lim 0.9 @2035.0/163.0 intact  ==> pass/pass 0.9921 lim 0.9 @2035.0/67.0 intact
+  * comply transformer_loading: pass/pass 9.8807 lim 100 @2035.0/163.0 intact  ==> pass/pass 9.8807 lim 100 @2035.0/67.0 intact
+  = comply switchgear: not_rated/not_rated 17.331 lim nan @2035.0/nan nan
+  = comply pcc_q_band: unknown/unknown nan lim nan @nan/nan nan
+  = comply pcc_power_factor: unknown/unknown nan lim nan @nan/nan nan
+  = lf not converged: 0
+  * lf vm min: 0.9921 @2035/163 HOSPITAL intact  ==> 0.9921 @2035/67 HOSPITAL intact
+  * lf vm max: 1 @2027/6 MAINLAND intact  ==> 1 @2027/0 MAINLAND intact
+  * lf trafo max: 9.881 @2035/163 SUBSEA_TIE intact  ==> 9.881 @2035/67 SUBSEA_TIE intact
+  = lf trafo >100% hours: 0
+  * size cable HOSPITAL_FEE: design_i_ka=0.1097557445574105 design_case=intact, period 2035 hour 6 chosen_id=CB_11_AL240 flag=nan >declared h 0  ==> design_i_ka=0.1097557445577847 design_case=intact, period 2035 hour 126 chosen_id=CB_11_AL240 flag=nan >declared h 0
+  = size comp 0: direction=capacitive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = size comp 1: direction=inductive required_mvar=0 recommended_mvar=0 worst_period=nan worst_hour=nan margin=0.2
+  = reactive hours needing Q: 0
+  * reactive q0 max: 2.47 @2035/163  ==> 2.47 @2035/43
+  * reactive q0 min: 1.06 @2027/128  ==> 1.019 @2027/0
+  * reactive comp max/min: 0 @2027/6 / 0 @2027/6  ==> 0 @2027/0 / 0 @2027/0
+  = isl not viable hours: 0
+  = isl gate fail hours: 0
+  = isl gate problems: 
+  * isl vm min: 0.9971 @2030/68 HOSPITAL  ==> 0.9969 @2027/67 HOSPITAL
+  * isl vm max: 0.9984 @2030/7 ISLAND  ==> 0.9984 @2030/0 ISLAND
+  = isl out of band hours: 0
+  * isl branch max: 19.81 @2035/150 HOSPITAL_FEE  ==> 19.81 @2035/54 HOSPITAL_FEE
+  = isl branch >100 hours: 0
+  * isl df min/max: -0.001504 @2027/6 / -0.0009593 @2035/138  ==> -0.001653 @2027/54 / -0.000959 @2035/43
+  * isl unit max: 95.44 @2030/68 BESS_NEW_203  ==> 95.47 @2035/68 BESS_NEW_202
+  * isl Ik max islanding: 4.603 @2035/6 ISLAND islanding  ==> 6.577 @2030/69 ISLAND islanding
+  * isl Ik min islanding: 0.2225 @2027/14 MAINLAND islanding  ==> 0.2225 @2027/0 MAINLAND islanding
+  * isl Ik N-1 min islanding: 0.2225 @2027/14 MAINLAND islanding  ==> 0.2225 @2027/0 MAINLAND islanding
+  * isl Ik max steady: 8.883 @2035/6 ISLAND steady  ==> 8.883 @2035/0 ISLAND steady
+  * isl Ik min steady: 1.271 @2027/6 MAINLAND steady  ==> 1.271 @2027/0 MAINLAND steady
+  * isl Ik N-1 min steady: 1.271 @2027/6 MAINLAND steady  ==> 1.271 @2027/0 MAINLAND steady
+  * isl Ik1 min islanding: 0 @2027/6 MAINLAND islanding  ==> 0 @2027/0 MAINLAND islanding
+  * isl Ik1 min steady: 0 @2027/6 MAINLAND steady  ==> 0 @2027/0 MAINLAND steady
+  * isl earth lost islanding buses|hours: 1|33  ==> 1|504
+  * isl earth lost steady buses|hours: 1|33  ==> 1|504

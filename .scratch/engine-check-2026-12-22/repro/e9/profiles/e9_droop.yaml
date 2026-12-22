@@ -1,0 +1,147 @@
+campus_voltage:
+  clause: 'generic placeholder until a real code is supplied: 0.95-1.05 pu design
+    band for buses inside the campus'
+  source: assumed
+  v_max: 1.05
+  v_min: 0.95
+current_tdd_standard:
+  clause: 'generic placeholder until a real code is supplied: placeholder; IEEE 519-2014
+    Tables 2-4 current distortion limits by PCC voltage and Isc/IL (not verified against
+    the text here)'
+  source: assumed
+  value: ieee519-2014
+harmonic_limits_pct:
+  clause: 'generic placeholder until a real code is supplied: IEC TR 61000-3-6 Table
+    2 indicative planning levels for individual harmonic voltages at HV-EHV, % of
+    the fundamental (not verified against the text here)'
+  orders:
+    2: 1.4
+    3: 2
+    4: 0.8
+    5: 2
+    6: 0.4
+    7: 2
+    8: 0.4
+    9: 1
+    10: 0.35
+    11: 1.5
+    12: 0.32
+    13: 1.5
+    14: 0.3
+    15: 0.3
+    16: 0.28
+    17: 1.2
+    18: 0.27
+    19: 1.07
+    20: 0.26
+    21: 0.2
+    22: 0.25
+    23: 0.89
+    24: 0.24
+    25: 0.82
+    26: 0.23
+    27: 0.2
+    28: 0.23
+    29: 0.7
+    30: 0.22
+    31: 0.66
+    32: 0.22
+    33: 0.2
+    34: 0.22
+    35: 0.58
+    36: 0.21
+    37: 0.55
+    38: 0.21
+    39: 0.2
+    40: 0.21
+    41: 0.5
+    42: 0.21
+    43: 0.47
+    44: 0.2
+    45: 0.2
+    46: 0.2
+    47: 0.43
+    48: 0.2
+    49: 0.42
+    50: 0.2
+  source: assumed
+lcl_ride_through_band:
+  clause: generic engineering placeholder for a large-load ride-through band; PJM
+    LCL ride-through work (Oct 2026) is a proposal, not adopted
+  duration_s: 1
+  source: assumed
+  v_max: 1.1
+  v_min: 0.8
+load_ramp_mw_per_min:
+  clause: generic engineering placeholder; no public code sets a MW/min ramp for this
+    profile
+  source: assumed
+  value: 30
+load_variation_limit:
+  clause: 'generic engineering placeholder: MW of active-power change per window;
+    no public code sets it for this profile'
+  source: assumed
+  value: 10
+  window_s: 5
+plt_limit:
+  clause: 'generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative
+    planning level for long-term flicker severity Plt at HV-EHV; a planning level,
+    not an emission limit allocated to this installation (margin overstated); not
+    verified against the text here'
+  source: assumed
+  value: 0.6
+pst_limit:
+  clause: 'generic placeholder until a real code is supplied: IEC TR 61000-3-7 indicative
+    planning level for short-term flicker severity Pst at HV-EHV; a planning level,
+    not an emission limit allocated to this installation (margin overstated); not
+    verified against the text here'
+  source: assumed
+  value: 0.8
+q_range_demand:
+  clause: 'generic placeholder until a real code is supplied: power factor 0.95 at
+    the connection point, +/-tan(acos 0.95) of P_ref'
+  source: assumed
+  value: 0.329
+q_range_ibr:
+  clause: e9 test value
+  source: assumed
+  value: 0.33
+q_v_slope_pct:
+  clause: e9 test value
+  source: assumed
+  value: 4.0
+ride_through_transfer_counts:
+  clause: 'generic engineering: conservative, transfer to BESS or a genset is not
+    counted as ride-through until a code says so'
+  source: assumed
+  value: false
+rvc_limit_pct:
+  clause: 'generic placeholder until a real code is supplied: 3 % rapid voltage change'
+  source: assumed
+  value: 3.0
+stage1_ds_over_ssc_pct:
+  clause: 'IEC TR 61000-3-7 Stage 1: (dS/S_sc)max by rate band, 0.4 % for r < 10 changes
+    per minute (0.2 % for 10 to 200, 0.1 % above 200); not checked against the text
+    here, so assumed'
+  r_max_per_min: 10
+  source: assumed
+  value: 0.4
+thd_limit_pct:
+  clause: Generic placeholder until a real code is supplied. Uses the IEC TR 61000-3-6
+    Table 2 indicative planning level for total harmonic distortion at HV-EHV. This
+    value is not checked against the standard text. It is a planning level, not an
+    emission limit allocated to this installation. 3 % is used as the limit.
+  source: assumed
+  value: 3.0
+title: Generic assumed limits (placeholder until a real grid code is supplied)
+voltage_bands:
+- clause: 'generic placeholder until a real code is supplied: +/-10 % at every voltage'
+  kv_max: 10000.0
+  kv_min: 0.0
+  source: assumed
+  v_max: 1.1
+  v_min: 0.9
+voltage_deadband_pct:
+  clause: e9 test value
+  source: assumed
+  value: 0.5

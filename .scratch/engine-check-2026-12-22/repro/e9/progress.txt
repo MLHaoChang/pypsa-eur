@@ -1,0 +1,51 @@
+eh_h2_hub size chosen 2s 7
+eh_h2_hub size all 14s 7
+eh_h2_hub static chosen 10s 
+eh_h2_hub static all 119s 
+eh_h2_hub bridge chosen 22s scenarios ['seamless']
+eh_h2_hub bridge all 260s scenarios ['seamless']
+eh_h2_hub planning chosen 2s {'verdict': 'fail', 'cases': 14, 'failures': 2, 'not_converged': []}
+eh_h2_hub planning all 64s {'verdict': 'fail', 'cases': 1176, 'failures': 168, 'not_converged': []}
+eh_h2_hub vc chosen 2s 0
+eh_h2_hub vc all 2s 0
+eh_h2_hub invest chosen 4s []
+eh_h2_hub invest all 33s []
+eh_datacenter size chosen 1s 7
+eh_datacenter size all 13s 7
+eh_datacenter static chosen 3s 
+eh_datacenter static all 24s 
+eh_datacenter invest chosen 9s []
+eh_datacenter invest all 77s []
+eh_datacenter planning chosen 1s {'verdict': 'fail', 'cases': 18, 'failures': 5, 'not_converged': []}
+eh_datacenter planning all 76s {'verdict': 'fail', 'cases': 1512, 'failures': 411, 'not_converged': []}
+eh_datacenter bridge chosen 5s scenarios ['ups_bridged']
+eh_datacenter bridge all 65s scenarios ['ups_bridged']
+eh_concentrator_staged size chosen 2s 7
+eh_concentrator_staged size all 236s 7
+eh_microgrid_staged size chosen 4s 7
+eh_microgrid_staged size all 39s 7
+eh_microgrid_staged static chosen 6s 
+eh_microgrid_staged static all 76s 
+eh_datacenter_staged size chosen 5s 7
+eh_datacenter_staged size all 45s 7
+eh_datacenter_staged static chosen 6s 
+eh_datacenter_staged static all 88s 
+eh_datacenter_staged bridge chosen 18s scenarios ['ups_bridged']
+eh_datacenter_staged bridge all 190s scenarios ['ups_bridged']
+eh_datacenter_staged vc chosen 15s ['fail', np.float64(18.303900185060147), "the plant cannot follow its droop in 96 case(s); worst intact on the S_k''min grid at V 0.8615 pu: 18.30 Mvar short (upper limit); S_k''min 250 MVA (R/X 0.1), S_k''max 250 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]
+eh_datacenter_staged vc all 138s ['fail', np.float64(18.303900185060147), "the plant cannot follow its droop in 812 case(s); worst intact on the S_k''min grid at V 0.8615 pu: 18.30 Mvar short (upper limit); S_k''min 250 MVA (R/X 0.1), S_k''max 250 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]
+eh_ammonia_staged size chosen 2s 7
+eh_ammonia_staged size all 38s 7
+eh_ammonia_staged invest chosen 3s []
+eh_ammonia_staged invest all 78s []
+eh_h2_hub_staged size chosen 4s 7
+eh_h2_hub_staged size all 39s 7
+eh_h2_hub_staged static chosen 12s 
+eh_h2_hub_staged static all 169s 
+eh_datacenter_staged planning chosen 4s {'verdict': 'fail', 'cases': 78, 'failures': 12, 'not_converged': []}
+eh_datacenter_staged planning all 245s {'verdict': 'fail', 'cases': 6552, 'failures': 1008, 'not_converged': []}
+eh_datacenter_staged invest chosen 12s []
+eh_datacenter_staged invest all 108s []
+DONE
+eh_datacenter vc chosen 5s ['fail', np.float64(18.13716883672993), "the plant cannot follow its droop in 30 case(s); worst intact on the S_k''min grid at V 0.8781 pu: 18.14 Mvar short (upper limit); S_k''min 250 MVA (R/X 0.1), S_k''max 250 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]
+eh_datacenter vc all 36s ['fail', np.float64(18.13716883672993), "the plant cannot follow its droop in 336 case(s); worst intact on the S_k''min grid at V 0.8781 pu: 18.14 Mvar short (upper limit); S_k''min 250 MVA (R/X 0.1), S_k''max 250 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]

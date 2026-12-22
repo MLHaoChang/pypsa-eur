@@ -1,0 +1,155 @@
+
+## reactive: chosen hours [0, 1, 2] of 12
+-- chosen
+group  unit_rating_mva  required_unit_mva  recommended_unit_mva  adequate  worst_hour
+  TR1             40.0          37.929391                  40.0      True           2
+ direction  required_mvar  recommended_mvar  worst_hour
+capacitive            0.0               0.0         NaN
+ inductive            0.0               0.0         NaN
+              check status_as_is     value  limit  worst_hour
+       pcc_reactive         pass  8.847536  15.36         2.0
+     campus_voltage         pass  0.977016   0.90         2.0
+transformer_loading         pass 79.019564 100.00         2.0
+           need   library_id  units     status  capex_eur
+transformer TR1 TR_110_20_40      1     chosen  1213500.0
+       reactive         None      0 not_needed        0.0
+ switchgear PCC  SG_110_31p5      2     chosen   687200.0
+  switchgear MV   SG_20_25p0      3     chosen   137400.0 unresolved []
+-- all
+group  unit_rating_mva  required_unit_mva  recommended_unit_mva  adequate  worst_hour
+  TR1             40.0          41.739516                  50.0     False           7
+ direction  required_mvar  recommended_mvar  worst_hour
+capacitive       4.593902               6.0         7.0
+ inductive       0.000000               0.0         NaN
+              check status_as_is     value  limit  worst_hour
+       pcc_reactive         fail 20.403473  15.36         7.0
+     campus_voltage         pass  0.948003   0.90         7.0
+transformer_loading         pass 86.957325 100.00         7.0
+           need   library_id  units status  capex_eur
+transformer TR1 TR_110_20_50      1 chosen    1351100
+       reactive   CAP_20_10M      1 chosen      75300
+ switchgear PCC  SG_110_31p5      2 chosen     687200
+  switchgear MV   SG_20_25p0      4 chosen     183200 unresolved []
+
+## parallel: chosen hours [0, 1, 2] of 12
+-- chosen
+  group  unit_rating_mva  required_unit_mva  recommended_unit_mva  adequate  worst_hour
+TR1+TR2             40.0          37.929391                  40.0      True           2
+ direction  required_mvar  recommended_mvar  worst_hour
+capacitive            0.0               0.0         NaN
+ inductive            0.0               0.0         NaN
+              check status_as_is     value  limit  worst_hour
+       pcc_reactive         pass  7.606238  15.36         2.0
+     campus_voltage         pass  0.977016   0.90         2.0
+transformer_loading         pass 79.019564 100.00         2.0
+               need   library_id  units     status  capex_eur
+transformer TR1+TR2 TR_110_20_40      2     chosen  2427000.0
+           reactive         None      0 not_needed        0.0
+     switchgear PCC  SG_110_31p5      3     chosen  1030800.0
+      switchgear MV   SG_20_25p0      4     chosen   183200.0 unresolved []
+-- all
+  group  unit_rating_mva  required_unit_mva  recommended_unit_mva  adequate  worst_hour
+TR1+TR2             40.0          41.739516                  50.0     False           7
+ direction  required_mvar  recommended_mvar  worst_hour
+capacitive       3.332673               4.0         7.0
+ inductive       0.000000               0.0         NaN
+              check status_as_is     value  limit  worst_hour
+       pcc_reactive         fail 18.847424  15.36         7.0
+     campus_voltage         pass  0.948003   0.90         7.0
+transformer_loading         pass 86.957325 100.00         7.0
+               need   library_id  units status  capex_eur
+transformer TR1+TR2 TR_110_20_50      2 chosen    2702200
+           reactive    CAP_20_5M      1 chosen      52200
+     switchgear PCC  SG_110_31p5      3 chosen    1030800
+      switchgear MV   SG_20_25p0      5 chosen     229000 unresolved []
+-- the plant bought at the chosen hours, sized again at every hour
+  group  units  unit_rating_mva  required_unit_mva  adequate  worst_hour
+TR1+TR2      2             40.0          41.734481     False           7
+              check status_as_is     value  limit  worst_hour worst_case
+       pcc_reactive         fail 18.779577  15.36         7.0        NaN
+transformer_loading         pass 86.946835 100.00         7.0    N-1:TR1
+
+## feeder: chosen hours [0, 1, 2] of 12
+-- chosen
+         check status_as_is    value  limit  worst_hour
+campus_voltage         pass 0.953487    0.9         2.0
+cable  declared_i_ka  design_i_ka                design_case   chosen_id                  flag
+   CA            0.8     0.727811 intact, period 2030 hour 2 CB_20_AL400 declared_below_chosen
+   CB            0.3     0.134559 intact, period 2030 hour 2 CB_20_AL240 declared_below_chosen
+        check status_as_is status_with_measures     value  limit  worst_hour
+cable_loading         pass                 pass 90.976317  100.0         2.0
+           need   library_id  units     status  capex_eur
+transformer TR1 TR_110_20_40      1     chosen  1213500.0
+       reactive         None      0 not_needed        0.0
+ switchgear PCC  SG_110_31p5      2     chosen   687200.0
+  switchgear MV   SG_20_25p0      3     chosen   137400.0
+  switchgear FA   SG_20_25p0      2     chosen    91600.0
+  switchgear FB   SG_20_25p0      2     chosen    91600.0 unresolved []
+-- all
+         check status_as_is    value  limit  worst_hour
+campus_voltage         pass 0.926697    0.9         6.0
+cable  declared_i_ka  design_i_ka                design_case   chosen_id                  flag
+   CA            0.8     0.727811 intact, period 2030 hour 2 CB_20_AL400 declared_below_chosen
+   CB            0.3     0.415347 intact, period 2030 hour 6 CB_20_AL400 declared_below_chosen
+        check status_as_is status_with_measures      value  limit  worst_hour
+cable_loading         fail                 pass 138.448839  100.0         6.0
+           need   library_id  units     status  capex_eur
+transformer TR1 TR_110_20_40      1     chosen  1213500.0
+       reactive         None      0 not_needed        0.0
+       cable CB  CB_20_AL150      2     chosen  1017000.0
+ switchgear PCC  SG_110_31p5      2     chosen   687200.0
+  switchgear MV   SG_20_25p0      4     chosen   183200.0
+  switchgear FA   SG_20_25p0      2     chosen    91600.0
+  switchgear FB   SG_20_25p0      3     chosen   137400.0 unresolved []
+
+## long_feeder: chosen hours [0, 1, 2] of 12
+-- chosen
+         check status_as_is    value  limit  worst_hour
+campus_voltage         pass 0.941332    0.9         2.0
+cable  declared_i_ka  design_i_ka                design_case   chosen_id                  flag
+   CA            0.8     0.727423 intact, period 2030 hour 2 CB_20_AL400 declared_below_chosen
+   CB            0.6     0.136296 intact, period 2030 hour 2 CB_20_AL400                   NaN
+        check status_as_is status_with_measures     value  limit  worst_hour
+cable_loading         pass                 pass 90.927851  100.0         2.0
+           need   library_id  units     status  capex_eur
+transformer TR1 TR_110_20_40      1     chosen  1213500.0
+       reactive         None      0 not_needed        0.0
+ switchgear PCC  SG_110_31p5      2     chosen   687200.0
+  switchgear MV   SG_20_25p0      3     chosen   137400.0
+  switchgear FA   SG_20_25p0      2     chosen    91600.0
+  switchgear FB   SG_20_25p0      2     chosen    91600.0 unresolved []
+-- all
+         check status_as_is    value  limit  worst_hour
+campus_voltage         fail 0.881172    0.9         6.0
+cable  declared_i_ka  design_i_ka                design_case   chosen_id                  flag
+   CA            0.8     0.727423 intact, period 2030 hour 2 CB_20_AL400 declared_below_chosen
+   CB            0.6     0.436805 intact, period 2030 hour 6 CB_20_AL400 declared_below_chosen
+        check status_as_is status_with_measures     value  limit  worst_hour
+cable_loading         pass                 pass 90.927851  100.0         2.0
+           need   library_id  units     status  capex_eur
+transformer TR1 TR_110_20_40      1     chosen    1213500
+       reactive    CAP_20_2M      1 unresolved      38400
+ switchgear PCC  SG_110_31p5      2     chosen     687200
+  switchgear MV   SG_20_25p0      4     chosen     183200
+  switchgear FA   SG_20_25p0      2     chosen      91600
+  switchgear FB   SG_20_25p0      2     chosen      91600 unresolved [{'need': 'reactive', 'reason': 'campus_voltage: 0.8812 pu against 0.9 pu; worst at FB (intact); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu; a reactive escalation did not reduce the excursion. Compensation is dispatched to the PCC band, not to a voltage; taps: TR1 has no on-load tap data; FB 0.881 pu at (2030, 6) (intact)'}]
+
+## droop: chosen hours [0, 1, 2, 5, 11] of 12
+-- chosen ['pass', np.float64(0.0), "the droop holds in every case on both grid equivalents; widest V 0.9891 pu (intact, S_k''min) with Q 0.68 Mvar; S_k''min 350 MVA (R/X 0.1), S_k''max 350 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]
+-- all ['fail', np.float64(6.761755843935001), "the plant cannot follow its droop in 2 case(s); worst intact on the S_k''min grid at V 0.9742 pu: 6.76 Mvar short (upper limit); S_k''min 350 MVA (R/X 0.1), S_k''max 350 MVA (R/X 0.1); c_max on S_k''min / c_min on S_k''max (conservative bracket, not the IEC 60909 pairing): no separate S_k''max entered, so the strong grid differs from the weak one only by c"]
+
+## island: chosen hours [0, 1, 2, 4, 5, 6, 9, 11, 23] of 24
+-- chosen
+  island flow not viable: []
+  blind relays: []
+  relay current, islanding, min kA: 1.7176
+  min Ik'' at MV, islanding, kA: 3.013
+  UPS bridge: failing [] worst autonomy s 600.0
+  planned: infeasible [] longest ramp s 1.750431867549196 shortfall MW 0.0
+-- all
+  island flow not viable: [[2030, 9, 'every grid-forming source is at its limit: the island cannot carry the hour']]
+  blind relays: [[2030, 18, 'islanding', 'R1'], [2030, 19, 'islanding', 'R1']]
+  relay current, islanding, min kA: 0.6351
+  min Ik'' at MV, islanding, kA: 0.6351
+  UPS bridge: failing [[2030, 15]] worst autonomy s 60.0
+  planned: infeasible [[2030, 9]] longest ramp s inf shortfall MW 3.0
