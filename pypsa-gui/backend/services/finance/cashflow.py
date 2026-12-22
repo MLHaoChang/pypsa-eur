@@ -201,7 +201,16 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
     for t in case.templates:
         for ln in t.lines:
             keys.setdefault(ln.key, ln)
-    ends: dict[str, int] = {}
+    # The years a line's contract runs, (first, last), and per contract over its lines: it ends
+    # with its longest (review r2 #3).
+    runs = {key: (ln.start_year or tl.cod_year, (ln.start_year or tl.cod_year) + ln.tenor_years - 1)
+            for key, ln in keys.items() if ln.tenor_years is not None}
+    contracts: dict[str, tuple[int, int]] = {}
+    for key, (first_y, last_y) in runs.items():
+        cid = keys[key].contract_id or key
+        a, b = contracts.get(cid, (first_y, last_y))
+        contracts[cid] = (min(a, first_y), max(b, last_y))
+    paying: set[str] = set()
     for key, first in keys.items():
         arr = np.zeros(tl.n)
         ok = True
@@ -214,12 +223,9 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
             if ln.source == "extra_asset_fom" and y < cod_year_of(case, ln.source_id, tl.cod_year):
                 continue        # a later extra's fixed O&M starts in its COD year (P5; campus-IC 04)
             if ln.tenor_years is not None:
-                if k[i] > ln.tenor_years:
+                if not runs[key][0] <= y <= runs[key][1]:
                     continue
-                if ln.tenor_years < tl.analysis_years:
-                    # One contract, several lines: it ends with its longest (review r2 #3).
-                    cid = ln.contract_id or key
-                    ends[cid] = max(ends.get(cid, 0), tl.cod_year + ln.tenor_years - 1)
+                paying.add(ln.contract_id or key)
             if ln.amount is None:
                 reasons["operating"].append(f"line_not_established:{key}")
                 ok = False
@@ -259,7 +265,17 @@ def build_operating(case: FinanceCase, tl: Timeline) -> Operating:
                 arr[i] = ln.amount * (1.0 + r) ** (int(y) - my) * f_deg[i]
         lines[key] = arr if ok else None
         meta[key] = first
-    flags.extend(f"contract_ends:{cid}:{year}" for cid, year in sorted(ends.items()))
+    horizon = tl.cod_year + tl.analysis_years - 1
+    for cid, (first_y, last_y) in sorted(contracts.items()):
+        if cid not in paying:
+            flags.append(f"contract_never_paid:{cid}")
+            continue
+        if first_y > tl.cod_year:
+            flags.append(f"contract_starts:{cid}:{first_y}")
+        if last_y < horizon:
+            flags.append(f"contract_ends:{cid}:{last_y}")
+        elif last_y > horizon:
+            flags.append(f"contract_cut_by_horizon:{cid}:{horizon}")
     flags.extend(f"asset_lifetime_unknown:{a.name}" for a in case.assets
                  if a.lifetime_years is None)
     # Generation per asset (degraded) — the PTC and LCOE read it. An asset

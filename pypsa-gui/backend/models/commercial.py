@@ -651,6 +651,8 @@ class PpaContract(BaseModel):
     floor: float | None = None
     cap: float | None = None
     tenor_years: int = Field(ge=1)
+    # E5-20: the contract's first year; None = the first year of its plant (else of the case).
+    start_year: int | None = Field(default=None, ge=1900, le=2200)
     seller: str
     buyer: str
     asset_ids: UniqueIds = Field(min_length=1)
@@ -723,6 +725,7 @@ class CfdContract(BaseModel):
     strike: float = Field(ge=0)
     reference_price: TimeSeriesRef | None = None
     tenor_years: int = Field(ge=1)
+    start_year: int | None = Field(default=None, ge=1900, le=2200)
     asset_ids: UniqueIds = Field(min_length=1)
     # P2 WP2.2a (optional or defaulted).
     base_year: int | None = None
@@ -771,6 +774,7 @@ class LeaseContract(BaseModel):
     lessee: str
     annual_payment: float = Field(ge=0)
     tenor_years: int = Field(ge=1)
+    start_year: int | None = Field(default=None, ge=1900, le=2200)
     asset_ids: UniqueIds = Field(min_length=1)
     base_year: int | None = None                  # P2: all contracts (P4 escalates)
     library_ref: LibraryItemRef | None = None
@@ -786,6 +790,7 @@ class EaasContract(BaseModel):
     fee_eur_per_mwh: float | None = Field(default=None, ge=0)
     fee_eur_per_year: float | None = Field(default=None, ge=0)
     tenor_years: int = Field(ge=1)
+    start_year: int | None = Field(default=None, ge=1900, le=2200)
     asset_ids: UniqueIds = Field(min_length=1)
     base_year: int | None = None
     library_ref: LibraryItemRef | None = None

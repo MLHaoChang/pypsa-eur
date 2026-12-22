@@ -71,7 +71,9 @@ class TemplateLine:
     amount: float | None
     esc_class: str                              # an escalation class or CONTRACT_CLASS
     indexation: float | None = None             # a contract's own rate per year (plan C4)
-    tenor_years: int | None = None              # operating years from COD (plan C14)
+    tenor_years: int | None = None              # operating years from `start_year` (plan C14)
+    #: The first year `tenor_years` counts (E5-20); None: the case's first operating year.
+    start_year: int | None = None
     contract_id: str | None = None
     degrades_with: str | None = None            # the asset whose degradation scales it (plan C5)
     tariff_item: str | None = None

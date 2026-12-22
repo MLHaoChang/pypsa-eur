@@ -192,6 +192,7 @@ Imports no router.
 from __future__ import annotations
 
 import calendar
+import copy
 import dataclasses
 import hashlib
 import json
@@ -573,7 +574,48 @@ def _settled_qty(inputs, source_id: str, owner: str) -> float | None:
     return None
 
 
-def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df, years, base_year: int,
+def _contract_first_years(n, parsed, dates: dict[str, date], case_start: int
+                          ) -> tuple[dict[str, int], list[str]]:
+    """({contract: the first year its length counts}, flags) (E5-20): the year typed on it, else
+    the first year of its plant, else the case's: a contract without plant, or on plant that
+    already stands. Plant starts in its own COD year (`dates`: what the owner invests in), else in
+    its build year (leased, or a third party's); a stage that builds nothing does not count."""
+    frames = {str(a): comp for comp in ("Generator", "Link", *_STORAGE_FRAMES)
+              for a in getattr(n, _frame_of(comp)).index}
+    years: dict[str, int] = {}
+    flags: list[str] = []
+    for c in parsed.contracts:
+        if getattr(c, "tenor_years", None) is None:
+            continue
+        built = []
+        for a in getattr(c, "asset_ids", None) or ():
+            size = _built_capacity(n, frames[a], a) if a in frames else None
+            if a in frames and (size is None or size > _EPS_MW):
+                own = dates[a].year if a in dates else _build_year(n, frames[a], a)
+                built.append(max(own or case_start, case_start))
+        plant = min(built, default=case_start)
+        years[c.id] = plant if c.start_year is None else c.start_year
+        if years[c.id] < plant:
+            flags.append(f"contract_years_before_plant:{c.id}:{plant - years[c.id]}")
+    return years, flags
+
+
+def _indexed_from_first_year(parsed, first_years: dict[str, int]):
+    """`parsed` with each indexed contract that names no base year indexed from its first year
+    (E5-20). Without one `contracts.indexed` starts the price again in every period."""
+    out = []
+    for c in parsed.contracts:
+        if c.id in first_years and getattr(c, "indexation_pct_per_year", 0.0) and c.base_year is None:
+            if getattr(c, "changes_dispatch", False):
+                raise FinanceRefused(f"contract_base_year_missing:{c.id}",
+                                     f"Contract {c.id} is indexed and sets the dispatch of several "
+                                     "periods: give it a base year")
+            c = c.model_copy(update={"base_year": first_years[c.id]})
+        out.append(c)
+    return parsed.model_copy(update={"contracts": out})
+
+
+def _exported_under_contract(n, cfg, parsed, vf, fin, first_years: dict[str, int], *, result_df, years, base_year: int,
                              factors: dict[str, float]) -> dict:
     """{(contract, period): {year: market revenue}} of the physical PPAs whose seller also receives
     the export revenue of the same MWh (E5-09; `billing.exported_under_contract`), grown with the
@@ -598,12 +640,11 @@ def _exported_under_contract(n, cfg, parsed, vf, fin, invest_list, *, result_df,
              and any(a in site and same_party(c.seller, receiver[a]) for a in c.asset_ids)]
     if not twice:
         return {}
-    start = min(_asset_cods(n, fin, invest_list)[0].values(), default=date(base_year, 1, 1)).year
     price = _committed_price(n, parsed.export_link, n.meta.get(_lp.META_LINKS) or {})
     amounts, unmatched = exported_under_contract(
         n, cfg, contracts=twice, result_df=result_df, years=years,
         price=np.zeros(len(n.snapshots)) if price is None else -price,
-        in_force=lambda c, y: y - start < c.tenor_years)
+        in_force=lambda c, y: 0 <= y - first_years[c.id] < c.tenor_years)
     away = {c.id for c in twice if not same_party(c.buyer, parsed.site_party)}
     gaps = {(i, p): v * factors["_" if p is None else str(p)] for (i, p), v in unmatched.items()
             if i in away}
@@ -630,10 +671,11 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                     contracts: dict, fin, gen: dict[str, float | None],
                     site_gens: list[str], gen_links: list[str],
                     flags: list[str], premium_years: dict | None = None,
-                    exported: dict | None = None) -> list[TemplateLine]:
+                    exported: dict | None = None,
+                    starts: dict[str, int] | None = None) -> list[TemplateLine]:
     """The owner's template lines of one period. `premium_years` is
     `billing.market_premium_years`' result, None without a market growth rate; `exported` is
-    `_exported_under_contract`'s.
+    `_exported_under_contract`'s; `starts` names the contracts that do not start with the case.
     Money years (review B4):
     contract lines stay in the template's (the period year — P2 indexes their
     prices to it); every other line is in the BASE year (P2 does not escalate
@@ -688,6 +730,7 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                 contract_id=a.contract_id, degrades_with=asset,
                 indexation=None if pct is None else float(pct) / 100.0,
                 tenor_years=getattr(c, "tenor_years", None) if c is not None else None,
+                start_year=(starts or {}).get(a.contract_id),
                 price=price, price_qty_mwh=qty, sale=_is_sale(c, stream_p2, owner),
                 changes_dispatch=bool(getattr(c, "changes_dispatch", False)), **base))
             earned = (exported or {}).get((a.contract_id, None if k == "_" else int(k))) \
@@ -703,7 +746,8 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
                     "amount": -earned[min(earned)] if known else None,
                     "amount_by_year": tuple((y, -v) for y, v in sorted(earned.items())) if known else (),
                     "contract_id": a.contract_id, "degrades_with": asset, "sale": True,
-                    "tenor_years": getattr(c, "tenor_years", None)}))
+                    "tenor_years": getattr(c, "tenor_years", None),
+                    "start_year": (starts or {}).get(a.contract_id)}))
             continue
         base["money_year"] = base_year
         sid = "export_price" if a.source == "export_price" else a.source_id
@@ -1780,7 +1824,8 @@ def _import_value(side: _Side, k: str, s_items: set) -> float | None:
 
 def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs, owner,
                              lost_load, base_year: int, flags: list[str],
-                             actual: dict[str, list[TemplateLine]] | None = None
+                             actual: dict[str, list[TemplateLine]] | None = None,
+                             contract_years=None,
                              ) -> tuple[dict[str, list[TemplateLine]], dict[str, float | None],
                                         str]:
     """The counterfactual as the site stands today: the solved baseline's own
@@ -1804,7 +1849,8 @@ def _baseline_counterfactual(baseline, n, cfg, fin, parsed, sides, inputs, accs,
     from services.results.baseline import SUPPLY_PREFIX
 
     side = _build_finance_case(baseline.network, cfg, fin, result_df=_live_result_df,
-                               lost_load=baseline.lost_load, owner=owner, side_only=True)
+                               lost_load=baseline.lost_load, owner=owner, side_only=True,
+                               contract_years=contract_years)
     # The reference supplies only steer the baseline's dispatch (#312, option
     # 1): their LP cost is not cash. The purchase is priced below, per
     # operating year, from what they dispatch; never also as an asset line.
@@ -2674,7 +2720,7 @@ def build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
 def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                         owner: str | None = None,
                         extra_assets: Sequence[ExtraOwnerAsset] = (),
-                        baseline=None, side_only: bool = False,
+                        baseline=None, side_only: bool = False, contract_years=None,
                         degradation: DegradationParams | None = GENERIC_LFP
                         ) -> FinanceCase | _Side:
     """The owner's `FinanceCase` from the solved network `n`, its solver
@@ -2686,7 +2732,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
     2026-10-15): the counterfactual is that solved baseline's own actual side
     (the site as it stands today), see `_baseline_counterfactual`; None keeps
     the analytic counterfactual. `side_only` returns the actual side only
-    (`_Side`), for the baseline itself. `degradation` (DC chain 45) is the
+    (`_Side`), for the baseline itself, with the case's own `contract_years` (each contract's
+    first year, and those that do not start with the case). `degradation` (DC chain 45) is the
     battery cycle-life curve `degradation.apply` sets each cycling battery's
     life from; None leaves every stated life as it is, with no degradation
     report and no cycling flag (a degradation-free basis)."""
@@ -2780,6 +2827,23 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         m = _mask(n, p)
         gens[_key(p)] = _generation(n, result_df, sorted(owner_gens), m)
         site_total[_key(p)] = _site_generation(n, parsed, result_df, m)
+    # E5-20: each contract's length counts from its own first year.
+    if contract_years is None:
+        contract_years = {}, {}
+        if any(getattr(c, "tenor_years", None) for c in parsed.contracts):
+            dates, _ = _asset_cods(n, fin, invest_list)
+            case_start = min(dates.values(), default=date(base_year, 1, 1)).year
+            first_years, year_flags = _contract_first_years(n, parsed, dates, case_start)
+            flags += year_flags
+            contract_years = first_years, {i: y for i, y in first_years.items() if y != case_start}
+    first_years, starts = contract_years
+    if len(periods) > 1:
+        dated = _indexed_from_first_year(parsed, first_years)
+        if dated != parsed:
+            parsed, cfg = dated, copy.copy(cfg)
+            cfg.commercial = parsed.model_dump(mode="json", exclude_unset=True)
+            inputs, vf, ledger, conservation = value_flow_ledger(n, cfg, result_df=result_df, lost_load=lost_load)
+            contracts = {c.id: c for c in parsed.contracts}
     accs: dict[str, dict[str, _Acc]] = {}
     actual: dict[str, list[TemplateLine]] = {}
     growth = fin.escalation.get(REFERENCE_CLASS)
@@ -2788,7 +2852,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         n, cfg, result_df=result_df, years=range(min(base_year, fin.financial_close.year), last),
         base_year=base_year, market_growth=growth)
     exported = _exported_under_contract(
-        n, cfg, parsed, vf, fin, invest_list, result_df=result_df, base_year=base_year, factors=factors,
+        n, cfg, parsed, vf, fin, first_years, result_df=result_df, base_year=base_year, factors=factors,
         years=range(min(base_year, fin.financial_close.year), last))
     for p in periods:
         k = _key(p)
@@ -2798,7 +2862,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                                     inputs=inputs, vf=vf, owner=owner, owned=owned,
                                     owner_gens=owner_gens, contracts=contracts, fin=fin,
                                     gen=gens[k], site_gens=site_gens, gen_links=gen_links,
-                                    flags=flags, premium_years=premium_years, exported=exported)
+                                    flags=flags, premium_years=premium_years, exported=exported, starts=starts)
     if side_only:
         return _Side(inputs=inputs, accs=accs, actual=actual)
 
@@ -2811,7 +2875,7 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
         if baseline is not None:
             cf_lines, avoided, cf_hash = _baseline_counterfactual(
                 baseline, n, cfg, fin, parsed, sides, inputs, accs, owner, lost_load,
-                base_year, flags, actual=actual)
+                base_year, flags, actual=actual, contract_years=contract_years)
         else:
             cf_lines, avoided, cf_hash = _counterfactual(n, cfg, parsed, sides, inputs, vf,
                                                          accs, actual, owned, contracts,
@@ -3016,6 +3080,9 @@ def _canon(o):
         # A line that is no sale under a contract (E5-01) keeps its hash.
         if isinstance(o, TemplateLine) and not o.sale:
             del out["sale"]
+        # A line whose contract starts with the case (E5-20) keeps its hash.
+        if isinstance(o, TemplateLine) and o.start_year is None:
+            del out["start_year"]
         # A line that grows at a rate (E5-08) keeps its hash.
         if isinstance(o, TemplateLine) and o.amount_by_year == ():
             del out["amount_by_year"]

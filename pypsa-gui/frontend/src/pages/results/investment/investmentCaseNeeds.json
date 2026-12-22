@@ -10,7 +10,7 @@
   ],
   "finance": [
     "finance_inputs_missing", "finance_inputs_invalid", "tax_pack_not_found", "analysis_years_missing",
-    "contract_tenor_below_one", "capex_phasing_mismatch", "capex_phasing_negative",
+    "contract_tenor_below_one", "contract_base_year_missing", "capex_phasing_mismatch", "capex_phasing_negative",
     "financial_close_after_cod", "staged_capex_before_close"
   ],
   "generic": [

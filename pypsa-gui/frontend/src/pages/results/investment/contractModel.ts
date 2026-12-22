@@ -58,6 +58,10 @@ const GE0: Bounds = { minimum: 0 }
 const SHARE: Bounds = { exclusiveMinimum: 0, maximum: 1 }
 const GT0: Bounds = { exclusiveMinimum: 0 }
 
+/** Where the contract's length starts to count (E5-20). */
+const START_YEAR: FieldSpec = { key: 'start_year', label: 'first year (empty: the first year of its plant)', kind: 'int',
+  bounds: { minimum: 1900, maximum: 2200 } }
+
 const common = (extra: FieldSpec[]): FieldSpec[] => [
   { key: 'id', label: 'name', kind: 'text', required: true },
   ...extra,
@@ -72,6 +76,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'buyer', label: 'buyer', kind: 'party', required: true },
     { key: 'asset_ids', label: 'assets (generators)', kind: 'assets', required: true },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
+    START_YEAR,
     { key: 'pricing', label: 'pricing', kind: 'select', options: ['fixed', 'market_plus_premium'] },
     { key: 'price', label: 'price (per MWh)', kind: 'number', required: true, bounds: GE0 },
     { key: 'premium_eur_per_mwh', label: 'premium (per MWh)', kind: 'number',
@@ -101,6 +106,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'asset_ids', label: 'assets (generators)', kind: 'assets', required: true },
     { key: 'strike', label: 'strike (per MWh)', kind: 'number', bounds: GE0, required: true },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
+    START_YEAR,
     { key: 'reference_price', label: 'reference price series', kind: 'series' },
     { key: 'reference', label: 'reference', kind: 'select', options: ['interval', 'monthly_capture'] },
     { key: 'indexation_pct_per_year', label: 'indexation (% a year)', kind: 'number' },
@@ -127,6 +133,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'asset_ids', label: 'assets', kind: 'assets', required: true },
     { key: 'annual_payment', label: 'annual payment (per year)', kind: 'number', bounds: GE0, required: true },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
+    START_YEAR,
   ]),
   eaas: common([
     { key: 'provider', label: 'provider', kind: 'party', required: true },
@@ -135,6 +142,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'fee_eur_per_mwh', label: 'fee (per MWh)', kind: 'number', bounds: GE0 },
     { key: 'fee_eur_per_year', label: 'fee (per year)', kind: 'number', bounds: GE0 },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
+    START_YEAR,
   ]),
   retail: common([
     { key: 'retailer', label: 'retailer', kind: 'party', required: true },

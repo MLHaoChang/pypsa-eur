@@ -965,6 +965,19 @@ const PROJECT_FLAG_WORDS: Record<string, (tail: string) => string> = {
   degradation_bill_first_order: () => 'The bill effect of generator degradation is a first-order estimate.',
   degradation_bill_volume_items_only: () => 'The bill effect of generator degradation covers only the bill items priced by volume.',
   island_critical_load_mw: v => `The island capability carries a mean critical load of ${v} MW.`,
+  contract_starts: v => {
+    const at = v.lastIndexOf(':')
+    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} counts its years from ${v.slice(at + 1)}, not from the start of the case.`
+  },
+  contract_never_paid: v => `${sentenceStart(`contract ${assetLabel(v)}`)} is never paid in this case: its years are over before its plant starts, or begin after the last year. Check its length and start year.`,
+  contract_cut_by_horizon: v => {
+    const at = v.lastIndexOf(':')
+    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} runs on after ${v.slice(at + 1)}, the last year of the case: the later years are not counted.`
+  },
+  contract_years_before_plant: v => {
+    const at = v.lastIndexOf(':'), years = Number(v.slice(at + 1))
+    return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} starts ${years} ${years === 1 ? 'year' : 'years'} before its plant: ${years === 1 ? 'that year is' : 'those years are'} used up.`
+  },
   contract_ends: v => {
     const at = v.lastIndexOf(':')
     return `${sentenceStart(`contract ${assetLabel(v.slice(0, at))}`)} pays until ${v.slice(at + 1)}, inside the case's horizon: `

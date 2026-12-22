@@ -603,3 +603,17 @@ def test_the_paid_once_rule_reaches_a_physical_contract_at_a_site_that_exports(k
     com = {"contracts": [{"type": "ppa", "kind": kind, **terms}], "export_link": "export"}
     assert ("contract_paid_once" in case_rules(com)) is twice
     assert "contract_paid_once" not in case_rules({**com, "export_link": None})
+
+
+def test_the_first_year_rule_reaches_contracts_with_a_length_in_a_staged_project():
+    lease, response = {"type": "lease", "tenor_years": 10}, {"type": "dr"}
+    base = dict(finance={"a": 1}, dispatch="d0", packs={})
+
+    def rules(contract, periods):
+        parts = assumptions_digest(**base, commercial={"contracts": [contract]},
+                                   solver={"investment_periods": periods})[1]
+        return parts.get("case_rules")
+
+    assert rules(lease, [2027, 2035]) is not None
+    assert rules(lease, [2027]) is None and rules(lease, None) is None
+    assert rules(response, [2027, 2035]) is None
