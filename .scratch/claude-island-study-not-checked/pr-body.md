@@ -50,6 +50,7 @@ Raw rows: `.scratch/claude-island-study-not-checked/tables/`. Shots (light and d
 
 - Mutants on the changed lines of the five backend modules: 386 made on head 4a8ca193, 381 killed; one of the five survivors has a test now, and so does the generator efficiency of each period, which the script does not mutate. On the lines changed since: 40 made, 39 killed. Each of the five that are left is explained in the comment on the PR and makes no difference a user can meet.
 - Run locally (on the final commit: the run profile, gate word and grid-readiness pilot tests; the rest up to a few small commits earlier): the island, scorecard, workbook, island report, run separability, energization and staged-project test files, the contract tests, `tsc` and the mapped frontend tests, all passing. The full affected set in random order is left to CI.
+- CI on 85d96c5c also showed an old order dependency between two test files, the same on master: `test_solve_queue_concurrency.py` emptied the list of queue workers, so a reset could not retire the extra one, and `test_lc19_queue_retry_journey.py` then hung if it ran later in the same process. Fixed in the first file; no product code.
 
 ## Checklist
 
