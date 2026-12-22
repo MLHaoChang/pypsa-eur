@@ -2913,15 +2913,18 @@ def _carry_sidecars_on_move(
     dest: pathlib.Path,
     db=None,
     user=None,
+    force: bool = False,
 ) -> None:
     """
     Carry a project's sidecars when a save's TARGET differs from its binding.
 
     Three kinds of sidecar, travelling differently:
 
-    * `chat.jsonl` — MOVED on `rebind=True` (Save-As claims the new name, so the
-      conversation goes with it), COPIED otherwise (Save-a-Copy must leave the
-      original's thread intact).
+    * `chat.jsonl` — ALWAYS copied (owner decision CHAT-COPY-1): the original
+      keeps its thread, which other members share. `rebind=True` (Save-As,
+      Duplicate) also re-resolves where the live session writes its next turn.
+      A chat already at `dest` is replaced only with `force`, the confirmed
+      overwrite; without it `dest` keeps its own.
     * `uploads/` and every other `_BUNDLE_DIRS` entry — ALWAYS copied.
       Reference material a user may want in both projects. `_HISTORY_DIRS`
       (run evidence) likewise, so the copy keeps its provenance.
@@ -2959,7 +2962,7 @@ def _carry_sidecars_on_move(
     # Chatbot integration v6 Phase 4 — chat.jsonl lineage (F12).
     # `loaded` captured at line 940 BEFORE the rebind at line 1043 reflects
     # the SOURCE project; `name` is the TARGET. The rebind flag distinguishes:
-    #   * rebind=True  + source != target → Save-As: MOVE chat.jsonl
+    #   * rebind=True  + source != target → Save-As / Duplicate: COPY chat.jsonl, new persist path
     #   * rebind=False + source != target → Save-a-Copy / create_scenario: COPY
     #   * source == target OR source is None → no lineage transition needed
     # Best-effort: chat-history lineage must not fail the project save itself,
@@ -2977,7 +2980,7 @@ def _carry_sidecars_on_move(
         try:
             from services import chat_service
             mode = (
-                chat_service.SAVE_LINEAGE_REBIND_MOVE
+                chat_service.SAVE_LINEAGE_REBIND
                 if rebind
                 else chat_service.SAVE_LINEAGE_COPY
             )
@@ -2985,10 +2988,10 @@ def _carry_sidecars_on_move(
             # time this hook fires, `ctx.loaded_project` has already been
             # re-bound to `name` at line 1043 above — without the explicit
             # source, the lineage helper would resolve src == dst and the
-            # move/copy would be a no-op (Phase 4 walkthrough bug).
+            # copy would be a no-op (Phase 4 walkthrough bug).
             chat_service.handle_save_lineage(
                 ctx, target_name=name, mode=mode, source_name=loaded,
-                source_dir=src_dir, target_dir=dest,
+                source_dir=src_dir, target_dir=dest, replace=force,
             )
         except Exception:  # noqa: BLE001 — never abort save on lineage failure
             pass
@@ -3686,9 +3689,18 @@ def _write_context(
     # active-scoped (`undo_service.clear()` targets the active ctx), so a
     # background save must NOT run it (it would wipe the FOREGROUND's undo).
 
+    # A forced save by a network that belonged to no project replaces the one in
+    # this folder, chat included. Without `force`, or when the caller says it has
+    # this project open (`expect`), it may be the project's own save after a
+    # network import or a reset, so its chat stays. A bound network: see below.
+    if loaded is None and force and expect != name:
+        from services import chat_service
+
+        chat_service.discard_overwritten_chat(ctx, dest)
+
     _carry_sidecars_on_move(
         ctx, loaded=loaded, name=name, rebind=rebind,
-        dest=dest, db=db, user=user,
+        dest=dest, db=db, user=user, force=force,
     )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a

@@ -4362,11 +4362,18 @@ def get_eh_review():
 
 @results_router.get("/eh_redundancy")
 def get_eh_redundancy():
-    """Last redundancy scenario comparison table (Phase 3a). 204 if none."""
+    """Last redundancy scenario comparison table (Phase 3a). 204 if none.
+
+    A study saved by an older build holds NaN for a price the defaults pack
+    leaves blank, which the response encoder refuses (a 500): it is served as
+    null, missing.
+    """
     table = _state.get("eh_redundancy_comparison")
     if not table:
         return Response(status_code=204)
-    return table
+    from routers.results_displayed import _finite  # it imports this module too
+
+    return _finite(table)  # a copy: the stored table stays as saved
 
 
 @results_router.get("/eh_levers")
