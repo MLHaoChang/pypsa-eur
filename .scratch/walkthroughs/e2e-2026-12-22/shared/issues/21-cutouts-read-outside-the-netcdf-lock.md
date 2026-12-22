@@ -1,6 +1,6 @@
 # Shared walk 21: Weather cutouts are opened outside the process-wide netCDF lock
 
-Status: fixed: `generate_frame` reads the cells it needs and closes the file under the lock, then converts from memory
+Status: done (#3122); the cells a profile needs are read and the file closed under the lock
 Severity: medium
 Area: shared layer (e2e-2026-12-22)
 

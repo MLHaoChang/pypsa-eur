@@ -89,6 +89,22 @@ def test_a_campus_run_does_not_keep_the_lock_over_a_stage(hub, monkeypatch):  # 
     assert held == [False] * 3
 
 
+def test_a_strength_rerun_solves_without_the_lock(tmp_path, monkeypatch):
+    from services import control_strategy as strategy
+
+    held = []
+
+    def solves(*args):
+        held.append(PyPSAService.get_netcdf_io_lock()._is_owned())
+        return None, ["no rerun"]
+
+    monkeypatch.setattr(strategy, "_rerun_key", lambda *a: ("a lock test",))
+    monkeypatch.setattr(strategy, "_RERUNS", {})
+    monkeypatch.setattr(strategy.gcd, "strength_rerun_campus", solves)
+    assert strategy._rerun(tmp_path, [], "pcc") == (None, ["no rerun"])
+    assert held == [False]
+
+
 def test_a_grid_study_reads_its_source_network_under_the_lock(tmp_path, unlocked):
     from gridspine.drivers.year_study import dispatch_from_network
     from gridspine.schema.contracts import ContractError
@@ -262,6 +278,10 @@ TOUCHES = {
     "open_dataset",
     "open_mfdataset",
     "open_dataarray",
+    "open_datatree",
+    "netCDF4",
+    "h5netcdf",
+    "h5py",
     "load_dataset",
     "load_dataarray",
     "Cutout",
@@ -357,8 +377,8 @@ def scan(source: str) -> tuple[set, set]:
         )
         if not held and (name in TOUCHES or opens):
             found.add((function, "Network" if opens else name, node.lineno))
-        if held and isinstance(node, PAUSES):
-            pauses.add((function, node.lineno))
+        if held and (isinstance(node, PAUSES) or getattr(node, "is_async", 0)):
+            pauses.add((function, getattr(node, "lineno", 0)))
         for child in ast.iter_child_nodes(node):
             visit(child, function, held)
 
@@ -367,6 +387,7 @@ def scan(source: str) -> tuple[set, set]:
 
 
 def runtime_files():
+    # Tests and command-line scripts: the server runs none of them.
     skip = {"tests", "smoke", "tools", ".venv", "node_modules"}
     for root in (BACKEND, REPO / "gridspine"):
         for path in sorted(root.rglob("*.py")):
@@ -379,12 +400,13 @@ def test_every_netcdf_path_holds_the_lock_or_says_why_not():
     sites, pauses = {}, []
     for rel, path in runtime_files():
         found, paused = scan(path.read_text(encoding="utf-8"))
-        sites.update({(rel, function, what): line for function, what, line in found})
+        for function, what, line in found:
+            sites.setdefault((rel, function, what), []).append(line)
         pauses += [f"{rel}:{line} in {function}" for function, line in paused]
     new = sorted(
-        f"{rel}:{line} {what} in {function}"
-        for (rel, function, what), line in sites.items()
-        if (rel, function, what) not in ALLOWED
+        f"{rel}:{lines} {what} in {function}"
+        for (rel, function, what), lines in sites.items()
+        if (rel, function, what) not in ALLOWED or len(lines) > 1  # a row is one call
     )
     assert not new, (
         "netCDF work outside the process-wide lock can crash the API. Take "
@@ -411,6 +433,7 @@ def test_every_netcdf_path_holds_the_lock_or_says_why_not():
         ("with netcdf_lock():\n  w(p, lambda t: n.export_to_netcdf(t))", set()),
         ("with netcdf_lock():\n  def g():\n   n.to_netcdf(p)", {"to_netcdf"}),
         ("with netcdf_lock():\n  pass\n return xr.load_dataset(p)", {"load_dataset"}),
+        ("return netCDF4.Dataset(p)", {"netCDF4"}),
         ("with other():\n  return xr.open_mfdataset(p)", {"open_mfdataset"}),
     ],
 )
@@ -423,6 +446,7 @@ def test_the_check_sees_a_path_outside_the_lock(body, found):
     [
         ("with netcdf_lock():\n  await x()", True),
         ("with netcdf_lock():\n  yield p", True),
+        ("with netcdf_lock():\n  return [i async for i in x()]", True),
         ("with netcdf_lock():\n  async with x():\n   pass", True),
         ("with netcdf_lock():\n  pass\n await x()", False),
         ("with other():\n  await x()", False),
