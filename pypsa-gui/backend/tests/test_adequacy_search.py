@@ -379,7 +379,7 @@ class Wide(World):
 @pytest.mark.parametrize("wall, tightest", [(0.0, 25.0), (99.0, None)])
 def test_a_miss_the_draws_do_not_decide_is_no_proof(wall, tightest):
     res = search(Wide([(math.inf, 4.0)], wall=wall), tightest=tightest)
-    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
 
 
 # ── what a review of the search found ───────────────────────────────────────
@@ -524,7 +524,7 @@ def test_values_the_searchs_own_tolerance_apart_end_it(monkeypatch):
 def test_an_interval_that_touches_the_goal_is_not_decided():
     """The strictest value misses at 4.04 h; its lower bound equals the goal."""
     res = search(World(NEVER), target=4.04 * 0.99, eps0=0.01)
-    assert (res["status"], res["proof"]) == ("budget_exhausted", None)
+    assert (res["status"], res["proof"]) == ("budget_exhausted", "undecided")
 
 
 def test_a_search_with_no_known_side_has_no_bracket():
