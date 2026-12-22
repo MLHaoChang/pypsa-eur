@@ -56,6 +56,7 @@ import { useProjectRun } from '../../hooks/useProjectRun'
 import { RUN_NAME } from '../../utils/runStatus'
 import { openReliabilityGoal } from '../../layout/flowNavigation'
 import { FROM_EARLIER_SOLVE, studyFromEarlierSolve, studyHasResults } from '../hubDesign/flow'
+import { verdictWord } from '../hubDesign/verdictWords'
 import { figureName } from '../../utils/figureWords'
 import { headline as studyHeadline } from '../hubDesign/headline'
 import { useHubReport, useHubReview, useHubStudy } from '../hubDesign/useHubData'
@@ -244,6 +245,17 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
     : `${figureName('expected_shortfall')} ${studyLole.toFixed(1)} h/yr, `
       + (earlierSolve ? FROM_EARLIER_SOLVE : 'from the study'
         + (review?.stale === true || study?.edited_since_study === true ? ' (out of date)' : ''))
+  // A study that certified (or refused to) leads the reliability row: the solve's unserved energy never hides it.
+  const studyVerdict = review?.status === 'ok' ? review.summary?.verdict : null
+  const studyGoal = review?.status === 'ok' ? review.summary?.target_lole_h : null
+  const solveReliability = target
+    ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
+    : rm ? `Reserve margin ${rm.text}` : null
+  const reliabilityLine = studyReliability != null
+    && (studyVerdict === 'pass' || studyVerdict === 'fail' || studyVerdict === 'inconclusive')
+    ? [`${verdictWord(studyVerdict)}: ${studyReliability}${studyGoal != null ? `, goal ${studyGoal} h/yr` : ''}`,
+      solveReliability && `In the dispatch solve: ${solveReliability}`].filter(Boolean).join(' · ')
+    : solveReliability ?? studyReliability
 
   // A part that could not be read keeps the cards, which say so: never "No results yet" (GK B S1).
   if (!c && !e && !caps.length && !SUMMARY_GATES.some(unreadable)) {
@@ -338,9 +350,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
               : [totalCostWords(c.total).value, totalCostBasis(multiPeriod && c.period == null), totalCostWords(c.total).note].filter(Boolean).join(' '),
               ll?.total_mwh != null && ll.total_mwh > 0 && !inStrip('unserved_energy') ? `${fmtEnergy(ll.total_mwh)} unserved` : null,
             ].filter(Boolean).join(' · '),
-          reliability: target
-            ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
-            : rm ? `Reserve margin ${rm.text}` : studyReliability,
+          reliability: reliabilityLine,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
           grid: readiness && readiness.rows.length > 0 ? readiness.count.text.headline
             : null,

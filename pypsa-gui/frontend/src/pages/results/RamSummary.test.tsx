@@ -1,0 +1,57 @@
+// Expert audit 03 and 18: the Stress & FMEA summary's likely range and freshness.
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resultsApi } from '../../api/simulation'
+import { useUIStore } from '../../store/uiStore'
+import { REPORT, review } from '../hubDesign/testFixtures'
+import { RamSummary } from './RamSummary'
+
+vi.mock('../../api/simulation', async orig => {
+  const actual = await orig<typeof import('../../api/simulation')>()
+  return { ...actual, resultsApi: { ...actual.resultsApi, getEhStudy: vi.fn(), getEhReview: vi.fn(), getEhReferenceDesign: vi.fn() } }
+})
+
+const STAGED = {
+  ...REPORT,
+  sections: { ...REPORT.sections, certification: { status: 'ok', payload: {
+    verdict: 'fail', lole_h_per_year: 47.4, lole_ci: [606.6, 1101.0], horizon_years: 18, target_lole_h: 3 } } },
+}
+
+function renderSummary() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={qc}><RamSummary spofCount={0} /></QueryClientProvider>)
+}
+const study = (edited: boolean) => vi.mocked(resultsApi.getEhStudy).mockResolvedValue(
+  { status: 'done', archetype: 'weak_flexible', report: STAGED, edited_since_study: edited } as never)
+
+beforeEach(() => {
+  useUIStore.setState({ currentProject: 'Demo' })
+  vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getEhReview).mockResolvedValue(review())
+  study(false)
+})
+afterEach(cleanup)
+
+describe('RamSummary', () => {
+  it('gives the likely range per year, not over the whole horizon', async () => {
+    renderSummary()
+    await waitFor(() => expect(screen.getByRole('img').getAttribute('aria-label'))
+      .toMatch(/likely between 33\.7 h\/yr and 61\.2 h\/yr/))
+  })
+
+  it('after a solve with no edit, says from the earlier solve, not out of date', async () => {
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    renderSummary()
+    await screen.findByText('From the earlier solve')
+    expect(screen.getByTestId('ram-summary').textContent).not.toContain('Out of date')
+  })
+
+  it('after an edit, says out of date', async () => {
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale: true }))
+    study(true)
+    renderSummary()
+    await waitFor(() => expect(screen.getByTestId('ram-summary').textContent).toContain('Out of date'))
+    expect(screen.queryByText('From the earlier solve')).toBeNull()
+  })
+})

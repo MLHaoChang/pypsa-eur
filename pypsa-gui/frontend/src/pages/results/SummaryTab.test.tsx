@@ -383,6 +383,18 @@ describe('the Summary card rows (W10 R1)', () => {
     expect(within(rows).getByTestId('summary-row-reliability').textContent).not.toContain('No reliability result yet')
   })
 
+  // Expert audit 01: the dispatch solve's unserved energy never hides a study that failed certification.
+  it('leads the reliability row with the study\'s verdict above the solve\'s unserved energy', async () => {
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
+    api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: false })
+    api.getEhReview.mockResolvedValue({ status: 'ok', stale: false, summary: { verdict: 'fail', mc_lole_h_per_year: 44.42, target_lole_h: 3 } })
+    api.getAdequacy.mockResolvedValue({ target: { system: { achieved_ens_mwh: 0, cap_mwh: 382.44 } } })
+    renderTab()
+    const rows = await screen.findByTestId('summary-card-rows')
+    await waitFor(() => expect(within(rows).getByTestId('summary-row-reliability').textContent)
+      .toMatch(/Not certified: .*44\.4 h\/yr.*goal 3 h\/yr.*In the dispatch solve: .*unserved of .* allowed/))
+  })
+
   it('an edited network marks the study\'s reliability figure out of date', async () => {
     flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'reliability']))
     api.getEhStudy.mockResolvedValue({ status: 'done', archetype: 'weak_flexible', report: null, edited_since_study: true })

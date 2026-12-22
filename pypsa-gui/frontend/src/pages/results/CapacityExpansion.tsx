@@ -181,7 +181,7 @@ export default function CapacityExpansion() {
   // Defaults to an empty object so the lookups below (and the .map calls
   // on `Object.keys(...)`) stay safe before the query resolves.
   const { data: assetCosts = {} } = useQuery({
-    queryKey: ['asset_costs'],
+    queryKey: nk(currentProject, 'asset_costs'),
     queryFn: simulationApi.getAssetCosts,
   })
   // ── CAPEX display mode ──────────────────────────────────────────────────
