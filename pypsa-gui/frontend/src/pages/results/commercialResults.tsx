@@ -84,7 +84,8 @@ export function InputsLink({ block = 'prices', label = 'Tariffs and contracts â€
 }
 
 /** What a tab shows instead of figures: not run, out of date, or the read failed. */
-export function NoFigures({ failed, error, what }: { failed: boolean; error?: unknown; what: string }) {
+export function NoFigures({ failed, error, what }:
+  ({ failed: true; error: unknown } | { failed: false; error?: undefined }) & { what: string }) {
   const stale = useResultsOutOfDate()
   if (failed) {
     return <ResultState state={failedReadState(error)} reason={`The ${what} could not be read. Try again in a moment.`} />
