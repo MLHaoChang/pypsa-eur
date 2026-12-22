@@ -111,7 +111,7 @@ from types import MappingProxyType
 
 import pandas as pd
 
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, quoted
 
 #: IEC 60909-0 Table 1 voltage factor c_max.
 C_MAX = 1.1
@@ -840,11 +840,13 @@ def cases_from_json(text: str) -> tuple:
     """
     try:
         doc = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # also a number too long, or nested too deep
         raise ContractError(f"battery JSON does not parse: {exc}") from exc
     if not isinstance(doc, dict):
         raise ContractError("battery JSON is not an object")
     version = doc.get("contract_version")
+    if not isinstance(version, str):
+        raise ContractError(f"battery contract_version {quoted(version)} is not a text")
     if doc.get("channels") != _contract_dict(version):
         raise ContractError("battery channel contract differs from this reader's")
     try:
@@ -956,7 +958,7 @@ def ratings_from_json(text: str) -> PackRatings:
     """Inverse of :func:`ratings_json`; refuses a malformed file or a key other than :data:`RATING_KEYS`."""
     try:
         doc = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # also a number too long, or nested too deep
         raise ContractError(f"{RATINGS_JSON} does not parse: {exc}") from exc
     if not isinstance(doc, dict) or set(doc) != set(RATING_KEYS):
         raise ContractError(f"{RATINGS_JSON} must hold exactly {list(RATING_KEYS)}")

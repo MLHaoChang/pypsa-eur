@@ -30,6 +30,7 @@ from tests.gridspine.test_psse_pack import PLANT, _gfl_bess, _write
 from tests.gridspine.test_psse_pack_system_cases import (
     _section,
     campus_at,
+    hour_of,
     sys_case,
 )
 
@@ -92,7 +93,7 @@ def campus_files(request, tmp_path_factory):
             sys_case("load_step", case_id="a", target=(3, "1")),
             sys_case("load_step", case_id="b", point="night", target=(3, "1")),
         ],
-        dispatch_rows={"peak": hour(rows()), "night": hour(rows(), off=["GEN2"])},
+        dispatch_rows={"peak": hour_of(hour(rows())), "night": hour_of(hour(rows(), off=["GEN2"]), "night")},
     )
     case, pack = b.path.name, b.path / PP.SUBDIR
     dyr, pack_dyr = b.path / f"{case}.dyr", pack / f"{case}.dyr"

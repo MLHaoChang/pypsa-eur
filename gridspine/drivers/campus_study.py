@@ -702,7 +702,70 @@ def _cited_spec(run_dir, model_set, variant):
     return spec
 
 
-def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=()) -> list:
+#: What one ``psse_campus`` call may ask for over all its bundles: system
+#: cases, dispatch points, playback samples (each pack has its own caps too).
+MAX_RUN_SYSTEM = (96, 24, 400_000)
+
+
+@dataclasses.dataclass(frozen=True)
+class SystemRequest:
+    """The system-event cases of one bundle (DC 47): ``cases``
+    (``psse_system_cases.SystemCase``), ``points`` their dispatch points as
+    ``{label: (period, hour)}`` of this run, and the study-chain record's
+    fingerprint. Server code builds it; no request carries one."""
+
+    cases: tuple
+    points: dict
+    chain_fingerprint: str | None = None
+
+
+def _system_requests(system, hours) -> dict:
+    """``system`` with its cases read, or a refusal: a bundle the call does not
+    write, and more than the run's caps, before any file or network copy."""
+    from gridspine.handoff.psse_system_cases import check_caps
+
+    if not isinstance(system, dict) or not all(isinstance(r, SystemRequest) for r in system.values()):
+        raise ContractError("system must map each bundle's (period, hour) to its SystemRequest")
+    stray = [k for k in system if k not in hours]
+    if stray:
+        raise ContractError(f"system cases are given for {stray}, which are not bundles of this call")
+    out, cases, points = {}, [], []
+    for key, request in system.items():
+        mine = check_caps(request.cases, request.points, f"bundle {key}")
+        out[key] = dataclasses.replace(request, cases=mine)
+        cases += mine
+        points += request.points
+    check_caps(cases, points, "the run's system cases", MAX_RUN_SYSTEM)
+    return out
+
+
+def _dispatch_hours(run_dir: Path, points, hourly) -> dict:
+    """``{label: DispatchHour}`` of ``points`` from the run's own tables. An hour
+    the run solved no load flow for, or whose load flow has no solution, is refused."""
+    from gridspine.handoff.campus_bundle import DispatchHour
+
+    island = _island_tables(run_dir)
+    flows = pd.read_csv(_require(run_dir, LF_PCC_CSV))
+    flows = flows[flows["case"] == "intact"]
+    sha = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())["network_sha256"]
+    out = {}
+    for label, (period, hour) in points.items():
+        def at(table, period=period, hour=hour):
+            return table[(table["period"] == period) & (table["hour"] == hour)].reset_index(drop=True)
+
+        flow = at(flows)
+        where = f"dispatch point {label} (period {period}, hour {hour})"
+        if flow.empty:
+            raise ContractError(f"{where}: the run solved no load flow for this hour")
+        if not bool(flow["converged"].iloc[0]):
+            raise ContractError(f"{where}: the run's load flow has no solution (not converged)")
+        rows = at(hourly)[["unit_id", "p_mw", "status"]]
+        out[label] = DispatchHour(period, hour, sha, rows, None if island is None else at(island[0]))
+    return out
+
+
+def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None, filter_branches=(),
+                system=None, should_stop=None) -> list:
     """The PSS/E handoff of a ranked run (plan I8): one bundle per island
     critical hour (``island_hours``), or per ``hours`` given, under
     ``psse/``, each named ``p<period>_h<hour>``. Returns the bundles.
@@ -717,7 +780,12 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
     leaves no partial one, and a new call never mixes with an older one.
     No hours: no ``psse/`` is written and an earlier one is left as it is.
     ``filter_branches`` (the chosen harmonic filter set,
-    ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW."""
+    ``harmonic_filter_export.chosen_branches``) go to every bundle's RAW.
+    ``system`` (``{(period, hour) of a bundle: SystemRequest}``) adds system-event
+    cases to those bundles' PSS/E packs; their dispatch points are read from this
+    run's own tables. ``should_stop`` is asked before each bundle, and a True
+    raises ``parallel.Stopped``, the previous ``psse/`` kept."""
+    from gridspine.static.parallel import Stopped
     from gridspine.handoff.campus_bundle import export_campus_bundle
     from gridspine.static.frequency import LEDGER
 
@@ -733,18 +801,27 @@ def psse_campus(run_dir, hours=None, *, plant=None, model_set=None, variant=None
         from gridspine.handoff.test_battery import plant_ratings
 
         ratings = plant_ratings(campus, run_data_hash(run_dir))
+    hours = [(int(p), int(h)) for p, h in (island_hours(run_dir) if hours is None else hours)]
+    system = {} if system is None else _system_requests(system, hours)
+    points = {key: _dispatch_hours(run_dir, r.points, hourly) for key, r in system.items()}
     out = run_dir / PSSE_DIR
     stage = _aside(run_dir, "partial")  # this call's own: a concurrent call never touches it (GK A2 K1)
     stage.mkdir()
     bundles = []
     try:
-        for period, hour in (island_hours(run_dir) if hours is None else hours):
+        for period, hour in hours:
+            if should_stop is not None and should_stop():
+                raise Stopped("the PSS/E bundles were stopped")
             rows = hourly[(hourly["period"] == period) & (hourly["hour"] == hour)][["unit_id", "p_mw", "status"]]
             if rows.empty:
                 raise ContractError(f"the run has no hour {hour} in period {period}")
+            request = system.get((period, hour))
+            events = {} if request is None else {"system_cases": request.cases,
+                                                 "dispatch_rows": points[period, hour],
+                                                 "chain_fingerprint": request.chain_fingerprint}
             bundles.append(export_campus_bundle(stage, campus, rows.reset_index(drop=True), f"p{period}_h{hour}",
                                                 ledger=LEDGER, plant=plant, model_set=model_set, variant=variant,
-                                                ratings=ratings, filter_branches=filter_branches))
+                                                ratings=ratings, filter_branches=filter_branches, **events))
         if bundles:
             _swap_in(stage, out)
     finally:

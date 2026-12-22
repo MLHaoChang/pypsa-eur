@@ -20,6 +20,7 @@ from gridspine.handoff.psse_system_cases import (
     SYSTEM_EVENT_CALLS,
     SYSTEM_KIND_PARAMS,
     GridMachine,
+    PlaybackSource,
     RawIds,
     SysChannel,
     SystemCase,
@@ -65,8 +66,12 @@ IDS = RawIds(
     bus_kv={1: 110.0, 101: 11.0, 201: 33.0, 301: 33.0},
     load_mw={(201, "1"): 10.0},
     grids=(GRID,),
+    load_units={(201, "1"): "DC"},
 )
 SERIES = ((0.0, 1.5), (0.02, 2.0), (0.04, -1.0))
+SOURCE = PlaybackSource(
+    "hires_window", "12" * 32, "34" * 32, 2030, 18, 0.0, 3600.0, "DC", 10.0
+)
 
 
 def case(kind="unit_trip", /, **kw):
@@ -74,7 +79,7 @@ def case(kind="unit_trip", /, **kw):
         "unit_trip": dict(target=(101, "1")),
         "bess_trip": dict(target=(301, "B1")),
         "load_step": dict(target=(201, "1"), params={"step_mw": -2.5}),
-        "load_playback": dict(target=(201, "1"), playback=SERIES),
+        "load_playback": dict(target=(201, "1"), playback=SERIES, source=SOURCE),
         "islanding": dict(target=(1, 201, "1")),
         "bus_fault": dict(
             target=(201,),
@@ -1127,8 +1132,10 @@ def test_a_load_change_never_takes_the_load_below_zero():
     deep = ((0.0, 1.0), (0.1, -10.5), (0.2, 2.0))
     with pytest.raises(ContractError, match="load_playback: playback: -10.5 MW on"):
         check_targets(case("load_playback", playback=deep), IDS)
+    of = dataclasses.replace(SOURCE, dispatch_load_mw=10.5)
     check_targets(
-        case("load_playback", playback=deep), _ids(load_mw={(201, "1"): 10.5})
+        case("load_playback", playback=deep, source=of),
+        _ids(load_mw={(201, "1"): 10.5}),
     )
 
 

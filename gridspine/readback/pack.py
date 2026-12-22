@@ -83,7 +83,7 @@ from gridspine.readback.channels import (
     refuse_status_marker,
 )
 from gridspine.readback.judge import PRE_WINDOW_S, UNKNOWN, case_status, judge
-from gridspine.schema.contracts import ContractError
+from gridspine.schema.contracts import ContractError, quoted
 
 MANIFEST = "manifest.json"
 BATTERY_JSON = "battery.json"
@@ -99,6 +99,7 @@ LEGACY_PACKS = {("pscad_emt", "1")}
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 #: the system cases' file (DC 47, ``psse_pack.SYSTEM_JSON``)
 SYSTEM_JSON = "system_cases.json"
+_ID = re.compile(r"[a-z0-9_]{1,64}")
 _NO_RAW = object()  # equal to no RAW name
 #: Channel-contract versions this reader knows.
 KNOWN_CONTRACT_VERSIONS = CONTRACT_VERSIONS
@@ -144,6 +145,32 @@ def _sha256(path: Path) -> str:
     return file_sha256(path.read_bytes())
 
 
+def _text(path: Path) -> str:
+    """The file's text, refused by name when its bytes are not UTF-8."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ContractError(f"{path.name} is not UTF-8: {exc.reason}") from None
+
+
+def _read_object(path: Path) -> dict:
+    """
+    The JSON object in ``path``; anything else is refused by name: bytes that
+    are not UTF-8, text that is not JSON, a number too long to convert, and
+    values nested too deep to read.
+    """
+    text = _text(path)
+    try:
+        doc = json.loads(text)
+    except RecursionError:
+        raise ContractError(f"{path.name} does not parse: it is nested too deep") from None
+    except ValueError as exc:  # not JSON, or a number too long
+        raise ContractError(f"{path.name} does not parse: {exc}") from None
+    if not isinstance(doc, dict):
+        raise ContractError(f"{path.name} is not an object")
+    return doc
+
+
 def read_manifest(pack_dir) -> dict:
     """
     The pack's manifest, checked.
@@ -159,21 +186,17 @@ def read_manifest(pack_dir) -> dict:
         raise ContractError(
             f"{pack_dir}: no {MANIFEST}; a pack is read through its manifest"
         )
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ContractError(f"{MANIFEST} does not parse: {exc}") from exc
-    if not isinstance(manifest, dict):
-        raise ContractError(f"{MANIFEST} is not an object")
+    manifest = _read_object(path)
     pack, version = manifest.get("pack"), manifest.get("pack_version")
-    if version not in KNOWN_PACKS.get(pack, ()):
+    if not isinstance(pack, str) or version not in KNOWN_PACKS.get(pack, ()):
         raise ContractError(
-            f"pack {pack!r} version {version!r} is not one this reader knows: {KNOWN_PACKS}"
+            f"pack {quoted(pack)} version {quoted(version)} is not one this reader knows: "
+            f"{KNOWN_PACKS}"
         )
     contract = manifest.get("contract_version")
     if contract not in KNOWN_CONTRACT_VERSIONS:
         raise ContractError(
-            f"contract_version {contract!r} is not one this reader knows: "
+            f"contract_version {quoted(contract)} is not one this reader knows: "
             f"{list(KNOWN_CONTRACT_VERSIONS)}"
         )
     files = manifest.get("files")
@@ -197,12 +220,49 @@ def read_manifest(pack_dir) -> dict:
     fingerprint = manifest.get("chain_fingerprint", "0" * 64)
     if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
         raise ContractError(
-            f"{MANIFEST}: chain_fingerprint {fingerprint!r} is not 64 lower-case hex digits"
+            f"{MANIFEST}: chain_fingerprint {quoted(fingerprint)} is not 64 lower-case hex digits"
         )
     if SYSTEM_JSON in files or {"system_cases", "dispatch_points"} & set(manifest):
         # DC 47: only a pack written with system cases has any of them
+        if (pack, version) in LEGACY_PACKS:  # its files are not checked, and none has any
+            raise ContractError(f"{MANIFEST}: a {pack} version {version} pack has no system cases")
         _check_system_cases(pack_dir, manifest)
+    else:
+        _refuse_stripped(pack_dir, pack, files)
     return manifest
+
+
+def _plain(name) -> str:
+    """An id as the writer makes them, or anything else quoted."""
+    return name if _ID.fullmatch(name) else quoted(name)
+
+
+def _refuse_stripped(pack_dir, pack, files) -> None:
+    """
+    Refuse a pack whose manifest states no system cases while their files are
+    still there: ``system_cases.json`` beside the manifest, or a listed script,
+    dispatch-point RAW or playback CSV of one. The manifest is not signed, so a
+    pack from which every such file and entry was removed reads as one without
+    system cases; nothing inside it can prove otherwise. Files under
+    ``results/`` are the engineer's and are not looked at.
+    """
+    files = files if pack == "psse" else ()  # the only pack with system cases
+    left = [n for n in files if n.endswith(".playback.csv")]
+    left += [n for n in files if n.startswith("dp_") and n.endswith(".raw")]
+    scripts = [n for n in files if n.startswith("run_") and n.endswith(".py")]
+    if scripts:
+        battery = {f"run_{c.case_id}.py" for c in cases_from_json(_text(pack_dir / BATTERY_JSON))}
+        left += [n for n in scripts if n not in battery]
+    if (pack_dir / SYSTEM_JSON).exists():
+        left.append(SYSTEM_JSON)
+    if left:
+        raise ContractError(
+            f"{MANIFEST} states no system cases, but the pack holds {quoted(sorted(left)[0])}, "
+            "a system case's file"
+        )
+
+
+_POINT_KEYS = ("period", "hour", "network_sha256")
 
 
 def _check_system_cases(pack_dir, manifest) -> None:
@@ -223,7 +283,7 @@ def _check_system_cases(pack_dir, manifest) -> None:
         name = entry.get(key) if isinstance(entry, dict) else None
         if not isinstance(name, str) or name not in files:
             raise ContractError(
-                f"{MANIFEST}: {where} names {name!r}, which is not a listed file"
+                f"{MANIFEST}: {where} names {quoted(name)}, which is not a listed file"
             )
         if entry.get("sha256") != files[name]:
             raise ContractError(
@@ -231,29 +291,45 @@ def _check_system_cases(pack_dir, manifest) -> None:
             )
         return name
 
-    raws = {p: bound(f"dispatch point {p}", e, "raw") for p, e in points.items()}
+    raws = {}
+    for p, e in points.items():
+        where = f"dispatch point {_plain(p)}"
+        raws[p] = bound(where, e, "raw")
+        for key, kind in zip(_POINT_KEYS, (int, int, str)):
+            if type(e.get(key)) is not kind:
+                raise ContractError(f"{MANIFEST}: {where} states no {key}: {quoted(e.get(key))}")
     for cid, case in cases.items():
-        where = f"system case {cid}"
-        if not isinstance(case, dict) or not isinstance(case.get("outputs"), list):
+        where = f"system case {_plain(cid)}"
+        outputs = case.get("outputs") if isinstance(case, dict) else None
+        if not isinstance(outputs, list) or not all(isinstance(f, str) for f in outputs):
             raise ContractError(f"{MANIFEST}: {where} is not a case entry")
+        if case.get("grid_corner") not in ("minimum", "maximum"):
+            raise ContractError(
+                f"{MANIFEST}: {where} states no grid corner ({quoted(case.get('grid_corner'))}); "
+                "write the pack again"
+            )
         if f"run_{cid}.py" not in files:
-            raise ContractError(f"{MANIFEST} lists no run_{cid}.py, {where}'s script")
+            raise ContractError(f"{MANIFEST} lists no run_{_plain(cid)}.py, {where}'s script")
         point = case.get("dispatch_point")
         if not isinstance(point, str) or case.get("raw") != raws.get(point, _NO_RAW):
             raise ContractError(
-                f"{MANIFEST}: {where} runs on {case.get('raw')!r}, not on the RAW of its "
-                f"dispatch point {point!r}"
+                f"{MANIFEST}: {where} runs on {quoted(case.get('raw'))}, not on the RAW of its "
+                f"dispatch point {quoted(point)}"
             )
         if case.get("playback") is not None or case.get("kind") == "load_playback":
             bound(f"{where}: playback", case.get("playback"), "file")
+            source = case["playback"].get("source")
+            if not isinstance(source, dict):
+                raise ContractError(f"{MANIFEST}: {where}: playback names no source; write the pack again")
+            for key in _POINT_KEYS:
+                if source.get(key) != points[point][key]:
+                    raise ContractError(
+                        f"{MANIFEST}: {where}: the playback's {key} {quoted(source.get(key))} is "
+                        f"not its dispatch point's {quoted(points[point][key])}"
+                    )
     if SYSTEM_JSON not in files:
         raise ContractError(f"{MANIFEST} lists no {SYSTEM_JSON}")
-    try:
-        written = json.loads((pack_dir / SYSTEM_JSON).read_text(encoding="utf-8"))
-    except ValueError as exc:  # not UTF-8, or not JSON
-        raise ContractError(f"{SYSTEM_JSON} is not JSON: {exc}") from None
-    if not isinstance(written, dict):
-        raise ContractError(f"{SYSTEM_JSON} is not a JSON object")
+    written = _read_object(pack_dir / SYSTEM_JSON)
     for key in ("dispatch_points", "system_cases", "chain_fingerprint"):
         if manifest.get(key) != written.get(key):
             raise ContractError(f"{MANIFEST}: {key} differs from {SYSTEM_JSON}")
@@ -266,12 +342,19 @@ def _check_listed(pack_dir: Path, name, sha) -> None:
     """
     if not isinstance(name, str) or not isinstance(sha, str):
         raise ContractError(
-            f"{MANIFEST}: files entry {name!r}: {sha!r} is not name: sha256"
+            f"{MANIFEST}: files entry {quoted(name)}: {quoted(sha)} is not name: sha256"
         )
     parts = Path(name).parts
-    if not parts or Path(name).is_absolute() or ".." in parts or "\\" in name:
+    if (
+        not parts
+        or Path(name).is_absolute()
+        or ".." in parts
+        or not name.isprintable()  # NUL and lone surrogates name no file
+        or len(name) > 255
+        or "\\" in name
+    ):
         raise ContractError(
-            f"{MANIFEST} lists {name!r}, which is not a file inside the pack"
+            f"{MANIFEST} lists {quoted(name)}, which is not a file inside the pack"
         )
     path = pack_dir / name
     if not path.resolve().is_relative_to(pack_dir.resolve()):  # e.g. a symlink out
@@ -319,7 +402,7 @@ def pack_ratings(pack_dir, manifest) -> PackRatings | None:
             f"{MANIFEST}'s data_hash is not the hash of its file list: the ratings "
             "are not bound by it"
         )
-    ratings = ratings_from_json(path.read_text(encoding="utf-8"))
+    ratings = ratings_from_json(_text(path))
     if {k: manifest.get(k) for k in RATING_KEYS} != ratings.as_dict():
         raise ContractError(f"{MANIFEST}'s ratings differ from {RATINGS_JSON}'s")
     return ratings
@@ -581,7 +664,7 @@ def judge_pack(pack_dir, profile: dict, ratings: Ratings | None = None) -> dict:
     elif ratings is None:
         ratings = Ratings()
     bases = _bases(ratings, own)
-    battery = cases_from_json((pack_dir / BATTERY_JSON).read_text(encoding="utf-8"))
+    battery = cases_from_json(_text(pack_dir / BATTERY_JSON))
     results = pack_dir / RESULTS_DIR
     cases = []
     for case in battery:

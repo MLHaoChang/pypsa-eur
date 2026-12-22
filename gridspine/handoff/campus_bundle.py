@@ -70,6 +70,7 @@ from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
                                           format_record, machine_records, source_reactances)
 from gridspine.handoff.harmonic_filter_export import FILTER_NOT_IN_EMT, RAW_COMMENT, raw_fixed_shunts
+from gridspine.handoff.psse_system_cases import DispatchPoint, Genset, check_caps
 from gridspine.handoff.raw_writer import raw_elements, write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.cable_r import OPERATING_WRITTEN, PSSE_SPLIT, export_note
@@ -458,15 +459,57 @@ def _hour_campus(campus, rows) -> tuple:
     return hour_campus, _split_combined_cycle(hour_campus)
 
 
-def _dispatch_campuses(campus, dispatch_rows) -> dict:
-    """``{label: RAW campus}`` for the system cases' dispatch points."""
-    if not isinstance(dispatch_rows, Mapping):
-        raise ContractError(f"dispatch_rows must map each dispatch point to its rows, got "
-                            f"{type(dispatch_rows).__name__}")
+@dataclasses.dataclass(frozen=True)
+class DispatchHour:
+    """One hour of a run for ``export_campus_bundle``'s ``dispatch_rows``: its ``rows`` of the campus hourly
+    table and, when the run has it, of the island unit table (``unit_rows``: which gensets run), with the solve
+    (``network_sha256``) both came from."""
+
+    period: int
+    hour: int
+    network_sha256: str
+    rows: pd.DataFrame
+    unit_rows: pd.DataFrame | None = None
+
+
+def _dispatch_point(campus, at) -> DispatchPoint:
+    """The hour ``at`` (a ``DispatchHour``) as a system case's starting point. A genset that does not run in the
+    hour is out of service: ``apply_hour`` switches by "built", and an idle one would add inertia, voltage support
+    and short-circuit current to every case. What runs is ``frequency.cold_gensets``'s rule, also for a genset
+    without island data."""
+    from gridspine.static.frequency import cold_gensets  # noqa: PLC0415 (as psse_campus's)
+
+    gensets = campus.units.index[campus.units["kind"] == "genset"]
+    blocks = {u: {"kind": "genset", "values": {}} for u in gensets} | campus.island["units"]
+    ruled = dataclasses.replace(campus, island=campus.island | {"units": blocks})
+    hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
+    apply_hour(hour_campus, at.rows)
+    cold = cold_gensets(ruled, at.rows, at.unit_rows)
+    sgen = hour_campus.net.sgen
+    sgen.loc[sgen["name"].isin(cold), "in_service"] = False
+    p_mw, said = dict(zip(sgen["name"], sgen["p_mw"])), []
+    for u in gensets:
+        unit = blocks[u]["values"].get("unit_mw") or 0.0
+        if unit > 0:
+            built = _fewest(float(campus.units.at[u, "p_mw"]), unit)
+            running = 0 if u in cold else min(built, _fewest(p_mw[u], unit))
+            said.append(Genset(str(u), float(p_mw[u]), running, built, float(unit)))
+    return DispatchPoint(at.period, at.hour, at.network_sha256, _split_combined_cycle(hour_campus), tuple(said))
+
+
+def _fewest(p_mw, unit_mw) -> int:
+    """The fewest units of ``unit_mw`` that carry ``p_mw``, at least one; 0.1 % of a unit is rounding."""
+    return max(1, math.ceil(p_mw / unit_mw - 1e-3))
+
+
+def _dispatch_points(campus, dispatch_rows) -> dict:
+    """``{label: DispatchPoint}`` for the system cases' dispatch points."""
     out = {}
-    for label, rows in dispatch_rows.items():
+    for label, at in dispatch_rows.items():
+        if not isinstance(at, DispatchHour):
+            raise ContractError(f"dispatch point {label}: {type(at).__name__} is not a DispatchHour")
         try:
-            out[label] = _hour_campus(campus, rows)[1]
+            out[label] = _dispatch_point(campus, at)
         except ContractError as exc:
             raise ContractError(f"dispatch point {label}: {exc}") from exc
     return out
@@ -486,10 +529,14 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     (``harmonic_filter_export.FilterBranch``, the chosen harmonic filter set,
     DC review 08) are RAW fixed shunts, fundamental only, listed in the
     manifest; the EMT pack does not carry them. ``system_cases`` (DC 47),
-    with ``dispatch_rows`` (``{dispatch point: that hour's rows}``), and
+    with ``dispatch_rows`` (``{dispatch point: DispatchHour}``), and
     ``chain_fingerprint`` go to the PSS/E pack."""
-    system_cases = None if system_cases is None else tuple(system_cases)  # read twice below
-    dispatch_points = None if dispatch_rows is None else _dispatch_campuses(campus, dispatch_rows)
+    if dispatch_rows is not None and not isinstance(dispatch_rows, Mapping):
+        raise ContractError(f"dispatch_rows must map each dispatch point to its DispatchHour, got "
+                            f"{type(dispatch_rows).__name__}")
+    if system_cases is not None:  # read twice below; the caps come before the first copy of the network
+        system_cases = check_caps(system_cases, dispatch_rows or {}, "campus bundle")
+    dispatch_points = None if dispatch_rows is None else _dispatch_points(campus, dispatch_rows)
     case = f"{campus.name}_{hour}"
     out = Path(outdir) / case
     hour_campus, raw_campus = _hour_campus(campus, rows)  # the EMT pack keeps the unit whole
@@ -498,7 +545,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
 
     lines, drafted, gfm, omitted, records, grid_id = _draft_records(raw_campus)
     for label, point in (dispatch_points or {}).items():
-        _refuse_hour_records(label, point, lines)
+        _refuse_hour_records(label, point.campus, lines)
     from gridspine.handoff.psse_pack import SUBDIR, check_system_request, write_psse_pack  # noqa: PLC0415 (GC-04)
     system = {"system_cases": system_cases, "dispatch_points": dispatch_points, "chain_fingerprint": chain_fingerprint}
     check_system_request(raw_campus, case, lines, plant=plant, **system)  # refuses before the first file

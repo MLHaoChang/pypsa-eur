@@ -2618,7 +2618,7 @@ PSSE_STATUS_FILE = "psse_status.json"
 PSSE_NO_HOURS = "no island critical hours in this run"
 
 
-def _psse_bundles(run_dir: Path, project) -> None:
+def _psse_bundles(run_dir: Path, project, should_stop=None, system=None) -> None:
     """The PSS/E hand-off bundles of a ranked run (grid-compliance 23): one per
     island critical hour, under ``psse/``, written by ``cs.psse_campus`` and
     never changing what the other stages read. ``PSSE_STATUS_FILE`` records the
@@ -2632,7 +2632,15 @@ def _psse_bundles(run_dir: Path, project) -> None:
     the psspy scripts and the model-set citation. Its status adds ``"plant"``
     (its unit) and ``"model_set"`` (the id cited, or None with
     ``"model_set_note"`` saying why), beside ``bundles`` or ``error``. A campus
-    that declares none is passed as before, and its status is too."""
+    that declares none is passed as before, and its status is too.
+
+    ``system`` builds the packs' system-event cases (DC 47) from the project's
+    own stored data: a function of no argument that answers ``cs.psse_campus``'s
+    ``system``. The campus job passes none yet (issue 28 builds the cases), and
+    only code in the job may: no request, setting or file names a case. Cases
+    that cannot be built or are refused never cost the study or its bundles:
+    the reason stands under ``"system_cases_error"`` and the packs are written
+    without them. ``should_stop`` is asked before each bundle."""
     path = run_dir / PSSE_STATUS_FILE
     status = {}
     try:
@@ -2641,23 +2649,53 @@ def _psse_bundles(run_dir: Path, project) -> None:
             status = {"skipped": PSSE_NO_HOURS}
         else:
             plant = cs.load_run_campus(run_dir).plant
+            request, refused = _system_request(system)
             branches, record = _filter_export_branches(run_dir)  # DC review 08: the RAW's fixed shunts
+
+            def write(**kw) -> list:
+                """The bundles' names, without the system cases when those are refused."""
+                nonlocal refused
+                kw |= {"filter_branches": branches, "should_stop": should_stop}
+                if request is not None:
+                    try:
+                        return [b.path.name for b in cs.psse_campus(run_dir, hours, system=request, **kw)]
+                    except Stopped:
+                        raise
+                    except ContractError as exc:
+                        refused = str(exc)
+                    except Exception as exc:  # noqa: BLE001 (a fault of the packs themselves raises again below)
+                        logger.warning("campus PSS/E system cases failed", exc_info=True)
+                        refused = f"the system cases could not be written ({type(exc).__name__})"
+                return [b.path.name for b in cs.psse_campus(run_dir, hours, **kw)]
+
             if plant is None:
-                status = {"bundles": [b.path.name for b in cs.psse_campus(run_dir, hours,
-                                                                          filter_branches=branches)]}
+                status = {"bundles": write()}
             else:
                 ms, variant, note = _psse_citation(run_dir, project)
                 status = {"plant": plant.unit_id, "model_set": None if ms is None else ms.model_set_id}
                 if note is not None:
                     status["model_set_note"] = note
-                bundles = cs.psse_campus(run_dir, hours, plant=plant, model_set=ms, variant=variant,
-                                         filter_branches=branches)
-                status = {"bundles": [b.path.name for b in bundles], **status}
+                status = {"bundles": write(plant=plant, model_set=ms, variant=variant), **status}
+            if refused is not None:
+                logger.warning("campus PSS/E system cases not written: %s", refused)
+                status["system_cases_error"] = refused
             status.update(_filter_status(branches, record))
     except (ContractError, OSError) as exc:
         logger.warning("campus PSS/E bundles not written: %s", exc)
         status = {"error": str(exc), **status}  # a declared plant's citation stays beside the error
     path.write_text(json.dumps(status))
+
+
+def _system_request(system) -> tuple:
+    """``(system's request, None)``, or ``(None, why)`` when it cannot be built: it reads project files, so any
+    error of theirs is a reason in the status and never ends the study."""
+    try:
+        return (None if system is None else system()), None
+    except Stopped:
+        raise
+    except Exception as exc:  # noqa: BLE001 (any content of a project file, by the docstring)
+        logger.warning("campus PSS/E system cases not built", exc_info=True)
+        return None, f"the system cases could not be built ({type(exc).__name__})"
 
 
 #: What a declared plant's status adds (GC-04e), as ``psse_bundles`` lists it.
@@ -2821,7 +2859,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 _harmonic_scan(work, s["profile"], profile_dirs)
                 _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 # The hand-off bundles carry the chosen filter set (DC review 08, PR2b), so they follow it.
-                _psse_bundles(work, project)  # grid-compliance 23 / GC-04e
+                with _aborted_on_stop("the PSS/E bundles"):
+                    _psse_bundles(work, project, should_stop)  # grid-compliance 23 / GC-04e
                 _powerfactory_bundles(work)  # grid-compliance 09 item 6 (GC-05)
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
