@@ -397,14 +397,26 @@ SWITCH_TITLE = 'Turn the ENTSO-E day-ahead fetch on or off for an organization o
     'switch my import tariff to ENTSO-E prices',
     'stop using the ENTSOE prices',
     'use ENTSO-E prices and turn off the battery',
+    'fetch ENTSO-E prices and switch my import tariff to them',
+    'fetch the ENTSO-E day-ahead prices for 2024 and turn off the battery',
+    'fetch ENTSOE prices for Germany, then switch off the diesel generator',
+    'stop using the fetched ENTSO-E prices',
+    'switch my tariff to the fetched ENTSO-E prices',
+    'suspend the battery and use ENTSO-E prices',
 ])
 def test_a_price_ask_does_not_get_the_entsoe_switch_entry(discovery, goal):
     titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
     assert SWITCH_TITLE not in titles, titles
 
 
-def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery):
-    out = chat_tools.find_capabilities('Fetch the ENTSOE day-ahead prices for DE-LU 2024')
+@pytest.mark.parametrize('goal', [
+    'Fetch the ENTSOE day-ahead prices for DE-LU 2024',
+    'fetch ENTSOE prices and switch my import tariff to them',
+    'fetch the ENTSOE day-ahead prices for 2024 and turn off the battery',
+    'fetch ENTSOE prices for Germany, then switch off the diesel generator',
+])
+def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery, goal):
+    out = chat_tools.find_capabilities(goal)
     assert 'ENTSO-E day-ahead prices' in [e['title'] for e in out['not_via_chat']]
 
 
@@ -412,6 +424,9 @@ def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery):
     'turn off the ENTSOE fetch for my organization',
     'disable ENTSO-E fetching for everyone',
     'suspend ENTSOE for the whole instance',
+    'turn on the ENTSO-E fetch',
+    'enable ENTSO-E fetching for my organization',
+    'turn off ENTSO-E',
 ])
 def test_a_switch_ask_gets_the_entsoe_switch_entry(discovery, goal):
     out = chat_tools.find_capabilities(goal)
