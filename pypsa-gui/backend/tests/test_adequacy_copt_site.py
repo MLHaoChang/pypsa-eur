@@ -664,7 +664,7 @@ def test_a_grid_without_limits_of_its_own_gives_the_links_figure(mw, rounded):
 
     link = (mw, 1.0, 0.02)
     _, _, zonal = copt_endpoint.screened_scope(
-        _site(DIESELS, link=link, supply=BIG), None
+        _site(DIESELS, link=link, supply=[(500.0, 0.01)]), None
     )
     firm = tuple(dataclasses.replace(a, grid=None) for a in zonal.areas)
     out = exact_import_metrics(dataclasses.replace(zonal, areas=firm))
