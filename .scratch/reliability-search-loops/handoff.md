@@ -1,0 +1,62 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Reliability search loops (E8-06 to E8-10): plan, conditions, state
+
+Findings, numbers and harness: branch `claude/engine-check-e8-loops`, `.scratch/engine-check-2026-12-22/`. All five reproduce on master `05ac647b`.
+
+## State of this branch
+
+Only `services/adequacy/coupling.py` is changed, as a draft. No new tests, no runner changes. **Do not merge.** The loops do not use the new bounds yet, so E8-08 and E8-09 are still open.
+
+`tests/test_adequacy_coupling.py` fails to import, because the draft removes `ENERGY_FLOOR_MWH`. With that name put back in a scratch copy of the test file, seven tests fail and the rest pass. All seven are on the plan's list of tests that pin the old rule:
+first_infeasible_solve_stops_the_tightening, miss_at_the_energy_floor, refinement_stops_when_the_midpoint_reproduces, the three clamped / `solved_value` tests, rows_and_result_carry_exactly_the_spec_keys.
+
+The code came before the tests. Write the tests next and check that each fails on master's `coupling.py`.
+
+## The draft
+
+`run_coupling_loop` got `tightest`, `loosest`, `tolerance`, `start`, `on_start`, `after_start`, and returns also `start`, `proof` (tightest_missed / bracket_closed / none_feasible) and `bracket` (tight, loose, each with its outcome).
+- `_bracket` and `_next` work out the next value from the lists of hits, misses, walls and failures.
+- A slack plan counts as a miss down to its own edge (`_same_plan_edge`; only when `binding == "voll"`, since a zone cap also scales).
+- A run with any failed solve never ends `unreachable` (A12).
+- Left in the draft: the module docstring still describes the old rule; the ones on `solved_value`, the hash stop and the energy floor must go.
+
+## Still to do
+
+1. Coupling runner: `loosest` = the project's own `ens_cap_permyriad` when set, else 10000 / min(1, `ens_zone_cap_multiple`), which equals a solve without the cap. A typed `eps0` looser than the own cap is clamped to it.
+2. Margin runner: `tightest = to_x(m_ceiling)`; `start = loosest = to_x(max(own margin, PROBE_MARGIN))`; `after_start` returns today's informed step (`m_tight * 1.05`) and records `margin0` / `margin_tight`; `solve_at` returns `same_plan_to` from the tight margin when slack. Then `_solved_margin`, `_ceiling_missed`, `_last_at_ceiling`, `solved_value` and the over-ceiling branches go. Keep exact margins for the start and the ceiling: `to_margin(to_x(m))` has float noise. With no own margin and a probe that does not bind, the start's margin reads 0.
+3. When no standard is needed (own one unset and the loosest passes): proposal is `eps_star` / `lever_star` None, nothing written to the settings, and `restore: final` re-solves with the user's own config. `harness/run_loops.engine_applied` compares the edit counter with `start + held`, so `dirty_state.hold` must run only when a value is really held.
+4. Words (UX): met with the next looser value tried and its outcome; "already met"; not found within N solves, with the best tried and the untried range; unreachable by `proof`.
+5. Records carry `search_version: 2`; add it to `run_gates.LOOP_FIELDS`; old copies as in A3. The gate's copies hold no rows, so the exception in A3 can never apply there: tell the gatekeeper.
+6. `simulation.ts`, `LoopPanel.tsx`, `MarginLoopPanel.tsx`: the start row; release note; mutants; mp-code-review; prepush.
+
+## Plan verdict: GK A2 (5), GO with conditions (2026-12-22)
+
+- Point 7 of the plan (no stop on a repeated plan hash): yes. Keep the plateau flag and the reuse of the sampled result.
+- **A1** If the project sets the standard itself and the start passes, stop: "already met at your own setting; a looser one was not tried". Never recommend or restore looser than a standard the user set. Try the loosest only from the loop's own default or a value typed for this run. Say "least strict" only when the looser side was tried.
+- **A2** Among rows with the same plan hash, `final` is the loosest, whatever the cost's rounding.
+- **A3** Stored copies: `met` stays met, with words that a cheaper setting may exist. Only `unreachable` becomes "not evaluated, run it again", unless its rows show the tightest value solved and missed. The other statuses keep today's reading.
+- **A4** The start is a candidate only as the same kind of solve (settings, seed, draws). A not-confident start can be `nearest`. Total solves = `solves_used` + `probe_solves` + closing re-solve on every path, abort during the start included.
+- **A5** `unreachable` states what was solved (the tightest value and its result, or both ends of the closed bracket): LOLE can rise while the cap tightens. An infeasible loosest value has its own sentence: no feasible plan even without this standard.
+- **A6** Say what the loosest value is for each lever and that it equals no standard. If it passes, the advice is that none is needed, never "set the cap to 10,000".
+- **A7** When the start is the answer, `restore: final` leaves network and settings as a solve at the user's own setting would; only the user's own choice is written.
+- **A8** List every reader of the status in the PR body (`run_gates`, `run_evidence`, `assistant_activity`, `study_chain/feedback.py`, `harness/activity_history.py`, both runners' advice, `eh_study`, the panels). "Start from a tighter eps0" is wrong advice when the untried range is looser than the last infeasible value.
+- **A9** `_loop_converged`: the `granted < wanted` branch still wins for a `budget_exhausted` copy, new or old.
+- **A10** Scale test (100 kW, 100 MW, 10 GW): the same rows too, not only the same end.
+- **A11** Name each old and new test expectation in the PR body. Keep a test for each reason the clamp existed: nothing above the ceiling solved, the ceiling at most once, reported equals solved.
+- **A12** A failed first solve with no answer yet, and both halves failed: neither may end `unreachable`.
+- With #3060 (same files, `cost_reason` on the rows): whoever merges second runs both PRs' loop tests at the trial merge.
+- Reviews: GK, a second pass, UX for the texts and the start row.
+
+## E8-10, time-limited solves: planned as a separate, first PR; NO verdict yet
+
+Branch name proposed: `claude/time-limited-solves` (not created). Send the plan again to GK A2 (6).
+
+An LP stopped by a limit has a finite objective, so `solver/objective._no_solution_is_a_failure` (tests for a non-finite one) lets it through. `stopped_lp.py` here, HiGHS, 1,500 hours: stopped at 0.1 s and 0.5 s gives ("ok", "time_limit") and 0; at 1.5 s 30,472,832; finished 30,952,651. The third is below the true minimum, so it is no plan's cost. The main solve and the queue use the same function; not run through the app.
+
+1. In that function: a solve that is not a MILP and stops on time_limit, iteration_limit or terminated_by_limit returns "warning" with its condition. Covers every caller of `run_simulation`.
+2. For a stopped MIP that has a plan: one function next to `sweep.restore_is_clean`, with the sizing loop's rule (`sizing_loop._solved`: status AND condition) and `restore_is_clean`'s conditions, used in `_solve_once` and at the direct `run_simulation` calls in `dtc.py` (2), `levers.py`, `redundancy.py`. `_classify_mip` (GK A U5) stays.
+3. As issues, for a stopped MIP with a plan: `eh_study._stage_ens_solve`, `results/baseline.py`, `ic_sensitivity.py`, `study_chain/bundle_chain.py`, the main solve and the queue.
+
+Questions for the gatekeeper: is a stopped LP in the main solve a failure that names the limit; and are stopped MIPs refused in the studies, or shown with the gap named. #3060 also edits dtc, levers, redundancy, frontier and front; #3073 and #3092 edit sweep.py.

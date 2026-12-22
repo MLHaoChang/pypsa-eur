@@ -127,10 +127,9 @@ LOOP_STATUSES = frozenset({"met", "not_confident", "budget_exhausted",
 # one (plan [S3]). The real stopping floor is the energy one below.
 EPS_FLOOR_PERMYRIAD = 0.01
 
-# The real floor, read off the report rather than off ε: once the cap is under
-# a megawatt-hour the constrained plan IS the zero-shed plan, so a miss there
-# cannot be tightened away and grinding ε down only re-proves it.
-ENERGY_FLOOR_MWH = 1.0
+# The search stops once the two values around the answer are this close (the
+# ratio loose/tight - 1). A ratio, so it needs no scale of its own.
+SEARCH_TOLERANCE = 0.025
 
 _OPTIMAL = ("ok", "optimal")
 
@@ -175,6 +174,18 @@ def _tighten(eps: float, ens: float | None, cap: float | None) -> float:
         if math.isfinite(informed):
             step = min(step, informed)
     return max(step, EPS_FLOOR_PERMYRIAD)
+
+
+def _same_plan_edge(eps, binding, ens, cap, stated) -> float:
+    """The strictest value at which the plan just solved is still the optimum:
+    it satisfies every standard down to there, and was the cheapest of a wider
+    set. The caller states it (``same_plan_to``), or it follows from an energy
+    cap no part of which bound; ``eps`` itself otherwise."""
+    if stated is not None:
+        return min(float(stated), eps)
+    if binding == "voll" and ens is not None and cap is not None and cap > 0.0:
+        return min(eps * max(ens, 0.0) / cap, eps)
+    return eps
 
 
 def _mc_block(metrics: dict) -> dict:
@@ -234,8 +245,12 @@ def _row(eps, status, condition, cost, ens, cap, binding, plateau, mc) -> dict:
 
 
 def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
-                      max_solves: int, stop_event=None,
-                      on_iteration=None) -> dict:
+                      max_solves: int, stop_event=None, on_iteration=None,
+                      tightest: float | None = None,
+                      loosest: float | None = None,
+                      tolerance: float = SEARCH_TOLERANCE,
+                      start: float | None = None, on_start=None,
+                      after_start=None) -> dict:
     """
     Drive the cap until the PLAN meets ``target_lole_h`` on the MC's LOLE.
 
@@ -261,7 +276,14 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     budget = max(1, min(int(max_solves), MAX_LOOP_SOLVES))
     # The ≤ 0 sentinel can arrive from the REQUEST too (an unset
     # `ens_cap_permyriad` reaches the loop as 0), not only from the step.
-    eps = max(_f(eps0) or 0.0, EPS_FLOOR_PERMYRIAD)
+    tightest = max(tightest or 0.0, EPS_FLOOR_PERMYRIAD)
+    eps = max(_f(eps0) or 0.0, tightest)
+    loosest = max(loosest if loosest is not None
+                  else start if start is not None else eps, tightest)
+    eps = min(eps, loosest)
+    if start is not None:
+        start = min(max(start, tightest), loosest)
+    starting = False
 
     iterations: list[dict] = []
     metrics_by_hash: dict[str, dict] = {}
@@ -271,50 +293,20 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
     if not callable(probe):
         probe = None
 
-    # The SECOND optional, duck-typed extra, offered exactly like the plan
-    # hash above (adjudication 1) and for the same reason: a fact the caller
-    # knows for free and the controller cannot ask for through the binding
-    # signature. `solve_at.solved_value(e)` answers "what would you actually
-    # solve at this coordinate?" — which is `e` itself for a lever the caller
-    # passes through, and something else for one that CLAMPS. Absent, every
-    # test below is False and the loop behaves exactly as it did.
-    _solved_value = getattr(solve_at, "solved_value", None)
-    if not callable(_solved_value):
-        _solved_value = None
-
-    def _would_re_solve(a: float, b: float) -> bool:
-        """Whether solving at ``a`` would rebuild what ``b`` already solved.
-
-        Conservative in the only direction that matters: an unknown value, a
-        raising probe or no probe at all answers False, and the loop then
-        pays the solve and stops on the plan hash as before — one wasted
-        iterate, never a wrong answer. A false POSITIVE would end refinement
-        early, which costs optimality, so the comparison is exact to within
-        float noise rather than approximate.
-        """
-        if _solved_value is None:
-            return False
-        try:
-            va = _solved_value(a)
-            vb = _solved_value(b)
-        except Exception:                                     # noqa: BLE001
-            logger.exception(
-                "coupling loop: solved_value raised; falling back to solving")
-            return False
-        if va is None or vb is None:
-            return False
-        try:
-            return math.isclose(float(va), float(vb), rel_tol=1e-12,
-                                abs_tol=0.0)
-        except (TypeError, ValueError):
-            return False
+    # The plan hash of each evaluated row, by row identity: the rows go to the
+    # payload verbatim, and the hash is not part of it.
+    hash_of: dict[int, object] = {}
 
     def _emit(row: dict) -> None:
-        iterations.append(row)
-        if on_iteration is None:
+        hook = on_iteration
+        if starting:
+            hook = on_start
+        else:
+            iterations.append(row)
+        if hook is None:
             return
         try:
-            on_iteration(row)
+            hook(row)
         except Exception:                                     # noqa: BLE001
             # The hook belongs to the route's record. A minutes-long study
             # must not be thrown away because the thing it was being appended
@@ -324,15 +316,17 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                 "kept but the caller's record may now be short a row")
 
     def _iterate(e: float):
-        """One solve (+ evaluation). Returns ``(row, kind, plan_hash)`` with
-        ``kind`` in {met, miss, infeasible, failed, error}."""
+        """One solve (+ evaluation). Returns ``(row, kind, edge)`` with
+        ``kind`` in {met, miss, not_confident, infeasible, failed, error} and
+        ``edge`` the strictest value the same plan still satisfies."""
         nonlocal solves
         # Spec §2: assert, never solve with the sentinel. Reaching here with
         # eps ≤ 0 means the step clamp was removed, and the loop would then
         # believe the loosest plan in existence is the tightest.
         assert e > 0, (
             f"the loop must never solve at eps={e!r} — ≤ 0 is NO TARGET")
-        solves += 1
+        if not starting:
+            solves += 1
         try:
             res = solve_at(e) or {}
         except Exception as exc:                              # noqa: BLE001
@@ -343,7 +337,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             row = _row(e, "failed", f"solve_at raised: {exc}",
                        None, None, None, None, False, None)
             _emit(row)
-            return row, "error", None
+            return row, "error", e
 
         status = res.get("status")
         condition = res.get("condition")
@@ -359,7 +353,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                        False, None)
             _emit(row)
             return row, ("infeasible" if _is_infeasible(status, condition)
-                         else "failed"), None
+                         else "failed"), e
 
         plan_hash = None
         metrics = None
@@ -387,7 +381,7 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                 row = _row(e, status, f"evaluate failed: {exc}",
                            cost, ens, cap, binding, False, None)
                 _emit(row)
-                return row, "error", None
+                return row, "error", e
             if reusable and plan_hash is not None \
                     and plan_hash in metrics_by_hash:
                 metrics = metrics_by_hash[plan_hash]
@@ -412,16 +406,19 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
             row = _row(e, status, f"evaluate returned unusable metrics: {exc}",
                        cost, ens, cap, binding, False, None)
             _emit(row)
-            return row, "error", None
+            return row, "error", e
         # Adequacy loops 04 (D2): the ONE LOLE-vs-goal rule. It rides on the
         # iterate's `mc` block, so every reader of a row reads the same word.
         mc["goal"] = lole_verdict(mc["lole_hours"], mc["lole_ci"], target,
                                   mc["event_h"], mc["n_samples"], MAX_DRAWS)
         row = _row(e, status, condition, cost, ens, cap, binding, plateau, mc)
+        if plan_hash is not None:
+            hash_of[id(row)] = plan_hash
         _emit(row)
         kind = {"pass": "met", "miss": "miss",
                 "not_confident": "not_confident"}[mc["goal"]["verdict"]]
-        return row, kind, plan_hash
+        return row, kind, _same_plan_edge(e, binding, ens, cap,
+                                          res.get("same_plan_to"))
 
     def _aborted() -> bool:
         try:
@@ -429,144 +426,152 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
         except Exception:                                     # noqa: BLE001
             return False
 
-    # ── tightening ────────────────────────────────────────────────────────
+    # ── the search ────────────────────────────────────────────────────────
+    # What each value tried turned out to be. `misses` holds edges: a slack
+    # plan stays the plan down to its edge, so nothing between is untried.
+    hits: list[float] = []
+    misses: list[float] = []
+    walls: list[float] = []
+    failures: list[float] = []
+    last: tuple | None = None          # the strictest value tried: (e, row)
+    first_step: float | None = None
+
+    def _bracket():
+        """``(tight, tight_outcome, loose, loose_outcome)``: the two values
+        the answer lies between; a side nothing is known about is None."""
+        if hits:
+            hit = max(hits)
+            above = [(e, "miss") for e in misses if e > hit]
+            above += [(e, "failed") for e in failures + walls if e > hit]
+            return (hit, "met", *min(above, default=(None, None)))
+        solved = min(misses, default=None)
+        # An infeasible value looser than a solved one contradicts nested
+        # feasibility: a numerical failure, not a bound.
+        wall = max((e for e in walls if solved is None or e < solved),
+                   default=None)
+        below = [(wall, "infeasible")] if wall is not None else []
+        if solved is not None:
+            below += [(e, "failed") for e in failures if e < solved]
+            if wall is None and last[0] > tightest:
+                below = []             # still room to step tighter
+        tight = max(below, default=(None, None))
+        if solved is not None:
+            return (*tight, solved, "miss")
+        above = [e for e in failures if wall is not None and e > wall]
+        return (*tight, *((min(above), "failed") if above else (None, None)))
+
+    def _next() -> float | None:
+        """The next value to solve, or None when nothing is left to try."""
+        tight, _, loose, loose_is = _bracket()
+        if tight is not None and loose is not None:
+            if loose <= tight * (1.0 + tolerance):
+                return None
+            return math.sqrt(tight * loose)
+        if tight is not None:
+            # A pass or an infeasible value with nothing looser known: the
+            # loosest value says whether any standard is needed at all.
+            return loosest if tight < loosest else None
+        if last is None:
+            return eps
+        if first_step is not None and solves == 0:
+            return first_step
+        e, row = last
+        nxt = max(_tighten(e, row["ens_mwh"], row["cap_mwh"]), tightest)
+        return nxt if nxt < e else None
+
     verdict: str | None = None
-    met_eps: float | None = None
-    met_hash = None
-    miss_eps: float | None = None
 
-    while True:
+    def _take(e: float) -> str:
+        nonlocal last
+        row, kind, edge = _iterate(e)
+        bucket = {"met": hits, "infeasible": walls, "failed": failures,
+                  "miss": misses, "not_confident": misses}.get(kind)
+        if bucket is misses:
+            # At the tightest value or below, the edge would stand in for the
+            # one solve that proves the target out of reach.
+            bucket.append(edge if edge > tightest else e)
+        elif bucket is not None:
+            bucket.append(e)
+        if last is None or e < last[0]:
+            last = (e, row)
+        return kind
+
+    start_row = None
+    if start is not None and not _aborted():
+        starting = True
+        if _take(start) == "error":
+            verdict = "failed"
+        starting = False
+        start_row = last[1]
+        if verdict is None and not hits and after_start is not None:
+            first_step = min(max(float(after_start()), tightest), loosest)
+
+    while verdict is None:
         if _aborted():
             verdict = "aborted"
             break
         if solves >= budget:
             break
-        row, kind, plan_hash = _iterate(eps)
-
-        if kind == "error":
+        nxt = _next()
+        if nxt is None:
+            break
+        if _take(nxt) == "error":
             verdict = "failed"
-            break
-        if kind == "infeasible":
-            # Nested feasibility: every tighter ε is infeasible too. No met
-            # iterate can exist here (one would have left this loop), so the
-            # standard is out of reach for this network.
-            verdict = "unreachable"
-            break
-        if kind == "met":
-            met_eps, met_hash = eps, plan_hash
-            break
-        if kind == "failed":
-            # Not monotone in ε and carries no ens/cap to inform a step.
-            nxt = _tighten(eps, None, None)
-            if nxt >= eps:
-                # Already at the backstop with nothing solved and nothing
-                # proven: the search space is spent, but a time limit is not a
-                # proof of unreachability, so this is "stopped without an
-                # answer", not "no plan exists".
-                break
-            eps = nxt
-            continue
-
-        # A miss, or a not-confident estimate: the loop keeps searching on
-        # both (GK A (25)), since a tighter cap is what buys a pass. Where a
-        # miss would stop as unreachable, the verdict below turns a held
-        # not-confident iterate into "not_confident".
-        miss_eps = eps
-        if row["cap_mwh"] is not None and row["cap_mwh"] < ENERGY_FLOOR_MWH:
-            # The constrained plan already equals the zero-shed plan.
-            verdict = "unreachable"
-            break
-        nxt = _tighten(eps, row["ens_mwh"], row["cap_mwh"])
-        if nxt >= eps:
-            # The hard ε backstop, reached with a miss: nothing tighter is
-            # allowed to be tried, so the standard is out of reach here too.
-            verdict = "unreachable"
-            break
-        eps = nxt
-
-    # ── refinement (plan [S4]) ────────────────────────────────────────────
-    # Bisect log-ε between the tightest evaluated MISS and the loosest MET.
-    # The bracket is infeasibility-free by the same nesting [S1]. A met
-    # ITERATE 0 has no miss endpoint and therefore no bracket — the cheap case
-    # stops at one solve, which is the whole point of it.
-    while verdict is None and met_eps is not None and miss_eps is not None:
-        if _aborted():
-            verdict = "aborted"
-            break
-        if solves >= budget:
-            break
-        if not miss_eps > met_eps * (1.0 + 1e-9):
-            break
-        mid = math.sqrt(met_eps * miss_eps)
-        if not (met_eps < mid < miss_eps):
-            # The bracket has collapsed to float resolution; another solve
-            # would re-solve an endpoint.
-            break
-        if _would_re_solve(mid, met_eps):
-            # A CLAMPED lever (the margin loop's fleet ceiling) maps a whole
-            # range of coordinates onto one value, so the midpoint would hand
-            # the solver the met endpoint's own standard: same LP, same plan,
-            # same MC. The hash check below already stops there — but only
-            # after paying the solve, which is the whole cost this test
-            # removes (IEEE 39-bus review, F5).
-            #
-            # And unlike the plateau case, there is nothing to win by paying
-            # it: a plateau midpoint is a genuinely LOOSER standard that
-            # happens to buy the same plan, and taking it as `final` reports
-            # more headroom for the same cost. Here both coordinates solve
-            # the SAME value, so the looser-looking one is an artefact of the
-            # coordinate, not headroom — reporting it would name a standard
-            # the study never solved.
-            break
-        row, kind, plan_hash = _iterate(mid)
-        if kind == "error":
-            verdict = "failed"
-            break
-        if kind in ("infeasible", "failed"):
-            # Neither half of the bracket is now trustworthy and the answer in
-            # hand is already valid; stop rather than guess a direction.
-            break
-        if kind == "met":
-            if plan_hash is not None and plan_hash == met_hash:
-                # The met endpoint is already the loosest cap producing this
-                # plan, so no further solve can lower the cost.
-                break
-            met_eps, met_hash = mid, plan_hash
-        else:
-            # a miss or a not-confident estimate: both sit on the loose side
-            miss_eps = mid
 
     # ── the verdict ───────────────────────────────────────────────────────
-    verified = [r for r in iterations
-                if r["mc"] is not None and r["mc"]["goal"]["verdict"] == "pass"]
+    rows = ([start_row] if start_row is not None else []) + iterations
+
+    def _rows(word: str) -> list[dict]:
+        return [r for r in rows
+                if r["mc"] is not None and r["mc"]["goal"]["verdict"] == word]
+
+    def _cheapest(among: list[dict]) -> dict | None:
+        best = min(among, default=None, key=lambda r: (
+            r["cost_eur"] if r["cost_eur"] is not None else math.inf,
+            -r["eps_permyriad"]))
+        plan = hash_of.get(id(best)) if best is not None else None
+        if plan is None:
+            return best
+        # One plan is one cost, whatever the solver's rounding: its loosest
+        # row names it.
+        return max((r for r in among if hash_of.get(id(r)) == plan),
+                   key=lambda r: r["eps_permyriad"])
+
+    final = _cheapest(_rows("pass"))
     # Adequacy loops 04 (D4): the cheapest not-confident iterate is reported
     # as `nearest`, never as `final`: it is not the met plan.
-    unsure = [r for r in iterations if r["mc"] is not None
-              and r["mc"]["goal"]["verdict"] == "not_confident"]
-    final = min(
-        verified,
-        key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
-                       else math.inf, -r["eps_permyriad"]),
-    ) if verified else None
-
+    unsure = _cheapest(_rows("not_confident"))
+    tight, tight_is, loose, loose_is = _bracket()
+    proof = None
+    if final is None and verdict is None and not failures:
+        if loose_is == "miss" and min(r["eps_permyriad"] for r in rows
+                                      ) <= tightest:
+            proof = "tightest_missed"
+        elif loose_is == "miss" and tight_is == "infeasible" \
+                and loose <= tight * (1.0 + tolerance):
+            proof = "bracket_closed"
+        elif loose is None and tight_is == "infeasible" and tight >= loosest:
+            proof = "none_feasible"
     if verdict is None:
         # See the module docstring, adjudication 2.
-        verdict = "met" if final is not None else "budget_exhausted"
-    if final is None and unsure and verdict in ("budget_exhausted", "unreachable"):
+        verdict = ("met" if final is not None
+                   else "unreachable" if proof else "budget_exhausted")
+    if final is None and unsure is not None \
+            and verdict in ("budget_exhausted", "unreachable"):
         # A plan at or below the goal exists but more draws, not more
         # solves, would settle it: neither "unreachable" nor a spent budget.
         verdict = "not_confident"
-    nearest = min(
-        unsure,
-        key=lambda r: (r["cost_eur"] if r["cost_eur"] is not None
-                       else math.inf, -r["eps_permyriad"]),
-    ) if verdict == "not_confident" else None
+    if final is not None and final["eps_permyriad"] != tight:
+        # A dearer, looser pass (LOLE or an integer plan's cost is not
+        # monotone): the bracket is not around the answer.
+        tight = tight_is = loose = loose_is = None
 
     return {
         "status": verdict,
         "iterations": iterations,
+        "start": start_row,
         "final": final,
-        "nearest": nearest,
+        "nearest": unsure if verdict == "not_confident" else None,
         # Reported, never iterated for: the interval's width is a DRAWS
         # decision, and tightening the cap to buy confidence spends solves on
         # a question more draws answer (plan §1, the stopping band).
@@ -574,6 +579,10 @@ def run_coupling_loop(solve_at, evaluate, *, target_lole_h: float, eps0: float,
                           and final["mc"]["goal"]["confident"]),
         "eps_star": final["eps_permyriad"] if final is not None else None,
         "solves_used": solves,
+        "proof": proof if verdict == "unreachable" else None,
+        "bracket": None if tight is None and loose is None else {
+            "tight": tight, "tight_outcome": tight_is,
+            "loose": loose, "loose_outcome": loose_is},
     }
 
 
