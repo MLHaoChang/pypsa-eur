@@ -1049,28 +1049,26 @@ def _dtc(rows, status="ok"):
     return {"status": status, "note": None, "payload": {"contingencies": rows}}
 
 
-def test_critical_served_sums_each_contingency_with_its_name(hub, monkeypatch):
-    _eh(
-        monkeypatch,
-        _dtc(
-            [
-                {
-                    "contingency": "subsea_tie",
-                    "status": "ok",
-                    "critical_unserved_mwh": 1.5,
-                },
-                {
-                    "contingency": "tie_2",
-                    "status": "optimal",
-                    "critical_unserved_mwh": 0.25,
-                },
-            ]
-        ),
-    )
+def test_critical_served_reads_the_loss_of_every_connection_alone(hub, monkeypatch):
+    def rows(first):
+        return [
+            {"contingency": name, "kind": kind, "status": "ok", "critical_unserved_mwh": mwh}
+            for name, kind, mwh in (
+                ("the whole grid connection", first, 1.5),
+                ("subsea_tie", "connection", 0.25),
+                ("tie_2", "connection", 0.0),
+            )
+        ]  # fmt: skip
+
+    _eh(monkeypatch, _dtc(rows("grid_loss")))
     g = _gate(hub, "mg.island.critical_served", op="le", value=0.0)
-    assert g["facts"][0]["value"] == 1.75 and g["facts"][0]["unit"] == "MWh"
+    assert g["facts"][0]["value"] == 1.5 and g["facts"][0]["unit"] == "MWh"
     assert g["verdict"] == "fail"
-    assert g["facts"][0]["detail"] == ["subsea_tie: 1.5 MWh", "tie_2: 0.25 MWh"]
+    assert g["facts"][0]["detail"] == ["the whole grid connection: 1.5 MWh"]
+    # one connection lost at a time is no island: no evidence, whatever it left unserved
+    _eh(monkeypatch, _dtc(rows("connection")))
+    g = _gate(hub, "mg.island.critical_served", op="le", value=0.0)
+    assert (g["verdict"], g["facts"][0]["value"]) == ("not_evaluated", "partial")
 
 
 @pytest.mark.parametrize(
@@ -1091,7 +1089,12 @@ def test_critical_served_sums_each_contingency_with_its_name(hub, monkeypatch):
 def test_critical_served_is_no_evidence_unless_every_contingency_solved(
     hub, monkeypatch, case, state
 ):
-    row = {"contingency": "subsea_tie", "status": "ok", "critical_unserved_mwh": 0.0}
+    row = {
+        "contingency": "subsea_tie",
+        "kind": "grid_loss",
+        "status": "ok",
+        "critical_unserved_mwh": 0.0,
+    }
     section = _dtc([row])
     if case == "skipped":
         section = {
@@ -1147,6 +1150,7 @@ def test_critical_served_reads_energy_weighted_by_the_snapshot_weightings(
             [
                 {
                     "contingency": "subsea_tie",
+                    "kind": "grid_loss",
                     "status": "ok",
                     "critical_unserved_mwh": mwh,
                 }

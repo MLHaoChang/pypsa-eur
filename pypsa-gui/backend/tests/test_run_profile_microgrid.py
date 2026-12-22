@@ -1192,7 +1192,7 @@ def test_a_stress_that_covered_only_some_contingencies_is_never_read(hub, monkey
             and result["facts"][0]["value"] == "partial"
         ), result
         assert run_gates.passed([result]) is False
-    full = rows + _stress_rows("tie_2")
+    full = _stress_rows(GRID_LOSS, "subsea_tie", "tie_2")
     MG._eh(
         monkeypatch, {"status": "ok", "note": None, "payload": {"contingencies": full}}
     )
