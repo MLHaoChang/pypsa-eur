@@ -4,7 +4,7 @@
 # Throwaway: failures of wind and solar beside the shared fuel store in the microgrid's worked example of ../spec.md, no load flow.
 # The store takes out every diesel at once: library fuel_storage_onsite, 0.05 failures a year, 24 h (judgement).
 # So rare that plain draws hardly see it: the rate is raised K times and the mean difference to the same draws without
-# it is divided by K. Batteries start every week full, as everywhere in P0.
+# it is divided by the ratio of the unavailabilities (K 40: 39.8). Batteries start every week full, as everywhere in P0.
 # Run on claude/integrated-design-p0 @e8eef065 from pypsa-gui/backend: PYTHONPATH=.:../.. python <this> <args>
 # argv: batches of 20,000 draws, diesels of 3 MW, batteries of 3 MW, second feeder 0|1, K, share of time out and hours per
 # failure of the wind turbines (6 MW, all at once), the same of the solar plant (12 MW, all at once)
@@ -31,6 +31,6 @@ di=set(n.generators.index[n.generators.carrier=='diesel'])
 mem=tuple(i for i,u in enumerate(fl.inputs.units) if any(u.name==x or u.name.startswith(x+' ') or u.name.startswith(x+'#') for x in di))
 u=0.05*K*24/8760; ev=SharedEvent('fuel',u/(1+u),24.,mem)
 def run(cc,k): return mc.simulate(dataclasses.replace(fl.inputs,pockets=(),common_cause=cc),draws=fl.draws,seed=np.random.SeedSequence(0,spawn_key=(k,)))[0]/fl.years
-d=np.concatenate([run((ev,),k)-run((),k) for k in range(B)])/K; m,se=d.mean(),d.std(ddof=1)/d.size**.5
+d=np.concatenate([run((ev,),k)-run((),k) for k in range(B)])/((u/(1+u))/(u/K/(1+u/K))); m,se=d.mean(),d.std(ddof=1)/d.size**.5
 hi=1.96*(((base.high-base.mean)/1.96)**2+se**2)**.5; lo=1.96*(((base.mean-base.low)/1.96)**2+se**2)**.5
 print(f'wind {sys.argv[6:8]} solar {sys.argv[8:10]} diesels +{NG} batteries +{NB} feeders {F+1} draws {fl.draws*B} K {K:g} units hit {[fl.inputs.units[i].name for i in mem]}: without {base.mean:.2f} [{base.low:.2f} {base.high:.2f}] | fuel store adds {m:.3f} +- {1.96*se:.3f} | total {base.mean+m:.2f} [{base.mean+m-lo:.2f} {base.mean+m+hi:.2f}] | {time.time()-t:.0f} s')

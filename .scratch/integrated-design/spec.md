@@ -62,7 +62,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 
 - Scope: today's certificate, feeders to critical loads included. The energy-cap search's "met" is never the verdict.
 - **Goal reached:** the whole range is within the goal, unchecked and not-judged hours included, and nothing is held back. Stored common causes or maintenance windows that were not counted hold it back.
-- **No "reached" with a unit without failure data,** on every site and however small the unit (as P0's records have it): the figure reads "not decided", or "not reached" where that is certain, and the page names the unit. So no shipped template reads "reached" until issue 30 has the data. Later, as a change of its own, "reached" is allowed when the goal is still reached with every such unit always out. By that test the data centre with four generators passes (0.04) and the microgrid with one diesel does not (11.7 (11.0 to 12.3) without wind and solar); two diesels and a second feeder do (1.5).
+- **No "reached" with a unit without failure data,** on every site and however small the unit (as P0's records have it): the figure reads "not decided", or "not reached" where that is certain, and the page names the unit. So no shipped template reads "reached" until issue 30 has the data. Later, as a change of its own, "reached" is allowed when the goal is still reached with every such unit always out. GK A2 (14) agrees, for hours and energy and only with at most one battery: with two or more it is no upper bound, because the fullest battery serves first, so the figure stays "not decided". The number of outages is not covered. For "Validated" the load flow must have judged the states with the unit out. By that test the data centre with four generators passes (0.04) and the microgrid with one diesel does not (11.7 (11.0 to 12.3) without wind and solar); two diesels and a second feeder do (1.5).
 - **Hours with the grid out, electrical model there, no island data** (ISLAND-DATA-2): they raise the upper end of the range, as every state that cannot be judged. It comes from a second count per draw, in which an hour is short if it is short or the grid is out. The goal can then stay "not decided", and the page offers to enter the data. Without an electrical model at all, REL-NET-NOMODEL-1 holds: today's figure with a note, never "validated".
 - Every figure is per year and per period, never the sum over the years a period stands for.
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
@@ -106,37 +106,37 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 ### Data centre, goal 3 h/yr
 
-60,000 to 160,000 draws of one week (`repro/example_grid_connection.py`). Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW and 4 hours at EUR 4.87 million (from its parts, issue 06). Two published figures carry the result, both without a spare transformer:
+100,000 draws of one week (`repro/example_grid_connection.py`). Generators of 10 MW at EUR 5.8 million each, batteries of 5 MW and 4 hours at EUR 4.87 million (from its parts, issue 06). Two published figures carry the result, both without a spare transformer:
 
 - **Site transformer** (OUTAGE-DATA-2): one failure in 65 years, 1,178.5 h to repair: 18.1 h/yr.
 - **Grid connection** (OUTAGE-DATA-4, owner): one 110 kV breaker (one failure in 48 years, 15 h) plus one transformer as above: 18.4 h/yr, drawn as one unit with a mean repair of 509 h. The line or cable is not counted. Before it was 0.2 % and 12 h without a source: almost the same hours (17.5), but in short outages.
 
 | Units added | Investment without the transformer | One transformer | Two transformers |
 |---|---|---|---|
-| none (baseline) | 0 | 35.0 (34.7 to 35.2) h/yr | 16.9 (16.7 to 17.2) |
-| 1 generator | EUR 5.8 million | 20.5 (20.4 to 20.5) | **2.4 (2.4 to 2.5)** |
-| 1 generator, 1 battery | EUR 10.7 million | 20.4 (20.2 to 20.6) | 2.4 (2.3 to 2.4) |
-| 2 generators | EUR 11.6 million | 18.3 (18.2 to 18.4) | 0.3 (0.2 to 0.3) |
-| 1 generator, 2 batteries | EUR 15.5 million | 20.0 (19.8 to 20.1) | 1.9 (1.8 to 2.0) |
-| 3 generators | EUR 17.4 million | 18.1 (18.1 to 18.2) | 0.05 (0.05 to 0.06) |
+| none (baseline) | 0 | 36.6 (36.2 to 37.0) h/yr | 18.3 (17.9 to 18.7) |
+| 1 generator | EUR 5.8 million | 20.7 (20.6 to 20.8) | **2.7 (2.6 to 2.8)** |
+| 1 generator, 1 battery | EUR 10.7 million | 20.6 (20.5 to 20.7) | 2.5 (2.5 to 2.6) |
+| 2 generators | EUR 11.6 million | 18.3 (18.2 to 18.4) | 0.28 (0.26 to 0.30) |
+| 1 generator, 2 batteries | EUR 15.5 million | 20.1 (20.0 to 20.2) | 2.1 (2.0 to 2.1) |
+| 3 generators | EUR 17.4 million | 18.1 (18.0 to 18.2) | 0.06 (0.05 to 0.06) |
 
-By hand, two transformers: one of five generators is out 14.1 % of the time, so 0.141 x 18.4 = 2.6 at most for one added generator; two of six 1.25 %, so 0.27 for two.
+By hand, two transformers: one of five generators is out 14.1 % of the time, so 0.141 x 18.4 = 2.6 for one added generator, plus 0.04 with the connection up; two of six 1.25 %, so 0.27 for two.
 
 - **The goal needs a second transformer.** With one, its own 18.1 h/yr are more than the goal, whatever else is added. The transformer with its two bays costs about EUR 1.76 million (assumed, `cost-path.md`; today's price may be higher). It is in every set that reaches the goal, so it changes the sum, not the choice.
 - **Cheapest set: a second transformer and one generator,** about EUR 7.6 million, as before the new data.
-- **Batteries are worth less than before:** the outage of the connection now lasts weeks, a battery four hours. Two batteries beside one generator give 1.9 instead of 1.3.
-- **The outage is rare and long, so plain draws are weak:** 100,000 of them give 2.5 (2.0 to 3.0) for one generator, not decided. The table raises the rate of the connection 40 times and divides the difference by 40; 20 times gives the same within the range. The engine needs the two groups of issue 01, condition 5, for the grid connection too.
+- **Batteries are worth less than before:** the outage of the connection now lasts weeks, a battery four hours. Two batteries beside one generator give 2.1 instead of 1.3.
+- **The outage is rare and long, so plain draws are weak:** 100,000 of them give 2.5 (2.0 to 3.0) for one generator, not decided. The table raises the rate of the connection 40 times and divides the difference by 36.97, the ratio of the unavailabilities (GK A2; dividing by 40, as before 22 December 15:40Z, gave 8 % too little); 20 times, ratio 19.23, agrees: 2.6 (2.5 to 2.7). The engine needs the two groups of issue 01, condition 5, for the grid connection too.
 - **The rooftop solar has no failure data.** With it always out, four generators still give 0.04.
 - **Switchgear faults are not in the table and turn the choice.** Library value 0.0036 failures a year, 83 h, assumed, so 0.30 h/yr each; simulated 0.29 and 0.60 for one and two that every supply path shares (`repro/example_switchgear.py`). Added to the table:
 
   | Units added, with a second transformer | Without switchgear faults | One shared (site board) | Two shared |
   |---|---|---|---|
-  | 1 generator, EUR 5.8 million | 2.4 | 2.7 | **3.0 (2.9 to 3.1)** |
-  | 1 generator, 1 battery, EUR 10.7 million | 2.4 | 2.7 | 3.0 (2.9 to 3.1) |
+  | 1 generator, EUR 5.8 million | 2.7 | 2.96 (2.87 to 3.04) | **3.3 (3.2 to 3.4)** |
+  | 1 generator, 1 battery, EUR 10.7 million | 2.5 | 2.8 | 3.1 (3.1 to 3.2) |
   | 2 generators, EUR 11.6 million | 0.3 | 0.6 | **0.9 (0.8 to 0.9)** |
-  | 1 generator, 2 batteries, EUR 15.5 million | 1.9 | 2.2 | 2.5 (2.4 to 2.6) |
+  | 1 generator, 2 batteries, EUR 15.5 million | 2.1 | 2.3 | 2.7 (2.6 to 2.7) |
 
-  With two shared switchgears, two generators reach the goal. One generator, with or without one battery, lies right at it and is not decided. So the answer would be two generators, "not settled", with both cheaper sets named. More units lower none of the switchgears' share. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated), and one generator misses the goal clearly. The number comes from the campus file (issue 07, condition 4).
+  With two shared switchgears, two generators are the cheapest set that reaches the goal; one generator misses it, with or without one battery. With one shared switchgear, one generator lies right at the goal and is not decided. More units lower none of the switchgears' share. The example counts one breaker per switchgear. A board has several: with four breakers whose fault takes out the whole board, that board alone adds about 1.2 h/yr (4 x 0.30, calculated). The number comes from the campus file (issue 07, condition 4).
 - **The battery at the grid connection (BATTERY-RELIEF-2) changed nothing here** with the old data (`repro/example_battery_held.py`): a shortfall with the connection up needs at least four of the five generators out. Not run again.
 - **The two transformers are drawn independently.** One event that takes both is not counted and is named.
 - **The project's island rule** asks for at least 4 such generators if generators alone meet it (P0's finding): EUR 23.3 million plus the transformer. With two transformers that set has 0.04 (0.04 to 0.05) h/yr, and 0.6 (0.5 to 0.7) with two shared switchgears (20,000 draws, no load flow). The page shows that answer first and the cheaper set beside it.

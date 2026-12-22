@@ -20,13 +20,14 @@ Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 4. Every offered set is simulated. Offered: generators, batteries, a second site transformer (price assumed).
 5. Draws: "20 times the draws" is withdrawn. GK A2 (9), GO with these conditions:
    - Five looks of 20,000 draws, fixed beforehand; only undecided sets go on; 0.5 % one-sided each. The chosen set is confirmed on about 320,000 fresh draws at one-sided 2.5 %. Still open: "not decided".
-   - The exact share of a transformer or feeder as built (@e8eef065) is right only where nothing stands behind it: it cuts the mean at 0, and with a generator behind a rare feeder 300 seeds gave 0.42 on average for an exact 0.10 h/yr. Instead draw weeks with and without that outage as two groups, each with its exact probability. The grid connection needs the same since OUTAGE-DATA-4 (0.0362 failures a year, 509 h on average): 100,000 plain draws leave the data centre's one generator at 2.5 (2.0 to 3.0), not decided; with the rate raised 40 times it is 2.4 (2.4 to 2.5).
+   - The exact share of a transformer or feeder as built (@e8eef065) is right only where nothing stands behind it: it cuts the mean at 0, and with a generator behind a rare feeder 300 seeds gave 0.42 on average for an exact 0.10 h/yr. Instead draw weeks with and without that outage as two groups, each with its exact probability. The grid connection needs the same since OUTAGE-DATA-4 (0.0362 failures a year, 509 h on average): 100,000 plain draws leave the data centre's one generator at 2.5 (2.0 to 3.0), not decided; with the rate raised 40 times it is 2.7 (2.6 to 2.8). That is a check only (GK A2): same repair times and draws, the run without the outage taken off first, divided by the ratio of the unavailabilities (36.97, not 40), and a second factor that agrees. The two groups stay the way for the product.
    - Range: today's formula is too narrow with few shortfall draws. Use the gamma interval for weighted sums (Fay and Feuer 1997). Under 10 such draws, one event counts as the whole horizon for the upper end.
 6. The island rule limits the search; the cheapest set without it is shown.
 7. Always "Not validated": no load flow of the outage states.
 8. Both transformers use the same sourced row for units above 10 MVA (OUTAGE-DATA-2).
 9. Named as not counted: busbar and switchgear faults, with the sentence that they can turn the choice near the goal.
 10. The number of outages (`outage_frequency`) is defined in the records as issue 04, condition 5: an outage already running when a modelled week starts is no event. P0 stores that figure only as "not judged".
+11. **A unit that cannot supply in the run does not count as "without failure data":** zero availability in every step, or reachable only through such a link, tested from the network, not by name. In `Baseline.no_outage_data`, P0's second PR; test case the microgrid's sea cable and mainland supply.
 
 ## Tests, each with a mutant that fails it
 

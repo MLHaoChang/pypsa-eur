@@ -31,6 +31,6 @@ for k in range(B): a=run((it,),k); d1.append(run((it,site),k)-a); d2.append(run(
 print(f'generators {NG} batteries {NB} draws {fl.draws*B}: without {base.mean:.2f} [{base.low:.2f} {base.high:.2f}]',end='')
 se0=(base.high-base.mean)/1.96
 for name,d in(('SITE',d1),('SITE+IT',d2)):
-    d=np.concatenate(d)/K; m,se=d.mean(),d.std(ddof=1)/d.size**.5; s=1.96*(se0**2+se**2)**.5
+    d=np.concatenate(d)/((u/(1+u))/(u/K/(1+u/K))); m,se=d.mean(),d.std(ddof=1)/d.size**.5; s=1.96*(se0**2+se**2)**.5
     print(f' | {name} adds {m:.3f} +- {1.96*se:.3f}, total {base.mean+m:.2f} [{base.mean+m-s:.2f} {base.mean+m+s:.2f}]',end='')
 print(f' | 0.0036x83 = {0.0036*83:.3f} per switchgear | {time.time()-t:.0f} s')

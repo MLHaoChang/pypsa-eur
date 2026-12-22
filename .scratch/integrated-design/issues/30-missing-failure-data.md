@@ -27,7 +27,7 @@ Read by building all nine on `claude/sourced-outage-data` @b91c5a4e; the grid co
 
 | Template | Units without any failure data | What brings them | After that |
 |---|---|---|---|
-| Data centre | rooftop solar 4 MW | this issue; value read | as shipped "not reached" already now (35 h/yr against 3); the design found can be decided |
+| Data centre | rooftop solar 4 MW | this issue; value read | as shipped "not reached" already now (37 h/yr against 3); the design found can be decided |
 | Data centre, staged | the same | the same | the same |
 | Microgrid | wind 6 MW, solar 12 MW | this issue; values read | as shipped "not reached" for the whole site (7.4 h/yr); one diesel can be decided, see below |
 | Microgrid, staged | the same, and new wind and solar of each year | the same | the same |
