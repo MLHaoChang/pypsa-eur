@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import json
+import pathlib
 import zipfile
 
 import openpyxl
@@ -134,3 +135,51 @@ def test_a_run_from_before_the_island_record_gives_that_reason_everywhere(
     assert (
         _said(client, tmp_path, "netcdf") == f"Out of date: {runs.ISLAND_UNRECORDED}."
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("island_config.json", '{"requirements": {"genset_redundancy_n": 2}}'),
+        (
+            "island_cuts.json",
+            '{"cuts": [{"period": 2027, "hour": 5, "kind": "headroom_up", "required": 0.02}], "trials": []}',
+        ),
+        ("campus_electrical/campus_input.yaml", "campus: {f_hz: 60.0}"),
+    ],
+)
+def test_page_and_file_see_an_edit_of_each_island_input(
+    client,
+    site,  # noqa: F811
+    session_ctx,
+    tmp_path,
+    name,
+    text,
+):
+    """The page polls a cached fingerprint, so each file the island rows read must move its key."""
+    from services import workflow_tools
+    from services.provenance_graph import runs
+    from tests.test_pg13_edit_keeps_run import _flow
+
+    project = _solved_site(client, site, "exports_island_edit")
+    ctx = session_ctx(client)
+    ctx.solver_state["solver_config"] = dataclasses.replace(
+        ctx.solver_state["solver_config"], island_constraints=True
+    )
+    solved = workflow_tools._walk_digests(ctx, (False, True))
+    ctx.network.meta[runs._SOLVED] = solved[False]
+    ctx.network.meta[runs._SOLVED_EXACT] = solved[True]
+
+    def seen():
+        results = next(
+            s for s in _flow(client, project)["sections"] if s["section"] == "results"
+        )
+        return results["freshness_by_kind"]["optimisation"], _said(
+            client, tmp_path, "netcdf"
+        )
+
+    assert seen() == ("fresh", None)
+    path = pathlib.Path(ctx.storage_dir) / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    assert seen() == ("stale", OUT_OF_DATE_TEXT)
