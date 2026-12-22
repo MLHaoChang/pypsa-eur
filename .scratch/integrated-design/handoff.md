@@ -47,7 +47,7 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 ## Packages: ready or waiting
 
 - **In work:** P0, P12, switch data, pages, G, island loop fix, sourced failure data, grid checks (24, 23, 26, 25, 28, then 27).
-- **29 has its builder,** session_01G7qCukNfgbpLViZtNFjtfW.
+- **29 has its builder,** session_01G7qCunbuj3aoHfcwA1fjEf.
 - **Ready next:** 30 once OUTAGE-DATA-3 is in review. It does not need P0.
 - **Not ready:** P1, P5, P7 (P0 merged; P5 also G4), P2 (P2a, G4), P2a and P3 (E4 fixes on master), P8 (G3, #3059), T1 (P0's fields, 09, island loop).
 
