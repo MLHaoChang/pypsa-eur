@@ -119,7 +119,7 @@ def test_only_unfinished_outputs_in_the_folder_are_removed(job):
     incomplete = job / ".snakemake/incomplete"
     incomplete.mkdir(parents=True)
     (job / "other.csv").write_text("x")
-    for output in ["data/v1/late.csv", "other.csv", "data/../other.csv"]:
+    for output in ["data/v1/late.csv", "other.csv"]:
         (incomplete / urlsafe_b64encode(output.encode()).decode()).touch()
     (job / "data/v1/late.csv").write_text("x")
     assert key(job) == PARTIAL
@@ -129,6 +129,18 @@ def test_only_unfinished_outputs_in_the_folder_are_removed(job):
     (job / "data/v1/new.csv").unlink()
     (job / "data/v1/late.csv").write_text("x")
     assert key(job) == ""  # the only new file was unfinished
+
+
+@pytest.mark.parametrize("output", ["{job}/data/v1/new.csv", "x/../data/v1/new.csv"])
+def test_nothing_is_saved_when_an_unfinished_path_cannot_be_matched(job, output):
+    incomplete = job / ".snakemake/incomplete"
+    incomplete.mkdir(parents=True)
+    entry = urlsafe_b64encode(output.format(job=job).encode()).decode()
+    path = incomplete.joinpath(*(["@" + entry[:200], entry[200:]] if entry[200:] else [entry]))
+    path.parent.mkdir(exist_ok=True)
+    path.touch()
+    assert key(job) == ""
+    assert files(job / "data") == {"old.csv", "new.csv"}
 
 
 def step(**want):

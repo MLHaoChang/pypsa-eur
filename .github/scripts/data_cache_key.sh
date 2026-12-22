@@ -13,7 +13,9 @@
 # them again. <marker file> was written after the folder was restored. Nothing is saved:
 #
 # - when <key> itself was restored, or an older folder: old data never gets a new key;
-# - after a failed job that downloaded nothing new.
+# - after a failed job that downloaded nothing new;
+# - after a failed job with an unfinished output that is listed by an absolute path or
+#   one with "..", as this script cannot tell whether it is in <folder>.
 #
 # A failed job may leave half-written files. Snakemake lists the outputs of every job that
 # it did not see finish in .snakemake/incomplete, so this script first DELETES those in
@@ -34,7 +36,8 @@ elif [[ $status == failure && -d $folder ]]; then
     while IFS= read -r entry; do
       [[ -n $entry ]] || continue
       output=$(printf %s "${entry#./}" | tr -d '@/' | tr '_-' '/+' | base64 --decode)
-      [[ $output == "$folder"/* && /$output/ != */../* ]] || continue
+      [[ $output != /* && /$output/ != */../* ]] || exit 0 # it may be in <folder>
+      [[ $output == "$folder"/* ]] || continue
       rm -rf -- "$output"
     done <<<"$entries"
   fi
