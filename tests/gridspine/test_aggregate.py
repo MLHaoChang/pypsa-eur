@@ -1260,9 +1260,7 @@ def test_a_battery_that_takes_over_without_a_gap_is_aggregated_and_the_loss_is_n
     from tests.gridspine.test_island_schema import gfm_bess
 
     spec = plant()
-    inside = next(
-        u for u, x in spec["campus"]["units"].items() if x["kind"] == "bess"
-    )
+    inside = next(u for u, x in spec["campus"]["units"].items() if x["kind"] == "bess")
     outside = {**copy.deepcopy(spec["campus"]["units"][inside]), "bus": "COL"}
     spec["campus"]["units"]["BESS_ROOT"] = outside
     for u in (inside, "BESS_ROOT"):

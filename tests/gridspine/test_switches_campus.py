@@ -26,7 +26,6 @@ from gridspine.drivers import campus_study as cs
 from gridspine.ingest import campus as ingest
 from gridspine.ingest.aggregate import aggregate, freeze
 from gridspine.ingest.campus import build_campus, load_campus
-from gridspine.ranking import campus as ranking
 from gridspine.schema import switches as S
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_invest import select_assets
@@ -110,7 +109,6 @@ ENTRIES = {
     "aggregate": lambda s, d: aggregate(s),
     "freeze": lambda s, d: freeze(s, {}),
     "freeze, detailed only": lambda s, d: freeze(s, {}, aggregated=False),
-    "ranking": lambda s, d: ranking._downstream(s),
 }
 
 
@@ -197,6 +195,7 @@ def test_the_gate_leaves_a_file_that_is_no_campus_to_its_reader(spec):
 
 GATE = "calls the gate, itself or through build_campus"
 BUILT = "takes a net or a built campus; the gate refuses to build one with switches"
+CALLER = "takes a description that its only caller, campus_study, read through the gate"
 GRID = "reads the grid's model or a results file, never a campus file"
 DRAFT = "writes a campus file and reads none"
 LIBRARY = "names the kinds of the equipment library"
@@ -221,7 +220,7 @@ HOW = {
     "gridspine/ingest/psse_import.py": GRID,
     "gridspine/producers/campus.py": DRAFT,
     "gridspine/producers/pypsa_nodal.py": GRID,
-    "gridspine/ranking/campus.py": GATE,
+    "gridspine/ranking/campus.py": CALLER,
     "gridspine/readback/results.py": GRID,
     "gridspine/static/cable_r.py": BUILT,
     "gridspine/static/campus_compliance.py": BUILT,
@@ -364,10 +363,20 @@ def test_the_table_says_what_the_modules_do():
         assert calls == (how == GATE), module
 
 
+def test_only_the_study_calls_the_ranking_of_a_campus():
+    callers = {
+        module
+        for folder in ("gridspine", "pypsa-gui/backend")
+        for module, tree in _modules(folder, "campus_metrics")
+        if _calls(tree, "campus_metrics")
+    }
+    assert callers == {"gridspine/drivers/campus_study.py"}
+
+
 def test_every_function_that_reads_them_from_a_campus_file_is_listed():
     found = {}
     for module, how in HOW.items():
-        if how in (GATE, BUILT):
+        if how in (GATE, BUILT, CALLER):
             names = _raw_readers(ast.parse((ROOT / module).read_text()))
             if names:
                 found[module] = names

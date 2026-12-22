@@ -26,6 +26,7 @@ Code, tests and glossary (`gridspine/GLOSSARY.md`) done. Every study and the sav
 For 2b:
 
 - Once a file with switches saves, "Draft again" ends (UX (65)): "... Copy them, take them out of the file and save it, select “Draft again”, then add them back."
+- `ranking/campus.py` has no gate of its own: `test_the_campus_ranking_stays_engine_free` fixes what it may import, and `gridspine.schema.switches` is not on that list. Its only caller reads through the gate (a test holds that). Before `campus_study` joins `SWITCH_READERS`, ask GK: widen that list by this one engine-free module, or refuse in `rank_campus`.
 - `with_position` takes no transformer or cable out of service; the caller does.
 - When a module joins `SWITCH_READERS`, a campus with switches can reach functions that take a built campus. Those that are not on the list must refuse it too; the gate reads a description today, so it needs a form for a built campus.
 - `pandapower.topology.unsupplied_buses(net)` is a candidate for dead buses from the topology (S5); not tried.
@@ -35,3 +36,4 @@ For 2b:
 
 - Planning lead (3), session_01G7qCujLQEB3Fe12NXfvBLA: the three load and battery fields are in slice 2, no default. Text to follow: `03-switching.md` @1365fa52f83fd35e0ed100077e77d6b6f5ea1ea5. A bus in `out` stays refused; the normal position is in the list with 0 operations.
 - UX (64), session_01G7qCuiSTqehPvM8WzCxDBb, needs words and a sketch before slice 7.
+- Shared campus diagram (slice 8): input proposed by the page design, session_01G7qCummaMzAN5zQySVABqi, `pages/design.md` on `claude/integrated-design-pages`. Answered 22 December: a transfer switch has three positions and joins boards; the states also need `above_rating` and `not_judged`. Who builds first is the planning lead's call.
