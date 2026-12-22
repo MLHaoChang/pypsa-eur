@@ -247,6 +247,38 @@ def test_a_link_inside_the_study_is_not_followed(tmp_path, link):
     assert _tree(b) == {"campus_input.yaml": "x"}
 
 
+def test_a_run_folder_is_copied_without_links_and_keeps_nested_names(tmp_path):
+    """Only a hand-off folder at the top of the run stays behind; a link is left out at any depth."""
+    a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    _write(a, {"run/charts/psse": "kept", "run/psse/case.raw": "left"})
+    _write(b, {})
+    _write(c, {"x.csv": "elsewhere"})
+    link = a / "campus_electrical/run/charts/link.csv"
+    link.symlink_to(c / "campus_electrical/x.csv")
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    assert _tree(b) == {"run/charts/psse": "kept"}
+
+
+@pytest.mark.parametrize(
+    "ran_on, name",
+    [
+        ("study_solve.nc", "study_solve.nc"),
+        ("network.nc", "network.nc"),
+        (None, "network.nc"),
+    ],
+)
+def test_the_copied_run_names_its_own_projects_file(tmp_path, ran_on, name):
+    """A run on the Guided study's solve must not read as one on the project's network."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    path = ran_on and str(a / ran_on)
+    manifest = json.dumps({"network_path": path, "network_sha256": "0" * 64})
+    _write(a, {"run/campus_manifest.json": manifest})
+    _write(b, {})
+    CC.copy_grid_study(a, b, op=PC.SAVE_AS)
+    got = json.loads(_tree(b)["run/campus_manifest.json"])
+    assert got == {"network_path": str(b / name), "network_sha256": "0" * 64}
+
+
 @pytest.mark.parametrize("missing", ["a", "b"])
 def test_a_run_without_its_network_file_is_copied_as_out_of_date(tmp_path, missing):
     from services.adequacy.island_config import SIDECAR_NAME
