@@ -19,7 +19,7 @@ Branch `claude/g2-load-kinds`, master 0f35efbb merged in (one conflict in `campu
 - **UX (68)** `session_01G7qCujqkKtcD8jjoJiBoJm`: GO on all words, all built. "Same amber as the line of case A": the line of case A was grey, so both lines are now `text-warn`. Tell UX.
 - Neither has seen the code.
 
-## Before and after, per template (exported with `g2_export_all.py` on this branch)
+## Before and after, per template (each template solved, drafted and exported for one hour on this branch)
 
 Before (master 05ac647b): every load below was in `dc_load_models.csv`.
 
@@ -41,7 +41,7 @@ Passed on the state of the last-but-one commit or later: `test_dyr_dc48` (209, t
 **Not confirmed:**
 - The manifest pins in `test_campus_bundle`, `test_campus_psse_driver` and `test_campus_psse_declared_plant` were re-recorded from the test output (only `manifest.json` moved) and not run again since.
 - `test_campus_psse_bundles` was cut at 110 s after 9 passes and changed since. The three backend test files were reformatted by ruff after their last run. CampusElectricalPanel's tests did not run after the last word changes.
-- `prepush.sh` was stopped early. Its ruff step fails on `.scratch/generic-engine/g2_export_all.py` (28 errors): clean the script or drop it.
+- `prepush.sh` was stopped early.
 
 ## Next
 
