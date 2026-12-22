@@ -26,7 +26,6 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
 describe('Exports › MATPOWER', () => {
   it.each([
     ['{"Link": 2, "series": 1}', 'The MATPOWER file does not hold 2 links · 1 time series.'],
-    ['{"Load": 1, "series": 1}', 'The MATPOWER file does not hold 1 load · 1 time series. Demand is missing: the time series of loads given by the hour are not written.'],
     ['{}', ''],
     [undefined, ''],
   ])('with the header %s it says "%s"', async (header, said) => {
@@ -37,5 +36,32 @@ describe('Exports › MATPOWER', () => {
     expect(within(tab).getByRole('status').textContent).toBe(said)
     fireEvent.click(within(tab).getByRole('radio', { name: /NetCDF/ }))
     await waitFor(() => expect(within(tab).getByRole('status').textContent).toBe(''))
+  })
+
+  it.each([
+    [{}, 'The MATPOWER file holds one of 24 snapshots, 2030-01-05 18:00: 12.35 MW of demand, the highest. The MATPOWER file does not hold 1 time series.'],
+    [{ period: 2040, highest: false }, 'The MATPOWER file holds one of 24 snapshots, 2030-01-05 18:00 of period 2040: 12.35 MW of demand. The MATPOWER file does not hold 1 time series.'],
+    [{ snapshots: 1 }, 'The MATPOWER file does not hold 1 time series.'],
+  ])('says which snapshot the file holds (%j)', async (more, said) => {
+    const hour = { snapshot: '2030-01-05T18:00:00', period: null, demand_mw: 12.3456, highest: true, snapshots: 24, ...more }
+    vi.spyOn(client, 'get').mockResolvedValue({ data: new Blob(['x']),
+      headers: { 'x-not-carried': '{"series": 1}', 'x-exported-snapshot': JSON.stringify(hour) } })
+    const tab = open()
+    fireEvent.click(within(tab).getByRole('button', { name: /Download File/ }))
+    await waitFor(() => expect(within(tab).getByRole('status').textContent).toBe(said))
+  })
+
+  it('asks for the highest demand, or for the hour that was entered, and says why it was refused', async () => {
+    const get = vi.spyOn(client, 'get').mockResolvedValue({ data: new Blob(['x']), headers: {} })
+    const tab = open()
+    const download = () => fireEvent.click(within(tab).getByRole('button', { name: /Download File/ }))
+    download()
+    await waitFor(() => expect(get.mock.calls.at(-1)![1]!.params).toEqual({ snapshot: undefined }))
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    fireEvent.change(within(tab).getByLabelText(/Hour/), { target: { value: '2030-01-01T02:00' } })
+    get.mockRejectedValue({ response: { status: 422, data: new Blob(['{"detail": "The network has no such snapshot."}']) } })
+    download()
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The network has no such snapshot.'))
+    expect(get.mock.calls.at(-1)![1]!.params).toEqual({ snapshot: '2030-01-01T02:00' })
   })
 })

@@ -83,12 +83,6 @@ def test_the_14_bus_template_comes_back_in_one_piece():
     m = _back(n)
     assert (len(m.lines), len(m.transformers)) == (len(n.lines), len(n.transformers))
     assert len(n.transformers) == 3 and len(m.shunt_impedances) == 1
-    # Its loads are time series, which the file names as left out.
-    for load, bus in n.loads["bus"].items():
-        p, q = (n.loads_t[a][load].iloc[0] for a in ("p_set", "q_set"))
-        m.add(
-            "Load", load, bus=f"bus_{n.buses.index.get_loc(bus) + 1}", p_set=p, q_set=q
-        )
     p = n.get_switchable_as_dense("Generator", "p_set").iloc[0].fillna(0.0)
     n.generators["p_set"], m.generators["p_set"] = p, p.to_numpy()
     np.testing.assert_allclose(_flow(m), _flow(n), atol=1e-6)
@@ -145,6 +139,115 @@ def test_a_type_of_the_users_own_is_read():
     assert m.transformers.at["transformer_1", "x"] == pytest.approx(0.2, abs=1e-3)
 
 
+def _hours(periods=False):
+    """``_pair`` with 4 snapshots: demand 5, 12, 12 and 3 MW, a solar plant and a unit with a fixed output."""
+    n = _pair()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=4, freq="h"))
+    if periods:
+        n.set_investment_periods([2030, 2040])
+    k = 2 if periods else 1
+    n.loads_t.p_set["d"] = [5.0, 12.0, 12.0, 3.0] * k
+    n.loads_t.q_set["d"] = [2.0, 4.0, 5.0, 1.0] * k
+    n.add("Generator", "pv", bus="mv", p_nom=10, p_max_pu=[0, 0.4, 0.6, 0.0] * k)
+    n.add("Generator", "chp", bus="mv", p_nom=6, p_min_pu=0.5)
+    n.generators_t.p_set["chp"] = [3.0, 4.0, 5.0, 6.0] * k
+    return n
+
+
+def _rows(text, section):
+    body = text.split(f"mpc.{section} = [\n")[1].split("];")[0]
+    return [[float(x) for x in row.strip(" \t;").split()] for row in body.splitlines()]
+
+
+def test_the_case_is_the_first_snapshot_of_the_highest_demand(client):
+    from services.pypsa_service import PyPSAService
+
+    n = _hours()
+    PyPSAService.set_network(n)
+    got = client.get("/api/io/export/matpower")
+    assert json.loads(got.headers["x-exported-snapshot"]) == {
+        "snapshot": "2030-01-01T01:00:00",
+        "period": None,
+        "demand_mw": 12.0,
+        "highest": True,
+        "snapshots": 4,
+    }
+    assert "%% Snapshot: 2030-01-01 01:00:00. Demand, fixed generation" in got.text
+    assert _rows(got.text, "bus")[3][2:4] == [12, 4]
+    g, pv, chp = _rows(got.text, "gen")
+    assert (pv[1], pv[7], pv[8]) == (2, 1, 4)  # half of what it can deliver
+    assert (chp[1], chp[8], chp[9]) == (4, 6, 3)  # its fixed output
+    assert (g[1], g[8]) == (50, 100)
+
+
+@pytest.mark.parametrize("asked", ["2030-01-01T02:00:00", "2030-01-01T02:00"])
+def test_another_snapshot_can_be_asked_for(client, asked):
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(_hours())
+    got = client.get("/api/io/export/matpower", params={"snapshot": asked})
+    hour = json.loads(got.headers["x-exported-snapshot"])
+    assert hour["snapshot"] == "2030-01-01T02:00:00" and hour["highest"]
+    assert _rows(got.text, "bus")[3][2:4] == [12, 5]
+    assert _rows(got.text, "gen")[2][1] == 5
+    got = client.get("/api/io/export/matpower", params={"snapshot": asked[:-1] + "9"})
+    assert got.status_code == 422
+    assert "It has 4, from 2030-01-01T00:00:00 to 2030-01-01T03:00:00" in got.text
+
+
+def test_the_exported_hour_has_the_same_flow():
+    n = _hours()
+    at = n.snapshots[2]
+    n.generators_t.p_set["pv"] = [0.0, 1.0, 2.0, 0.0]
+    text = io_router._matpower_text(n, at)
+    m = pypsa.Network()
+    io_router._parse_matpower(m, text)
+    m.generators["p_set"] = [0.0, *(row[1] for row in _rows(text, "gen")[1:])]
+    m.generators["control"] = n.generators["control"].to_numpy()
+    n.lpf(at)
+    assert n.pf(at, use_seed=True).converged.all(axis=None)
+    want = n.buses_t.v_mag_pu.loc[at] * np.exp(1j * n.buses_t.v_ang.loc[at])
+    np.testing.assert_allclose(_flow(m), want.to_numpy(), atol=1e-6)
+
+
+def test_what_is_not_in_service_in_the_period_is_off():
+    n = _hours(periods=True)
+    n.add("Load", "new", bus="end", p_set=[0.0] * 4 + [7.0] * 4)
+    n.add("Load", "never", bus="end", p_set=90.0, active=False)
+    n.add("Generator", "old", bus="mv", p_nom=5, build_year=2020, lifetime=15)
+    n.add("Line", "l2", bus0="mv", bus1="end", r=1, x=1, s_nom=9, build_year=2040)
+    n.add("ShuntImpedance", "old cap", bus="end", b=0.01, build_year=2020, lifetime=15)
+    n.lines.loc["l2", "lifetime"] = 30
+    at, hour = io_router._matpower_hour(n)
+    assert (hour["period"], hour["snapshot"]) == (2040, "2030-01-01T01:00:00")
+    assert hour["demand_mw"] == 19
+    text = io_router._matpower_text(n, at)
+    assert _rows(text, "bus")[3][2] == 19 and _rows(text, "bus")[3][5] == 0
+    assert _rows(text, "gen")[3][7] == 0
+    m = pypsa.Network()
+    io_router._parse_matpower(m, text)
+    assert not m.generators.at["gen_4", "active"]
+    assert m.lines["active"].tolist() == [True, True, True]
+
+    at, hour = io_router._matpower_hour(n, period=2030)
+    assert (hour["period"], hour["demand_mw"], hour["highest"]) == (2030, 12, False)
+    text = io_router._matpower_text(n, at)
+    assert "%% Snapshot: 2030 2030-01-01 01:00:00. Demand" in text
+    assert [row[10] for row in _rows(text, "branch")] == [1, 1, 0, 1]
+    assert _rows(text, "gen")[3][7] == 1 and _rows(text, "bus")[3][5] == 4
+    _, hour = io_router._matpower_hour(n, "2030-01-01T03:00:00", 2040)
+    assert hour["demand_mw"] == 10
+    with pytest.raises(HTTPException, match="422"):
+        io_router._matpower_hour(n, period=2050)
+
+
+def test_a_network_without_load_gives_its_first_snapshot():
+    n = _hours()
+    n.remove("Load", "d")
+    at, hour = io_router._matpower_hour(n)
+    assert at == n.snapshots[0] and hour["demand_mw"] == 0
+
+
 def test_the_file_and_the_answer_say_what_is_left_out(client):
     from services.pypsa_service import PyPSAService
 
@@ -156,15 +259,10 @@ def test_the_file_and_the_answer_say_what_is_left_out(client):
     got = client.get("/api/io/export/matpower")
     assert json.loads(got.headers["x-not-carried"]) == {
         "Link": 1,
-        "Load": 1,
         "Transformer": 1,
         "series": 2,
     }
-    assert (
-        "%% Not in this file: Link (1), Load (1), Transformer (1), series (2)\n"
-        in got.text
-    )
-    assert "%% Demand is missing: the time series of loads" in got.text
+    assert "%% Not in this file: Link (1), Transformer (1), series (2)\n" in got.text
     assert "nan" not in got.text and "inf" not in got.text.replace("info", "")
 
 
@@ -176,7 +274,6 @@ def test_a_file_that_holds_everything_says_nothing(client):
     assert (
         json.loads(got.headers["x-not-carried"]) == {}
         and "Not in this file" not in got.text
-        and "Demand is missing" not in got.text
     )
 
 

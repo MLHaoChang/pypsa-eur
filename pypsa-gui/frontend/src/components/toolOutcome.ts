@@ -3,6 +3,7 @@
  * `_outcome` (an independent, identity-checked read of the job). The mark
  * follows that outcome, never a blanket ✓.
  */
+import type { ExportedSnapshot } from '../api/io'
 import {
   ACTIVITY_STATUS_WORDS, TOOL_OUTCOME_DENIED_DETAIL_WORDS, TOOL_OUTCOME_DENIED_REASON_WORDS, TOOL_OUTCOME_FAILED_REASON_WORDS, TOOL_OUTCOME_PARTIAL_REASON_WORDS, TOOL_OUTCOME_STOPPING_REASON_WORDS, TOOL_OUTCOME_REASON_WORDS,
 } from './activityWords'
@@ -74,9 +75,15 @@ export function notCarriedWords(block: ToolOutcomeBlock): string | null {
 
 /** The export pages' sentence about the same rows. Null when nothing is left out. */
 export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
-  if (!Object.keys(rows).length) return null
-  return `The MATPOWER file does not hold ${rowsInWords(rows)}.`
-    + (rows.Load ? ' Demand is missing: the time series of loads given by the hour are not written.' : '')
+  return Object.keys(rows).length ? `The MATPOWER file does not hold ${rowsInWords(rows)}.` : null
+}
+
+/** Which snapshot the MATPOWER case holds. Null when the network has only the one. */
+export function matpowerSnapshotSentence(at: ExportedSnapshot | null): string | null {
+  if (!at || at.snapshots < 2) return null
+  const period = at.period == null ? '' : ` of period ${at.period}`
+  return `The MATPOWER file holds one of ${at.snapshots} snapshots, ${at.snapshot.replace('T', ' ').replace(/:00$/, '')}${period}: `
+    + `${+at.demand_mw.toFixed(2)} MW of demand${at.highest ? ', the highest' : ''}.`
 }
 
 function rowsInWords(rows: Record<string, number>): string {

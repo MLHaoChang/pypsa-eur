@@ -659,6 +659,13 @@ def ieee14_in_project(baseline):
     return ctx
 
 
+def _fixed(n):
+    """The loads at their fixed values, which their series replace."""
+    for attr in ("p_set", "q_set"):
+        n.loads[attr] = n.loads_t[attr].iloc[0]
+        n.loads_t[attr] = n.loads_t[attr].iloc[:, :0]
+
+
 def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     ieee14_in_project, harness
 ):
@@ -674,14 +681,12 @@ def test_a_matpower_export_is_completed_and_names_what_it_cannot_carry(
     assert out["counts"]["not_carried"] == [
         "Carrier",
         "Link",
-        "Load",
         "Store",
         "series",
     ]
     assert out["counts"]["not_carried_rows"] == {
         "Carrier": len(live.carriers),
         "Link": 1,
-        "Load": len(live.loads),
         "Store": 1,
         "series": 2,  # the loads' p_set and q_set
     }
@@ -708,11 +713,60 @@ def test_the_matpower_check_is_written_apart_from_the_exporter():
         for f in (
             outcomes._matpower_holds,
             outcomes._matpower_not_carried,
+            outcomes._matpower_snapshot,
+            outcomes._in_service,
             outcomes._branch_circuits,
             outcomes._transformer_without_size,
         )
     )
     assert "routers" not in src and "_export_matpower" not in src
+
+
+@pytest.mark.parametrize(
+    "wrong", [None, "Snapshot: 1999-01-01 00:00:00", "Hour: now", "the next one"]
+)
+def test_the_check_reads_the_snapshot_that_the_file_names(
+    ieee14_in_project, harness, monkeypatch, wrong
+):
+    import routers.io as io_router
+
+    live = ieee14_in_project.network
+    live.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
+    _fixed(live)
+    live.loads_t.p_set[live.loads.index[0]] = [1.0, 9.0, 5.0]
+    live.generators_t.p_max_pu[live.generators.index[0]] = [1.0, 0.4, 0.7]
+    real = io_router._matpower_text
+
+    def other(n, at):
+        text = real(n, at)
+        assert "%% Snapshot: 2030-01-01 01:00:00. Demand" in text
+        if wrong == "the next one":
+            return text.replace("01:00:00. Demand", "02:00:00. Demand")
+        return text.replace("Snapshot: 2030-01-01 01:00:00", wrong) if wrong else text
+
+    monkeypatch.setattr(io_router, "_matpower_text", other)
+    out = _stream(harness, "export_matpower", {})["_outcome"]
+    assert out["outcome"] == ("uncertain" if wrong else "completed"), out
+
+
+def test_a_matpower_export_unlike_what_is_in_service_reads_uncertain(
+    ieee14_in_project, harness, monkeypatch
+):
+    import routers.io as io_router
+
+    live = ieee14_in_project.network
+    live.generators.loc[live.generators.index[0], "active"] = False
+    live.loads.loc[live.loads.index[0], "active"] = False
+    real = io_router._matpower_text
+    assert _stream(harness, "export_matpower", {})["_outcome"]["outcome"] == "completed"
+    for cls in ("Generator", "Load"):
+        changed = live.copy()
+        changed.static(cls)["active"] = True
+        monkeypatch.setattr(
+            io_router, "_matpower_text", lambda _n, at: real(changed, at)
+        )
+        out = _stream(harness, "export_matpower", {})["_outcome"]
+        assert out["reason"] == "not_as_network", cls
 
 
 def test_a_matpower_export_of_a_hub_names_its_links_and_storage(
@@ -759,19 +813,16 @@ def test_a_matpower_export_unlike_the_network_reads_uncertain(
 
     cls, attr, step = edit
     live = ieee14_in_project.network
+    _fixed(live)
     changed = live.copy()
     frame = changed.static(cls)
     frame.loc[frame.index[0], attr] += step
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def other():
-        ieee14_in_project.network = changed
-        try:
-            return real()
-        finally:
-            ieee14_in_project.network = live
+    def other(_live, at):
+        return real(changed, at)
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", other)
+    monkeypatch.setattr(io_router, "_matpower_text", other)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network"), edit
 
@@ -828,17 +879,17 @@ def test_a_matpower_export_with_an_extra_row_reads_uncertain(
     # Mutants: a row the live network does not have, after all of its own.
     import routers.io as io_router
 
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def extra():
-        lines = real().splitlines(keepends=True)
+    def extra(n, at):
+        lines = real(n, at).splitlines(keepends=True)
         first = next(
             i for i, line in enumerate(lines) if line.startswith(section + " ")
         )
         end = next(i for i in range(first, len(lines)) if lines[i].startswith("];"))
         return "".join(lines[:end] + [row] + lines[end:])
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", extra)
+    monkeypatch.setattr(io_router, "_matpower_text", extra)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 
@@ -848,6 +899,7 @@ def test_a_matpower_export_of_values_finer_than_4_decimals_is_completed(
 ):
     # The file rounds to 4 decimals: a live value with more is still held.
     live = ieee14_in_project.network
+    _fixed(live)
     live.loads.loc[live.loads.index[0], "p_set"] = 12.345678
     live.loads.loc[live.loads.index[0], "q_set"] = -3.14159265
     live.generators.loc[live.generators.index[0], "marginal_cost"] = 2.718281828
@@ -864,20 +916,17 @@ def test_a_matpower_export_with_another_load_q_reads_uncertain(
     import routers.io as io_router
 
     live = ieee14_in_project.network
+    _fixed(live)
     load = live.loads.index[0]
     live.loads.loc[load, ["p_set", "q_set"]] = [5.0, 1.0]
     changed = live.copy()
     changed.loads.loc[load, "q_set"] = 1.5
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def other():
-        ieee14_in_project.network = changed
-        try:
-            return real()
-        finally:
-            ieee14_in_project.network = live
+    def other(_live, at):
+        return real(changed, at)
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", other)
+    monkeypatch.setattr(io_router, "_matpower_text", other)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 
@@ -897,16 +946,12 @@ def test_a_matpower_export_with_a_line_on_other_buses_reads_uncertain(
         x for x in changed.buses.index if x not in (a, b) and v_nom[x] == v_nom[a]
     )
     changed.lines.loc[line, end] = other
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def moved():
-        ieee14_in_project.network = changed
-        try:
-            return real()
-        finally:
-            ieee14_in_project.network = live
+    def moved(_live, at):
+        return real(changed, at)
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", moved)
+    monkeypatch.setattr(io_router, "_matpower_text", moved)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 
@@ -930,16 +975,12 @@ def test_a_matpower_export_with_another_bus_type_reads_uncertain(
     live = ieee14_in_project.network
     changed = live.copy()
     changed.buses.loc[changed.buses.index[0], "control"] = "Slack"
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def other():
-        ieee14_in_project.network = changed
-        try:
-            return real()
-        finally:
-            ieee14_in_project.network = live
+    def other(_live, at):
+        return real(changed, at)
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", other)
+    monkeypatch.setattr(io_router, "_matpower_text", other)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 
@@ -956,16 +997,12 @@ def test_a_matpower_export_with_a_generator_on_another_bus_reads_uncertain(
         b for b in changed.buses.index if b != changed.generators.at[gen, "bus"]
     )
     changed.generators.loc[gen, "bus"] = other
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def moved():
-        ieee14_in_project.network = changed
-        try:
-            return real()
-        finally:
-            ieee14_in_project.network = live
+    def moved(_live, at):
+        return real(changed, at)
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", moved)
+    monkeypatch.setattr(io_router, "_matpower_text", moved)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 
@@ -974,6 +1011,7 @@ def test_a_matpower_export_of_loads_with_only_p_or_only_q_is_completed(
     ieee14_in_project, harness
 ):
     # A bus with demand in one of P or Q still carries its load row.
+    _fixed(ieee14_in_project.network)
     loads = ieee14_in_project.network.loads
     assert loads.bus.iloc[0] != loads.bus.iloc[1]
     loads.loc[loads.index[0], ["p_set", "q_set"]] = [0.0, 2.5]
@@ -1007,14 +1045,14 @@ def test_a_matpower_export_missing_a_line_reads_uncertain(
 ):
     import routers.io as io_router
 
-    real = io_router._export_matpower_text
+    real = io_router._matpower_text
 
-    def short():
-        lines = real().splitlines(keepends=True)
+    def short(n, at):
+        lines = real(n, at).splitlines(keepends=True)
         first = next(i for i, line in enumerate(lines) if line.startswith("mpc.branch"))
         return "".join(lines[: first + 1] + lines[first + 2 :])
 
-    monkeypatch.setattr(io_router, "_export_matpower_text", short)
+    monkeypatch.setattr(io_router, "_matpower_text", short)
     out = _stream(harness, "export_matpower", {})["_outcome"]
     assert (out["outcome"], out["reason"]) == ("uncertain", "not_as_network")
 

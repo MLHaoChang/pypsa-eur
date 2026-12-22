@@ -13,7 +13,7 @@ import { projectsApi } from '../../api/projects'
 import {
   AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
 } from '../../components/workbook/workbookWords'
-import { matpowerLeftOutSentence } from '../../components/toolOutcome'
+import { matpowerLeftOutSentence, matpowerSnapshotSentence } from '../../components/toolOutcome'
 import { downloadResultsWorkbook, exportFailureText } from '../../components/downloads/ResultsWorkbookDownload'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
@@ -34,7 +34,9 @@ export default function ExportsTab() {
   const [staleNotice, setStaleNotice] = useState<string | null>(null)
   // What the downloaded MATPOWER file does not hold: beside its row until the format changes.
   const [leftOut, setLeftOut] = useState<string | null>(null)
-  useEffect(() => { setLeftOut(null) }, [exportFmt])
+  const [held, setHeld] = useState<string | null>(null)
+  const [matpowerHour, setMatpowerHour] = useState('')
+  useEffect(() => { setLeftOut(null); setHeld(null) }, [exportFmt])
   const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
   useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
@@ -98,9 +100,11 @@ export default function ExportsTab() {
         if (exportFmt === 'template') templateName = f.filename
       } else if (exportFmt === 'matpower') {
         setLeftOut(null)
-        const f = await ioApi.exportMatpower()
+        setHeld(null)
+        const f = await ioApi.exportMatpower(matpowerHour)
         blob = f.blob
         ext = '.m'
+        setHeld(matpowerSnapshotSentence(f.hour))
         setLeftOut(matpowerLeftOutSentence(f.leftOut))
       } else {
         const fns = { netcdf: ioApi.exportNetcdf, csv: ioApi.exportCsv, excel: ioApi.exportExcel }
@@ -117,7 +121,7 @@ export default function ExportsTab() {
       toast.success(`Downloaded ${fname}`)
     } catch (e) {
       if (e instanceof WorkbookStaleError) { setStaleNotice(e.message); return }
-      toast.error(['workbook', 'input', 'template', 'excel'].includes(exportFmt) ? exportFailureText(e) : 'Export failed')
+      toast.error(['workbook', 'input', 'template', 'excel', 'matpower'].includes(exportFmt) ? exportFailureText(e) : 'Export failed')
     } finally { setExporting(false) }
   }
 
@@ -175,8 +179,18 @@ export default function ExportsTab() {
                 ))}
               </div>
             </label>
+            {f.id === 'matpower' && exportFmt === 'matpower' && (
+              <label className="mt-2 ml-7 flex items-center gap-2 text-[10px] text-muted">
+                Hour
+                <input type="datetime-local" value={matpowerHour} onChange={e => setMatpowerHour(e.target.value)}
+                  className="bg-bg border border-border rounded px-1.5 py-0.5 text-[11px] text-text" />
+                Empty: the hour of the highest demand.
+              </label>
+            )}
             {f.id === 'matpower' && (
-              <p role="status" className={leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>{leftOut}</p>
+              <p role="status" className={held || leftOut ? 'mt-2 ml-7 text-[10px] text-warn' : 'sr-only'}>
+                {held && <span className="text-muted">{held}{leftOut && ' '}</span>}{leftOut}
+              </p>
             )}
             {f.id === 'workbook' && exportFmt === 'workbook' && (
               <ResultsWorkbookPicker value={workbook} onChange={setWorkbook}
