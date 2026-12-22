@@ -182,6 +182,9 @@ class FleetScope:
     # Walkthrough 2026-11-17 issue 02: Links inside the hub that are the only
     # path to an eh_critical bus (``critical_feeders.critical_feeder_rows``).
     critical_feeders: list = field(default_factory=list)
+    # E4-14: one ``{link, site_bus, grid_bus, hub_study_differs}`` per import
+    # Link whose sides nothing in the network decides (``_link_sides``).
+    site_assumed: list | None = None
     # Set by ``link_supply.loop_scope`` only: the copper-plate views' caveat.
     loop_note: str | None = None
 
@@ -296,6 +299,8 @@ class FleetScope:
             "copt_import_model": self.copt_import_model(),
             "copt_import_note": self.copt_import_note(),
             "critical_feeders": [dict(r) for r in self.critical_feeders],
+            **({"site_assumed": [dict(a) for a in self.site_assumed]}
+               if self.site_assumed else {}),
             "note": self.note,
         }
 
@@ -361,6 +366,80 @@ def _series(n, name: str, attr: str, default: float) -> np.ndarray:
     return link_attr_series(n, name, attr, default)[0]
 
 
+def _has_load(n, buses: set[str]) -> bool:
+    """Any load above zero on ``buses`` that is not switched off."""
+    loads = n.loads
+    if loads.empty:
+        return False
+    on = loads["bus"].astype(str).isin(buses)
+    if "active" in loads.columns:
+        on &= loads["active"].astype(bool)
+    p_set = n.get_switchable_as_dense("Load", "p_set")
+    return bool((p_set.loc[:, on[on].index].to_numpy(dtype=float) > 0.0).any())
+
+
+def _carries(n, lk: str) -> tuple[bool, bool]:
+    """Whether the Link's limits let power flow bus0 → bus1, and bus1 → bus0."""
+    return (bool((_series(n, lk, "p_max_pu", 1.0) > 0.0).any()),
+            bool((_series(n, lk, "p_min_pu", 0.0) < 0.0).any()))
+
+
+def _link_sides(n, links, comp, by_comp, crit):
+    """``({link: (grid_bus, site_bus)}, assumed)`` without a gated boundary.
+
+    Decided in this order (E4-14): the only side with an ``eh_critical`` bus is
+    the site; the only side with load is; a Link that can carry power one way
+    only brings it to the site; a Link between two sides another Link settled
+    follows that one. Where nothing decides, a Link drawn from the site and one
+    drawn from the grid are mirror images: ``bus0`` is taken as the grid, and
+    ``assumed`` holds a row for it."""
+    from services.adequacy.archetypes import _component_load
+
+    loaded = {c: _has_load(n, buses) for c, buses in by_comp.items()}
+    sides: dict[str, tuple[str, str]] = {}
+    settled: dict[tuple[int, int], tuple[int, int]] = {}
+    open_links = []
+    for lk in links:
+        b0, b1 = str(n.links.at[lk, "bus0"]), str(n.links.at[lk, "bus1"])
+        c0, c1 = comp[b0], comp[b1]
+        crit0, crit1 = bool(by_comp[c0] & crit), bool(by_comp[c1] & crit)
+        forward, reverse = _carries(n, lk)
+        if crit0 or crit1:
+            site_first = crit0 and not crit1
+        elif loaded[c0] != loaded[c1]:
+            site_first = loaded[c0]
+        elif forward != reverse:
+            site_first = reverse
+        else:
+            sides[lk] = (b0, b1)
+            open_links.append(lk)
+            continue
+        sides[lk] = (b1, b0) if site_first else (b0, b1)
+        g, h = sides[lk]
+        settled.setdefault((min(c0, c1), max(c0, c1)), (comp[g], comp[h]))
+    assumed = []
+    weight = None
+    for lk in open_links:
+        g, h = sides[lk]
+        known = settled.get((min(comp[g], comp[h]), max(comp[g], comp[h])))
+        if known is not None:
+            sides[lk] = (g, h) if comp[g] == known[0] else (h, g)
+            continue
+        # ``hub_boundary_copy`` takes the side without the PoC, else the side
+        # with the largest load, whichever way the Link is drawn.
+        if ("eh_role" in n.links.columns
+                and str(n.links.at[lk, "eh_role"]) == "grid_import"):
+            weight = weight or {c: _component_load(n, b) for c, b in by_comp.items()}
+            differs = weight[comp[g]] > weight[comp[h]]
+        else:
+            poc = {b for b in by_comp[comp[g]] | by_comp[comp[h]]
+                   if _truthy(n.buses.at[b, "eh_poc"])}
+            differs = not (poc & by_comp[comp[g]])
+        assumed.append({"link": lk, "site_bus": h, "grid_bus": g,
+                        "hub_study_differs": differs})
+    return sides, assumed
+
+
 def hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                     boundary: dict | None = None,
                     keep_zero_capacity: bool = False) -> FleetScope:
@@ -390,10 +469,9 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
       identified by ``eh_role == grid_import`` or an ``eh_poc`` endpoint is
       trusted to BE the boundary — the carrier fallback can match Links
       inside the hub, so it leaves the whole network in scope.
-    * The grid side of each Link is its ``bus0`` (PyPSA's positive direction:
-      import flows bus0 → bus1), flipped when only bus0's side carries an
-      ``eh_critical`` bus. ``eh_poc`` is NOT used for orientation: fixtures
-      and the SCR gate tag the PoC on either side.
+    * ``_link_sides`` settles the grid side of each Link. ``eh_poc`` is NOT
+      used for orientation: fixtures and the SCR gate tag the PoC on either
+      side.
     * The Links must actually separate the two sides once removed; a
       parallel Line / Link means there is no hub boundary to certify on.
     * Each Link's planning cap at the hub, per snapshot, is
@@ -458,18 +536,16 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
 
     grid_comps: set[int] = set()
     hub_comps: set[int] = set()
-    orient: dict[str, tuple[str, str]] = {}
     far = (set(str(b) for b in boundary.get("removed_buses") or [])
            if boundary is not None else None)
-    for lk in links:
-        b0, b1 = str(ldf.at[lk, "bus0"]), str(ldf.at[lk, "bus1"])
-        g, h = b0, b1
-        if far is not None:
-            if b1 in far and b0 not in far:
-                g, h = b1, b0
-        elif (by_comp[comp[b0]] & crit) and not (by_comp[comp[b1]] & crit):
-            g, h = b1, b0
-        orient[lk] = (g, h)
+    if far is None:
+        orient, assumed = _link_sides(n, links, comp, by_comp, crit)
+    else:
+        orient, assumed = {}, []
+        for lk in links:
+            b0, b1 = str(ldf.at[lk, "bus0"]), str(ldf.at[lk, "bus1"])
+            orient[lk] = (b1, b0) if b1 in far and b0 not in far else (b0, b1)
+    for g, h in orient.values():
         grid_comps.add(comp[g])
         hub_comps.add(comp[h])
     if far is None and grid_comps & hub_comps:
@@ -544,6 +620,11 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             else:
                 common_mode.append(cm)
         mttr0 = float(occ["mttr_hours"]) if src != "missing" else float("nan")
+        # E4-14: the site has load, and the Link's own limits only let it send.
+        forward, reverse = _carries(n, lk)
+        towards, away = ((forward, reverse) if h == str(ldf.at[lk, "bus1"])
+                         else (reverse, forward))
+        only_away = SENDS_AWAY if away and not towards else None
         # LG-13b: the loops' zero-capacity superset resizes this unit later,
         # so a refused basis is refused here too, not sampled as forced.
         if (cap_max <= 0.0 and keep_zero_capacity and sample_links
@@ -561,11 +642,13 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
             models.append(ImportLinkModel(
                 name=str(lk), model="sampled_unit", cap_mw_max=0.0,
                 q=float(occ["rate"]), mttr_hours=mttr0,
-                basis=str(occ["basis"] or "FOR"), source=src))
+                basis=str(occ["basis"] or "FOR"), source=src,
+                reason=only_away))
             continue
         if cap_max <= 0.0:
             models.append(ImportLinkModel(name=str(lk), model="islanded",
-                                          cap_mw_max=0.0, source=src))
+                                          cap_mw_max=0.0, source=src,
+                                          reason=only_away))
             continue
         if str(lk) in boundary_excluded:
             models.append(ImportLinkModel(
@@ -642,7 +725,7 @@ def _hub_fleet_scope(n, overlay, *, sample_links: bool = True,
                        excluded_buses=excluded, excluded_units=sorted(units),
                        import_firm_mw=firm, import_cap_mw=cap_total,
                        link_models=models, import_units=import_units,
-                       link_grid=link_grid,
+                       link_grid=link_grid, site_assumed=assumed or None,
                        grid_components={c: sorted(by_comp[c])
                                         for c in sorted(grid_comps)},
                        common_mode=common_mode + _ignored_common_mode(
@@ -739,6 +822,13 @@ def _ignored_common_mode(ldf, keep: set, reason: str) -> list[dict]:
     return out
 
 
+#: Why a grid Link brings the site nothing (E4-14).
+SENDS_AWAY = "it can only send power away from the site"
+
+#: How every sentence about an assumed site side begins (E4-14).
+SITE_ASSUMED = "site side assumed"
+
+
 def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
     parts = []
     for m in scope.link_models:
@@ -746,7 +836,8 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
             parts.append(f"{m.name}: sampled two-state unit at its planning cap "
                          f"(q={m.q:.3g}, MTTR {m.mttr_hours:.3g} h)")
         elif m.model == "islanded":
-            parts.append(f"{m.name}: islanded (0 MW)")
+            parts.append(f"{m.name}: islanded (0 MW)"
+                         + (f", {m.reason}" if m.reason else ""))
         elif m.model == "excluded":
             parts.append(f"{m.name}: not counted ({m.reason})")
         else:
@@ -766,9 +857,21 @@ def _scope_note(scope: FleetScope, extra: str | None = None) -> str:
         note += (f"; {len(sampled)} of {len(scope.grid_areas)} grid area(s) "
                  f"sampled ({sum(a['n_units'] for a in sampled)} unit(s)): the "
                  "hub receives Σ min(Link availability, area surplus) each hour")
+    for row in scope.site_assumed or ():
+        note += "; " + site_assumed_note(row)
     if extra:
         note += f"; {extra}"
     return note
+
+
+def site_assumed_note(row: dict) -> str:
+    """The sentence for one ``FleetScope.site_assumed`` row (E4-14)."""
+    other = (f" The hub study takes {row['grid_bus']} as the site."
+             if row.get("hub_study_differs") else "")
+    return (f"{SITE_ASSUMED}: {row['site_bus']} is taken as the site and "
+            f"{row['grid_bus']} as the grid, because of the way {row['link']} "
+            f"is drawn.{other} If that is wrong, mark a critical bus on the "
+            "site's side")
 
 
 def _hub_side_copy(network, excluded_buses: list[str]):

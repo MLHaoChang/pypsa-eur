@@ -419,6 +419,33 @@ def test_the_lole_rule_names_a_grid_import_taken_as_never_failing(
         assert note in row["note"]
 
 
+@pytest.mark.parametrize("firm", [False, True])
+def test_the_lole_rule_names_the_bus_taken_as_the_site(
+    granted, ok, loops, monkeypatch, firm
+):
+    """E4-14: a goal met on an assumed site side says which bus was taken, beside
+    any import taken as never failing."""
+    with_rules(monkeypatch, engine_rule())
+    never = "grid import taken as never failing: no outage data for tie"
+    rows = [
+        {"link": "tie", "site_bus": "hub", "grid_bus": "grid", "hub_study_differs": False}
+    ]
+    loops.finish_with(
+        status="met",
+        solves_used=2,
+        probe_solves=1,
+        site_assumed=rows,
+        **({"fleet_notes": [never]} if firm else {}),
+    )
+    task, path, _ = granted()
+    record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    row = _engine_row(record)
+    assert row["verdict"] == "pass"
+    assert row["facts"][0]["loop"]["site_assumed"] == rows
+    assert "with hub taken as the site" in row["note"]
+    assert (never in row["note"]) is firm
+
+
 @pytest.mark.parametrize(
     "status", ["budget_exhausted", "unreachable", "aborted", "failed"]
 )
