@@ -8,6 +8,7 @@ import pandas as pd
 import pypsa
 
 from gridspine.handoff import raw_writer as RAW
+from gridspine.netcdf_lock import netcdf_lock
 from gridspine.schema.contracts import ContractError
 from gridspine.static import lodf as LODF
 from gridspine.static import series_caps as SC
@@ -604,7 +605,8 @@ def load_solved_network(path) -> pypsa.Network:
         raise ContractError(
             f"dispatch source network not found: {path} (expected a saved network.nc)"
         )
-    return pypsa.Network(str(path))
+    with netcdf_lock():
+        return pypsa.Network(str(path))
 
 
 def tables_from_network(n: pypsa.Network, net, registry):
