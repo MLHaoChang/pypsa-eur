@@ -178,7 +178,7 @@ def test_cdv02b_ct_is_a_euro_cent_and_an_unknown_sub_unit_refuses_by_name(site):
     _finance()  # with no project currency, the cent alone refuses a non-EUR value
     out, _ = _preview(uid, [CT_PEAK], currency="USD")
     (gap,) = out["unmapped"]
-    assert gap["kind"] == "currency_mismatch" and "'ct/kWh' is a cent of EUR" in gap["message"]
+    assert gap["kind"] == "currency_mismatch" and "ct/kWh is a cent of EUR" in gap["message"]
     _finance(currency="EUR")
     # Another sub-unit is refused by its own name.
     out, _ = _preview(uid, [{**CT_PEAK, "field": "periods[offpeak].rate", "quote": "Arbeitspreis Nacht 9.5 Rp/kWh",

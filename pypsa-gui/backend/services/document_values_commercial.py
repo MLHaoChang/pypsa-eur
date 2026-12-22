@@ -338,7 +338,7 @@ def plan(commercial: dict | None, doc: dict, citations: list, *, decimal_mark: s
                 continue
             minor = _MINOR.get(per.split("/")[0])
             if minor and minor != stated:
-                unmapped.append(_gap("currency_mismatch", f"{c.get('unit')!r} is a cent of {minor}; the value is "
+                unmapped.append(_gap("currency_mismatch", f"{c.get('unit')} is a cent of {minor}; the value is "
                                      f"stated as {stated}. Nothing is converted.", c))
                 continue
             if project_currency and project_currency != stated:
