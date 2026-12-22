@@ -622,7 +622,9 @@ def test_a_mix_figure_of_all_periods_at_once_is_not_shown(monkeypatch):
     ]
     for f in forks:
         f["state"] = {"network": {"scheduled": True}}
+    forks[0]["result"]["figures"]["co2_t_per_yr"] = {"value": 5.0}
     g, h, i = OR.mix_figures(forks)
+    assert g["co2_t_per_yr"]["value"] == 5.0
     assert g["availability"] == {"value": None, "reason": M.SCHEDULE_FIGURE}
     assert not g["meets_target"]
     assert h["availability"]["value"] == pytest.approx(0.879769, abs=1e-6)
