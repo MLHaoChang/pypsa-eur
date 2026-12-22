@@ -502,7 +502,9 @@ def _compliance_not_judged(run_dir, compliance: pd.DataFrame) -> pd.DataFrame:
 def _reactive_not_judged(run_dir, out: dict) -> None:
     """The investment's reactive need under the same rule (``out`` is
     changed): "not needed" is a pass and becomes an open need with the
-    reason; what is bought stays, with the reason added."""
+    reason; what is bought stays, with the reason added. What stays
+    unresolved, and a load flow that does not solve, says that the split may
+    be the cause."""
     unstated = run_unstated(run_dir)
     if not unstated:
         return
@@ -513,6 +515,25 @@ def _reactive_not_judged(run_dir, out: dict) -> None:
         table.loc[idle, ["status", "reason"]] = ["unresolved", f"{UNJUDGED_NOTE}{why}"]
         out["unresolved"] = [*out["unresolved"], {"need": "reactive", "reason": f"{UNJUDGED_NOTE}{why}"}]
     table.loc[bought, "reason"] = [_join_note(f"{SPLIT_SIZE_NOTE}{why}", r) for r in table.loc[bought, "reason"]]
+    open_ = table["need"].isin(_SPLIT_NEEDS) & (table["status"] == "unresolved") & ~idle
+    table.loc[open_, "reason"] = [_split_cause(r, why) for r in table.loc[open_, "reason"]]
+    out["unresolved"] = [{**u, "reason": _split_cause(u["reason"], why)} if u["need"] in _SPLIT_NEEDS else u
+                         for u in out["unresolved"]]
+
+
+#: The needs that rest on the voltages and the reactive power of the whole campus.
+_SPLIT_NEEDS = ("reactive", "load flow")
+
+
+def _split_cause(reason, why: str) -> str:
+    """An unresolved ``reason`` with the open question before the parts it can cause: the PCC voltage is the grid's
+    own, and a reason that already carries the question is left as it is."""
+    parts = reason.split(" | ")
+    grid = [p for p in parts if p.startswith("pcc_voltage:")]
+    rest = " | ".join(p for p in parts if p not in grid)
+    if not rest or why in rest:
+        return reason
+    return " | ".join([*grid, _join_note(f"{SPLIT_FAIL_NOTE}{why}", rest)])
 
 
 def split_buses(spec: dict, unstated: dict) -> set:
@@ -1186,6 +1207,9 @@ def invest_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriter
     choose = select_assets_milp if method == "milp" else select_assets
     hooks = {"progress": progress, "should_stop": should_stop} if method == "milp" else {}
     manifest = json.loads(_require(run_dir, CAMPUS_MANIFEST).read_text())
+    # YAML reads the name ``1:`` as a number; every table of the study has names as text
+    spec["campus"].update({k: {str(name): e for name, e in spec["campus"][k].items()}
+                           for k in ("buses", "transformers", "cables", "units") if spec["campus"].get(k)})
     out = choose(spec, hourly, selection, lib, req, grid_code, criteria,
                  pcc_switchgear=pcc_switchgear, parallel=parallel, pcc_tap_control=pcc_tap_control,
                  period_years=manifest.get("period_weightings"),

@@ -263,6 +263,42 @@ def cs_ends(run):
     return ends
 
 
+def test_the_schedule_marks_only_the_rows_the_pair_touches(open_run):
+    _, run = open_run
+    spec = ce.cs._run_campus_spec(run)["campus"]
+    unstated = ce.cs.run_unstated(run)
+    end = sorted(ce.cs.split_buses(spec, unstated))[0]
+
+    def judged(asset, kind, rating, governing="g"):
+        row = {
+            "asset": asset, "kind": kind, "rating": rating, "quantity": 1, "library_id": "X",
+            "capex_eur": 5.0, "source": "library", "flag": None, "governing": governing,
+        }  # fmt: skip
+        return es._not_judged(run, spec, [row])[0]
+
+    assert judged(f"{end} switchgear", "switchgear", 25.0)["bays_as_drawn"]
+    for asset, kind, rating in (
+        ("OTHER switchgear", "switchgear", 25.0),
+        (f"{end} switchgear", "filter", 25.0),
+        (f"{end} switchgear", "switchgear", None),
+        ("compensation", "reactive", None),
+        ("OTHER", "transformer", 40.0),
+        ("OTHER", "cable", 1.0),
+        (sorted(unstated)[0], "earthing", 1.0),
+        ("F1", "filter", 5.0),
+    ):
+        assert "links_note" not in judged(asset, kind, rating)
+    half = judged("+".join(sorted(unstated)), "transformer", 40.0)
+    assert half["capex_eur"] is None and half["rating"] is None
+    unsized = f"{ce.cs.UNJUDGED_NOTE}why"
+    assert judged("F1", "filter", None, unsized)["flag"] == "not_judged"
+    assert judged("OTHER", "cable", 1.0, unsized)["flag"] is None
+    none = judged("compensation", "reactive", 0.0)
+    assert none["rating"] is None and none["flag"] == "not_judged"
+    kept = judged("compensation", "reactive", 5.0)
+    assert (kept["rating"], kept["capex_eur"], kept["flag"]) == (5.0, 5.0, None)
+
+
 def test_the_equipment_schedule_of_a_stated_connection_is_sized(hub):  # noqa: F811
     run = _study(hub, texts=("a", "b"))
     assert not ce.cs.run_unstated(run) and "as drawn" not in json.dumps(

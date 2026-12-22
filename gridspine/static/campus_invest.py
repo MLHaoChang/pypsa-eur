@@ -346,7 +346,7 @@ class SelectionState:
     feasible: bool
     #: ``(spans, source)`` of ``period_spans`` (plan C14).
     horizon: tuple = (None, None)
-    #: The transformers and cables nothing is bought for (``select_assets``).
+    #: The transformers (whole groups) and cables nothing is bought for (``select_assets``).
     not_judged: frozenset = frozenset()
 
 
@@ -1525,4 +1525,6 @@ def select_assets(campus_spec, hourly, selection, library, req, profile, criteri
                       "pcc_tap_control": pcc_tap_control, "horizon": horizon},
             "state": SelectionState(needs, added, study, hours, rows_of, installed, periods, lib_by_id, profile, as_is,
                                     skip, not fails and not any(n.unresolved and n.kind != NOT_JUDGED for n in needs),
-                                    (spans, span_source), frozenset(not_judged))}
+                                    (spans, span_source),
+                                    frozenset(not_judged).union(*(n.target["members"] for n in needs
+                                                                  if n.kind == NOT_JUDGED)))}

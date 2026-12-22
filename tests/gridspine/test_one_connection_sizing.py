@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from gridspine.drivers import campus_study
 from gridspine.drivers.campus_study import (
     COMPLIANCE_INVESTED_CSV,
     INVESTED_YAML,
@@ -143,6 +144,19 @@ def test_nothing_is_bought_for_two_transformers_that_may_be_one(
         # cannot hold the voltage either
         assert result["summary"]["c8_feasible"]
         assert result["summary"]["stop"] == "converged"
+
+
+def test_a_transformer_beside_the_pair_is_held_with_its_group(tmp_path):
+    """Overloaded at 16 MVA each, and nothing can be bought for it: it keeps no plan of the joint method open."""
+    n, spec = site(None, pair_mva=16.0)
+    trafos = spec["campus"]["transformers"]
+    trafos["SPARE"] = {
+        k: v for k, v in next(iter(halves(spec).values())).items() if k != "pypsa_name"
+    }
+    out = run(tmp_path, n, spec=spec)
+    assert invest_campus(out)["state"].not_judged == {*halves(spec), "SPARE"}
+    result = invest_campus(out, method="milp")
+    assert result["summary"]["stop"] == "converged"
 
 
 def test_a_plan_of_the_joint_method_names_what_it_did_not_judge(tmp_path, monkeypatch):
@@ -305,3 +319,108 @@ def test_a_connection_stated_as_one_is_bought_when_it_is_too_small(tmp_path, met
     assert (
         table.loc[table["need"].str.startswith("transformer "), "status"] == "chosen"
     ).sum() >= 2
+
+
+# ── what stays unresolved, and names that are numbers ──────────────────────
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_compensation_that_stays_unresolved_names_the_split(tmp_path, method):
+    """Two transformers of 20 MVA: the voltage falls to 0.75 pu, and no compensation of the library lifts it."""
+    n, spec = site(None, pair_mva=20.0)
+    out = run(tmp_path, n, spec=spec)
+    result = invest_campus(out, method=method)
+    table = pd.read_csv(out / INVESTMENT_CSV).set_index("need")
+    assert table.loc["reactive", "status"] == "unresolved"
+    (said,) = [u["reason"] for u in result["unresolved"] if u["need"] == "reactive"]
+    assert "campus_voltage: " in said
+    for text in (said, table.loc["reactive", "reason"]):
+        assert text.count(f"{SPLIT_FAIL_NOTE}{REASON}") == 1
+
+
+def test_the_joint_method_keeps_the_least_cost_result_when_it_does_not_converge(
+    tmp_path,
+):
+    n, spec = site(None, pair_mva=10.0)
+    out = run(tmp_path, n, spec=spec)
+    result = invest_campus(out, method="milp")
+    assert "does not converge" in result["fallback"]
+
+
+@pytest.mark.parametrize(
+    ("need", "reason", "said"),
+    [
+        (
+            "reactive",
+            "pcc_voltage: 1.2 pu | campus_voltage: 0.82 pu",
+            "pcc_voltage: 1.2 pu | {}; campus_voltage: 0.82 pu",
+        ),
+        ("reactive", "pcc_voltage: 1.2 pu", "pcc_voltage: 1.2 pu"),
+        ("load flow", "does not converge", "{}; does not converge"),
+        ("cable c", "no candidate", "no candidate"),
+    ],
+)
+def test_only_what_the_split_can_cause_names_it(tmp_path, need, reason, said):
+    n, spec = site(None)
+    out = run(tmp_path, n, spec=spec)
+    result = {
+        "investment": pd.DataFrame(
+            {"need": [need], "status": "unresolved", "reason": [reason]}
+        ),
+        "unresolved": [{"need": need, "reason": reason}],
+    }
+    _reactive_not_judged(out, result)
+    why = campus_study.unstated_reason(campus_study.run_unstated(out))
+    said = said.format(f"{SPLIT_FAIL_NOTE}{why}")
+    assert result["investment"]["reason"].tolist() == [said]
+    assert result["unresolved"] == [{"need": need, "reason": said}]
+
+
+def numbered(spec):
+    """The campus file as YAML reads it when every element and bus is named by a number."""
+    c = spec["campus"]
+    bus = {b: i for i, b in enumerate(c["buses"], 1)}
+    for section, start in (("transformers", 11), ("cables", 21)):
+        c[section] = dict(enumerate((c.get(section) or {}).values(), start))
+        for e in c[section].values():
+            for end in ("hv_bus", "lv_bus", "from_bus", "to_bus"):
+                if end in e:
+                    e[end] = bus.get(e[end], e[end])
+    for u in c["units"].values():
+        u["bus"] = bus.get(u["bus"], u["bus"])
+    c["buses"] = {bus[b]: e for b, e in c["buses"].items()}
+    return yaml.safe_load(yaml.safe_dump(spec))
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("texts", [None, (ONE, ONE)])
+def test_transformers_named_by_numbers_are_bought_as_any_other(tmp_path, texts, method):
+    results = []
+    for name in ("text", "number"):
+        n, spec = site(texts)
+        spec = numbered(spec) if name == "number" else spec
+        (tmp_path / name).mkdir()
+        out = run(tmp_path / name, n, spec=spec)
+        result = invest_campus(out, method=method)
+        table = pd.read_csv(out / INVESTMENT_CSV)
+        results.append(
+            (
+                table["status"].tolist(),
+                table["capex_eur"].sum(),
+                len(result["unresolved"]),
+            )
+        )
+    assert results[0] == results[1]
+    assert "chosen" in results[1][0] and results[1][1] > 0
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_an_overloaded_cable_named_by_a_number_is_one_need(tmp_path, method):
+    n, spec = site(None, grid_kv=33.0)
+    for cable in halves(spec, "cables").values():
+        cable["max_i_ka"]["value"] = 0.3
+    out = run(tmp_path, n, spec=numbered(spec))
+    result = invest_campus(out, method=method)
+    needs = [u["need"] for u in result["unresolved"]]
+    cables = [x for x in needs if x.startswith("cable ")]
+    assert len(cables) == 2 == len(set(cables))
