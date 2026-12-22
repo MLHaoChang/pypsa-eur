@@ -3,7 +3,7 @@
 
 # 10 The planning study drops batteries and process links, and never checks the balance
 
-Status: ready-for-agent (built on claude/gridspine-coherence-10-batteries-links)
+Status: ready-for-agent (in progress on claude/gridspine-coherence-10-batteries-links, see `../handoff-10.md`)
 Size: S
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -18,9 +18,9 @@ Related: 23, 25
 
 Refuse by name an element that injects or draws power and has no row, and check generation against load per hour. Mapping them to injections is a later slice.
 
-- [x] Each case is refused, naming the elements
-- [x] The plain IEEE 39-bus study is unchanged
-- [x] An hour whose imbalance exceeds losses is refused, naming the hour and MW
+- [ ] Each case is refused, naming the elements
+- [ ] The plain IEEE 39-bus study is unchanged
+- [ ] An hour whose imbalance exceeds losses is refused, naming the hour and MW
 
 ## Files
 
@@ -52,7 +52,7 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 
 - 3: a saved network cannot tell an idle element from one added after the solve, for any type, so the line always says "no solved power".
 - 7: a 0 MW load on a bus the grid does not know is refused, as on master.
-- 8: losses come from the solved bus injections, not from `p0 + p1`. PyPSA 1.1.2 charges the losses of Transformers but writes only those of Lines into `p0`/`p1`, so the 39-bus template solved with losses showed a false gap of about 8.5 MW. The bus injections closed exactly in all six loss settings tried.
+- 8 (wrong, to be redone; see `../handoff-10.md`): losses come from the solved bus injections, not from `p0 + p1`. PyPSA 1.1.2 charges the losses of Transformers but writes only those of Lines into `p0`/`p1`, so the 39-bus template solved with losses showed a false gap of about 8.5 MW. The bus injections closed exactly in all six loss settings tried.
 - a: the record is also kept beside the tables, in `dispatch_balance.json` with both files' digests. A study that reuses its own directory has already lost its manifest by then.
 - b: client tables already have a balance check (`producers/external._check_balance`, which records `max_imbalance_mw`), so no follow-up was filed.
 - c: issue 25.
