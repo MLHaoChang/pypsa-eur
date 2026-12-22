@@ -122,7 +122,7 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     else None."""
     split = scope.mode == "hub_side"
     unmarked = _unmarked_grid_links(n, set(scope.import_links))
-    out = _named(unmarked, _unmarked)
+    out = _without_a_size(n) + _named(unmarked, _unmarked)
     if not split:
         out += _named(scope.import_links, _bypassed)
     out += _named(scope.link_models, lambda m: _import_link(m, alone=not unmarked))
@@ -162,6 +162,38 @@ def scope_statements(n, scope, zonal) -> list[dict]:
     return out
 
 
+def quoted(names, most: int = _LINKS_NAMED) -> str:
+    """“a”, “b” and “c”; past ``most`` names, how many more there are."""
+    parts = [f"“{x}”" for x in names[:most]]
+    if (k := len(names) - most) > 0:
+        parts.append(f"{k} more")
+    return " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+
+
+def _without_a_size(n) -> list[dict]:
+    """Units a solve sizes that were edited since the last one (E8-28)."""
+    from services.dispatch_status import size_cleared
+
+    names = [
+        str(x)
+        for table, df in (("generators", n.generators), ("links", n.links))
+        for x in df.index[df["p_nom_extendable"].astype(bool)]
+        if size_cleared(n, table, str(x))
+    ]
+    if not names:
+        return []
+    many = len(names) > 1
+    return [
+        _statement(
+            "no_solved_size",
+            f"{quoted(names)} {'have' if many else 'has'} no solved size yet and "
+            f"count{'' if many else 's'} as 0 MW here. Solve again to include "
+            f"{'them' if many else 'it'}.",
+            *names[:_LINKS_NAMED],
+        )
+    ]
+
+
 def _left_out_events(zonal) -> list[dict]:
     """The grid connections whose shared outages the ranking leaves out."""
     from services.adequacy.eh_stages import MAX_SCREENED_CM_AREAS
@@ -171,17 +203,12 @@ def _left_out_events(zonal) -> list[dict]:
     links = [c.link for a in areas[MAX_SCREENED_CM_AREAS:] for c in a.common_mode]
     if not links:
         return []
-    names = links[:_LINKS_NAMED]
-    parts = [f"“{lk}”" for lk in names]
-    if (k := len(links) - _LINKS_NAMED) > 0:
-        parts.append(f"{k} more")
-    listed = " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
     return [
         _statement(
             "ranking_events",
             "The ranking covers the shared outages of six grid "
-            f"connections; those of {listed} are left out.",
-            *names,
+            f"connections; those of {quoted(links)} are left out.",
+            *links[:_LINKS_NAMED],
         )
     ]
 

@@ -240,9 +240,20 @@ def test_an_asset_edited_after_the_solve_is_not_studied_at_size_zero(
     assert _solved_assets(n, "generators") == {"g2"}
     assert built(n) == {"g1": None, "g2": pytest.approx(20.0)}
     held = copy_network(n)
-    with pytest.raises(SizeClearedError, match="g1 changed after the last solve"):
+    with pytest.raises(
+        SizeClearedError,
+        match="^“g1” changed after the last solve and has no solved size yet. Solve again first.$",
+    ):
         freeze_capacities(held)
     assert held.generators.p_nom_max.to_dict() == {"g1": 70.0, "g2": 80.0}
+    screening = client.get("/api/results/copt")
+    assert screening.status_code == 200, screening.text
+    assert screening.json()["scope"]["statements"][0] == {
+        "id": "no_solved_size",
+        "text": "“g1” has no solved size yet and counts as 0 MW here. Solve again to "
+        "include it.",
+        "names": ["g1"],
+    }
     freeze_capacities(copy_network(n), sizes={"generators/g1": 70.0})  # a recorded size
     freeze_capacities(copy_network(n), source="nom")
     with pytest.raises(NotSolved, match="g1"):
@@ -323,3 +334,24 @@ def test_a_design_that_cannot_be_applied_leaves_the_solved_sizes(
     after = session_ctx(client).network.generators
     columns = ["p_nom", "p_nom_opt", "p_nom_extendable"]
     pd.testing.assert_frame_equal(after[columns], before[columns])
+
+
+def test_many_assets_without_a_solved_size_are_counted():
+    from services.adequacy.scope_statements import _without_a_size
+    from services.adequacy.sweep import SizeClearedError, freeze_capacities
+
+    n = _network()
+    for i in range(7):
+        n.add("Generator", f"n{i}", bus="b", carrier="gas", p_nom_extendable=True)
+    n.meta["sizes_cleared"] = {f"Generator/n{i}": True for i in range(7)}
+    named = "“n0”, “n1”, “n2”, “n3”, “n4” and 2 more"
+    assert [s["text"] for s in _without_a_size(n)] == [
+        f"{named} have no solved size yet and count as 0 MW here. Solve again to "
+        "include them."
+    ]
+    with pytest.raises(SizeClearedError) as refusal:
+        freeze_capacities(n, then="the B/C sweep")
+    assert str(refusal.value) == (
+        f"{named} changed after the last solve and have no solved size yet. Solve "
+        "again, then run the B/C sweep."
+    )

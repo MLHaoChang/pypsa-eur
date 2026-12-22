@@ -527,7 +527,7 @@ describe('elccSize', () => {
     expect(elccSize({ kind: 'vre', nameplate_mw: 0 }, { mw: 0, basis: 'not_built' }))
       .toBe('not built by the solve · 0 MW peak')
     expect(elccSize({ kind: 'vre', nameplate_mw: 0 }, { mw: 0, basis: 'not_sized' }))
-      .toBe('no solved size yet · 0 MW peak')
+      .toBe('no solved size yet, counted as 0 MW')
     expect(elccSize({ kind: 'vre', nameplate_mw: 4.85 }, { mw: null, basis: 'p_nom' })).toBe('4.85 MW peak')
     expect(elccShareBase('vre')).toBe('of peak')
     expect(elccShareBase('storage_unit')).toBe('of nameplate')

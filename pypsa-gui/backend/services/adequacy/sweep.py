@@ -181,14 +181,15 @@ FIXED_DESIGN_ATTR = "_fixed_design"
 
 
 def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None = None,
-                      transient: bool = True) -> Callable[[], None]:
+                      transient: bool = True, then: str | None = None) -> Callable[[], None]:
     """Pin every extendable capacity to its solved size by clamping
     ``*_nom_min = *_nom_max = size`` (``*_nom_opt`` where finite, else the
     current ``*_nom``), KEEPING extendability on. NOTE: PyPSA holds
     ``*_nom_opt = 0`` (finite) before any solve, so on an unsolved network
     this pins at 0 — callers that may see one must set ``*_nom_opt`` first
     (see ``dtc._plan_is_nameplate``). An asset whose solved size an edit took
-    away raises ``SizeClearedError`` instead (E8-28).
+    away raises ``SizeClearedError`` instead (E8-28); ``then`` names the study
+    to run after the new solve.
 
     Why bounds rather than flipping ``*_nom_extendable`` off: preflight
     rightly rejects a fixed asset with zero capacity
@@ -212,6 +213,7 @@ def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None =
     repeated runs never drift by the +1e-6), else ``*_nom`` for
     ``source="nom"`` (the nameplate). ``*_nom_opt`` is never written here, so a
     failed solve keeps the previous sizes."""
+    from services.adequacy.scope_statements import quoted
     from services.dispatch_status import size_cleared
 
     undo_ops: list[Callable[[], None]] = []
@@ -261,10 +263,9 @@ def freeze_capacities(n, lock=None, *, source: str = "opt", sizes: dict | None =
                         and (sizes or {}).get(f"{attr}/{x}") is None]
                 if gone:
                     raise SizeClearedError(
-                        f"{', '.join(gone[:5])}{' and others' if len(gone) > 5 else ''} "
-                        f"changed after the last solve and {'have' if len(gone) > 1 else 'has'} "
-                        "no solved size yet. "
-                        "Solve again first.")
+                        f"{quoted(gone)} changed after the last solve and "
+                        f"{'have' if len(gone) > 1 else 'has'} no solved size yet. Solve again"
+                        f"{f', then run {then}.' if then else ' first.'}")
             size = size.fillna(0.0).clip(lower=0.0)
             pinned.update({f"{attr}/{name}": float(v) for name, v in size.items()})
             df.loc[idx, min_col] = size
@@ -484,7 +485,7 @@ def run_contingency_sweep(network, lock, cfg, contingencies: list[dict], *,
     # solve is an optimize too, so a restore inside the `unfreeze` finally
     # would run before it and the columns would come straight back.
     with preserve_bus_topology(network, lock):
-        unfreeze = freeze_capacities(network, lock)
+        unfreeze = freeze_capacities(network, lock, then="the B/C sweep")
         results: dict = {"base": {}, "contingencies": {}, "aborted": False,
                          "base_restored": False}
         try:
