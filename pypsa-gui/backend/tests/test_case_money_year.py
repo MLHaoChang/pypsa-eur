@@ -391,3 +391,103 @@ def test_only_the_template_with_two_money_years_is_touched(tid):
     fin = FinanceInputs.model_validate(raw["finance"])
     due = money_years_digest(T.BUILDERS[tid](), raw["commercial"], fin)
     assert (due is not None) is (tid == TID)
+
+
+# ── every reader, and the report ─────────────────────────────────────────────
+
+
+def _sections(case, res):
+    from services.finance.report import assemble_finance_sections
+
+    return assemble_finance_sections(res, case).model_dump(mode="json")
+
+
+def test_every_reader_takes_the_converted_costs(ipp, stamps):
+    """GK finance, condition 5: the converted case is the case of the same plant typed in 2030 money, in every
+    figure of the report (contingency, tax, a grant, LCOE and storage cost, terminal value, replacements)."""
+    n, cfg = ipp
+    fin = _fin(cfg, incentives=[{"kind": "grant", "rate": 0.1, "grant_tax_treatment": "reduces_basis"}])
+    assert fin["contingency_share"] and fin["tax_pack_id"] and fin["replacement_rule"] == "part_lifetimes"
+    assert fin["terminal_value"]["method"] == "remaining_life_annuity"
+    got = _sections(*_case(n, cfg, fin))
+    of = ((n.generators, ["overnight_cost", "fom_cost"]),
+          (n.storage_units, ["inv_power_overnight", "inv_energy_overnight", "fom_cost"]))  # fmt: skip
+    kept = [(df, cols, df[cols].copy()) for df, cols in of]
+    try:
+        for df, cols, was in kept:
+            df[cols] = was * F5
+        for assets in stamps.values():
+            for fields in assets.values():
+                for e in fields.values():
+                    if e.get("currency_year"):
+                        e["currency_year"] = 2030
+        want = _sections(*_case(n, cfg, fin))
+    finally:
+        for df, cols, was in kept:
+            df[cols] = was
+    a, b = got["sections"]["project"]["payload"], want["sections"]["project"]["payload"]
+    assert a.pop("money_conversion") and "money_conversion" not in b
+    assert a.pop("basis_statement") == b.pop("basis_statement") + ". Costs in 2025 money are converted at 2 % a year."
+    _same(got, want)
+
+
+def _same(a, b, at=""):
+    if isinstance(a, dict):
+        assert a.keys() == b.keys(), at
+        for k in a:
+            _same(a[k], b[k], f"{at}.{k}")
+    elif isinstance(a, list):
+        assert len(a) == len(b), at
+        for i, (x, y) in enumerate(zip(a, b)):
+            _same(x, y, f"{at}[{i}]")
+    elif isinstance(a, float) and isinstance(b, (int, float)):
+        assert a == pytest.approx(b, rel=1e-9, abs=1e-4), at
+    else:
+        assert a == b, at
+
+
+def test_the_report_block(ipp):
+    n, cfg = ipp
+    b = _block(_case(n, cfg)[0])
+    assert (b["title"], b["to_year"], b["currency"], b["rate"]) == ("Costs converted to 2030 EUR", 2030, "EUR", 0.02)
+    assert b["assumed"] is b["sized_as_recorded"] is True
+    assert b["kept"] == [] and b["warning"] is None
+    assert "its capex escalation of 2 % a year" in b["lead"] and "the default capex" in b["lead_default_rate"]
+    rows = {(r["asset"], r["item"]): r for r in b["converted"]}
+    assert len(rows) == 7
+    wind, fom = rows["wind_farm", "investment"], rows["wind_farm", "fixed_om"]
+    assert (wind["currency"], wind["money_year"], wind["year_from_investment"]) == ("EUR", 2025, False)
+    assert wind["converted"] == pytest.approx(wind["amount"] * F5) and fom["year_from_investment"] is True
+
+
+def test_a_case_of_typed_costs_has_no_block(ipp, stamps):
+    n, cfg = ipp
+    stamps.clear()
+    case, res = _case(n, cfg)
+    assert case.money_conversions == ()
+    assert "money_conversion" not in _sections(case, res)["sections"]["project"]["payload"]
+
+
+def test_converted_grid_equipment_keeps_its_price_as_passed(ipp, stamps):
+    from services.finance.report import _extra_assets_block
+
+    n, cfg = ipp
+    stamps.clear()  # only the grid equipment is converted
+    case = _case_with(n, cfg, _transformer())
+    (row,) = _extra_assets_block(case)
+    assert row["parts"][0]["upfront_per_unit_as_passed"] == pytest.approx(1e6)
+    assert row["overnight_cost"] == pytest.approx(2e6 * F5)
+    assert row["money_year"] == "upfront costs in 2025 EUR, converted to 2030 EUR at 2 % a year (assumed)"
+    # The sizing did not choose it on these costs, so the block does not say so.
+    assert _block(case)["sized_as_recorded"] is False and "sizing" not in _block(case)["lead"]
+
+
+def test_the_ledger_states_the_year_the_pack_stamps(ipp):
+    from project_templates.eh_ipp import _ledger
+
+    n, _cfg = ipp
+    row = next(r for r in _ledger() if r["item"] == "equipment costs' money year")
+    years = {e["currency_year"] for a in n.meta["asset_params"].values() for f in a.values() for e in f.values()
+             if e.get("currency_year")}  # fmt: skip
+    assert years == {2025}
+    assert row["value"].startswith("2025 EUR, converted to 2030 EUR")

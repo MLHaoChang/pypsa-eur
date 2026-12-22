@@ -1,0 +1,55 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# MONEY-YEAR-2 / -3: hand-off of the third session, 2026-12-22
+
+Read this first; `handoff.md` keeps the decisions, GK finance's seven conditions, the measured table and the design.
+Where the two differ, this one holds. Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf`, no PR, no OK.
+
+## Built in this session
+
+- `services/finance/money_text.py` (new): every sentence about these costs, once. The page, the Guided tile, the
+  workbook, the printed report (`services/reports/chapters.py`), the assistant and the refusals read it.
+- GK finance's fix: `case_money._verdict` reads the currency before the year. A cost in another currency is named with
+  the same year, another year, no year, and no case year. A regional pack's stamp without a currency is not read as EUR.
+- The warning for another currency (UX (66)'s words) stands under the headline figures, on the Guided investment tile, in
+  the workbook, the printed report and the assistant's summary. It is not in the case hash and does not refuse.
+- `case_money.METHOD` = 1 is in the `money_years` key, beside each recorded year and currency.
+- The three refusals open with the field's label. The checklist shows the sentence in place of "tax rule and financing"
+  (`NAMES_FIELD` in `investmentCaseNeeds.ts`).
+- Texts of `handoff.md` "Left to do" 1.1 to 1.7. The import sentence promises a conversion only when every cost of the
+  table is one the case converts (`COST_FIELDS`); otherwise it keeps the old words.
+- Grid connection: `case_converts` is computed when the results are read (`campus_electrical_service._case_converts`), not
+  stored: the stored cost basis is a freshness pin, so a new key there would put every grid study out of date.
+- `campus_assets_money_year_mismatch` now points to "the case's currency", since another year is no longer refused.
+
+## Tests
+
+- Passed, whole files: test_money_text, test_investment_case_needs_parity, test_flow_money_years,
+  test_library_reference_apply, test_equipment_table, test_document_values, test_document_values_commercial,
+  test_finance_basis_and_lcos, test_finance_case_extra_assets.
+- test_case_money_year: in the last whole run everything passed but the new ledger test, whose mistake was in the test;
+  fixed, and it passes alone. It includes the comparison of the whole finance report with the same plant typed in 2030
+  money (condition 5, with a grant).
+- test_ipp_finance_staleness_e2e: the new test (results from before go out of date, all three readers) passes alone. The
+  whole file was cut off by a time limit.
+- test_campus_electrical_service: started, not seen to finish. It holds the new `case_converts` assertions.
+- Frontend: `tsc` clean; the five changed test files pass (213). After that only the fold button's accessible name and its
+  test's pattern changed: not run again. The wider vitest run (investment, chapters, imports) had only the three failures
+  that pinned old words, since updated.
+- Ruff: `ruff check` on whole old files lists findings that look older than this branch; not compared with the base.
+
+## Left to do
+
+1. UX (66) `session_01G7qCuo5vSsVxFTLKPHe9qg` has my message with the refusals, the hint, the place of the warning and
+   EditCard's "copied as stated". No answer yet: it may come to this session's id, so write to UX with yours.
+2. Tests: the files above that were not seen to finish; `chapters.py`, `chat_tools.py` and `investment_calculations.py`
+   have no test for the new currency line yet; the list of `scripts/coord/affected-tests.py --base 8b8ba0cf` (753 files, not
+   run); the finance, workbook, study and provenance files `handoff.md` names as not reached. The study files also answer
+   whether a decision study is newly refused (not run).
+3. The route test that failed once under load (`handoff.md`, State): cause not looked for in this session.
+4. The owner's before and after table with a grid study, capex and upkeep separately; the other eight templates (by the stamp
+   check they have nothing to convert; their cases were not solved). Not started. Nothing merges before the owner's word.
+5. Shots for UX (list in `handoff.md`), mutants (`case_money`, `money_text`, `money_year`), release note, `prepush.sh`, the PR
+   once #3066 is on master, reviews, then the small PR with #3066's three follow-ups.
+6. Order with the interest-rate PR as in `handoff.md`; its session is now `session_01G7qCumEwsdzNh8QZrFyFjR`.
