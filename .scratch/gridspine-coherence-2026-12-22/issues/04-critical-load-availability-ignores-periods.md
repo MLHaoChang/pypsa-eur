@@ -3,7 +3,7 @@
 
 # 04 Critical-load availability counts retired and future units
 
-Status: needs-triage
+Status: ready-for-agent
 Size: M
 Review: GK A
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -16,7 +16,7 @@ Related: Same fault as ../../walkthroughs/e2e-2026-12-22/dc-expert/issues/10; bu
 
 ## Fix and acceptance
 
-Needs an owner decision on which period the headline stands for (question Q1 in the README). Recommended: compute every period, report the worst and list the rest. A single-period network keeps its value unless an asset is inactive.
+Compute every period, report the worst as the headline and list every period (owner decision STAGED-OUTAGE-1). A single-period network keeps its value unless an asset is inactive.
 
 - [ ] Per-period values equal a single-period network holding only that period's assets
 - [ ] DC 27 and DC 32 callers take the same value; coordinate before changing the signature
@@ -26,3 +26,7 @@ Needs an owner decision on which period the headline stands for (question Q1 in 
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `services/adequacy/rbd.py:477, 598-817`, `services/study_chain/mix.py:749`, `bundle_chain.py:261`
+
+## Comments
+
+**2026-12-22 · Owner answer, relayed by the coordinator.** STAGED-OUTAGE-1: the headline is the worst period, with every period listed.

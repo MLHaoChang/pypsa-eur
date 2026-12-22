@@ -17,26 +17,28 @@ Master f11b1555. Five read-only traces followed assets through the software: pla
 
 **Until 01, 02 and 03 are fixed:** after any change, re-solve and save, redraft the campus, and re-run the studies before exporting. A redraft can replace edits made by hand in the campus file.
 
-### Questions for the owner
+### Owner answers, 2026-12-22
 
-| # | Question | Options, recommended first |
+Relayed by the coordinator.
+
+| # | Question | Answer |
 |---|---|---|
-| Q1 | Which period does critical-load availability stand for on a staged project? | A. The worst period, with every period listed. B. Every period, no single figure. C. Refuse staged projects for now. |
-| Q2 | Correct the cost per MWh on staged projects? The figure drops by about 7 times on the staged data-centre template. | A. Correct it, with a release note. B. Hide it on staged projects until the related figures (audit 11, 26, 30) are fixed together. |
-| Q3 | Should the planning study accept a real project's grid instead of only the 39-bus one? | A. Yes, in slices: first a project whose lines and transformers have full data, refusing the rest by name. B. Keep the 39-bus study as a demonstration, and use the campus study for real projects. C. Not now; only list the differences (20). |
-| Q4 | Should grid findings return to the expansion plan outside the data-centre chain? | A. After DC 32 and DC 29, reuse their constraint format for line limits, connection capacity and inertia. B. Show them as suggestions the user applies. C. Not now. |
+| Q1 | Which period does critical-load availability stand for on a staged project? | The worst period, with every period listed (STAGED-OUTAGE-1; issue 04). |
+| Q2 | Correct the cost per MWh on staged projects? | Yes, now (FIX-FIRST-1; issue 05). "Build · Study cost and LCOE" builds it. |
+| Q3 | Should the planning study accept a real project's grid? | Yes, in slices: first projects with full line and transformer data, the rest refused by name (REAL-GRID-DYN-1; issue 23). |
+| Q4 | Should grid findings return to the expansion plan outside the data-centre chain? | Yes, after DC 32 and DC 29, reusing their constraint format (GRID-FEEDBACK-1; issue 24). |
 
 ## Ranked gaps
 
-Ranked by user impact. "Ready" issues are fixes; "needs-triage" ones wait for a question above or for someone to take them.
+Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23 and 24 are new capability, so their place is not a ranking.
 
 | # | Gap | Size | Status |
 |---|---|---|---|
 | 01 | [A kept or failed solve feeds the planning and campus studies, which then read current](issues/01-old-or-failed-solve-feeds-later-studies.md) | M | ready-for-agent |
 | 02 | [After a re-solve the campus study keeps the old ratings and reads fresh](issues/02-campus-keeps-old-ratings-after-a-re-solve.md) | M | ready-for-agent |
 | 03 | [Island settings edited after the draft never reach frequency or short circuit](issues/03-island-settings-do-not-reach-the-campus-run.md) | M | ready-for-agent |
-| 04 | [Critical-load availability counts retired and future units](issues/04-critical-load-availability-ignores-periods.md) | M | needs-triage |
-| 05 | [The study's cost per MWh is about 7 times too high on staged projects](issues/05-staged-study-lcoe-omits-period-years.md) | S | needs-triage |
+| 04 | [Critical-load availability counts retired and future units](issues/04-critical-load-availability-ignores-periods.md) | M | ready-for-agent |
+| 05 | [The study's cost per MWh is about 7 times too high on staged projects](issues/05-staged-study-lcoe-omits-period-years.md) | S | ready-for-agent |
 | 06 | [PSS/E and PowerFactory hour cases lose the study's reactive dispatch](issues/06-exported-hour-loses-the-reactive-dispatch.md) | M | ready-for-agent |
 | 07 | [The PowerFactory export drops machine and earthing data without saying so](issues/07-powerfactory-export-loses-machine-and-earthing-data.md) | M | ready-for-agent |
 | 08 | [A reliability study still reads current after a re-solve changes the capacities](issues/08-reliability-study-survives-a-re-solve.md) | M | ready-for-agent |
@@ -54,8 +56,10 @@ Ranked by user impact. "Ready" issues are fixes; "needs-triage" ones wait for a 
 | 20 | [The planning study ignores what the expansion built](issues/20-planning-study-ignores-expansion-results.md) | S (refuse) / L (carry) | needs-triage |
 | 21 | [Small import and adequacy gaps](issues/21-small-import-and-adequacy-gaps.md) | S each | ready-for-agent |
 | 22 | [Island checks take minutes for a day and do not finish for a week](issues/22-island-checks-do-not-scale-to-a-week.md) | M | needs-triage |
+| 23 | [The planning study accepts a real project's grid](issues/23-planning-study-accepts-a-real-grid.md) | L | needs-triage |
+| 24 | [Grid findings return to the expansion plan](issues/24-grid-findings-return-to-the-expansion-plan.md) | L | needs-triage |
 
-**Build order.** 01 first, since 08 and part of 16 depend on it. Then 02 with 03, 10 with 11, 09, 12 with 19, 13 and 15. 06, 07 and 14 wait for open PRs #3038 and #3039, which change the same packs. 04 and 05 wait for Q1 and Q2.
+**Build order.** 01 first, since 08 and part of 16 depend on it. Then 02 with 03, 10 with 11, 09, 12 with 19, 13 and 15. 06, 07 and 14 wait for open PRs #3038 and #3039, which change the same packs. 04 is ready; its callers in DC 27 and DC 32 need coordinating. 05 is with another session.
 
 **Overlap with the Expert audit of the same day** (`.scratch/walkthroughs/e2e-2026-12-22/dc-expert/`, on its own branch when this was written). Its issues 10, 34 and 35 are the same faults as 04, part of 14 and part of 07, and 14, 15 and 36 are the same family as 01, 09 and 16. Each is built once. That session is fixing its 02, 07 and 08, so they are not filed here.
 
@@ -111,7 +115,7 @@ Ranked by user impact. "Ready" issues are fixes; "needs-triage" ones wait for a 
 | Campus machines | RAW, DGS | MVA, impedances | fixed source impedance, no machine data (07, 14) | Confirmed D t9, t4 |
 | Import | campus draft | network | frequency lost, transformers dropped (12, 13) | Confirmed D t2, t12 |
 | Import | dynamics export | sidecars | nothing reads them (21) | Read |
-| Planning study | expansion | nothing | no return path (Q4) | Read |
+| Planning study | expansion | nothing | no return path (24) | Read |
 
 **Checked and holding.** Capacity per period in the Monte Carlo. Horizon cost against the objective. Finance inputs against the solve, for one built stage. Periods and weightings into the campus (read only). Typed and parallel lines. PSS/E and PowerFactory round trips of taps, phase shifts, parallel circuits and out-of-service lines and loads. The Excel workbook apart from frequency. Refusals that are loud: a multi-period sizing loop, a battery built as Store plus Links in the campus, a real grid in the planning study.
 

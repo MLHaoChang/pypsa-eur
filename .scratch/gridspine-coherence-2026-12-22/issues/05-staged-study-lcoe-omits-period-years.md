@@ -3,7 +3,7 @@
 
 # 05 The study's cost per MWh is about 7 times too high on staged projects
 
-Status: needs-triage
+Status: ready-for-agent
 Size: S
 Review: GK A + GK B
 Source: GridSpine coherence review 2026-12-22, master f11b1555
@@ -16,7 +16,7 @@ Related: ../../walkthroughs/e2e-2026-12-22/dc-expert/issues/11, 26, 30 (other fi
 
 ## Fix and acceptance
 
-Weight with `period_utils.snapshot_weights` on the cost's own basis, and take demand from the adequacy demand reader. It changes a headline figure on staged projects, so the owner confirms first (Q2).
+Weight with `period_utils.snapshot_weights` on the cost's own basis, and take demand from the adequacy demand reader. It changes a headline figure on staged projects; the owner approved the correction.
 
 - [ ] Staged template before/after in the PR body; single-year templates byte-identical
 - [ ] A network mixing fixed and series loads, and one with a hydrogen load, give the electrical demand
@@ -26,3 +26,7 @@ Weight with `period_utils.snapshot_weights` on the cost's own basis, and take de
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
 
 `services/adequacy/eh_report.py:406-422`, `eh_study.py:344, 358`
+
+## Comments
+
+**2026-12-22 · Owner answer, relayed by the coordinator.** Correct it now, under FIX-FIRST-1. The session "Build · Study cost and LCOE" builds it with the audits' staged cost findings.

@@ -16,7 +16,7 @@ Reinforced branches are judged at the old rating, new or switched-off lines are 
 
 ## Fix and acceptance
 
-Slice 1: compare with the built-in grid and list the differences; carry period and timestamp. Carrying them across depends on Q3.
+Slice 1: compare with the built-in grid and list the differences; carry period and timestamp. Carrying them across is issue 23.
 
 - [ ] Every difference is listed in the manifest and the panel
 
