@@ -341,6 +341,10 @@ def _static_tables(run_dir, missing) -> list:
     models = summary.get("models") or {}
     tables = [_summary_table("static_summary", "Island steady state and short circuit: what fails",
                              summary, SUMMARY_KEYS, "static")]
+    from services.campus_electrical_service import hours_left_out
+
+    if note := hours_left_out(run_dir, "load flow, fault levels or relay check"):
+        tables[0]["note"] = note
     for name, columns in TABLES:
         fname = ISLAND_STATIC_CSV[name]
         if not (run_dir / fname).is_file():

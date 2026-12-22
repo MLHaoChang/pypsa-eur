@@ -706,6 +706,7 @@ export function CampusPsseSection({ name }: { name: string }) {
           These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="psse-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-1">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
@@ -830,6 +831,7 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
           These cases are out of date: the campus or the project changed after this run. Run the study again before sending them.
         </p>
       )}
+      {d.hours_note && <p data-testid="pf-hours-note" className="text-[12px] text-warn mb-2">{d.hours_note}</p>}
       <ul className="space-y-2">
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">

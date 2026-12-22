@@ -3333,6 +3333,23 @@ def _model_assignment(bundle: Path, root: Path) -> list | None:
     return df[ASSIGNMENT_COLUMNS].to_dict("records")
 
 
+def hours_left_out(run_dir: Path, what: str) -> str | None:
+    """The sentence for a result that exists only at the critical hours: how
+    many hours that fail the frequency check, which judges every hour, have
+    no ``what``. None when none is left out or there is no such check."""
+    try:
+        summary = json.loads((run_dir / cs.FREQ_SUMMARY_JSON).read_text())
+        lists = ("failing_hours", "bridge_failing_hours", "planned_infeasible_hours")
+        failing = {(int(p), int(h)) for key in lists for p, h in summary[key]}
+        n = len(failing - {(int(p), int(h)) for p, h in summary["island_hours"]})
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not n:
+        return None
+    return (f"{n} hour{'' if n == 1 else 's'} that fail{'s' if n == 1 else ''} the frequency check {'has' if n == 1 else 'have'} "
+            f"no {what}. Only the critical hours do.")
+
+
 def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = (),
              filter_missing: str | None = None) -> dict:
     """The listing of one kind of hand-off bundle of the latest run, under ``run/<subdir>``.
@@ -3371,6 +3388,7 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
     return {"has_run": True, "stale": _stale(project, d) or note == FILTER_EXPORT_STALE, "run_at": run_at,
             "bundles": bundles, "skipped": status.get("skipped"), "error": status.get("error"),
             **{k: status.get(k) for k in extra},
+            "hours_note": hours_left_out(run_dir, "case here") if bundles else None,
             # What the bundles say of the filter design: the key only when there is a note.
             **({"filter_note": note} if note else {})}
 

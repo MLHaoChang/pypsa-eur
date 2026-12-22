@@ -202,6 +202,8 @@ export interface PsseBundles {
   bundles: PsseBundle[]
   skipped: string | null
   error: string | null
+  /** How many failing hours have no case (cases exist at the critical hours only); null when none. */
+  hours_note?: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
   control_settings: ControlSettingsSheet
 }
