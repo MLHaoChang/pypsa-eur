@@ -27,3 +27,16 @@ tests/test_adequacy_portfolio.py  PASS  20p 0f  26s
 tests/test_adequacy_ram_inputs.py  PASS  133p 0f  39s
 tests/test_adequacy_report.py  PASS  12p 0f  12s
 tests/test_adequacy_reads_study_solve.py  PASS  71p 0f  57s
+tests/test_adequacy_study_report_pinned.py  PASS  1p 0f  7s
+tests/test_adequacy_stress.py  PASS  11p 0f  24s
+tests/test_adequacy_study_scoping.py  PASS  16p 0f  12s
+tests/test_adequacy_study_swap_guard.py  PASS  21p 0f  14s
+tests/test_asset_detail_horizon_scaling.py  PASS  10p 0f  13s
+tests/test_asset_economics_capital_costs.py  PASS  9p 0f  8s
+tests/test_adequacy_sweep.py  PASS  13p 0f  29s
+tests/test_asset_economics_merit_order_parity.py  PASS  2p 0f  7s
+tests/test_asset_economics_links.py  PASS  7p 0f  8s
+tests/test_asset_economics_reconciliation.py  PASS  3p 0f  8s
+tests/test_asset_results_compute_economics.py  PASS  14p 0f  13s
+tests/test_assistant_b2a_tools.py  PASS  32p 0f  18s
+tests/test_assistant_b2b_tools.py  PASS  49p 0f  58s
