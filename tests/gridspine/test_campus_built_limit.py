@@ -12,6 +12,8 @@ import pytest
 from gridspine.drivers import campus_study as cs
 from gridspine.producers.campus import campus_hourly, draft_campus, is_built, not_built
 from gridspine.schema.campus import P_TOL_MW
+from gridspine.schema.contracts import ContractError
+from gridspine.static.campus_invest import _bays
 from tests.gridspine.test_campus_hourly import solved_hub
 
 DUST = 1.4e-14
@@ -131,3 +133,34 @@ def test_before_any_solve_an_extendable_unit_counts_as_built():
     assert is_built(n, "links", "electrolyser") and not not_built(n, "electrolyser")
     n.links.loc["electrolyser", ["p_nom_extendable", "p_nom"]] = [False, 0.0]
     assert not is_built(n, "links", "electrolyser")  # a fixed size is known
+
+
+def test_a_name_the_project_has_not_as_a_unit_is_not_called_unbuilt():
+    """Only a generator, storage unit or link that the solve left at 0 is."""
+    n = hub(0.0)
+    assert not_built(n, "bess_new")
+    assert not not_built(n, "office") and not not_built(n, "gone")
+
+
+def test_a_line_built_at_the_limit_has_no_rating():
+    n = hub(5.0)
+    n.add("Bus", "mv2", v_nom=float(n.buses.at["mv", "v_nom"]), carrier="AC")
+    n.add(
+        "Line",
+        "feeder",
+        bus0="mv",
+        bus1="mv2",
+        s_nom=P_TOL_MW,
+        x=0.5,
+        r=0.1,
+        length=1.0,
+    )
+    with pytest.raises(ContractError, match="line feeder has no rating"):
+        draft_campus(n)
+
+
+def test_a_bay_is_counted_at_its_own_bus():
+    units = {"A": {"bus": "MV"}, "B": {"bus": "LV"}, "C": {"bus": "MV"}}
+    campus = {"units": units, "pcc": {"bus": "PCC"}}
+    assert _bays(campus, "MV", {"A", "B", "C"}) == 2
+    assert _bays(campus, "MV", {"A", "B"}) == 1

@@ -550,6 +550,7 @@ def test_switchgear_is_costed_per_bay_of_the_joint_choice_and_the_pcc_is_a_study
     assert (inv.at["switchgear MV1", "units"], inv.at["switchgear MV2", "units"]) == (2, 2)
     assert ("switchgear PCC" in inv.index) is pcc_switchgear
     assert ("switchgear PCC" in set(out["comparison"]["need"])) is pcc_switchgear
+    assert out["comparison"]["milp_annualised_eur_per_a"].sum() == pytest.approx(out["summary"]["milp_cost"])
     assert {k: v for k, v in out["scope"].items() if k != "horizon"} == {
         "pcc_switchgear": "campus" if pcc_switchgear else "grid_operator", "parallel": ParallelRules().scope(),
         "pcc_tap_control": "campus"}
