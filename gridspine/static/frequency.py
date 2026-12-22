@@ -1460,13 +1460,21 @@ def _island_start(campus, rows, units, cold, tie_open, shares=None):
 
 
 def _running_campus(campus, shares):
-    """``campus`` with each genset at the rating and MVA of its running units."""
+    """``campus`` with each genset at the rating and MVA of its running units,
+    and with their neutral resistors only: ``r_n_ohm`` is that of the whole
+    genset, one resistor per unit in parallel, so fewer units leave a higher
+    resistance and a smaller earth-fault current."""
     if all(f >= 1.0 for f in shares.values()):
         return campus
     table = campus.units.copy()
     for uid, f in shares.items():
         table.loc[uid, ["p_mw", "s_mva"]] = table.loc[uid, ["p_mw", "s_mva"]].astype(float) * f
-    return dataclasses.replace(campus, units=table)
+    blocks = dict(campus.island["units"])
+    for uid, f in shares.items():
+        if "r_n_ohm" in blocks[uid]["values"] and f < 1.0:
+            values = blocks[uid]["values"]
+            blocks[uid] = {**blocks[uid], "values": {**values, "r_n_ohm": values["r_n_ohm"] / f}}
+    return dataclasses.replace(campus, units=table, island={**campus.island, "units": blocks})
 
 
 def _pv_mw(campus, p):
