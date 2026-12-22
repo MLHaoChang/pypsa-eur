@@ -640,6 +640,7 @@ def test_a_tool_still_checks_access_itself(
     ("raw", "expected", "logged"),
     [
         (None, 100, False),
+        ("1", 1, False),
         ("7", 7, False),
         ("1000", 1000, False),
         ("", 100, True),

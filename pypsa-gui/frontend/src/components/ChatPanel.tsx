@@ -3415,8 +3415,9 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     return true
   }, [])
 
-  // A refused message exists only here, so a reload would lose it: let the browser ask first.
-  const holdsUnsent = messages.some((m) => m.neverSent)
+  // A refused message exists only here, so a reload would lose it: let the
+  // browser ask first, until the user closed its banner or moved on.
+  const holdsUnsent = chatError != null && messages.at(-1)?.neverSent === true
   useEffect(() => {
     if (!holdsUnsent) return
     const ask = (e: BeforeUnloadEvent) => { e.preventDefault() }
@@ -3497,7 +3498,8 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
     if (refused?.opts?.resend?.checked && !checksAvailable) {
       // Said before the message is taken out of the transcript, so it is not lost.
       setError({ error_kind: 'assurance_unavailable',
-        message: 'Your message was not sent again. To send it without checks, select Edit under it and turn off Check answers.' })
+        message: requiredChecks ? 'Your message was not sent again. Try again when checked answers are available.'
+          : 'Your message was not sent again. To send it without checks, select Edit under it and turn off Check answers.' })
       return
     }
     if (!await withdrawTurn(idx)) return
@@ -3508,7 +3510,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
       return
     }
     dispatchSend(question.content, question.attachment_file_ids ?? [], { requiresChecked: question.requiresChecked })
-  }, [withdrawTurn, dispatchSend, continueNow, checksAvailable, setError])
+  }, [withdrawTurn, dispatchSend, continueNow, checksAvailable, requiredChecks, setError])
 
   // ⌘/Ctrl-J toggles the assistant, and the OPEN path lands the caret in the
   // composer.

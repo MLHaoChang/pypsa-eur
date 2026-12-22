@@ -11,6 +11,7 @@
  * field; the backend ProjectContext carries `chat_state` per project so
  * the on-disk chat.jsonl history is preserved separately.
  */
+import toast from 'react-hot-toast'
 import { create } from 'zustand'
 import { useUIStore } from './uiStore'
 import type { AnswerReceipt } from '../utils/answerAssurance'
@@ -451,6 +452,12 @@ function newMessageId() {
   return `m${Date.now()}-${_msgCounter}`
 }
 
+/** A refused message exists only in the conversation: say so when that is cleared. */
+function sayUnsentCleared(messages: ChatMessage[]) {
+  const unsent = messages.filter((m) => m.neverSent).length
+  if (unsent > 0) toast(`Your unsent ${unsent === 1 ? 'message was' : 'messages were'} cleared with the chat.`)
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   sessionId: null,
   composerSeed: null,
@@ -675,6 +682,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Call the active cleanup (closes any open SSE) BEFORE clearing the ref.
     const cleanup = get().streamCleanup
     try { cleanup?.() } catch { /* idempotent */ }
+    sayUnsentCleared(get().messages)
     set({
       sessionId: null,
       boundProfileId: null,
@@ -707,6 +715,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Unlike `resetForProjectSwitch`, this does NOT touch `streamCleanup` /
     // `streaming` — the dropdown that triggers the cross-wire confirm is
     // disabled while streaming, so there is no live turn to interrupt here.
+    sayUnsentCleared(get().messages)
     set((s) => ({
       sessionId: null,
       sourceGapDraft: null,

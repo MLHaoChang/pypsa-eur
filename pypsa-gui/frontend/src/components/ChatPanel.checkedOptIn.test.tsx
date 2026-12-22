@@ -7,6 +7,7 @@ import { client } from '../api/client'
 import { createChatStream, getChatHistory, postChatRewind } from '../api/chat'
 import { useChatStore } from '../store/chatStore'
 import { useUIStore } from '../store/uiStore'
+import toast from 'react-hot-toast'
 import * as speechOut from '../utils/speechOut'
 import ChatPanel from './ChatPanel'
 import AssistantDock from './AssistantDock'
@@ -21,6 +22,7 @@ vi.mock('../hooks/useSpeechToText', () => ({ useSpeechToText: (options: typeof s
   return { available: true, supported: true, listening: false, interim: '', permissionDenied: false,
     toggle: vi.fn(), stop: vi.fn() }
 } }))
+vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }))
 vi.mock('../api/dictation', () => ({ getDictationConfig: vi.fn().mockResolvedValue({ available: false,
   model: '', languages: ['en'], max_bytes: 10485760, max_recording_seconds: 120 }) }))
 vi.mock('../api/chat', async original => ({ ...await original<typeof import('../api/chat')>(),
@@ -492,6 +494,9 @@ it('marks a refused message as not sent, keeps it and later turns apart, and gua
     .toContain('The assistant is busy. The request waiting behind it was not sent either.')
   expect(screen.getAllByTestId('chat-not-sent')).toHaveLength(1)
   expect(reloadAsks()).toBe(true)
+  fireEvent.click(screen.getByText('Dismiss'))
+  expect(reloadAsks()).toBe(false)
+  expect(screen.getAllByTestId('chat-not-sent')).toHaveLength(1)
 
   send('answered one')
   emit('session_init', { session_id: 'pilot-session', model: 'test' })
@@ -499,12 +504,38 @@ it('marks a refused message as not sent, keeps it and later turns apart, and gua
   fireEvent.click(screen.getAllByRole('button', { name: 'Edit this question' })[0])
   await waitFor(() => expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['answered one', 'An answer.']))
   expect(postChatRewind).not.toHaveBeenCalled()
-  expect(reloadAsks()).toBe(false)
 
   send('refused two'); refuse()
   fireEvent.click(screen.getByRole('button', { name: 'Retry this answer' }))
   await waitFor(() => expect(postChatRewind).toHaveBeenCalledWith('pilot-session', 1))
   await waitFor(() => expect(useChatStore.getState().messages.map((m) => m.content)).toEqual(['refused two', 'answered one']))
+})
+
+it.each(['new chat', 'project switch'])('says on a %s that an unsent message was cleared, and only then', async how => {
+  mount(); await screen.findByRole('checkbox', { name: 'Check answers' })
+  const clear = () => act(() => {
+    if (how === 'new chat') useChatStore.getState().startNewChat()
+    else useChatStore.getState().resetForProjectSwitch()
+  })
+  clear()
+  expect(toast).not.toHaveBeenCalled()
+  send('one'); refuse(); clear()
+  expect(toast).toHaveBeenLastCalledWith('Your unsent message was cleared with the chat.')
+  send('one'); refuse(); send('two'); refuse(); clear()
+  expect(toast).toHaveBeenLastCalledWith('Your unsent messages were cleared with the chat.')
+})
+
+it('says when to try again if the server requires the checks that are unavailable', async () => {
+  capabilities.mode = 'strict'
+  mount()
+  await screen.findByText('Answer checks are required on this server.')
+  send(); refuse()
+  vi.spyOn(client, 'get').mockRejectedValue(new Error('down'))
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: ['chat', 'checked-answer-capabilities'] }) })
+  await screen.findByText('Could not load answer-check availability.')
+  fireEvent.click(screen.getByTestId('chat-error-retry'))
+  await waitFor(() => expect(screen.getByTestId('chat-error-banner').textContent)
+    .toContain('Your message was not sent again. Try again when checked answers are available.'))
 })
 
 it('keeps a refused checked message when checks have become unavailable', async () => {
