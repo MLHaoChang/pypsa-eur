@@ -140,8 +140,8 @@ def build_copt_payload(
             "lole_hours": metrics["lole_hours"],
             "eue_mwh": metrics["eue_mwh"],
             "lolp_max": metrics["lolp_max"],
-            # Each stage with the years it stands for: a goal is per year and holds
-            # in every stage, which an average over the plan can hide (E4-11).
+            # Each period with the years it stands for: a goal is per year and holds
+            # in every period, which an average over the plan can hide (E4-11).
             "by_period": {
                 **metrics["by_period"],
                 **{label: {**metrics["by_period"][label],
