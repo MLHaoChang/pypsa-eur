@@ -662,7 +662,7 @@ def _mc_point(
 
 def _feeders_note(n) -> dict:
     """``{"feeders_note": …}``: the feeders whose outages no point's shortfall
-    counts (E4-23); ``{}`` with none."""
+    counts (E4-24); ``{}`` with none."""
     from services.adequacy.link_supply import loop_scope
     from services.adequacy.scope_statements import front_feeders_text
 

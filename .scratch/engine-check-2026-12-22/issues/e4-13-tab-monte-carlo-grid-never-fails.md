@@ -45,7 +45,7 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 - **One result.** The run gives the study's figure bit for bit on the same draws (`tests/test_site_shortfall.py`).
 - **A withheld "met".** Where a load can't be fully supplied without a feed, and that feed's outages are in no figure, the verdict is "not decided" and names the feed (`single_feeds.py`). This is any link, line or transformer without which firm supply can't cover the load in every hour: the largest flow over the ways left, each at its rating. So a second cable that is too small, switched off or not built is no replacement. A feed without outage data does not withhold it; it is named beside the verdict. Counting these feeds is E4-18.
 - **Loops.** They do not start when feeders alone keep the goal out of reach, or when a feed that nothing replaces is in no figure (422, naming them). When a loop finds no plan but may build supply behind a feeder that no figure counts, it says "not decided", not "unreachable". It also says "not decided" on a project with common-cause groups, which it does not count (E4-22).
-- **The front** still leaves the feeders out; a sentence beside it names them (E4-23).
+- **The front** still leaves the feeders out; a sentence beside it names them (E4-24).
 - **Older records.** `ENGINE_REVISION` 5: a study that says "pass" with such a feed left out is marked out of date; a loop's kept "met" is no evidence for a run's gate.
 
 **Solved templates, goal 1 h/yr, seed 1, up to 2,000 draws:**
