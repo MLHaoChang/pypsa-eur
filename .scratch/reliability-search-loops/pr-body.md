@@ -41,6 +41,8 @@ The gate's stored copies hold no rows, so it cannot tell whether an old `unreach
 - `test_time_limited_solves.py`: controller tests give the outcome by the value asked for. "Never unreachable after a failed solve" became two tests: a failed value outside the proof takes nothing from it.
 - `test_studies_off_shared_lock.py`: the cap loop runs on a network that needs a cap; the figures of the old network are updated with a comment.
 - `test_run_profile_microgrid.py`: the hand-off run's loop takes 2 solves, was 1 (the stated cap, then no cap), and finds that no cap is needed.
+- `test_run_profile_h2_hub.py`: the hub's loop takes 2 solves, was 1, because the plan without a cap meets the goal too. The staged hub reads `budget_exhausted` with the proof `undecided`, was `unreachable`: 36.2 h against a goal of 36 h, with an interval of 15 to 57 h. The rule still fails and the run still stops at the result gate.
+- `test_run_profile_datacenter_staged.py`: the fake misses at a looser cap, so there is a cap to hold; assertions unchanged.
 - `MarginLoopPanel.test.tsx`: the number of solves counts the start.
 
 **Overlap.** #3060 changes the same loop files. Whoever merges second runs the loop tests of both on the trial merge. Stacked on the time-limit PR.

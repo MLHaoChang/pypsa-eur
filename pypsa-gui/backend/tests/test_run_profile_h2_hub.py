@@ -346,12 +346,13 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     The loop samples the hub side, its grid_import Link a two-state unit, and
     the store-fed fuel cell is not credited (GK A (20) AL-1). The loop runs to
     a verdict and the LOLE rule evaluates it (GK A (21) AL-8):
-    - eh_h2_hub meets the goal on the first solve, the rule passes and the
-      run completes (block before, pass now). Its 1.46 h/yr is two sampled
+    - eh_h2_hub meets the goal at the first cap and without one, so no cap is
+      needed, the rule passes and the run completes (block before, pass now). Its 1.46 h/yr is two sampled
       shortfall events; a third would miss the 2 h/yr goal;
     - eh_h2_hub_staged misses on the import's outages alone and no lever
       moves them, so the rule reads fail and the run stops at the result gate
-      (block before, block now).
+      (block before, block now). Its 36.2 h against a goal of 36 h is inside
+      the sampling interval, so the loop does not call the goal unreachable.
     The solve count is the loop's own: solves used + probe solves + the
     closing re-solve."""
     from tests.test_harness_run_report_handoff import runner as run_runner
@@ -374,8 +375,10 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
     assert engine["tool"] == "run_coupling_loop" and engine["status"] == "completed"
     lole = verdicts["eh.adequacy.lole"]
     loop = lole["facts"][0]["loop"]
-    assert loop["status"] == ("met" if met else "unreachable") and loop["error"] is None
-    assert loop["solves_used"] == (1 if met else 2)
+    assert loop["status"] == ("met" if met else "budget_exhausted") and loop["error"] is None
+    assert loop["proof"] == (None if met else "undecided")
+    assert loop["standard_needed"] is (False if met else None)
+    assert loop["solves_used"] == 2
     assert lole["facts"][0]["value"] is met
     assert (
         lole["verdict"] == ("pass" if met else "fail") and lole["severity"] == "block"
