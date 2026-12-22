@@ -71,8 +71,8 @@ the PCC reactive band (``gridspine.static.campus_reactive``), writing
   connection-agreement power factor.
 - Its P_ref is the campus file's ``p_connection_mw``, or else the year's
   peak import. The requirement records which one was used.
-Every size, verdict and count is read from every hour; the transformer, bus
-and series capacitor tables then keep the hours that matter, and
+Every size, verdict and count is read from every hour; the transformer and
+bus tables then keep the hours that matter, and
 ``campus_hours.json`` says how many rows are left out
 (``gridspine.static.campus_hours``). ``campus_study_hours.csv`` holds the
 ranked hours and the worst ones of the sizing, for the investment below.
@@ -234,12 +234,9 @@ METRICS_CSV = "campus_metrics.csv"
 SELECTED_CSV = "campus_selected.csv"
 #: The hours the steps after the sizing solve: the ranked ones and the worst of the sizing (``campus_hours``).
 STUDY_HOURS_CSV = "campus_study_hours.csv"
-#: How many hours the sizing judged per period, and what its per-hour tables leave out.
+#: How many hours the sizing judged per period, by which rule (``every_hour.HOURS_RULE``), and what its per-hour
+#: tables leave out. A run without it is from before the sizing judged every hour (E9-01).
 HOURS_JSON = "campus_hours.json"
-#: The manifest key that says how a run judges its hours, and what this code writes there. A run without it is from
-#: before the sizing judged every hour (E9-01), so it reads out of date. Raise it with the next check that does.
-HOURS_REVISION = "hours_revision"
-HOURS_REVISION_NOW = 1
 DEFAULT_K = 3
 LF_TRAFO_CSV = "campus_lf_trafo.csv"
 LF_BUS_CSV = "campus_lf_bus.csv"
@@ -379,7 +376,6 @@ def prepare_campus(run_dir, campus: dict, network_path) -> dict:
         "network_path": str(network_path),
         "network_sha256": _sha256_file(network_path),
         "periods": periods,
-        HOURS_REVISION: HOURS_REVISION_NOW,
         "units": int(hourly["unit_id"].nunique()),
         "hours_per_period": int(pcc.groupby("period").size().max()),
         "period_weightings": {str(p): weightings.get(p) for p in periods},
@@ -902,8 +898,8 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     PCC reactive band. The hours run over ``workers`` processes, and
     ``should_stop()`` is asked between them (``parallel.Stopped``, nothing
     written); ``progress(done, total)`` counts them. Every size, verdict and
-    count is read from every hour; the bus, transformer and series capacitor
-    tables then keep the hours ``campus_hours.kept_hours`` names (the
+    count is read from every hour; the bus and transformer tables
+    then keep the hours ``campus_hours.kept_hours`` names (the
     connection point's bus every one), and ``HOURS_JSON`` says how many rows
     they leave out. Writes the per-hour tables, ``STUDY_HOURS_CSV``, the two sizing
     tables and the requirement. Returns ``{"transformers", "compensation",
@@ -911,7 +907,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     ``profile_dirs``; its unconfirmed limits reach the report as
     ``extracted``."""
     from gridspine.static import campus_hours, parallel
-    from gridspine.static.every_hour import alike_hours, judge_hours
+    from gridspine.static.every_hour import HOURS_RULE, alike_hours, judge_hours
 
     run_dir = Path(run_dir)
     code = load_grid_code(profile, extra_dirs=profile_dirs)
@@ -956,10 +952,9 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         selected_hours(run_dir), campus_hours.worst_hours(bus, trafo, line, cap, q, pd.DataFrame(pcc_rows)))
     keep, left_out = campus_hours.kept_hours(study, compliance.attrs["failing"])
     tables = {LF_TRAFO_CSV: (trafo, campus_hours.trimmed(trafo, keep)),
-              LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus)),
-              LF_SERIES_CAP_CSV: (cap, campus_hours.trimmed(cap, keep))}
+              LF_BUS_CSV: (bus, campus_hours.trimmed(bus, keep, bus["bus"].astype(str) == pcc_bus))}
     per_period = pd.Series([p for p, _ in hours]).value_counts().sort_index()
-    record = {"hours": len(hours), "hours_per_period": {str(p): int(n) for p, n in per_period.items()},
+    record = {"hours_rule": HOURS_RULE, "hours": len(hours), "hours_per_period": {str(p): int(n) for p, n in per_period.items()},
               "ranked": int(study["ranked"].sum()), "studied_further": len(study), "rows_kept_of_hours": len(keep),
               "failing_hours_left_out": left_out,
               "rows": {name: {"written": len(kept), "left_out": len(full) - len(kept)}
@@ -975,7 +970,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
     if campus.series_capacitors.empty:  # GC-01f: no file for a campus without one, and none left from before
         (run_dir / LF_SERIES_CAP_CSV).unlink(missing_ok=True)
     else:
-        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, tables[LF_SERIES_CAP_CSV][1].to_csv(index=False))
+        _write_text_atomic(run_dir / LF_SERIES_CAP_CSV, cap.to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_TRAFO_CSV, sizing.to_csv(index=False))
     _write_text_atomic(run_dir / REACTIVE_CSV, q.to_csv(index=False))
     _write_text_atomic(run_dir / SIZING_COMP_CSV, comp.to_csv(index=False))

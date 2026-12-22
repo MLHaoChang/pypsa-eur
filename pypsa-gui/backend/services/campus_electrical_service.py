@@ -1425,8 +1425,12 @@ def _grid_code_changed(project, d: Path) -> bool:
 
 def _judged_chosen_hours_only(d: Path) -> bool:
     """The study's run is from before the sizing judged every hour (E9-01)."""
-    manifest = d / "run" / cs.CAMPUS_MANIFEST
-    return manifest.is_file() and json.loads(manifest.read_text()).get(cs.HOURS_REVISION) != cs.HOURS_REVISION_NOW
+    from gridspine.static.every_hour import judged_every_hour
+
+    run = d / "run"
+    if not (run / cs.COMPLIANCE_CSV).is_file():
+        return False
+    return not (run / cs.HOURS_JSON).is_file() or not judged_every_hour(json.loads((run / cs.HOURS_JSON).read_text()))
 
 
 def _stale(project, d: Path) -> bool:

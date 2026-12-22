@@ -14,9 +14,9 @@ not move them, and a changed figure does. ``campus_manifest.json`` is
 pinned without ``network_path`` and ``network_sha256``, which name the
 temporary network file of each run.
 
-E9-01 (the sizing judges every hour) changed six of them on purpose: the
-per-hour PCC, bus and reactive tables hold more hours, both compliance tables
-count them, and the manifest names the revision. The sizes, the purchases and
+E9-01 (the sizing judges every hour) changed five of them on purpose: the
+per-hour PCC, bus and reactive tables hold more hours, and both compliance
+tables count them. The sizes, the purchases and
 their cost are still the ones of a812e21e.
 """
 
@@ -123,7 +123,7 @@ MASTER = {
         "campus_lf_bus.csv": "df2e20fa4eca9c57",
         "campus_lf_pcc.csv": "3a2eac051788b936",
         "campus_lf_trafo.csv": "a585efe1f5e212c9",
-        "campus_manifest.json": "973043abc848a77e",
+        "campus_manifest.json": "c1a9d2322ea9626d",
         "campus_metrics.csv": "df51313862dbfe8e",
         "campus_pcc.csv": "26c86d86f697296d",
         "campus_reactive.csv": "ff8a2aa53b7d9131",
@@ -149,7 +149,7 @@ MASTER = {
         "campus_lf_bus.csv": "e1ae3d91122faf5b",
         "campus_lf_pcc.csv": "ea633a0f65b7d384",
         "campus_lf_trafo.csv": "1a73b808b72eb918",
-        "campus_manifest.json": "036152a35b400700",
+        "campus_manifest.json": "df64bfbccb9a9347",
         "campus_metrics.csv": "df51313862dbfe8e",
         "campus_pcc.csv": "26c86d86f697296d",
         "campus_reactive.csv": "8e6b9d66ffd408f6",

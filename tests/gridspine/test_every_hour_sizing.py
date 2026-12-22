@@ -287,3 +287,19 @@ def test_a_failure_names_its_hour_and_writes_nothing(tmp_path, monkeypatch):
     with pytest.raises(ContractError, match="period 2030 hour 7 failed: a broken table"):
         cs.size_campus(run)
     assert {p.name: p.read_bytes() for p in run.iterdir()} == before
+
+
+@pytest.mark.parametrize(
+    "change, solved", [({}, 6), ({"p_mw": -5.0000001}, 7), ({"status": 0, "p_mw": 0.0}, 7)]
+)
+def test_hours_that_differ_in_anything_are_solved_each(tmp_path, change, solved):
+    """Hour 3 is moved to a standing motor, still in service; whatever else changes in hour 4, it is solved on its own."""
+    run, said = tmp_path / "run", []
+    motors(run)
+    hourly = pd.read_csv(run / cs.HOURLY_CSV)
+    of = hourly["unit_id"] == "MOTORS"
+    hourly.loc[of & (hourly["hour"] == 3), "p_mw"] = 0.0
+    hourly.loc[of & (hourly["hour"] == 4), list(change)] = list(change.values())
+    hourly.to_csv(run / cs.HOURLY_CSV, index=False)
+    cs.size_campus(run, progress=lambda *at: said.append(at))
+    assert said[-1] == (solved, solved)

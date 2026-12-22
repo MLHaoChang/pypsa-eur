@@ -16,10 +16,11 @@ fewer hours, and both start from here:
   reactive exchange and correction in both directions), and per case one hour
   without a load-flow solution, so that a step which skips the other hours
   never passes what the sizing could not judge.
-* **The transformer, bus and series capacitor tables** keep the ranked hours,
-  those worst hours and every hour in which a check fails, ``KEPT_FAILING``
+* **The transformer and bus tables** keep the ranked hours, those worst hours and every hour in which a check fails, ``KEPT_FAILING``
   per check at most (``kept_hours``). The connection point's own bus keeps
   every hour, because the voltage-stability screen reads its lowest voltage.
+  The connection point's own table and those of the cables, the series
+  capacitors and the reactive correction are small and keep every hour.
 """
 
 from __future__ import annotations
