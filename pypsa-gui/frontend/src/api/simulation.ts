@@ -412,7 +412,7 @@ export interface McStatus {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
   /** What that edit was, where the study can tell. */
-  edited_cause?: string | null
+  sites_marked?: string[]
   /** `aborted` since Phase 12e: stopped by `/results/mc/abort`, carrying the
    *  headline metrics and whichever ELCC rows completed first. */
   status: 'running' | 'done' | 'failed' | 'aborted'
@@ -510,7 +510,7 @@ export interface CouplingLoopPayload {
   /** LC-41b: true after an edit since the study started; null while running. */
   edited_since_study?: boolean | null
   /** What that edit was, where the study can tell. */
-  edited_cause?: string | null
+  sites_marked?: string[]
   site_assumed?: SiteAssumed[]
   /** HORIZON-basis hours — the panel converts the user's h/yr entry. */
   target_lole_h: number
@@ -619,7 +619,7 @@ export interface MarginLoopPayload {
   /** LC-39: true after a network edit since the study; null while running or without a captured revision. */
   edited_since_study?: boolean | null
   /** What that edit was, where the study can tell. */
-  edited_cause?: string | null
+  sites_marked?: string[]
   site_assumed?: SiteAssumed[]
   /** ★ THE DISCRIMINATOR (spec §3). The solver-config FIELD this study
    *  writes — `restoreSentence` takes its field name from here, so a margin

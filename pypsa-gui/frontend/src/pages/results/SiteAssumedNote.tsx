@@ -16,12 +16,12 @@ export function siteTakenText(rows: SiteAssumed[] | null | undefined): string {
 
 /** Under a reliability figure: which side of a grid link was taken as the site because nothing in the network
  *  says so, and one button per side that settles it. The marks are the bus's ordinary critical field.
- *  `marked`: a bus was marked since the study (`edited_cause`), so there is nothing left to choose. */
-export function SiteAssumedNote({ rows, marked }: { rows: SiteAssumed[] | null | undefined; marked: boolean }) {
+ *  `settled`: the links with a bus marked since the study (`sites_marked`), where nothing is left to choose. */
+export function SiteAssumedNote({ rows, settled }: { rows: SiteAssumed[] | null | undefined; settled?: string[] }) {
   if (!rows?.length) return null
   return (
     <div className="flex flex-col gap-2" data-testid="site-assumed">
-      {rows.slice(0, MAX_SHOWN).map(row => <OneLink key={row.link} row={row} marked={marked} />)}
+      {rows.slice(0, MAX_SHOWN).map(row => <OneLink key={row.link} row={row} marked={!!settled?.includes(row.link)} />)}
       {rows.length > MAX_SHOWN && (
         <p className="text-[11px] text-muted">and {rows.length - MAX_SHOWN} more links like these</p>
       )}

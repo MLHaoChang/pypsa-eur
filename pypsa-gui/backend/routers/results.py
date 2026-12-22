@@ -1880,17 +1880,16 @@ def post_frontier(body: FrontierRequest | None = None):
     )
 
 
-def _edited_cause(out: dict) -> str | None:
-    """What an edit since the study was, where the study can tell: a bus marked
-    as critical after a side of a grid Link had been assumed (E4-14)."""
-    from services.adequacy.eh_stages import site_marked_since
+def _sites_marked(out: dict) -> list[str]:
+    """The grid Links whose site the study assumed and that a bus marked as
+    critical since then settles (E4-14)."""
+    from services.adequacy.eh_stages import sites_marked_since
 
     if out["edited_since_study"] is not True:
-        return None
+        return []
     metrics = (out.get("result") or {}).get("metrics") or {}
     rows = out.get("site_assumed") or metrics.get("site_assumed")
-    return ("a bus was marked as critical"
-            if site_marked_since(rows, PyPSAService.get_network()) else None)
+    return sites_marked_since(rows, PyPSAService.get_network())
 
 
 @results_router.get("/mc")
@@ -1910,7 +1909,7 @@ def get_mc():
     # only handle on a live run. Same filter the loops' GETs use.
     out = run_evidence.wire_record(st)
     out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
-    out["edited_cause"] = _edited_cause(out)
+    out["sites_marked"] = _sites_marked(out)
     return out
 
 
@@ -2045,7 +2044,7 @@ def get_coupling_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-41b, as /margin_loop
-        out["edited_cause"] = _edited_cause(out)
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 
@@ -2139,7 +2138,7 @@ def get_margin_loop():
         # never mutated, so the list this copy captures is frozen for ever.
         out = run_evidence.wire_record(st)
         out["edited_since_study"] = _study_state.edited_since(st)  # LC-39, as /frontier
-        out["edited_cause"] = _edited_cause(out)
+        out["sites_marked"] = _sites_marked(out)
         return out
 
 

@@ -404,7 +404,7 @@ export function LoopPanel() {
       >
         <Repeat size={11} /> Reliability-targeted planning loop {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} cause={payload?.edited_cause}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} busMarked={!!payload?.sites_marked?.length}
         testId="loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -564,7 +564,7 @@ export function LoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
-              <SiteAssumedNote rows={payload.site_assumed} marked={!!payload.edited_cause} />
+              <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
               {payload.status === 'not_confident' && (
                 <p className="text-[10px] text-warn" data-testid="loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}

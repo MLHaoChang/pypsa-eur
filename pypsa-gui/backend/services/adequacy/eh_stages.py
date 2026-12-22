@@ -881,12 +881,13 @@ def site_assumed_note(row: dict) -> str:
     return f"{row['text']}{other} To settle it, mark a critical bus on the site's side."
 
 
-def site_marked_since(rows, n) -> bool:
-    """Whether a bus one of these rows offers has been marked as critical since."""
+def sites_marked_since(rows, n) -> list[str]:
+    """The links of these rows of which a bus on offer has been marked as critical since."""
     if "eh_critical" not in n.buses.columns:
-        return False
-    return any(b in n.buses.index and _truthy(n.buses.at[b, "eh_critical"])
-               for row in rows or () for b in (row["site_mark"], row["grid_mark"]))
+        return []
+    return [row["link"] for row in rows or ()
+            if any(b in n.buses.index and _truthy(n.buses.at[b, "eh_critical"])
+                   for b in (row["site_mark"], row["grid_mark"]))]
 
 
 def _hub_side_copy(network, excluded_buses: list[str]):

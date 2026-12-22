@@ -11,7 +11,7 @@ import pypsa
 import pytest
 
 from services.adequacy.archetypes import hub_boundary_copy
-from services.adequacy.eh_stages import site_marked_since
+from services.adequacy.eh_stages import sites_marked_since
 from services.adequacy.link_supply import loop_scope, sampled_fleet
 from services.adequacy.mc import mc_adequacy
 
@@ -163,8 +163,11 @@ def test_the_note_goes_once_the_site_is_marked():
     n = _net(True, towards_grid=1.0)
     n.buses["eh_critical"] = [b == "site" for b in n.buses.index]
     rows = loop_scope(_net(True, towards_grid=1.0)).site_assumed
-    assert site_marked_since(rows, n) and not site_marked_since(rows, _net())
-    assert not site_marked_since([], n)
+    assert sites_marked_since(rows, n) == [rows[0]["link"]]
+    assert sites_marked_since(rows, _net()) == sites_marked_since([], n) == []
+    # another pair of sides stays open: the mark does not settle it
+    other = {**rows[0], "link": "tie2", "site_mark": "elsewhere", "grid_mark": "gone"}
+    assert sites_marked_since([other, *rows], n) == [rows[0]["link"]]
     assert loop_scope(n).site_assumed is None
     assert "site_assumed" not in loop_scope(n).as_payload()
     assert not any("This figure" in s for s in sampled_fleet(n).fleet_notes)
@@ -291,17 +294,17 @@ def test_no_template_rests_on_an_assumed_side(tid):
 
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize(
-    ("edited", "marked", "cause"),
+    ("edited", "marked", "settled"),
     [
-        (True, "site", "a bus was marked as critical"),
-        (True, "grid", "a bus was marked as critical"),
-        (True, None, None),
-        (False, "site", None),
-        (None, "site", None),
+        (True, "site", True),
+        (True, "grid", True),
+        (True, None, False),
+        (False, "site", False),
+        (None, "site", False),
     ],
 )
-def test_the_out_of_date_line_names_the_mark(
-    monkeypatch, nested, edited, marked, cause
+def test_the_study_names_the_links_a_mark_has_settled(
+    monkeypatch, nested, edited, marked, settled
 ):
     """Also when the user confirms the side already used."""
     from routers import results
@@ -314,14 +317,15 @@ def test_the_out_of_date_line_names_the_mark(
         if nested
         else {"site_assumed": rows}
     )
-    assert results._edited_cause({"edited_since_study": edited, **study}) == cause
+    links = [rows[0]["link"]] if settled else []
+    assert results._sites_marked({"edited_since_study": edited, **study}) == links
 
 
-def test_a_study_without_an_assumed_side_names_no_cause(monkeypatch):
+def test_a_study_without_an_assumed_side_names_no_link(monkeypatch):
     from routers import results
 
     monkeypatch.setattr(
         results.PyPSAService, "get_network", lambda: _net(critical=("site",))
     )
     for study in ({}, {"result": None}, {"result": {"metrics": {}}}):
-        assert results._edited_cause({"edited_since_study": True, **study}) is None
+        assert results._sites_marked({"edited_since_study": True, **study}) == []

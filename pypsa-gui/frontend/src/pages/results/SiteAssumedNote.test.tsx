@@ -21,10 +21,10 @@ const ROW: SiteAssumed = {
     + '“grid” to “hub”. If that is wrong, the figure is wrong too.',
 }
 
-function show(rows: SiteAssumed[] | undefined, marked = false) {
+function show(rows: SiteAssumed[] | undefined, settled: string[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidated = vi.spyOn(qc, 'invalidateQueries')
-  render(<QueryClientProvider client={qc}><SiteAssumedNote rows={rows} marked={marked} /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><SiteAssumedNote rows={rows} settled={settled} /></QueryClientProvider>)
   return invalidated
 }
 
@@ -80,8 +80,12 @@ describe('SiteAssumedNote', () => {
     expect(button('hub')).toHaveProperty('disabled', false)
   })
 
-  it('offers no second mark once a bus is marked', () => {
-    show([ROW], true)
+  it('offers no second mark once a bus is marked, and still asks about a link it does not settle', () => {
+    show([ROW, { ...ROW, link: 'tie2', site_bus: 'mill', site_mark: 'mill', text: 'Other.' }], ['tie'])
+    expect(screen.getByText('Other. Which one is the site?')).toBeTruthy()
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    cleanup()
+    show([ROW], ['tie'])
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(`${ROW.text} A bus is marked as critical now: run again to use it.`)).toBeTruthy()
   })
@@ -105,6 +109,6 @@ it('the verdict line names each bus taken as the site once', () => {
 })
 
 it('the out-of-date line names the edit', () => {
-  render(<EditedSinceStudyBanner edited cause="a bus was marked as critical" testId="b" />)
-  expect(screen.getByTestId('b').textContent).toContain('The edit: a bus was marked as critical.')
+  render(<EditedSinceStudyBanner edited busMarked testId="b" />)
+  expect(screen.getByTestId('b').textContent).toContain('Since then, a bus was marked as critical.')
 })

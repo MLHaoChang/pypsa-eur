@@ -238,7 +238,7 @@ export function MarginLoopPanel() {
         <Gauge size={11} /> Reliability-targeted reserve margin loop{' '}
         {open ? '▾' : '▸'}
       </button>
-      <EditedSinceStudyBanner edited={payload?.edited_since_study} cause={payload?.edited_cause}
+      <EditedSinceStudyBanner edited={payload?.edited_since_study} busMarked={!!payload?.sites_marked?.length}
         testId="margin-loop-edited" />
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -411,7 +411,7 @@ export function MarginLoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
-              <SiteAssumedNote rows={payload.site_assumed} marked={!!payload.edited_cause} />
+              <SiteAssumedNote rows={payload.site_assumed} settled={payload.sites_marked} />
               {payload.status === 'not_confident' && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
