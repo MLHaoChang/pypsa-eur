@@ -15,6 +15,7 @@ function AuthScreen({ children }: { children: ReactNode }) {
 function ServerUnreachable({ check }: { check: () => Promise<unknown> }) {
   const [checking, setChecking] = useState(false)
   const tryAgain = async () => {
+    if (checking) return
     setChecking(true)
     await check()
     setChecking(false)
@@ -23,10 +24,10 @@ function ServerUnreachable({ check }: { check: () => Promise<unknown> }) {
     <AuthScreen>
       <div role="status">
         <p className="text-sm font-medium">The server can’t be reached</p>
-        <p className="mt-1 text-xs text-muted">Your session could not be checked. This page tries again by itself.</p>
+        <p className="mt-1 text-xs text-muted">This page tries again by itself and opens when the server answers.</p>
       </div>
-      <button type="button" onClick={() => void tryAgain()} disabled={checking}
-        className="mt-4 rounded border border-border px-3 py-1.5 text-xs hover:border-accent hover:text-accent disabled:opacity-50">
+      <button type="button" onClick={() => void tryAgain()} aria-disabled={checking}
+        className="mt-4 rounded border border-border px-3 py-1.5 text-xs hover:border-accent hover:text-accent aria-disabled:opacity-50">
         {checking ? 'Checking…' : 'Try again'}
       </button>
     </AuthScreen>

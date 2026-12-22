@@ -110,6 +110,25 @@ describe('the session check on start', () => {
     expect(screen.getByText('the projects page')).toBeTruthy()
   })
 
+  it.each([['/api/health', health], ['/api/auth/me', me]])(
+    '"Try again" says "Checking…" and keeps the focus until %s has answered', async (_what, question) => {
+      question.mockRejectedValue(new AxiosError('Network Error', AxiosError.ERR_NETWORK))
+      await start()
+      let fail = (_e: Error) => {}
+      question.mockReset().mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+      const button = screen.getByRole('button', { name: 'Try again' })
+      button.focus()
+      fireEvent.click(button)
+      await wait(0)
+      expect(button.textContent).toBe('Checking…')
+      expect(document.activeElement).toBe(button)
+      fireEvent.click(button) // no second question while the first is open
+      await wait(0)
+      expect(question).toHaveBeenCalledTimes(1)
+      await act(async () => { fail(new AxiosError('Network Error', AxiosError.ERR_NETWORK)) })
+      expect(button.textContent).toBe('Try again')
+    })
+
   it('a failed check later keeps the signed-in user on the page', async () => {
     await start()
     me.mockRejectedValue(httpError(503))

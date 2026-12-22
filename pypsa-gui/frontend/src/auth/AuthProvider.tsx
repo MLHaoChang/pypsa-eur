@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async (): Promise<AuthUser | null> => {
     if (healthUnreachable) {
-      retryHealth()
+      await retryHealth()
       return null
     }
     if (!authEnabled) {
