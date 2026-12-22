@@ -181,13 +181,19 @@ def test_a_spec_without_cooling_hashes_and_fingerprints_as_on_master(tid):
     import hashlib
 
     from services.workflow_tools import _network_input_fingerprint
+    from tests.test_energy_hub_template_staged import (
+        at_the_nominal_rate,
+        config_at_the_nominal_rate,
+    )
 
     spec = _spec(tid)
-    n = _build(spec, tid)
+    n = at_the_nominal_rate(_build(spec, tid))  # as before REAL-RATE-1
     fp = _network_input_fingerprint(
         SimpleNamespace(
             network=n,
-            solver_state={"solver_config": T.solver_config(tid)},
+            solver_state={
+                "solver_config": config_at_the_nominal_rate(T.solver_config(tid))
+            },
             user_ts={},
             storage_dir=tempfile.mkdtemp(),
         )

@@ -86,6 +86,11 @@ def at_the_nominal_rate(n):
     return n
 
 
+def config_at_the_nominal_rate(cfg):
+    """A template's solver settings as they were before REAL-RATE-1 added its inflation to them."""
+    return {k: v for k, v in cfg.items() if k not in ("inflation_rate", "annuity_rate_basis")}
+
+
 @pytest.fixture(scope="module")
 def staged():
     return T.BUILDERS[TID]()
