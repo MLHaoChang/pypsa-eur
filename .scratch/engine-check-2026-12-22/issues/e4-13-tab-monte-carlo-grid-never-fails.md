@@ -43,8 +43,9 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 `services/adequacy/site_shortfall.py` works out a site's shortfall in one place: the grid's own units, the sampled site and the feeders added on top. The hub study, the Monte Carlo run, both loops and the screening read it.
 
 - **One result.** The run gives the study's figure bit for bit on the same draws (`tests/test_site_shortfall.py`).
-- **A withheld "met".** Where a load's only feed is in no figure, the verdict is "not decided" and names the feed. This is any link, line or transformer whose loss leaves an electric load without supply. A feed without outage data does not withhold it; it is named beside the verdict. Counting these feeds is E4-18.
-- **Loops.** They do not start when feeders alone keep the goal out of reach (422, naming the feeders).
+- **A withheld "met".** Where a load can't be fully supplied without a feed, and that feed's outages are in no figure, the verdict is "not decided" and names the feed (`single_feeds.py`). This is any link, line or transformer without which firm supply can't cover the load in every hour: the largest flow over the ways left, each at its rating. So a second cable that is too small, switched off or not built is no replacement. A feed without outage data does not withhold it; it is named beside the verdict. Counting these feeds is E4-18.
+- **Loops.** They do not start when feeders alone keep the goal out of reach, or when a feed that nothing replaces is in no figure (422, naming them). When a loop finds no plan but may build supply behind a feeder that no figure counts, it says "not decided", not "unreachable". It also says "not decided" on a project with common-cause groups, which it does not count (E4-22).
+- **The front** still leaves the feeders out; a sentence beside it names them (E4-23).
 - **Older records.** `ENGINE_REVISION` 5: a study that says "pass" with such a feed left out is marked out of date; a loop's kept "met" is no evidence for a run's gate.
 
 **Solved templates, goal 1 h/yr, seed 1, up to 2,000 draws:**
@@ -53,11 +54,11 @@ The run has a note that it "does not sample the feeders of must-stay-on buses", 
 |---|---|---|---|---|---|---|
 | Microgrid | 0, met | 87.6, missed | met | does not start | refused, no outage data | does not start |
 | Microgrid, staged | 0.04, met | 87.6, missed | met | does not start | refused, no outage data | does not start |
-| Data centre | 0.50, met | 44.3, missed | met | unreachable | met | unreachable |
-| Data centre, staged | 0, met | 45.2, missed | met | unreachable | met | unreachable |
+| Data centre | 0.50, met | 44.3, missed | met | not decided | met | not decided |
+| Data centre, staged | 0, met | 45.2, missed | met | not decided | met | not decided |
 | Hydrogen hub | 2.55, missed | the same | unreachable | the same | refused, no outage data | the same |
 | Hydrogen hub, staged | 2.73, missed | the same | unreachable | the same | refused, no outage data | the same |
 | Ammonia, staged | 0.46, met | the same | met | the same | refused, no outage data | the same |
 | Concentrator, staged | 1.54, missed | the same | unreachable | the same | refused, no outage data | the same |
 
-The data centre's loops solve one or two plans first: a battery the loop may build stands behind the transformer, so its hours are sampled, not known beforehand.
+The data centre's loops solve two plans first: of the batteries the plan can size behind the transformer, one is counted and the smoothing one is not. So they say "not decided" and name the transformer.
