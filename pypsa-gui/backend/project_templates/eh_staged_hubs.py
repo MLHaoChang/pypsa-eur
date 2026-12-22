@@ -793,7 +793,8 @@ def _mg_meta(T, planning=None) -> dict:
                      "built in 2027 / 2030 / 2035, demo pre-tax NPV +43.2 M EUR (+43.9 M EUR when "
                      "the rows held the islanding step alone); re-checked 2026-11-13 with the "
                      "retuned grid-forming settings (study-harness 40): the same sizes, and no "
-                     "island-hour event (E1, E2, E3, E5) fails the frequency check; its bridge "
+                     "island-hour event (E1, E2, E3, E5) failed the frequency check then (since "
+                     "2026-12-22, with standing diesels left out, E5 fails at hour 157); its bridge "
                      "check still fails at 24 hours, where an empty battery is asked for its "
                      "share of the islanding step", plan)},
             {"item": "existing island", "value": ", ".join(a for a in MG_EXISTING)
@@ -807,8 +808,8 @@ def _mg_meta(T, planning=None) -> dict:
             "also keep the headroom the frequency check asks for: the largest load step, any one "
             "unit's trip and the PV lost.",
             "As shipped, this example currently fails its island frequency check in 1 of 33 island "
-            "hours: the loss of PV at hour 157. The plan counts diesels that stand still as reserve; "
-            "the check does not. Keeping DIESEL_1 running at 0.9 MW in that hour makes it pass.",
+            "hours: the loss of PV at hour 157. The plan keeps enough power for it, but does not limit "
+            "the frequency it settles at (1.03 Hz off, 1 Hz allowed). Keeping DIESEL_1 running at 0.9 MW in that hour makes it pass.",
             f"The transition RoCoF limit is {MG_TRANSITION_ROCOF:g} Hz/s over 500 ms, a demo value "
             "relaxed from the data center's 1 Hz/s. The batteries ship grid-forming settings "
             f"that meet it ({MG_GFM_DROOP_PCT:g} % droop, tau_f {MG_GFM_TAU_F_S:g} s, retuned "

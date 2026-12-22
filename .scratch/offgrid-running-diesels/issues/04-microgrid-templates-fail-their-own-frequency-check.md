@@ -9,8 +9,11 @@ Since only running gensets count off the grid (#3124, OFFGRID-DIESEL-1), four re
 | `eh_microgrid` | load step (E2) at hours 68, 141, 165; unit trip (E3) at hour 68 | `DIESEL_1` at 0.9 MW for 141 and 165; at 68 no single genset |
 | `eh_microgrid_staged` | PV loss (E5) at hour 157 | `DIESEL_1` at 0.9 MW |
 
-Cause: the hub solve's event rows (`services/solver/island.py`, `_event_rows`) credit every genset flagged `spinning`, whether it runs or not (see also issue 01).
+Causes, read and measured:
 
-Wanted (MG-TEMPLATE-FAIL-1): the cheapest change per template that passes every island hour, hour 68 included, found by the app's own solve. First candidate: `linearised_uc` in both island settings, so the solve decides which fixed diesels run and credits only those.
+- `eh_microgrid` ships with `island_constraints` false, so its solve holds none of the island's events. All diesels stand still in the three hours.
+- `eh_microgrid_staged` holds them, but its rows for E2, E3 and E5 (`services/solver/island.py`, `_event_rows`) hold power only. The settled frequency (`Island-qss-*`) and the RoCoF rows cover the islanding step alone. At hour 157 the PV loss settles 1.03 Hz off, 1 Hz is allowed.
+
+Wanted (MG-TEMPLATE-FAIL-1): the cheapest change per template that passes every island hour, hour 68 included, found by the app's own solve. Candidates: turn the island rows on in `eh_microgrid`; hold the settled frequency and the RoCoF of the events in the solve, or let the settings search tune the batteries, in `eh_microgrid_staged`. `linearised_uc` alone does not help: no effect with the rows off, and 6 failing results instead of 1 in the staged one.
 
 Done when `FAILS` in `pypsa-gui/backend/tests/test_microgrid_island_frequency.py` is empty and the test says "passes" again, the "currently fails" notes of both templates and the release note are gone, and the PR shows cost before and after. The owner sees the change in cost before it merges.

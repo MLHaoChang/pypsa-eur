@@ -2003,8 +2003,9 @@ def island_hourly(n, island, unit_ids=None):
             comp, eta = _genset_out(n, g)
             ts = n.generators_t if comp == "Generator" else n.links_t
             p = _series(ts.p if comp == "Generator" else ts.p0, g, sns_p, 0.0) * eta
-            if g in committed:
-                u = _series(getattr(ts, "status", pd.DataFrame()), g, sns_p, 1.0)
+            status = getattr(ts, "status", pd.DataFrame())
+            if g in committed and g in status.columns:      # none stored: the solve committed nothing
+                u = _series(status, g, sns_p, 1.0)
             else:
                 u = pd.Series(1.0 if units[g]["spinning"] else 0.0, index=sns_p)
             avail = n.get_switchable_as_dense(comp, "p_max_pu", sns_p)[g]
