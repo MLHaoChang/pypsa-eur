@@ -36,6 +36,8 @@ from collections.abc import Iterator
 
 import pandas as pd
 
+from services.solver import stopped
+
 #: ``n.meta`` key of the last operational run's report (windows, opex, notes).
 META_KEY = "operational_run"
 
@@ -384,7 +386,7 @@ def run_windows(
             }
         )
         try:
-            status, condition = n.optimize(sns, **optimize_kwargs)
+            status, condition = stopped.judge(n, *n.optimize(sns, **optimize_kwargs))
         finally:
             _WINDOW.reset(token)
         record = {

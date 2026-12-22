@@ -26,6 +26,8 @@ import hashlib
 
 import pandas as pd
 
+from services.solver import stopped
+
 #: ``n.meta`` key of the last operational run's gap record.
 GAP_KEY = "operational_gap"
 VERSION = 1
@@ -169,7 +171,10 @@ def reference(n, **optimize_kwargs) -> dict:
     overwrite them."""
     saved = copy.deepcopy(dict(n.meta))
     try:
-        status, condition = n.optimize(n.snapshots, **optimize_kwargs)
+        # E8-10: the gap is measured against an optimum, so any stop is none.
+        status, condition = stopped.optimum_only(
+            *n.optimize(n.snapshots, **optimize_kwargs)
+        )
         out = {"status": str(status), "condition": str(condition)}
         out["metrics"] = metrics(n) if status == "ok" else None
     finally:
