@@ -1,0 +1,49 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# P0, first slice: proposal and hand-off
+
+22 December 2026, on master 05ac647b. Branch `claude/integrated-design-p0`. No PR yet.
+Status: `contracts.py` and its tests are written (27 pass). Nobody has reviewed them. `flow.py`, the stage records, the route and the page are not started.
+
+## Two findings that change the slice
+
+**1. With the site transformer counted, generators and batteries cannot reach 3 h/yr.** The spec's table left it out ("no feeders"). The reliability study's certificate counts it: one transformer feeds the critical load, unavailability 0.005, repair 72 h. Same engine, 20,000 draws, units of 10 MW and 5 MW (`repro/p0_feeder.py`):
+
+| Upgrade | Without the transformer | With it |
+|---|---|---|
+| none | 18.5 ± 2.0 h/yr | 62.3 ± 6.4 h/yr |
+| 1 generator | 3.0 ± 0.7 | 46.8 ± 6.2 |
+| 2 generators | 0.18 ± 0.12 | 44.0 ± 6.1 |
+| 4 generators, 6 batteries (all offered) | 0.00 | 43.9 ± 6.1 |
+
+**2. The template's own settings demand far more generators than the goal does.** `solver_config.json` has `island_constraints: true` (critical load for 24 h with one generator out). With it the cost solve builds 36.7 MW of `genset_new`. "Builds nothing" in `state.md` holds only with default settings. A design of 20 MW is infeasible under that rule (`repro/p0_island_rule.py`).
+
+## Open questions (sent to the lead)
+
+1. **Transformer.** (a) Offer a second site transformer as a third kind of unit in P0 (recommended: otherwise the goal can never be reached on this template). The simulation already takes two feeders for one pocket. Price: the campus library stops at 40 MVA for 33/11 kV, so an 80 MVA price is assumed. (b) Generators and batteries only: the result says "goal not reached", names the transformer, and shows the supply-only figure beside it.
+2. **Island rule.** (a) A row in the compliance step, "the project's own island rule: fail" (recommended; P7 turns it into a limit). (b) A limit inside the search: least 4 generators of 10 MW.
+
+## Contracts (`services/integrated_design/contracts.py`)
+
+- `Result`: design, goal, candidates, baseline, upgrade, compliance, steps, verdict, left out. It cannot be built when two steps name different design versions, or when compliance is not of the chosen units.
+- `DesignVersion.id` is made from the fingerprint of every site input plus the units added, and is checked on reading.
+- Room for later: indices by name, scope and counted outage types; several targets; `stage` per candidate; `KINDS` with transformer, cable, switchgear, reactive, switch. A test builds such a result.
+- Source label: `Source(kind, text)`; kind is one of the study chain's five provenances or `calculated`. The source-label session was not running; tell it.
+
+## Plan for PR 1 (needs GO from GK A2 and GK app)
+
+- **Stage records.** `record.py` gets `DESIGN_STAGES = (baseline, upgrade, compliance)` with their own upstream map. `validate`, `build_record`, `evaluate` take them; the eight stages, their gates, chat enums and Guided rows stay as they are. Same store, same writer (`record_stage`), so no second chain. The result is stored under the same `study_chain` key in the same write (`record_stage(also=...)`), so Save-As carries it.
+- **Pins.** The network fingerprint covers network and solver settings, not the goal, not `island_config.json`. The goal is pinned as the `availability` criterion (add the design stages to `basis.STAGE_CRITERIA`); the island file and the campus library as file digests (`front_runner.study_basis` has them), a new optional `inputs.files`.
+- **Baseline.** Dispatch solve with all candidates removed and the island rule off. Infeasible: least-cost solve, rounded up to whole units. Then the outage simulation with feeders.
+- **Unit sizes.** Generator 10 MW, from `island_config.json` `genset_new.unit_mw`, assumed. Battery 5 MW, assumed. Not offered and named: the smoothing battery (no hourly discharge credited).
+- **Cost.** Goal is lowest capex, so rank by capex and show yearly cost beside it. `genset_new` has `overnight_cost`; `bess_new` has only a yearly `capital_cost` (95,627 EUR/MW), so its capex must come from the app's own finance function. Not looked up yet.
+- **Search.** One maximal fleet; every offered unit is its own unit with its own outage history (`mc.simulate(exclude=, exclude_storage=)`). Cost order; a miss rules out every smaller set; if a larger set comes out worse, try every set. Compare on the mean of the same draws. Add draws in batches (another seed per batch, the same for all sets) until the range decides the goal, else say "not settled". 20,000 draws take 0.2 s without batteries, up to 1.6 s with all units and the feeder.
+- **Compliance.** A private folder with the design's network, the project's settings and its island file without the units that are not built; then `campus_electrical_service.draft` and `run` on it, unchanged. The user's own campus study is not touched, and a hand-edited campus file is not used: say so. Drop `ride_through_storage` when empty; a candidate of size 0 must be removed (validation refuses size 0). Rows: `results.compliance`, plus the island events (`campus_freq_summary.json`), which fail in the listed hours with 20 MW and with 0 MW.
+- **Run time measured:** dispatch solve 1.3 to 2.7 s, campus study 25 to 28 s (two side by side, 4 cores), all 35 sets well under a minute. Whole chain about one minute, so a full year and more draws fit.
+- **Job.** Its own queue kind touches `solve_queue.py` and `solve_job_store.py`, which #3059 changes too. Agree with session_01G7qCumLuZ17r3wJXkyysNH first. A stopped or failed step stores an attempt, never a result.
+- **Named as not counted:** load flow of outage states; stored common causes and maintenance windows (`PrivateStudy.common_cause_note`, `maintenance_note`); known wrong figures until the reliability fixes are on master.
+
+## Not checked
+
+Whether the campus draft and the dispatch solve accept a second site transformer. A full-year run. The page.
