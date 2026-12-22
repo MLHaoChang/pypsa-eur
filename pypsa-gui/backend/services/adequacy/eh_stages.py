@@ -882,7 +882,7 @@ def site_assumed_note(row: dict) -> str:
     """The sentence for one ``FleetScope.site_assumed`` row (E4-14)."""
     other = (f" The hub study takes “{row['grid_bus']}” as the site."
              if row.get("hub_study_differs") else "")
-    step = ("take the critical mark off the grid's side" if row.get("grid_critical")
+    step = ("take the critical mark off the side that is not the site" if row.get("grid_critical")
             else "mark a critical bus on the site's side")
     return f"{row['text']}{other} To settle it, {step}."
 

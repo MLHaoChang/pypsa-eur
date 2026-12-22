@@ -177,7 +177,7 @@ def test_a_critical_bus_on_both_sides_decides_nothing(turned):
     assert (row["site_critical"], row["grid_critical"]) == ([h], [g])
     assert "because both sides have a critical bus and the link" in row["text"]
     (note,) = (s for s in sampled_fleet(n).fleet_notes if "This figure" in s)
-    assert "take the critical mark off the grid's side" in note
+    assert "take the critical mark off the side that is not the site" in note
     assert "mark a critical bus" not in note
     # the marks were there when the study ran: only taking one side's off settles it
     assert sites_marked_since([row], n) == []

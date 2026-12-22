@@ -91,11 +91,13 @@ describe('SiteAssumedNote', () => {
   })
 
   it('with a critical bus on both sides it names them and offers no mark', () => {
-    const both = { ...ROW, site_critical: ['hub'], grid_critical: ['grid', 'town'] }
+    const both = { ...ROW, site_critical: ['hub'], grid_critical: ['grid', 't1', 't2', 't3', 't4', 't5', 't6'] }
     show([both])
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.queryByText(/Which one is the site/)).toBeNull()
-    expect(screen.getByText(/On the grid's side: “grid”, “town”\. Take the critical mark off/)).toBeTruthy()
+    expect(screen.getByText('Critical buses on the “hub” side: “hub”. On the “grid” side: '
+      + '“grid”, “t1”, “t2”, “t3”, “t4” and 2 more. Take the critical mark off the buses on the side that is not the '
+      + 'site, then run again.')).toBeTruthy()
     cleanup()
     show([both], ['tie'])
     expect(screen.queryByText(/Take the critical mark off/)).toBeNull()

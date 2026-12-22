@@ -29,7 +29,8 @@ export function SiteAssumedNote({ rows, settled }: { rows: SiteAssumed[] | null 
   )
 }
 
-const named = (buses: string[]) => buses.map(b => `“${b}”`).join(', ')
+const named = (buses: string[]) => buses.slice(0, MAX_SHOWN).map(b => `“${b}”`).join(', ')
+  + (buses.length > MAX_SHOWN ? ` and ${buses.length - MAX_SHOWN} more` : '')
 
 function OneLink({ row, marked }: { row: SiteAssumed; marked: boolean }) {
   const qc = useQueryClient()
@@ -54,8 +55,8 @@ function OneLink({ row, marked }: { row: SiteAssumed; marked: boolean }) {
       )}
       {!marked && both && (
         <p>
-          Critical buses on the side taken as the site: {named(row.site_critical)}. On the grid's side: {named(row.grid_critical)}.
-          {' '}Take the critical mark off the buses on the grid's side, then run again.
+          Critical buses on the “{row.site_bus}” side: {named(row.site_critical)}. On the “{row.grid_bus}” side: {named(row.grid_critical)}.
+          {' '}Take the critical mark off the buses on the side that is not the site, then run again.
         </p>
       )}
       {!marked && !both && <><div className="flex flex-wrap gap-2">

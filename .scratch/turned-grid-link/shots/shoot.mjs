@@ -21,13 +21,14 @@ import { McPanel } from './pages/results/McPanel'
 const q = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
 useUIStore.setState({ uiMode: q.get('mode') ?? 'expert', currentProject: 'Demo' } as never)
-const miss = q.get('case') === 'miss', other = q.get('case') === 'other', edited = q.get('case') === 'edited'
+const miss = q.get('case') === 'miss', other = q.get('case') === 'other', both = q.get('case') === 'both', edited = q.get('case') === 'edited'
 const row = { link: 'tie', site_bus: 'hub', grid_bus: 'grid', site_mark: other ? 'hall' : 'hub', grid_mark: 'grid', hub_study_differs: other,
-  text: 'This figure takes “hub” as the site and “grid” as the grid side, because the link “tie” is drawn from “grid” to “hub”. If that is wrong, the figure is wrong too.' }
+  site_critical: both ? ['hub'] : [], grid_critical: both ? ['grid', 'town'] : [],
+  text: 'This figure takes “hub” as the site and “grid” as the grid side, because ' + (both ? 'both sides have a critical bus and ' : '') + 'the link “tie” is drawn from “grid” to “hub”. If that is wrong, the figure is wrong too.' }
 for (const k of Object.keys(resultsApi)) if (k.startsWith('get')) (resultsApi as never)[k] = async () => null
 Object.assign(resultsApi, {
   getElccCandidates: async () => ({ assets: [], max_assets: 0 }),
-  getMc: async () => ({ status: 'done', error: null, started_at: 1, finished_at: 2, edited_since_study: edited, edited_cause: edited ? 'a bus was marked as critical' : null,
+  getMc: async () => ({ status: 'done', error: null, started_at: 1, finished_at: 2, edited_since_study: edited, sites_marked: edited ? ['tie'] : [],
     result: { engine: 'mc', fidelity: 'sequential_mc', elcc: [], warning: '',
     goal: { target_lole_h: 10, verdict: miss ? 'miss' : 'pass', settle_draws: null, target_source: 'stored' },
     metrics: { lole_hours: miss ? 12.4 : 4.24, lole_ci: miss ? [12.1, 12.7] : [4.05, 4.43], eue_mwh: 27.5, eue_ci: [25.9, 29.1], by_period: {}, n_samples: 500, converged: true,
@@ -43,7 +44,7 @@ try {
   vite = spawn(path.join(FE, 'node_modules/.bin/vite'), ['--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: FE, stdio: 'ignore' })
   const b = await chromium.launch()
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/src/harnessE414.tmp.html`)).ok) break } catch {} await new Promise(r => setTimeout(r, 1000)) }
-  for (const [name, mode, theme, kase] of [['expert-goal-met', 'expert', 'light', 'met'], ['expert-goal-missed-dark', 'expert', 'dark', 'miss'], ['guided-note', 'guided', 'light', 'other'], ['expert-after-the-click', 'expert', 'light', 'edited']]) {
+  for (const [name, mode, theme, kase] of [['expert-goal-met', 'expert', 'light', 'met'], ['expert-goal-missed-dark', 'expert', 'dark', 'miss'], ['guided-note', 'guided', 'light', 'other'], ['expert-after-the-click', 'expert', 'light', 'edited'], ['expert-critical-on-both-dark', 'expert', 'dark', 'both']]) {
     const p = await (await b.newContext({ viewport: { width: 800, height: 1000 }, deviceScaleFactor: 2 })).newPage()
     p.on('pageerror', e => console.log(name, 'pageerror', String(e).slice(0, 300)))
     await p.route(/:\d+\/api\//, r => r.fulfill({ status: 404, json: { detail: 'mock' } }))
