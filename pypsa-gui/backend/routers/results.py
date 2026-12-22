@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from pydantic_core import to_jsonable_python
 from db.models import User
 from deps import optional_user, require_user
 
@@ -4372,7 +4371,9 @@ def get_eh_redundancy():
     table = _state.get("eh_redundancy_comparison")
     if not table:
         return Response(status_code=204)
-    return to_jsonable_python(table, inf_nan_mode="null")
+    from routers.results_displayed import _finite  # it imports this module too
+
+    return _finite(table)  # a copy: the stored table stays as saved
 
 
 @results_router.get("/eh_levers")

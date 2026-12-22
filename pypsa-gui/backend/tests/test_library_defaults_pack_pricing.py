@@ -93,6 +93,12 @@ def test_a_part_figure_the_pack_leaves_blank_is_returned_as_none():
     assert math.isnan(n.storage_units.at["s", "inv_energy_fom_share"])
     assert out["inv_power_fom_share"] == _v("battery.power.fom_share")
     json.dumps(out, allow_nan=False)
+    # The blank changes no money: these are the figures the return gave with NaN in it.
+    row = n.storage_units.loc["s"]
+    assert (out["capital_cost"], out["fom_cost"]) == (row["capital_cost"], row["fom_cost"])
+    assert out["annualised_cost_eur_per_mw_yr"] == row["capital_cost"] + row["fom_cost"]
+    assert (out["capital_cost"], out["fom_cost"]) == pytest.approx(
+        (95626.80260584055, 722.0066625000001), rel=1e-12)
 
 
 def test_an_unknown_technology_is_refused():
