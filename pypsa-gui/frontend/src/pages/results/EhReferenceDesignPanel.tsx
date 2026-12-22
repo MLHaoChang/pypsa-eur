@@ -3,6 +3,7 @@ import { ownerWord } from '../../catalogue/fieldWords'
 import { plainReason } from '../hubDesign/plainWords'
 import { SizedDesignTable } from './SizedDesignTable'
 import { hasNoVerdict, NoVerdictNote } from '../hubDesign/noVerdict'
+import { editedSinceStudy, STUDY_RULE_TEXT, studyRuleChanged } from '../hubDesign/linkSweepRule'
 import { CompletenessChips, statusTone as sharedStatusTone } from '../../components/CompletenessChips'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Hexagon, Square } from 'lucide-react'
@@ -979,7 +980,8 @@ export function ReadinessSummary({ r }: { r: EhReadiness }) {
       <span data-testid="eh-readiness-solves">
         <span className="text-muted">Estimated solves </span>
         {r.estimated_solves} / {r.budget_solves}
-        <span className="text-muted"> · Class-B Links {r.class_b.k}</span>
+        <span className="text-muted"> · Class-B Links {r.class_b.k}
+          {r.class_b.unsized ? `, up to ${r.class_b.k + r.class_b.unsized} once the plan is sized` : ''}</span>
       </span>
       {skipped.length > 0 && (
         <ul className="text-warn" data-testid="eh-readiness-skipped">
@@ -1770,10 +1772,15 @@ export function EhReferenceDesignPanel() {
                     `eh-reference-design-${storedReport.archetype}.csv`,
                     REPORT_SUMMARY_CSV_HEADER, reportSummaryCsvRows(storedReport))}
                 />
+                {studyRuleChanged(exportMeta) && (
+                  <span data-testid="eh-report-link-check-changed" className="text-[10px] text-warn">
+                    {STUDY_RULE_TEXT}
+                  </span>
+                )}
                 {exportMeta?.stale && (
                   <span data-testid="eh-report-stale"
-                    className={`text-[10px] ${exportMeta.edited_since_study ? 'text-warn' : 'text-muted'}`}>
-                    {exportMeta.edited_since_study
+                    className={`text-[10px] ${editedSinceStudy(exportMeta) ? 'text-warn' : 'text-muted'}`}>
+                    {editedSinceStudy(exportMeta)
                       ? 'Out of date: the network changed after the study ran. Run the study again for a current export. The JSON file notes this too.'
                       : 'From the last study run, before the latest solve. The JSON file notes this too.'}
                   </span>

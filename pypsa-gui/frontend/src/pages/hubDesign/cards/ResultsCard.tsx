@@ -10,6 +10,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { certificationHeadline, certificationPayload, fmeaTopRows, lcohChip, LEVERS_SECTION, notEstablishedNotes } from '../../results/EhReferenceDesignPanel'
 import { zeroReasonText } from '../../results/fmea'
 import { studyFromEarlierSolve, studyHasResults } from '../flow'
+import { editedSinceStudy, STUDY_RULE_TEXT, studyRuleChanged } from '../linkSweepRule'
 import { headline, riskName } from '../headline'
 import { useHubDesignStore } from '../hubDesignStore'
 import { CardShell } from '../shared/CardShell'
@@ -188,9 +189,10 @@ export function ResultsCard() {
   // Out-of-date figures are marked on the tiles too, not only above them (UX review N4, L5).
   // DC-02 (owner): a dispatch solve with no edit since keeps the study's figures, labelled as from the earlier solve.
   const earlierSolve = studyFromEarlierSolve(review, study)
-  const stale = review?.stale === true && study?.edited_since_study !== true && !earlierSolve
+  const edited = editedSinceStudy(study)
+  const stale = review?.stale === true && edited !== true && !earlierSolve
   // Null or missing means the server could not compare (GK B F1): only a strict `false` reads as current.
-  const freshnessUnknown = study?.edited_since_study !== true && study?.edited_since_study !== false && !stale
+  const freshnessUnknown = edited !== true && edited !== false && !stale
   const reliability = {
     hasResults: studyHasResults(study), running,
     lole: summary.mc_lole_h_per_year ?? report?.mc_lole_h ?? null,
@@ -248,10 +250,16 @@ export function ResultsCard() {
       <StudyChainStepper />
       <Co2LimitRefusal mode="guided" />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
-      {study?.edited_since_study === true && (
+      {edited === true && (
         <p data-testid="hub-results-edited"
           className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
           {EDITED_TEXT}
+        </p>
+      )}
+      {studyRuleChanged(study) && (
+        <p data-testid="hub-results-link-check-changed"
+          className="rounded border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] text-warn">
+          {STUDY_RULE_TEXT}
         </p>
       )}
       {freshnessUnknown && (
@@ -315,12 +323,12 @@ export function ResultsCard() {
 
       {/* Which run the verdict and figures come from; the dispatch solve offered when it has not run. */}
       <SourceRunLine testId="hub-results-source" mode="guided" source="study" at={study?.finished_at ?? null}
-        outOfDate={stale || study?.edited_since_study === true}
+        outOfDate={stale || edited === true}
         missing={run && !run.solved ? { run: 'dispatch', action: { label: 'Run the optimisation', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy }, busy: solveBusy } : undefined} />
 
       {/* An edit since the study makes the study's figures out of date too: the edited banner is their
           mark, and the headline's mixed-source line and chart then say so (review P1, GK B G1). */}
-      <ResultsHeadline reliability={{ ...reliability, stale: stale || study?.edited_since_study === true }}
+      <ResultsHeadline reliability={{ ...reliability, stale: stale || edited === true }}
         freshnessUnknown={freshnessUnknown} ci={loleCi(report)} costEur={cost ?? null} cost={cost != null && (
         // The cost of the planned design at the pack's energy target, without
         // shortfall costs — never "the cost of your goal" (P24-FE gate B1).

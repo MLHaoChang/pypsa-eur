@@ -333,6 +333,17 @@ describe('greeting: edited since the study (P33b)', () => {
     await vi.waitFor(() => expect(line()).toBe(EDITED))
   })
 
+  it.each([false, true])('only the link-outage check changed (solved since: %s) → the done sentence', async (stale) => {
+    useUIStore.setState({ uiMode: 'guided' })
+    vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done', edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' } as never)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review(stale, true) as never)
+    renderGreeting()
+    await vi.waitFor(() => expect(resultsApi.getEhReview).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 20))
+    await vi.waitFor(() => expect(line()).toBe(DONE))
+  })
+
   it('edited and review stale → edited wins', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     vi.mocked(simulationApi.getStatus).mockResolvedValue({ ...NONE })

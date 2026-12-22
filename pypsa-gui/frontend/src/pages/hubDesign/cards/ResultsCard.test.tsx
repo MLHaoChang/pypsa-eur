@@ -14,6 +14,7 @@ import { headline } from '../headline'
 import { money } from '../../../utils/money'
 import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { DC_TEMPLATE, REPORT, SITE_TEMPLATE, review } from '../testFixtures'
+import { STUDY_RULE_TEXT } from '../linkSweepRule'
 import { EARLIER_SOLVE_TEXT, EDITED_TEXT, FRESHNESS_UNKNOWN_TEXT, ResultsCard } from './ResultsCard'
 import { useProjectFlow } from '../../../hooks/useProjectFlow'
 import { useProjectRun } from '../../../hooks/useProjectRun'
@@ -417,6 +418,7 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     mount()
     await screen.findByTestId('hub-results-edited')
     await screen.findByTestId('hub-results-verdict')
+    expect(screen.queryByTestId('hub-results-link-check-changed')).toBeNull()
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
   })
 
@@ -426,6 +428,19 @@ describe('ResultsCard: edited since the study (P33b)', () => {
     await screen.findByTestId('hub-results-verdict')
     expect(screen.queryByTestId('hub-results-edited')).toBeNull()
     expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+  })
+
+  it.each([false, true])('only the link-outage check changed (solved since: %s) → its own sentence, no edit', async (stale) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ ...study(), edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed' })
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review({ stale }))
+    mount()
+    expect((await screen.findByTestId('hub-results-link-check-changed')).textContent).toBe(STUDY_RULE_TEXT)
+    await screen.findByTestId('hub-results-verdict')
+    expect(screen.queryByTestId('hub-results-edited')).toBeNull()
+    expect(screen.queryByTestId('hub-results-stale')).toBeNull()
+    expect(screen.queryByTestId('hub-results-freshness-unknown')).toBeNull()
+    expect(screen.queryByTestId('hub-results-earlier-solve') !== null).toBe(stale)
+    expect(screen.getByTestId('hub-results-source').textContent).not.toMatch(/out of date/i)
   })
 
   it('edited_since_study: false → current, no freshness line', async () => {

@@ -9,6 +9,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import FmeaTab from './FmeaTab'
+import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { SWEEP_RULE_TEXT } from '../hubDesign/linkSweepRule'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -220,6 +222,15 @@ it('a finished sweep edited since reads Out of date; a current one does not', as
   renderTab()
   const box = await screen.findByTestId('fmea-sweep-out-of-date')
   expect(box.textContent).toContain('Out of date')
+  expect(box.textContent).toContain(OUT_OF_DATE_REASON)
+  cleanup()
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true,
+    edited_since_sweep_cause: 'link_sweep_rule_changed' })
+  renderTab()
+  const rule = await screen.findByTestId('fmea-sweep-out-of-date')
+  expect(rule.textContent).toContain(SWEEP_RULE_TEXT)
+  expect(rule.textContent).not.toContain(OUT_OF_DATE_REASON)
   cleanup()
   vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
     per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: false })

@@ -1,0 +1,30 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 25 The FMEA worksheet does not say that links were left out
+
+Status: ready-for-agent
+Size: S
+Review: UX
+Source: UX review of #3092, 2026-12-22
+Evidence: read from the code; `FmeaTab.tsx` has no reader for the keys below
+Related: 15, which sends the keys
+
+## What
+
+`GET /results/fmea_modes` sends the links the link-outage sweep did not evaluate, with a reason each: `sweep_left_out` and `study_left_out` (not in service), `sweep_basis_refused` and `study_basis_refused` (outage basis not accepted). The worksheet lists the ranked links and shows none of these, so a reader can take the list as complete.
+
+## Fix and acceptance
+
+Show the lists above the table, in Guided and Expert, in the words the study's note uses ("Left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · …", `sweep.left_out_text`).
+
+- [ ] Each link left out is named with its reason, for study rows and for sweep rows
+- [ ] More than five: the list ends "and N more"
+- [ ] Guided shows the plain names (`plainReason`)
+- [ ] Nothing is shown when no link was left out
+
+## Files
+
+`pypsa-gui/frontend/src/pages/results/FmeaTab.tsx`, `pypsa-gui/frontend/src/pages/results/fmea.ts`
+
+## Comments

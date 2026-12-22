@@ -27,10 +27,13 @@ export interface ModesPayload {
   study_finished_at?: number | null
   /** Whether the network was edited after that study (null: cannot tell). */
   edited_since_study?: boolean | null
+  /** Why that is true when no edit is (`linkSweepRule.ts`); absent for an edit. */
+  edited_since_study_cause?: string | null
   /** template-e2e 59 (2): whether the project changed after the last finished
    *  sweep started (it runs on a copy, so edits are allowed during it);
    *  null: no finished sweep, or cannot tell. */
   edited_since_sweep?: boolean | null
+  edited_since_sweep_cause?: string | null
 }
 
 /**

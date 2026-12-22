@@ -6,17 +6,19 @@
 // 200 `ok` for an aborted one that kept a partial report.
 import type { EhReview, EhStudyPayload } from '../../api/simulation'
 import type { HubStep } from './hubDesignStore'
+import { editedSinceStudy } from './linkSweepRule'
 
 export type FlowState = 'no_project' | 'no_study' | 'running' | 'done' | 'stale'
 export type RailState = 'todo' | 'current' | 'done' | 'blocked'
 
 /** DC-02 (owner, after PG 14): a dispatch solve since the study does not make the study out of date.
  *  The review still says `stale` (the solve cleared the stored report, so the study's own copy is read);
- *  only a strict `edited_since_study === false` proves nothing was edited since, so null stays out of date. */
+ *  only a strict `edited_since_study === false` proves nothing was edited since, so null stays out of date.
+ *  A changed link-outage check is not an edit (`linkSweepRule.ts`). */
 export function studyFromEarlierSolve(
   review: EhReview | null | undefined, study: EhStudyPayload | null | undefined,
 ): boolean {
-  return review?.status === 'ok' && review.stale === true && study?.edited_since_study === false
+  return review?.status === 'ok' && review.stale === true && editedSinceStudy(study) === false
 }
 
 /** The label such a study's figures carry (DC-02). */

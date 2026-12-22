@@ -22,6 +22,7 @@ import pytest
 
 from services import study_state
 from services.adequacy import sweep as S
+from services.adequacy.occurrence import refused_list_text
 from services.pypsa_service import PyPSAService
 from services.solver_service import SolverConfig
 
@@ -182,9 +183,21 @@ def test_a_left_out_link_is_not_also_on_the_refused_list():
 
 def test_the_text_names_five_links_and_counts_the_rest():
     entries = [{"name": f"l{i}", "reason": "r"} for i in range(7)]
-    five = "not evaluated: " + "; ".join(f"l{i} (r)" for i in range(5))
-    assert S.left_out_text(entries[:5]) == five
-    assert S.left_out_text(entries) == five + "; and 2 more"
+    five = "Left out: “l0”, r · “l1”, r · “l2”, r · “l3”, r · “l4”, r"
+    assert S.left_out_text(entries[:5]) == f"{five}."
+    assert S.left_out_text(entries[:6]) == f"{five} · and 1 more."
+    assert S.left_out_text(entries) == f"{five} · and 2 more."
+
+
+def test_refused_and_left_out_links_are_a_sentence_each():
+    refused = [{"name": "eaf", "basis": "EAF", "reason": "why"}]
+    left_out = [{"name": "off", "reason": S.LEFT_OUT_INACTIVE}]
+    first = f"{refused_list_text(refused)}."
+    second = "Left out: “off”, not active in any period."
+    assert S.not_swept_text(refused, left_out) == f"{first} {second}"
+    assert S.not_swept_text(refused, []) == first
+    assert S.not_swept_text(None, left_out) == second
+    assert S.not_swept_text([], None) == ""
 
 
 # ── save and reopen ──────────────────────────────────────────────────────
@@ -210,7 +223,7 @@ def test_the_reasons_and_the_sizes_survive_save_and_reopen(
     assert reopened is not n
     assert _swept(reopened) == ["built"]
     assert _left_out(reopened) == {
-        "declined": "no capacity in this plan: the solve built none, or it has not been solved",
+        "declined": "no capacity in this plan (none built, or not solved yet)",
         "empty": "no capacity entered",
         "off": "not active in any period",
     }
@@ -343,16 +356,16 @@ def test_the_study_section_and_its_worksheet_name_the_link(held, monkeypatch):
 
     status, payload, note = _fmea_top(_surface_net(), monkeypatch)
     assert status == "ok" and payload["left_out"] == OFF
-    assert "not evaluated: off (not active in any period)" in note
+    assert note.endswith(". Left out: “off”, not active in any period.")
     assert _study_fmea_modes(payload, 2.0, None)["study_left_out"] == OFF
 
     status, payload, note = _fmea_top(_surface_net(tie=False), monkeypatch)
     assert status == "not_established" and payload["left_out"] == OFF
     assert note.endswith(
-        "no Class-B Link evaluated; not evaluated: off (not active in any period)"
+        "No link outage was ranked. Left out: “off”, not active in any period."
     )
     _status, payload, note = _fmea_top(_surface_net(off=False), monkeypatch)
-    assert "left_out" not in payload and "not evaluated" not in note
+    assert "left_out" not in payload and "Left out" not in note
 
 
 def test_a_study_sweep_that_does_not_run_still_names_the_link(held, monkeypatch):
@@ -423,7 +436,10 @@ def test_readiness_never_counts_an_unsized_link_the_sweep_refuses():
     _sized(n, "refused", 0.0, outage_rate_basis="EAF")
     row = _ready(n)
     assert (row["prediction"], row["solves"]) == ("not_established", 0)
-    assert "refused (no capacity in this plan" in row["reason"]
+    assert row["reason"] == (
+        "No link outage was ranked. Left out: “refused”, no capacity in this "
+        "plan (none built, or not solved yet)."
+    )
     _link(n, "tie")
     assert _ready(n)["basis"] == "exact"
 
@@ -438,8 +454,8 @@ def test_readiness_says_the_sweep_may_not_fit_its_link_budget():
     row = _ready(n)
     assert (row["prediction"], row["solves"]) == ("may_skip_budget", 0)
     assert row["reason"] == (
-        "up to 21 links with outage data if the plan builds them all, over the "
-        "sweep's budget of 20"
+        "up to 21 links with outage data if the plan builds them all, and one "
+        "sweep takes at most 20"
     )
 
 
@@ -447,8 +463,24 @@ def test_readiness_names_the_links_when_none_can_be_swept():
     row = _ready(_surface_net(tie=False))
     assert row["prediction"] == "not_established"
     assert row["reason"] == (
-        "no Class-B Link evaluated; not evaluated: off (not active in any period)"
+        "No link outage was ranked. Left out: “off”, not active in any period."
     )
+
+
+def test_a_link_named_after_the_budget_does_not_read_as_skipped_for_budget():
+    n = _net()
+    _link(n, "budget_tie", active=False)
+    row = _ready(n)
+    assert "“budget_tie”" in row["reason"]
+    assert row["prediction"] == "not_established"
+
+
+def test_too_many_links_reads_as_skipped_for_budget():
+    n = _net()
+    for i in range(S.MAX_CLASS_B_LINKS + 1):
+        _link(n, f"l{i}")
+    row = _ready(n)
+    assert (row["prediction"], row["solves"]) == ("skipped_budget", 0)
 
 
 # ── records written before the rule ──────────────────────────────────────
@@ -470,8 +502,11 @@ def _records_net(*, grid=True):
     return n
 
 
-def _edited(record, **kw):
-    return study_state.edited_since(record, revision=record["network_revision"], **kw)
+def _edited(record, network=None, **kw):
+    ctx = None if network is None else types.SimpleNamespace(network=network)
+    return study_state.edited_since(
+        record, revision=record["network_revision"], ctx=ctx, **kw
+    )
 
 
 @pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])
@@ -492,7 +527,15 @@ def test_a_master_record_is_out_of_date_where_the_scan_picks_other_links(study):
     assert _edited(record) is None
     broken = types.SimpleNamespace(links=_records_net().links)
     assert _edited(record, network=broken) is None
-    assert _edited(record, ctx=types.SimpleNamespace(network=_records_net())) is True
+
+
+def test_a_master_sweep_of_scenarios_alone_is_judged_by_the_links_it_missed():
+    # Every sweep looks for links; one that found none holds class C rows only.
+    record = copy.deepcopy(RECORDS["fmea_sweep"])
+    for row in record["rows"]:
+        row["failure_mode"]["failure_class"] = "C"
+    assert _edited(record, network=_records_net()) is True
+    assert _edited(record, network=_records_net(grid=False)) is False
 
 
 def test_a_master_study_without_a_link_sweep_keeps_its_reading():
@@ -520,21 +563,195 @@ def test_a_record_of_another_study_keeps_its_reading():
         assert _edited(record, network=_records_net()) is False
 
 
-@pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])
-def test_the_readers_show_a_master_record_as_out_of_date(study, reset_backend):
-    import routers.results as R
+RULE = "link_sweep_rule_changed"
+#: (a link the new rule adds, an edit since) -> (flag, cause); an edit wins.
+CAUSES = [
+    pytest.param(True, False, True, RULE, id="rule"),
+    pytest.param(False, True, True, None, id="edit"),
+    pytest.param(True, True, True, None, id="both"),
+    pytest.param(False, False, False, None, id="neither"),
+]
+
+
+@pytest.fixture
+def install(reset_backend, monkeypatch):
+    """The master record ``study`` in the open project, as the app holds it."""
     from routers.simulation import _state
     from services import dirty_state
-    from services.adequacy.copt_endpoint import _edited_since_sweep
+    from services.adequacy.eh_report import EH_REPORT_STORE_KEY
 
-    for grid, edited in ((True, True), (False, False)):
+    def put(study, grid, edited):
         PyPSAService.set_network(_records_net(grid=grid))
-        record = {**RECORDS[study], "network_revision": dirty_state.revision()}
-        if study == "fmea_sweep":
-            assert _edited_since_sweep(record) is edited
-            continue
-        _state[study] = record
-        try:
-            assert R.get_eh_study()["edited_since_study"] is edited
-        finally:
-            _state.pop(study, None)
+        record = copy.deepcopy(RECORDS[study])
+        record["network_revision"] = dirty_state.revision() - edited
+        for key in ("fmea_sweep", "eh_study", EH_REPORT_STORE_KEY):
+            monkeypatch.delitem(_state, key, raising=False)
+        monkeypatch.setitem(_state, study, record)
+        if study == "eh_study":
+            monkeypatch.setitem(_state, EH_REPORT_STORE_KEY, record["report"])
+        monkeypatch.setitem(_state, "solver_config", SolverConfig(voll=3000.0))
+        return record
+
+    return put
+
+
+@pytest.mark.parametrize(("grid", "edit", "flag", "cause"), CAUSES)
+def test_every_study_route_sends_the_cause_beside_the_flag(
+    install, grid, edit, flag, cause
+):
+    import routers.results as R
+
+    install("eh_study", grid, edit)
+    for read in (R.get_eh_study, R.get_eh_reference_design, R.get_eh_review):
+        body = read()
+        assert body["edited_since_study"] is flag, read
+        assert body.get("edited_since_study_cause") == cause, read
+        assert ("edited_since_study_cause" in body) is (cause is not None), read
+    modes = R.get_fmea_modes()
+    assert modes["source"] == "eh_study" and modes["edited_since_study"] is flag
+    assert modes.get("edited_since_study_cause") == cause
+    assert "edited_since_sweep_cause" not in modes
+
+
+@pytest.mark.parametrize(("grid", "edit", "flag", "cause"), CAUSES)
+def test_the_sweep_rows_carry_the_cause_beside_the_flag(
+    install, grid, edit, flag, cause
+):
+    import routers.results as R
+    from services.adequacy import fmea_sweep_runner as F
+
+    record = install("fmea_sweep", grid, edit)
+    modes = R.get_fmea_modes()
+    assert modes["source"] == "live" and modes["edited_since_sweep"] is flag
+    assert modes.get("edited_since_sweep_cause") == cause
+    assert "edited_since_study_cause" not in modes
+    state, swept = F._sweep_reference(record)
+    assert state == (
+        "rule_changed" if cause else "stale" if flag else "current"
+    )
+    assert bool(swept) is not flag
+    assert F.SWEEP_REFERENCE_WORDS["rule_changed"] == (
+        "the link-outage check has changed since the last sweep, so its "
+        "figures are not shown"
+    )
+
+
+def test_a_sweep_beside_the_study_rows_keeps_its_own_cause(install):
+    import routers.results as R
+    from routers.simulation import _state
+
+    install("eh_study", True, False)
+    # Older than the study, so the study's rows are the ones served.
+    _state["fmea_sweep"] = {
+        **copy.deepcopy(RECORDS["fmea_sweep"]),
+        "network_revision": _state["eh_study"]["network_revision"],
+    }
+    try:
+        modes = R.get_fmea_modes()
+    finally:
+        _state.pop("fmea_sweep", None)
+    assert modes["source"] == "eh_study"
+    assert modes["edited_since_study_cause"] == RULE
+    assert modes["edited_since_sweep_cause"] == RULE
+
+
+@pytest.mark.parametrize(("grid", "edit", "flag", "cause"), CAUSES)
+def test_the_workbook_note_names_the_cause(install, grid, edit, flag, cause):
+    from routers.simulation import _state
+    from services.results_workbook.views_adequacy import _fmea
+
+    install("eh_study", grid, edit)
+    view = _fmea(
+        types.SimpleNamespace(
+            name="Base",
+            network=PyPSAService.get_network(),
+            cfg=_state["solver_config"],
+            context=None,
+            solver_state=dict(_state),
+        )
+    )
+    note = next(n for n in view.notes if "Energy Hub study" in n)
+    checked = "the link-outage check has changed since that study" in note
+    edited = "the network was edited since that study" in note
+    assert (checked, edited) == (cause is not None, flag and cause is None)
+
+
+@pytest.mark.parametrize("study", ["fmea_sweep", "eh_study"])
+def test_the_rule_alone_is_the_cause_only_when_nothing_else_moved(install, study):
+    record = install(study, True, False)
+    assert study_state.edited_since(record) is True
+    assert study_state.edited_since(record, link_ranking=False) is False
+    assert study_state.edited_since_cause(record) == RULE
+    assert study_state.cause_field("why", record) == {"why": RULE}
+    # Without a revision nothing can be said, so no cause is named.
+    record["network_revision"] = None
+    assert study_state.edited_since(record) is None
+    assert study_state.edited_since_cause(record) is None
+    assert study_state.cause_field("why", record) == {}
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_a_reader_without_the_ranking_ignores_only_the_rule(
+    install, monkeypatch, tmp_path, edit
+):
+    """The solve, the front, the certification and the comparison show nothing
+    from the link ranking: the rule does not put them out of date, an edit does."""
+    from harness import run_eh
+    from routers import compare
+    from routers.eh_front import get_eh_front
+    from routers.simulation import _state
+    from services import dispatch_status, run_gates, study_solve
+    from services.adequacy import grid_readiness
+    from services.provenance_graph import eh_study as graph
+    from services.provenance_graph import runs
+
+    record = install("eh_study", True, edit)
+    ctx = PyPSAService.get_active_context()
+    monkeypatch.setitem(_state, study_solve.KEY, {"network": object()})
+    monkeypatch.setattr(
+        dispatch_status,
+        "dispatch_status",
+        lambda n, **_kw: "none" if n is ctx.network else "fresh",
+    )
+    assert study_solve.withheld_state() == ("out_of_date" if edit else None)
+    assert (study_solve.fallback() is None) is edit
+
+    held = types.SimpleNamespace(
+        export_to_netcdf=lambda p: pathlib.Path(p).write_bytes(b"x")
+    )
+    lock = PyPSAService.get_lock()
+    written = study_solve.write_file(
+        tmp_path, record, {"network": held}, lock=lock, io_lock=lock
+    )
+    assert written == ("edited_since_study" if edit else "written")
+
+    monkeypatch.setitem(_state, "eh_front", {"points": []})
+    assert get_eh_front()["edited_since_study"] is edit
+
+    monkeypatch.setattr(ctx, "storage_dir", str(tmp_path))
+    assert grid_readiness._active_study(tmp_path) == (record, edit)
+
+    monkeypatch.setattr(run_eh, "own_record", lambda _task, _ctx: record)
+    env = types.SimpleNamespace(task=None, ctx=ctx)
+    assert (run_gates._eh_record(env) is record) is not edit
+
+    assert runs._records(ctx)["study_edited"] is edit
+    seen = []
+    real = study_state.edited_since
+    monkeypatch.setattr(
+        study_state,
+        "edited_since",
+        lambda *a, **k: seen.append(real(*a, **k)) or seen[-1],
+    )
+    graph.study_graph(graph.read(ctx))
+    assert seen and set(seen) == {edit}
+
+    monkeypatch.setattr(study_state, "edited_since", real)
+    monkeypatch.setattr(
+        compare, "_saved_results_state", lambda _d: {"eh_study_record": record}
+    )
+    monkeypatch.setattr(compare, "_inherited_marker_changed", lambda *_a: False)
+    meta = {"network_revision": record["network_revision"] + edit}
+    assert compare._saved_study(tmp_path, meta).state == (
+        "out_of_date" if edit else "current"
+    )

@@ -10,6 +10,7 @@ import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 import { EXPERT_STUDY_INTRO, EXPERT_STUDY_SOURCE, GUIDED_STUDY_SOURCE } from './fmeaSourceWords'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
+import { STUDY_RULE_TEXT } from '../hubDesign/linkSweepRule'
 
 // A5.2 S6a: the tab reads one bound view; it is built from the resultsApi mocks below.
 vi.mock('../../api/displayedResults', async (orig) =>
@@ -78,6 +79,13 @@ describe('FMEA worksheet with the study as its source', () => {
     const stale = screen.getByTestId('fmea-study-stale')
     expect(stale.querySelector('[data-state="stale"]')).toBeTruthy()
     expect(stale.textContent).toContain(OUT_OF_DATE_REASON)
+  })
+
+  it('names the changed link-outage check when that is the only reason', async () => {
+    await renderTab({ per_mode: STUDY, source: 'eh_study', edited_since_study: true, edited_since_study_cause: 'link_sweep_rule_changed', voll_eur_per_mwh: null })
+    const stale = screen.getByTestId('fmea-study-stale')
+    expect(stale.textContent).toContain(STUDY_RULE_TEXT)
+    expect(stale.textContent).not.toContain(OUT_OF_DATE_REASON)
   })
 
   it('shows the Guided sentence in Guided', async () => {

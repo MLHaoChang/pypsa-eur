@@ -171,7 +171,9 @@ describe('plainReason (issue 19, RAW-NAMES-1)', () => {
   })
   it('reads the links the sweep leaves out (coherence issue 15)', async () => {
     const { plainReason } = await import('./plainWords')
-    expect(plainReason('no Class-B Link evaluated; not evaluated: grid_import (no capacity in this plan: the solve built none, or it has not been solved); Old tie (not active in any period); spare (no capacity entered)'))
-      .toBe('no links that carry the outage risk evaluated; not evaluated: Grid import (no capacity in this plan: the solve built none, or it has not been solved); Old tie (not active in any period); spare (no capacity entered)')
+    expect(plainReason('No link outage was ranked. Left out: “grid_import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.'))
+      .toBe('No link outage was ranked. Left out: “Grid import”, no capacity in this plan (none built, or not solved yet) · “Old tie”, not active in any period · “spare”, no capacity entered · and 1 more.')
+    const tooMany = 'up to 21 links with outage data if the plan builds them all, and one sweep takes at most 20'
+    expect(plainReason(tooMany)).toBe(tooMany)
   })
 })

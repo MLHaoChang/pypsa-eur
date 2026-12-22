@@ -34,7 +34,7 @@ LOCK = contextlib.nullcontext()
 def unedited(monkeypatch):
     seen = []
 
-    def edited_since(record):
+    def edited_since(record, **_kw):
         seen.append(record)
         return False
 
@@ -71,7 +71,7 @@ def test_written_file_is_read_back_for_its_own_run(tmp_path, unedited):
 
 @pytest.mark.parametrize("answer", [True, None])
 def test_nothing_is_written_once_edited_or_unknown(tmp_path, monkeypatch, answer):
-    monkeypatch.setattr(study_state, "edited_since", lambda record: answer)
+    monkeypatch.setattr(study_state, "edited_since", lambda record, **_kw: answer)
     assert _write(tmp_path) == "edited_since_study"
     assert not (tmp_path / study_solve.FILE).exists()
     assert not (tmp_path / study_solve.STAMP_FILE).exists()

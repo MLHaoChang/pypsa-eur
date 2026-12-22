@@ -40,6 +40,7 @@ import { useQuery } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
 import { resultsApi, simulationApi, type EhReview, type EhStudyPayload } from '../api/simulation'
 import { studyFromEarlierSolve } from '../pages/hubDesign/flow'
+import { editedSinceStudy } from '../pages/hubDesign/linkSweepRule'
 import { getApiKeySettings, type ApiKeySettings } from '../api/chat'
 import { useUIStore } from '../store/uiStore'
 import { useChatReadiness } from '../hooks/useChatProfiles'
@@ -180,8 +181,7 @@ export default function ChatLaunchGreeting() {
     && !studyFromEarlierSolve(review as EhReview | null | undefined, hubStudy as EhStudyPayload | null | undefined)
   // P33b: an edit after the study, from the record (one source with the
   // Results card). `null` (Unavailable) never selects a sentence.
-  const editedSince = (hubStudy as { edited_since_study?: boolean | null } | null | undefined)
-    ?.edited_since_study === true
+  const editedSince = editedSinceStudy(hubStudy as EhStudyPayload | null | undefined) === true
   // Re-read the record and the review when the polled edit counter moves, so
   // the sentence follows an edit without a reload. Guided only.
   useNetworkRevisionInvalidation(guided && !!currentProject)
