@@ -107,14 +107,13 @@ def test_stale_times_never_change_which_tests_run(times):
 
 
 def test_split_is_balanced_by_time():
-    # Eight slow single-test files and many quick big ones: by test count the
-    # slow ones would land anywhere.
-    counts = {f"tests/test_slow{i}.py": 1 for i in range(8)}
-    counts |= {f"tests/test_quick{i}.py": 50 for i in range(20)}
-    times = {f: 300.0 if "slow" in f else 5.0 for f in counts}
-    table = _shard.assign(_files(counts), 4, times)
-    loads = [sum(times[f] for f, k in table.items() if k == s) for s in range(4)]
-    assert max(loads) - min(loads) <= 5.0
+    # By test count, the big quick file would fill one shard and all four slow
+    # files would share the other.
+    slow = [f"tests/test_slow{i}.py" for i in range(4)]
+    nodeids = _files({"tests/test_quick.py": 10} | dict.fromkeys(slow, 1))
+    times = {"tests/test_quick.py": 5.0} | dict.fromkeys(slow, 300.0)
+    table = _shard.assign(nodeids, 2, times)
+    assert sorted(table[f] for f in slow) == [0, 0, 1, 1]
 
 
 def test_a_file_without_a_time_is_weighed_by_its_test_count():
@@ -238,6 +237,10 @@ def _disagree(r):
     r[1]["collected"]["tests/test_a.py"] = 3
 
 
+def _renumber(r):
+    r[1]["num_shards"] = 3
+
+
 @pytest.mark.parametrize(
     "damage, expected",
     [
@@ -245,6 +248,7 @@ def _disagree(r):
         (_double, "tests/test_a.py is in more than one shard: [0, 1]"),
         (_partial, "tests/test_a.py: 1 of 2 tests selected"),
         (_disagree, "shard 1 collected other tests than shard 0: tests/test_a.py"),
+        (_renumber, "expected one record per shard 0..1, got shards [0, 1]"),
         (list.pop, "expected one record per shard 0..1, got shards [0]"),
         (list.clear, "no shard records found"),
     ],
@@ -255,6 +259,56 @@ def test_the_check_names_what_is_wrong_with_a_split(damage, expected):
     assert check_shards.problems(records, on_disk) == []
     damage(records)
     assert expected in check_shards.problems(records, on_disk)
+
+
+def _write_artifacts(root: pathlib.Path, selected: list[list[str]], minutes) -> None:
+    collected = dict.fromkeys(sorted(check_shards.test_files()), 1)
+    for k, files in enumerate(selected):
+        folder = root / f"gui-backend-shard-{k + 1}-of-{len(selected)}"
+        folder.mkdir()
+        record = {
+            "shard": k,
+            "num_shards": len(selected),
+            "collected": collected,
+            "selected": dict.fromkeys(files, 1),
+        }
+        (folder / "shard-record.json").write_text(json.dumps(record))
+        (folder / "junit.xml").write_text(
+            '<?xml version="1.0"?><testsuites name="pytest tests">'
+            f'<testsuite name="pytest" tests="1" time="{minutes[k] * 60}">'
+        )
+
+
+def _run_check(root: pathlib.Path) -> subprocess.CompletedProcess:
+    # As CI runs it: a plain script, `-I` keeping this environment's path out.
+    script = _BACKEND / "tools" / "check_shards.py"
+    return subprocess.run(
+        [sys.executable, "-I", str(script), str(root)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_the_check_passes_a_full_split_and_warns_only_when_it_is_uneven(tmp_path):
+    files = sorted(check_shards.test_files())
+    for name, minutes, uneven in (("a", (50, 30), False), ("b", (51, 29), True)):
+        root = tmp_path / name
+        root.mkdir()
+        _write_artifacts(root, [files[::2], files[1::2]], minutes)
+        proc = _run_check(root)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert f"slowest {minutes[0]} min, average 40 min" in proc.stdout
+        assert ("::warning::" in proc.stdout) is uneven
+        assert f"{len(files)} files, each in one shard" in proc.stdout
+
+
+def test_the_check_fails_when_a_file_on_disk_ran_nowhere(tmp_path):
+    files = sorted(check_shards.test_files())
+    _write_artifacts(tmp_path, [files[2::2], files[1::2]], (1, 1))
+    proc = _run_check(tmp_path)
+    assert proc.returncode == 1
+    assert f"::error::{files[0]} is in no shard" in proc.stdout
 
 
 def test_the_check_exits_non_zero_without_records(tmp_path, capsys):
