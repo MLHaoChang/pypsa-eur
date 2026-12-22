@@ -182,6 +182,9 @@ def test_every_cause_reaches_the_refusal_as_data(edit, cause, names):
     assert exc.value.periods == [
         {"period": p, "cause": cause, "names": names} for p in PERIODS
     ]
+    # The text reaches the report and the chat: names, not a Python list.
+    text = str(exc.value)
+    assert ", ".join(names) in text and "[" not in text
 
 
 def test_a_cause_without_a_code_and_a_flat_refusal_name_no_more_than_they_know():
@@ -193,6 +196,14 @@ def test_a_cause_without_a_code_and_a_flat_refusal_name_no_more_than_they_know()
     with pytest.raises(F.FmecaRefusal) as flat_exc:
         payload(n)
     assert flat_exc.value.periods == []
+    assert str(flat_exc.value).endswith("found none")
+    unloaded = staged()
+    unloaded.loads_t.p_set["it_load"] = 0.0
+    with pytest.raises(F.FmecaRefusal, match="no load in any period") as no_load:
+        payload(unloaded)
+    assert no_load.value.periods == [
+        {"period": p, "cause": "load", "names": []} for p in PERIODS
+    ]
 
 
 REFUSED_2030 = [{"period": 2030, "cause": "supply", "names": ["dc_mv"]}]
@@ -227,7 +238,7 @@ def test_a_group_short_of_a_member_says_which_one_everywhere():
     n = flat()
     n.generators.loc["genset_3", "active"] = False
     p = payload(n, (group("G", *GENSETS, "genset_3"),))
-    line = "Common-cause group G counts only its members in service. Not in service: genset_3."
+    line = "Common-cause group “G” is counted without “genset_3”, which is not in service."
     assert F.not_applied_lines(p) == [line]
     assert line in _cells(F.fmeca_workbook(p), "About")
     from services.reports import chapters as C
@@ -235,6 +246,19 @@ def test_a_group_short_of_a_member_says_which_one_everywhere():
     src = {"state": "current", "figures": p, "network_revision": 1, "digests": {}}
     for kind in C.RAM_CHAPTERS:
         assert line in C.study_ram_disclosures(C.study_ram_payload(kind, src))
+
+
+def test_the_report_never_says_none_after_a_capped_search():
+    from services.reports import chapters as C
+
+    p = payload(flat())
+    p["rows"] = [{**r, "spof": False} for r in p["rows"]]
+    for capped, said in ((False, "failure: none."), (True, "failure: not established")):
+        figs = {**p, "spofs": [], "capped": capped}
+        src = {"state": "current", "figures": figs, "network_revision": 1, "digests": {}}
+        got = C.study_ram_payload(C.STUDY_RAM_SPOFS, src)
+        assert ("capped" in got) is capped
+        assert said in " ".join(C.study_ram_disclosures(got))
 
 
 def test_the_payload_says_whether_groups_and_assumed_values_count(monkeypatch):
@@ -339,8 +363,8 @@ def test_stored_inputs_naming_an_inactive_unit_are_named_not_refused():
     assert p["system_availability"] == payload(n)["system_availability"]
     assert not STAGED_KEYS & set(p)
     assert F.not_applied_lines(p) == [
-        "Common-cause groups not applied, with fewer than two members in service: Gensets.",
-        "Maintenance windows not applied, on elements not in service: genset_1.",
+        "Common-cause groups not counted, because fewer than two members are in service: “Gensets”.",
+        "Maintenance windows not applied, on elements not in service: “genset_1”.",
     ]
 
 
@@ -417,6 +441,12 @@ def test_the_editors_offer_and_save_elements_of_every_period(
 def test_the_routes_give_the_refused_periods_as_data(
     client, install_network, ram_dir
 ):
+    install_network(staged())
+    r = client.get("/api/results/fmeca.xlsx")
+    assert 'filename="fmeca-2035.xlsx"' in r.headers["content-disposition"]
+    install_network(flat())
+    r = client.get("/api/results/fmeca.xlsx")
+    assert 'filename="fmeca.xlsx"' in r.headers["content-disposition"]
     install_network(_unsupplied(staged(), 2030))
     for url in ("/api/results/fmeca", "/api/results/fmeca.xlsx"):
         r = client.get(url)
@@ -489,7 +519,7 @@ def test_the_lines_give_every_periods_figure_and_points_of_failure():
     assert "Cut sets above order 3 were left out." in lines[0]
     assert "Calendar availability" in lines[0]
     assert lines[1] == f"2030: {NO_LOAD_REASON}."
-    assert "on elements not in service: genset_1." in lines[2]
+    assert "on elements not in service: “genset_1”." in lines[2]
     assert "investment period 2035" in F.period_words(p)
 
 

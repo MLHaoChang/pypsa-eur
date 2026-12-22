@@ -341,6 +341,12 @@ describe('a project with investment periods', () => {
     expect(await screen.findByText(/one bus marked as the critical load, and this network has none or several\./)).toBeTruthy()
   })
 
+  it('says there is no critical load when no period has any', async () => {
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(refusal([2027, 2030].map(y => ({ period: y, cause: 'load', names: [] }))))
+    renderIt('guided')
+    expect(await screen.findByText('No investment period has critical load, so there is no supply to analyse.')).toBeTruthy()
+  })
+
   it('words two source buses', () => {
     expect(refusedSentence({ period: 2030, cause: 'source_buses', names: ['mv_a', 'mv_b'] }))
       .toBe('In 2030, more than one source bus feeds the critical bus: “Mv a”, “Mv b”.')

@@ -22,7 +22,7 @@ export interface FmecaPeriod {
 /** Why a period has no diagram, as the route gives it (`rbd.NoDiagram`); null is a cause without a code. */
 export interface RefusedPeriod {
   period: number
-  cause: 'critical_bus' | 'feeder' | 'source_buses' | 'supply' | null
+  cause: 'critical_bus' | 'feeder' | 'source_buses' | 'supply' | 'load' | null
   names: string[]
 }
 
@@ -33,6 +33,7 @@ export const PERIOD_HEADERS = [
   'Period', 'Availability (%)', 'Downtime (h per year)', 'Single points of failure',
 ] as const
 export const NOT_THE_STUDY_WORDS = 'From the reliability diagram. The study’s expected shortfall is a separate figure.'
+export const NO_LOAD_WORDS = 'No investment period has critical load, so there is no supply to analyse.'
 export const ASSUMED_WORDS = 'Some outage values are assumed.'
 
 const label = (s: string) => sentenceStart(assetLabel(s))
@@ -62,6 +63,7 @@ export function NoDiagramState({ error, lead, otherwise }: { error: unknown; lea
   const [all, setAll] = useState(false)
   const refused = refusedPeriods(error)
   if (refused.every(r => r.cause === 'critical_bus')) return <ResultState state="not_applicable" reason={otherwise} />
+  if (refused.every(r => r.cause === 'load')) return <ResultState state="not_applicable" reason={NO_LOAD_WORDS} />
   const shown = all ? refused : refused.slice(0, FOLD_AFTER)
   return (
     <ResultState state="not_applicable" reason={[lead, ...shown.map(refusedSentence)].join(' ')}>

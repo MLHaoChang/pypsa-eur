@@ -1,0 +1,3 @@
+{"kinds": {
+  "fmeca_period_no_diagram": {"surface": "inline", "why": "GET /results/fmeca and its xlsx: an investment period with critical load has no reliability diagram, or no period has critical load. periods lists each one with its cause and bus names. get_fmeca answers it as fmeca_unavailable with the same periods; the assistant names the periods and their causes."}
+}}

@@ -481,7 +481,13 @@ ALL_PERIODS = "all_periods"
 
 
 class NoCriticalLoad(ValueError):
-    """The critical bus carries no load: there is nothing to supply."""
+    """The critical bus carries no load: there is nothing to supply. On a
+    staged network without any, ``periods`` lists every one, as
+    ``PeriodDiagramError`` does, with the cause ``load``."""
+
+    def __init__(self, message: str, periods=()):
+        super().__init__(message)
+        self.periods = [{"period": p, "cause": "load", "names": []} for p in periods]
 
 
 class NoDiagram(ValueError):
@@ -783,7 +789,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         raise NoDiagram(
             "critical_bus",
             "template RBD needs exactly one bus tagged "
-            f"eh_critical, found {sorted(critical)}",
+            f"eh_critical, found {', '.join(sorted(critical)) or 'none'}",
             sorted(critical),
         )
     crit = critical[0]
@@ -825,7 +831,7 @@ def template_rbd(n, *, balance_of_plant: bool = True, period=None) -> RBDModel:
         raise NoDiagram(
             "source_buses",
             "template RBD supports one source bus feeding the "
-            f"critical bus, found {sorted(sources)}",
+            f"critical bus, found {', '.join(sorted(sources))}",
             sorted(sources),
         )
     src = next(iter(sources))
@@ -1026,7 +1032,7 @@ def period_rbds(n, *, balance_of_plant: bool = True) -> dict:
     if errors:
         raise PeriodDiagramError(errors, out)
     if all(m is None for m in out.values()):
-        raise NoCriticalLoad("the critical bus carries no load in any period")
+        raise NoCriticalLoad("the critical bus carries no load in any period", out)
     return out
 
 

@@ -1636,10 +1636,12 @@ def get_fmeca():
 def get_fmeca_xlsx():
     """The same worksheet as ``/fmeca``, its rows in the same order, as xlsx."""
     from services.adequacy.fmea_sweep_runner import fmeca_workbook
+    payload = _fmeca_payload()
+    name = f"fmeca-{payload['period']}.xlsx" if "period" in payload else "fmeca.xlsx"
     return Response(
-        content=fmeca_workbook(_fmeca_payload()),
+        content=fmeca_workbook(payload),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="fmeca.xlsx"'},
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
 
 

@@ -514,17 +514,24 @@ def period_lines(payload: dict, num=_six) -> list[str]:
 
 def not_applied_lines(view: dict) -> list[str]:
     """What a payload, or one of its ``periods``, says of the saved groups and
-    windows it did not apply."""
+    windows it did not apply, in the panel's words (``FmecaPeriods.tsx``
+    ``groupLines``)."""
     out = []
     if groups := view.get("common_cause_not_applied"):
-        out.append("Common-cause groups not applied, with fewer than two members in service: "
-                   + ", ".join(groups) + ".")
-    out += [f"Common-cause group {g['group']} counts only its members in service. Not in service: "
-            + ", ".join(g["out_of_service"]) + "." for g in view.get("common_cause_partial") or ()]
+        out.append("Common-cause groups not counted, because fewer than two members are in service: "
+                   + _quoted(groups) + ".")
+    for g in view.get("common_cause_partial") or ():
+        gone = g["out_of_service"]
+        out.append(f"Common-cause group {_quoted([g['group']])} is counted without {_quoted(gone)}, "
+                   f"which {'is' if len(gone) == 1 else 'are'} not in service.")
     if idle := (view.get("maintenance") or {}).get("not_applied"):
         out.append("Maintenance windows not applied, on elements not in service: "
-                   + ", ".join(idle) + ".")
+                   + _quoted(idle) + ".")
     return out
+
+
+def _quoted(names) -> str:
+    return ", ".join(f"“{x}”" for x in names)
 
 
 HEADER_ROW = 2
