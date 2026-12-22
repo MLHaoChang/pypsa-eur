@@ -5,10 +5,15 @@ fails, which failures no cut can fix, and what was not judged.
 The frequency cuts are not a verdict: E4, E6, the energy bridge and planned
 islanding fail without one. ``judge`` reads the tables the run wrote
 (``campus_freq_events.csv``, ``campus_freq_e1_hourly.csv``,
-``campus_freq_bridge.csv``, ``campus_freq_planned.csv``, and the island load
-flow in ``campus_freq_losses.csv``) with gridspine's ``failed`` and
+``campus_freq_bridge.csv``, ``campus_freq_planned.csv``, the UPSs in
+``campus_freq_ups.csv`` and the island load flow in
+``campus_freq_losses.csv``) with gridspine's ``failed`` and
 ``passed``, so an empty ``ok`` is neither. A Q8 rerun (``i_max_pu`` set) is a
 sensitivity: named, never a failure.
+
+E4 writes a row for each pickup block it reached and stops at one that does
+not settle, so its rows are counted against the blocks of the run's campus
+file. Not seen here: a last block that never settles on a site without a UPS.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import dataclasses
 import json
 
 import pandas as pd
+import yaml
 
 #: The events in the words of the panel (``CampusIslandCutsSection``).
 EVENT_WORDS = {
@@ -118,6 +124,37 @@ def _table(run, name, title, columns, gaps) -> list[dict]:
         return []
 
 
+def _pickup_blocks(run, gaps) -> int | None:
+    """How many blocks E4 picks up, from the campus file the run used; None,
+    a gap, when it does not say."""
+    from gridspine.drivers.campus_study import CAMPUS_YAML
+
+    try:
+        spec = yaml.safe_load((run / CAMPUS_YAML).read_text())
+        blocks = [float(b) for b in spec["campus"]["island"]["pickup_blocks"]["value"]]
+        if not blocks:
+            raise ValueError(CAMPUS_YAML)
+        return len(blocks)
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
+        gaps.append(
+            "the list of pickup blocks in the run's campus file is missing or cannot be read"
+        )
+        return None
+
+
+def _stopped_early(events, blocks) -> dict:
+    """``{hour: words}`` where E4 did not reach its last block."""
+    reached: dict = {}
+    for row in events:
+        if row["event"] == "E4":
+            reached.setdefault(_hour(row), set()).add(row["block"])
+    return {
+        hour: f"{EVENT_WORDS['E4']} stopped after block {len(done)} of {blocks}"
+        for hour, done in reached.items()
+        if len(done) < blocks
+    }
+
+
 def _not_covered(scenarios, island_hours, events, sweep, planned, steps) -> list[str]:
     """What the run should have checked and has no row for."""
     from services.adequacy.grid_readiness import SCENARIO_WORDS
@@ -195,12 +232,16 @@ def judge(run, proposed=(), new=()) -> Judgement:
     losses = table(
         cs.FREQ_LOSSES_CSV, "the island load flow", F.LOSSES_COLUMNS, seamless
     )
+    ups = table(
+        cs.FREQ_UPS_CSV, "the table of what each UPS did", F.UPS_COLUMNS, seamless
+    )
     steps = table(
         ISLAND_HOURLY_CSV,
         "the hourly island table of the solve",
         ("scenario", "dp_up_mw", "dp_down_mw"),
         seamless,
     )
+    blocks = _pickup_blocks(run, gaps) if "ups_bridged" in scenarios else None
     unreadable = bool(gaps)
 
     can_fix = {(c["period"], c["hour"], c["scenario"]) for c in new}
@@ -223,6 +264,11 @@ def judge(run, proposed=(), new=()) -> Judgement:
             return
         results += 1
 
+    stopped = _stopped_early(events, blocks) if blocks else {}
+    for hour, words in stopped.items():
+        read(hour, False, words)
+    failed_events = set()  # their UPS rows say nothing more
+
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
         words = EVENT_WORDS.get(event, event)
@@ -240,6 +286,10 @@ def judge(run, proposed=(), new=()) -> Judgement:
             tie_open.add(hour)
         else:
             key = (*hour, row["scenario"])
+            if F.failed(row["ok"]):
+                failed_events.add((*key, event))
+                if event == "E4":
+                    words = stopped.get(hour, words)
             read(
                 hour,
                 row["ok"],
@@ -249,7 +299,28 @@ def judge(run, proposed=(), new=()) -> Judgement:
     for row in bridge:
         read(_hour(row), row["ok"], f"stored energy of “{row['unit']}”")
         if F.failed(row["pickup_complete"]):
-            read(_hour(row), False, EVENT_WORDS["E4"])
+            read(_hour(row), False, stopped.get(_hour(row), EVENT_WORDS["E4"]))
+    for row in ups:
+        hour, event = _hour(row), row["event"]
+        if (*hour, row["scenario"], event) in failed_events:
+            continue
+        name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
+        energy, stored = row["energy_mwh"], row["e_mwh"]
+        if F.passed(row["autonomy_ok"]):
+            results += 1
+        elif energy != energy or stored != stored:
+            _add(unjudged, (f"{name} {during}", "its stored energy is not known"), hour)
+        elif energy > stored + 1e-12:  # gridspine's ``UpsLog.autonomy_ok``
+            read(hour, False, f"{name} runs empty {during}")
+        else:
+            _add(
+                unjudged,
+                (
+                    f"{name} {during}",
+                    "it is still on battery at the end of the simulated time",
+                ),
+                hour,
+            )
     for row in planned:
         read(_hour(row), row["feasible"], EVENT_WORDS["E6"])
 
