@@ -6,7 +6,7 @@
 // study); the cuts' loop too. The load-smoothing screen stays in the grid-readiness scorecard
 // (RLR-527), so the island tab links to it and copies nothing.
 import { useQuery } from '@tanstack/react-query'
-import { errorText, isOtherKind } from '../../api/campusElectrical'
+import { errorText, isWrongProjectKind } from '../../api/campusElectrical'
 import { displayedResultsApi, type Displayed } from '../../api/displayedResults'
 import { inScope } from '../../api/flow'
 import { useUIStore } from '../../store/uiStore'
@@ -60,12 +60,6 @@ function Provenance({ at, stale, unchecked, testId }: {
   )
 }
 
-/** The campus routes refuse a project that is not a hub with this kind (409); any other refusal, a campus run
- *  that moved while the view was read among them, is said as it is. */
-const isWrongKind = (e: unknown) => isOtherKind(e)
-  && (e as { response?: { data?: { detail?: { error_kind?: string } } } }).response?.data?.detail?.error_kind
-    === 'campus_wrong_project_kind'
-
 /** A bound part whose source could not be read: said under its own section, never as "not run" (A5.2 S6c). */
 function Unreadable({ testId, children }: { testId: string; children: string }) {
   return <div data-testid={testId}><ResultState state="read_failed" reason={children} /></div>
@@ -83,7 +77,7 @@ export function IslandTab() {
     retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
   if (view.isError) {
-    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
+    return <div className="p-4">{isWrongProjectKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
   if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
   // 204: no study, no table of the island hours (the report's `inputs` tables are the island data the project
@@ -155,7 +149,7 @@ export function GridFormingTab() {
     retry: false, enabled: !!name })
   if (!name) return <div className="p-4"><EmptyState testId="control-tab-state" title="No project open">{NO_PROJECT}</EmptyState></div>
   if (view.isError) {
-    return <div className="p-4">{isWrongKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
+    return <div className="p-4">{isWrongProjectKind(view.error) ? <EmptyState testId="control-tab-state" title="Not available for this project">{OTHER_KIND}</EmptyState> : <Note>{errorText(view.error)}</Note>}</div>
   }
   if (view.isPending) return <div className="p-4"><Note>Loading…</Note></div>
   // Never 204: with nothing run, the sections say so in their own words, with their actions.
