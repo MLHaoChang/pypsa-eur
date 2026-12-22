@@ -12,7 +12,7 @@ import { useSolveQueue, useEnqueueSolve, useAbortJob, activeJobForProject } from
 import { isActive as isActiveJob } from '../api/solveQueue'
 import { useProjectRun } from '../hooks/useProjectRun'
 import { useHubStudy } from '../pages/hubDesign/useHubData'
-import { finishedStudyLabel } from '../utils/runStatus'
+import { STUDY_RUNNING_WORD, finishedStudyLabel } from '../utils/runStatus'
 import { RunsIndicator } from '../components/runStatus/RunsIndicator'
 import { nk } from '../utils/queryKeys'
 import { objectiveFigure, objectiveName } from '../pages/results/costBasis'
@@ -1325,7 +1325,7 @@ export default function AppHeader() {
           // The pill names the run in the words of the button that started it:
           // "Run study" (Guided) or the Run button's mode word (Expert).
           : bundling ? `Running ${BUNDLE_RUN_WORD}…`
-          : studying ? 'Running study…'
+          : studying ? STUDY_RUNNING_WORD
           : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
           : (STATUS_LABEL[status] ?? 'Idle')
         return (
