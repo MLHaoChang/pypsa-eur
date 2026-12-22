@@ -23,3 +23,7 @@ An asset costing EUR 1.00 m, life 25 years, study of 20 years (5 years left), 7 
 3. Real rate, cost in base-year money. Same rate as the sizing, but it adds base-year money to nominal cash, so it is too low.
 
 GK finance (3), 22 December: offer the owner options 1 (recommended) and 2 only. In option 1 a replacement's cost is raised from its purchase year to the last year; a case in real prices gets no uplift; an unstated inflation is named, not taken as 0; an asset's own rate is converted too.
+
+## Figures, 22 December
+
+All nine examples: `table/end_value.md`. Option 1 raises every NPV after tax, by 0.09 to 4.67 million EUR; the hydrogen hub's goes from -2.08 to +1.24.
