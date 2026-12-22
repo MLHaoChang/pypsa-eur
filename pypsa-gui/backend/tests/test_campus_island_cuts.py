@@ -359,7 +359,7 @@ def test_a_bridge_counted_until_the_gensets_join_passes(saved):
 
 
 def _ups(energy=0.5, stored=1.0, online=3.0, hour=9, **kw):
-    ok = None not in (online, stored) and energy <= stored
+    ok = None not in (online, stored, energy) and energy <= stored
     return {"hour": hour, "energy_mwh": energy, "e_mwh": stored, "t_online_s": online, "autonomy_ok": ok, **kw}
 
 
@@ -379,9 +379,9 @@ def test_a_ups_still_on_battery_at_the_end_is_not_judged(saved):
 
 def test_a_ups_whose_stored_energy_is_unknown_is_not_judged(saved):
     left = "UPS “UPS1” during load step (E2) not judged at hour 9 of 2030 because its stored energy is not known"
-    for energy in (0.0, 1.2):
+    for ups in ({"energy": 0.0, "stored": None}, {"energy": 1.2, "stored": None}, {"energy": None}):
         cic.clear_cuts(saved)
-        assert _after(saved, ups=[_ups(energy=energy, stored=None)]) == (
+        assert _after(saved, ups=[_ups(**ups)]) == (
             f"pass. {left}", f"everything judged passes. {left}")
 
 
