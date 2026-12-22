@@ -634,6 +634,16 @@ def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
     return not (lead in _IMPORT_ASK_LEADS and words & _IMPORT_EXPLAINS)
 
 
+# The ENTSO-E switch entry answers only for a SWITCH ask about ENTSO-E (LG-22): a plain
+# "fetch the ENTSOE day-ahead prices" belongs to the Library entry, not to the security switches.
+_ENTSOE_SWITCH_ASKS = {'off', 'disable', 'disabled', 'suspend', 'suspended', 'suspension',
+                       'switch', 'switches', 'killswitch', 'stop', 'block', 'pause'}
+
+
+def _asks_to_switch_entsoe(words: set[str]) -> bool:
+    return bool(words & {'entsoe', 'entso'}) and bool(words & _ENTSOE_SWITCH_ASKS)
+
+
 def _asks_for_a_report_variant(words: set[str]) -> bool:
     """A report ranked by NPV or IRR: the phrase "report variant", or a report word with a
     ranking word and NPV or IRR. "A variant of this scenario" or "ranked generators" is not."""
@@ -673,6 +683,8 @@ def matches(words: set[str], limit: int = 2, goal: str = '') -> list[dict]:
         if entry['id'] == 'import_range_flags' and not _asks_about_range_flags(words):
             continue
         if entry['id'] == 'model_import' and not _asks_to_import_a_model(words, goal):
+            continue
+        if entry['id'] == 'entsoe_fetch_switches' and not _asks_to_switch_entsoe(words):
             continue
         if entry['id'] == 'report_variants' and not _asks_for_a_report_variant(words):
             continue

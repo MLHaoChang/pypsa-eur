@@ -384,3 +384,31 @@ def test_a_what_lead_exempts_only_a_question_about_what_the_import_leaves_out(di
     # GK B R8 on #2664: what/which also lead how-tos; only an explain word makes them explain asks.
     titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
     assert ('Model import (PSS/E, PowerFactory, PLEXOS)' in titles) is hit
+
+
+SWITCH_TITLE = 'Turn the ENTSO-E day-ahead fetch on or off for an organization or the instance'
+
+
+# LG-22: the ENTSO-E switch entry answers a switch ask about ENTSO-E, never a price ask.
+@pytest.mark.parametrize('goal', [
+    'Fetch the ENTSOE day-ahead prices for DE-LU 2024',
+    'Use the dayahead prices as my import tariff',
+    'Get entsoe prices for Germany',
+])
+def test_a_price_ask_does_not_get_the_entsoe_switch_entry(discovery, goal):
+    titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
+    assert SWITCH_TITLE not in titles, titles
+
+
+def test_the_entsoe_fetch_ask_still_gets_the_library_entry(discovery):
+    out = chat_tools.find_capabilities('Fetch the ENTSOE day-ahead prices for DE-LU 2024')
+    assert 'ENTSO-E day-ahead prices' in [e['title'] for e in out['not_via_chat']]
+
+
+@pytest.mark.parametrize('goal', [
+    'turn off the ENTSOE fetch for my organization',
+    'disable ENTSO-E fetching for everyone',
+])
+def test_a_switch_ask_gets_the_entsoe_switch_entry(discovery, goal):
+    out = chat_tools.find_capabilities(goal)
+    assert SWITCH_TITLE in [e['title'] for e in out['not_via_chat']], out
