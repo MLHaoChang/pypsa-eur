@@ -55,6 +55,8 @@ STUDY_KEY = "investment_case"
 # under the case build's lock), a dict the worker makes per call and the build writes
 # into; a build that does not write (a seam's fake) leaves it empty.
 BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
+# The LCOE's rule as the staleness key names it (E5-01): the settlement of a sale is no asset cost.
+LCOE_RULE = "sale_settlement_is_revenue"
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
 
 
@@ -143,7 +145,11 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     energization schedule (`energization.schedule_digest`): the case reads it
     at build time (`finance_case._import_capacity`), outside the dispatch.
     A part only when the network carries one, so a key without it stays as
-    it was."""
+    it was.
+
+    `lcoe_rule` (E5-01) names the LCOE's definition, only when the project has
+    a PPA or a CfD: a case stored under the rule before it reads out of date,
+    and every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -165,6 +171,9 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
+    if any(isinstance(c, dict) and c.get("type") in ("ppa", "cfd")
+           for c in (commercial or {}).get("contracts") or []):
+        parts["lcoe_rule"] = LCOE_RULE
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it

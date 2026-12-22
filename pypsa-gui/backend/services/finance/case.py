@@ -87,6 +87,10 @@ class TemplateLine:
     # reference leg) at REFERENCE_CLASS; `solve_ppa` scales the price leg only. None = a
     # line whose whole amount escalates in one class.
     price_qty_mwh: float | None = None
+    # The settlement of output the OWNER SELLS (a PPA it is the seller of, a CfD it is the
+    # generator of), set by the adapter from the contract's parties: revenue in every year, also
+    # one it loses, so never an asset cost in the LCOE (E5-01). A bought PPA has the same stream.
+    sale: bool = False
     # The line's own money year (None = its template's): P2 indexes contract
     # prices to the period year but not tariffs, connection fees, export
     # prices or costs, so a multi-period adapter states those in the base year

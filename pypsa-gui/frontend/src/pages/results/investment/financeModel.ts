@@ -733,6 +733,8 @@ const STALE_PART_LABELS: Record<string, string> = {
   // Which run the case read (DC coherence 04): the study's solve or the project's own.
   run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
+  // The app's own rule, not an input: a losing PPA or CfD sale is no cost in the LCOE (E5-01).
+  lcoe_rule: 'how the app works out the LCOE',
 }
 
 /** A `changed` part of the report's staleness block, in words. */
