@@ -25,8 +25,10 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 describe('Exports › MATPOWER', () => {
   it.each([
-    ['{"Link": 2, "series": 1}', 'The MATPOWER file does not hold 2 links · 1 time series.'],
-    ['{"Load": 1, "series": 1}', 'The MATPOWER file does not hold 1 load · 1 time series. Demand is missing: the time series of loads given by the hour are not written.'],
+    ['{"Link": 2, "series": 1}', 'Not in the file: 2 links and 1 time series.'],
+    ['{"Load": 1, "series": 1}', 'The demand of 1 load is missing, because this file can\'t hold loads given by the hour. Also not in the file: 1 time series.'],
+    ['{"Carrier": 4, "Link": 1, "Load": 11, "series": 2}', "The demand of 11 loads is missing, because this file can't hold loads given by the hour. Also not in the file: 4 carriers, 1 link and 2 time series."],
+    ['{"Load": 2}', "The demand of 2 loads is missing, because this file can't hold loads given by the hour."],
     ['{}', ''],
     [undefined, ''],
   ])('with the header %s it says "%s"', async (header, said) => {

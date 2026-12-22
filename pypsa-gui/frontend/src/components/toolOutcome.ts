@@ -74,9 +74,17 @@ export function notCarriedWords(block: ToolOutcomeBlock): string | null {
 
 /** The export pages' sentence about the same rows. Null when nothing is left out. */
 export function matpowerLeftOutSentence(rows: Record<string, number>): string | null {
-  if (!Object.keys(rows).length) return null
-  return `The MATPOWER file does not hold ${rowsInWords(rows)}.`
-    + (rows.Load ? ' Demand is missing: the time series of loads given by the hour are not written.' : '')
+  const { Load: loads, ...rest } = rows
+  const others = listed(Object.entries(rest).map(([cls, n]) => `${n} ${classNoun(cls, n)}`))
+  const said = [
+    loads && `The demand of ${loads} ${classNoun('Load', loads)} is missing, because this file can't hold loads given by the hour.`,
+    others && `${loads ? 'Also not' : 'Not'} in the file: ${others}.`,
+  ].filter(Boolean)
+  return said.length ? said.join(' ') : null
+}
+
+function listed(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 }
 
 function rowsInWords(rows: Record<string, number>): string {
