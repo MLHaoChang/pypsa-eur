@@ -19,7 +19,7 @@ Blocked by: 05, 06, the PR of REAL-RATE-1; beside 08
 3. Sets are ranked on one fixed cost basis, the discounted one. Costs per purchase year; investment is reported per year and as one figure whose basis (discounted or not) is named.
 4. The number of sets grows with the periods: measure, then set the limit of issue 08.
 5. The baseline of a template that ships below its load comes from a solve.
-6. **One rate (REAL-RATE-1, owner, 22 December; ruling of the finance gatekeeper).** The baseline solve and the ranking of sets use the same rate on the same money: 4.902 % real on constant money, or escalated costs at 7 %. Never a mix. P10 takes no baseline from the staged solve until the solve's rate is settled. Today the sizing solve uses constant prices at 7 %, the finance step a real 4.902 %.
+6. **One rate (REAL-RATE-1, owner, 22 December; ruling of the finance gatekeeper).** The baseline solve and the ranking of sets use the same rate on the same money: 4.902 % real on constant money, or escalated costs at 7 %. Never a mix. P10 takes no baseline from the staged solve until the solve's rate is settled. Today the sizing solve uses constant prices at 7 %, the finance step a real 4.902 %. Builder: session_01G7qCuiSjTihzdc5boY1Qr3, plan with GK finance (2) and GK A2 (10).
 
 ## Tests, each with a mutant that fails it
 

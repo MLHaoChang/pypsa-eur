@@ -3,10 +3,10 @@
 
 # 31 A battery counts at the grid connection only with a stated control
 
-Status: needs-info; decided by the owner (BATTERY-RELIEF-2), GK A2 (10) confirms the package and the three questions below
+Status: ready-for-agent, the coordinator opens the builder; plan to GK A2 (10) first. Decided by the owner (BATTERY-RELIEF-2)
 Size: M
 Review: GK A2, GK GridSpine (the control's record), GK app if a page changes, second pass; the owner sees the list before the merge
-Blocked by: GK A2's answer
+Blocked by: -. Merges before P0's PR 2
 
 **Goal:** One rule everywhere: a battery relieves a limit (branch, transformer, grid connection) only through a stated automatic control. Without one it does not count there, and the figure with its help stands beside.
 
@@ -19,18 +19,22 @@ Blocked by: GK A2's answer
 
 **Owner, 22 December (BATTERY-RELIEF-2):** the same rule at the grid connection, also when a genset trips while the connection is full. This replaces the proposal "existing figures stay, the assumption is named".
 
-## The rule
+## The rule (GK A2 (10), 22 December)
 
-1. **Connection up, load above what is left:** the battery gives nothing without a stated control. The cut is the missing power.
-2. **No supply from outside (connection out, island, or a part of the site cut off):** the battery covers missing power within its power and energy, as today.
-3. **With a stated control:** it helps, with the control's own chance to fail. The record is the one of issue 07, condition 11 (a to h), built here once: branches or connection it protects, response time, chance to fail, each with a source; no default "yes".
-4. The figure with its help stands beside the result, never in a target, a curve or the verdict.
+1. **Every import connection out, or off the grid:** power is missing, the battery counts within its power and energy, as today.
+2. **Something out, at least one connection up, load above what is left:** held. It gives only what it would have given with nothing out.
+3. **Nothing out and the load above the connection:** planned peak shaving, counts. The same amount still counts in an hour of case 2.
+4. **Battery in a section that is cut off:** counts there. A UPS and other load-side batteries stay as today (no hourly discharge credited).
+5. **Two Links that are one connection** (`physical_connection`, issue 24) go out together: case 1.
+6. **Stated control:** counts with its own chance to fail; the figure without it is given too. The record is the one of issue 07, condition 11 (a to h), built here once.
+7. **The grid drawn as a generator without an import Link:** the engine cannot tell which limit is meant. The result says so and names it, never silently "counted".
+8. **Staged project:** the connection's schedule in each period is the limit.
 
-## Package (proposal)
+Recharging stays as it is, never by cutting load. The figure with its help stands beside the result, never in a target, a curve or the verdict. Each figure says how the battery was treated (P0's point 19).
 
-Its own PR, not in P0 and not in P4: it changes figures of an engine that is in use. P0 and P4 then read it.
+## Package
 
-Files: `services/adequacy/mc.py`, `mc_zonal.py`, `link_supply.py`; the control's record; the readers that show the figure.
+Its own PR in the simulation's dispatch step, before P0's PR 2: P0, the loops, the sweeps, the capacity credit and S4 read the same step. Files: `services/adequacy/mc.py`, `mc_zonal.py`, `link_supply.py`; the control's record; the readers that show the figure.
 
 ## Measured: which templates change
 
@@ -53,11 +57,17 @@ With the shipped sizes nothing changes either (run for the data centre, single a
 
 **Not covered by this count:** the certificate's own path with feeders (run for the data centre only, on P0's simulation), the grid area behind the import Link (`mc_zonal.py`), the stress scenarios, the firm capacity a battery is credited with (ELCC, reserve margin). The builder's list covers them.
 
-## Questions to GK A2 (10)
+## Two counts that differ: settle before a figure is quoted
 
-1. **Planned use.** The load is above the connection with nothing failed and the battery covers the peak by schedule. That is no relief after a fault. Proposal: that part still counts, the rest does not. In the templates it makes no difference.
-2. **Firm capacity.** The battery's credit in ELCC and in the reserve margin follows the same simulation. Proposal: same rule, same PR, or the two contradict each other.
-3. **Package** as above?
+Data centre with added units, shipped sizes otherwise, in h/yr. GK A2 (10): 2,000 draws, own script. Planning lead (5): 60,000 draws, `battery_held_templates.py` with the added sizes set.
+
+| Added | GK A2: help, held | Lead: help, held | Lead: battery removed |
+|---|---|---|---|
+| 20 MW battery | 7.5, 18.7 | 7.73, 7.74 | 18.24 |
+| 5 MW battery | 17.5, 18.7 | 17.31, 17.32 | 18.24 |
+| 5 MW genset, 5 MW battery | 6.6, 15.5 | 6.92, 6.92 | 15.00 |
+
+GK A2's "held" equals the battery taken out altogether, also while the grid is out, which case 1 does not ask for. A bound by hand: with the connection up (39.8 MW) and a peak of 52.5 MW, a shortfall needs at least three of the four gensets out: 0.93 h/yr. So the rule cannot add 11 h/yr here. Sent to GK A2.
 
 ## Tests, each with a mutant that fails it
 

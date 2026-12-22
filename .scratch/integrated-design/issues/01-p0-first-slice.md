@@ -6,7 +6,7 @@
 Status: ready-for-agent; in work, GO WITH CONDITIONS
 Size: M, three PRs
 Review: PR 1: GK A2, GK app, second pass. PR 2: also Security, GK GridSpine. PR 3: UX
-Blocked by: PR 2: #3059. PR 3: PR 2 and UX
+Blocked by: PR 2: #3059, 31. PR 3: PR 2 and UX
 
 **Goal:** One page shows goal, baseline, cheapest upgrade, grid checks and verdict for one design of the data centre, from existing engines.
 
@@ -16,7 +16,7 @@ Blocked by: PR 2: #3059. PR 3: PR 2 and UX
 
 1. Records: R1 to R12 in `../p0-contracts-review.md`.
 2. Engine: GK A2's D1 to D13. App: GK app's points 1 to 6. Both in `p0-plan.md` on the package's branch.
-3. Order: contracts, records, store, readers; then flow, job, routes; then the page.
+3. Page: UX's 22 conditions in `p0-conditions.md` on the package's branch, section "UX (63), now UX (64)", with UX (65)'s additions: marks "Reliability goal reached" and "Not validated", the load flow sentence as first reason, "Not decided" when the range contains the goal or something is held back. Sets that break a project rule have no GO until UX has seen them drawn: own marker with a key, one muted line beside the answer only when such a set is cheaper, and the case where only such sets reach the goal. Order: contracts, records, store, readers; then flow, job, routes; then the page.
 4. Every offered set is simulated. Offered: generators, batteries, a second site transformer (price assumed).
 5. Draws: "20 times the draws" is withdrawn. GK A2 (9), GO with these conditions:
    - Five looks of 20,000 draws, fixed beforehand; only undecided sets go on; 0.5 % one-sided each. The chosen set is confirmed on about 320,000 fresh draws at one-sided 2.5 %. Still open: "not decided".

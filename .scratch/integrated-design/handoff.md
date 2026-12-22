@@ -33,13 +33,15 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 
 ## Next
 
-1. **Answers to come:** GK A2 (10), "fields fixed" for P0's records, and three questions in issue 31; GK GridSpine (9), the text of its conditions 6 to 10 for issue 24; pages (3) and G (2) on what they were sent, both wait for a place.
+1. **Answers to come:** GK A2 (10), "fields fixed" for P0's records (new point 19: each figure says how the battery was treated), and its check of issue 31's counts; pages (3) and G (2) on what they were sent, both wait for a place.
 2. **When P0's fields are fixed:** tell the coordinator, the microgrid slice (17) opens.
 3. **Issue 07's plan** goes to GK A2 (10) and GK GridSpine (9) before any code.
 4. **After the grid connection's source (OUTAGE-DATA-3) merges:** run `repro/example_sets_exact.py` and `repro/example_switchgear.py` again (arguments in the spec's tables and the files' heads); every data-centre figure changes. The price of transformers above 40 MVA is still missing (issue 06).
 5. **Money year (29):** its builder may report a changed scope from the finance gatekeeper or the owner; change the issue.
 6. Not run again: ammonia's 97.0 % and staged hydrogen's 99.4 %, both too low by the prototype's faults; site types (2) does it, not urgent.
-8. **Issue 31:** after GK A2's answer set it to ready-for-agent and tell the coordinator. The owner sees the builder's list before the merge.
+8. **Issue 31:** ready, own PR before P0's PR 2. The owner sees the builder's list before the merge.
+9. **After REAL-RATE-1** (session_01G7qCuiSjTihzdc5boY1Qr3): run the hydrogen example again, and every staged baseline.
+10. **Issue 31's two counts** (GK A2 (10) and mine) differ on the data centre with added batteries; table in the issue. No figure for the owner before that is settled.
 7. E7's findings into `state.md` (asked twice, no answer).
 
 ## Packages: ready or waiting
@@ -80,4 +82,4 @@ BASELINE-1, ALL-TEMPLATES-1, GENERIC-1, SWITCHING-3: in `packages.md`. RUNTIME-2
 
 ## Who
 
-Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed → switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH, waits for a place · failure data (2) session_01G7qCunWWmw9qGTAdkfzUH7, waits for a place, goes on with issue 30 · E4 (5) session_01G7qCukpB6eZD4YcgFCnWjQ, waits for a place · GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u, (9)'s GOs stand; says "fields fixed" when P0's records are cleared; rules on import Links after the owner's battery answer · GK GridSpine (9), all earlier rulings stand, session_01G7qCunJt3QEuSrQaq8jNCQ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (64) session_01G7qCuiSTqehPvM8WzCxDBb · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0, new builder, PR 1a (records), session_01G7qCuiwEwoPLv4B5QqkfBN (before: session_01G7qCuj4osDetebXrtvSww4) · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off → grid checks (2) session_01G7qCuimvcskwuvGCpGQECt, also takes 27 after 28 · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.
+Coordinator session_01G7qCume5QucSBEEycvVWxS · switches (2) session_01G7qCun18h4Cm3oHGN9P9ER, closed → switches (3) session_01G7qCuk3E9iPVGXdVfbuZbH, waits for a place · failure data (2) session_01G7qCunWWmw9qGTAdkfzUH7, waits for a place, goes on with issue 30 · E4 (5) session_01G7qCukpB6eZD4YcgFCnWjQ, waits for a place · GK A2 (10) session_01G7qCuiTQdyXcnwu6zvHd6u, (9)'s GOs stand; says "fields fixed" when P0's records are cleared; rules on import Links after the owner's battery answer · GK GridSpine (9), all earlier rulings stand, session_01G7qCunJt3QEuSrQaq8jNCQ · GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH · UX (65) session_01G7qCukLJYrwDZjpwcxh5Px · waiting for a place: GK finance (2) session_01G7qCum5kUFNmEYxuFb6TTr, G (2) session_01G7qCukZvbi1GEBToTrZwqP, pages (3) session_01G7qCummaMzAN5zQySVABqi, site types (2) session_01G7qCunxJZJYxbiaP73Lr7G · P0, new builder, PR 1a (records), session_01G7qCuiwEwoPLv4B5QqkfBN (before: session_01G7qCuj4osDetebXrtvSww4) · second pass (13) session_01G7qCuke7dA6VAMsKM68PT5 · grid checks (24, 23, 26, 25, 28) session_01G7qCuo3c4AFTioYB5sYj1n, handed off → grid checks (2) session_01G7qCuimvcskwuvGCpGQECt, also takes 27 after 28 · sizing loop (5) session_01G7qCujaFAzj4uRVz9Sf9L4.

@@ -66,7 +66,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - No shortfall seen is not zero: it gets an upper value, or an exact proof (ZERO-SHORTFALL-1).
 - Causes stay apart; each hour counts once, combinations on their own line.
 - Outages of lines, cables and transformers happen inside the hour-by-hour simulation, battery included (`branch-outages.md`, conditions I1 to I13). Every state they lead to is judged by AC load flow: acceptable, not acceptable, not judged (`../reliability-network/issues/02`).
-- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch, transformer or grid connection only where the project states an automatic control for it (BATTERY-RELIEF-1 and -2, issues 07 and 31). Otherwise it does not count there, and the figure with its help stands beside. It always counts where a part of the site has no supply from outside: missing power there, within its power and energy.
+- Existing switches count, and so does a switch that fails (`../reliability-network/issues/03`). Shifting output between running units is shown separately. A battery relieves an overloaded branch, transformer or grid connection only where the project states an automatic control for it (BATTERY-RELIEF-1 and -2, issues 07 and 31). Otherwise it does not count there, and the figure with its help stands beside. It always counts where a part of the site has no supply from outside: missing power there, within its power and energy. What it gives by plan with nothing failed counts too.
 
 ### Compliance
 
@@ -134,7 +134,7 @@ Calculated on 22 December, without load flow or grid checks: electricity with P0
 
 ### Hydrogen hub, goal 99 % delivered
 
-P11's prototype with two faults corrected (below), least-cost plan, 60 years of draws:
+P11's prototype with two faults corrected (below), least-cost plan, 60 years of draws. The plan was solved at 7 %; its sizes change with REAL-RATE-1, so run it again after that PR:
 
 | Units | Delivered |
 |---|---|

@@ -36,7 +36,25 @@ They hold over the text above.
 4. **Old projects.** Two links that join the same two buses in opposite directions without the field: the outage check of each reads "not judged" and says how to state it. Never a pass. This holds for projects and campus files saved before the change; "without the field nothing changes" does not apply to them.
 5. The flow at the connection, the open-connection rule and `_open_tie_rating` count the group once. A changed field makes the campus draft out of date.
 
-B and D in one PR. This issue goes first, then 23, 26 and the first part of 25.
+Conditions 6 to 10 of GK GridSpine (9), 22 December:
+
+6. While a pair is unstated, no result calculated with both halves in service, or with one half as the backup of the other, reads as a pass. In the outage study every case that would pass reads "not_judged" with the reason, unit outages and imported contingencies too. A fail stays a fail, and its note adds the same reason, because the split between two cables that may be one can cause it. The verdict stays fail or incomplete.
+7. The sizing stage: the pair's group in `campus_sizing_trafo.csv` is not called adequate, and `transformer_loading` reads "unknown" with the reason instead of pass, both as is and with measures. An overload stays a fail with the note. The investment study and the MILP propose and price no transformer for that group; they name the reason. The other groups keep their own rows; a pass that rests on the split falls under 6. `campus_voltage` and `pcc_voltage` follow the same rule: pass becomes unknown. Added later, and it wins where the two differ:
+   - `pcc_reactive`, `pcc_q_band` and `pcc_power_factor`: pass becomes unknown too.
+   - `pcc_voltage` may stay judged where the grid source itself holds the connection point; behind a grid impedance (plant controller) the rule above applies.
+   - `switchgear` may stay judged, with the sentence that not stated is the higher side.
+   - A fail stays a fail in all of them, with the note. The run is not refused.
+8. Strength: a "strong" or a pass from the short-circuit ratio is not given while a pair is unstated; intact and worst read not judged with the reason. The highest fault level, for switchgear duty, may stay as drawn, since two in parallel is the higher side; say so in the text.
+9. List every reader of the new "unknown" and "not_judged" (at least run_actions.py CONTINGENCY_CHECKS, grid_readiness, campus_invest, campus_milp, control strategy, reports and exports), with a test that none of them counts it as a pass or drops the row.
+10. One function decides whether a run has an unstated pair, and all stages ask it; no copy per stage. A project without such a pair stays byte-identical.
+
+Tests for 6 to 8: load 140 MW, wind 60 MW, import link 90 MW, export link 100 MW, import 80 MW, at 110 kV and 20 kV: loss of the wind farm is never "pass" without the field, "fail" with the same text on both, and "pass" with two different texts. One test each for 7 and 8. The gatekeeper's run (stated as one / not stated): loss of the wind farm 136 % / 75 % at 110 kV and 120 % / 65 % at 20 kV; short-circuit ratio intact 8.5 / 12.7 at 20 kV; reactive power at the connection 36.2 / 32.6 Mvar, limit 38.4.
+
+Allowed instead of 6 to 8: calculate both readings (as drawn, and the pair as one branch at the larger direction) and give a pass only when both pass.
+
+May be split: PR 1 = the field, one cable, conditions 1 to 6 and part B; PR 2 = 7 to 9. PR 1's body then names what can still pass wrongly.
+
+B and D otherwise in one PR. This issue goes first, then 23, 26 and the first part of 25.
 
 ## State
 
