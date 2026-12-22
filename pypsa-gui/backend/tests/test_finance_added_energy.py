@@ -731,6 +731,63 @@ def test_a_built_case_hands_every_fact_to_the_engine(reset_backend, monkeypatch)
     assert r.metrics["lcoe_nominal_per_mwh"] > 0.0
 
 
+@pytest.mark.live_solve
+def test_the_comparison_sites_unknown_output_gives_its_own_cause(reset_backend):
+    """A fuel cell that must run. The site itself feeds it with its own hydrogen; the comparison
+    site buys some, so there its fuel is mixed and "solve again" would be wrong advice."""
+    from services.results import baseline as B
+    from services.results.finance_case import baseline_plan
+    from tests.test_finance_baseline import _existing
+    from tests.test_finance_case_adapter import _case as built_case
+    from tests.test_finance_counterfactual_purchase import (
+        PURCHASE,
+        _fin_h2,
+        _h2_site,
+        _solved,
+    )
+
+    B.clear_cache()
+    n = _h2_site(multi=False)
+    n.generators.loc["pv", "p_nom"] = 5.0
+    _existing(n, "pv")
+    _existing(n, "bess", comp="StorageUnit")
+    n.links.loc["electrolyser", ["overnight_cost", "lifetime", "discount_rate"]] = [
+        1e6,
+        20.0,
+        0.07,
+    ]
+    n.add(
+        "Link",
+        "fuel_cell",
+        bus0="h2",
+        bus1="site",
+        p_nom=0.1,
+        p_min_pu=1.0,
+        efficiency=0.5,
+        build_year=2030,
+    )
+    n.links.loc["fuel_cell", ["overnight_cost", "discount_rate"]] = [0.0, 0.07]
+    vf = copy.deepcopy(H2_OWNED)
+    vf["asset_owners"].append(
+        {"asset_id": "fuel_cell", "component": "Link", "owner": "site"}
+    )
+    state = {}
+    n, cfg = _solved(
+        multi=False,
+        network=n,
+        solve_kw={"voll": 5000.0, "state": state},
+        reference_purchases=[PURCHASE],
+        value_flows=vf,
+    )
+    base = B.solve_baseline(n, cfg, baseline_plan(n, cfg))
+    case = built_case(
+        n, cfg, _fin_h2(), baseline=base, lost_load=state.get("last_lost_load")
+    )
+    assert case.counterfactual[0].electricity_mwh["fuel_cell"] is None
+    assert "fuel_cell" not in case.templates[0].electricity_mwh
+    assert case.unknown_output == {"fuel_cell": FUEL_MIXED}
+
+
 def test_a_links_electricity_starts_in_its_own_first_year():
     """A Link has no fade of its own; its output still waits for its start."""
     r = _run((BILL,), (SITE_BILL,), mwh={"engine": 5.0}, site_mwh={})

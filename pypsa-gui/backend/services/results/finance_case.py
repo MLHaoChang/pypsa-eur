@@ -865,7 +865,8 @@ def _electricity(n, parsed, owned, generation: dict[str, float | None], mask) ->
 
 
 def _unknown_output(n, parsed, electricity) -> dict[str, str]:
-    """Why each unit of `electricity` (dicts of `_electricity`) reads None (`FinanceCase.unknown_output`)."""
+    """Why each unit of `electricity` (dicts of `_electricity`, read on the same network `n`) reads None
+    (`FinanceCase.unknown_output`)."""
     from services.finance.added_energy import FUEL_MIXED, OUTPUT_KIND_UNKNOWN
 
     links = _lp._converting_links(n, parsed)
@@ -3038,7 +3039,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
                        product_shortfall=shortfall,
-                       unknown_output=_unknown_output(n, parsed, [*electricity.values(), *cf_electricity.values()]),
+                       unknown_output=(_unknown_output(baseline.network, parsed, cf_electricity.values())
+                                       if cf_electricity else {})
+                       | _unknown_output(n, parsed, electricity.values()),
                        new_capacity_share=_new_capacity_share(n, baseline if cf_lines else None),
                        product_equipment=_product_equipment(n, baseline if cf_lines else None, other_output, assets),
                        party_scope=_party_scope(ledger, vf, owner))
