@@ -651,10 +651,14 @@ def test_the_money_part_reads_upkeep_only_where_there_is_some(ipp, monkeypatch):
     fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
     owners = [{"component": "Generator", "asset_id": "wind_farm"}]
     commercial = {"value_flows": {"asset_owners": owners}}
-    monkeypatch.setattr("services.finance.investment_case_runner.json_digest", lambda d: d)
+    monkeypatch.setattr(
+        "services.finance.investment_case_runner.json_digest", lambda d: d
+    )
 
     def names():
-        return [c[2] for c in case_money.money_years_digest(n, commercial, fin)["costs"]]
+        return [
+            c[2] for c in case_money.money_years_digest(n, commercial, fin)["costs"]
+        ]
 
     assert names() == ["fixed_om", "investment"]
     fom = n.generators.at["wind_farm", "fom_cost"]
@@ -663,6 +667,66 @@ def test_the_money_part_reads_upkeep_only_where_there_is_some(ipp, monkeypatch):
         assert names() == ["investment"]
     finally:
         n.generators.at["wind_farm", "fom_cost"] = fom
+
+
+def test_the_money_part_leaves_out_a_part_that_costs_nothing(ipp, monkeypatch):
+    from services.results import case_money
+
+    n = ipp[0]
+    fin = SimpleNamespace(**{**vars(_FIN), "escalation": {"capex": 0.02}})
+    owners = [{"component": "Generator", "asset_id": "wind_farm"}]
+    commercial = {"value_flows": {"asset_owners": owners}}
+    monkeypatch.setattr(
+        "services.finance.investment_case_runner.json_digest", lambda d: d
+    )
+    monkeypatch.setattr(
+        case_money,
+        "upfront_parts",
+        lambda *_a: (SimpleNamespace(name="investment", upfront_per_unit=0.0),),
+    )
+    costs = case_money.money_years_digest(n, commercial, fin)["costs"]
+    assert [c[2] for c in costs] == ["fixed_om"]
+
+
+def test_two_unreadable_records_do_not_read_as_the_same_case(ipp, monkeypatch):
+    from services.results import case_money
+
+    owners = [{"component": "Generator", "asset_id": "wind_farm"}]
+    commercial = {"value_flows": {"asset_owners": owners}}
+
+    def key(exc):
+        def fails(*_a):
+            raise exc
+
+        monkeypatch.setattr(case_money.provenance, "get", fails)
+        return case_money.money_years_digest(ipp[0], commercial, _FIN)
+
+    assert key(ValueError()) != key(KeyError())
+
+
+def test_upkeep_that_stays_names_the_other_currency_first(ipp, monkeypatch):
+    from services.results import case_money as C
+
+    parts = [
+        SimpleNamespace(name=p, fom_share=0.02, upfront_per_unit=1.0) for p in "ab"
+    ]
+    money = {"a": C._UNKNOWN, "b": C._Money(2025, "GBP")}
+    monkeypatch.setattr(C, "has_parts", lambda *_a: True)
+    monkeypatch.setattr(C, "upfront_parts", lambda *_a: parts)
+    monkeypatch.setattr(C, "_part_field", lambda _c, p: p)
+    monkeypatch.setattr(C.provenance, "get", lambda *_a: {"a": "a", "b": "b"})
+    monkeypatch.setattr(C, "_stamp_money", money.get)
+    up = C._upkeep(ipp[0], "Generator", "wind_farm", _FIN)
+    assert (up.why, up.money.currency) == ("other_currency", "GBP")
+
+
+def test_an_upkeep_line_without_an_amount_has_no_record():
+    from services.finance.case import Template
+    from services.results import case_money as C
+
+    ln = TemplateLine("k", "fom", None, "opex", source="asset", source_id="k")
+    up = C._Upkeep(C._Money(2025, "EUR"), C._DUE, 1.1)
+    assert C._upkeep_records("bess", "k", up, (Template(2030, (ln,)),), _FIN) == []
 
 
 def test_another_way_of_converting_puts_a_stored_case_out_of_date(ipp, monkeypatch):

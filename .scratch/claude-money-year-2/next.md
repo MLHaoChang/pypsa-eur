@@ -12,8 +12,11 @@ Branch `claude/money-year-2`, stacked on #3066's head `8b8ba0cf` (still open). N
   (`before-after.md`) and the shots (`shots/`): see the commits. UX (68) has looked at the shots.
 - mp-code-review on both axes; its findings are fixed.
 - Mutants, base `8b8ba0cf`: `money_year.py` 12 killed of 12. `money_text.py` 41 of 44: one changes nothing (`:39` `<` to `<=`),
-  the code of the other two (`:39` `v and`, `:127` `list(due)`) is gone since `301f6f03`. `case_money.py`: 142 of 222 run at first, the other 80 in a second run (see the tally in the commit that ends it); every survivor so far has a test;
-  one is left, `:260 up.why != _DUE`, which changes nothing (the factor is then 1).
+  the code of the other two (`:39` `v and`, `:127` `list(due)`) is gone since `301f6f03`. `case_money.py`: all 222 run (142, then the rest):
+  194 killed, 28 survived. 18 of those have a test since; each was tried again by hand. Ten are left and change nothing:
+  `:260 up.why != _DUE` (the factor is then 1); `:257` (3), `:274` (1) and `:299` (4), since a `fom:<component>:<name>` id belongs to
+  one upkeep line only and a line without an amount gives no record; `:175` (no derived field is asked for); `:76` (a missing source
+  matches no pack either way).
 - `test_engine_facade_frozen` and `test_report_no_verdict` failed on this branch and are fixed.
 
 ## Tests
