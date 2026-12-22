@@ -654,7 +654,7 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["site_mv", "eh_ibr_mva"] = ibr
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    _T._outage(n, "links", "grid_import", 0.002, 12.0)
+    _T._outage(n, "links", "grid_import", _T.GRID_CONNECTION_FOR, _T.GRID_CONNECTION_MTTR_H)
     for feeder in CRITICAL_FEEDERS:
         _T._outage(n, "links", feeder, 0.005, 72.0)
 
@@ -951,6 +951,7 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
                      "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
                      "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
                      "switchboard, set their share in Common-cause groups in Results."},
+            *_T.grid_connection_ledger(),
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "

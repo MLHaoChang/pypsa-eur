@@ -70,7 +70,9 @@ class BopDefault:
     """One library row. ``failure_rate_per_year`` is λ (per year, see Units) and
     ``mttr_hours`` the mean time to repair or restore; ``rate_source`` and
     ``repair_source`` cite each one's public class value or say it is
-    engineering judgement; ``provenance`` is the assumptions ledger's."""
+    engineering judgement; ``provenance`` is the assumptions ledger's.
+    ``replace_hours`` is the time to swap in a spare held on site, with its
+    own ``replace_source``; None when the row has none."""
 
     label: str
     failure_rate_per_year: float
@@ -78,6 +80,8 @@ class BopDefault:
     rate_source: str
     repair_source: str
     provenance: str = "assumed"
+    replace_hours: float | None = None
+    replace_source: str = ""
 
     @property
     def source(self) -> str:
@@ -85,6 +89,10 @@ class BopDefault:
 
 
 _JUDGEMENT = "assumed, engineering judgement (no public survey value)"
+
+# The document that was read (OUTAGE-DATA-1): the surveys it quotes, and IEEE
+# Std 493, were not opened. https://pure.tue.nl/ws/files/4315803/9312415.pdf
+_BOLLEN = "as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993)"
 
 # Generic public class values only (SAGC-1, GC-TEXT-1): no vendor, client or
 # project figures. Each is a screening default; override with site data.
@@ -95,7 +103,34 @@ BOP_LIBRARY: dict[str, BopDefault] = {
         336.0,
         "IEEE Std 493 (Gold Book) liquid-filled power transformer class, "
         "1979 survey (≈ 0.0041–0.0062 /yr; the upper value)",
-        "assumed 336 h (two weeks): no on-site spare transformer",
+        "assumed 336 h (two weeks), no source: no on-site spare transformer",
+    ),
+    "power_transformer_above_10mva": BopDefault(
+        "Power transformer above 10 MVA",
+        1.0 / 65.0,
+        1178.5,
+        "1979 IEEE survey, transformers above 10 MVA, one failure in 65 years "
+        f"(range 35 to 400), {_BOLLEN}, Table 3, p. 7",
+        "1979 IEEE survey, 1178.5 h to repair, an estimate for work around "
+        f"the clock, no spare on site, {_BOLLEN}, Table 3, p. 7",
+        replace_hours=192.0,
+        replace_source="1979 IEEE survey, 192 h to replace with a spare, an "
+        f"estimate for work around the clock, {_BOLLEN}, Table 3, p. 7",
+    ),
+    "mv_cable_per_km": BopDefault(
+        "MV cable, buried, per km",
+        1.0 / 49.4,
+        95.5,
+        f"IEEE Gold Book 1991, one failure in 49.4 years per km, {_BOLLEN}, "
+        "Table 42, p. 94",
+        f"IEEE Gold Book 1991, 95.5 h per failure, {_BOLLEN}, Table 42, p. 94",
+    ),
+    "mv_cable_termination": BopDefault(
+        "MV cable termination (in duct or conduit below ground)",
+        1.0 / 3300.0,
+        25.0,
+        f"1972 IEEE survey, one failure in 3300 years, {_BOLLEN}, Table 46, p. 99",
+        f"1972 IEEE survey, 25 h per failure, {_BOLLEN}, Table 46, p. 99",
     ),
     "mv_switchgear": BopDefault(
         "MV switchgear (metal-clad drawout breaker)",
@@ -198,6 +233,33 @@ def unavailability(failure_rate_per_year: float, mttr_hours: float) -> float:
     return x / (HOURS_PER_YEAR + x)
 
 
+def series_rate_and_repair(parts: list[tuple[float, float]]) -> tuple[float, float]:
+    """``(λ, r)`` of parts in series, any one of which takes the whole down:
+    λ = Σλ_i and r = Σ(λ_i r_i) / Σλ_i (Billinton & Allan, ch. 8), from each
+    part's (failures per year, hours to repair)."""
+    for lam, r in parts:
+        unavailability(lam, r)  # validates both
+    total = sum(float(lam) for lam, _r in parts)
+    if not total > 0.0:
+        raise ValueError("parts in series need at least one failure rate above 0")
+    return total, sum(float(lam) * float(r) for lam, r in parts) / total
+
+
+def cable_feeder(length_km: float) -> tuple[float, float]:
+    """``(λ, r)`` of a buried MV cable of ``length_km`` and its two
+    terminations, from the library. Its breakers are not counted."""
+    km = float(length_km)
+    if not (math.isfinite(km) and km > 0.0):
+        raise ValueError(f"cable length must be finite and > 0 km, got {km}")
+    cable, end = _row("mv_cable_per_km"), _row("mv_cable_termination")
+    return series_rate_and_repair(
+        [
+            (km * cable.failure_rate_per_year, cable.mttr_hours),
+            (2.0 * end.failure_rate_per_year, end.mttr_hours),
+        ]
+    )
+
+
 def failure_rate_per_year(c: Component) -> float:
     """λ per 8760 h year of a component, ``8760·q / ((1 − q)·MTTR)``, read
     back exactly as the MC's chain reads it (``rbd._rates``, MTTR floored at
@@ -212,14 +274,23 @@ def bop_component(
     failure_rate_per_year: float | None = None,
     mttr_hours: float | None = None,
     capacity_mw: float = 0.0,
+    spare_on_site: bool = False,
 ) -> Component:
     """A library row as a component. An override replaces that value only,
-    and its source then says "user override"."""
+    and its source then says "user override". With ``spare_on_site`` the unit
+    is replaced, not repaired: the row's ``replace_hours``, refused when the
+    row has none."""
     row = _row(kind)
     lam, lam_src = row.failure_rate_per_year, row.rate_source
     r, r_src = row.mttr_hours, row.repair_source
     if failure_rate_per_year is not None:
         lam, lam_src = failure_rate_per_year, "user override"
+    if spare_on_site:
+        if mttr_hours is not None:
+            raise ValueError(f"{kind}: give a repair time or a spare, not both")
+        if row.replace_hours is None:
+            raise ValueError(f"{kind} has no replacement time in the library")
+        r, r_src = row.replace_hours, row.replace_source
     if mttr_hours is not None:
         r, r_src = mttr_hours, "user override"
     q = unavailability(lam, r)  # validates both

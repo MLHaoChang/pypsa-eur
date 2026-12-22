@@ -134,6 +134,32 @@
       "value": 3.0
     },
     {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "outage_rate_value",
+      "item": "hospital_feeder_outage_rate",
+      "label": "Hospital feeder outage rate (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. Feeder breaker not counted; each would add about 0.30 h/yr (library row mv_switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.000222365
+    },
+    {
+      "component": "Link",
+      "entity": "hospital_feeder",
+      "field": "mttr_hours",
+      "item": "hospital_feeder_mttr",
+      "label": "Hospital feeder mean time to repair (1 km of buried cable assumed)",
+      "note": "Assumed from survey averages: 1 km of buried cable (one failure in 49.4 years per km, 95.5 h each) and two terminations (one in 3,300 years each, 25 h), together 1.95 h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal of 3 h/yr is missed above about 1.5 km. Feeder breaker not counted; each would add about 0.30 h/yr (library row mv_switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 93.4506
+    },
+    {
       "item": "tax",
       "note": "a stand-in: the template is priced in EUR on German data; pick your country's tax rule. Depreciation straight line by the BMF AfA-Tabelle AV (2000): 3.1.2 Stromerzeugung 19 years, 3.1.3 Akkumulatoren 10, 3.1.5 Windkraftanlagen 16, 3.1.6 Photovoltaikanlagen 20; assets it does not list assumed, network lifetime, else 20 years. Hebesatz: Destatis 2023 average 407 %, rounded to 400 %",
       "source": "assumed",

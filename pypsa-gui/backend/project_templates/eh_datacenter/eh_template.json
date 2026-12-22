@@ -101,6 +101,58 @@
       "value": "no hourly discharge credited"
     },
     {
+      "component": "Link",
+      "entity": "site_transformer",
+      "field": "outage_rate_value",
+      "item": "site_transformer_outage_rate",
+      "label": "Site transformer outage rate (survey average, no spare)",
+      "note": "Assumed for this site from a survey average, not its own record: one failure in 65 years for a transformer above 10 MVA, repaired in 1,178.5 h with no spare on site, so 18.1 h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The 1,178.5 h is the survey's estimate for work around the clock, not a measured time; replacing with a spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993), Table 3, p. 7.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002065448
+    },
+    {
+      "component": "Link",
+      "entity": "site_transformer",
+      "field": "mttr_hours",
+      "item": "site_transformer_mttr",
+      "label": "Site transformer mean time to repair (survey average, no spare)",
+      "note": "Assumed for this site from a survey average, not its own record: one failure in 65 years for a transformer above 10 MVA, repaired in 1,178.5 h with no spare on site, so 18.1 h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The 1,178.5 h is the survey's estimate for work around the clock, not a measured time; replacing with a spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993), Table 3, p. 7.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 1178.5
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_rate_value",
+      "item": "grid_import_outage_rate",
+      "label": "Grid connection outage rate (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "mttr_hours",
+      "item": "grid_import_mttr",
+      "label": "Grid connection mean time to repair (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "h",
+      "value": 12.0
+    },
+    {
       "item": "import tariff",
       "note": "as the staged campus: an illustrative network-use charge on the metered import, on top of the wholesale price the grid supply carries; no demand charge (the template models one week); clock UTC; replace with the site's tariff; synthetic, illustrative",
       "source": "synthetic",

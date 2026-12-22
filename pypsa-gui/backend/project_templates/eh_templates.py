@@ -17,8 +17,8 @@ real project decision — ``TEMPLATE_META[...]["provenance"]`` says so.
 
 Horizon: one representative 168 h week weighted 8760/168 per snapshot for
 cost and energy (``objective``, ``generators``), so ``nyears ≈ 1`` (no CAPEX
-scaling warning) and every MTTR here (≤ 72 h) fits the MC's MTTR floor (P11,
-decision Q2). The ``stores`` weighting stays 1: PyPSA reads it as the hours
+scaling warning) and every MTTR here (at most 1,178.5 h, the site transformer) fits
+the MC's MTTR floor (P11, decision Q2), which compares it with the weighted year. The ``stores`` weighting stays 1: PyPSA reads it as the hours
 each snapshot lasts in the state-of-charge balance, and a snapshot here lasts
 one hour (plan 2026-10-07 campus island, S0). Weighting it 52.14 made every
 hourly dispatch move 52 hours of stored energy.
@@ -173,6 +173,101 @@ def grid_supply_outage_ledger() -> list[dict]:
             f"SAIDI {GRID_SUPPLY_SAIDI_MIN:g} min/yr / (60 x SAIFI "
             f"{GRID_SUPPLY_SAIFI:g} per yr)"),
     ]
+
+
+# ── The failure data of the site's own links (OUTAGE-DATA-1 to -3) ──────────
+#
+#: The grid connection's failure rate and repair time (h), in every template that has one. No source
+#: was found: the ledger says so until published data replaces them (OUTAGE-DATA-3).
+GRID_CONNECTION_FOR = 0.002
+GRID_CONNECTION_MTTR_H = 12.0
+#: The hospital feeder's length (km). Assumed: the template has no drawing to read it from.
+HOSPITAL_FEEDER_KM = 1.0
+
+
+def site_transformer_outage() -> tuple[float, float]:
+    """The data centre's transformer (80 MW, above 10 MVA), repaired with no spare on site:
+    its unavailability and repair time (h), from the balance-of-plant library."""
+    from services.adequacy.bop import bop_component
+
+    c = bop_component("power_transformer_above_10mva", "site_transformer")
+    return round(c.q, 9), c.mttr_hours
+
+
+def hospital_feeder_outage(length_km: float = HOSPITAL_FEEDER_KM) -> tuple[float, float]:
+    """The hospital feeder, a buried cable and its two terminations: its unavailability and
+    repair time (h), from the balance-of-plant library."""
+    from services.adequacy.bop import cable_feeder, unavailability
+
+    rate, repair = cable_feeder(length_km)
+    return round(unavailability(rate, repair), 9), round(repair, 4)
+
+
+def _link_outage_rows(link: str, name: str, mark: str, outage: tuple[float, float], section: str,
+                      note: str) -> list[dict]:
+    """The two `assumed` ledger rows of one link's failure data."""
+    def row(item, what, value, unit, field):
+        return {"item": f"{link}_{item}", "label": f"{name} {what} ({mark})", "value": value, "unit": unit,
+                "source": "assumed", "note": note, "section": section, "panel": None, "component": "Link",
+                "entity": link, "field": field}
+    return [row("outage_rate", "outage rate", outage[0], "p.u. (FOR)", "outage_rate_value"),
+            row("mttr", "mean time to repair", outage[1], "h", "mttr_hours")]
+
+
+def grid_connection_ledger(link: str = "grid_import", name: str = "Grid connection",
+                           section: str = "connection") -> list[dict]:
+    """The rows that say the grid connection's failure data have no source."""
+    return _link_outage_rows(
+        link, name, "assumed, no source", (GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H), section,
+        f"Assumed, no source. {GRID_CONNECTION_FOR:g} of the time is {GRID_CONNECTION_FOR * 8760:.1f} h/yr without "
+        "this connection. Ask the network operator for the connection's outage record.")
+
+
+def _site_transformer_ledger() -> list[dict]:
+    rate, repair = site_transformer_outage()
+    return _link_outage_rows(
+        "site_transformer", "Site transformer", "survey average, no spare", (rate, repair), "assets",
+        "Assumed for this site from a survey average, not its own record: one failure in 65 years for a "
+        f"transformer above 10 MVA, repaired in {repair:,.1f} h with no spare on site, so "
+        f"{rate * 8760:.1f} h/yr. The survey's range of 35 to 400 years gives about 33.5 to 2.9 h/yr. The "
+        f"{repair:,.1f} h is the survey's estimate for work around the clock, not a measured time; replacing with a "
+        "spare is estimated at 192 h. Source: 1979 IEEE survey, as reported in M.H.J. Bollen, TU Eindhoven report "
+        "93-E-276 (1993), Table 3, p. 7.")
+
+
+def _hospital_feeder_ledger() -> list[dict]:
+    rate, repair = hospital_feeder_outage()
+    return _link_outage_rows(
+        "hospital_feeder", "Hospital feeder", f"{HOSPITAL_FEEDER_KM:g} km of buried cable assumed", (rate, repair),
+        "assets",
+        f"Assumed from survey averages: {HOSPITAL_FEEDER_KM:g} km of buried cable (one failure in 49.4 years per km, "
+        "95.5 h each) and two terminations (one in 3,300 years each, 25 h), together "
+        f"{rate * 8760:.2f} h/yr. For another length: 1.93 h/yr per km, plus 0.02 h/yr for the terminations. A goal "
+        "of 3 h/yr is missed above about 1.5 km. Feeder breaker not counted; each would add about 0.30 h/yr "
+        "(library row mv_switchgear). Sources, as reported in M.H.J. Bollen, TU Eindhoven report 93-E-276 (1993): "
+        "IEEE Gold Book 1991 for the cable, Table 42, p. 94; 1972 IEEE survey for the terminations, Table 46, p. 99.")
+
+
+#: The templates' links to the grid with failure data: template → (link, its name, its section).
+_GRID_CONNECTION_LINKS = {
+    **{tid: (("grid_import", "Grid connection", "connection"),) for tid in (
+        "eh_datacenter", "eh_datacenter_staged", "eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged",
+        "eh_concentrator_staged")},
+    "eh_ipp_hybrid": (("grid_import", "Grid import", "connection"), ("grid_export", "Grid export", "assets")),
+}
+
+
+def outage_ledger(template_id: str) -> list[dict]:
+    """The rows saying where the template's own links' failure data come from. ``template_meta`` adds them, so
+    they are there for the example's years and for entered ones."""
+    rows: list[dict] = []
+    if template_id in ("eh_datacenter", "eh_datacenter_staged"):
+        rows += _site_transformer_ledger()
+    if template_id in ("eh_microgrid", "eh_microgrid_staged"):
+        rows += _hospital_feeder_ledger()
+    for link in _GRID_CONNECTION_LINKS.get(template_id, ()):
+        rows += grid_connection_ledger(*link)
+    return rows
 
 
 def _tag_columns(n) -> None:
@@ -727,10 +822,10 @@ def build_eh_datacenter(phases=None, load_spec=None, planning=None) -> pypsa.Net
     n.buses.at["it_bus", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     # The import is firm only with its own outage data (decision 6 / Q7).
-    _outage(n, "links", "grid_import", 0.002, 12.0)
+    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
     # Site transformer failure islands the IT bus onto its UPS: a Class-B
     # mode fmea_top should rank.
-    _outage(n, "links", "site_transformer", 0.005, 72.0)
+    _outage(n, "links", "site_transformer", *site_transformer_outage())
     if phases is not None:
         n = _staged_datacenter(n, phases, load_spec)
         _dc_backup(n, "eh_datacenter_staged", load_spec, phases.planning)
@@ -1643,7 +1738,7 @@ def build_eh_h2_hub(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["electrolyser", "eh_role"] = "electrolyser"
     n.links.at["fuel_cell", "eh_role"] = "fuel_cell"
     # Link outage data → Class-B contingencies for fmea_top.
-    _outage(n, "links", "grid_import", 0.002, 12.0)
+    _outage(n, "links", "grid_import", GRID_CONNECTION_FOR, GRID_CONNECTION_MTTR_H)
     _outage(n, "links", "electrolyser", 0.04, 48.0)
     _outage(n, "links", "fuel_cell", 0.05, 36.0)
     # The hub as it stands is in service and sunk, as the island's below:
@@ -1769,7 +1864,7 @@ def build_eh_microgrid(load_spec=None, planning=None) -> pypsa.Network:
     n.links.at["subsea_tie", "eh_role"] = "grid_import"
     # Feeder outage data → a Class-B contingency for fmea_top once the tie
     # is islanded (the tie itself is closed by the pack).
-    _outage(n, "links", "hospital_feeder", 0.01, 8.0)
+    _outage(n, "links", "hospital_feeder", *hospital_feeder_outage())
     # The existing island is in service and sunk: a typed overnight cost of 0
     # is an established 0 for the investment case (no capex), and an infinite
     # lifetime keeps it active. Neither row is extendable and 0 annuitises to
@@ -2945,6 +3040,7 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)
+    meta["ledger"] = [*meta.get("ledger", []), *outage_ledger(template_id)]
     meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta

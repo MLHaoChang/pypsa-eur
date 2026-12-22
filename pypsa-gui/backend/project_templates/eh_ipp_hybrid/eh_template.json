@@ -139,6 +139,58 @@
       "source": "assumed",
       "unit": "MW/min",
       "value": 2.0
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "outage_rate_value",
+      "item": "grid_import_outage_rate",
+      "label": "Grid import outage rate (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "mttr_hours",
+      "item": "grid_import_mttr",
+      "label": "Grid import mean time to repair (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "h",
+      "value": 12.0
+    },
+    {
+      "component": "Link",
+      "entity": "grid_export",
+      "field": "outage_rate_value",
+      "item": "grid_export_outage_rate",
+      "label": "Grid export outage rate (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "p.u. (FOR)",
+      "value": 0.002
+    },
+    {
+      "component": "Link",
+      "entity": "grid_export",
+      "field": "mttr_hours",
+      "item": "grid_export_mttr",
+      "label": "Grid export mean time to repair (assumed, no source)",
+      "note": "Assumed, no source. 0.002 of the time is 17.5 h/yr without this connection. Ask the network operator for the connection's outage record.",
+      "panel": null,
+      "section": "assets",
+      "source": "assumed",
+      "unit": "h",
+      "value": 12.0
     }
   ],
   "name": "Renewables IPP with battery",

@@ -279,7 +279,7 @@ def build_eh_concentrator_staged(T, *, years=YEARS, time_base: str = "window") -
           # already registered port-2 attributes (NaN in a fresh process, 1.0 after one; issue 226).
           efficiency2=1.0)
     n.links.at["grid_import", "eh_role"] = "grid_import"
-    T._outage(n, "links", "grid_import", 0.002, 12.0)
+    T._outage(n, "links", "grid_import", T.GRID_CONNECTION_FOR, T.GRID_CONNECTION_MTTR_H)
     n.buses.at["grid", "eh_poc"] = True
     n.buses.at["site", "eh_critical"] = True
     n.buses.at["grid", "eh_sk_mva"] = FAULT_LEVEL_MVA
