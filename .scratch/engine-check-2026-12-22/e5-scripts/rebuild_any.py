@@ -1,10 +1,10 @@
 """Cash of a case rebuilt year by year from its year-1 lines and typed inputs (no engine function called)."""
 import pickle,sys,numpy as np
 from scipy.optimize import brentq
-CL={"energy_import":"tariff","energy_export":"export","energy_wholesale":"export","fom":"opex","vom":"opex","demand_charge":"tariff","network_capacity":"tariff","network_energy":"tariff","tax":"tariff","certificates":"tariff","fuel":"fuel","retail_fixed":"tariff"}
+CL={"energy_import":"tariff","energy_export":"export","energy_wholesale":"export","fom":"opex","vom":"opex","demand_charge":"tariff","network_capacity":"tariff","network_energy":"tariff","tax":"tariff","certificates":"tariff","fuel":"fuel","lost_production":"fuel","retail_fixed":"tariff"}
 pva=lambda m,q:(1-(1+q)**-m)/q
 def go(name):
-    o=pickle.load(open(f"/tmp/e5/e5n/out/{name}.pkl","rb")); c,r=o["case"],o["result"]; F=o["cfg"]["finance"]; base=c.base_year; y0=int(F["financial_close"][:4]); cod=c.cod.year; A=F["analysis_years"]; end=cod+A
+    o=pickle.load(open(f"/tmp/e5/out/{name}.pkl","rb")); c,r=o["case"],o["result"]; F=o["cfg"]["finance"]; base=c.base_year; y0=int(F["financial_close"][:4]); cod=c.cod.year; A=F["analysis_years"]; end=cod+A
     yrs=np.arange(y0,end); N=len(yrs); esc=F["escalation"]; X=lambda k,y:(1+esc[k])**(y-base)
     acod={a.name:(c.asset_cod.get(a.name).year if c.asset_cod.get(a.name) else cod) for a in c.assets}
     def fac(g,y):
@@ -23,7 +23,7 @@ def go(name):
             t=max((t for t in ts if t.first_year<=y),key=lambda t:t.first_year,default=ts[0])
             for l in t.lines:
                 if l.source=="degradation": continue
-                assert l.price_leg is None; out[i]+=l.amount*X(CL[l.stream],y)*fac(l.degrades_with,y)
+                assert l.price_leg is None; out[i]+=l.amount*(X(CL[l.stream],y) if l.stream in CL else (1+l.indexation)**(y-(l.money_year or base)))*fac(l.degrades_with,y)
         return out
     inc=net(c.templates)-(net(c.counterfactual) if c.counterfactual else 0)
     cont=1+F["contingency_share"]; capex=np.zeros(N); repl=np.zeros(N); dep=np.zeros(N); term=0.; R=o["cfg"]["discount_rate"]

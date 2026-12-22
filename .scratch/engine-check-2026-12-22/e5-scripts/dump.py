@@ -41,6 +41,9 @@ def test_dump(client,session_ctx,session_state,monkeypatch):
         out["ic"]=rec
         if rec["status"]=="done": out["report"]=client.get("/api/results/investment_case/report",params={"detail":"full"}).json()
     else: out["ic"]={"refused":r.text}
+    if os.environ.get("SENS"):
+        q=client.post("/api/results/investment_case/sensitivities",json={}); out["sens0"]=(q.status_code,q.text[:500])
+        if q.status_code<300: out["sens"]=poll(lambda:(lambda b:b if b.get("status") not in("running","queued") else None)(client.get("/api/results/investment_case/sensitivities").json()))
     for u in ("/api/simulation/finance","/api/simulation/commercial","/api/simulation/config","/api/results/economics","/api/results/billing"):
         q=client.get(u); out[u]=q.json() if q.status_code<300 and q.headers.get("content-type","").startswith("application/json") else {"status":q.status_code,"text":q.text[:300]}
     from services.pypsa_service import PyPSAService

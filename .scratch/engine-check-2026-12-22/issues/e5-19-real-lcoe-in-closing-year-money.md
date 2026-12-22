@@ -19,4 +19,8 @@ The storage cost (real LCOS) uses the same rule (`services/finance/lcos.py:97`),
 
 The nominal LCOE is not affected. These figures also carry e5-01 and e5-02.
 
-**Fix, for the builder.** Multiply the real LCOE and LCOS by (1 + inflation) ^ (base year − closing year), in the engine and in the checked calculation. Then label and figure agree with the rest of the case, whose costs are in base-year money.
+The formula itself is SAM's convention, and the SAM parity test in `test_finance_engine.py` pins it. SAM's real figures are in year-0 money. So the figure is a correct closing-year figure under a wrong label.
+
+**Owner's choice.**
+1. (Recommended) Show it in base-year money, like the case's costs: multiply the shown real LCOE and LCOS by (1 + inflation) ^ (base year − closing year). The engine's own value stays as SAM has it.
+2. Keep the figure and name the closing year in the label and in `money_year`.
