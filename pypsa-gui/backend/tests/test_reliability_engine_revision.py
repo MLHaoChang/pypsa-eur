@@ -52,6 +52,7 @@ def test_a_whole_mw_hourly_network_spares_the_record():
         lambda: None,
         lambda: object(),  # unreadable
         lambda: _net(freq="3h"),
+        lambda: _net(p_nom=float("inf")),  # no size to have added up
         lambda: _net(p_nom=33.3),
         lambda: _net(p_nom=33.3, rate=0.0),  # never fails, still summed
         lambda: _net(p_max_pu=0.333),
@@ -163,6 +164,10 @@ def test_a_correction_is_not_an_edit(open_project):
     assert study_state.corrected_since(rec, ctx=whole) is False
     open_project.network = _net()
     assert study_state.corrected_since_field(rec) == {}
+
+
+def test_a_payload_that_is_none_has_no_correction():
+    assert R.corrected_fields(None) == {}
 
 
 def test_an_edit_and_a_correction_are_both_said(open_project):
