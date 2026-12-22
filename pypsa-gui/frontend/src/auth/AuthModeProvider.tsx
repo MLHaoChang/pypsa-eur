@@ -12,14 +12,19 @@ import {
   getAuthEnabled,
   setAuthEnabled,
 } from './config'
+import { retryDelayMs, START_UP_TIMEOUT_MS, takeBootAnswer } from './bootAnswers'
 
 interface AuthModeContextValue {
-  /** True once we have checked `/api/health` (or timed out). */
+  /** True once `/api/health` has answered. */
   ready: boolean
+  /** `/api/health` failed and is being asked again; `ready` stays false. */
+  unreachable: boolean
   /** Effective auth UI flag (env + runtime upgrade from backend). */
   authEnabled: boolean
   /** Force auth UI on (e.g. after a 401 from an auth-enabled API). */
   enableAuth: () => void
+  /** Ask `/api/health` now instead of at the next automatic try. */
+  retry: () => void
 }
 
 const AuthModeContext = createContext<AuthModeContextValue | null>(null)
@@ -27,6 +32,9 @@ const AuthModeContext = createContext<AuthModeContextValue | null>(null)
 export function AuthModeProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState<boolean>(() => getAuthEnabled())
   const [ready, setReady] = useState(false)
+  const [failures, setFailures] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt(n => n + 1), [])
 
   const enableAuth = useCallback(() => {
     setAuthEnabled(true)
@@ -38,9 +46,13 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
 
     void (async () => {
       try {
-        const res = await fetch('/api/health', { credentials: 'same-origin' })
-        if (!cancelled && res.ok) {
-          const body = (await res.json()) as { auth_enabled?: boolean }
+        let body = takeBootAnswer('health')
+        if (!body) {
+          const res = await fetch('/api/health', { credentials: 'same-origin', signal: AbortSignal.timeout(START_UP_TIMEOUT_MS) })
+          if (!res.ok) throw new Error(`health ${res.status}`)
+          body = (await res.json()) as { auth_enabled?: boolean }
+        }
+        if (!cancelled) {
           // The backend is AUTHORITATIVE about its own mode, in BOTH
           // directions. This used to be a one-way ratchet (only ever turning
           // auth ON), which dead-ended every single-user install: the env flag
@@ -52,19 +64,26 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
             setAuthEnabled(body.auth_enabled)
             setEnabled(body.auth_enabled)
           }
+          setFailures(0)
+          setReady(true)
         }
       } catch {
-        // Keep env default if health is unreachable. Failing closed here is
-        // deliberate — see vite.auth-gate.ts's `unreachable` branch.
-      } finally {
-        if (!cancelled) setReady(true)
+        // Not ready, so nothing behind the sign-in renders: without an answer
+        // nobody knows whether this server has a login at all. Ask again.
+        if (!cancelled) setFailures(n => n + 1)
       }
     })()
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
+
+  useEffect(() => {
+    if (failures === 0) return
+    const timer = setTimeout(retry, retryDelayMs(failures))
+    return () => clearTimeout(timer)
+  }, [failures, retry])
 
   useEffect(() => {
     function onBackendRequiresAuth() {
@@ -77,8 +96,8 @@ export function AuthModeProvider({ children }: { children: ReactNode }) {
   }, [enableAuth])
 
   const value = useMemo<AuthModeContextValue>(
-    () => ({ ready, authEnabled: enabled, enableAuth }),
-    [enableAuth, enabled, ready],
+    () => ({ ready, unreachable: failures > 0, authEnabled: enabled, enableAuth, retry }),
+    [enableAuth, enabled, failures, ready, retry],
   )
 
   return <AuthModeContext.Provider value={value}>{children}</AuthModeContext.Provider>
@@ -89,7 +108,7 @@ export function useAuthMode(): AuthModeContextValue {
   if (!ctx) {
     // Fallback for tests / early calls — mirror the module flag.
     return {
-      ready: true,
+      ready: true, unreachable: false, retry: () => {},
       authEnabled: authEnabledInitial,
       enableAuth: () => setAuthEnabled(true),
     }
