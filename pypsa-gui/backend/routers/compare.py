@@ -344,8 +344,12 @@ def _inherited_marker_changed(project_dir: pathlib.Path, rec: dict) -> bool:
 
 
 def _battery_notes(report: dict) -> list[str]:
-    cert = ((report.get("sections") or {}).get("certification") or {}).get("payload") or {}
-    return [str(x) for x in (cert.get("batteries") or {}).get("notes") or []]
+    """How the study counted the batteries, in its own words; none from a damaged report."""
+    found = report
+    for key in ("sections", "certification", "payload", "batteries", "notes"):
+        found = found.get(key) if isinstance(found, dict) else None
+    texts = isinstance(found, list) and all(isinstance(x, str) for x in found)
+    return found if texts else []
 
 
 def _saved_study(project_dir: pathlib.Path, meta: dict) -> CompareStudy | None:

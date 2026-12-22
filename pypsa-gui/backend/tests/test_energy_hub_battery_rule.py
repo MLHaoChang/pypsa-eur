@@ -197,3 +197,15 @@ def test_a_connection_with_a_yearly_energy_limit_is_named_as_left_out_not_as_wit
         "The study can't count “grid_import” as a grid connection, because its yearly energy is limited."
         in cert["batteries"]["notes"]
     )
+
+
+@pytest.mark.parametrize("damaged", [
+    None, "text", [], {"sections": "text"}, {"sections": []}, {"sections": {"certification": 3}},
+    {"sections": {"certification": {"payload": []}}},
+    {"sections": {"certification": {"payload": {"batteries": "x"}}}},
+    *({"sections": {"certification": {"payload": {"batteries": {"notes": x}}}}} for x in (3, "text", {}, ["a", 1])),
+])  # fmt: skip
+def test_a_damaged_report_gives_the_comparison_no_notes(damaged):
+    from routers.compare import _battery_notes
+
+    assert _battery_notes(damaged) == []

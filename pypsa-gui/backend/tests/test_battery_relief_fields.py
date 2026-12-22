@@ -116,24 +116,17 @@ def test_the_limits_themselves_are_allowed(client, n):
         assert r.status_code == 201, r.text
 
 
-def test_the_control_follows_a_renamed_connection(client, n):
-    bess = {
-        "name": "bess",
-        "bus": "site",
-        "carrier": "battery",
-        "p_nom": 10.0,
-        **CONTROL,
-    }
-    assert client.post(_url("storage_units"), json=bess).status_code == 201
+@pytest.mark.parametrize("kind, name, size", KINDS)
+def test_the_control_follows_a_renamed_connection(client, n, kind, name, size):
+    body = {"name": name, "bus": "site", "carrier": "battery", **size, **CONTROL}
+    assert client.post(_url(kind), json=body).status_code == 201
     link = next(
         x for x in client.get(_url("links")).json() if x["name"] == "grid_import_2"
     )
     r = client.put(_url("links", "grid_import_2"), json={**link, "name": "cable north"})
     assert r.status_code == 200, r.text
-    assert (
-        n.storage_units.at["bess", "relief_protects"]
-        == '["cable north", "grid_import"]'
-    )
+    frame = getattr(n, kind)
+    assert frame.at[name, "relief_protects"] == '["cable north", "grid_import"]'
 
 
 def test_a_connection_that_has_gone_does_not_block_another_edit(client, n):
