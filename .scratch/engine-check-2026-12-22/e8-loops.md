@@ -82,7 +82,20 @@ Loops 1 to 3 are checked. Still open, in this order:
 
    The session building GridSpine 02 and 03 changes this loop (`claude/gridspine-coherence-02-03-campus-follows-solve`): the refresh of ratings moves into the run, typed ratings stay and are named. The stop rule is unchanged there.
 
-   Not started: island tuning, unit scheduling (`campus_milp.py`), reinforcement (`campus_invest.py`), reactive power and voltage.
+   | Item | Island tuning |
+   |---|---|
+   | Start | "Recommend GFM settings", on the last campus run |
+   | Each round | One droop and one inertia for all grid-forming converters, run through the E1, E2, E3 and E5 events |
+   | Stop | Highest droop, then lowest inertia that passes, 8 halvings each; then a check on a finer time step |
+   | Limit | 1500 simulations; then "incomplete", never a capacity verdict |
+   | State | `campus_gfm_settings.json`; the project changes only with "apply" |
+   | Ends shown | unchanged, recommended, not achievable, incomplete |
+
+   - **Right answer.** `harness/e8_gfm_tuning.py` compares the search with a grid of 48 settings on random islands (one genset, one battery, islanding and a load step): 48 islands, 21 of them "not achievable", no disagreement. A larger sweep is running.
+   - **Stops.** No case at all reads as a pass: E8-20.
+   - Not covered: several converters with different settings, a rise of the current limit, a real multi-hour run.
+
+   Not started: unit scheduling (`campus_milp.py`), reinforcement (`campus_invest.py`), reactive power and voltage.
 5. Chain feedback (`study_chain/feedback.py`, #3059): not started. It reads the sizing loop's `cost_eur`, so E8-01 reaches its cost comparison and its "cost fell" warning.
 6. Numerical iterations and debt sculpting: not started.
 7. Loops after each other on one project: not started.
