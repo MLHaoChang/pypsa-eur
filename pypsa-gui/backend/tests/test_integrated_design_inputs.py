@@ -1,0 +1,380 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""What a run of the integrated design pins (P0): every input it reads that the network fingerprint leaves out, taken at
+one moment, so an edit during or after the run never leaves its result current."""
+
+import hashlib
+import json
+import subprocess
+import sys
+import threading
+
+import pypsa
+import pytest
+
+from services import grid_code_setting, solve_capture, study_chain
+from services.adequacy import ram_inputs
+from services.adequacy.eh_columns import eh_columns_for
+from services.integrated_design import inputs, store
+from services.project_context import ProjectContext
+from services.provenance_graph import runs
+
+MARKER = "eh_template.json"
+#: A value for each kind of column, other than what a blank one says.
+OTHER = {"bool": True, "number": 3.0, "float": 3.0, "int": 3}
+
+
+def network():
+    n = pypsa.Network()
+    n.add("Bus", ["b0", "b1"])
+    n.add("Generator", "g", bus="b0", p_nom=10.0)
+    n.add("Link", "l", bus0="b0", bus1="b1", p_nom=10.0)
+    n.add("Load", "d", bus="b1", p_set=5.0)
+    n.add("Store", "s", bus="b0", e_nom=1.0)
+    n.add("StorageUnit", "u", bus="b0", p_nom=1.0)
+    return n
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / MARKER).write_text(json.dumps({"template": "x", "ledger": []}))
+    return ProjectContext(network=network(), storage_dir=str(folder))
+
+
+def folder(ctx):
+    from pathlib import Path
+
+    return Path(ctx.storage_dir)
+
+
+def _columns():
+    for name, component in (
+        ("Generator", "generators"),
+        ("Link", "links"),
+        ("Bus", "buses"),
+        ("Load", "loads"),
+        ("Store", "stores"),
+        ("StorageUnit", "storage_units"),
+    ):
+        own = inputs.OUTAGE_COLUMNS if name in ("Generator", "Link") else ()
+        for col in dict.fromkeys((*own, *eh_columns_for(name))):
+            yield component, col, OTHER.get(eh_columns_for(name).get(col), 0.25)
+
+
+# ── the outage inputs ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("table, col, value", list(_columns()))
+def test_each_outage_input_moves_the_digest(table, col, value):
+    n = network()
+    before = inputs.outage_inputs(n)
+    df = getattr(n, table)
+    df[col] = None
+    df[col] = df[col].astype(object)
+    # A blank column says what no column says.
+    assert inputs.outage_inputs(n) == before
+    df.at[df.index[0], col] = value
+    first = inputs.outage_inputs(n)
+    assert first != before
+    df.at[df.index[0], col] = "other"
+    assert inputs.outage_inputs(n) != first
+
+
+def test_the_network_fingerprint_does_not_move_with_a_failure_rate(ctx):
+    """Why the outage inputs are pinned at all. If this fails, the network fingerprint covers them."""
+    before = runs.input_fingerprint(ctx)
+    ctx.network.generators["outage_rate_value"] = 0.1
+    ctx.network.generators["mttr_hours"] = 24.0
+    assert before and runs.input_fingerprint(ctx) == before
+    ctx.network.loads["p_set"] = 6.0
+    assert runs.input_fingerprint(ctx) != before
+
+
+def test_a_blank_and_a_false_are_no_input_and_0_is_one():
+    n = network()
+    plain = inputs.outage_inputs(n)
+    for blank in (None, "", float("nan")):
+        n.generators["outage_rate_value"] = blank
+        assert inputs.outage_inputs(n) == plain
+    n.generators["outage_rate_value"] = 0.0
+    zero = inputs.outage_inputs(n)
+    assert zero != plain
+    n.generators["outage_rate_value"] = 0
+    assert inputs.outage_inputs(n) == zero
+    n = network()
+    n.generators["p_max_pu_includes_outages"] = False
+    assert inputs.outage_inputs(n) == plain
+
+
+def test_the_outage_inputs_survive_a_saved_network(tmp_path):
+    n = network()
+    n.generators["outage_rate_value"] = 0.1
+    n.generators["p_max_pu_includes_outages"] = True
+    n.links["outage_rate_basis"] = "FOR"
+    before = inputs.outage_inputs(n)
+    n.export_to_netcdf(tmp_path / "n.nc")
+    assert inputs.outage_inputs(pypsa.Network(tmp_path / "n.nc")) == before
+
+
+# ── files, settings, grid code, rules ────────────────────────────────────────
+
+
+def test_every_file_a_run_reads_is_pinned(ctx):
+    names = set(inputs.files(ctx.storage_dir))
+    assert names == {
+        *solve_capture.sidecars(),
+        ram_inputs.CC_FILE,
+        ram_inputs.MW_FILE,
+    }
+    assert MARKER in names
+
+
+def test_a_file_is_known_absent_or_unreadable(ctx, tmp_path):
+    d = folder(ctx)
+    before = inputs.files(d)
+    assert before.pop(MARKER) == hashlib.sha256((d / MARKER).read_bytes()).hexdigest()
+    assert set(before.values()) == {inputs.ABSENT}
+    for name in before:
+        path = d / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("{}")
+        assert inputs.files(d)[name] == hashlib.sha256(b"{}").hexdigest(), name
+        path.unlink()
+        path.mkdir()
+        assert inputs.files(d)[name] is None, name
+        path.rmdir()
+        path.symlink_to(tmp_path / "gone")
+        assert inputs.files(d)[name] is None, name
+        path.unlink()
+    (d / MARKER).unlink()
+    assert inputs.files(d)[MARKER] == inputs.ABSENT
+    (d / MARKER).mkdir()
+    assert inputs.files(d)[MARKER] is None
+
+
+def test_the_settings_that_are_not_the_default_are_pinned(ctx):
+    config = ctx.solver_state["solver_config"]
+    before = inputs.settings(config)
+    assert inputs.settings(type(config)()) == before
+    config.mc_draws = 1234
+    assert inputs.settings(config) != before
+
+
+def test_the_grid_code_is_pinned_with_its_content(ctx, monkeypatch):
+    from services import campus_electrical_service as ce
+    from services.study_chain import basis
+
+    d = folder(ctx)
+    before = inputs.grid_code(d)
+    assert before
+    load = basis.load_project_profile
+    changed = {"title": "changed"}
+    monkeypatch.setattr(
+        basis, "load_project_profile", lambda *a: {**load(*a), **changed}
+    )
+    assert inputs.grid_code(d) not in (before, None)
+    monkeypatch.setattr(basis, "load_project_profile", load)
+    assert inputs.grid_code(d) == before
+    setting = d / ce.SUBDIR / grid_code_setting.GRID_CODE_FILE
+    setting.parent.mkdir(exist_ok=True)
+    other = sorted(set(grid_code_setting._profiles(d / ce.SUBDIR)) - {"eu_rfg_dcc_ce"})
+    setting.write_text(json.dumps({"profile": other[0]}))
+    assert inputs.grid_code(d) not in (before, None)
+    for bad in ("{", '{"profile": "nobody_knows_it"}'):
+        setting.write_text(bad)
+        assert inputs.grid_code(d) is None
+
+    def broken(*_a):
+        raise ValueError("no")
+
+    setting.unlink()
+    monkeypatch.setattr(basis, "load_project_profile", broken)
+    assert inputs.grid_code(d) is None
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
+    assert inputs.grid_code(d) is None
+
+
+def _code(source):
+    return inputs._of_code(compile(source, "x.py", "exec"))
+
+
+def test_the_rules_change_with_what_the_code_does_and_not_with_comments():
+    base = "def f(a):\n    return a + 1 if a in {1, 2, 'x'} else g(a)\n"
+    same = "# words\n\n\ndef f(a):\n    # more\n    return a + 1 if a in {1, 2, 'x'} else g(a)\n"
+    assert _code(base) == _code(same)
+    for old, new in (
+        ("a + 1", "a - 1"),
+        ("a + 1", "a + 2"),
+        ("a + 1", "a + 1.0"),
+        ("g(a)", "h(a)"),
+        ("2, 'x'", "3, 'x'"),
+        ("f(a)", "f(a, b=1)"),
+    ):
+        assert _code(base.replace(old, new)) != _code(base), new
+
+
+def test_the_rules_are_the_same_in_every_process():
+    script = "from services.integrated_design import inputs; print(inputs.rules())"
+    runs_ = [
+        subprocess.Popen(
+            [sys.executable, "-c", script],
+            env={
+                "PYTHONPATH": ":".join(p for p in sys.path if p),
+                "PYTHONHASHSEED": s,
+            },
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for s in ("1", "2")
+    ]
+    assert {p.communicate(timeout=100)[0].strip() for p in runs_} == {inputs.rules()}
+
+
+# ── one moment ───────────────────────────────────────────────────────────────
+
+
+def _record(ctx, taken):
+    d = folder(ctx)
+    kw = dict(
+        network_fingerprint=taken.network_fingerprint,
+        files=taken.files,
+        pins=taken.pins,
+    )
+    return {s: store.record_step(d, s, **kw) for s in study_chain.R.DESIGN.stages}
+
+
+def _state(ctx):
+    from tests import test_integrated_design_contracts as made
+
+    result = made.result(inputs=())
+    d = folder(ctx)
+    records = study_chain._parse_part(
+        json.loads((d / "metadata.json").read_text())["study_chain"],
+        study_chain.R.DESIGN,
+    )[0]
+    store.store_result(d, result, records)
+    got = store.read(d, inputs.now(d, ctx))
+    return got.state, got.because
+
+
+def _touch_file(ctx):
+    (folder(ctx) / ram_inputs.CC_FILE).write_text('{"groups": []}')
+
+
+def _touch_network(ctx):
+    ctx.network.loads["p_set"] = 7.0
+
+
+def _touch_rate(ctx):
+    ctx.network.generators["outage_rate_value"] = 0.2
+
+
+def _touch_settings(ctx):
+    ctx.solver_state["solver_config"].mc_draws = 77
+
+
+def test_a_design_that_nothing_changed_is_current(ctx, tmp_path):
+    _record(ctx, inputs.take(ctx, ctx.storage_dir, tmp_path / "run"))
+    assert _state(ctx) == (store.CURRENT, ())
+
+
+@pytest.mark.parametrize(
+    "edit, because",
+    [
+        (_touch_file, f"file:{ram_inputs.CC_FILE}"),
+        (_touch_network, "network"),
+        (_touch_rate, "pin:outage_inputs"),
+        (_touch_settings, "pin:settings"),
+    ],
+)
+def test_an_edit_during_the_run_leaves_the_result_out_of_date(
+    ctx, tmp_path, edit, because
+):
+    taken = inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+    before = taken.network.loads.p_set.to_dict()
+    edit(ctx)
+    ctx.network_revision += 1
+    _record(ctx, taken)
+    state, found = _state(ctx)
+    assert state == store.OUT_OF_DATE and because in found
+    # What the run reads did not move with it.
+    assert taken.network.loads.p_set.to_dict() == before
+    assert "outage_rate_value" not in taken.network.generators
+    assert inputs.outage_inputs(taken.network) == taken.pins["outage_inputs"]
+
+
+def test_the_bytes_that_are_pinned_are_the_ones_copied(ctx, tmp_path, monkeypatch):
+    """A file replaced right after it was read: the copy and its digest are of the same bytes."""
+    d, read = folder(ctx), inputs._bytes
+
+    def and_then_replaced(project_dir, name):
+        data = read(project_dir, name)
+        if name == MARKER:
+            (d / MARKER).write_text("{}")
+        return data
+
+    monkeypatch.setattr(inputs, "_bytes", and_then_replaced)
+    old = (d / MARKER).read_bytes()
+    taken = inputs.take(ctx, d, tmp_path / "run")
+    copied = (tmp_path / "run" / MARKER).read_bytes()
+    assert copied == old and taken.files[MARKER] == hashlib.sha256(old).hexdigest()
+
+
+def test_a_run_does_not_start_on_what_cannot_be_read(ctx, tmp_path):
+    (folder(ctx) / ram_inputs.MW_FILE).mkdir()
+    with pytest.raises(inputs.NotReadable, match=ram_inputs.MW_FILE):
+        inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+    # The lock is let go.
+    assert study_chain._quiet(ctx) is not None
+
+
+def _held(ctx):
+    """The context's lock, held by another thread."""
+    ready, go = threading.Event(), threading.Event()
+
+    def hold():
+        with ctx.mutation_lock:
+            ready.set()
+            go.wait(30)
+
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    assert ready.wait(10)
+    return go, t
+
+
+def test_a_busy_project_starts_no_run_and_reads_unknown_at_once(
+    ctx, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("harness.runner.LOCK_TIMEOUT_SECONDS", 0.05)
+    go, t = _held(ctx)
+    try:
+        with pytest.raises(inputs.NotReadable, match="busy"):
+            inputs.take(ctx, ctx.storage_dir, tmp_path / "run")
+        got = inputs.now(ctx.storage_dir, ctx)
+    finally:
+        go.set()
+        t.join(30)
+    assert got.network.fingerprint is None
+    assert got.pins["outage_inputs"] is None and got.pins["settings"] is None
+    assert got.pins["rules"] and got.files[MARKER]
+    assert inputs.now(ctx.storage_dir, ctx).pins["outage_inputs"]
+
+
+def test_an_edit_while_it_is_read_is_unknown(ctx, monkeypatch):
+    own = inputs._of_context
+
+    def edited(c):
+        c.network_revision += 1
+        return own(c)
+
+    monkeypatch.setattr(inputs, "_of_context", edited)
+    assert inputs.now(ctx.storage_dir, ctx).pins["outage_inputs"] is None
+
+
+def test_a_project_that_is_not_open_knows_only_its_files(ctx):
+    got = inputs.now(ctx.storage_dir)
+    assert got.network.fingerprint is None and got.pins["settings"] is None
+    assert got.files == inputs.files(ctx.storage_dir) and got.pins["grid_code"]
