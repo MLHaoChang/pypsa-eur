@@ -14,8 +14,14 @@ from smoke import template_names as T
         ("eh_site.build()", ["eh_site.build()"]),
         ('x = "eh_microgrids"', []),  # another word
         ('x = f"the {n} data centre"', ['x = f"the {n} data centre"']),
-        ('x = "Data-center load"\ny = "datacentres"', ['x = "Data-center load"', 'y = "datacentres"']),
-        ("UPS_MW = 3\nIT_LOAD = 4\nups_loss = 5\nCUPS = backups_x", ["UPS_MW = 3", "IT_LOAD = 4", "ups_loss = 5"]),
+        (
+            'x = "Data-center load"\ny = "datacentres"',
+            ['x = "Data-center load"', 'y = "datacentres"'],
+        ),
+        (
+            "UPS_MW = 3\nIT_LOAD = 4\nups_loss = 5\nCUPS = backups_x",
+            ["UPS_MW = 3", "IT_LOAD = 4", "ups_loss = 5"],
+        ),
         ("eh_microgrid_x = 1", ["eh_microgrid_x = 1"]),
         ("p = it_load + it_loads", ["p = it_load + it_loads"]),
         ('x = "the IT load"', ['x = "the IT load"']),
@@ -23,7 +29,10 @@ from smoke import template_names as T
         ('x = "a UPS"\ny = "ups"\nz = "UPSET"', ['x = "a UPS"']),
         ("# a data centre\nx = 1  # eh_microgrid", []),
         ('x = "UPS"  # why', ['x = "UPS"']),  # a reworded comment changes nothing
-        ('"""A data centre."""\n\n\ndef f():\n    """IT load."""\n\n\nclass C:\n    "UPS"', []),
+        (
+            '"""A data centre."""\n\n\ndef f():\n    """IT load."""\n\n\nclass C:\n    "UPS"',
+            [],
+        ),
         ('x = """one\n  a data centre\nthree"""', ["a data centre"]),
         ('x = 1\n"""a UPS, no docstring"""', ['"""a UPS, no docstring"""']),
         ('a = "UPS"\na = "UPS"', ['a = "UPS"', 'a = "UPS"']),  # each one counts
@@ -51,7 +60,11 @@ def small(tmp_path, monkeypatch):
 
 def test_a_new_line_is_named_until_it_is_stored(small):
     (problem,) = T.problems()
-    assert "engine/sub/a.py" in problem and 'x = "eh_microgrid"' in problem and T.COMMAND in problem
+    assert (
+        "engine/sub/a.py" in problem
+        and 'x = "eh_microgrid"' in problem
+        and T.COMMAND in problem
+    )
     T.write()
     assert T.problems() == []
     small.write_text('x = "eh_microgrid"\ny = "eh_microgrid"\n')

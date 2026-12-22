@@ -97,7 +97,9 @@ def test_a_project_made_before_the_block_reads_its_templates(networks, tid):
     n, marker = _network(networks, tid), _marker(tid)
     old = {k: v for k, v in marker.items() if k != "site"}
     new, before = S.load_facts(marker, n), S.load_facts(old, n)
-    assert [(f.name, f.kind, f.critical) for f in before] == [(f.name, f.kind, f.critical) for f in new]
+    assert [(f.name, f.kind, f.critical) for f in before] == [
+        (f.name, f.kind, f.critical) for f in new
+    ]
     assert {f.kind_source for f in new if f.kind} == {S.PROJECT}
     assert {f.kind_source for f in before if f.kind} == {S.TEMPLATE}
     assert {f.kind_source for f in before if not f.kind} <= {None}
@@ -246,8 +248,12 @@ def test_the_facts_of_each_template(networks, tid):
     n = _built(networks, tid)
     facts = S.read(None, n)
     grid, critical, plant = FACTS[tid]
-    assert set(facts.periods) == {str(p) for p in n.investment_periods} or set(facts.periods) == {"all"}
-    assert {(p.grid.state, p.generating_plant) for p in facts.periods.values()} == {(grid, plant)}
+    assert set(facts.periods) == {str(p) for p in n.investment_periods} or set(
+        facts.periods
+    ) == {"all"}
+    assert {(p.grid.state, p.generating_plant) for p in facts.periods.values()} == {
+        (grid, plant)
+    }
     assert {f.name for f in facts.loads if f.critical} == critical
     assert {f.critical for f in facts.loads} <= {True, False}
 
@@ -261,11 +267,15 @@ def test_the_facts_agree_with_the_readers_that_exist(networks, tid):
     n = _built(networks, tid)
     facts = S.read(None, n)
     buses = set(eh_study.critical_buses(n))
-    assert {f.name for f in facts.loads if f.critical} == set(n.loads.index[n.loads["bus"].isin(buses)])
+    assert {f.name for f in facts.loads if f.critical} == set(
+        n.loads.index[n.loads["bus"].isin(buses)]
+    )
     imports = archetypes.select_import_links(n, ImportOverlaySpec())
     for period in facts.periods.values():
         assert set(imports) <= set(period.grid.links)
-        assert (period.grid.state == S.ABSENT) == all(eh_readiness._is_open_tie(n, x) for x in imports)
+        assert (period.grid.state == S.ABSENT) == all(
+            eh_readiness._is_open_tie(n, x) for x in imports
+        )
     units = draft_campus(_sized(n)).spec["campus"]["units"].values()
     # the rule of gridspine's is_generating_plant, which is not on master yet
     demand = [u for u in units if u["kind"] == "load" and u["p_mw"]["value"] > 0]
@@ -276,7 +286,9 @@ def _site(periods=(), tag=True, load=True, **link):
     """A grid with a supply, a site with a load, and one import link."""
     n = pypsa.Network()
     if periods:
-        n.snapshots = pd.MultiIndex.from_product([periods, pd.date_range("2030", periods=3, freq="h")])
+        n.snapshots = pd.MultiIndex.from_product(
+            [periods, pd.date_range("2030", periods=3, freq="h")]
+        )
         n.investment_periods = list(periods)
     else:
         n.set_snapshots(pd.date_range("2030", periods=3, freq="h"))
@@ -309,7 +321,10 @@ def _grids(n):
         ({"p_nom": 0, "p_min_pu": -1}, "absent"),
         ({"efficiency": 0}, "absent"),
         ({"p_nom": 0, "p_nom_extendable": True}, "undecided"),
-        ({"p_nom": 9, "p_nom_extendable": True}, "undecided"),  # the solve may leave it out
+        (
+            {"p_nom": 9, "p_nom_extendable": True},
+            "undecided",
+        ),  # the solve may leave it out
         ({"p_nom": 0, "p_nom_extendable": True, "p_nom_max": 0}, "absent"),
         ({"p_nom": 0, "p_nom_extendable": True, "p_nom_min": 5}, "connected"),
         ({"p_nom": 0, "p_nom_extendable": True, "p_max_pu": 0}, "absent"),
@@ -321,7 +336,9 @@ def test_the_grid_by_what_the_link_can_carry(link, state):
     assert _grids(_site(**link)) == [state]
 
 
-@pytest.mark.parametrize("extendable, column", [(False, "p_nom"), (True, "p_nom_min"), (True, "p_nom_max")])
+@pytest.mark.parametrize(
+    "extendable, column", [(False, "p_nom"), (True, "p_nom_min"), (True, "p_nom_max")]
+)
 @pytest.mark.parametrize("value", [np.nan, "ten"])
 def test_a_size_that_is_not_a_number_is_unknown(extendable, column, value):
     n = _site(p_nom_extendable=extendable)
@@ -404,7 +421,11 @@ def test_no_critical_mark_is_unknown_and_not_no():
 
 
 def test_only_a_load_is_critical(networks):
-    links = [f for f in S.read(_marker("eh_h2_hub"), _network(networks, "eh_h2_hub")).loads if f.component == "Link"]
+    links = [
+        f
+        for f in S.read(_marker("eh_h2_hub"), _network(networks, "eh_h2_hub")).loads
+        if f.component == "Link"
+    ]
     assert [(f.name, f.critical) for f in links] == [("electrolyser", None)]
 
 
@@ -418,10 +439,15 @@ def test_one_physical_connection():
     assert facts.connections == {} and facts.unknown_connections == ("tie", "out")
     n.links["physical_connection"] = [" cable 1 ", "cable 1", np.nan]
     facts = S.read(None, n)
-    assert facts.connections == {"cable 1": ("tie", "out")} and facts.unknown_connections == ()
+    assert (
+        facts.connections == {"cable 1": ("tie", "out")}
+        and facts.unknown_connections == ()
+    )
     n.links["physical_connection"] = ["cable 1", "  ", 7]
     facts = S.read(None, n)
-    assert facts.connections == {"cable 1": ("tie",)} and facts.unknown_connections == ("out",)
+    assert facts.connections == {"cable 1": ("tie",)} and facts.unknown_connections == (
+        "out",
+    )
 
 
 def _plant(n):
@@ -440,7 +466,9 @@ def test_a_generating_plant_has_no_electrical_load_of_its_own():
     assert _plant(n) == [True]  # not electrical
     n.add("Link", "fuel_cell", bus0="h2", bus1="site", p_nom=5)
     assert _plant(n) == [True]
-    n.add("Link", "electrolyser", bus0="site", bus1="h2", p_nom=0, p_nom_extendable=True)
+    n.add(
+        "Link", "electrolyser", bus0="site", bus1="h2", p_nom=0, p_nom_extendable=True
+    )
     assert _plant(n) == [None]  # the solve may build it
     n.links.at["electrolyser", "p_nom_min"] = 1.0
     assert _plant(n) == [False]
@@ -479,7 +507,15 @@ def test_electricity_drawn_at_a_third_end_is_a_load(efficiency2, plant):
     n = _site(load=False)
     n.add("Generator", "pv", bus="site", p_nom=5)
     n.add("Bus", ["h2", "h2_high"], carrier="H2")
-    n.add("Link", "compressor", bus0="h2", bus1="h2_high", bus2="site", efficiency2=efficiency2, p_nom=5)
+    n.add(
+        "Link",
+        "compressor",
+        bus0="h2",
+        bus1="h2_high",
+        bus2="site",
+        efficiency2=efficiency2,
+        p_nom=5,
+    )
     assert _plant(n) == [plant]
 
 
@@ -528,7 +564,9 @@ def test_a_link_with_a_third_end_at_the_grid_is_unknown():
     n = _site()
     n.links["eh_role"] = "grid_import"
     n.add("Bus", "gas", carrier="gas")
-    n.add("Link", "engine", bus0="gas", bus1="site", bus2="grid", efficiency2=0.3, p_nom=5)
+    n.add(
+        "Link", "engine", bus0="gas", bus1="site", bus2="grid", efficiency2=0.3, p_nom=5
+    )
     n.links.at["engine", "eh_role"] = ""
     assert "more than two ends" in _reason(n)
 

@@ -71,7 +71,9 @@ _CODE = {tokenize.NAME, tokenize.STRING, tokenize.FSTRING_MIDDLE}
 def _docstring_lines(tree: ast.AST) -> set[int]:
     out: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
             if ast.get_docstring(node, clean=False) is not None:
                 out.update(range(node.body[0].lineno, node.body[0].end_lineno + 1))
     return out
@@ -112,7 +114,9 @@ def _file(module: str) -> Path:
 
 def _stored() -> dict[str, list[str]]:
     return {
-        f.name.removesuffix(".txt").replace("--", "/"): f.read_text(encoding="utf-8").splitlines()
+        f.name.removesuffix(".txt").replace("--", "/"): f.read_text(
+            encoding="utf-8"
+        ).splitlines()
         for f in sorted(STORE.glob("*.txt"))
     }
 
@@ -128,7 +132,10 @@ def problems() -> list[str]:
             f"if it must stay, give the reviewer the reason and run `{COMMAND}`."
             for line in (a - b).elements()
         ]
-        out += [f"{module}: a stored line is no longer there: {line!r}. Run `{COMMAND}`." for line in (b - a).elements()]
+        out += [
+            f"{module}: a stored line is no longer there: {line!r}. Run `{COMMAND}`."
+            for line in (b - a).elements()
+        ]
     return out
 
 

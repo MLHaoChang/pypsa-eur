@@ -106,7 +106,9 @@ def load_facts(marker: dict | None, n) -> tuple[LoadFact, ...]:
     for name in n.loads.index:
         kind = kinds.get(("Load", str(name)))
         critical = str(n.loads.at[name, "bus"]) in marked if marked else None
-        facts.append(LoadFact("Load", str(name), kind, source if kind else None, critical))
+        facts.append(
+            LoadFact("Load", str(name), kind, source if kind else None, critical)
+        )
     return tuple(facts) + tuple(
         LoadFact(c, name, kind, source)
         for (c, name), kind in kinds.items()
@@ -183,9 +185,14 @@ class SiteFacts:
 
 def read(marker: dict | None, n) -> SiteFacts:
     """Every fact of the site of network ``n``; ``marker`` as in ``load_facts``."""
-    periods = {SINGLE_PERIOD if p is None else str(p): p for p in ([*n.investment_periods] or [None])}
+    periods = {
+        SINGLE_PERIOD if p is None else str(p): p
+        for p in ([*n.investment_periods] or [None])
+    }
     if getattr(n, "has_scenarios", False):
-        unknown = PeriodFacts(GridFact(None, reason="the network has scenarios, which are not read"), None)
+        unknown = PeriodFacts(
+            GridFact(None, reason="the network has scenarios, which are not read"), None
+        )
         return SiteFacts((), dict.fromkeys(periods, unknown), {}, ())
     side, links, reason = _grid_side(n)
     by_text: dict[str, tuple[str, ...]] = {}
@@ -196,22 +203,33 @@ def read(marker: dict | None, n) -> SiteFacts:
     return SiteFacts(
         loads=load_facts(marker, n),
         periods={
-            label: PeriodFacts(_grid(n, p, side, links, reason), _generating_plant(n, p, side))
+            label: PeriodFacts(
+                _grid(n, p, side, links, reason), _generating_plant(n, p, side)
+            )
             for label, p in periods.items()
         },
         connections=by_text,
-        unknown_connections=tuple(x for x in links if not texts[x]) if len(links) > 1 else (),
+        unknown_connections=tuple(x for x in links if not texts[x])
+        if len(links) > 1
+        else (),
     )
 
 
 def _connection_text(n, link) -> str:
     """The link's ``physical_connection``; "" when it states none."""
-    text = n.links.at[link, "physical_connection"] if "physical_connection" in n.links.columns else None
+    text = (
+        n.links.at[link, "physical_connection"]
+        if "physical_connection" in n.links.columns
+        else None
+    )
     return text.strip() if isinstance(text, str) else ""
 
 
 def _ends(n, table: str = "links") -> list[tuple[str, str, str]]:
-    return [(str(x), str(a), str(b)) for x, a, b in getattr(n, table)[["bus0", "bus1"]].itertuples()]
+    return [
+        (str(x), str(a), str(b))
+        for x, a, b in getattr(n, table)[["bus0", "bus1"]].itertuples()
+    ]
 
 
 def _grid_side(n) -> tuple[set[str], tuple[str, ...], str | None]:
@@ -230,12 +248,18 @@ def _grid_side(n) -> tuple[set[str], tuple[str, ...], str | None]:
     if rule == "eh_role":
         for x, a, b in _ends(n):
             if x in found:
-                backwards = (_values(n, "Link", "p_max_pu", x) <= 0).all() and (_values(n, "Link", "p_min_pu", x) < 0).any()
+                backwards = (_values(n, "Link", "p_max_pu", x) <= 0).all() and (
+                    _values(n, "Link", "p_min_pu", x) < 0
+                ).any()
                 side.add(b if backwards else a)
                 marked -= {a, b}
     for bus in sorted(marked):
         if reason := _not_the_grids_alone(n, bus):
-            return set(), (), f"the marked bus {bus} {reason}, so it does not show which side is the grid"
+            return (
+                set(),
+                (),
+                f"the marked bus {bus} {reason}, so it does not show which side is the grid",
+            )
         side.add(bus)
     if not side:
         return side, (), "no link and no bus is marked as the grid connection"
@@ -243,8 +267,16 @@ def _grid_side(n) -> tuple[set[str], tuple[str, ...], str | None]:
         return set(), (), "every bus is marked as the grid connection"
     for table in ("lines", "transformers"):
         if any((a in side) != (b in side) for _, a, b in _ends(n, table)):
-            return side, (), "a line or transformer leads to the grid, and only links are read"
-    more = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit() and c not in ("bus0", "bus1")]
+            return (
+                side,
+                (),
+                "a line or transformer leads to the grid, and only links are read",
+            )
+    more = [
+        c
+        for c in n.links.columns
+        if c.startswith("bus") and c[3:].isdigit() and c not in ("bus0", "bus1")
+    ]
     if n.links[more].astype(str).isin(side).any(axis=None):
         return side, (), "a link with more than two ends leads to the grid"
     if any(a in side and b in side for _, a, b in _ends(n)):
@@ -258,12 +290,18 @@ def _not_the_grids_alone(n, bus: str) -> str | None:
     from services.adequacy.slack import slack_generator_mask
     from services.flow_service import site_equipment_on
 
-    if not ((n.generators["bus"].astype(str) == bus) & ~slack_generator_mask(n.generators)).any():
+    if not (
+        (n.generators["bus"].astype(str) == bus) & ~slack_generator_mask(n.generators)
+    ).any():
         return "has no supply"
     touching = {x for x, a, b in _ends(n) if bus in (a, b)}
     if held := site_equipment_on(n, bus, touching):
         return f"also has the {held[0]}"
-    graph = nx.Graph((a, b) for table in ("links", "lines", "transformers") for _, a, b in _ends(n, table))
+    graph = nx.Graph(
+        (a, b)
+        for table in ("links", "lines", "transformers")
+        for _, a, b in _ends(n, table)
+    )
     if bus not in graph:
         return None
     others = set(graph[bus]) - {bus}
@@ -273,7 +311,9 @@ def _not_the_grids_alone(n, bus: str) -> str | None:
     return None
 
 
-def _grid(n, period, side: set[str], links: tuple[str, ...], reason: str | None) -> GridFact:
+def _grid(
+    n, period, side: set[str], links: tuple[str, ...], reason: str | None
+) -> GridFact:
     if reason is not None:
         return GridFact(None, reason=reason)
     into, out = [], []
@@ -299,7 +339,9 @@ def _flow(n, link, period) -> tuple[str | None, bool, bool]:
     if not _active(n, "links", period)[link]:
         return ABSENT, False, False
     extendable = bool(row["p_nom_extendable"])
-    sizes = pd.to_numeric(row[["p_nom_min", "p_nom_max"] if extendable else ["p_nom"]], errors="coerce")
+    sizes = pd.to_numeric(
+        row[["p_nom_min", "p_nom_max"] if extendable else ["p_nom"]], errors="coerce"
+    )
     if sizes.isna().any():
         return None, False, False
     if sizes.iloc[0] > 0:
@@ -342,7 +384,9 @@ def _generating_plant(n, period, side: set[str]) -> bool | None:
                 return False
             unknown |= size != ABSENT
     supply = any(
-        (_active(n, table, period) & ~getattr(n, table)["bus"].astype(str).isin(side)).any()
+        (
+            _active(n, table, period) & ~getattr(n, table)["bus"].astype(str).isin(side)
+        ).any()
         for table in ("generators", "storage_units")
     )
     return None if unknown or not supply else True
@@ -353,7 +397,11 @@ def _draws_only(n, link, electric_bus) -> bool:
     its efficiency is negative."""
     row, takes = n.links.loc[link], electric_bus(n, n.links.at[link, "bus0"])
     for c in n.links.columns:
-        if not (c.startswith("bus") and c[3:].isdigit()) or c == "bus0" or row[c] not in n.buses.index:
+        if (
+            not (c.startswith("bus") and c[3:].isdigit())
+            or c == "bus0"
+            or row[c] not in n.buses.index
+        ):
             continue
         if electric_bus(n, row[c]):
             if row["efficiency" if c == "bus1" else f"efficiency{c[3:]}"] >= 0:
