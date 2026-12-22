@@ -236,9 +236,10 @@ def resonance_free(series: pd.DataFrame) -> pd.Series:
     """
     Per row: one the engine writes when the model has no series resonance to place: ``band_clear``, the same
     row held at ``check`` by a mode outside the scan band, or ``not evaluated`` because the model has no series
-    capacitor (``subsync_scan.NO_SERIES_CAP``; for any other reason it is not one).
+    capacitor. The last two are read by the engine's own reason in the note (``subsync_scan.OUT_OF_BAND``,
+    ``NO_SERIES_CAP``): for any other reason the row is not one.
     """
-    from gridspine.static.subsync_scan import NO_SERIES_CAP
+    from gridspine.static.subsync_scan import NO_SERIES_CAP, OUT_OF_BAND
 
     shown = _no_resonance_shown(series)
     if not shown.any():
@@ -246,9 +247,12 @@ def resonance_free(series: pd.DataFrame) -> pd.Series:
     no_cap = series["note"].map(
         lambda v: isinstance(v, str) and NO_SERIES_CAP in v.split("; ")
     )
+    out_of_band = OUT_OF_BAND.partition("{modes}")[2].partition("{band}")[0]
+    outside = series["note"].map(lambda v: isinstance(v, str) and out_of_band in v)
     verdict = series["verdict"]
     return band_clear(series) | (
-        shown & ((verdict == "check") | ((verdict == "not evaluated") & no_cap))
+        shown
+        & (((verdict == "check") & outside) | ((verdict == "not evaluated") & no_cap))
     )
 
 

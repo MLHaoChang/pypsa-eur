@@ -204,6 +204,14 @@ def _band_rereadable(source) -> bool:
     return source == "settings" or str(source).startswith("assumed")
 
 
+def read_manifests(project_dir) -> tuple[dict | None, dict | None]:
+    """The stored 07 and 06 manifests, each read once; None for one that is missing or unreadable."""
+    return (
+        _read(_root(project_dir) / MANIFEST),
+        _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST),
+    )
+
+
 def current_run(
     project_dir,
     n,
@@ -214,51 +222,13 @@ def current_run(
     load: HiresLoadSettings,
     smoothing: SmoothingSettings,
     timezone: str | None,
+    manifests: tuple[dict | None, dict | None] | None = None,
 ) -> dict | None:
     """The stored run's manifest when it is current for these inputs, else None (see the module docstring).
     ``load``, ``smoothing`` and ``timezone`` are the project's; the 06 digest is the one Generate makes from them
-    (``cooling=None``). A read: it takes no lock and writes nothing."""
-    path = _root(project_dir) / MANIFEST
-    if not path.is_file():
-        return None
-    stored, hires = read_manifests(project_dir)
-    current = reads_current(
-        stored,
-        hires,
-        project_dir,
-        n,
-        spec,
-        ramp_mw_per_min,
-        unit,
-        load=load,
-        smoothing=smoothing,
-        timezone=timezone,
-    )
-    return stored if current else None
-
-
-def read_manifests(project_dir) -> tuple[dict | None, dict | None]:
-    """The stored 07 and 06 manifests, each read once; None for one that is missing or unreadable."""
-    return (
-        _read(_root(project_dir) / MANIFEST),
-        _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST),
-    )
-
-
-def reads_current(
-    stored: dict | None,
-    hires: dict | None,
-    project_dir,
-    n,
-    spec: DataCentreLoadSpec,
-    ramp_mw_per_min: float,
-    unit: str,
-    *,
-    load: HiresLoadSettings,
-    smoothing: SmoothingSettings,
-    timezone: str | None,
-) -> bool:
-    """Whether the manifests the caller read (`read_manifests`) are current for these inputs, as `current_run`."""
+    (``cooling=None``). ``manifests`` is the `read_manifests` answer of a caller that shows what it judged; None
+    reads it here. A read: it takes no lock and writes nothing."""
+    stored, hires = manifests or read_manifests(project_dir)
     if (
         stored is None
         or hires is None
@@ -266,11 +236,11 @@ def reads_current(
         or "measured" in hires
         or not _band_rereadable(stored.get("soc_source"))
     ):
-        return False
+        return None
     try:
         d6 = inputs_digest(spec, load, timezone=timezone, cooling=None)
         if d6 != hires.get("digest"):
-            return False
+            return None
         resolutions = [float(r["resolution_s"]) for r in hires["windows"]]
         bands, _ = read_bands(
             project_dir
@@ -281,8 +251,8 @@ def reads_current(
     except CoolingPlantUnreadable:
         raise  # a plant whose figures cannot be read is refused by name, not "no run" (GK A S2-4)
     except (KeyError, TypeError, ValueError):
-        return False
-    return stored.get("digest") == digest
+        return None
+    return stored if stored.get("digest") == digest else None
 
 
 def smoothing_floors(manifest: dict | None) -> dict | None:
@@ -454,18 +424,20 @@ def project_smoothing(
     `_torsional`. A read: no manifest costs one stat."""
     from services.solver.load_smoothing_view import current_manifest
 
+    # The bands first: bands replaced after this read make the run stale, never current beside other bands.
+    bands = read_bands(project_dir)
     run = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
     state, manifest, _ = run
     floors = smoothing_floors(manifest) if state == "current" else None
-    return floors, _torsional(project_dir, run)
+    return floors, _torsional(bands, run)
 
 
-def _torsional(project_dir, run) -> dict | None:
+def _torsional(read, run) -> dict | None:
     """DC study-chain 08: the input of the sizing loop's ``torsional`` check. None when the grid study gives no
-    torsional bands. Else ``{"state": "current", "digest", "rows", "power_floor_mw"}`` from ``run``, the
-    `current_manifest` answer whose digest binds the bands, or ``{"state": "not_evaluated", "reason"}`` when
+    torsional bands (``read``, the `read_bands` answer). Else ``{"state": "current", "digest", "rows",
+    "power_floor_mw"}`` from ``run``, the `current_manifest` answer whose digest binds the bands, or ``{"state": "not_evaluated", "reason"}`` when
     the bands cannot be read or no current run was made on them. A read."""
-    bands, reason = read_bands(project_dir)
+    bands, reason = read
     if reason is not None:
         return {"state": "not_evaluated", "reason": reason}
     if not bands:

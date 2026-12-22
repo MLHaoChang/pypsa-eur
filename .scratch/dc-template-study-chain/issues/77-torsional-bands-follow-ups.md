@@ -19,7 +19,8 @@ the test flake (9) are done in the `claude/dc08-torsional-flake-leftovers` PR; 2
    band is then read as if its resonance had been checked. A row with neither an `f_er` nor a flag must set
    `resonance_unread` true so the band reads "resonance not read", never a silent pass. **Done**, narrowed: a row
    the engine itself writes for "no resonance here" stays read (`ssti_uif.resonance_free`: the far-side `clear` row
-   with a note, the same row held at `check`, and `not evaluated` for want of a series capacitor).
+   with a note, the same row held at `check` by a mode outside the scan band, and `not evaluated` for want of a series
+   capacitor).
    (`gridspine/static/ssti_uif.py`, `gridspine/drivers/campus_study.py`, `services/solver/load_smoothing.py`.)
 2. **`torsional_bands._valid` does not check the assumed names.** It requires `assumed` to be a list, not a list of
    known input names. An unknown or non-string entry passes, and a row can then carry an assumed input the UI cannot
@@ -51,7 +52,8 @@ the test flake (9) are done in the `claude/dc08-torsional-flake-leftovers` PR; 2
     inputs only and does not move.
 12. **An invalid stored `torsional_shaping` cannot be repaired in the form when the campus has no torsional bands**: the
     toggle is hidden then, and its bad value keeps Save disabled (`LoadSettingsForm.tsx`). Needs a hand-edited
-    marker, since a save always stores true or false.
+    marker, since a save always stores true or false. The card also shows a fixed sentence for the refusal: the API's
+    409 now names the setting and its value, and the card could say the setting's plain name (UX review).
 
 ## Acceptance
 

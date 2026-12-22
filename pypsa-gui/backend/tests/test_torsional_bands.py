@@ -936,6 +936,24 @@ def test_the_floors_and_the_torsional_rows_come_from_one_read_of_the_run(
     assert (torsional["digest"], torsional["power_floor_mw"]) == ("run 1", 1.0)
 
 
+def test_the_bands_are_read_before_the_run_is_judged(tmp_path, monkeypatch):
+    """Bands replaced between the two reads: the run is judged against the later ones, so it reads stale. The
+    other order would show the old run's rows as current beside bands they were not made on."""
+    from services.solver import load_smoothing_view as V
+
+    order = []
+    monkeypatch.setattr(
+        S, "read_bands", lambda d: order.append("bands") or ([BAND], None)
+    )
+    monkeypatch.setattr(
+        V,
+        "current_manifest",
+        lambda *a, **k: order.append("run") or ("stale", None, "x"),
+    )
+    assert _torsional(tmp_path, None, RAMP, timezone=None)["state"] == "not_evaluated"
+    assert order == ["bands", "run"]
+
+
 @pytest.mark.parametrize("value", ["yes", "true", "off", 1, 0, 1.0, None])
 def test_torsional_shaping_takes_only_true_or_false(value):
     with pytest.raises(ValueError, match="torsional_shaping"):

@@ -360,7 +360,7 @@ NO_CAP_ROW = {
 CHECK_ROW = {
     **CLEAR_ROW,
     "verdict": "check",
-    "note": "torsional mode(s) G1 3 Hz not judged by the scan",
+    "note": f"{ss.out_of_band_note({'G1': [3.0]}, 60.0)}; no series resonance in the 5-55 Hz scan band",
 }
 
 
@@ -397,7 +397,9 @@ def test_a_row_the_engine_writes_for_no_resonance_leaves_the_band_judged(row):
         {**NO_CAP_ROW, "note": "not evaluated: the case has no fault level"},
         {**NO_CAP_ROW, "note": f"see {ss.NO_SERIES_CAP}"},
         {**NO_CAP_ROW, "margin_hz": 3.0},
+        {**NO_CAP_ROW, "verdict": "ok"},
         {**CHECK_ROW, "note": ""},
+        {**CHECK_ROW, "note": "missing data"},
         {**CHECK_ROW, "f_er_hz": 37.5},
     ],
 )

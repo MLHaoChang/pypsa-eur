@@ -31,8 +31,8 @@ from services.solver.load_smoothing_store import (
     SCHEDULE_CSV,
     _read,
     _root,
+    current_run,
     read_manifests,
-    reads_current,
 )
 
 MAX_POINTS = 2000
@@ -105,7 +105,7 @@ def current_manifest(
     Currency is decided from the project's inputs, never from a run's own copy of them (DC 06b): the spec, the
     settings the project stores (`dc_hires_settings`), ``timezone`` (the project's ``commercial.timezone``), the
     ramp, and the unit a run is made for (`run_unit`). The 06 windows are read back through
-    `dc_hires_load.load_windows` with the digest these inputs give; the 07 run through `reads_current` with the
+    `dc_hires_load.load_windows` with the digest these inputs give; the 07 run through `current_run` with the
     same 06 settings, smoothing settings and timezone, so no run's own copy of its inputs decides currency (DC 07c;
     `load_smoothing_store.project_smoothing` and `apply_schedule_gated` read currency here too). A missing input never
     reads current."""
@@ -118,8 +118,9 @@ def current_manifest(
 def _snapshot(
     project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
 ) -> tuple[str, dict | None, dict | None, str | None]:
-    """``(state, the 07 manifest, the 06 manifest, reason)`` for `current_manifest`: the two manifests the state was
-    decided on, each read once, so a view built from them never mixes two runs. They come back stale too (the ramp
+    """``(state, the 07 manifest, the 06 manifest, reason)`` for `current_manifest`: the manifests the state was
+    decided on, so a view built from them never mixes two runs (`load_windows` reads the 06 one again for its
+    windows, and only accepts the same digest). They come back stale too (the ramp
     a stale run was made for is echoed); only ``current`` lets a figure out."""
     if not (_root(project_dir) / MANIFEST).is_file():
         return "none", None, None, None
@@ -136,14 +137,12 @@ def _snapshot(
         # cooling=None: the identity the Generate path uses (the settings' lag), never the run's own copy.
         digest = inputs_digest(spec, load, timezone=timezone, cooling=None)
     except CoolingPlantUnreadable:
-        raise  # refused by name, as `reads_current` does (GK A S2-4)
+        raise  # refused by name, as `current_run` does (GK A S2-4)
     except (TypeError, ValueError):
         return "stale", stored, hires, REASON_CHANGED
     if load_windows(project_dir, digest) is None:
         return "stale", stored, hires, REASON_CHANGED
-    current = reads_current(
-        stored,
-        hires,
+    manifest = current_run(
         project_dir,
         n,
         spec,
@@ -152,8 +151,9 @@ def _snapshot(
         load=load,
         smoothing=smoothing,
         timezone=timezone,
+        manifests=(stored, hires),
     )
-    if not current:
+    if manifest is None:
         return "stale", stored, hires, REASON_CHANGED
     return "current", stored, hires, None
 
