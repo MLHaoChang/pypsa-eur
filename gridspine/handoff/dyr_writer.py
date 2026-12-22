@@ -204,20 +204,22 @@ def source_reactances(lines) -> dict:
     GENSAL record in ``lines``, the lines of the .dyr itself: the ``xdpp``
     ``raw_writer.write_raw`` writes as ZX, so the two files cannot differ.
     GENCLS is no part of it: it has no reactance, and takes the RAW's own ZX."""
+    # the reader takes its layouts from this module
+    from gridspine.ingest.psse_dyr_parse import read_dyr_text
+
     out = {}
-    for ln in lines:
-        head = ln.split("'")
-        if len(head) != 5 or head[1] not in DYR_CONS:
+    for rec in read_dyr_text("\n".join(lines)):
+        names = DYR_CONS.get(rec.model)
+        if names is None:
             continue
-        num, model, mid, cons = int(head[0]), head[1], head[3].strip(), head[4].replace("/", " ").split()
-        who, names = f"{model} at bus {num}, id {mid!r}", DYR_CONS[model]
+        who = f"{rec.model} at bus {rec.bus}, id {rec.machine!r}"
         if "xd_pp" not in names:
             raise ContractError(f"{who}: the record has no X''d for the RAW's ZX")
-        if len(cons) != len(names):
-            raise ContractError(f"{who}: {len(cons)} values, not {len(names)}")
-        if (num, mid) in out:
-            raise ContractError(f"bus {num}, id {mid!r}: two synchronous records")
-        out[num, mid] = float(cons[names.index("xd_pp")])
+        if len(rec.values) != len(names):
+            raise ContractError(f"{who}: {len(rec.values)} values, not {len(names)}")
+        if (rec.bus, rec.machine) in out:
+            raise ContractError(f"bus {rec.bus}, id {rec.machine!r}: two synchronous records")
+        out[rec.bus, rec.machine] = float(rec.values[names.index("xd_pp")])
     return out
 
 

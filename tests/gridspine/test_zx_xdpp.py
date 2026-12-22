@@ -17,7 +17,6 @@ from gridspine.handoff import dyr_writer as DW
 from gridspine.handoff import psse_pack as PP
 from gridspine.handoff.psse_system_cases import not_held
 from gridspine.handoff.raw_writer import write_raw
-from gridspine.handoff.test_battery import file_sha256, files_hash
 from gridspine.ingest.campus import build_campus
 from gridspine.ingest.psse_import import read_psse
 from gridspine.readback.pack import read_manifest
@@ -28,7 +27,6 @@ from tests.gridspine.test_psse_pack import PLANT, _gfl_bess, _write
 from tests.gridspine.test_psse_pack_system_cases import (
     _section,
     campus_at,
-    night_rows,
     sys_case,
 )
 
@@ -136,9 +134,13 @@ def test_the_case39_bundles_machines_have_their_own_xdpp(bundle):  # noqa: F811
 
 def test_the_importer_reads_the_xdpp_back(campus_files):
     raw, dyr = campus_files["pack"]
-    got = read_psse([raw], {}).network.generators["source_x_pu"]
-    want = [float(v) for v in dyr_xdpp(dyr.read_text()).values()]
-    assert sorted(got) == sorted([*want, 0.15, 0.15, 0.15])
+    got = read_psse([raw], {}).network.generators["source_x_pu"].to_dict()
+    want = {
+        f"Gen MV{b - 1} {i}": float(v)
+        for (b, i), v in dyr_xdpp(dyr.read_text()).items()
+    }
+    others = {"Gen PCC 1": 0.15, "Gen MV1 1": 0.15, "Gen MV1 2": 0.15}
+    assert got == {**want, **others}
 
 
 # --- the map and the writer ---------------------------------------------------------------
@@ -174,6 +176,15 @@ def test_a_synchronous_model_without_an_xdpp_is_refused(monkeypatch):
     monkeypatch.setitem(DW.DYR_CONS, "GENTRA", ("t_do_p", "h_s", "d", "xd"))
     with pytest.raises(ContractError, match=r"GENTRA at bus 7, id '2'.*no X''d"):
         DW.source_reactances(["    7 'GENTRA' '2 ' 5.0 3.0 0.0 1.8 /"])
+
+
+def test_a_record_is_read_as_psse_reads_it():
+    """Over several lines, with a remark after the slash that holds a quote."""
+    head, _, tail = _line("GENSAL", 12, 8).partition("1.50000 ")
+    lines = [head, "  1.50000 " + tail + " unit 2's own record"]
+    assert DW.source_reactances(lines) == {(7, "2"): 0.27}
+    with pytest.raises(ContractError, match="no '/' before the end"):
+        DW.source_reactances([head])
 
 
 @pytest.mark.parametrize("n", [11, 13])
@@ -263,17 +274,13 @@ def test_a_pack_without_system_cases_states_it_too_and_one_without_a_genset_does
     assert "Genset source impedance" not in (pack / "README.md").read_text()
 
 
-def test_a_pack_with_the_old_zx_is_still_read(tmp_path):
+def test_a_pack_with_the_old_zx_is_still_read(tmp_path, monkeypatch):
+    """As master wrote it: ZX 0.15 beside X''d 0.22, no word of it in the manifest."""
+    monkeypatch.setattr(PP, "source_reactances", lambda lines: {})
     s = spec()
     s["campus"]["units"]["GEN1"]["xd_pp"]["value"] = 0.22
-    _hc, _m, out = _write(tmp_path, s, plant=PLANT)
-    raw = next(out.glob("*.raw"))
-    text = raw.read_text()
-    old = text.replace(" 0.00000,0.22000,", " 0.00000,0.15000,")
-    assert text.count("0.22000,") == 1 and old != text
-    raw.write_text(old)
-    m = json.loads((out / "manifest.json").read_text())
-    m["files"][raw.name] = file_sha256(raw.read_bytes())
-    m["data_hash"] = files_hash(m["files"])
-    (out / "manifest.json").write_text(json.dumps(m, indent=2))
-    assert read_manifest(out) == m
+    _hc, m, out = _write(tmp_path, s, plant=PLANT)
+    raw, dyr = next(out.glob("*.raw")), next(out.glob("*.dyr"))
+    assert raw_machines(raw.read_text())[3, "1"][2] == "0.15000"
+    assert dyr_xdpp(dyr.read_text())[3, "1"] == "0.22000"
+    assert "raw_genset_zx" not in m and read_manifest(out) == m

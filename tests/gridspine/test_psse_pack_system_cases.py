@@ -1195,10 +1195,11 @@ def test_a_dispatch_point_with_its_own_dyr_record_is_refused(tmp_path):
 
 #: sha256 of the plant pack's manifest.json, which holds every other file's, as
 #: origin/master 7f170830 wrote it under ``_ieee_thevenin`` (computed there and on
-#: this branch)
+#: this branch). Re-recorded for DC 47, issue 83: the manifest lists the genset's ZX and
+#: the README explains it; the RAW is unchanged, since this genset's X''d is 0.15 pu
 MASTER_MANIFEST = {
-    "gfm": "defb557ea6626e3b7fc511dc26c8d40948cce87717ca400a2902346a331e8d08",
-    "gfl": "e495d2b5ae588c23597fb4fde90d3cec52845b713f5339531fcace2f1e07fd8c",
+    "gfm": "b40f3d450fb4cc65a25d9d48e8de51b6d7dfee694649479ab1ee95fa422806d6",
+    "gfl": "bdc6d280923396053c9626095658bc1025203368ffc8bd7000817d26c2acdd9a",
 }
 
 
@@ -1227,9 +1228,6 @@ def test_a_pack_without_the_new_arguments_is_masters_byte_for_byte(
     tmp_path, bess, monkeypatch
 ):
     _ieee_thevenin(monkeypatch)
-    # issue 83 adds the genset's ZX to the manifest and the README; the RAW keeps
-    # master's bytes, since this genset's X''d is 0.15 pu
-    monkeypatch.setattr(PP, "source_reactances", lambda lines: {})
     s = _gfl_bess() if bess == "gfl" else None
     _hc, m, out = _write(tmp_path, s, plant=PLANT)
     data = (out / "manifest.json").read_bytes()

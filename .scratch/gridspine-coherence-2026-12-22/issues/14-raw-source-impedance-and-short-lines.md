@@ -21,6 +21,9 @@ Write ZX from the grid fault level and each unit's subtransient reactance, and t
 - [ ] RAW, SEQ and DYR agree per machine
 - [ ] Round-trip error below 0.1 % for every line in the sweep
 
+DC study chain issue 83 does the genset part: a genset's ZX is the X''d of its .dyr record. The grid's ZX and the
+converters' stay open here, and so does the branch precision.
+
 ## Files
 
 Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` or `.scratch/`.
