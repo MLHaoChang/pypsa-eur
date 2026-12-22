@@ -21,6 +21,7 @@ Started 2026-12-22 on master 0f35efbb. "Checked" means that something other than
 | [E2-10](issues/e2-10-purchased-cable-fails-the-equipment-schedule.md) | The investment buys cables that the equipment schedule rejects | B |
 | [E2-11](issues/e2-11-connection-check-skips-outages-without-a-solution.md) | The connection check passes without naming outages that have no solution | A |
 | [E2-12](issues/e2-12-bus-voltage-card-counts-hours-without-a-solution.md) | The voltage figures of a bus count hours whose power flow found no solution | A |
+| [E2-13](issues/e2-13-island-relay-check-adds-currents-that-cannot-flow-together.md) | The island relay check adds fault currents that cannot flow together, and says a relay sees the fault | A |
 
 Known, not repeated: the chosen slack bus is ignored and a grown transformer keeps its old impedance (GridSpine coherence 11); an hour or outage without a solution read as a pass (#3118, #3125); capacitor banks and reactors missing from the PSS/E file (GC-01k: with a 16 Mvar bank the voltages differ by up to 0.029 pu); five decimals and one reactance for every machine in it (GridSpine coherence 14); the study's reactive setpoints missing from every pack (06); generators written to PowerFactory as converters (07).
 
@@ -52,7 +53,13 @@ Recomputed with an own IEC 60909-0 calculation in ohm (numpy, no pandapower): fa
 | Thermal current Ith, m | kA | `campus_ratings.dc_factor_m` | integral of the decaying DC part by hand | same expression |
 | Breaking current Ib | kA | `switchgear_duty` | mu = 1 is assumed and shown as assumed | on the safe side |
 | Motors | kA | none | - | left out: E2-06 |
-| Island minimum, relay currents, lambda, earth-fault relays | kA | `relay_check`, `earth_fault_relay_check` | - | not checked yet |
+| Island, three-phase, maximum | kA | `island_fault_levels` | genset and battery, 0 to 10 km of cable | equal, 3 decimals |
+| Island, three-phase, minimum | kA | `island_fault_levels` | same | right with gensets alone; too high with a converter: E2-13 |
+| Island, three-phase, minimum, sequence solver | kA | `unbalanced_fault_levels` | 1 to 4 gensets, with and without a battery | equal |
+| Phase relay currents and verdict | kA | `relay_check` | same | right with one source, else E2-13 |
+| Decay factor mu | - | `island_sc.mu` | the four formulas of IEC 60909-0, from memory; the code marks them as assumed | same |
+| lambda | - | `island_sc.lam` | first pass, stated as assumed | read, not recomputed |
+| Earth-fault relays | kA | `earth_fault_relay_check` | uses the sequence solver with every source | read, not recomputed |
 
 ## 3. Outages (`contingency.py`, `lodf.py`, `planning_criteria.py`)
 

@@ -6,6 +6,7 @@ K_G = c_max / (1 + x''d sin phi), the peak factor by the equivalent frequency
 (method c: 20 Hz at 50 Hz, 24 Hz at 60 Hz), and converters as current sources.
 """
 
+import copy
 import math
 
 import numpy as np
@@ -15,6 +16,7 @@ from gridspine.ingest.campus import build_campus
 from gridspine.static.campus_sc import campus_fault_levels
 from gridspine.static.island_sc_seq import unbalanced_fault_levels
 from tests.gridspine.test_campus import campus_spec
+from tests.gridspine.test_island_sc import a_genset_island, gfm_bess, t
 
 #: The buses of ``campus_spec`` in the order the matrices use.
 KV = {"PCC": 110.0, "MV1": 20.0, "MV2": 20.0}
@@ -99,3 +101,54 @@ def test_campus_earth_and_two_phase_faults():
         assert got.at[bus, "ik1_max_ka"] == pytest.approx(one, rel=1e-5)
         two = 1.1 * kv / abs(2 * z1)
         assert got.at[bus, "ik2_max_ka"] == pytest.approx(two, rel=1e-5)
+
+
+def _island(gensets, battery_mva, length_km):
+    """Gensets and a grid-forming battery on one 20 kV bus, and a cable to F."""
+    spec = a_genset_island()["campus"]
+    spec["pcc"]["vn_kv"] = 20.0
+    spec["buses"] = {"F": {"vn_kv": 20.0}}
+    cable = {"length_km": length_km, "r_ohm_per_km": 0.2, "x_ohm_per_km": 0.12}
+    cable |= {"c_nf_per_km": 0.0, "max_i_ka": 0.4}
+    spec["cables"] = {
+        "FEED": {
+            "from_bus": "PCC",
+            "to_bus": "F",
+            **{k: t(v) for k, v in cable.items()},
+        }
+    }
+    genset = spec["units"].pop("G")
+    for k in range(gensets):
+        spec["units"][f"G{k}"] = copy.deepcopy(genset)
+    if battery_mva:
+        control = gfm_bess()
+        control["i_max_pu"], control["k_gfm_min"] = t(1.2), t(1.1)
+        ratings = {"p_mw": 20.0, "e_mwh": 20.0, "s_mva": battery_mva, "k_sc": 1.1}
+        spec["units"]["B"] = {
+            "kind": "bess",
+            "bus": "PCC",
+            "rx_sc": t(0.1),
+            **{k: t(v) for k, v in ratings.items()},
+            "island": control,
+        }
+    return build_campus({"campus": spec})
+
+
+@pytest.mark.parametrize(
+    "gensets, battery_mva, length_km",
+    [(1, 0.0, 5.0), (4, 0.0, 5.0), (2, 40.0, 5.0), (2, 40.0, 10.0)],
+)
+def test_the_islands_sources_share_the_cable_to_the_fault(
+    gensets, battery_mva, length_km
+):
+    x = 0.15 * 20.0**2 / 12.5 * 1.1 / (1.0 + 0.15 * 0.6)
+    machines = complex(0.07 * x, x) / gensets
+    cable = length_km * complex(0.2 * (1.0 + 0.004 * 60.0), 0.12)
+    battery = 1.1 * battery_mva / math.sqrt(3) / 20.0
+    # the battery's current divides between the cable and the gensets
+    expected = 20.0 / math.sqrt(3) / abs(machines + cable)
+    expected += battery * abs(machines / (machines + cable))
+    row = unbalanced_fault_levels(_island(gensets, battery_mva, length_km)).set_index(
+        "bus"
+    )
+    assert row.at["F", "ik3_min_ka"] == pytest.approx(expected, rel=1e-6)
