@@ -307,6 +307,7 @@ def _grids(n):
         ({"p_min_pu": -1}, "connected_export"),
         ({"p_min_pu": [0, -0.1, 0]}, "connected_export"),
         ({"p_nom": 0, "p_min_pu": -1}, "absent"),
+        ({"efficiency": 0}, "absent"),
         ({"p_nom": 0, "p_nom_extendable": True}, "undecided"),
         ({"p_nom": 9, "p_nom_extendable": True}, "undecided"),  # the solve may leave it out
         ({"p_nom": 0, "p_nom_extendable": True, "p_nom_max": 0}, "absent"),
@@ -379,6 +380,9 @@ def test_a_line_or_transformer_to_the_grid_is_unknown(branch):
     n = _site(p_max_pu=0)
     n.add(branch, "x", bus0="grid", bus1="site", x=0.1, s_nom=10)
     grid = S.read(None, n).periods["all"].grid
+    assert grid.state is None and f"the {branch.lower()} x" in grid.reason
+    n.links["eh_role"] = "grid_import"
+    grid = S.read(None, n).periods["all"].grid
     assert grid.state is None and "line or transformer" in grid.reason
 
 
@@ -444,10 +448,123 @@ def test_a_generating_plant_has_no_electrical_load_of_its_own():
 
 def test_a_load_of_one_period_makes_no_generating_plant_there():
     n = _site((2027, 2030), load=False)
+    n.add("Generator", "pv", bus="site", p_nom=5)
     n.add("Load", "later", bus="site", p_set=[0, 0, 0, 0, 4, 0])
     assert _plant(n) == [True, False]
     n.loads.at["later", "active"] = False
     assert _plant(n) == [True, True]
+
+
+def test_without_a_supply_or_a_size_the_generating_plant_is_unknown():
+    assert _plant(_site(load=False)) == [None]  # nothing on the site at all
+    n = _site()
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.loads.at["load", "p_set"] = np.nan
+    assert _plant(n) == [None]
+    n.loads.at["load", "p_set"] = -5.0  # feeds in
+    assert _plant(n) == [True]
+
+
+def test_a_load_on_the_grid_side_is_not_the_sites():
+    n = _site(load=False)
+    n.links["eh_role"] = "grid_import"
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Load", "neighbour", bus="grid", p_set=5)
+    assert _plant(n) == [True]
+
+
+@pytest.mark.parametrize("efficiency2, plant", [(-0.1, False), (0.1, True)])
+def test_electricity_drawn_at_a_third_end_is_a_load(efficiency2, plant):
+    """A compressor takes hydrogen at ``bus0`` and its electricity at ``bus2``."""
+    n = _site(load=False)
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Bus", ["h2", "h2_high"], carrier="H2")
+    n.add("Link", "compressor", bus0="h2", bus1="h2_high", bus2="site", efficiency2=efficiency2, p_nom=5)
+    assert _plant(n) == [plant]
+
+
+def _reason(n):
+    grid = S.read(None, n).periods["all"].grid
+    assert grid.state is None
+    return grid.reason
+
+
+def test_a_site_on_the_marked_bus_itself_is_unknown():
+    n = _site()
+    n.remove("Link", "tie")
+    n.loads["bus"] = "grid"
+    assert "the load load" in _reason(n)
+    n.remove("Bus", "site")
+    n.remove("Load", "load")
+    assert "every bus" in _reason(n)
+
+
+def test_a_supply_that_only_covers_a_shortfall_is_no_grid():
+    n = _site()
+    n.generators["carrier"] = "load shedding"
+    n.generators.index = ["voll_slack_grid"]
+    assert "no supply" in _reason(n)
+
+
+def test_a_link_between_two_marked_buses_is_unknown():
+    n = _site()
+    n.add("Bus", "grid2", carrier="AC", eh_poc=True)
+    n.add("Generator", "supply2", bus="grid2", p_nom=5)
+    n.add("Link", ["tie2", "between"], bus0="grid2", bus1=["site", "grid"], p_nom=5)
+    assert "two buses" in _reason(n)
+
+
+def test_a_switchboard_that_joins_two_parts_is_not_the_grid():
+    """A marked bus on the site's side, with its own supply."""
+    n = _site(load=False)
+    n.buses["eh_poc"] = [False, True]
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Bus", "plant", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="plant", p_nom=5)
+    assert "nothing else joins" in _reason(n)
+
+
+def test_a_link_with_a_third_end_at_the_grid_is_unknown():
+    n = _site()
+    n.links["eh_role"] = "grid_import"
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Link", "engine", bus0="gas", bus1="site", bus2="grid", efficiency2=0.3, p_nom=5)
+    n.links.at["engine", "eh_role"] = ""
+    assert "more than two ends" in _reason(n)
+
+
+def test_an_import_link_drawn_from_the_site():
+    n = _site(tag=False, bus0="site", bus1="grid", p_max_pu=0, p_min_pu=-1)
+    n.links["eh_role"] = "grid_import"
+    n.add("Bus", "plant", carrier="AC")
+    n.add("Link", "feeder", bus0="site", bus1="plant", p_nom=5)
+    grid = S.read(None, n).periods["all"].grid
+    assert (grid.state, grid.links) == ("connected", ("tie",))
+
+
+def test_an_export_to_a_second_marked_bus_counts():
+    n = _site()
+    n.links["eh_role"] = "grid_import"
+    n.add("Bus", "market", carrier="AC", eh_poc=True)
+    n.add("Generator", "sink", bus="market", p_nom=5, p_min_pu=-1, p_max_pu=0)
+    n.add("Link", "out", bus0="site", bus1="market", p_nom=5, eh_role="")
+    assert _grids(n) == ["connected_export"]
+
+
+def test_a_second_tie_that_is_closed():
+    n = _site()
+    n.add("Link", "spare", bus0="grid", bus1="site", p_nom=0)
+    assert _grids(n) == ["connected"]
+    n.links.at["tie", "p_max_pu"] = 0.0
+    assert _grids(n) == ["absent"]
+
+
+def test_a_network_with_scenarios_is_unknown():
+    n = _site()
+    n.set_scenarios({"a": 0.5, "b": 0.5})
+    facts = S.read(None, n)
+    assert "scenarios" in _reason(n)
+    assert (facts.loads, facts.periods["all"].generating_plant) == ((), None)
 
 
 def test_reading_the_facts_changes_nothing_in_the_network(networks):

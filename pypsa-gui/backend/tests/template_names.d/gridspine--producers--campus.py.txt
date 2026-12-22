@@ -2,6 +2,7 @@ it_load = (_translate(block["it_load"], pypsa_ids, f"the UPS {name}'s it_load", 
 out["it_load"] = [i for i in it_load if units[i]["bus"] == u["bus"]] if PYPSA_SHARE in u else it_load
 if not out["it_load"]:
 LAYOUT_SOURCE_TAG = {"it_load": "IT", "cooling": "CO", "offices": "OF"}
+LAYOUT_STORAGE = re.compile(r"\A(ups_battery|bess_new|bess_smoothing_new|bess_new_\d{4})\Z")
 if "it_load" in spec["loads"] and cls != "compute":
 raise ContractError(f"{where}.loads.it_load: IT is carried only by a deployment unit's compute "
 found = {"it_load": it[0] if len(it) == 1 else None}

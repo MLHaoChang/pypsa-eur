@@ -1,3 +1,6 @@
 "the UPS rectifiers carry the IT power supplies; a double-conversion UPS isolates the "
+ups_mw = it_mw * (1.0 + spec.ups_distribution_loss_share)
+"ups_rectifiers",
 "UPS rectifiers (IT power supplies)",
+ups_mw,
 "largest phase IT MW with UPS and distribution losses; double-conversion UPS with an "

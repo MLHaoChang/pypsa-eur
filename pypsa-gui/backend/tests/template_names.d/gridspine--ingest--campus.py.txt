@@ -1,3 +1,7 @@
+UPS_K, UPS_RX = 0.0, 0.1
 "campus: a UPS is a storage unit that feeds no fault current upstream "
+"(UPS_K = 0): its rectifier blocks it",
+k = {"genset": lambda: 1.0 / v["xd_pp"], "ups": lambda: UPS_K}.get(kind, lambda: v["k_sc"])()
+sn_mva=v["s_mva"], name=uname, k=k, rx=UPS_RX if kind == "ups" else v["rx_sc"],
 raise ContractError(f"{where}: a ups needs its island block, which names the loads it protects (it_load)")
 "(a genset, a UPS or a grid-forming converter takes no REPCA1)")

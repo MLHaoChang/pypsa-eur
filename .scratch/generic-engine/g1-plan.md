@@ -75,7 +75,12 @@ The order is: the network, then the template's `site` block, else None. A fact i
 
 - **A connection found only by its carrier is None.** The third way of `select_import_links` takes any AC or DC link, so also the site's own cables. The reason says that nothing is marked.
 - **A line or transformer to the grid gives None,** since only links are read.
-- **A marked bus without a supply gives None:** it does not show which side is the grid. A link with the role `grid_import` settles it.
+- **A marked bus counts as the grid only when it is the grid's alone:** it has a supply (slack left out), nothing of the site, and is not what joins two parts of the network. Else the grid is None with that reason. A link with the role `grid_import` settles it, by the end it brings power from.
+- **One case stays open:** a marked bus that is the site's own, holds only a generator and has one link to the market. It reads as the grid, as `flow_service.untied_poc_buses` reads it too ("a generator there is the grid itself").
+- **Links with a third end at the grid, and networks with scenarios, give None.**
+- **Only a load's kind has a source** (project or template). Every other fact is the network's own.
 - **An extendable link that has a size already is `undecided`** unless its lower limit is above 0, since the solve may leave it out.
-- **`generating_plant` is None** while the site's only load is a link that the solve may still build.
+- **`generating_plant` is None** while the site's only load is a link that the solve may still build or a load without a size, and when the site has no supply either.
 - **Not in 1a:** the digest of the facts for stored results (GK app condition 5). It comes with the first stored result that uses a fact.
+- **An electrolyser counts as a load,** also where its hydrogen comes back through a fuel cell. gridspine's rule does the same.
+- **A network without PyPSA's own columns is not handled:** PyPSA always makes them.

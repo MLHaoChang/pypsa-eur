@@ -1,4 +1,20 @@
 "frequency: load damping D = 0 by default (a data centre is mostly constant power; conservative)",
 "frequency: a UPS walks its IT load back in linearly over walk_in_s, from the islanding or from the "
+def _ups_step(units, x, dt, log, t):
+ups_log = {}
+ups_log[u.name] = {"drops": [], "energy_mws": 0.0, "t_online": None if x[u.name] > 0 else 0.0}
+_ups_logs(units, ups_log))
+_ups_step(units, x, dt, ups_log, tt + dt)
+return Trace(t, df, dp, saturated, collapse, float(rocof0), _ups_logs(units, ups_log), trip=trip)
+def _ups_logs(units, log):
 it = sum(-float(plan.at[lid, "p0_mw"]) for lid in r["block"]["it_load"])
+def e4_ups_bridged(gensets, blocks, ups=(), bridge_s=0.0, redundancy_n=0, band_hz=0.1, settle_hz_per_s=0.05,
 out.append((f"UPS window {uid}", f0 - v["f_window_hz"], f0 + v["f_window_hz"]))
+E1_HOURLY_COLUMNS = ("period", "hour", "scenario", "event", "direction", "dp_source", "ups_drops", *_METRIC_COLUMNS)
+UPS_COLUMNS = ("period", "hour", "scenario", "event", "ups", "drops", "first_drop_s", "energy_mwh", "e_mwh",
+dp_source="I3a lossless", ups_drops=", ".join(drops)))
+if r["p_ups_it_mw"] == r["p_ups_it_mw"]:
+it[r["unit_id"]] = r["p_ups_it_mw"]
+elif scenario == "ups_bridged":
+res = e4_ups_bridged(gens, rv["pickup_blocks"], feeds, rv["bridge_s"], rv["genset_redundancy_n"],
+(ups, UPS_COLUMNS))))

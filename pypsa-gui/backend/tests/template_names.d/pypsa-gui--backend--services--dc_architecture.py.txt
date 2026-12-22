@@ -12,4 +12,5 @@ spec: DataCentreLoadSpec,
 for name in ("it_load", "cooling"):
 (n.loads_t.p_set["it_load"] + n.loads_t.p_set["cooling"])
 it_heat = n.loads_t.p_set["it_load"].reindex(snaps).to_numpy(dtype=float)
+it_true = it_heat / (1.0 + spec.ups_distribution_loss_share)
 p["it_load"] = critical * facility

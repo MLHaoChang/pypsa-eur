@@ -15,6 +15,8 @@ from smoke import template_names as T
         ('x = "eh_microgrids"', []),  # another word
         ('x = f"the {n} data centre"', ['x = f"the {n} data centre"']),
         ('x = "Data-center load"\ny = "datacentres"', ['x = "Data-center load"', 'y = "datacentres"']),
+        ("UPS_MW = 3\nIT_LOAD = 4\nups_loss = 5\nCUPS = backups_x", ["UPS_MW = 3", "IT_LOAD = 4", "ups_loss = 5"]),
+        ("eh_microgrid_x = 1", ["eh_microgrid_x = 1"]),
         ("p = it_load + it_loads", ["p = it_load + it_loads"]),
         ('x = "the IT load"', ['x = "the IT load"']),
         ('x = "it loads the file"', []),  # the verb
@@ -43,7 +45,7 @@ def small(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "ROOT", root)
     monkeypatch.setattr(T, "STORE", store)
     monkeypatch.setattr(T, "ENGINES", ("engine",))
-    monkeypatch.setattr(T, "LEFT_OUT", ("engine/left_*.py",))
+    monkeypatch.setattr(T, "LEFT_OUT", ("engine/left_b.py",))
     return module
 
 
@@ -83,7 +85,7 @@ def test_a_module_that_is_gone_or_clean_leaves_no_stored_file(small):
 def test_a_new_module_is_found_and_one_left_out_is_not(small):
     T.write()
     small.with_name("left_b.py").write_text('x = "UPS"\n')
-    assert len(T.problems()) == 1  # the pattern is for engine/ only
+    assert len(T.problems()) == 1  # another folder
     small.with_name("left_b.py").unlink()
     (small.parents[1] / "left_b.py").write_text('x = "UPS"\n')
     assert T.problems() == []
@@ -93,9 +95,8 @@ def test_the_engines_name_no_template_beyond_what_is_stored():
     assert T.problems() == []
 
 
-def test_every_pattern_left_out_still_matches_a_file():
-    for pattern in T.LEFT_OUT:
-        assert list(T.ROOT.glob(pattern)), pattern
+def test_every_module_left_out_exists():
+    assert [f for f in T.LEFT_OUT if not (T.ROOT / f).is_file()] == []
 
 
 def test_the_real_templates_are_the_ones_looked_for():

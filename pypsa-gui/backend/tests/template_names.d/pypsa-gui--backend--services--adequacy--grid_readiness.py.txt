@@ -12,6 +12,9 @@ spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
 f"dc_load: the stored data-centre spec with its cooling plant does not "
 from models.flex_archetypes import DataCentreLoadSpec
 spec = DataCentreLoadSpec.model_validate(raw)
++ after["ups_ramp_mw_per_min"] + frac * before) if before is not None else None
+if after["covered_ups_mw"] > 0:
 parts.append(f"the UPS walks {after['covered_ups_mw']:.3g} MW in over {after['ups_walk_in_s']:g} s "
+f"({after['ups_ramp_mw_per_min']:.3g} MW/min)")
 text = re.sub(rf"(?<=UPS )({alt})(?=: [\d.e+-]+ MWh kept to bridge)",
 mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""

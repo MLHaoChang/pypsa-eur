@@ -33,15 +33,24 @@ ENGINES = (_SERVICES, "gridspine")
 #: Except the place for the facts, and the modules about the IT load itself (class D in the plan of package G).
 LEFT_OUT = (
     f"{_SERVICES}/site_facts.py",
-    f"{_SERVICES}/dc_layout.py",
-    f"{_SERVICES}/dc_load_*.py",
-    f"{_SERVICES}/dc_it_energy.py",
-    f"{_SERVICES}/dc_cooling_plant.py",
-    f"{_SERVICES}/dc_compute.py",
-    f"{_SERVICES}/dc_rack_breakdown.py",
-    f"{_SERVICES}/dc_hires_*.py",
-    f"{_SERVICES}/dc_workload_shapes.py",
-    f"{_SERVICES}/solver/dc_curtailment.py",
+    *(
+        f"{_SERVICES}/{name}.py"
+        for name in (
+            "dc_layout",
+            "dc_load_inputs",
+            "dc_load_profile",
+            "dc_load_update",
+            "dc_it_energy",
+            "dc_cooling_plant",
+            "dc_compute",
+            "dc_rack_breakdown",
+            "dc_hires_load",
+            "dc_hires_measured",
+            "dc_hires_settings",
+            "dc_workload_shapes",
+            "solver/dc_curtailment",
+        )
+    ),
 )
 
 
@@ -51,10 +60,10 @@ def template_ids() -> list[str]:
 
 
 _NAMES = re.compile(
-    rf"\b(?:{'|'.join(template_ids())})\b"
+    rf"\b(?:{'|'.join(template_ids())})(?![a-z0-9])"
     r"|(?i:data[ _-]?cent(?:re|er))"
-    r"|\bIT[ -]loads?\b|(?<![a-zA-Z])it_loads?(?![a-zA-Z])"
-    r"|\bUPS\b"
+    r"|\bIT[ -]loads?\b|(?<![a-zA-Z])(?:it_loads?|IT_LOADS?)(?![a-zA-Z])"
+    r"|(?<![a-zA-Z])(?:UPS(?![a-zA-Z])|ups_)"
 )
 _CODE = {tokenize.NAME, tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
@@ -86,9 +95,9 @@ def lines_in(code: str) -> list[str]:
     return [source[i - 1].strip() for i in sorted(found)]
 
 
-def _now() -> dict[str, list[str]]:
+def _found() -> dict[str, list[str]]:
     """``{module: lines}`` for every engine module that has such a line."""
-    left_out = {f for pattern in LEFT_OUT for f in ROOT.glob(pattern)}
+    left_out = {ROOT / f for f in LEFT_OUT}
     out = {}
     for folder in ENGINES:
         for f in sorted((ROOT / folder).rglob("*.py")):
@@ -110,10 +119,10 @@ def _stored() -> dict[str, list[str]]:
 
 def problems() -> list[str]:
     """One sentence per line that is new, or stored and gone."""
-    now, stored = _now(), _stored()
+    found, stored = _found(), _stored()
     out = []
-    for module in sorted({*now, *stored}):
-        a, b = Counter(now.get(module, [])), Counter(stored.get(module, []))
+    for module in sorted({*found, *stored}):
+        a, b = Counter(found.get(module, [])), Counter(stored.get(module, []))
         out += [
             f"{module} names a template or a data-centre word: {line!r}. Ask services.site_facts for the fact instead; "
             f"if it must stay, give the reviewer the reason and run `{COMMAND}`."
@@ -124,11 +133,11 @@ def problems() -> list[str]:
 
 
 def write() -> None:
-    now = _now()
+    found = _found()
     STORE.mkdir(exist_ok=True)
     for f in STORE.glob("*.txt"):
         f.unlink()
-    for module, lines in now.items():
+    for module, lines in found.items():
         _file(module).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

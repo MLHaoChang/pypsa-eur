@@ -10,6 +10,8 @@ the block its template ships today. A project without a template states nothing.
 The facts: the loads, what each one is and whether it is critical; per period, what grid the site has and whether it is
 a generating plant; and which links are one physical connection. A fact nobody stated is None, never a guess.
 
+Only a load's kind can come from the project or its template, and says so; every other fact is the network's own.
+
 This module only reads: it takes the network it is given, so the caller holds the project's lock or passes a copy.
 
 ``site.loads`` is a list of ``{"component": "Load" or "Link", "name", "kind"}``. ``{year}`` in a name stands for one of
@@ -21,6 +23,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+import networkx as nx
 import pandas as pd
 
 from services import template_marker
@@ -158,8 +161,9 @@ class GridFact:
 
 @dataclass(frozen=True)
 class PeriodFacts:
-    """The facts that a period can change. ``generating_plant``: the site has no electrical load of its own; charging a
-    store is none, and what it exports never decides it. None while the only load is one the solve may still build."""
+    """The facts that a period can change. ``generating_plant``: the site has no electrical load of its own. Charging a
+    battery is none, an electrolyser is one, and what the site exports never decides it. None when that cannot be said:
+    the only load is one the solve may still build or has no size, or the site has no supply either."""
 
     grid: GridFact
     generating_plant: bool | None
@@ -179,6 +183,10 @@ class SiteFacts:
 
 def read(marker: dict | None, n) -> SiteFacts:
     """Every fact of the site of network ``n``; ``marker`` as in ``load_facts``."""
+    periods = {SINGLE_PERIOD if p is None else str(p): p for p in ([*n.investment_periods] or [None])}
+    if getattr(n, "has_scenarios", False):
+        unknown = PeriodFacts(GridFact(None, reason="the network has scenarios, which are not read"), None)
+        return SiteFacts((), dict.fromkeys(periods, unknown), {}, ())
     side, links, reason = _grid_side(n)
     by_text: dict[str, tuple[str, ...]] = {}
     texts = {str(x): _connection_text(n, x) for x in n.links.index}
@@ -188,10 +196,8 @@ def read(marker: dict | None, n) -> SiteFacts:
     return SiteFacts(
         loads=load_facts(marker, n),
         periods={
-            SINGLE_PERIOD if p is None else str(p): PeriodFacts(
-                _grid(n, p, side, links, reason), _generating_plant(n, p)
-            )
-            for p in ([*n.investment_periods] or [None])
+            label: PeriodFacts(_grid(n, p, side, links, reason), _generating_plant(n, p, side))
+            for label, p in periods.items()
         },
         connections=by_text,
         unknown_connections=tuple(x for x in links if not texts[x]) if len(links) > 1 else (),
@@ -204,29 +210,67 @@ def _connection_text(n, link) -> str:
     return text.strip() if isinstance(text, str) else ""
 
 
+def _ends(n, table: str = "links") -> list[tuple[str, str, str]]:
+    return [(str(x), str(a), str(b)) for x, a, b in getattr(n, table)[["bus0", "bus1"]].itertuples()]
+
+
 def _grid_side(n) -> tuple[set[str], tuple[str, ...], str | None]:
-    """The buses that are the grid's, the links between them and the site, and why they are not known. The connection
-    is found as the reliability run finds it (``archetypes.select_import_links``): a link with the role, then a marked
-    bus. Its third way, any link of an electric carrier, finds a site's own cables too and settles nothing here."""
+    """The buses that are the grid's, the links between them and the site, and why they are not known.
+
+    The connection is found as the reliability run finds it (``archetypes.select_import_links``): links with the role,
+    whose grid end is the one they bring power from, then marked buses, which belong to the grid when they hold its
+    supply and nothing of the site. The run's third way, any link of an electric carrier, finds a site's own cables too
+    and settles nothing here."""
     from models.energy_hub import ImportOverlaySpec
     from services.adequacy import archetypes
 
     found, rule = archetypes.select_import_links_with_rule(n, ImportOverlaySpec())
+    side: set[str] = set()
+    marked = archetypes._poc_buses(n)
     if rule == "eh_role":
-        side = {str(n.links.at[x, "bus0"]) for x in found}
-    else:
-        side = archetypes._poc_buses(n)
-        if not side:
-            return side, (), "no link and no bus is marked as the grid connection"
-        if not n.generators["bus"].astype(str).isin(side).any():
-            return side, (), "the marked bus has no supply, so it does not show which side is the grid"
-    for table in (n.lines, n.transformers):
-        if any((str(a) in side) != (str(b) in side) for a, b in zip(table["bus0"], table["bus1"])):
+        for x, a, b in _ends(n):
+            if x in found:
+                backwards = (_values(n, "Link", "p_max_pu", x) <= 0).all() and (_values(n, "Link", "p_min_pu", x) < 0).any()
+                side.add(b if backwards else a)
+                marked -= {a, b}
+    for bus in sorted(marked):
+        if reason := _not_the_grids_alone(n, bus):
+            return set(), (), f"the marked bus {bus} {reason}, so it does not show which side is the grid"
+        side.add(bus)
+    if not side:
+        return side, (), "no link and no bus is marked as the grid connection"
+    if side >= set(n.buses.index.astype(str)):
+        return set(), (), "every bus is marked as the grid connection"
+    for table in ("lines", "transformers"):
+        if any((a in side) != (b in side) for _, a, b in _ends(n, table)):
             return side, (), "a line or transformer leads to the grid, and only links are read"
-    links = tuple(
-        str(x) for x, a, b in n.links[["bus0", "bus1"]].itertuples() if (str(a) in side) != (str(b) in side)
-    )
-    return side, links, None
+    more = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit() and c not in ("bus0", "bus1")]
+    if n.links[more].astype(str).isin(side).any(axis=None):
+        return side, (), "a link with more than two ends leads to the grid"
+    if any(a in side and b in side for _, a, b in _ends(n)):
+        return set(), (), "a link joins two buses that are both marked as the grid"
+    return side, tuple(x for x, a, b in _ends(n) if (a in side) != (b in side)), None
+
+
+def _not_the_grids_alone(n, bus: str) -> str | None:
+    """Why the marked bus may be the site's own: it has no supply, holds something of the site, or is what joins two
+    parts of the network, as a site's own switchboard does."""
+    from services.adequacy.slack import slack_generator_mask
+    from services.flow_service import site_equipment_on
+
+    if not ((n.generators["bus"].astype(str) == bus) & ~slack_generator_mask(n.generators)).any():
+        return "has no supply"
+    touching = {x for x, a, b in _ends(n) if bus in (a, b)}
+    if held := site_equipment_on(n, bus, touching):
+        return f"also has the {held[0]}"
+    graph = nx.Graph((a, b) for table in ("links", "lines", "transformers") for _, a, b in _ends(n, table))
+    if bus not in graph:
+        return None
+    others = set(graph[bus]) - {bus}
+    graph.remove_node(bus)
+    if others and not others <= nx.node_connected_component(graph, min(others)):
+        return "leads to parts that nothing else joins"
+    return None
 
 
 def _grid(n, period, side: set[str], links: tuple[str, ...], reason: str | None) -> GridFact:
@@ -252,7 +296,7 @@ def _flow(n, link, period) -> tuple[str | None, bool, bool]:
     ``ABSENT``; None when its size is not a number), and whether it can carry power from ``bus0`` to ``bus1`` and back
     in some hour."""
     row = n.links.loc[link]
-    if not n.components["Link"].get_active_assets(investment_period=period)[link]:
+    if not _active(n, "links", period)[link]:
         return ABSENT, False, False
     extendable = bool(row["p_nom_extendable"])
     sizes = pd.to_numeric(row[["p_nom_min", "p_nom_max"] if extendable else ["p_nom"]], errors="coerce")
@@ -262,25 +306,57 @@ def _flow(n, link, period) -> tuple[str | None, bool, bool]:
         size = CONNECTED
     else:
         size = UNDECIDED if extendable and sizes.iloc[1] > 0 else ABSENT
-    along = (_hours(n, "Link", "p_max_pu", link, period) > 0).any()
-    back = (_hours(n, "Link", "p_min_pu", link, period) < 0).any()
+    delivers = _values(n, "Link", "efficiency", link, period) > 0
+    along = ((_values(n, "Link", "p_max_pu", link, period) > 0) & delivers).any()
+    back = (_values(n, "Link", "p_min_pu", link, period) < 0).any()
     return size, bool(along), bool(back)
 
 
-def _hours(n, component: str, attribute: str, name, period) -> pd.Series:
-    """The value of each hour of the period; an hour without one is 0."""
+def _active(n, table: str, period) -> pd.Series:
+    from services.adequacy.activity import active_mask
+
+    return active_mask(n, table, "ALL" if period is None else period)
+
+
+def _values(n, component: str, attribute: str, name, period=None) -> pd.Series:
+    """The attribute in each hour of the period, or of all periods."""
     s = n.get_switchable_as_dense(component, attribute)[name]
-    return (s if period is None else s.loc[period]).fillna(0.0)
+    return s if period is None else s.loc[period]
 
 
-def _generating_plant(n, period) -> bool | None:
+def _generating_plant(n, period, side: set[str]) -> bool | None:
     from services.adequacy.site_peak import electric_bus, electric_loads
 
-    active = n.components["Load"].get_active_assets(investment_period=period)
-    if any(active[x] and (_hours(n, "Load", "p_set", x, period) != 0).any() for x in electric_loads(n)):
-        return False
-    makes = [x for x, a, b in n.links[["bus0", "bus1"]].itertuples() if electric_bus(n, a) and not electric_bus(n, b)]
-    sizes = {_flow(n, x, period)[0] for x in makes}
-    if CONNECTED in sizes:
-        return False
-    return None if sizes & {None, UNDECIDED} else True
+    active = _active(n, "loads", period)
+    unknown = False
+    for x in electric_loads(n):
+        if active[x] and str(n.loads.at[x, "bus"]) not in side:
+            p = _values(n, "Load", "p_set", x, period)
+            if (p > 0).any():
+                return False
+            unknown |= bool(p.isna().any())
+    for x in n.links.index:
+        if _draws_only(n, x, electric_bus):
+            size = _flow(n, x, period)[0]
+            if size == CONNECTED:
+                return False
+            unknown |= size != ABSENT
+    supply = any(
+        (_active(n, table, period) & ~getattr(n, table)["bus"].astype(str).isin(side)).any()
+        for table in ("generators", "storage_units")
+    )
+    return None if unknown or not supply else True
+
+
+def _draws_only(n, link, electric_bus) -> bool:
+    """Whether the link takes electricity and gives none back: ``bus0`` is an input, and each further end is one where
+    its efficiency is negative."""
+    row, takes = n.links.loc[link], electric_bus(n, n.links.at[link, "bus0"])
+    for c in n.links.columns:
+        if not (c.startswith("bus") and c[3:].isdigit()) or c == "bus0" or row[c] not in n.buses.index:
+            continue
+        if electric_bus(n, row[c]):
+            if row["efficiency" if c == "bus1" else f"efficiency{c[3:]}"] >= 0:
+                return False
+            takes = True
+    return takes
