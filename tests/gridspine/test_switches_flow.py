@@ -403,7 +403,9 @@ def test_a_unit_that_feeds_in_on_a_dead_bus_has_no_supply_either():
 
 
 def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes():
-    campus = _campus(mill("open"))
+    spec = mill("open", i_rated_ka=2.0)
+    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
+    campus = _campus(spec)  # in the idle hour every switch is judged
     idle = hour(campus, PUMPS=0.0)
     flows, reactive, sizing, rows = report(campus, idle, hour(campus))
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
@@ -411,7 +413,7 @@ def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes(
     assert rows.at["campus_voltage", "worst_hour"] == 1
     assert set(rows["status_as_is"].drop("campus_voltage")) == {"unknown"}
     assert "pass" not in set(rows["status_with_measures"])
-    for detail in rows["detail"].drop("switch_loading"):
+    for detail in rows["detail"]:
         assert detail.startswith("no supply: PUMPS at PUMP_BOARD")
         assert "1 of 2 hours without a result" in detail
         assert "converge" not in detail
@@ -438,6 +440,7 @@ def test_a_study_whose_every_hour_is_cut_says_so_in_every_row():
     assert rows.at["campus_voltage", "status_as_is"] == "fail"
     assert set(rows["status_as_is"].drop("campus_voltage")) == {"unknown"}
     assert "transformer_loading" in rows.index
+    assert rows.at["switch_loading", "detail"].endswith("; no closed switch to judge")
     assert not rows["detail"].str.contains("no bus of this kind").any()
     assert not rows["detail"].str.contains("no transformer between").any()
 

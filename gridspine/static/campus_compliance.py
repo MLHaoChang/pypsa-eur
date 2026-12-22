@@ -503,8 +503,8 @@ def campus_compliance(bus, trafo, reactive, sizing, compensation, short_circuit,
             if r["clause"]:
                 r["clause"] += OPEN_TIE_CLAUSE
     if supply is not None:
-        _not_supplied(rows, supply, trafo)
         rows.append(_switch_row(supply))
+        _not_supplied(rows, supply, trafo)
     return no_pass_without_limit(pd.DataFrame(rows, columns=COLUMNS))
 
 
