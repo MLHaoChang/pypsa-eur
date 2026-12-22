@@ -874,6 +874,31 @@ def test_a_stopped_relaxed_round_of_the_sizing_loop_is_no_round():
     )
 
 
+@pytest.mark.parametrize(
+    "basis, who",
+    [
+        ("full_year", "the full-year solve"),
+        ("library_sizes", "the solve at the library sizes"),
+        ("reduced", "round 3"),
+    ],
+)
+def test_a_stopped_sizing_solve_is_named(basis, who):
+    from services.adequacy.sizing_loop_runner import _label_uc
+    from tests.test_sizing_loop_uc import _config, _inputs
+
+    final = {
+        "round": 3,
+        "basis": basis,
+        "status": "warning",
+        "condition": "time_limit",
+    }
+    out = {"status": "failed", "verdict": "x", "final": final, "iterations": [final]}
+    _label_uc(out, _inputs(), _config())
+    assert out["verdict"].startswith(
+        f"Failed: {who} hit the time limit before it finished, so it has no result."
+    )
+
+
 # ── the search controller and its words ─────────────────────────────────────
 
 
