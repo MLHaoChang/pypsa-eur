@@ -16,10 +16,10 @@ permissions:
   contents: read
   pull-requests: read # dorny/paths-filter lists the changed files
 
-# Cancel any in-progress runs when a new run is triggered. This holds for master
-# too: after several merges in a row, only the last one has a finished run.
+# A new push to a pull request cancels its run in progress. On master every run has
+# a group of its own, so a later merge neither cancels one nor drops one that waits.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.run_id || 'latest' }}
   cancel-in-progress: true
 
 jobs:

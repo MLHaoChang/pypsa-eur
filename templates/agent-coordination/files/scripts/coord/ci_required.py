@@ -15,12 +15,11 @@ must exist; once it has completed, "GUI backend" and "GUI frontend" must exist
 too (a job skipped for lack of changes still has a check run, and the Changes
 job's outputs are not in the check-runs API, so both are always required).
 
-The backend suite must have run, not only have a green name: "GUI backend" counts
-with every "GUI backend shard i/N" and the QA job beside it, none of them skipped.
-Before #3067 the check went green with all of them skipped (#3038 broke master
-that way), and such a head may still be open. When no file in the backend filter
-changed, the check says so in its name (``NOT_NEEDED``), and that alone is
-accepted. Whether a check that did run failed is for the caller to report.
+The backend tests must have run, not only have a green name. On a full run, "GUI
+backend" counts with every "GUI backend shard i/N" and the QA job beside it, none of
+them skipped. On a PR that is not a batch, "GUI backend (affected tests only)" stands in
+for them: enough to join a batch, never enough to merge (batch_check.py asks for the
+full run). Whether a check that did run failed is for the caller to report.
 
     python3 scripts/coord/ci_required.py < runs.tsv
 """
@@ -30,15 +29,13 @@ import sys
 
 CHANGES = "Changes"
 AFTER_CHANGES = ("GUI backend", "GUI frontend")
-NOT_NEEDED = "GUI backend (not run: no file in its filter changed)"  # test.yaml's name
+AFFECTED_ONLY = "GUI backend (affected tests only)"  # test.yaml's name
 BACKEND_QA = "GUI backend pilot gate and QA drivers"
 SHARD = re.compile(r"GUI backend shard (\d+)/(\d+)")
 
 
 def backend_missing(ran):
-    """``ran``: names of the checks that were not skipped. The backend checks not in it."""
-    if NOT_NEEDED in ran:
-        return []
+    """The checks of a full backend run that are not among the names in ``ran``."""
     totals = {int(m[2]) for n in ran if (m := SHARD.fullmatch(n))}
     shards = [f"GUI backend shard {i}/{n}" for n in totals for i in range(1, n + 1)]
     need = ["GUI backend", *(sorted(shards) or ["GUI backend shards"]), BACKEND_QA]
@@ -55,7 +52,13 @@ def missing(runs):
         return [CHANGES]
     if by_name[CHANGES][0] != "completed":
         return list(AFTER_CHANGES)
-    out = backend_missing({r[2] for r in runs if r[1] != "skipped"})
+    ran = {r[2] for r in runs if r[1] != "skipped"}
+    if AFFECTED_ONLY in ran:
+        out = []
+    elif "GUI backend" in ran:
+        out = backend_missing(ran)
+    else:
+        out = ["GUI backend"]
     return out if "GUI frontend" in by_name else [*out, "GUI frontend"]
 
 

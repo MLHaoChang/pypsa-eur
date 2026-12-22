@@ -35,7 +35,7 @@ Requirements only; the reasons are in the review thread.
 
 Roll-out: this PR lands as the live batch of one, and its member PR is the live refused member. Its gate files are checked by hand for the GK OK, because master's premerge does not ask for one yet.
 
-Note: master pushes share one concurrency group that cancels the run in progress, so "master stays full" holds only for the last merge in a row. Say so in the docs, or stop cancelling on master.
+- **B10** (added later, decided by the coordinator). A later merge never cancels a Test run on master, whether that run is in progress or still waiting. Each master run gets its own concurrency group; pull requests keep cancelling their old run. Test: pin the concurrency block for master and PR runs. After the merge, show two merges close together whose master runs both finish.
 
 ## Security conditions
 

@@ -1,0 +1,386 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+
+"""``premerge.sh`` with ``batch_check.py`` on a batch PR, against real git repositories."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[1]
+REPO = "MLHaoChang/pypsa-eur"
+BATCH = 20
+SUITE = [
+    "GUI backend",
+    *(f"GUI backend shard {i}/8" for i in range(1, 9)),
+    "GUI backend pilot gate and QA drivers",
+    "GUI owner journeys (browser)",
+    "GUI template journeys (browser)",
+]
+
+pytestmark = pytest.mark.skipif(
+    any(shutil.which(tool) is None for tool in ("bash", "git", "jq")),
+    reason="needs bash, git and jq",
+)
+
+# Answers `gh api <path> [--paginate] [--jq <filter>]` from api.json.
+FAKE_GH = f"""#!{sys.executable}
+import json, re, subprocess, sys
+from pathlib import Path
+args = [a for a in sys.argv[2:] if a != "--paginate"]
+path = args[0].removeprefix("repos/{REPO}/")
+page = re.search(r"[?&]page=(\\d+)", path)
+path = re.sub(r"[?&](per_page|page)=\\d+", "", path)
+data = json.loads((Path(__file__).parent / "api.json").read_text())
+if path not in data:
+    sys.exit(f"no such path: {{path}}")
+answer = data[path]
+if page and page[1] != "1":
+    answer = [] if isinstance(answer, list) else {{k: [] for k in answer}}
+text = json.dumps(answer)
+if "--jq" in args:
+    jq = ["jq", "-rc", args[args.index("--jq") + 1]]
+    text = subprocess.run(jq, input=text, text=True, capture_output=True, check=True).stdout
+sys.stdout.write(text)
+"""
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+class Hub:
+    """A repository with PRs, and GitHub's answers about them."""
+
+    def __init__(self, tmp_path):
+        self.remote, self.clone = tmp_path / "remote", tmp_path / "clone"
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        (self.bin / "gh").write_text(FAKE_GH)
+        (self.bin / "gh").chmod(0o755)
+        self.api = {}
+        self.remote.mkdir()
+        git(self.remote, "init", "-q", "-b", "master")
+        git(self.remote, "config", "user.email", "t@example.com")
+        git(self.remote, "config", "user.name", "t")
+        shutil.copytree(
+            ROOT / "scripts/coord",
+            self.remote / "scripts/coord",
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        self.commit({"a.txt": "a\n", "b.txt": "b\n"})
+        git(tmp_path, "clone", "-q", str(self.remote), str(self.clone))
+
+    def commit(self, files, msg="change"):
+        for name, text in files.items():
+            path = self.remote / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        git(self.remote, "add", "-A")
+        git(self.remote, "commit", "-q", "--allow-empty", "-m", msg)
+        return git(self.remote, "rev-parse", "HEAD")
+
+    def pull(self, number, branch, sha, repo=REPO, comments=(), base="master"):
+        """Open PR ``number``, or move it to ``sha``."""
+        git(self.remote, "update-ref", f"refs/pull/{number}/head", sha)
+        pr = {
+            "number": number,
+            "state": "open",
+            "body": "Session: session_x",
+            "head": {"ref": branch, "sha": sha, "repo": {"full_name": repo}},
+            "base": {"ref": base},
+        }
+        self.api[f"pulls/{number}"] = pr
+        self.api.setdefault(f"commits/{sha}/pulls", []).append(pr)
+        self.comments(number, *comments)
+        return sha
+
+    def comments(self, number, *bodies, login="MLHaoChang"):
+        self.api[f"issues/{number}/comments"] = [
+            {"user": {"login": login}, "body": b} for b in bodies
+        ]
+
+    def member(self, number, files, ok=("GK",), **kwargs):
+        """A member PR from master, with an OK on its head from each of ``ok``."""
+        git(self.remote, "checkout", "-q", "-B", f"claude/pr-{number}", "master")
+        sha = self.commit(files)
+        git(self.remote, "checkout", "-q", "master")
+        notes = [f"{who} OK @{sha}: checked" for who in ok]
+        return self.pull(number, f"claude/pr-{number}", sha, comments=notes, **kwargs)
+
+    def batch(self, *merge, branch="claude/batch-x", repo=REPO):
+        """Merge the commits into the batch branch and open its PR, fully tested."""
+        git(self.remote, "checkout", "-q", "-B", branch, "master")
+        for sha in merge:
+            git(self.remote, "merge", "-q", "--no-ff", "--no-edit", sha)
+        return self.publish_batch(branch, repo)
+
+    def publish_batch(self, branch="claude/batch-x", repo=REPO):
+        head = git(self.remote, "rev-parse", "HEAD")
+        git(self.remote, "checkout", "-q", "master")
+        self.pull(BATCH, branch, head, repo=repo)
+        self.api[f"commits/{head}/check-runs"] = {"check_runs": []}
+        self.api[f"actions/runs?head_sha={head}"] = {"workflow_runs": []}
+        self.test_run(head, 100, branch=branch, repo=repo)
+        return head
+
+    def test_run(
+        self, head, run_id, jobs=None, branch="claude/batch-x", repo=REPO, **run
+    ):
+        """A run of the Test workflow on ``head``; ``jobs`` maps names to conclusions."""
+        jobs = {"Changes": "success", "GUI frontend": "success"} | (
+            dict.fromkeys(SUITE, "success") if jobs is None else jobs
+        )
+        rows = [
+            {"id": i, "name": n, "status": "completed", "conclusion": c}
+            for i, (n, c) in enumerate(jobs.items())
+        ]
+        self.api[f"commits/{head}/check-runs"]["check_runs"] += rows
+        self.api[f"actions/runs/{run_id}/jobs?filter=latest"] = {"jobs": rows}
+        self.api[f"actions/runs?head_sha={head}"]["workflow_runs"].append(
+            {
+                "id": run_id,
+                "run_number": run_id,
+                "run_attempt": 1,
+                "name": "Test",
+                "path": ".github/workflows/test.yaml",
+                "event": "pull_request",
+                "status": "completed",
+                "conclusion": "success",
+                "head_branch": branch,
+                "head_repository": {"full_name": repo},
+            }
+            | run
+        )
+
+    def replace_run(self, head, jobs=None, **run):
+        self.api[f"commits/{head}/check-runs"]["check_runs"].clear()
+        self.api[f"actions/runs?head_sha={head}"]["workflow_runs"].clear()
+        self.test_run(head, 100, jobs, **run)
+
+    def premerge(self, number=BATCH, **env):
+        (self.bin / "api.json").write_text(json.dumps(self.api))
+        git(self.clone, "pull", "-q")
+        return subprocess.run(
+            ["bash", "scripts/coord/premerge.sh", str(number)],
+            cwd=self.clone,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", **env},
+        )
+
+    def blocked(self, why, **env):
+        res = self.premerge(**env)
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert "RESULT: blocked" in res.stdout
+        assert why in res.stdout, res.stdout + res.stderr
+
+
+@pytest.fixture
+def hub(tmp_path):
+    return Hub(tmp_path)
+
+
+def test_a_batch_of_reviewed_members_can_be_merged_by_its_exact_head(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    two = hub.member(2, {"docs/x.md": "x\n"}, ok=())
+    head = hub.batch(one, two)
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"RESULT: ok to merge {head}" in res.stdout
+    assert f"-f merge_method=merge -f sha={head}" in res.stdout
+    assert f"merges #1 @{one}" in res.stdout
+    assert f"merges #2 @{two}" in res.stdout
+
+
+def test_a_batch_may_merge_master(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    old = git(hub.remote, "rev-parse", "master")
+    hub.commit({"b.txt": "b2\n"})
+    git(hub.remote, "checkout", "-q", "-B", "claude/batch-x", old)
+    git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", one)
+    git(hub.remote, "merge", "-q", "--no-ff", "--no-edit", "master")
+    hub.publish_batch()
+    res = hub.premerge()
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_a_member_alone_is_only_ready_for_a_batch(hub):
+    sha = hub.member(1, {"pypsa-gui/frontend/src/A.tsx": "a\n"}, ok=("UX",))
+    # A frontend change: its browser journeys run in the batch.
+    checks = {"Changes": "success", "GUI frontend": "success"}
+    checks |= dict.fromkeys(SUITE[1:], "skipped")
+    checks["GUI backend (affected tests only)"] = "success"
+    hub.api[f"commits/{sha}/check-runs"] = {"check_runs": []}
+    hub.api[f"actions/runs?head_sha={sha}"] = {"workflow_runs": []}
+    hub.test_run(sha, 90, checks, branch="claude/pr-1")
+    res = hub.premerge(1)
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert f"RESULT: ready for batch {sha} (not mergeable alone)" in res.stdout
+    assert "ok to merge" not in res.stdout
+    # The same checks do not carry a batch either.
+    head = hub.batch(sha)
+    hub.replace_run(head, checks)
+    hub.blocked("BLOCKS: GUI owner journeys (browser) did not run and pass")
+
+
+@pytest.mark.parametrize(
+    "branch, repo",
+    [
+        ("claude/batch-x", "someone/pypsa-eur"),
+        ("claude/batchx", REPO),
+        ("claude/x-batch-1", REPO),
+        ("x/claude/batch-1", REPO),
+        ("Claude/Batch-1", REPO),
+    ],
+)
+def test_only_a_batch_branch_of_this_repository_is_a_batch(hub, branch, repo):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one, branch=branch, repo=repo)
+    hub.api[f"pulls/{BATCH}"]["body"] = "claude/batch-x ok to merge"
+    res = hub.premerge(PREMERGE_WAIVE="GK: fixture")
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert "ok to merge" not in res.stdout
+
+
+def test_a_direct_commit_blocks(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    git(hub.remote, "checkout", "-q", "claude/batch-x")
+    hub.commit({"gridspine/x.py": "y\n"})
+    hub.publish_batch()
+    hub.blocked("is a direct commit")
+
+
+@pytest.mark.parametrize("conflict", [True, False])
+def test_a_merge_changed_by_hand_blocks(hub, conflict):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    two = hub.member(2, {"gridspine/x.py" if conflict else "c.txt": "y\n"})
+    hub.batch(one)
+    git(hub.remote, "checkout", "-q", "claude/batch-x")
+    subprocess.run(["git", "merge", "-q", "--no-commit", two], cwd=hub.remote)
+    hub.commit({"gridspine/x.py": "by hand\n"}, "merge")
+    assert len(git(hub.remote, "log", "-1", "--format=%P").split()) == 2
+    hub.publish_batch()
+    hub.blocked("is not a clean merge")
+
+
+def test_a_member_whose_head_moved_blocks(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    hub.member(1, {"gridspine/x.py": "z\n"})
+    hub.blocked(f"merges {one}, which is the current head of 0 open PRs")
+
+
+@pytest.mark.parametrize("change", ["closed", "other base", "no PR"])
+def test_a_merged_branch_without_an_open_pr_against_master_blocks(hub, change):
+    one = hub.member(1, {"gridspine/x.py": "x\n"})
+    hub.batch(one)
+    if change == "closed":
+        hub.api["pulls/1"]["state"] = "closed"
+    elif change == "other base":
+        hub.api["pulls/1"]["base"]["ref"] = "claude/other"
+    else:
+        hub.api[f"commits/{one}/pulls"] = []
+    hub.blocked("which is the current head of 0 open PRs")
+
+
+def test_an_empty_batch_blocks(hub):
+    git(hub.remote, "checkout", "-q", "-B", "claude/batch-x", "master")
+    hub.publish_batch()
+    hub.blocked("the batch holds no member PR")
+
+
+def test_a_member_s_reviews_are_judged_by_its_own_files(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"}, ok=("UX",))
+    hub.batch(one)
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(1, f"GK OK @{one}: checked", login="someone")
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(1, f"GK OK @{one}: checked", f"SECURITY NOT OK @{one}: no")
+    hub.blocked("BLOCKS: #1 is not fully reviewed")
+    hub.comments(
+        1,
+        f"GK OK @{one}: checked",
+        f"SECURITY NOT OK @{one}: no",
+        f"SECURITY OK @{one}: yes",
+    )
+    assert hub.premerge().returncode == 0
+
+
+def test_a_not_ok_on_the_batch_pr_blocks(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    hub.comments(BATCH, f"GK NOT OK @{head}: no")
+    hub.blocked("GK NOT OK")
+
+
+def test_a_waiver_names_its_member(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"}, ok=())
+    two = hub.member(2, {"gridspine/y.py": "x\n"}, ok=())
+    hub.batch(one, two)
+    hub.blocked("does not name a member", PREMERGE_WAIVE="GK: owner said so")
+    hub.blocked("does not name a member", PREMERGE_WAIVE="#3 GK: owner said so")
+    hub.blocked("#2 is not fully reviewed", PREMERGE_WAIVE="#1 GK: owner said so")
+    res = hub.premerge(PREMERGE_WAIVE="#1 GK: owner said so; #2 GK: and so")
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "WAIVED: owner said so" in res.stdout
+
+
+def test_a_member_from_a_fork_needs_the_merge_lead_to_name_it(hub):
+    one = hub.member(1, {"gridspine/x.py": "x\n"}, repo="someone/pypsa-eur")
+    hub.batch(one)
+    hub.blocked("#1 is from a fork")
+    hub.blocked("#1 is from a fork", PREMERGE_ALLOW_FORK="11")
+    assert hub.premerge(PREMERGE_ALLOW_FORK="1").returncode == 0
+
+
+@pytest.mark.parametrize("name", SUITE)
+@pytest.mark.parametrize("conclusion", ["skipped", "cancelled", None])
+def test_every_job_of_the_full_run_must_have_passed(hub, name, conclusion):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    jobs = dict.fromkeys(SUITE, "success")
+    if conclusion:
+        jobs[name] = conclusion
+    else:
+        del jobs[name]
+    hub.replace_run(head, jobs)
+    hub.blocked(f"BLOCKS: {name} did not run and pass")
+
+
+def test_the_evidence_comes_from_one_pull_request_run_of_the_batch(hub):
+    head = hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    manual = dict.fromkeys(SUITE[1:], "success") | {
+        "GUI backend (manual run)": "success"
+    }
+    hub.replace_run(head, manual, event="workflow_dispatch")
+    hub.blocked("no pull_request run of the Test workflow on this head")
+    # A second PR's run on the same commit.
+    hub.replace_run(head, branch="claude/other")
+    hub.blocked("no pull_request run of the Test workflow on this head")
+    # A mix: the PR's own run lacks its shards, the manual run has them.
+    hub.replace_run(head, dict.fromkeys([SUITE[0], *SUITE[-3:]], "success"))
+    hub.test_run(head, 101, manual, event="workflow_dispatch")
+    hub.blocked("BLOCKS: GUI backend shards did not run and pass")
+    # A newer run of the PR counts, not an older green one.
+    hub.replace_run(head)
+    hub.test_run(head, 102, dict.fromkeys(SUITE, "skipped"))
+    hub.blocked("BLOCKS: GUI backend did not run and pass")
+    hub.replace_run(head, status="in_progress")
+    hub.blocked("run 100 has not completed")
+
+
+@pytest.mark.parametrize("where", ["changed", "added"])
+def test_it_runs_only_from_master_s_scripts(hub, where):
+    hub.batch(hub.member(1, {"gridspine/x.py": "x\n"}))
+    name = "ci_required.py" if where == "changed" else "extra.py"
+    with (hub.clone / "scripts/coord" / name).open("a") as fh:
+        fh.write("\n")
+    hub.blocked("run this from a clean checkout of current master")

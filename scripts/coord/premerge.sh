@@ -7,6 +7,12 @@
 # .claude/skills/steward/SKILL.md for when to run it.
 #
 #   scripts/coord/premerge.sh <pr-number>
+#   scripts/coord/premerge.sh --verdicts <pr-number>   # its reviews only
+#
+# Only a batch PR (branch claude/batch-*, see batch_check.py) can be merged: exit 0,
+# "ok to merge". Any other PR gets at most exit 3, "ready for batch": only its affected
+# backend tests ran, so it is not mergeable alone (owner decision CI-FULL-1).
+# Run it from a clean checkout of current master, never from the PR's own branch.
 #
 # This is the whole merge gate: one command, nothing checked by hand. It exits
 # non-zero on a conflict, a code-file overlap with master, a failing semantic
@@ -26,7 +32,11 @@
 #   PREMERGE_MAIN_WORKFLOW  workflow that must have a run on the head
 #                    (default: Test; empty skips that check)
 #   PREMERGE_WAIVE   "GK: <reason>" and/or "UX: <reason>" (";"-separated) to
-#                    waive a required review; the waiver is printed
+#                    waive a required review; the waiver is printed. On a batch
+#                    each one names its member: "#<pr> GK: <reason>". The OKs a
+#                    gate file needs cannot be waived
+#   PREMERGE_ALLOW_FORK  member PRs from a fork that a batch may hold
+#   PREMERGE_EXPECT_HEAD  block unless this is the PR's head
 #   PREMERGE_REPO    GitHub repo whose check runs are read
 #                    (default: MLHaoChang/pypsa-eur)
 #   PREMERGE_REVIEWER_LOGINS  GitHub logins whose verdict comments count,
@@ -42,7 +52,9 @@
 
 set -euo pipefail
 
-usage() { echo "usage: $0 <pr-number>" >&2; exit 2; }
+usage() { echo "usage: $0 [--verdicts] <pr-number>" >&2; exit 2; }
+only_verdicts=0
+if [[ ${1:-} == --verdicts ]]; then only_verdicts=1; shift; fi
 [[ $# -eq 1 && $1 =~ ^[0-9]+$ ]] || usage
 pr=$1
 remote=${PREMERGE_REMOTE:-origin}
@@ -137,6 +149,25 @@ echo "behind:     $behind merge(s) on $base_branch since merge-base"
 
 fail=0
 reasons=()  # why the PR is blocked; appended to the RESULT line
+if [[ -n ${PREMERGE_EXPECT_HEAD:-} && $PREMERGE_EXPECT_HEAD != "$head" ]]; then
+  echo "expected head $PREMERGE_EXPECT_HEAD"
+  fail=1
+  reasons+=("the head is not the expected one")
+fi
+# --no-renames: a file moved out of a reviewed folder must count as changed there.
+changed=$(git -c core.quotePath=false diff --name-only --no-renames "$mbase" "$head")
+
+kind=member
+if ((!only_verdicts)); then # everything up to the reviewer verdicts
+echo
+echo "== kind"
+if kind=$(python3 "$script_dir/batch_check.py" --kind "$pr" 2>/dev/null); then
+  echo "$kind"
+else
+  echo "not read"
+  fail=1
+  reasons+=("batch or member: not read")
+fi
 
 echo
 echo "== conflicts"
@@ -187,7 +218,6 @@ fi
 
 echo
 echo "== semantic tests"
-changed=$(git diff --name-only "$mbase" "$head")
 sem_ok=0 inv_ok=0 reg_ok=0
 tests_to_run=("${semantic_tests[@]}")
 need_sem=0 need_vt=0
@@ -354,7 +384,6 @@ echo
 echo "== template sync"
 # The live coordination files and templates/agent-coordination/ change
 # together; see that folder's README.md, "Keeping it current".
-changed=${changed:-$(git diff --name-only "$mbase" "$head")}
 live=$(grep -E "$template_live_re" <<<"$changed" || true)
 if [[ -z $live ]]; then
   echo "not needed (no live coordination file changed)"
@@ -382,11 +411,13 @@ if sid=$(command -v gh >/dev/null && gh api "repos/$gh_repo/pulls/$pr" --jq .bod
 else
   echo "no 'Session: <id>' line in the PR body: ask the PR's session to add it"
 fi
+fi # only_verdicts
 
 echo
 echo "== reviewer verdicts"
-# The gatekeeper (GK) and UX reviewer post "GK OK @<sha>: ..." / "GK NOT OK @<sha>: ..."
-# (and UX) as PR comments. A NOT OK newer than the reviewer's last OK blocks.
+# The gatekeeper (GK), UX and SECURITY reviewers post "GK OK @<sha>: ..." /
+# "GK NOT OK @<sha>: ..." (and UX, SECURITY) as PR comments. A NOT OK newer than
+# the reviewer's last OK blocks.
 # An OK carries to the head when every commit after it is a clean merge of
 # $base_branch, or when its tree merged with the current $base_branch equals
 # the head tree, or when every other commit after it changes no file in that
@@ -394,21 +425,30 @@ echo "== reviewer verdicts"
 #
 # Required reviews (owner decision STRUCTURE-1): a missing or stale OK blocks
 # when the PR's own files need that reviewer. GK is needed for non-test code
-# under gridspine/, pypsa-gui/backend/ or scripts/ (other than scripts/coord/);
-# UX for non-test files under pypsa-gui/frontend/src/. Anything else (docs,
-# .scratch, tests only) needs neither. PREMERGE_WAIVE="GK: <reason>" (or UX,
-# or "GK: ...; UX: ...") waives one, and the waiver is printed.
+# under gridspine/, pypsa-gui/backend/ or scripts/; UX for non-test files under
+# pypsa-gui/frontend/src/. Anything else (docs, .scratch, tests only) needs
+# neither. PREMERGE_WAIVE="GK: <reason>" (or UX, or "GK: ...; UX: ...") waives
+# one, and the waiver is printed.
+#
+# Gate files (owner decision GATE-FILES-1; the list is in gate_files.py) need a GK
+# and a SECURITY OK on the exact head: test files among them too, no carrying over
+# and no waiver.
+#
+# A batch PR needs no OK of its own: batch_check.py checks that all its files come
+# from fully reviewed member PRs. A NOT OK on the batch PR still blocks.
 gk_gated() { # file names on stdin -> those that need the GK
-  grep -E '^(gridspine/|pypsa-gui/backend/|scripts/)' \
-    | grep -vE '^scripts/coord/|(^|/)tests?/|(^|/)test_[^/]*$|_test\.py$|conftest\.py$' || true
+  grep -E '^"?(gridspine/|pypsa-gui/backend/|scripts/)' \
+    | grep -vE '(^|/)tests?/|(^|/)test_[^/]*$|_test\.py"?$|conftest\.py"?$' || true
 }
 ux_gated() { # file names on stdin -> those that need the UX reviewer
-  grep -E '^pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
+  grep -E '^"?pypsa-gui/frontend/src/' | grep -vE '\.test\.(ts|tsx)$|(^|/)__tests__/|\.tmp\.tsx$' || true
 }
-needs_gk=$(gk_gated <<<"$changed" | sed -n 1p)
-needs_ux=$(ux_gated <<<"$changed" | sed -n 1p)
+gate=$(python3 "$script_dir/gate_files.py" "$mbase" "$head" | sed -n 1p)
+declare -A need=([GK]=${gate:-$(gk_gated <<<"$changed" | sed -n 1p)}
+  [UX]=$(ux_gated <<<"$changed" | sed -n 1p) [SECURITY]=$gate)
 waive=${PREMERGE_WAIVE:-}
-declare -A ok_held=([GK]=0 [UX]=0)
+if [[ $kind == batch ]]; then need=([GK]= [UX]= [SECURITY]=); gate=; waive=; fi
+declare -A ok_held=([GK]=0 [UX]=0 [SECURITY]=0)
 carry_why=
 verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at <sha> still holds for the head
   local x=$1 who=$2 c p1 p2 extra mt ok=1 gated
@@ -421,8 +461,8 @@ verdict_carries() { # verdict_carries <full-sha> <GK|UX>: succeeds when an OK at
     while read -r c p1 p2 extra; do
       if [[ -z $p2 ]]; then # a non-merge commit: only pass 2 lets it stay
         [[ $pass == ungated && -n $p1 ]] || { ok=0; break; }
-        if [[ $who == GK ]]; then gated=$(git diff-tree --no-commit-id --name-only -r "$c" | gk_gated | sed -n 1p)
-        else gated=$(git diff-tree --no-commit-id --name-only -r "$c" | ux_gated | sed -n 1p); fi
+        if [[ $who == GK ]]; then gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | gk_gated | sed -n 1p)
+        else gated=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only --no-renames -r "$c" | ux_gated | sed -n 1p); fi
         [[ -z $gated ]] || { ok=0; break; }
       # A clean master merge: two parents, the second already in master, and a
       # tree equal to merge-tree of the two parents.
@@ -445,7 +485,7 @@ if verdicts=$(command -v gh >/dev/null &&
   gh api "repos/$gh_repo/issues/$pr/comments" --paginate \
     --jq '.[] | {login: .user.login, body: .body}' \
     | PREMERGE_REVIEWER_LOGINS="${PREMERGE_REVIEWER_LOGINS-${gh_repo%%/*}}" python3 "$(dirname "$0")/verdicts.py"); then
-  for who in GK UX; do
+  for who in GK UX SECURITY; do
     mine=$(awk -F'\t' -v w="$who" '$1 == w' <<<"$verdicts")
     if [[ -z $mine ]]; then
       echo "$who: no verdict posted (blocks only when required below)"
@@ -467,6 +507,8 @@ if verdicts=$(command -v gh >/dev/null &&
     elif [[ $full == "$head" ]]; then
       echo "$who OK @$full: current"
       ((last_no > last_ok)) || ok_held[$who]=1
+    elif [[ -n $gate && $who != UX ]]; then
+      echo "$who OK @$full: stale: $gate needs the OK on the exact head"
     elif verdict_carries "$full" "$who"; then
       echo "$who OK @$full: carries ($carry_why)"
       ((last_no > last_ok)) || ok_held[$who]=1
@@ -475,15 +517,15 @@ if verdicts=$(command -v gh >/dev/null &&
       echo "$who OK @$full: stale: changed since: ${files:-unreadable}"
     fi
   done
-  for who in GK UX; do
-    if [[ $who == GK ]]; then need=$needs_gk; else need=$needs_ux; fi
-    [[ -n $need ]] || continue
+  for who in GK UX SECURITY; do
+    file=${need[$who]}
+    [[ -n $file ]] || continue
     if ((ok_held[$who])); then
-      echo "$who required (e.g. $need): held"
-    elif [[ $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
-      echo "$who required (e.g. $need): WAIVED: ${BASH_REMATCH[2]}"
+      echo "$who required (e.g. $file): held"
+    elif [[ ! ( -n $gate && $who != UX ) && $waive =~ (^|;)[[:space:]]*$who:[[:space:]]*([^;]+) ]]; then
+      echo "$who required (e.g. $file): WAIVED: ${BASH_REMATCH[2]}"
     else
-      echo "$who required (e.g. $need): no current or carried $who OK: blocks"
+      echo "$who required (e.g. $file): no current or carried $who OK: blocks"
       fail=1
       reasons+=("$who OK missing")
     fi
@@ -496,10 +538,23 @@ fi
 
 # A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
 # Missing is reported, not blocking.
-if [[ -n ${needs_gk:-} ]]; then
+if ((!only_verdicts)) && [[ -n ${need[GK]} ]]; then
   if ! command -v gh >/dev/null ||
     ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
     echo "mutants: none reported"
+  fi
+fi
+
+if ((only_verdicts)); then
+  if ((fail)); then echo "reviews: blocked"; else echo "reviews: complete"; fi
+  exit "$fail"
+fi
+
+if [[ $kind == batch ]]; then
+  echo
+  if ! PREMERGE_EXPECT_HEAD=$head python3 "$script_dir/batch_check.py" "$pr"; then
+    fail=1
+    reasons+=("batch check")
   fi
 fi
 
@@ -590,7 +645,11 @@ fi
 echo
 if ((fail)); then
   echo "RESULT: blocked ($(IFS=';'; echo "${reasons[*]}" | sed 's/;/; /g'))"
+elif [[ $kind != batch ]]; then
+  echo "RESULT: ready for batch $head (not mergeable alone)"
+  exit 3
 else
   echo "RESULT: ok to merge $head"
+  echo "merge with: gh api -X PUT repos/$gh_repo/pulls/$pr/merge -f merge_method=merge -f sha=$head"
 fi
 exit "$fail"

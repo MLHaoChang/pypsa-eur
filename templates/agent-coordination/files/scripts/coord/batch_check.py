@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+
+"""
+Check a batch PR: reviewed PRs merged together, tested once by the full suite.
+
+    python3 scripts/coord/batch_check.py <batch-pr>          # premerge.sh runs this
+    python3 scripts/coord/batch_check.py --kind <pr>         # prints batch or member
+
+A batch PR's branch starts with ``claude/batch-`` and is in this repository, the rule
+test.yaml uses to run everything. One PR alone is a batch of one. This passes only if:
+
+- every first-parent commit since master is a merge whose tree is git's own clean merge
+  of its two parents, so nothing was added by hand;
+- what each one merges is already in master, or is the current head of exactly one open
+  PR against master (a member) that premerge.sh finds fully reviewed;
+- the batch PR's own latest run of the Test workflow ran every shard, the QA job and
+  both browser journeys, and all passed. A manual run does not count.
+
+Run it from a clean checkout of current master, never from the batch: a PR must not be
+judged by its own version of these scripts. It refuses to run otherwise.
+
+Environment: PREMERGE_REMOTE, PREMERGE_BASE and PREMERGE_REPO as in premerge.sh.
+  PREMERGE_WAIVE       "#<pr> GK: <reason>; #<pr> UX: <reason>": each waiver names its
+                       member PR
+  PREMERGE_ALLOW_FORK  numbers of the member PRs from a fork to accept
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from ci_required import backend_missing  # noqa: E402
+
+REPO = os.environ.get("PREMERGE_REPO", "MLHaoChang/pypsa-eur")
+REMOTE = os.environ.get("PREMERGE_REMOTE", "origin")
+BASE = os.environ.get("PREMERGE_BASE", "master")
+BATCH_PREFIX = "claude/batch-"
+WORKFLOW = ".github/workflows/test.yaml"
+JOURNEYS = ("GUI owner journeys (browser)", "GUI template journeys (browser)")
+WAIVER = re.compile(r"#(\d+)\s+((?:GK|UX):.*\S)")
+
+
+def gh(path):
+    out = subprocess.run(
+        ["gh", "api", f"repos/{REPO}/{path}"], check=True, capture_output=True, text=True
+    )
+    return json.loads(out.stdout)
+
+
+def gh_pages(path, key=None):
+    out, page = [], 1
+    while True:
+        got = gh(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        got = got[key] if key else got
+        out += got
+        if len(got) < 100:
+            return out
+        page += 1
+
+
+def git(*args, check=True):
+    res = subprocess.run(["git", *args], capture_output=True, text=True)
+    if check and res.returncode:
+        raise SystemExit(f"git {' '.join(args)}: {res.stderr.strip()}")
+    return res
+
+
+def in_repo(pr):
+    return ((pr["head"].get("repo") or {}).get("full_name") or "") == REPO
+
+
+def is_batch(pr):
+    return pr["head"]["ref"].startswith(BATCH_PREFIX) and in_repo(pr)
+
+
+def runs_from_master(master):
+    root = Path(git("rev-parse", "--show-toplevel").stdout.strip()).resolve()
+    if HERE != root / "scripts/coord":
+        return False
+    changed = git("diff", "--quiet", master, "--", "scripts/coord", check=False)
+    extra = git("ls-files", "--others", "--", "scripts/coord/*.py").stdout
+    return changed.returncode == 0 and not extra
+
+
+def member_pr(sha):
+    """The open PR against master whose head is ``sha``, or why there is none."""
+    numbers = {
+        p["number"]
+        for p in gh_pages(f"commits/{sha}/pulls")
+        if p["state"] == "open" and p["head"]["sha"] == sha and not is_batch(p)
+    }
+    prs = [gh(f"pulls/{n}") for n in sorted(numbers)]  # as GitHub has them right now
+    prs = [
+        p
+        for p in prs
+        if p["state"] == "open" and p["head"]["sha"] == sha and p["base"]["ref"] == BASE
+    ]
+    if len(prs) != 1:
+        return None, f"is the current head of {len(prs)} open PRs against {BASE}, not 1"
+    return prs[0], None
+
+
+def read_history(head, master):
+    """``(member PRs, problems)`` from the first-parent commits since master."""
+    members, problems = [], []
+    lines = git(
+        "rev-list", "--first-parent", "--reverse", "--parents", f"{master}..{head}"
+    ).stdout.splitlines()
+    for line in lines:
+        commit, *parents = line.split()
+        if len(parents) != 2:
+            problems.append(f"{commit[:10]} is a direct commit, not a merge of a member")
+            continue
+        clean = git("merge-tree", "--write-tree", *parents, check=False)
+        tree = git("rev-parse", f"{commit}^{{tree}}").stdout.strip()
+        if clean.returncode or clean.stdout.split("\n")[0] != tree:
+            problems.append(f"{commit[:10]} is not a clean merge: something was changed by hand")
+            continue
+        if git("merge-base", "--is-ancestor", parents[1], master, check=False).returncode == 0:
+            print(f"  {commit[:10]} merges {BASE}")
+            continue
+        pr, why = member_pr(parents[1])
+        if why:
+            problems.append(f"{commit[:10]} merges {parents[1]}, which {why}")
+            continue
+        print(f"  {commit[:10]} merges #{pr['number']} @{parents[1]}")
+        members.append(pr)
+    if not members and not problems:
+        problems.append("the batch holds no member PR")
+    return members, problems
+
+
+def read_waivers(text, members):
+    """``({member number: its waivers}, problems)``"""
+    out, problems = {}, []
+    for entry in filter(None, (e.strip() for e in text.split(";"))):
+        found = WAIVER.fullmatch(entry)
+        if not found or int(found[1]) not in members:
+            problems.append(f"waiver {entry!r} does not name a member as '#<pr> GK: <reason>'")
+            continue
+        out.setdefault(int(found[1]), []).append(found[2])
+    return {n: "; ".join(entries) for n, entries in out.items()}, problems
+
+
+def reviewed(pr, waiver):
+    """Whether premerge.sh finds the member's reviews complete on this exact head."""
+    env = {**os.environ, "PREMERGE_WAIVE": waiver, "PREMERGE_EXPECT_HEAD": pr["head"]["sha"]}
+    env.pop("PREMERGE_HEAD_REF", None)
+    res = subprocess.run(
+        ["bash", str(HERE / "premerge.sh"), "--verdicts", str(pr["number"])],
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    print("".join(f"  {line}\n" for line in res.stdout.splitlines()), end="")
+    return res.returncode == 0
+
+
+def ci_problems(runs, jobs_of, branch):
+    """What is missing from the batch PR's own latest run of the Test workflow."""
+    own = [
+        r
+        for r in runs
+        if r["event"] == "pull_request"
+        and r["path"].split("@")[0] == WORKFLOW
+        and r["head_branch"] == branch
+        and (r.get("head_repository") or {}).get("full_name") == REPO
+    ]
+    if not own:
+        return ["no pull_request run of the Test workflow on this head"]
+    run = max(own, key=lambda r: r["run_number"])
+    print(f"  run {run['id']}, attempt {run['run_attempt']}")
+    if run["status"] != "completed":
+        return [f"run {run['id']} has not completed"]
+    jobs = jobs_of(run["id"])
+    not_passed = {j["name"] for j in jobs if j["conclusion"] != "success"}
+    passed = {j["name"] for j in jobs} - not_passed
+    missing = backend_missing(passed) + [n for n in JOURNEYS if n not in passed]
+    return [f"{name} did not run and pass" for name in missing]
+
+
+def check(number):
+    git("fetch", "-q", REMOTE, f"+refs/heads/{BASE}:refs/remotes/{REMOTE}/{BASE}")
+    master = git("rev-parse", f"refs/remotes/{REMOTE}/{BASE}").stdout.strip()
+    if not runs_from_master(master):
+        return [f"run this from a clean checkout of current {BASE}"]
+    batch = gh(f"pulls/{number}")
+    head = batch["head"]["sha"]
+    if not is_batch(batch) or batch["state"] != "open" or batch["base"]["ref"] != BASE:
+        return [f"#{number} is not an open batch PR against {BASE}"]
+    if os.environ.get("PREMERGE_EXPECT_HEAD", head) != head:
+        return [f"the head moved to {head} during the check"]
+    git("fetch", "-q", REMOTE, head)
+
+    print("== batch members")
+    members, problems = read_history(head, master)
+    numbers = {pr["number"] for pr in members}
+    waivers, wrong = read_waivers(os.environ.get("PREMERGE_WAIVE", ""), numbers)
+    problems += wrong
+    allowed_forks = os.environ.get("PREMERGE_ALLOW_FORK", "").split()
+    for pr in members:
+        n = pr["number"]
+        print(f"\n== member #{n}")
+        if not in_repo(pr):
+            if str(n) not in allowed_forks:
+                problems.append(f"#{n} is from a fork (PREMERGE_ALLOW_FORK={n} accepts it)")
+            else:
+                print("  from a fork: accepted by PREMERGE_ALLOW_FORK")
+        if not reviewed(pr, waivers.get(n, "")):
+            problems.append(f"#{n} is not fully reviewed")
+
+    print("\n== full test run")
+    problems += ci_problems(
+        gh_pages(f"actions/runs?head_sha={head}", "workflow_runs"),
+        lambda run: gh_pages(f"actions/runs/{run}/jobs?filter=latest", "jobs"),
+        batch["head"]["ref"],
+    )
+    return problems
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "--kind" and argv[1].isdecimal():
+        print("batch" if is_batch(gh(f"pulls/{argv[1]}")) else "member")
+        return 0
+    if len(argv) != 1 or not argv[0].isdecimal():
+        sys.exit(__doc__)
+    problems = check(argv[0])
+    for problem in problems:
+        print(f"BLOCKS: {problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

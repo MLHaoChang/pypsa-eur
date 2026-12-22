@@ -90,8 +90,12 @@ def test_a_failed_or_running_backend_check_is_not_missing(name):
     assert ci.missing(with_row(name, "in_progress", "-")) == []
 
 
-def test_not_needed_stands_in_for_the_backend_suite():
-    assert ci.missing(run("Changes", "GUI frontend", ci.NOT_NEEDED)) == []
+def test_the_affected_tests_stand_in_for_the_suite_on_a_member_pr():
+    assert ci.missing(run("Changes", "GUI frontend", ci.AFFECTED_ONLY)) == []
+    skipped = [("completed", "skipped", ci.AFFECTED_ONLY)]
+    assert ci.missing(run("Changes", "GUI frontend") + skipped) == ["GUI backend"]
+    # Never for a merge: batch_check.py asks backend_missing.
+    assert "GUI backend" in ci.backend_missing({ci.AFFECTED_ONLY})
     unknown = "GUI backend (not run: changes unknown)"
     assert "GUI backend" in ci.missing(run("Changes", "GUI frontend", unknown))
 
