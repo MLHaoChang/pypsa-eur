@@ -1,0 +1,30 @@
+{
+  "_comment": "AA06 A5.2 S6d (GK B (112) E3): when the equipment schedule part reads 'not_run'. Only the service's own no-run answer (equipment_schedule.for_project with no DC Grid study, pinned to the real service by tests/test_aa06_displayed_s6d.py) is not run; any other payload is shown as served.",
+  "cases": [
+    {
+      "name": "no_study_run",
+      "shown": false,
+      "schedule": {"rows": [], "assumptions": [], "missing": ["no DC Grid study has run: run it in Campus electrical"], "stale": false}
+    },
+    {
+      "name": "no_study_run_reworded",
+      "shown": true,
+      "schedule": {"rows": [], "assumptions": [], "missing": ["the DC Grid study has not run"], "stale": false}
+    },
+    {
+      "name": "a_run_with_no_switchgear",
+      "shown": true,
+      "schedule": {"rows": [{"asset": "T1", "kind": "transformer", "rating": 40.0}], "assumptions": [], "missing": [], "stale": false}
+    },
+    {
+      "name": "a_run_with_switchgear",
+      "shown": true,
+      "schedule": {"rows": [{"asset": "SWG-B1", "kind": "switchgear", "rating": 25.0}], "assumptions": [], "missing": [], "stale": false}
+    },
+    {
+      "name": "a_run_with_nothing_sized_out_of_date",
+      "shown": true,
+      "schedule": {"rows": [], "assumptions": [], "missing": [], "stale": true}
+    }
+  ]
+}

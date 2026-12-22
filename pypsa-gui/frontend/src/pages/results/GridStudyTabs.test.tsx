@@ -8,12 +8,15 @@ import { useScorecardOpen } from '../../components/gridReadiness/GridReadinessSc
 import type { CampusState } from '../../api/campusElectrical'
 
 const api = vi.hoisted(() => ({
-  campusState: vi.fn(), gsStatus: vi.fn(), gsCapacity: vi.fn(), gsConnection: vi.fn(),
+  campusState: vi.fn(), gsStatus: vi.fn(), gsCapacity: vi.fn(), gsConnection: vi.fn(), schedule: vi.fn(),
 }))
 vi.mock('../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../api/campusElectrical')>('../../api/campusElectrical')
-  return { ...real, campusApi: { ...real.campusApi, state: api.campusState } }
+  return { ...real, campusApi: { ...real.campusApi, state: api.campusState, equipmentSchedule: api.schedule } }
 })
+// A5.2 S6d: Electrical design reads one bound view, built here from the route mocks.
+vi.mock('../../api/displayedResults', async (orig) =>
+  (await import('../../test/displayedFromRoutes')).displayedFromRoutes(await orig()))
 vi.mock('../../api/gridspine', async () => {
   const real = await vi.importActual<typeof import('../../api/gridspine')>('../../api/gridspine')
   return { ...real, gridspineApi: { ...real.gridspineApi, status: api.gsStatus, capacity: api.gsCapacity, connection: api.gsConnection } }
@@ -41,6 +44,12 @@ const hubState = (results: boolean): CampusState => ({
 }) as unknown as CampusState
 
 const notStudy = () => Object.assign(new Error('x'), { response: { status: 409 } })
+const notHub = () => Object.assign(new Error('x'),
+  { response: { status: 409, data: { detail: { error_kind: 'campus_wrong_project_kind', message: 'Not a hub.' } } } })
+const SCHEDULE = { rows: [{ kind: 'switchgear', kind_label: 'Switchgear', asset: 'IT_BUS switchgear',
+  location: 'IT_BUS (11 kV)', rating: 31.5, unit: 'kA', quantity: 1, governing: 'thermal', source: 'computed',
+  declared_rating: null, declared_unit: null, flag: null, library_id: 'sg', capex_eur: 1 }],
+  assumptions: [], missing: [], stale: false }
 
 function mount(el: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -51,6 +60,7 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'Hub A', activeSlidePanel: null, uiMode: 'expert', fieldDrawer: null } as never)
   Object.values(api).forEach(f => f.mockReset())
   api.gsStatus.mockRejectedValue(notStudy())
+  api.schedule.mockResolvedValue(SCHEDULE)
 })
 afterEach(cleanup)
 
@@ -172,9 +182,98 @@ describe('Electrical design', () => {
   })
 
   it('answers a non-hub project in words', async () => {
-    api.campusState.mockRejectedValue(notStudy())
+    api.campusState.mockRejectedValue(notHub())
     mount(<ElectricalDesignTab />)
     await waitFor(() => expect(screen.getByTestId('campus-tab-state')).toBeTruthy())
+    expect(await screen.findByText('Not available for this project')).toBeTruthy()
     await act(async () => {})
+  })
+})
+
+describe('Electrical design proves what it displayed (A5.2 S6d)', () => {
+  const root = () => document.querySelector<HTMLElement>('[data-result-tab="electrical_design"]')
+
+  it('wears the bound view on its root, with each part shown', async () => {
+    api.campusState.mockResolvedValue(hubState(true))
+    mount(<ElectricalDesignTab />)
+    expect(await screen.findByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    expect(await screen.findByTestId('switchgear-IT_BUS')).toBeTruthy()
+    const b = JSON.parse(root()!.dataset.resultBinding!)
+    expect(b).toMatchObject({ view: 'electrical_design', state_state: 'shown', equipment_schedule_state: 'shown' })
+    expect(screen.getByTestId('switchgear-open-schedule').textContent).toBe('View the equipment schedule \u203a')
+  })
+
+  it('an unreadable campus state says so in its place, never "Not run yet", and keeps the schedule', async () => {
+    api.campusState.mockRejectedValue(new Error('disk'))
+    mount(<ElectricalDesignTab />)
+    const line = await screen.findByTestId('campus-tab-unreadable')
+    expect(line.textContent).toContain('The electrical design could not be read. Try again in a moment.')
+    expect(screen.queryByText('Not run yet')).toBeNull()
+    // No campus state read: never shown as a current run (no "latest run" line, no banner either way).
+    expect(screen.queryByTestId('campus-tab-from')).toBeNull()
+    expect(screen.queryByTestId('campus-results-stale')).toBeNull()
+    expect(screen.getByTestId('switchgear-IT_BUS')).toBeTruthy()
+    expect(JSON.parse(root()!.dataset.resultBinding!).state_state).toBe('unreadable')
+  })
+
+  it('an unreadable schedule says so under the switchgear heading, never an empty table, and keeps the rest', async () => {
+    api.campusState.mockResolvedValue(hubState(true))
+    api.schedule.mockRejectedValue(new Error('disk'))
+    mount(<ElectricalDesignTab />)
+    const line = await screen.findByTestId('switchgear-unreadable')
+    expect(line.textContent).toContain('The equipment schedule could not be read. Try again in a moment.')
+    expect(screen.queryByTestId('switchgear-chosen-none')).toBeNull()
+    expect(screen.getByTestId('trafo-GRID_IMPORT')).toBeTruthy()
+    expect(screen.getByTestId('switchgear-open-schedule')).toBeTruthy()
+  })
+
+  it('both parts unreadable: the tab still renders, each part in its own words', async () => {
+    api.campusState.mockRejectedValue(new Error('disk'))
+    api.schedule.mockRejectedValue(new Error('disk'))
+    mount(<ElectricalDesignTab />)
+    expect(await screen.findByTestId('campus-tab-unreadable')).toBeTruthy()
+    expect(screen.getByTestId('switchgear-unreadable')).toBeTruthy()
+    expect(screen.queryByText('Not run yet')).toBeNull()
+  })
+
+  it('a campus state not run is the gate, whatever the schedule says', async () => {
+    api.campusState.mockResolvedValue(hubState(false))
+    mount(<ElectricalDesignTab />)
+    expect(await screen.findByText('Not run yet')).toBeTruthy()
+    expect(screen.queryByTestId('switchgear-chosen')).toBeNull()
+    expect(root()).toBeNull()
+  })
+
+  it('the stale banner keeps its words from the bound state', async () => {
+    api.campusState.mockResolvedValue({ ...hubState(true), stale: true })
+    mount(<ElectricalDesignTab />)
+    expect((await screen.findByTestId('campus-results-stale')).textContent)
+      .toContain('The campus file or the project has changed since this run.')
+  })
+
+  it('a campus run that moved while read is said as it is, not as another project kind', async () => {
+    api.campusState.mockResolvedValue(hubState(true))
+    const { displayedResultsApi } = await import('../../api/displayedResults')
+    const spy = vi.spyOn(displayedResultsApi, 'electricalDesign').mockRejectedValue(Object.assign(new Error('moved'), {
+      response: { status: 409, data: { detail: { error_kind: 'electrical_design_run_changed',
+        message: 'The campus study changed while Electrical design was read. Read it again.' } } } }))
+    mount(<ElectricalDesignTab />)
+    await waitFor(() => expect(screen.getByTestId('campus-tab-state').textContent).toContain('Read it again'))
+    expect(screen.queryByText('Not available for this project')).toBeNull()
+    spy.mockRestore()
+  })
+
+  it('keeps polling the bound view while a campus run is going', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.campusState.mockResolvedValue({ ...hubState(true), run_in_progress: true })
+      mount(<ElectricalDesignTab />)
+      await screen.findByTestId('campus-run-pending')
+      const reads = api.campusState.mock.calls.length
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
+      await waitFor(() => expect(api.campusState.mock.calls.length).toBeGreaterThan(reads))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
