@@ -112,3 +112,27 @@ W5f. If other code pairs 06 and 07 by index (you say the inherited code did), ch
 
 - W5e: neither the 06 nor the 07 manifest holds an investment period. Both runs' windows lie on the first phase's year (`dc_load_profile._basis_snapshots`), whatever periods the network has, so the full time stamp is the whole key and there is no period to match. A test pairs the windows of a project whose saved network has two periods. An hour that either run holds twice is refused by name, so a run that ever held one hour per period could not be paired by accident.
 - W5f: `load_smoothing_view` on master pairs the two runs by index. It is filed with its figures as issue 86.
+
+### GK A (74) change to the PR-2 plan: no averaging, 2026-12-22 (verbatim)
+
+GK A (74): your approved DC 50 PR-2 plan changes in one point, agreed with the coordinator. Please build it while you wait for #3062, and record this message verbatim under ## Comments in issue 50.
+
+**Why:** the owner's rule ACCURACY-FIRST-1 allows a simplification only when the data is missing or the computation would exceed the limit. Averaging a load window has neither reason: the samples exist, and I measured 0.9 s and 11 MB to write a full hour at 0.02 s (180,000 samples).
+
+**The change:** every window is written sample for sample, at the resolution of its source, whatever its length.
+
+**What it replaces**
+- **W1, all of it:** no block mean, no `window-<i>-focus.csv`, no centring on the focus window. `MAX_SAMPLES`, `MAX_BLOCK` and the refusal of a window that cannot be averaged go too. In `windows.csv` the columns that only described the averaging go: `focus_file`, the three `focus_file_...` columns, `block_samples`, `source_resolution_s` and `source_samples`. Keep `resolution_s`, `samples`, `focus_start_s`, `focus_end_s` and `max_step_...` (the largest step between two consecutive samples, now one that the file shows); reword its description, since nothing is hidden. The averaging sentences in the README go.
+- **W2, first sentence only:** "at or below 36,000 samples" goes. Every 07 window carries the stored CSV's numbers as text, and every 06 window writes floats with `repr`. The rest stays: time is index × resolution, and the battery's sign is stated and tested.
+- **W10, the size line:** the PR body still gives the size of one bundle at default settings and at 0.02 s × 24 windows, now unaveraged, with the time to write it. The rest of W10 stays.
+- **Mutants:** "block mean to first sample", "hidden step taken after averaging" and "focus extract off by one sample" go. Add "last sample dropped" and "every second sample written".
+
+**Tests to add**
+1. A full hour at 0.02 s, for a 06 and a 07 window: 180,000 rows, equal to the source sample for sample, first and last included.
+2. The size and the time of that file. Assert the size within a bound you state. Print the time and put it in the PR body, but don't assert it: a wall-clock limit makes the test fail at random.
+
+If the source itself was averaged or thinned before it reaches you (the smoothing run's stored windows, for example), tell me where; don't hide it. W3 to W9, W5a to W5f and E1 to E10 stay as they are. Send me the full sha when it is ready; the second pass and a short security look at the file reads follow my OK.
+
+### PR-2 builder's note on the source of the samples, 2026-12-22
+
+No source is averaged or thinned. The 06 run stores every sample as a float (`dc_hires_load.store_windows`). The 07 run stores every sample too, as text rounded to 6 decimals, 1 W (`load_smoothing.window_csv`); the pack carries that text.

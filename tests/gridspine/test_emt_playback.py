@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import io
 import json
+import time
 
 import numpy as np
 import pandas as pd
@@ -12,7 +13,7 @@ import pytest
 
 from gridspine.handoff import emt_playback as PLAY
 from gridspine.handoff.emt_pack import bundle_emt_pack
-from gridspine.handoff.emt_playback import MAX_SAMPLES, Playback, PlaybackWindow
+from gridspine.handoff.emt_playback import Playback, PlaybackWindow
 from gridspine.ingest.campus import build_campus
 from gridspine.readback.pack import read_manifest
 from gridspine.schema.contracts import ContractError
@@ -42,16 +43,20 @@ def unsmoothed(i=0, **kw):
     return smoothed(i, **{"poc_mw": None, "bess_mw": None, "source_reason": WHY, **kw})
 
 
-def long_window(n, res=0.02, focus=(100.0, 100.1), i=0):
-    """``n`` samples of a load that is its own sample number, but for one 500 MW spike."""
-    load = np.arange(n, dtype=float)
+HOUR = 180_000  # samples of an hour at 0.02 s
+
+
+def hour_window(is_smoothed):
+    """An hour at 0.02 s: a random load with a 500 MW spike at sample 5001 and, smoothed, a constant POC."""
+    load = np.random.default_rng(0).uniform(90.0, 110.0, HOUR).round(6)
     load[5001] += 500.0
-    return unsmoothed(
-        i,
-        resolution_s=res,
-        focus_s=focus,
-        load_mw=tuple(repr(float(v)) for v in load),
-    ), load
+    cells = {"load_mw": load}
+    if is_smoothed:
+        cells |= {"poc_mw": np.full(HOUR, 100.0), "bess_mw": (load - 100.0).round(6)}
+    form = "{:.6f}".format if is_smoothed else repr
+    text = {k: tuple(form(float(x)) for x in v) for k, v in cells.items()}
+    make = smoothed if is_smoothed else unsmoothed
+    return make(resolution_s=0.02, focus_s=(100.0, 700.0), **text), load
 
 
 def loads(*rows):
@@ -123,7 +128,6 @@ def test_the_index_row_of_a_window_by_hand():
     assert r == {
         "window": "0",
         "file": "playback/window-0.csv",
-        "focus_file": "",
         "source": "smoothed",
         "source_reason": "",
         "smoothing_digest": D7,
@@ -133,144 +137,67 @@ def test_the_index_row_of_a_window_by_hand():
         "load_elements": "DC",
         "resolution_s [s]": "0.5",
         "samples [-]": "4",
-        "source_resolution_s [s]": "0.5",
-        "source_samples [-]": "4",
-        "block_samples [-]": "1",
         "max_step_load_mw [MW]": "3.0",
         "max_step_poc_mw [MW]": "0.0",
         "max_step_bess_mw [MW]": "3.0",
         "focus_start_s [s]": "0.5",
         "focus_end_s [s]": "1.5",
-        "focus_file_start_s [s]": "",
-        "focus_file_end_s [s]": "",
-        "focus_file_samples [-]": "",
         "window_mean_load_mw [MW]": "10.25",
         "dispatch_load_mw [MW]": "40.0",
     }
 
 
-# --- averaging -----------------------------------------------------------------
+# --- a full hour ---------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "n, block",
-    [(MAX_SAMPLES, 1), (MAX_SAMPLES + 1, 7), (2 * MAX_SAMPLES, 2), (180_000, 5)],
-)
-def test_the_block_is_the_smallest_divisor_that_fits(n, block):
-    """36001 = 7 x 37 x 139."""
-    assert long_window(n)[0].block == block
-
-
-def test_a_window_that_needs_too_long_a_block_is_refused():
-    n = next(
-        n for n in range(MAX_SAMPLES + 1, 40_000) if all(n % k for k in range(2, 101))
-    )
-    with pytest.raises(
-        ContractError, match=rf"window 0: samples: {n} samples cannot be averaged"
-    ):
-        long_window(n)
-
-
-def test_an_averaged_window_keeps_the_energy_and_records_the_step_it_hides():
-    """
-    72,000 samples in blocks of 2: means 0.5, 2.5, ...; the spike at 5001 gives 5000.5 + 250.
-
-    The largest original step is 501 MW (5000 -> 5501); after averaging it would read 252.
-    """
-    w, load = long_window(2 * MAX_SAMPLES)
-    texts, _ = PLAY.playback_texts(Playback((w,), D6), ONE)
-    rows = table(texts["playback/window-0.csv"])
-    got = [float(r["load_mw [MW]"]) for r in rows]
-    assert len(rows) == MAX_SAMPLES
-    assert got[:2] == [0.5, 2.5] and got[2500] == 5250.5
-    assert [r["time_s [s]"] for r in rows[:3]] == ["0.000000", "0.040000", "0.080000"]
-    assert np.sum(got) * 2 == pytest.approx(load.sum(), rel=1e-12)
+@pytest.mark.parametrize("is_smoothed", [True, False], ids=["07", "06"])
+def test_an_hour_at_the_finest_resolution_is_written_sample_for_sample(is_smoothed):
+    """180,000 rows, each the source's own text, first and last included; the file shows its largest step."""
+    w, load = hour_window(is_smoothed)
+    playback = Playback((w,), D6, D7 if is_smoothed else "")
+    texts, _ = PLAY.playback_texts(playback, ONE)
+    assert set(texts) == {"playback/window-0.csv", "playback/windows.csv"}
+    _, *rows = csv.reader(io.StringIO(texts["playback/window-0.csv"]))
+    assert len(rows) == HOUR
+    empty = ("",) * HOUR
+    for k, field in enumerate(PLAY.SERIES, 1):
+        assert tuple(row[k] for row in rows) == (getattr(w, field) or empty)
+    assert [float(row[1]) for row in rows] == load.tolist()
+    assert [row[0] for row in rows] == [f"{k * 0.02:.6f}" for k in range(HOUR)]
+    assert (rows[0][0], rows[-1][0]) == ("0.000000", "3599.980000")
     (r,) = table(texts["playback/windows.csv"])
-    assert r["max_step_load_mw [MW]"] == "501.0"
-    assert (r["block_samples [-]"], r["samples [-]"], r["source_samples [-]"]) == (
-        "2",
-        "36000",
-        "72000",
-    )
-    assert (r["resolution_s [s]"], r["source_resolution_s [s]"]) == ("0.04", "0.02")
-    assert (
-        rows[0]["poc_mw [MW]"] == rows[0]["bess_mw [MW]"] == ""
-        and r["max_step_bess_mw [MW]"] == ""
-    )
+    assert (r["resolution_s [s]"], r["samples [-]"]) == ("0.02", "180000")
+    assert (r["focus_start_s [s]"], r["focus_end_s [s]"]) == ("100.0", "700.0")
+    step = max(abs(float(b[1]) - float(a[1])) for a, b in zip(rows, rows[1:]))
+    assert float(r["max_step_load_mw [MW]"]) == step > 480.0
 
 
-def test_averaging_keeps_the_poc_and_battery_steps_apart():
-    """W1: each series its own mean, its own hidden step and its own original samples in the focus file."""
-    n = 2 * MAX_SAMPLES
-    bess, poc = np.zeros(n), np.full(n, 10.0)
-    bess[5001], poc[5003] = 4.0, 7.0
-    cells = {"poc_mw": poc, "bess_mw": bess, "load_mw": poc + bess}
-    w = smoothed(
-        resolution_s=0.02,
-        focus_s=(100.0, 100.1),
-        **{k: tuple(repr(float(x)) for x in v) for k, v in cells.items()},
-    )
+def test_the_size_of_an_hour_at_the_finest_resolution(tmp_path):
+    """At most 48 bytes a row (8.6 MB) with the three series held. The time is printed, never asserted."""
+    w, _ = hour_window(True)
+    start = time.perf_counter()
     texts, _ = PLAY.playback_texts(Playback((w,), D6, D7), ONE)
-    rows = table(texts["playback/window-0.csv"])
-    names = ("load_mw [MW]", "poc_mw [MW]", "bess_mw [MW]")
-    assert [rows[2500][k] for k in names] == ["12.0", "10.0", "2.0"]
-    assert [rows[2501][k] for k in names] == ["8.5", "8.5", "0.0"]
-    focus = table(texts["playback/window-0-focus.csv"])
-    assert [[r[k] for k in names] for r in focus[1:4]] == [
-        ["14.0", "10.0", "4.0"],
-        ["10.0", "10.0", "0.0"],
-        ["7.0", "7.0", "0.0"],
-    ]
-    (r,) = table(texts["playback/windows.csv"])
-    steps = [r[f"max_step_{k}_mw [MW]"] for k in ("load", "poc", "bess")]
-    assert steps == ["4.0", "3.0", "4.0"]
+    path = tmp_path / "window-0.csv"
+    path.write_text(texts["playback/window-0.csv"])
+    took = time.perf_counter() - start
+    size = path.stat().st_size
+    print(f"an hour at 0.02 s: {size / 1e6:.1f} MB written in {took:.2f} s")
+    assert 30 * HOUR < size < 48 * HOUR
 
 
-def test_an_averaged_window_writes_the_original_samples_of_its_event():
-    """Focus 100.0-100.1 s at 0.02 s: samples 5000 to 5004, the spike at 5001 among them."""
-    w, _ = long_window(2 * MAX_SAMPLES)
+@pytest.mark.parametrize("n", [1, 36_001])
+def test_a_window_of_any_length_is_written(n):
+    """36001 = 7 x 37 x 139 samples, and a single one, which has no step."""
+    w = unsmoothed(resolution_s=0.1, focus_s=(0.0, 0.1), load_mw=("5.0",) * n)
     texts, _ = PLAY.playback_texts(Playback((w,), D6), ONE)
-    assert (
-        texts["playback/window-0-focus.csv"].splitlines()[0]
-        == texts["playback/window-0.csv"].splitlines()[0]
-    )
-    assert texts["playback/window-0-focus.csv"].splitlines()[1:] == [
-        "100.000000,5000.0,,",
-        "100.020000,5501.0,,",
-        "100.040000,5002.0,,",
-        "100.060000,5003.0,,",
-        "100.080000,5004.0,,",
-    ]
+    assert len(texts["playback/window-0.csv"].splitlines()) == n + 1
     (r,) = table(texts["playback/windows.csv"])
-    assert r["focus_file"] == "playback/window-0-focus.csv"
-    assert (
-        float(r["focus_file_start_s [s]"]),
-        float(r["focus_file_end_s [s]"]),
-    ) == pytest.approx((100.0, 100.1))
-    assert r["focus_file_samples [-]"] == "5"
+    assert r["samples [-]"] == str(n) and r["max_step_load_mw [MW]"] == "0.0"
 
 
-def test_a_long_focus_is_cut_to_the_file_limit_about_its_middle():
-    """Focus 0-1000 s at 0.02 s is samples 0-50000: 36,000 about the middle are 7000-43000."""
-    w, _ = long_window(180_000, focus=(0.0, 1000.0))
-    assert w.focus_range == (7000, 43_000)
-    assert len(w.texts["playback/window-0-focus.csv"].splitlines()) == MAX_SAMPLES + 1
-
-
-@pytest.mark.parametrize(
-    "focus, samples",
-    [((100.0, 100.001), (5000, 5001)), ((1439.999, 1440.0), (71_999, 72_000))],
-)
-def test_a_focus_shorter_than_a_sample_still_writes_one(focus, samples):
-    """An event inside one 0.02 s sample, in the middle and at the very end of the window."""
-    w, _ = long_window(2 * MAX_SAMPLES, focus=focus)
-    first, end = w.focus_range
-    assert (first, end) == samples
-
-
-def test_the_time_column_does_not_drift():
-    w, _ = long_window(MAX_SAMPLES, res=0.1, focus=(0.0, 1.0))
-    assert w.texts["playback/window-0.csv"].splitlines()[-1].startswith("3599.900000,")
+def test_the_readme_says_that_nothing_is_averaged():
+    assert "written sample for sample" in PLAY.README_NOTE
+    assert "averag" not in PLAY.README_NOTE and "focus_file" not in PLAY.README_NOTE
 
 
 # --- the load elements ---------------------------------------------------------

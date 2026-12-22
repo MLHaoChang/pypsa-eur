@@ -236,6 +236,30 @@ def test_the_packs_carry_the_smoothing_runs_own_cells_and_add_nothing_else(site)
             ]
 
 
+@pytest.mark.parametrize("smooth", [True, False], ids=["07", "06"])
+def test_an_hour_at_the_finest_resolution_reaches_the_pack_whole(site, smooth):
+    """From the stored runs to the pack: 180,000 samples, none averaged or left out."""
+    settings = HiresLoadSettings(seed=5, n_windows=1, resolution_s=0.02)
+    hires, _ = _generate(site, settings, smooth=smooth)
+    status = _bundles(site)["emt_playback"]
+    assert status["windows"] == 1 and ("unsmoothed" in status) is not smooth
+    load = hires.windows[0].facility_mw
+    if smooth:
+        want = [
+            [r["load_mw"], r["poc_mw"], r["bess_mw"]]
+            for r in _rows(_smoothing_file(site, 0))
+        ]
+    else:
+        want = [[repr(float(v)), "", ""] for v in load]
+    assert len(want) == len(load) == 180_000
+    for pack in _packs(site):
+        text = (pack / "playback" / "window-0.csv").read_text()
+        _, *rows = csv.reader(io.StringIO(text))
+        assert [row[1:] for row in rows] == want
+        (row,) = _rows(pack / "playback" / "windows.csv")
+        assert (row["resolution_s [s]"], row["samples [-]"]) == ("0.02", "180000")
+
+
 def test_a_project_that_is_not_a_data_centre_gets_no_key_and_no_row(site, monkeypatch):
     """W9: nothing for a project without a data-centre load or a chain, a marker or not; its network is not read."""
     monkeypatch.setattr(E, "_campus_context", lambda *a: pytest.fail("network read"))
