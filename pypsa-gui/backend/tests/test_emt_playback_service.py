@@ -306,6 +306,38 @@ def test_settings_that_do_not_validate_are_said(site):
     _assert_no_playback(site, E.SPEC_UNREADABLE)
 
 
+@pytest.mark.parametrize("part", ["load", "spec"])
+def test_an_unreadable_load_is_said_before_a_missing_run(site, part):
+    """Generating a run would not help, so the reason is the load's or its settings', not that there is no run."""
+    _marker(site)
+    path = site.root / "eh_template.json"
+    marker = json.loads(path.read_text())
+    if part == "load":
+        marker[dc_hires_settings.KEY]["load"]["n_windows"] = "many"
+    else:
+        marker[P.META_KEY]["spec"] = {"it_mw": "x"}
+    path.write_text(json.dumps(marker))
+    _assert_no_playback(site, E.SPEC_UNREADABLE)
+
+
+def test_a_load_that_cannot_be_digested_is_said(site, monkeypatch):
+    _generate(site)
+
+    def broken(*a, **k):
+        raise ValueError("not finite")
+
+    monkeypatch.setattr(E, "inputs_digest", broken)
+    _assert_no_playback(site, E.SPEC_UNREADABLE)
+
+
+def test_a_load_profile_without_a_window_is_out_of_date(site):
+    _generate(site)
+    path = site.root / H.HIRES_DIR / H.MANIFEST
+    stored = json.loads(path.read_text())
+    path.write_text(json.dumps({**stored, "windows": []}))
+    _assert_no_playback(site, E.OUT_OF_DATE)
+
+
 def test_a_cooling_plant_that_cannot_be_read_is_said(site):
     """The plant's own refusal, from an ambient that is not finite."""
     from models.flex_archetypes import CoolingPlantSpec
@@ -462,7 +494,9 @@ def test_an_hour_the_load_profile_holds_twice_is_refused_by_name(site):
         lambda m, k: m["schedule"].pop(),
         lambda m, k: m.pop("schedule"),
         lambda m, k: m.update(windows="x"),
+        lambda m, k: m.update(windows=None),
         lambda m, k: m["schedule"].__setitem__(k, []),
+        lambda m, k: m["schedule"].__setitem__(k, 5),
     ],
 )
 def test_a_schedule_that_does_not_name_each_file_is_unreadable(site, change):
@@ -502,7 +536,7 @@ def test_a_staged_network_pairs_each_window_on_its_full_time_stamp(site):
 
 
 @pytest.mark.parametrize(
-    "how", ["missing", "text", "link", "outside", "folder", "too_large"]
+    "how", ["missing", "text", "link", "outside", "folder", "too_large", "number"]
 )
 def test_a_smoothing_series_that_cannot_be_read_is_said(
     site, how, tmp_path, monkeypatch
@@ -531,7 +565,8 @@ def test_a_smoothing_series_that_cannot_be_read_is_said(
     else:
         shutil.copy(path, path.parent.parent / path.name)
         stored = json.loads(manifest.read_text())
-        stored["windows"][stored["windows"].index(path.name)] = f"../{path.name}"
+        name = 3 if how == "number" else f"../{path.name}"
+        stored["windows"][stored["windows"].index(path.name)] = name
         manifest.write_text(json.dumps(stored))
     _assert_unsmoothed(site, E.SERIES_UNREADABLE, windows=(0,))
 
@@ -558,6 +593,26 @@ def test_a_project_saved_since_the_run_gives_no_playback_and_no_record(site):
     n.export_to_netcdf(str(site.root / "network.nc"))
     _assert_no_playback(site, E.NETWORK_CHANGED)
     assert _bundles(site)["chain_record"] == {"reason": E.NETWORK_CHANGED}
+
+
+def test_the_network_read_again_is_the_one_the_run_names(site, tmp_path):
+    """A Guided study's run is made on its own solve, not on the project's saved network."""
+    n = pypsa.Network(str(site.root / "network.nc"))
+    saved = n.loads["p_set"].tolist()
+    n.loads["p_set"] = 41.0
+    solve = tmp_path / "solve.nc"
+    n.export_to_netcdf(str(solve))
+    path = site.run / "campus_manifest.json"
+    made = json.loads(path.read_text())
+    assert (
+        set(E._campus_context(site.root, "x", site.run).network.loads.p_set)
+        == set(saved)
+        != {41.0}
+    )
+    made.update(network_path=str(solve), network_sha256=cs._sha256_file(solve))
+    path.write_text(json.dumps(made))
+    read = E._campus_context(site.root, "x", site.run).network
+    assert set(read.loads.p_set) == {41.0}
 
 
 @pytest.mark.parametrize("what", ["gone", "not_a_network"])
@@ -755,6 +810,28 @@ def test_a_later_stage_out_of_date_for_another_input_blames_no_network(site):
     assert _bundles(site)["chain_record"] == {
         "reason": E.NO_RECORD,
         "later": {"dispatch": "out_of_date"},
+    }
+
+
+def test_an_earlier_stage_late_for_another_input_keeps_the_note(site):
+    """Dispatch does not match the network, planning does and only lacks its upstream: the note stays."""
+    _record(site, "planning", _saved_fingerprint(site))
+    _record(site, "dispatch", "0" * 64)
+    assert _bundles(site)["chain_record"] == {
+        "reason": E.NO_RECORD,
+        "later": {"dispatch": "out_of_date", "planning": "out_of_date"},
+        "note": E.NETWORK_UNMATCHED,
+    }
+
+
+def test_a_stage_that_cannot_be_compared_is_unknown_and_not_cited(site, monkeypatch):
+    _through_planning(site, _saved_fingerprint(site))
+    monkeypatch.setattr(
+        runs, "input_digest_set", lambda ctx, exact: (None, frozenset())
+    )
+    assert _bundles(site)["chain_record"] == {
+        "reason": E.NO_RECORD,
+        "later": dict.fromkeys(("planning", "ram", "time_base", "load"), R.UNKNOWN),
     }
 
 
