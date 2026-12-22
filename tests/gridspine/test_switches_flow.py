@@ -8,13 +8,17 @@ Switches in the load flow, the transformer groups, the taps and the voltage chec
 
 import math
 
-import pandapower as pp
 import pandas as pd
 import pytest
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import campus_flow as F
-from gridspine.static.campus_compliance import Supply, _voltage, campus_compliance
+from gridspine.static.campus_compliance import (
+    SWITCHES_NOT_LOADED,
+    Supply,
+    _voltage,
+    campus_compliance,
+)
 from gridspine.static.campus_reactive import (
     ReactiveRequirement,
     compensation_bus,
@@ -23,13 +27,8 @@ from gridspine.static.campus_reactive import (
 )
 from gridspine.static.campus_taps import Taps, excursion, voltage_bands
 from gridspine.static.switches import (
-    DEAD,
-    IN_A_LOOP,
-    NO_BALANCE,
-    NO_RATING,
     dead_buses,
     joined,
-    switch_flow,
     with_position,
 )
 from gridspine.templates.grid_codes import load_grid_code
@@ -503,119 +502,17 @@ def test_a_closed_coupler_shares_unequal_transformers_and_judges_each_on_its_own
     assert (row["group"], row["worst_unit"], row["adequate"]) == ("TA+TB", "TB", False)
 
 
-# --------------------------------------------------------------------------
-# the current of a switch
-
-
-def currents(f):
-    return f.switch.set_index("contact")
-
-
-def test_the_current_of_a_coupler_by_hand_with_two_power_factors():
-    # TB is missing: the dryer (4 MW, 1.0) and the pumps (3 MW, 0.8) hang on the coupler
-    spec = mill("B", transformers=("TA",), i_rated_ka=1.0)
-    spec["campus"]["switches"]["BC"]["normal_position"] = "closed"
-    campus = _campus(spec)
-    f = F.solve_cases(campus, hour(campus))["intact"]
-    kv = 10.0 * dict(zip(f.bus["bus"], f.bus["vm_pu"]))["B"]
-    got = currents(f)
-    # sqrt(7² + 2.25²) = 7.353 MVA, and not 4 + 3.75
-    assert got.at["BC", "i_ka"] == pytest.approx(math.hypot(7, 2.25) / 3**0.5 / kv)
-    assert got.at["TS-PUMPS~2", "i_ka"] == pytest.approx(3.75 / 3**0.5 / kv)
-    assert got.at["BC", "loading_pct"] == pytest.approx(100 * got.at["BC", "i_ka"])
-    assert tuple(got.loc["TS-PUMPS~1", ["i_ka", "state"]]) == (0.0, "open")
-
-
-@pytest.mark.parametrize("pumps_on", ["A", "B"])
-def test_the_current_of_a_coupler_against_a_short_line_in_its_place(pumps_on):
-    spec = mill(pumps_on, i_rated_ka=1.0)
-    c = spec["campus"]
-    c["switches"]["BC"]["normal_position"] = "closed"
-    c["compensation"] = [
-        {
-            "name": "CAP",
-            "bus": "A",
-            "kind": "capacitor_bank",
-            "q_mvar": t(2.0),
-            "steps": 1,
-        }
-    ]
-    c["units"]["ROOF"] = {
-        "kind": "pv",
-        "bus": "B",
-        "p_mw": t(5.0),
-        "s_mva": t(5.5),
-        "k_sc": t(1.1),
-        "rx_sc": t(0.1),
-    }
-    campus = _campus(spec)
-    rows = hour(campus, ROOF=-5.0)
-    on = {"shunt_step": {"CAP": 1}}
-    got = F.solve_cases(campus, rows, setpoints=on)["intact"]
-    line = _campus(spec)
-    net = line.net
-    net.switch.loc[net.switch["name"] == "BC", "closed"] = False
-    a, b = (net.bus.index[net.bus["name"] == x][0] for x in "AB")
-    pp.create_line_from_parameters(net, a, b, 1.0, 5e-4, 5e-4, 0.0, 10.0, name="BC")
-    F.apply_hour(line, rows)
-    F.apply_setpoints(net, on)
-    pp.runpp(net, tolerance_mva=1e-9)
-    want = float(net.res_line["i_ka"].iloc[-1])
-    assert currents(got).at["BC", "i_ka"] == pytest.approx(want, rel=5e-3)
-    assert want > 0.05
-
-
-def test_two_closed_ways_beside_each_other_are_not_evaluated():
-    spec = mill("A", i_rated_ka=1.0)
-    c = spec["campus"]["switches"]
-    c["BC"]["normal_position"] = "closed"
-    c["BC2"] = {**c["BC"]}
-    campus = _campus(spec)
-    flows, _, _, rows = report(campus, hour(campus))
-    got = currents(flows[(2030, 0)]["intact"])
-    assert set(got.loc[["BC", "BC2"], "state"]) == {IN_A_LOOP}
-    assert got.loc[["BC", "BC2"], ["i_ka", "loading_pct"]].isna().all(axis=None)
-    assert got.at["TS-PUMPS~1", "state"] == "closed"
-    row = rows.loc["switch_loading"]
-    assert row["status_as_is"] == "unknown" and f"BC {IN_A_LOOP}" in row["detail"]
-
-
-def test_the_row_of_the_switches_passes_only_when_every_closed_one_is_judged():
-    def row(**ratings):
-        campus = _campus(mill("A", **ratings))
-        return report(campus, hour(campus))[3].loc["switch_loading"]
-
-    ok = row(i_rated_ka=2.0)
-    assert ok["status_as_is"] == "pass" and "open in every case: BC" in ok["detail"]
-    # 3.75 MVA at 10 kV are about 0.22 kA
-    small = row(i_rated_ka=0.2)
-    assert small["status_as_is"] == "fail" and small["value"] > 100.0
-    missing = row()
-    assert missing["status_as_is"] == "unknown"
-    assert f"TS-PUMPS {NO_RATING}" in missing["detail"]
-
-
-def test_a_contact_between_dead_buses_and_a_balance_that_fails_are_not_evaluated():
-    campus = _campus(mill("open"))
-    net = with_position(campus, {"TS-PUMPS": "A", "BC": "open"}).net
-    net.load.loc[net.load["name"] != "DRYER", "in_service"] = False
-    net.trafo.loc[net.trafo["name"] == "TA", "in_service"] = False
-    pp.runpp(net)
-    got = switch_flow(net, {}).set_index("contact")
-    assert got.at["TS-PUMPS~1", "state"] == DEAD
-    net = _campus(mill("A")).net
-    pp.runpp(net)
-    net.res_load.loc[net.load["name"] == "PRESS", "p_mw"] += 0.01
-    assert (
-        switch_flow(net, {}).set_index("contact").at["TS-PUMPS~1", "state"]
-        == NO_BALANCE
-    )
+def test_no_closed_switch_reads_as_a_pass_until_its_current_is_calculated():
+    campus = _campus(mill("A"))
+    row = report(campus, hour(campus))[3].loc["switch_loading"]
+    assert (row["status_as_is"], row["status_with_measures"]) == ("unknown", "unknown")
+    assert row["detail"] == SWITCHES_NOT_LOADED
 
 
 def test_a_campus_without_switches_has_no_new_row_or_column():
     campus = _campus(one_bar(two_bars()))
     f = F.solve_cases(campus, hour(campus))["intact"]
-    assert f.switch.empty and f.not_supplied == ()
+    assert f.not_supplied == ()
     sizing = F.size_transformers({(1, 1): {"intact": f}}, campus)
     assert list(sizing) == F.SIZING_COLUMNS
 
