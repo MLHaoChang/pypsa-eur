@@ -14,7 +14,6 @@ import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/Reliabi
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { nk } from '../../utils/queryKeys'
 import { EditedSinceStudyBanner } from './EditedSinceStudyBanner'
-import LeftOutLine from './LeftOutLine'
 import {
   activityChipText, basisSuffix, foldChipText, foldChipTitle,
   ramChipText, ramChipTitle,
@@ -393,7 +392,6 @@ export function EngineComparison({ adequacy, copt, mc }: {
           ))}
         </tbody>
       </table>
-      <LeftOutLine leftOut={copt?.left_out} testId="cmp-left-out" />
     </div>
   )
 }

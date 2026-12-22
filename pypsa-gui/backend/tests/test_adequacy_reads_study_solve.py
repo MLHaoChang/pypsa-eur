@@ -284,7 +284,7 @@ def test_after_an_edit_the_units_left_out_are_named_with_their_size(
                 "unit": "MW",
             }
         ],
-        "text": "Left out: genset_new (36.5 MW). The last study sized it, but the network has changed "
+        "text": "Left out: Genset new (36.5 MW). The last study sized it, but the network has changed "
         "since. Run the study again to include it.",
     }
 
@@ -294,7 +294,7 @@ def test_the_fmeca_workbook_says_what_is_left_out_above_its_rows(client, after_s
     ws = load_workbook(io.BytesIO(_get(client, "/api/results/fmeca.xlsx").content))[
         "FMECA"
     ]
-    assert "Left out: genset_new (36.5 MW)." in ws.cell(1, 1).value
+    assert "Left out: Genset new (36.5 MW)." in ws.cell(1, 1).value
 
 
 def test_several_units_and_an_unknown_state_read_in_words():
@@ -303,14 +303,14 @@ def test_several_units_and_an_unknown_state_read_in_words():
         {"name": "b", "study_size": 10.0, "unit": "MVA"},
     ]
     assert study_solve.left_out_text("out_of_date", two) == (
-        "Left out: a (36.67 MW) and b (10 MVA). The last study sized them, but the network has changed "
+        "Left out: A (36.67 MW) and B (10 MVA). The last study sized them, but the network has changed "
         "since. Run the study again to include them."
     )
     many = [{"name": f"u{i}", "study_size": 1.0, "unit": "MW"} for i in range(7)]
-    assert "u4 (1 MW), u5 (1 MW) and u6 (1 MW). " in study_solve.left_out_text(
+    assert "U4 (1 MW), U5 (1 MW) and U6 (1 MW). " in study_solve.left_out_text(
         "out_of_date", many
     )
-    assert "u4 (1 MW) and 2 more. " in study_solve.left_out_text(
+    assert "U4 (1 MW) and 2 more. " in study_solve.left_out_text(
         "out_of_date", many, shown=5
     )
     assert (
@@ -336,13 +336,13 @@ def test_with_more_than_five_units_a_short_sentence_joins_the_full_one(
     dirty_state.bump_revision()
     out = study_solve.left_out(after_study)
     assert len(out["units"]) == count and all(
-        u["name"] in out["text"] for u in out["units"]
+        study_solve._label(u["name"]) in out["text"] for u in out["units"]
     )
     assert ("short_text" in out) is short
     if short:
         assert (
-            "extra_3 (2 MW) and 2 more. " in out["short_text"]
-            and "extra_4" not in out["short_text"]
+            "Extra 3 (2 MW) and 2 more. " in out["short_text"]
+            and "Extra 4" not in out["short_text"]
         )
 
 
@@ -485,7 +485,7 @@ def test_solver_noise_is_not_a_size_and_large_sizes_print_in_full(after_study):
     dirty_state.bump_revision()
     assert study_solve.left_out(after_study) is None
     big = [{"name": "a", "study_size": 12345.678, "unit": "MW"}]
-    assert "a (12,345.68 MW)" in study_solve.left_out_text("out_of_date", big)
+    assert "A (12,345.68 MW)" in study_solve.left_out_text("out_of_date", big)
 
 
 def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_study):
@@ -510,7 +510,7 @@ def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_s
     dirty_state.bump_revision(after_study)
     for kind in kinds:
         assert "Read live from the project's open network" in said(kind)
-        assert "Left out: genset_new (36.5 MW)." in said(kind)
+        assert "Left out: Genset new (36.5 MW)." in said(kind)
 
 
 # ── finding 08 ──────────────────────────────────────────────────────────────
@@ -670,6 +670,27 @@ def test_a_window_for_a_unit_only_the_study_built_is_refused_by_name(
     )
     assert detail["message"].endswith("), so it cannot have a maintenance window."), (
         detail
+    )
+
+
+def test_a_window_for_a_deleted_unit_keeps_its_refusal(
+    client, after_study, tmp_projects_dir, monkeypatch
+):
+    monkeypatch.setattr(after_study, "storage_dir", tmp_projects_dir / "P")
+    version = _get(client, "/api/results/fmeca/maintenance").json()["version"]
+    r = client.put(
+        "/api/results/fmeca/maintenance",
+        json={
+            "expected_version": version,
+            "windows": [{"component": "gone", "start_h": 0, "end_h": 24}],
+        },
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        422,
+        {
+            "error_kind": "mw_component_not_in_diagram",
+            "message": "Component: “gone” is no longer in the network; its maintenance windows cannot be read.",
+        },
     )
 
 

@@ -1,5 +1,5 @@
 // dc-expert 02/08: the "Left out" line is the backend's sentence, shown wherever the figures it
-// qualifies are: the FMECA (Guided and Expert), the COPT chips, the engine comparison, the FMEA tab.
+// qualifies are, once per page: the FMECA (Guided and Expert), the COPT chips, the FMEA tab.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,6 @@ import LeftOutLine, { type LeftOut } from './LeftOutLine'
 import FmecaSection from './FmecaSection'
 import FmeaTab from './FmeaTab'
 import { CoptChips, type CoptPayload } from './adequacy'
-import { EngineComparison } from './McPanel'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -25,11 +24,11 @@ vi.mock('./StressScenarioEditor', () => ({ default: () => null }))
 const unit = (name: string) => ({ name, component: 'generators', study_size: 1, unit: 'MW' })
 const CHANGED: LeftOut = {
   state: 'out_of_date', units: [unit('genset_new')],
-  text: 'Left out: genset_new (36.5 MW). The last study sized it, but the network has changed since. Run the study again to include it.',
+  text: 'Left out: Genset new (36.5 MW). The last study sized it, but the network has changed since. Run the study again to include it.',
 }
 const UNKNOWN: LeftOut = {
   ...CHANGED, state: 'unknown',
-  text: 'Left out: genset_new (36.5 MW). The last study sized it, but it could not be checked whether the network has changed since. Run the study again to include it.',
+  text: 'Left out: Genset new (36.5 MW). The last study sized it, but it could not be checked whether the network has changed since. Run the study again to include it.',
 }
 // Words the frontend could not have put together from the units.
 const MANY: LeftOut = {
@@ -95,24 +94,33 @@ describe('where the line shows', () => {
     expect((await screen.findByTestId('fmeca-left-out')).textContent).toBe(CHANGED.text)
   })
 
-  it('under the COPT chips and the engine comparison', () => {
-    const copt = { ...COPT, left_out: CHANGED }
-    show(<><CoptChips copt={copt} proxyEnsMwh={null} /><EngineComparison adequacy={null} copt={copt} mc={null} /></>)
+  it('under the COPT chips', () => {
+    show(<CoptChips copt={{ ...COPT, left_out: CHANGED }} proxyEnsMwh={null} />)
     expect(screen.getByTestId('copt-left-out').textContent).toBe(CHANGED.text)
-    expect(screen.getByTestId('cmp-left-out').textContent).toBe(CHANGED.text)
   })
 
   it.each(['guided', 'expert'] as const)('on the FMEA tab in %s, with the missing study rows', async mode => {
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
       per_mode: [MODE], source: 'live', voll_eur_per_mwh: 5000, left_out: CHANGED, study_rows_missing: MISSING })
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...FMECA, left_out: CHANGED } as never)
     show(<FmeaTab />, mode)
     expect((await screen.findByTestId('fmea-left-out')).textContent).toBe(CHANGED.text)
     expect(screen.getByTestId('fmea-study-rows-missing').textContent).toBe(MISSING)
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.queryByTestId('fmeca-left-out')).toBeNull()
+  })
+
+  it('on the FMECA under a study\'s FMEA rows, which leave nothing out', async () => {
+    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [MODE], source: 'eh_study', edited_since_study: true })
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue({ ...FMECA, left_out: CHANGED } as never)
+    show(<FmeaTab />)
+    expect((await screen.findByTestId('fmeca-left-out')).textContent).toBe(CHANGED.text)
+    expect(screen.queryByTestId('fmea-left-out')).toBeNull()
   })
 
   it('nowhere when the payloads leave nothing out', async () => {
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [MODE], source: 'live', voll_eur_per_mwh: 5000 })
-    show(<><FmeaTab /><CoptChips copt={COPT} proxyEnsMwh={null} /><EngineComparison adequacy={null} copt={COPT} mc={null} /></>)
+    show(<><FmeaTab /><CoptChips copt={COPT} proxyEnsMwh={null} /></>)
     await screen.findByText('g')
     await screen.findByTestId('fmeca-guided')
     expect(document.querySelector('[data-testid$="left-out"], [data-testid="fmea-study-rows-missing"]')).toBeNull()

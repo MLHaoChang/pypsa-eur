@@ -196,7 +196,8 @@ function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
   )
 }
 
-export default function FmecaSection() {
+/** `leftOutAbove`: the page already shows the "Left out" line higher up (UX 58: once per screen). */
+export default function FmecaSection({ leftOutAbove = false }: { leftOutAbove?: boolean }) {
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const { data, error, isLoading } = useFmeca() as UseQueryResult<FmecaPayload>
   const groupRefusal = ccRefusal(error)
@@ -230,7 +231,7 @@ export default function FmecaSection() {
           <FmecaDownload rowCount={rows.length} loading={isLoading} />
         )}
       </div>
-      {!error && data?.left_out && (
+      {!error && !leftOutAbove && data?.left_out && (
         <div className="mb-1.5"><LeftOutLine leftOut={data.left_out} testId="fmeca-left-out" /></div>
       )}
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}

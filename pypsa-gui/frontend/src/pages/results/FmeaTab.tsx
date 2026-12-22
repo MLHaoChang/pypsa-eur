@@ -527,7 +527,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
         )}
       </div>
 
-      <FmecaSection />
+      <FmecaSection leftOutAbove={!!modesPayload?.left_out} />
 
       <StressScenariosPointer project={currentProject} />
     </div>

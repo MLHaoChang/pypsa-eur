@@ -283,10 +283,17 @@ def _size(v: float) -> str:
     return text.rstrip("0").rstrip(".")
 
 
+def _label(name: str) -> str:
+    """A unit as the FMECA table names it (the frontend's `assetLabel`), as a sentence opens."""
+    words = name.replace("_", " ")
+    return words[:1].upper() + words[1:]
+
+
 def left_out_text(state: str, units: list[dict], shown: int | None = None) -> str:
     """The one sentence every screen and file shows for `left_out`; ``shown`` counts the units past it."""
     names = [
-        f"{u['name']} ({_size(u['study_size'])} {u['unit']})" for u in units[:shown]
+        f"{_label(u['name'])} ({_size(u['study_size'])} {u['unit']})"
+        for u in units[:shown]
     ]
     if len(names) < len(units):
         names.append(f"{len(units) - len(names)} more")

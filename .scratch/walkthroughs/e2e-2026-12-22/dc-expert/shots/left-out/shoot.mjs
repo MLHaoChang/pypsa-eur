@@ -62,6 +62,10 @@ const views = async (auth, stage, { several = false } = {}) => {
         await tab(page, 'adequacy')
         await page.getByTestId('copt-chips').waitFor()
         await shot(page, 'copt-chips', `${stage}-copt-${scheme}`)
+        if (several) {
+          await page.getByRole('button', { name: 'Show all' }).first().click()
+          await shot(page, 'copt-chips', `${stage}-copt-all-${scheme}`)
+        }
       }
     } catch (e) { problems.push(`${stage} ${scheme} ${mode}: ${e.message.split('\n')[0]}`); await page.screenshot({ path: path.join(OUT, `failed-${stage}-${scheme}-${mode}.png`) }) }
     await ctx.close()
