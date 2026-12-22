@@ -18,3 +18,8 @@ Found by GK GridSpine (7), 22 December 2026, master 05ac647bcb3a6a3323a5d8cd3b23
 **Tests:** a demand site as today; a generating plant is never passed by the demand rule.
 
 The PR carries the table of all nine templates, before and after.
+
+## Conditions of GK GridSpine (7), GO for a builder
+
+1. Rule for the class: a site with no electrical load of its own, charging of storage aside, is a generating plant at its connection. Never decided by "exports more than it imports". The user can change it; `site_facts.py` takes over the same rule.
+2. The result names "peak |import|" as the basis of its 70 MW on the hybrid plant, where 70 MW is the export. Correct the wording in the same PR.

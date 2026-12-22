@@ -39,6 +39,7 @@ It works the same way for every site type, in Guided and Expert, single and stag
 - Minimised: investment (default) or lifetime cost.
 - Targets: any number, each with subject, index, rule, value, source. Every target holds in every period; no averages over periods.
 - Defaults, all marked assumed and changeable: 3 h/yr for sites with load; 99 % of the contracted yearly amount for hydrogen, ammonia and concentrate, from own production (PRODUCT-GOAL-1); 97 % of the failure-free delivery for the hybrid plant (its sources count time, not energy).
+- Make-up period per product goal (LATE-DELIVERY-1): 30 days from the missed delivery by default, from real spare production.
 - Sustainability per campus: CO₂, renewable share, hourly matching. None set means none.
 
 ### Baseline
@@ -165,6 +166,6 @@ Not simplifications but owner decisions: re-dispatch shown separately, library r
 ## Open
 
 - Hybrid plant: 97 % is a proposal, not an owner decision.
-- Projects without island data: what do their grid-out hours count as? Proposal: today's reading, with the sentence that they had no load flow. Goes to the owner before P4.
+- Projects without island data: what do their grid-out hours count as? Two readings, see issue 07. Goes to the owner before P4.
 - Busbar and switchgear faults, a breaker that fails to open, planned branch outages: a state or a named line each (issue 07).
 - Prices of transformers above 40 MVA.

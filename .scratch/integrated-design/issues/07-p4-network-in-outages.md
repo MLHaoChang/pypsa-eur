@@ -45,3 +45,9 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen, staged | as single, per period |
 | Ammonia, staged | no island data |
 | Concentrator, staged | no island data |
+
+## Additions of GK GridSpine (7), network side agreed
+
+- **N18.** The hybrid plant's states are judged by export not delivered; its import and export links are one branch with one outage. Issue 24 first, or a lost connection counts as carried by the second cable.
+- **N19.** Hydrogen, ammonia, concentrator: the one connection is a Link in the simulation and a transformer in the campus file. The test that it counts once also runs on one of these sites.
+- **Projects without island data:** the owner card shows both readings. GK GridSpine recommends raising the upper end (REL-NET-UNJUDGED-1), since an electrical model exists and only the island data are missing, and offering to enter them. This replaces the lead's earlier proposal of "as today".

@@ -19,6 +19,10 @@ Branch `claude/reliability-network-spec`. No product code, no PR. A rebase is bl
 | `cost-path.md` | sourced cost per purchase year, for P5 |
 | `../reliability-network/issues/02`, `03` | P3 and P3b, conditions final |
 
+## Arrived after the hand-off, already in the files
+
+GK GridSpine (7) on issues 07, 09 and 23 to 26 (new: 27, 28); finance gatekeeper on 06; UX (64) on the page (13, `p0-contracts-review.md`); LATE-DELIVERY-1 (spec, 16, R13). Where a point below differs, these hold. **Still to do:** the second pass's T1 to T8 into 16 and `packages.md`; the G successor needs GK GridSpine's class rule (issue 26). GK A2 (8) has not read the spec; (9) reviews it.
+
 ## Next
 
 1. **Not delivered, these sessions were closed.** Send to their successors (ids from the coordinator):

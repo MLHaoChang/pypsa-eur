@@ -44,3 +44,13 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen, staged | the same, per period |
 | Ammonia, staged | as a demand site, per period; fault level missing |
 | Concentrator, staged | as a demand site; mill starts dip the voltage by 30 % against 3 %; fault level and transformer class missing |
+
+## Conditions of GK GridSpine (7), GO as a plan
+
+- **P1.** In the table, "as a demand site" means demand rules at the connection and generator rules for each generating unit.
+- **P2.** "Does not apply" comes only from a site fact, with its reason. An error, a missing input or a missing table is unknown or not run.
+- **P3.** Equipment the campus study adds changes the design: it gets its cost and a new id, and steps 3 and 4 run again where it changes failures or the network. A pass with measures is never shown for the design without them.
+- **P4.** The control strategy is chosen first and written into the private campus file, then the checks run. If the proposal changes a unit's control later, strength, frequency and island checks run again.
+- **P5.** Rows planned are compared with rows written. The result names the hours checked; the study picks critical hours, not the whole year.
+- **P6.** Issues 23 to 28 first. A test per template: no check ends in an error for lack of a load or of a second connection.
+- **P7.** Also blocked by G1, for the class of each unit and connection.

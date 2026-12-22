@@ -25,3 +25,15 @@ Found by GK GridSpine (7), 22 December 2026, master 05ac647bcb3a6a3323a5d8cd3b23
 **Tests:** the plant's connection out: cut off, never a pass. A network with a load and an empty table is still refused. A project saved before the change, without the field.
 
 The PR carries the table of all nine templates, before and after.
+
+## Conditions of GK GridSpine (7), GO for a builder
+
+They hold over the text above.
+
+1. All links with the same text join the same two electrical buses, in either direction. Else the draft refuses by name.
+2. Size: add the ratings per direction, then take the larger direction.
+3. The one cable or transformer leads back to every link it stands for; readers of prices, outages and the open connection need all of them. A single link keeps today's form, byte-identical.
+4. **Old projects.** Two links that join the same two buses in opposite directions without the field: the outage check of each reads "not judged" and says how to state it. Never a pass. This holds for projects and campus files saved before the change; "without the field nothing changes" does not apply to them.
+5. The flow at the connection, the open-connection rule and `_open_tie_rating` count the group once. A changed field makes the campus draft out of date.
+
+B and D in one PR. This issue goes first, then 23, 26 and the first part of 25.

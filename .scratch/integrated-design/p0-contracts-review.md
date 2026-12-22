@@ -87,3 +87,11 @@ Read in full; its tests pass; 27 probes run against it. **GO WITH CONDITIONS R1 
 **Fingerprints (D10, GK app 3a):** the site map names at least network, settings, goal, outage inputs, baseline sizes, island file, grid code and the stamp of the reliability rule. A missing one is refused.
 
 **Failure data:** build so that a changed template value needs no change in P0. The sourced transformer value comes from its own PR.
+
+## Added after the second round
+
+- **R13 (LATE-DELIVERY-1):** a product goal carries its make-up period: days, default 30, with its source.
+- **Battery cost:** 973,371.9 EUR/MW from its parts, issue 06, point 2. Not calculated back.
+- **UX (64):** GO for the two marks. Mark "Not validated" is never green; the reason stands below: "No load flow was run for the outages. Overloads and voltage problems inside the site's network are not counted, so the real shortfall can be higher." When something is held back, the page says what. The answer names the cost of first dimensioning when there is one.
+- **UX, sets that break a project rule: no GO on the page yet.** The backend sends the rule, the set, its cost and the reason as data. States: such a set exists; none is cheaper; only sets that break the rule reach the goal.
+- PR 3 needs the 22 conditions of UX (63); they are not in `p0-plan.md` yet.

@@ -17,3 +17,7 @@ The outage check (N-1) of the microgrid runs with the sea cable closed, though i
 **Tests:** connection open and closed give different checks; the closed case is as today.
 
 The PR carries the table of all nine templates, before and after.
+
+## Conditions of GK GridSpine (7), GO for a builder
+
+"Not judged" covers the whole outage check, unit outages included; they were calculated with the cable closed too.

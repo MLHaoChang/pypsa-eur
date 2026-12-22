@@ -39,3 +39,10 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen, staged | share of the contract, per period |
 | Ammonia, staged | share of the contract, per period |
 | Concentrator, staged | hours, and share of the contract |
+
+## UX (64) on sets that break a project rule: direction yes, GO after seeing it
+
+- Curve: a mark of its own shape, with a visible key "breaks a project rule"; the rule's name in the point's text and the table view.
+- Beside the answer one muted line, only when that set is cheaper: "Without the project's rule “<rule in plain words>”, € <amount> would reach the goal: <units>.", then a link to where the rule is set. Never "proposed", no second headline.
+- The rule in the words of its field.
+- Only sets that break the rule reach the goal: the answer reads "Not reached", and that line shows the way out.

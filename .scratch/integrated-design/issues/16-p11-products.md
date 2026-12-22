@@ -23,7 +23,7 @@ Blocked by: 03, 05
 7. Outages come from `mc.py`'s own chains and streams, one per unit, common causes included. Never rounded outwards.
 8. The load or product is served as early as possible; a loss is never placed while a store could still serve it. Fixed before any hours or events are shown.
 9. Plans again at every outage change and every 24 h; window and interval are chosen by a measured test (24, 48, 96, 168 h). The figure must not depend on the window. The result says that weather and demand inside it are taken as known.
-10. Each product has the time over which a shortfall may be made up (hour, month, year) with its source; a year for PRODUCT-GOAL-1.
+10. Each product has the time over which a shortfall may be made up with its source. LATE-DELIVERY-1 (owner): a missed delivery counts as delivered if real spare production makes it up in time; input, default 30 days from the missed delivery.
 11. The goal is judged on the mean delivered share with its range; the worst years stand beside it.
 12. Which load goes first when not all can be served is an input with a source.
 13. "Not decided" while the main producers have no failure data.
@@ -52,3 +52,7 @@ The PR carries this table with *works* (test), *does not apply* (reason) or *mis
 | Hydrogen, staged | hydrogen, per period |
 | Ammonia, staged | ammonia, per period |
 | Concentrator, staged | concentrate, per period |
+
+## Second pass: NOT OK
+
+T1 to T8 in `.scratch/handoffs-2026-12-22/site-types-second-pass.md` on `claude/coordinator-v104-1797911074` @72b5dcf3ef99f2e657c6685d6295696eb878d223, not yet worked in here. The prototype's product figures are not valid until T1 is fixed. T4 (reference of the hybrid plant) also concerns `../packages.md`.
