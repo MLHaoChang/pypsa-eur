@@ -15,6 +15,7 @@ from gridspine.producers.campus import _default_block, campus_hourly, draft_camp
 from gridspine.producers.campus_merge import (
     CampusMergeRefused,
     SplitMoved,
+    _same,
     follow_island_edit,
     follow_solve,
     merge_campus,
@@ -75,8 +76,14 @@ def hub(gen=10.0, bess=10.0, trafo=40.0, pv=0.0, line=50.0, sk=None, extra=()):
     return n
 
 
+_DRAFTS = {}  # by the arguments: the same few networks are drafted many times
+
+
 def draft(island=None, **kw):
-    return draft_campus(hub(**kw), island=island, f_hz=50).spec["campus"]
+    key = repr((island, sorted(kw.items())))
+    if key not in _DRAFTS:
+        _DRAFTS[key] = draft_campus(hub(**kw), island=island, f_hz=50).spec["campus"]
+    return copy.deepcopy(_DRAFTS[key])
 
 
 def follow(first, second, edit=lambda c: None, record=True):
@@ -312,6 +319,14 @@ def test_a_second_open_tie_at_an_open_connection_goes_in_as_drafted():
     assert out.campus == draft_campus(n, f_hz=50).spec["campus"]
     assert what(out, "added") == {("tie2", None)} and not what(out, "left_open")
     assert out.record == out.campus
+
+
+def test_an_open_tie_elsewhere_counts_as_closed_at_an_open_connection():
+    old = draft(extra=COUPLER)
+    n = opened({"extra": OPEN_COUPLER}, "tie", "tie_b", "coupler")
+    out = follow_solve(n, old, old)
+    assert out.campus["pcc"]["tie_normally_open"] is True
+    assert what(out, "left_open") == {("coupler", None)} and not what(out, "added")
 
 
 def test_an_open_tie_the_user_deleted_stays_deleted_when_it_conducts_again():
@@ -785,6 +800,7 @@ def test_a_ups_follows_the_loads_it_protects():
         two, one, lambda c: c["units"]["UPS"]["island"].update(it_load=["IT2"])
     )
     assert "UPS" in words and "no longer in the solved project" in words
+    assert "ride_through_storage" not in words
 
 
 # ── with the solved project ─────────────────────────────────────────────────
@@ -918,6 +934,111 @@ def test_a_split_of_the_apps_own_that_the_project_no_longer_has_is_refused():
         follow_solve(solved(), old, copy.deepcopy(old))
 
 
+def test_a_split_unit_the_user_joined_and_renamed_stays_once_the_project_has_one():
+    record, mine = draft(), draft()
+    in_two(record)
+    mine["units"]["ENGINE"] = mine["units"].pop("GEN")
+    out = follow_solve(solved(), record, mine)
+    assert out.campus == mine and out.notes == []
+
+
+# ── what tells the app's values from typed ones ─────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "x, y, same",
+    [
+        (1.0, 1.0 + 1e-12, True),
+        (1.0, 1.001, False),
+        (1.0, "1.0", False),
+        (10**400, 1.0, False),
+        ("a", "a", True),
+        ({"a": 1.0}, {"a": 1.0 + 1e-12}, True),
+        ({"a": 1.0}, {"b": 1.0}, False),
+        ({"a": 1.0}, ["a"], False),
+        ([1.0], 1.0, False),
+        ([1.0], [1.0, 2.0], False),
+        ([1.0, 2.0], [1.0, 3.0], False),
+        ([1.0], (1.0 + 1e-12,), True),
+    ],
+)
+def test_two_values_are_the_same(x, y, same):
+    assert _same(x, y) is same and _same(y, x) is same
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [dict(sk_max_mva=typed(3000.0)), dict(sk_min_mva=a(2500.0))],
+    ids=["from a datasheet", "a lower minimum"],
+)
+def test_a_typed_grid_level_is_not_the_apps_without_a_record(edit):
+    out = follow({}, BIGGER, lambda c: c["pcc"].update(edit), record=False)
+    grid = {f: v for f, v in out.campus["pcc"].items() if f[:2] in ("sk", "rx")}
+    was = {**draft()["pcc"], **edit}
+    assert grid == {f: was[f] for f in grid} and len(grid) == 4
+    assert ("poc", "sk_max_mva") in what(out, "kept")
+
+
+def test_a_transformer_of_no_standard_size_is_not_the_apps_without_a_record():
+    size = dict(sn_mva=a(45.0), pfe_kw=a(draft()["transformers"]["TIE"]["pfe_kw"]["value"] * 45 / 40))  # fmt: skip
+    out = follow(
+        {}, BIGGER, lambda c: c["transformers"]["TIE"].update(size), record=False
+    )
+    tie = out.campus["transformers"]["TIE"]
+    assert {f: tie[f] for f in size} == size and ("tie", "sn_mva") in what(out, "kept")
+
+
+def test_a_tie_of_another_length_is_not_the_apps_without_a_record():
+    def tie(p_nom):
+        return {"extra": [("Link", "tie2", dict(bus0="mv", bus1="far", p_nom=p_nom))]}
+
+    out = follow(
+        tie(9.0),
+        tie(15.0),
+        lambda c: c["cables"]["TIE2"].update(length_km=a(3.0)),
+        record=False,
+    )
+    assert out.campus["cables"]["TIE2"]["length_km"] == a(3.0)
+    assert ("tie2", "length_km") in what(out, "kept")
+    plain = follow(tie(9.0), tie(15.0), record=False)
+    assert plain.campus == draft(**tie(15.0))
+
+
+def with_block(pf):
+    """The drafted generator with a rated power factor of ``pf`` in its block."""
+    block = _default_block("genset")
+    block["cos_phi_r"] = a(pf)
+    return block
+
+
+@pytest.mark.parametrize("over, follows", [(0.8, True), (0.9, True), (0.85, False)])
+def test_a_rating_is_the_apps_over_its_constant_or_the_stated_power_factor(
+    over, follows
+):
+    out = follow(
+        {},
+        BIGGER,
+        lambda c: c["units"]["GEN"].update(
+            s_mva=a(10.0 / over), island=with_block(0.9)
+        ),
+        record=False,
+    )
+    gen = out.campus["units"]["GEN"]
+    want = (20.0, 20.0 / 0.9) if follows else (10.0, 10.0 / 0.85)
+    assert (gen["p_mw"]["value"], gen["s_mva"]["value"]) == pytest.approx(want)
+
+
+@pytest.mark.parametrize("bad", ["kind", "island"])
+def test_a_rating_that_cannot_be_worked_out_is_not_the_apps(bad):
+    unit = draft()["units"]["GEN"]
+    unit["s_mva"] = a(99.0)
+    if bad == "kind":
+        del unit["kind"]
+    else:
+        unit["island"] = {"control": "no such control"}
+    assert written_by_hand({"units": {"GEN": unit}})
+
+
 # ── a typed kind ────────────────────────────────────────────────────────────
 
 
@@ -960,6 +1081,16 @@ def kind(unit, name, **fields):
             u.pop(f) if v is None else u.update({f: v})
 
     return edit
+
+
+def test_a_unit_the_record_does_not_know_with_another_kind_is_refused_by_name():
+    old = draft()
+    mine = draft(pv=8.0)
+    mine["units"]["PV"]["kind"] = "wind"
+    with pytest.raises(
+        CampusMergeRefused, match="kind of “pv” is wind .* and you typed data for it"
+    ):
+        merge_campus(old, mine, draft(pv=8.0))
 
 
 LOAD = dict(k_sc=None, rx_sc=None, s_mva=None, pf=typed(0.9))

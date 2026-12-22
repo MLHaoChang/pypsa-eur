@@ -165,8 +165,6 @@ def _num(v) -> bool:
 
 def _same(a, b) -> bool:
     """Equal, numbers to 1e-9 relative. A changed source tag is a change."""
-    if a is _MISSING or b is _MISSING:
-        return a is b
     if _num(a) and _num(b):
         try:
             return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-9)
@@ -386,9 +384,7 @@ def _under_kind(target, was, el) -> tuple:
     its bus and its size, with the MVA over the power factor of ``target``.
     """
     was, el = ({f: c[f] for f in ("bus", *_RATING) if f in c} for c in (was, el))
-    if _same(target["p_mw"], _get(was, "p_mw")) and _same(
-        target["s_mva"]["value"], rated_mva(target)
-    ):
+    if _same(target["s_mva"]["value"], rated_mva(target)):
         was["s_mva"] = target["s_mva"]  # the app's own, at this kind
     return was, el
 
@@ -576,7 +572,7 @@ def merge_campus(
                 )
     for (owner, f), ids in drafted.items():
         ups = _elements(out, "units").get(owner)
-        if f == "it_load" and ups is not None and (lacks := gone & set(ids)):
+        if ups is not None and (lacks := gone & set(ids)):
             loads = sorted(_name(i, new["units"][i]) for i in lacks)
             noter("units", owner, _name(owner, ups))("unprotected", f, now=loads)
     units = [{eid for s, eid in ids if s == "units"} for ids in (added, removed)]
