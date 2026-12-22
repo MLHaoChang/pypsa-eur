@@ -409,10 +409,13 @@ export function ScopeStatements({ lines, testId, ranking = false }: {
   // The warnings lead, with how many more there are: the user acts on them, the rest only explains.
   const rest = shown.findIndex((s, i) => !WARNINGS.has(s.id) && !(i && s.id === 'link_more'))
   const warnings = rest < 0 ? shown : shown.slice(0, rest)
-  const paragraphs = [[warnings, 'text-warn'], [shown.slice(warnings.length), 'text-muted']] as const
+  const explained = shown.slice(warnings.length)
   return (
     <div className="basis-full flex flex-col gap-1 text-[11px]" data-testid={testId}>
-      {paragraphs.map(([part, tone]) => part.length > 0 && <p key={tone} className={tone}>{part.map(words).join(' ')}</p>)}
+      {warnings.length > 0 && (
+        <p className="text-warn">{warnings.map((s, i) => <span key={i} className="block">{words(s)}</span>)}</p>
+      )}
+      {explained.length > 0 && <p className="text-muted">{explained.map(words).join(' ')}</p>}
     </div>
   )
 }

@@ -171,18 +171,19 @@ def quoted(names) -> str:
 
 
 def _feeders(scope) -> list[dict]:
-    """The only ways to a load that must stay on: the study adds their outages."""
+    """The feeders of loads that must stay on: the study adds their outages."""
     from services.adequacy.critical_feeders import uncounted_feeders
 
     names = uncounted_feeders(scope.critical_feeders)
     if not names:
         return []
+    they_feed = "they feed" if len(names) > 1 else "it feeds"
     return [
         _statement(
             "feeder_not_counted",
-            f"The outages of {quoted(names)} on the way to loads that must stay on are "
-            "not counted here, so the shortfall can be far too low. The energy hub "
-            "study counts them.",
+            f"Outages of {quoted(names)} are not counted here, although {they_feed} "
+            "loads that must stay on. The real shortfall can be far higher. The energy "
+            "hub study counts them.",
             *names[:_LINKS_NAMED],
         )
     ]

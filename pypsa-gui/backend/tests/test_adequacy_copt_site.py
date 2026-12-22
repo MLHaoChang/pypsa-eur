@@ -450,6 +450,21 @@ def test_each_stage_says_how_many_years_it_stands_for():
     assert list(_copt(_site(DIESELS))["metrics"]["by_period"]) == ["ALL"]
 
 
+def test_several_feeders_that_only_the_study_counts_are_named():
+    from types import SimpleNamespace as N
+
+    from services.adequacy.critical_feeders import COMPOSED
+    from services.adequacy.scope_statements import _feeders
+
+    rows = [{"name": f"f{i}", "model": COMPOSED} for i in range(7)]
+    (said,) = _feeders(N(critical_feeders=rows))
+    assert said["text"].startswith(
+        "Outages of “f0”, “f1”, “f2”, “f3”, “f4” and 2 more are not counted here, "
+        "although they feed loads"
+    )
+    assert _feeders(N(critical_feeders=[])) == []
+
+
 @pytest.mark.parametrize("tid", ["eh_datacenter", "eh_microgrid"])
 def test_a_feeder_that_only_the_study_counts_is_named(tid):
     """The data centre's transformer is 43.8 of the study's 44.4 h."""
@@ -459,7 +474,11 @@ def test_a_feeder_that_only_the_study_counts_is_named(tid):
     feeder = {"eh_datacenter": "site_transformer", "eh_microgrid": "hospital_feeder"}
     first = _copt(n)["scope"]["statements"][0]
     assert (first["id"], first["names"]) == ("feeder_not_counted", [feeder[tid]])
-    assert "The energy hub study counts them." in first["text"]
+    assert first["text"] == (
+        f"Outages of “{feeder[tid]}” are not counted here, although it feeds loads that "
+        "must stay on. The real shortfall can be far higher. The energy hub study "
+        "counts them."
+    )
     assert "feeder_not_counted" not in {
         s["id"] for s in _copt(T.BUILDERS["eh_h2_hub"]())["scope"]["statements"]
     }

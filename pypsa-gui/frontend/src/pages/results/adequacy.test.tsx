@@ -108,7 +108,8 @@ describe('CoptChips — the screening row', () => {
     render(<CoptChips copt={coptPayload({ scope: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
     const line = screen.getByTestId('copt-scope')
     // The warnings stand in a paragraph of their own above the explanation.
-    const paragraphs = (el: HTMLElement) => [...el.querySelectorAll('p')].map(p => [p.className, p.textContent])
+    const paragraphs = (el: HTMLElement) => [...el.querySelectorAll('p')].map(p =>
+      [p.className, ([...(p.children.length ? p.children : [p])]).map(x => x.textContent).join(' ')])
     const said = (list: ScopeStatement[]) => list.map(s => s.text).join(' ')
     expect(paragraphs(line)).toEqual([
       ['text-warn', said(statements.slice(0, 3))], ['text-muted', said(statements.slice(3, 7))]])
