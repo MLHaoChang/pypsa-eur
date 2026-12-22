@@ -5,26 +5,45 @@
 
 Conditions and owner decisions: comments of issue 02. Two PRs: 02 first, then 03.
 
-## State (third session, 2026-12-22)
+## State (fourth session, 2026-12-22)
 
-No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074 (a4edf2ae), #3075 (8de34e4f), #3064 (9ff9fb23) and #3081 (4c6381b2), all still open.
+No PR yet for 02. The branch holds master 3ec1ec89 plus the heads of #3074, #3075, #3064 and #3081, all still open. Reviewer: GK A2 (7), session_01G7qCum1SXEXYRsTHvfB9zh, who takes the verdict on 02 and 03; UX (63), session_01G7qCunPtuR2hUjVecTMxPV.
 
-Built and tested for 02:
+Built and tested: everything from the third session, GK A2 (6)'s rules 1-5 and M1-M6 with the answers a-c, and CAMPUS-NEW-UNIT-2. `merge_campus` takes and returns `names` (`left_out`, `restored`), kept in `campus_drafted.json` beside the campus. A value whose source alone was typed is kept without a line. `test_campus_merge.py` 63 pass; of `test_campus_follow.py` (49) all 46 passed before the last change, and after it the 33 that touch it. The other backend files that name these modules (`prepush.sh --plan` lists them) have NOT run on this code, nor has `test_campus_island_cuts_e2e.py`.
 
-- GK A2 (5)'s rulings T1-T6 and L1, L2 (`campus_merge`, tests in `test_campus_merge.py`); T7 is issue 33.
-- `tests/test_campus_follow.py`: the record, its hostile forms, the backup, an edit in between, the refusals, the queued-solve check, the redrafted fault levels, and the lines in the workbook, the report and the compliance pack.
-- The cuts loop's note when a typed size stays below the solve (`campus_follow.kept_ratings`, job field `note`), the error-kind fragment, the tool descriptions, the Guided run button's link, the release note.
-- Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh": a run follows by itself now), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`.
-- Not ours: 10 tests of `assurance_acceptance/test_p3_job_readback.py` fail on #3081's own head; its session was told.
+To do for 02, in this order:
 
-Reviewers rotate often; look up their ids with `list_sessions`. Open with them:
+1. UX's second answer, below: three texts and the order of the lines. Not built.
+2. The Spec half of mp-code-review: its findings were not in when this was written, run it again. Standards half: no hard violation; long functions `merge_campus` and `_lines`, `SECTIONS` and `WORD` in both modules, the refusal link matches on prose instead of the error kind (`isCampusFileRefusal`). None fixed but an unused constant.
+3. Mutants on `campus_merge.py` (38 killed of about 400 when stopped) and on `campus_follow.py`, `campus_island_cuts.py` (not started). Survivors so far, line numbers of a68babc0, to be tested or argued:
+   - `campus_merge.py:153  if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)): → if False:`
+   - `campus_merge.py:272  if base is None: → if False:`
+   - `campus_merge.py:604  if not _assumed(el, *_RATING): → if False:`
+   - `campus_merge.py:632  if not _assumed(pcc, *_GRID): → if False:`
+   - `campus_merge.py:144  if a is _MISSING or b is _MISSING: → if False:`
+   - `campus_merge.py:151  if isinstance(a, dict) and isinstance(b, dict): → if False:`
+   - `campus_merge.py:602  if 's_mva' not in el: → if False:`
+   - `campus_merge.py:617  if not any((_same(sn, s) for s in STANDARD_MVA)): → if False:`
+   - `campus_merge.py:181  if name is None: → if False:`
+   - `campus_merge.py:614  if not _assumed(el, *_TRAFO): → if False:`
+   - `campus_merge.py:632  if not _assumed(pcc, *_GRID): → if not not _assumed(pcc, *_GRID):`
+4. `ruff check` on `campus_merge.py` (import order, docstring style). The related backend files in the background with output in a file, `prepush.sh`.
+5. Shots: `shots-02/` has the block with every kind (light, and dark if present), the older project, texts 3 to 5 together, both refusals, the tile and the cuts text. `shots-02/seed.py` and `shoot.mjs` made them against a local backend; the texts of 1. change some of them. Extra ones UX wants: text 1 with six units, and refusal 4 in both modes.
+6. Merge master once, when the four PRs and the cuts-loop fix have landed; open the PR.
 
-- GK A2 (6), session_01G7qCuo7q3Z5VPr3XuTsj1A: files with fewer units or buses than the project (proposal: only what is new since the record is added or refused; without a record it is left out, named and kept in a `left_out` list), and the plan for the false "all pass" PR.
-- UX (63), session_01G7qCunPtuR2hUjVecTMxPV: four texts.
+Changed expectations to name in the PR: `test_campus_rated_mva.py` (a typed MVA is kept, was replaced), `test_campus_island_cuts_e2e.py::test_a_typed_size_keeps_the_loop...` (was "without the refresh"), `test_bundle_campus.py` (three more files), stubs with `may_write` in `test_campus_island_cuts.py` and `..._viewer_role.py`. Also name there: GK A2's rulings, that writing the file drops its YAML comments, and the size (about 2,300 lines with tests, 03 split off).
 
-Separate PR first: the false "all pass" of the cuts loop, branch `claude/campus-cuts-false-pass` from master (failing tests committed, fix after the GO).
+Order with the cuts-loop fix (session_01G7qCunUpamaDFfMJjptouN, own PR from master, first): it changes `_verdict` (now `_judge`, `_cuts_to_apply`), three spots in `apply_loop`, the last refusal in `start_apply_job`, `get_cuts` and the docstring, and adds `campus_island_verdict.py`. Our `note` line keeps working; check it against the new stop reasons.
 
-To do for 02: the `left_out` rule after the ruling, shots, mutants, mp-code-review, prepush, merge master once the four PRs have landed. Name in the PR body: writing the file drops its YAML comments, as the cuts loop did before.
+Switches (session_01G7qCumJ87idXC3aNe7J4UB) will add the blocks `switches` and `interlocks` to the campus file: the merge edits the file in place and leaves blocks it does not know as they are, but "Draft again" replaces them, and nothing checks a reference to an element the merge removes.
+
+UX (63), second answer, 22 December (3 is OK as built):
+
+1. More than five names: "The grid checks leave out 6 units (60 MW together), because they are not in the campus file: “e” (50 MW), “d” (4 MW), “c” (3 MW), “b” (2 MW), “a” (1 MW) and 1 more. To include them, add them in the Text view, or draft the file again, which replaces your edits." Mixed: "… leave out 6 units and buses (60 MW of units), …". Only buses: "… leave out 6 buses, …". Units largest first, then buses. Up to five names keep text 5, also largest first. Branches are not in UX's answer: ask or say "elements".
+2. The added line without a record ends: "… whether you had removed it on purpose. If you had, remove it again." Several in one line: "Check their data … whether you had removed them on purpose. If you had, remove them again." Test that the second removal holds (`test_a_unit_an_older_project_was_given_...` does).
+4. "The grid checks did not run. The buses “far” and “mv” are joined to the rest of the campus only by the line “on”, which is not in the campus file. Add it there in the Text view, or draft the file again, which replaces your edits." One bus: "The bus “far” is joined …". Several branches: "… only by “on” and “on2”, which are not in the campus file. Add at least one of them there …", only if one is enough; otherwise "Add them there …". Under the Run button in both modes, with the one link "Campus file >".
+
+Order of the lines to check: kept values, added, left out (text 5), the UPS line, branch in the file but open (text 4), left out because open (text 3). Its place for the balance line is not said; it stands before text 3 today.
 
 - The record in 02 keeps the record's own island blocks, not the new draft's, so 03 can tell a typed value. A record made without an earlier one has no island block for units that stayed: 03 must read that as "not known", not as "typed".
 - The island merging and its tests were taken out for 03: commit f5c62aaf (`_merge_block`, `_merge_island`, `_legacy_block`).

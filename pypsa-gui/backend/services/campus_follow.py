@@ -52,7 +52,6 @@ MOST_NAMED = 5
 WORD = {"buses": "bus", "transformers": "transformer", "cables": "cable"}
 _LEFT_ORDER = ("units", "buses", "transformers", "cables")
 
-REFUSED = "The grid checks did not run."
 REDRAFT = "Or draft the campus file again, which replaces your edits."
 
 

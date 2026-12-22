@@ -232,7 +232,9 @@ def _relabel(campus, mine) -> dict:
                 if ref in el:
                     el[ref] = buses.get(el[ref], el[ref])
     units = maps["units"]
-    lists = [(u.get("island") or {}, "it_load") for u in _elements(out, "units").values()]
+    lists = [
+        (u.get("island") or {}, "it_load") for u in _elements(out, "units").values()
+    ]
     for block, f in [*lists, (out.get("island") or {}, "ride_through_storage")]:
         if f in block:
             block[f] = [units.get(i, i) for i in block[f]]
@@ -305,7 +307,11 @@ def _follow_lists(campus, drafted, added, removed, refusals):
                 "the campus file, or name the loads it protects."
             )
         if f == "ride_through_storage" and not have:
-            left = [f"“{uid}”" for uid, u in _elements(campus, "units").items() if u.get("kind") == "bess"]
+            left = [
+                f"“{uid}”"
+                for uid, u in _elements(campus, "units").items()
+                if u.get("kind") == "bess"
+            ]
             if not left:
                 del block[f]  # as a draft without a battery
                 continue
@@ -326,22 +332,28 @@ def _rated(el) -> bool:
     return "s_mva" in el and "p_mw" in el
 
 
-def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset(), names=None) -> CampusMerge:
+def merge_campus(
+    record: dict | None, mine: dict, new: dict, open_ties=frozenset(), names=None
+) -> CampusMerge:
     """See the module docstring. ``open_ties`` are the project's branches that
     never conduct (``campus._never_conducts``); ``names`` are the last merge's,
     which go with ``record``. The inputs are not changed. Raises
     ``CampusMergeRefused`` naming every element that stands in the way."""
     out = copy.deepcopy(mine)
     new = _relabel(new, mine)
-    base = (
-        legacy_record(mine, new) if record is None else _relabel(record, mine)
+    base = legacy_record(mine, new) if record is None else _relabel(record, mine)
+    by_hand = record is None and not any(
+        "p_mw" in u for u in _elements(base, "units").values()
     )
-    by_hand = record is None and not any("p_mw" in u for u in _elements(base, "units").values())
     names = names or {}
     drafted = {(owner, f): block[f] for owner, block, f in _unit_lists(new)}
     notes, refusals = [], []
     added, removed, left_open = set(), set(), []
-    known = {b.get("pypsa_name") for s in ("transformers", "cables") for b in _elements(new, s).values()} - {None}
+    known = {
+        b.get("pypsa_name")
+        for s in ("transformers", "cables")
+        for b in _elements(new, s).values()
+    } - {None}
 
     def noter(section, eid, name):
         def note(what, field=None, old=_MISSING, now=_MISSING):
@@ -394,7 +406,12 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
             note = noter(section, eid, _name(eid, el))
             target = _elements(out, section).get(eid)
             if (section, eid) in leave:
-                note("left_out", "p_mw" if section == "units" else None, _MISSING, _get(el, "p_mw"))
+                note(
+                    "left_out",
+                    "p_mw" if section == "units" else None,
+                    _MISSING,
+                    _get(el, "p_mw"),
+                )
                 continue
             if target is None:
                 deleted = record is not None and eid in bases
@@ -412,7 +429,11 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 note("kept", None, _MISSING, _MISSING)
                 continue
             was = bases.get(eid, {})
-            if section == "units" and not by_hand and not _same(target.get("kind"), el.get("kind")):
+            if (
+                section == "units"
+                and not by_hand
+                and not _same(target.get("kind"), el.get("kind"))
+            ):
                 if not _untouched(target, bases.get(eid)):
                     refusals.append(
                         f"“{_name(eid, el)}” is a {target.get('kind')} in the campus file and a {el.get('kind')} in "
@@ -426,13 +447,21 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 continue
             before = _get(target, "s_mva")
             if section == "units":
-                _put(el, "island", _get(was, "island"))  # the record's: this block did not follow
-                if _rated(el):  # the new MW over the power factor the file's unit states
+                _put(
+                    el, "island", _get(was, "island")
+                )  # the record's: this block did not follow
+                if _rated(
+                    el
+                ):  # the new MW over the power factor the file's unit states
                     mva = rated_mva({**target, "p_mw": el["p_mw"]})
                     el["s_mva"] = {**el["s_mva"], "value": mva}
             drop = (*_IDENTITY, "island")
             _merge_fields(
-                target, _without(was, *drop), _without(el, *drop), GROUPS.get(section, ()), note
+                target,
+                _without(was, *drop),
+                _without(el, *drop),
+                GROUPS.get(section, ()),
+                note,
             )
             if section == "units" and not _same(before, _get(target, "s_mva")):
                 for f in ON_RATING:
@@ -440,7 +469,9 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                         note("check", f, target[f], el[f])
     gone = {eid for s, eid in leave if s == "units"}
     for section, eid in added:
-        block = _elements(out, section).get(eid, {}).get("island") or {}  # not there: refused above
+        block = (
+            _elements(out, section).get(eid, {}).get("island") or {}
+        )  # not there: refused above
         if gone & set(block.get("it_load", ())):
             block["it_load"] = [i for i in block["it_load"] if i not in gone]
             new[section][eid]["island"]["it_load"] = list(block["it_load"])
@@ -461,8 +492,15 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
     lost = (_reached(mine) - _reached(out)) & set(_elements(out, "buses"))
     if lost:
         ties, absent = (
-            " and ".join(f"“{_name(eid, x)}”" for s, eid in ids if _ends(x := _elements(new, s)[eid]) & lost)
-            for ids in (left_open, sorted(i for i in leave if i[0] in ("transformers", "cables")))
+            " and ".join(
+                f"“{_name(eid, x)}”"
+                for s, eid in ids
+                if _ends(x := _elements(new, s)[eid]) & lost
+            )
+            for ids in (
+                left_open,
+                sorted(i for i in leave if i[0] in ("transformers", "cables")),
+            )
         )
         buses = " and ".join(f"“{_name(b, out['buses'][b])}”" for b in sorted(lost))
         if absent:
@@ -476,10 +514,22 @@ def merge_campus(record: dict | None, mine: dict, new: dict, open_ties=frozenset
                 "the rest of the campus. The campus file cannot state an open branch, so the checks cannot cover "
                 f"{buses}. Remove it from the campus file with everything on it."
             )
-    given = {(s, i) for s in SECTIONS for i, el in _elements(new, s).items() if _name(i, el) in _names(names, "restored", s)}
+    given = {
+        (s, i)
+        for s in SECTIONS
+        for i, el in _elements(new, s).items()
+        if _name(i, el) in _names(names, "restored", s)
+    }
     kept = {
-        what: {s: sorted({_name(i, new[s][i]) for x, i in ids if x == s}) for s in SECTIONS if any(x == s for x, _ in ids)}
-        for what, ids in (("left_out", leave), ("restored", given | (added if record is None else set())))
+        what: {
+            s: sorted({_name(i, new[s][i]) for x, i in ids if x == s})
+            for s in SECTIONS
+            if any(x == s for x, _ in ids)
+        }
+        for what, ids in (
+            ("left_out", leave),
+            ("restored", given | (added if record is None else set())),
+        )
     }
     for section, eid in [*left_open, *leave]:
         del new[section][eid]
@@ -510,12 +560,19 @@ def _beside(el, out, known):
 
 def _unrecorded(new, by_hand, out, known, open_ties) -> set:
     """``(section, id)`` of what a file without a record goes without."""
-    lacks = {(s, i): el for s in SECTIONS for i, el in _elements(new, s).items() if i not in _elements(out, s)}
+    lacks = {
+        (s, i): el
+        for s in SECTIONS
+        for i, el in _elements(new, s).items()
+        if i not in _elements(out, s)
+    }
     leave = set()
     for (s, i), el in lacks.items():
         if s == "buses" or _missing_ends(el, out):
             leave.add((s, i))
-        elif not _counts_as_closed(s, el, out, open_ties):  # an open tie comes once it conducts
+        elif not _counts_as_closed(
+            s, el, out, open_ties
+        ):  # an open tie comes once it conducts
             if by_hand or (s != "units" and _beside(el, out, known)):
                 leave.add((s, i))
     for (s, i), el in lacks.items():
@@ -545,14 +602,21 @@ def _still_left_out(new, base, out, names) -> set:
 
 def _counts_as_closed(section, el, out, open_ties) -> bool:
     """The branch never conducts, and the file ``out`` cannot say so."""
-    if section not in ("transformers", "cables") or el.get("pypsa_name") not in open_ties:
+    if (
+        section not in ("transformers", "cables")
+        or el.get("pypsa_name") not in open_ties
+    ):
         return False
     return not (out["pcc"].get("tie_normally_open") and out["pcc"]["bus"] in _ends(el))
 
 
 def _reached(campus) -> set:
     """The buses the branches of ``campus`` join to its connection point."""
-    branches = [_ends(b) for s in ("transformers", "cables") for b in _elements(campus, s).values()]
+    branches = [
+        _ends(b)
+        for s in ("transformers", "cables")
+        for b in _elements(campus, s).values()
+    ]
     seen, more = set(), {campus["pcc"]["bus"]}
     while more:
         seen |= more
@@ -563,12 +627,20 @@ def _reached(campus) -> set:
 def _add(section, eid, el, deleted, known, out, note, refusals):
     """A drafted element the campus file does not have."""
     name = _name(eid, el)
-    word = f"“{name}” ({_plain(el['p_mw']):.4g} MW)" if section == "units" else f"the {WORD[section]} “{name}”"
+    word = (
+        f"“{name}” ({_plain(el['p_mw']):.4g} MW)"
+        if section == "units"
+        else f"the {WORD[section]} “{name}”"
+    )
     if deleted:
-        refusals.append(f"The latest solve built {word}, but it was removed from the campus file. Add it there.")
+        refusals.append(
+            f"The latest solve built {word}, but it was removed from the campus file. Add it there."
+        )
         return
     if section == "buses":
-        refusals.append(f"The project has {word}, which is not in the campus file. Add it there.")
+        refusals.append(
+            f"The project has {word}, which is not in the campus file. Add it there."
+        )
         return
     missing = [f"“{x}”" for x in _missing_ends(el, out)]
     if missing:
@@ -600,12 +672,16 @@ def _app_rating(el) -> bool:
     """The MW and MVA are a draft's: tagged assumed, and the MVA the MW over
     the draft's constant or over the power factor the unit states."""
     if "s_mva" not in el:
-        return _assumed(el, "p_mw") and _same(_get(el, "pf"), {"value": LOAD_PF, "source": "assumed"})
+        return _assumed(el, "p_mw") and _same(
+            _get(el, "pf"), {"value": LOAD_PF, "source": "assumed"}
+        )
     if not _assumed(el, *_RATING):
         return False
     p, s = el["p_mw"]["value"], el["s_mva"]["value"]
     try:
-        return _same(s, p / (GENSET_PF if el.get("kind") == "genset" else INVERTER_PF)) or _same(s, rated_mva(el))
+        return _same(
+            s, p / (GENSET_PF if el.get("kind") == "genset" else INVERTER_PF)
+        ) or _same(s, rated_mva(el))
     except (ContractError, KeyError, TypeError):
         return False
 
@@ -632,19 +708,27 @@ def _app_grid(pcc) -> bool:
     if not _assumed(pcc, *_GRID):
         return False
     sk, low, rx, rx_low = (pcc[f]["value"] for f in _GRID)
-    return _same(sk, low) and _same(rx, rx_low) and any(
-        _same(sk, s) and _same(rx, r) for _, s, r in TYPICAL_SK_MVA
+    return (
+        _same(sk, low)
+        and _same(rx, rx_low)
+        and any(_same(sk, s) and _same(rx, r) for _, s, r in TYPICAL_SK_MVA)
     )
 
 
 def _app_fields(section, el, now) -> tuple:
     """The fields of one element that are the app's, before its island block."""
     if section == "units" and _app_rating(el):
-        return tuple(f for f in (*_RATING, "pf", "e_mwh") if f in el and _assumed(el, f))
+        return tuple(
+            f for f in (*_RATING, "pf", "e_mwh") if f in el and _assumed(el, f)
+        )
     if section == "transformers" and _app_trafo(el):
         return _TRAFO
     if section == "cables":
-        drafted = now is not None and _assumed(el, *_LINE) and all(_same(el[f], _get(now, f)) for f in _LINE)
+        drafted = (
+            now is not None
+            and _assumed(el, *_LINE)
+            and all(_same(el[f], _get(now, f)) for f in _LINE)
+        )
         if drafted or is_typical_tie(el):
             return (*_LINE, *(("max_i_ka",) if _assumed(el, "max_i_ka") else ()))
     return ()
@@ -678,17 +762,21 @@ def _check_splits(mine, new) -> None:
     """Refuse a unit that a deployment-unit layout splits (DC 14) when the
     file and the draft split it into other units or other shares."""
     have, drafted = (
-        {name: dict(ids) for name, ids in units_by_pypsa_name(c["units"]).items()} for c in (mine, new)
+        {name: dict(ids) for name, ids in units_by_pypsa_name(c["units"]).items()}
+        for c in (mine, new)
     )
 
     def words(split):
         return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
 
     for name, ids in sorted(drafted.items()):
-        if name not in have or len(ids) + len(have[name]) == 2:  # one unit each: its id is the user's
+        if (
+            name not in have or len(ids) + len(have[name]) == 2
+        ):  # one unit each: its id is the user's
             continue
         if set(ids) != set(have[name]) or any(
-            not math.isclose(ids[u], have[name][u], rel_tol=0.0, abs_tol=1e-9) for u in ids
+            not math.isclose(ids[u], have[name][u], rel_tol=0.0, abs_tol=1e-9)
+            for u in ids
         ):
             raise SplitMoved(
                 f"the campus file splits {name} as {words(have[name])}, but the project's layout drafts "
@@ -709,11 +797,15 @@ class Followed(CampusMerge):
     balance: list
 
 
-def follow_solve(n, record: dict | None, mine: dict, *, island=None, layout=None, names=None) -> Followed:
+def follow_solve(
+    n, record: dict | None, mine: dict, *, island=None, layout=None, names=None
+) -> Followed:
     """``mine`` (the mapping under ``campus``) merged with the draft of ``n``
     at the file's own frequency; ``record``, ``names`` and the rest as in
     ``merge_campus`` and ``draft_campus``."""
-    new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec["campus"]
+    new = draft_campus(n, island=island, f_hz=mine.get("f_hz", 50), layout=layout).spec[
+        "campus"
+    ]
     _check_splits(mine, new)
     ties = {x for x in n.links.index if _never_conducts(n, x)}
     merge = merge_campus(record, mine, new, open_ties=ties, names=names)
