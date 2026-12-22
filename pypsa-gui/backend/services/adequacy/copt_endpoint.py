@@ -240,13 +240,14 @@ def study_rows_missing(state: dict) -> str | None:
     """The disclosure for a state served from a study's solve
     (``study_solve.fallback``) that holds no failure modes of that study: its
     report is gone or has none. None while the state has them, when a
-    contingency sweep finished in this state lists the link outages itself, or
-    when the state is not a study's."""
+    contingency sweep that finished, or was stopped after its first rows, lists
+    the link outages itself, or when the state is not a study's."""
     from services import study_solve
 
     if not state.get(study_solve.SERVED_KEY) or study_fmea_args(state).get("study_fmea_top"):
         return None
-    if (state.get("fmea_sweep") or {}).get("status") in ("done", "aborted"):
+    sweep = state.get("fmea_sweep") or {}
+    if sweep.get("status") == "done" or (sweep.get("status") == "aborted" and sweep.get("rows")):
         return None
     return study_solve.ROWS_MISSING
 

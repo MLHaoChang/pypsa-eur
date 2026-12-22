@@ -320,6 +320,54 @@ def test_a_study_restarted_during_the_read_is_not_served(client, after_study, mo
     assert study_solve.SOURCE_HEADER not in r.headers and BUILT not in _names(r.json())
 
 
+def test_a_sweep_that_finishes_in_place_during_the_read_is_read_whole(client, after_study, monkeypatch):
+    """The sweep's worker writes its rows into the record it started with."""
+    from services.adequacy import copt_endpoint as E
+
+    after_study.solver_state.pop(EH_REPORT_STORE_KEY)
+    sweep = {"status": "running", "rows": [], "finished_at": None}
+    after_study.solver_state["fmea_sweep"] = sweep
+    real, calls = E.build_fmea_modes_payload, []
+
+    def finishing(*a, **kw):
+        out = real(*a, **kw)
+        calls.append(1)
+        sweep.update(status="done", finished_at=200.0, rows=[
+            {"failure_mode": _mode("link:swept:forced_outage", "swept", "B", "Link", 9.0e6), "delta_eue_mwh": 0.1}])
+        return out
+
+    monkeypatch.setattr(E, "build_fmea_modes_payload", finishing)
+    body = _get(client, "/api/results/fmea_modes").json()
+    assert len(calls) == 2 and "swept" in _names(body) and "study_rows_missing" not in body
+
+
+def test_solver_noise_is_not_a_size_and_large_sizes_print_in_full(after_study):
+    after_study.solver_state[study_solve.KEY]["network"].generators.loc[BUILT, "p_nom_opt"] = 1e-6
+    dirty_state.bump_revision()
+    assert study_solve.left_out(after_study) is None
+    big = [{"name": "a", "study_size": 12345.678, "unit": "MW"}]
+    assert "a (12,345.68 MW)" in study_solve.left_out_text("out_of_date", big)
+
+
+def test_the_report_chapters_name_the_solve_and_what_is_left_out(client, after_study):
+    """The three RAM chapters read the FMECA's payload: its disclosure goes with it."""
+    from services.reports import chapters as C
+
+    def said(kind):
+        src = {"state": "current", "figures": _get(client, "/api/results/fmeca").json(),
+               "network_revision": 1, "digests": {}}
+        return "\n".join(C.study_ram_disclosures(C.study_ram_payload(kind, src)))
+
+    kinds = (C.STUDY_RAM_RBD, C.STUDY_RAM_FMECA, C.STUDY_RAM_SPOFS)
+    for kind in kinds:
+        assert "Read from the solve of the project's last reliability study" in said(kind)
+        assert "Left out" not in said(kind)
+    dirty_state.bump_revision(after_study)
+    for kind in kinds:
+        assert "Read live from the project's open network" in said(kind)
+        assert "Left out: genset_new (36.5 MW)." in said(kind)
+
+
 # ── finding 08 ──────────────────────────────────────────────────────────────
 
 
@@ -347,10 +395,13 @@ def test_a_study_without_its_failure_modes_says_so(client, after_study, missing)
     assert study_solve.ROWS_MISSING in text
 
 
-@pytest.mark.parametrize("status, said", [("done", False), ("aborted", False), ("running", True)])
-def test_a_finished_sweep_lists_the_link_outages_itself(client, after_study, status, said):
+@pytest.mark.parametrize("status, rows, said", [
+    ("done", 0, False), ("aborted", 1, False), ("aborted", 0, True), ("running", 0, True)])
+def test_a_finished_sweep_lists_the_link_outages_itself(client, after_study, status, rows, said):
     after_study.solver_state.pop(EH_REPORT_STORE_KEY)
-    after_study.solver_state["fmea_sweep"] = {"status": status, "rows": [], "finished_at": 200.0}
+    after_study.solver_state["fmea_sweep"] = {
+        "status": status, "finished_at": 200.0, "rows": rows * [
+            {"failure_mode": _mode("link:swept:forced_outage", "swept", "B", "Link", 9.0e6), "delta_eue_mwh": 0.1}]}
     assert ("study_rows_missing" in _get(client, "/api/results/fmea_modes").json()) is said
 
 

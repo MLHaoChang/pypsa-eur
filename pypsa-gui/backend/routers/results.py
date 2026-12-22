@@ -1376,9 +1376,11 @@ def _fmeca_payload() -> dict:
 
     def read_solve(pair):
         with PyPSAService.get_lock():
-            return pair.disclosed(build_fmeca_payload(
+            out = pair.disclosed(build_fmeca_payload(
                 pair.network, pair.cfg, sweep_record=_state.get("fmea_sweep"),
                 groups=groups, windows=windows))
+        # The report's chapters name the solve they read (DC chain 33).
+        return {**out, "solve_source": "study"} if pair.source == "study" else out
 
     def read(n):
         # The study's own solve after a study with no dispatch solve (TE2E-30-1), else `n`.
