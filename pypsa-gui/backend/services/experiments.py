@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -26,6 +27,8 @@ from pydantic import ValidationError
 from harness import experiment_contract as contract
 from harness.durable import network_guard, transaction
 from services.pypsa_service import PyPSAService
+
+logger = logging.getLogger(__name__)
 
 _LOCK = threading.RLock()
 DOMAINS = frozenset({'network', 'commercial', 'reliability', 'gridspine'})
@@ -623,15 +626,24 @@ def commercial_state(record: dict) -> tuple[str, str | None]:
         binding = commercial_binding(commercial_key(record['cases']))
     except HTTPException as exc:
         kind = exc.detail.get('error_kind') if isinstance(exc.detail, dict) else None
-        return ('unchecked' if kind in _COMMERCIAL_UNCHECKED_GUARDS
-                or not str(kind or '').startswith('ic_sensitivity_') else 'stale'), kind
+        if kind in _COMMERCIAL_UNCHECKED_GUARDS:  # busy or held: expected, not a failure
+            logger.info('experiments: commercial binding for %s busy (%s)', record.get('experiment_id'), kind)
+            return 'unchecked', kind
+        if str(kind or '').startswith('ic_sensitivity_'):
+            return 'stale', kind
+        logger.exception('experiments: commercial binding for %s refused unexpectedly (%s)',
+                         record.get('experiment_id'), kind)
+        return 'unchecked', kind
     except (KeyError, TypeError, ValueError, AttributeError, RuntimeError, OSError):
-        return 'unchecked', 'experiment_source_unavailable'  # unreadable: never current, never "changed"
+        # Unreadable: never current, never "changed"; logged with its traceback, never silent.
+        logger.exception('experiments: commercial binding for %s could not be read', record.get('experiment_id'))
+        return 'unchecked', 'experiment_source_unavailable'
     try:
         same = (binding['project'] == record['project_id']
                 and binding['fingerprint'] == preflight['input_fingerprint']
                 and binding['assumptions_hash'] == preflight['baseline']['assumptions_hash'])
     except (KeyError, TypeError):
+        logger.exception('experiments: commercial binding for %s is malformed', record.get('experiment_id'))
         return 'unchecked', 'experiment_source_unavailable'
     return ('current', None) if same else ('stale', 'experiment_context_changed')
 

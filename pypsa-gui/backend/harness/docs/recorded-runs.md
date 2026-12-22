@@ -312,7 +312,11 @@ is the one commercial shape with an adapter (`services/experiments.py` `commerci
   failed or stale step reads `failed` with no values.
 - `compare_experiments` pairs only two commercial cases (protocol `commercial-case-comparison/1`,
   NPV and IRR deltas) on the same prepared baseline; a commercial case beside a network case is
-  `comparison_kind_differs`. `delta_pct` is relative to |baseline| and null when not finite.
+  `comparison_kind_differs`. Its `delta_pct` is `delta / |baseline| * 100` (null for a zero baseline or
+  when not finite), so a gain on a negative NPV reads positive. This differs on purpose from the
+  network pair's objective `delta_pct` (`harness/experiment_comparison.py`) and run evidence's
+  (`services/run_evidence.py`), which stay `delta / baseline * 100`, signed: a solver objective is a
+  cost and does not change sign, while an NPV often does.
 
 New single-case submissions also carry a native fence and bounded submission
 checkpoints. `reconcile_experiment` is a destructive-tier, exact-receipt-bound

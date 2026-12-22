@@ -1077,7 +1077,7 @@ def test_an_edit_after_arming_refuses_a_further_advance_before_submission(commer
 
 @pytest.mark.parametrize("error", [OSError, RuntimeError, KeyError, ValueError])
 def test_an_unreadable_saved_project_reads_could_not_check(
-    commercial, monkeypatch, error
+    commercial, monkeypatch, error, caplog
 ):
     eid = prepared()
 
@@ -1085,11 +1085,49 @@ def test_an_unreadable_saved_project_reads_could_not_check(
         raise error("half-written network.nc")
 
     monkeypatch.setattr(ics, "_binding", broken)
+    caplog.set_level("INFO", logger="services.experiments")
     assert ex.get_experiment(eid)["preflight"] == {
         "status": "unchecked",
         "reason": "experiment_source_unavailable",
     }
     refused("experiment_preflight_required", arm, eid)
+    (logged,) = [r for r in caplog.records if r.name == "services.experiments"][:1]
+    assert logged.levelname == "ERROR" and logged.exc_info[0] is error
+    assert "half-written network.nc" in caplog.text and "Traceback" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "binding, detail",
+    [
+        ({}, None),  # a malformed binding
+        (None, {"error_kind": "job_not_found"}),  # a refusal that is not a guard's
+        (None, "plain"),
+    ],
+)
+def test_an_unexpected_binding_failure_is_logged_with_its_traceback(
+    commercial, monkeypatch, caplog, binding, detail
+):
+    eid = prepared()
+
+    def odd(_key):
+        if detail is not None:
+            raise HTTPException(404, detail)
+        return binding, None, None
+
+    monkeypatch.setattr(ics, "_binding", odd)
+    caplog.set_level("INFO", logger="services.experiments")
+    assert ex.get_experiment(eid)["preflight"]["status"] == "unchecked"
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert errors and errors[0].exc_info and "Traceback" in caplog.text
+
+
+def test_a_busy_binding_is_logged_without_an_error(commercial, caplog):
+    eid = prepared()
+    commercial.state["refuse"] = "ic_sensitivity_network_busy"
+    caplog.set_level("INFO", logger="services.experiments")
+    ex.get_experiment(eid)
+    levels = {r.levelname for r in caplog.records if r.name == "services.experiments"}
+    assert levels == {"INFO"}
 
 
 # ── P12: probes for the mutation survivors ─────────────────────────────────
