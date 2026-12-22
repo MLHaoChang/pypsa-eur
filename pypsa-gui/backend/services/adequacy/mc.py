@@ -44,7 +44,9 @@ extraction is new.
 **Weights scale ACCOUNTING, not dynamics** (spec §2.4): shortfall hours and
 energy are weighted in the sums exactly as the COPT weights them, while MTTR,
 sojourns and SoC evolve in MODELLED hours. A 52×-weighted representative week
-is one week of chronology standing for 52, not a stretched year.
+is one week of chronology standing for 52, not a stretched year. How many
+hours one step lasts is read from the time index (``step_clock``, E4-03) and
+carried as ``MCInputs.step_h``. A step that is short counts whole.
 """
 from __future__ import annotations
 
@@ -163,8 +165,16 @@ class MCInputs:
     # unit is out in the masked hours, its forced chain running on
     # underneath. Empty: the draws exactly as before, bit for bit.
     planned_out: tuple = ()
+    # E4-03: how long each step lasts, ``(H,)`` hours. None: every step is
+    # one hour. The outage chains and the stores' energy run on it; the
+    # weights stay accounting.
+    step_h: np.ndarray | None = None
+    # ``step_clock``'s disclosure, for ``mc_adequacy``'s ``clock``; None when
+    # the steps are one hour and the ``stores`` weights say so too.
+    clock: dict | None = field(default=None, compare=False)
 
     def __post_init__(self):
+        _check_step_h(self.step_h, np.asarray(self.residual).size)
         _check_pockets(self)
 
 
@@ -207,6 +217,18 @@ class PocketSpec:
                              "non-negative (H,) series")
 
 
+def _check_step_h(step_h, H: int) -> None:  # noqa: N803
+    if step_h is None:
+        return
+    step = np.asarray(step_h, dtype=float)
+    if step.shape != (H,) or not np.all(np.isfinite(step)) or np.any(step <= 0):
+        raise ValueError(f"step_h must be {H} finite step lengths above 0 h")
+
+
+def _step_at(step_h, h: int) -> float:
+    return 1.0 if step_h is None else float(step_h[h])
+
+
 def _check_pockets(inputs) -> None:
     """GK A C5: every pocket's load spans the horizon, its units and stores
     are in the fleet, and no pocket, unit or store appears twice."""
@@ -247,7 +269,8 @@ def _check_pockets(inputs) -> None:
 _POCKET_STREAM_KEY = 0x0FEED28
 
 
-def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
+def _pocket_cuts(pockets, H, draws, seed, blocks,  # noqa: N803
+                 step_h=None) -> list:
     """Per pocket, ``(H, draws)`` bool, hour-major: every feeder down. Each
     feeder runs ``_unit_chain`` on its own stream, under
     ``(_POCKET_STREAM_KEY, crc32(pocket name))`` from ``seed``'s sequence (the
@@ -274,7 +297,7 @@ def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
                 continue
             _unit_chain(stream, SimpleNamespace(name=str(name), q=float(q),
                                                 mttr_hours=float(mttr)),
-                        H, draws, blocks, up)
+                        H, draws, blocks, up, step_h)
             cut &= ~up
         cuts.append(cut)
     return cuts
@@ -404,6 +427,69 @@ def _split_capacity(n, ctx, e):
     for (_label, start, end), c in zip(ctx.blocks, caps):
         series[start:end] = c
     return cap_max, series, p_act
+
+
+def step_clock(snapshots, stores_weights, blocks) -> tuple:
+    """``(step_h, clock)``: how long each step lasts in hours, from the time
+    index, and what the result says about it (E4-03).
+
+    A step lasts until the next snapshot of its block. A longer gap than the
+    block's usual one is a jump between representative periods, and the step
+    before it lasts the usual length, unless its ``stores`` weight (the LP's
+    storage clock) equals the gap: then the axis is segmented and the step is
+    that long. The last step of a block lasts the usual length, or its
+    ``stores`` weight when the block has steps of its own lengths. Without a
+    readable time index every step is one hour. ``step_h`` is None when every
+    step is one hour.
+
+    ``clock``: ``{"step_hours", "stores_weight_hours", "notes"}`` when a step
+    is not one hour or the two clocks differ, else None. A representative
+    week's ``stores`` weight counts how often it stands, so a difference is
+    named, not refused."""
+    n_sn = len(snapshots)
+    if not n_sn:
+        return None, None
+    w = np.asarray(stores_weights, dtype=np.float64)
+    raw = (snapshots.get_level_values(-1) if isinstance(snapshots, pd.MultiIndex)
+           else snapshots)
+    step = np.ones(n_sn, dtype=np.float64)
+    if isinstance(raw, pd.DatetimeIndex):
+        t = raw.to_numpy()
+        for _label, start, end in blocks:
+            gap = np.diff(t[start:end]) / np.timedelta64(1, "s") / 3600.0
+            if not gap.size or not np.all(gap > 0):
+                continue
+            lengths, counts = np.unique(gap, return_counts=True)
+            usual = float(lengths[np.argmax(counts)])
+            own = np.isclose(gap, w[start:end - 1], rtol=1e-9)
+            step[start:end - 1] = np.where((gap > usual) & ~own, usual, gap)
+            segmented = lengths.size > 1 and bool(own.all()) and w[end - 1] > 0
+            step[end - 1] = w[end - 1] if segmented else usual
+    hourly = bool(np.all(step == 1.0))
+    differs = not np.allclose(step, w, rtol=1e-9)
+    if hourly and not differs:
+        return None, None
+    notes = []
+    steps = sorted({float(x) for x in step})
+    if not hourly:
+        notes.append(
+            f"The time steps are {_hours_text(steps)} long. A step with any "
+            "shortfall counts in full towards the hours of lost load.")
+    if differs:
+        notes.append(
+            f"Batteries and repairs run on the time axis's steps "
+            f"({_hours_text(steps)}); the network's stores weights say "
+            f"{_hours_text(sorted({float(x) for x in w}))}.")
+    return (None if hourly else step), {
+        "step_hours": steps,
+        "stores_weight_hours": sorted({float(x) for x in w}),
+        "notes": notes}
+
+
+def _hours_text(values) -> str:
+    if len(values) == 1:
+        return f"{values[0]:g} h"
+    return f"{values[0]:g} to {values[-1]:g} h"
 
 
 def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
@@ -616,7 +702,12 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
         profiles[str(name)] = np.ascontiguousarray(
             np.asarray(avail, dtype=np.float64) * cap_h)
 
+    stores_w = n.snapshot_weightings["stores"].reindex(snapshots).to_numpy(
+        dtype=np.float64)
+    step_h, clock = step_clock(snapshots, stores_w, blocks)
     return MCInputs(
+        step_h=step_h,
+        clock=clock,
         units=tuple(units),
         residual=res,
         weights=w,
@@ -632,13 +723,14 @@ def snapshot_inputs(n, *, vre_assets=(), keep_zero_capacity=False, cfg=None,
 
 @dataclass(frozen=True)
 class Transition:
-    p_fail: float           # per-hour hazard of an up→down transition
-    p_repair: float         # per-hour hazard of a down→up transition
+    p_fail: float           # per-step hazard of an up→down transition
+    p_repair: float         # per-step hazard of a down→up transition
     mttr_hours: float       # AS USED (i.e. after the one-timestep floor)
     mttf_hours: float
 
 
-def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
+def transition_probs(q, mttr_hours, *, name: str = "",
+                     step_h: float = 1.0) -> Transition:
     """
     The two-state chain implied by an (unavailability, MTTR) pair:
 
@@ -664,6 +756,14 @@ def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
     availability by renewal-reward but break the memoryless stationary start
     that hour 0 depends on (it would need equilibrium residual-life
     initialisation) — a recorded non-goal, not an oversight.
+
+    ``step_h`` (E4-03): the step's length in hours. At one hour the numbers
+    above. At any other, the hazards are per STEP, exact in q:
+    ``p_repair = min(1, step/MTTR, (1−q)/q)`` and
+    ``p_fail = p_repair·q/(1−q)``: a repair shorter than the step lasts one
+    step, and the last bound keeps ``p_fail ≤ 1``. The MTTR read is the one
+    given (not floored at an hour), and what is refused is what an hourly
+    step refuses.
     """
     q = float(q)
     if not math.isfinite(q) or q < 0.0:
@@ -676,16 +776,24 @@ def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
     assert q < 1.0, (f"unit {name!r}: unavailability {q} ≥ 1 must be rejected "
                      "by the occurrence validator before sampling")
 
+    step = float(step_h)
     mttr = float(mttr_hours)
+    given = mttr if math.isfinite(mttr) and mttr > 0.0 else 1.0
     if not math.isfinite(mttr) or mttr < 1.0:
-        logger.warning(
-            "adequacy MC: MTTR %r h for unit %r is below one timestep — "
-            "floored to 1 h (stationary unavailability preserved)",
-            mttr_hours, name)
+        if step == 1.0:
+            logger.warning(
+                "adequacy MC: MTTR %r h for unit %r is below one timestep — "
+                "floored to 1 h (stationary unavailability preserved)",
+                mttr_hours, name)
         mttr = 1.0
 
     if q <= 0.0:
         # Deterministically up. No chain, no RNG (see sample_capacity).
+        if step != 1.0:
+            p_repair = min(1.0, step / given)
+            return Transition(p_fail=0.0, p_repair=p_repair,
+                              mttr_hours=step / p_repair,
+                              mttf_hours=float("inf"))
         return Transition(p_fail=0.0, p_repair=1.0 / mttr,
                           mttr_hours=mttr, mttf_hours=float("inf"))
 
@@ -694,6 +802,11 @@ def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
         raise ValueError(
             f"unit {name!r}: implied MTTF {mttf:.4g} h < 1 h — inconsistent "
             f"(unavailability {q:g}, MTTR {mttr:g} h) pair")
+    if step != 1.0:
+        p_repair = min(1.0, step / given, (1.0 - q) / q)
+        p_fail = p_repair * q / (1.0 - q)
+        return Transition(p_fail=p_fail, p_repair=p_repair,
+                          mttr_hours=step / p_repair, mttf_hours=step / p_fail)
     # Both are now guaranteed ≤ 1 by construction, so nothing is clamped.
     return Transition(p_fail=1.0 / mttf, p_repair=1.0 / mttr,
                       mttr_hours=mttr, mttf_hours=mttf)
@@ -701,15 +814,24 @@ def transition_probs(q, mttr_hours, *, name: str = "") -> Transition:
 
 # ── §2.3 sampling: the CRN stream contract ────────────────────────────────
 
-def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
+def _unit_chain(stream, u, H, draws, blocks, out,  # noqa: N803
+                step_h=None) -> None:
     """Fill ``out`` (``(H, draws)`` bool, hour-major) with unit ``u``'s
     up/down path from its OWN ``stream``: one ``(H, draws)`` block of uniforms,
     a stationary start at each block boundary and geometric sojourns. The one
     chain both ``sample_capacity`` and ``sample_unit_states`` run, so the RBD
-    cross-check simulates exactly the outages the adequacy MC does."""
+    cross-check simulates exactly the outages the adequacy MC does.
+    ``step_h`` ``(H,)``: each step's length; the state an hour in was held
+    for the step BEFORE it, so that step's hazards decide the change."""
     q = float(u.q)
-    t = transition_probs(q, u.mttr_hours, name=u.name)
-    p_fail, p_repair = t.p_fail, t.p_repair
+    if step_h is None:
+        t = transition_probs(q, u.mttr_hours, name=u.name)
+        p_fail, p_repair = t.p_fail, t.p_repair
+        by_step = None
+    else:
+        by_step = {float(d): transition_probs(q, u.mttr_hours, name=u.name,
+                                              step_h=float(d))
+                   for d in np.unique(step_h)}
     u01 = stream.random((H, draws))
     for _label, start, end in blocks:
         # Stationary start: up with probability 1−q. No burn-in, and hour 0
@@ -718,6 +840,9 @@ def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
         out[start] = state
         for h in range(start + 1, end):
             col = u01[h]
+            if by_step is not None:
+                t = by_step[float(step_h[h - 1])]
+                p_fail, p_repair = t.p_fail, t.p_repair
             # Geometric sojourns: survive up w.p. 1−p_fail, repair w.p.
             # p_repair. One uniform per (draw, hour) — the hazard applied
             # depends on the state, so the draw is reused, not re-drawn.
@@ -725,7 +850,8 @@ def _unit_chain(stream, u, H, draws, blocks, out) -> None:  # noqa: N803
             out[h] = state
 
 
-def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
+def _shock_paths(rng, units, common_cause, H, draws, blocks,  # noqa: N803
+                 step_h=None):
     """Each common-cause event's up path ``(H, draws)`` and the event index of
     each member unit. The events' streams are spawned from ``rng`` AFTER the
     units', so every unit keeps its own stream (the CRN contract) and a fleet
@@ -747,31 +873,34 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
     for stream, ev in zip(rng.spawn(len(common_cause)), common_cause):
         path = np.ones((H, draws), dtype=bool)
         if float(ev.q) > 0.0:
-            _unit_chain(stream, ev, H, draws, blocks, path)
+            _unit_chain(stream, ev, H, draws, blocks, path, step_h)
         paths.append(path)
     return paths, member_of
 
 
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
-                    periods=None, common_cause=(), planned_out=()) -> np.ndarray:
+                    periods=None, common_cause=(), planned_out=(),
+                    step_h=None) -> np.ndarray:
     """
-    Available capacity, ``(draws, H)`` float32, summed over the fleet.
+    Available capacity, ``(draws, H)`` float64, summed over the fleet.
     ``_sample_capacity`` does the work; see it for the stream contract.
     """
     acc, _ = _sample_capacity(units, H, draws, seed, exclude=exclude,
                               periods=periods, common_cause=common_cause,
-                              planned_out=planned_out)
+                              planned_out=planned_out, step_h=step_h)
     return np.ascontiguousarray(acc.T)
 
 
 def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
                      periods=None, common_cause=(), groups=(),
-                     planned_out=()) -> tuple:
+                     planned_out=(), step_h=None) -> tuple:
     """
-    ``(acc, parts)``, both hour-major ``(H, draws)`` float32: the fleet's
+    ``(acc, parts)``, both hour-major ``(H, draws)`` float64: the fleet's
     available capacity, and per entry of ``groups`` (a set of unit
     positions) the part of it those units give (DC COH 28's pockets), from
-    the same paths, so no extra draw is taken.
+    the same paths, so no extra draw is taken. float64 because rounding must
+    stay far below ``SHORTFALL_TOL``: in float32 a fleet that exactly covers
+    the load read short (E4-02).
 
     THE CRN STREAM CONTRACT (spec §2.3 — load-bearing, not an optimisation).
     Every unit owns its own RNG substream keyed by its POSITION in the FULL
@@ -808,14 +937,15 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     draws = int(draws)
     blocks = tuple(periods) if periods else (("ALL", 0, H),)
 
-    acc = np.zeros((H, draws), dtype=np.float32)
-    parts = [np.zeros((H, draws), dtype=np.float32) for _ in groups]
+    acc = np.zeros((H, draws), dtype=np.float64)
+    parts = [np.zeros((H, draws), dtype=np.float64) for _ in groups]
     if not units or draws <= 0 or H <= 0:
         return acc, parts
 
     rng = np.random.default_rng(seed)
     children = rng.spawn(len(units))
-    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
+    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks,
+                                    step_h)
     state_path = np.empty((H, draws), dtype=bool)
     planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
     for i, m in planned.items():
@@ -828,7 +958,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         prof = getattr(u, "profile", None)
         cs = getattr(u, "capacity_series", None)
         if prof is None and cs is None:
-            cap = np.float32(u.capacity_mw)
+            cap = float(u.capacity_mw)
         elif cs is None:
             # Phase 12c-pre: UP is the series' value that hour, DOWN is zero.
             # An (H, 1) column broadcasts over draws in the very same
@@ -840,7 +970,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
                 raise ValueError(
                     f"unit {u.name!r}: profile has shape {prof.shape}, "
                     f"expected ({H},)")
-            cap = (prof * float(u.capacity_mw)).astype(np.float32)[:, None]
+            cap = (prof * float(u.capacity_mw))[:, None]
         else:
             # Phase 12d: UP is the capacity the unit HAS that hour (its
             # series in MW — 0 in a period it is inactive in, a vintage's
@@ -859,7 +989,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
                         f"unit {u.name!r}: profile has shape {prof.shape}, "
                         f"expected ({H},)")
                 cs = prof * cs
-            cap = cs.astype(np.float32)[:, None]
+            cap = cs[:, None]
         q = float(u.q)
         included = i not in exclude
         event = member_of.get(i)
@@ -877,7 +1007,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         # One block of uniforms per unit, consumed identically whether or not
         # the unit is included — that identity IS the bit-identity guarantee.
         if q > 0.0:
-            _unit_chain(children[i], u, H, draws, blocks, state_path)
+            _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         else:
             state_path.fill(True)
         if event is not None:
@@ -895,7 +1025,7 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
 
 
 def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
-                       common_cause=()) -> np.ndarray:
+                       common_cause=(), step_h=None) -> np.ndarray:
     """Per-unit up/down paths, ``(units, draws, H)`` bool (True = up).
 
     The same chains as ``sample_capacity`` under the same CRN stream contract
@@ -914,12 +1044,13 @@ def sample_unit_states(units, H, draws, seed, *, periods=None,  # noqa: N803
         return out
     rng = np.random.default_rng(seed)
     children = rng.spawn(len(units))
-    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
+    shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks,
+                                    step_h)
     state_path = np.empty((H, draws), dtype=bool)
     for i, u in enumerate(units):
         event = member_of.get(i)
         if float(u.q) > 0.0:
-            _unit_chain(children[i], u, H, draws, blocks, state_path)
+            _unit_chain(children[i], u, H, draws, blocks, state_path, step_h)
         elif event is None:
             continue
         else:
@@ -1009,9 +1140,10 @@ def _active_storage(inputs: MCInputs, storage_enabled: bool, exclude_storage):
                  if i not in excl and s.name not in excl)
 
 
-def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
+def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order,
+              dt: float = 1.0):
     """
-    One hour of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
+    One step of ``dt`` hours of greedy, NON-ANTICIPATIVE dispatch, vectorised across draws.
 
     No lookahead of any kind: the store answers this hour's deficit with this
     hour's SoC. That is the whole point of the engine — the LP proxy's
@@ -1041,18 +1173,18 @@ def _dispatch(deficit, soc, p_nom, e_nom, eff_store, eff_dispatch, order):
         cur = soc[si, cols]
         ed = eff_dispatch[si]
         pn = p_nom[si, cols] if per_draw else p_nom[si]
-        give = np.minimum(np.minimum(pn, cur * ed), need)
-        soc[si, cols] = cur - give / ed
+        give = np.minimum(np.minimum(pn, cur * ed / dt), need)
+        soc[si, cols] = cur - give * dt / ed
         need -= give
 
     for r in range(n_store):                              # ascending SoC
         si = order[r]
         cur = soc[si, cols]
         es = eff_store[si]
-        headroom = np.maximum(e_nom[si] - cur, 0.0) / es
+        headroom = np.maximum(e_nom[si] - cur, 0.0) / es / dt
         pn = p_nom[si, cols] if per_draw else p_nom[si]
         take = np.minimum(np.minimum(pn, headroom), surplus)
-        soc[si, cols] = cur + take * es
+        soc[si, cols] = cur + take * dt * es
         surplus -= take
 
     # Exactly one of the two terms is non-zero per draw.
@@ -1128,7 +1260,8 @@ class _PocketRun:
 
     @classmethod
     def sample(cls, pockets, units, H, draws, seed, *,  # noqa: N803
-               exclude=frozenset(), periods=None, **shared) -> tuple:
+               exclude=frozenset(), periods=None, step_h=None,
+               **shared) -> tuple:
         """``(cap_t, run)``: the fleet's hour-major capacity, from the same
         unit paths ``sample_capacity`` draws, and the run with each pocket's
         own-unit part of it and its cut-off path."""
@@ -1137,10 +1270,12 @@ class _PocketRun:
                        for p in pockets)
         cap_t, own_t = _sample_capacity(units, H, draws, seed, exclude=exclude,
                                         periods=periods, groups=groups,
-                                        **shared)
+                                        step_h=step_h, **shared)
         blocks = tuple(periods) if periods else (("ALL", 0, H),)
         return cap_t, cls(pockets, own_t,
-                          _pocket_cuts(pockets, H, draws, seed, blocks))
+                          _pocket_cuts(
+            pockets, H, draws, seed, blocks,
+            **({} if step_h is None else {"step_h": step_h})))
 
     def start_block(self, stores, start: int, end: int, *, any_series: bool):
         names = _block_store_names(stores, start, end, any_series=any_series)
@@ -1153,23 +1288,23 @@ class _PocketRun:
         self.own_def = []
         for k, p in enumerate(self.pockets):
             cut = self.cuts[k][h]
-            gap = float(p.load[h]) - self.own_t[k][h].astype(np.float64)
+            gap = float(p.load[h]) - self.own_t[k][h]
             deficit = deficit + np.where(cut, -gap, 0.0)
             self.own_def.append(np.where(cut, gap, 0.0))
         return deficit
 
     def dispatch(self, h: int, deficit, soc, p_nom, e_nom, eff_s, eff_d,
-                 order):
+                 order, dt: float = 1.0):
         mine = [self.in_pocket[k][:, None] & self.cuts[k][h][None, :]
                 for k in range(len(self.pockets))]
         held = np.logical_or.reduce(mine) if mine else np.zeros_like(soc,
                                                                      dtype=bool)
         deficit = _dispatch(deficit, soc, np.where(held, 0.0, p_nom[:, None]),
-                            e_nom, eff_s, eff_d, order)
+                            e_nom, eff_s, eff_d, order, dt)
         for k, m in enumerate(mine):
             self.own_def[k] = _dispatch(self.own_def[k], soc,
                                         np.where(m, p_nom[:, None], 0.0),
-                                        e_nom, eff_s, eff_d, order)
+                                        e_nom, eff_s, eff_d, order, dt)
         return deficit
 
     def count_drawn(self, sink) -> None:
@@ -1225,6 +1360,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
               else {})
     if getattr(inputs, "planned_out", ()):
         shared["planned_out"] = inputs.planned_out
+    if inputs.step_h is not None:
+        shared["step_h"] = inputs.step_h
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
     if not pockets:
         capacity = sample_capacity(inputs.units, H, draws, seed,
@@ -1266,10 +1403,11 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
             run.start_block(all_stores, start, end, any_series=any_series)
 
         for h in range(start, end):
-            deficit = residual[h] - cap_t[h].astype(np.float64) - firm
+            deficit = residual[h] - cap_t[h] - firm
             if run is not None:
                 deficit = run.split(h, deficit)
             if n_store:
+                dt = _step_at(inputs.step_h, h)
                 if n_store == 1:
                     order = single_order
                 else:
@@ -1278,10 +1416,10 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                     order = np.argsort(soc, axis=0, kind="stable")
                 if run is None:
                     deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order)
+                                        eff_d, order, dt)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order)
+                                           eff_s, eff_d, order, dt)
             w_h = weights[h]
             # Weights scale ACCOUNTING only (module docstring): the chronology
             # above ran in modelled hours.
@@ -1339,6 +1477,26 @@ def _cov(mean: float, sem: float) -> float:
     if mean > 0.0:
         return sem / mean
     return 0.0 if sem == 0.0 else float("inf")
+
+
+def clock_field(clock, units, step_h) -> dict:
+    """``{"clock": …}`` for a result, or ``{}`` without a disclosure
+    (``step_clock``); names the units whose repair is shorter than a step."""
+    if clock is None:
+        return {}
+    notes = list(clock["notes"])
+    if step_h is not None:
+        longest = float(np.max(step_h))
+        short = [u.name for u in units
+                 if float(u.q) > 0.0 and float(u.mttr_hours) < longest]
+        if short:
+            shown = ", ".join(map(str, short[:5]))
+            more = f" and {len(short) - 5} more" if len(short) > 5 else ""
+            notes.append(
+                f"Repair time shorter than a step of {longest:g} h: {shown}{more}. "
+                "Their outages last at least one step; how often they are out "
+                "in total is unchanged.")
+    return {"clock": {**clock, "notes": notes}}
 
 
 def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
@@ -1485,6 +1643,8 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
         # load; 0 is "no outage was drawn" (``critical_feeders``).
         **({"pocket_cut_cells_drawn": dict(drawn)} if drawn is not None else {}),
+        # E4-03: the steps' length, only when a reader needs it.
+        **clock_field(inputs.clock, inputs.units, inputs.step_h),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
     }

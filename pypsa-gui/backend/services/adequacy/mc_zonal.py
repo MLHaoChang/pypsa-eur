@@ -26,11 +26,11 @@ paths generated and discarded as the contract requires), the Links from a
 second call in which every other unit is a zero-rate placeholder (which
 consumes no stream), so each Link draws from its own positional substream.
 When no grid binds, the hub sees the v1 capacity: each area's import is
-added to the hub's float32 sum in Link-position order, so with at most one
+added to the hub's sum in Link-position order, so with at most one
 sampled Link per area (and no firm-block Link) the per-draw LOLE / EUE are
 bit-identical to v1 (pinned by tests, one area and two). Several sampled
 Links into ONE area are summed within the area first, which can differ
-from v1's unit-by-unit float32 order by rounding only. Each grid area
+from v1's unit-by-unit order by rounding only. Each grid area
 samples from its own tagged substream (``GRID_STREAM_KEY − k``), so adding
 an area moves no hub draw and no other area's draw.
 
@@ -55,6 +55,7 @@ from services.adequacy.mc import (
     _active_storage,
     _dispatch,
     _PocketRun,
+    _step_at,
     block_store_arrays,
     mc_adequacy,
     sample_capacity,
@@ -146,7 +147,7 @@ def _placeholder(u):
     return dataclasses.replace(u, q=0.0, profile=None, capacity_series=None)
 
 
-def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d):
+def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
     """
     Discharge ``need`` (≥ 0, grid-side MW) from the grid stores this hour.
 
@@ -165,14 +166,14 @@ def _discharge_only(need, soc, p_rem, e_nom, eff_s, eff_d):
         si = order[r]
         cur = soc[si, cols]
         ed = eff_d[si]
-        give = np.minimum(np.minimum(p_rem[si, cols], cur * ed), left)
-        soc[si, cols] = cur - give / ed
+        give = np.minimum(np.minimum(p_rem[si, cols], cur * ed / dt), left)
+        soc[si, cols] = cur - give * dt / ed
         p_rem[si, cols] -= give
         left -= give
     return left, need - left
 
 
-def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d):
+def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d, dt=1.0):
     """
     Charge from ``surplus`` (≥ 0, grid-side MW), ascending remaining
     energy — ``mc._dispatch``'s charge pass with the ``p_rem`` bound.
@@ -185,11 +186,23 @@ def _charge_only(surplus, soc, p_rem, e_nom, eff_s, eff_d):
         si = order[r]
         cur = soc[si, cols]
         es = eff_s[si]
-        headroom = np.maximum(e_nom[si] - cur, 0.0) / es
+        headroom = np.maximum(e_nom[si] - cur, 0.0) / es / dt
         take = np.minimum(np.minimum(p_rem[si, cols], headroom), left)
-        soc[si, cols] = cur + take * es
+        soc[si, cols] = cur + take * dt * es
         p_rem[si, cols] -= take
         left -= take
+
+
+def _step_kw(inputs) -> dict:
+    """``step_h`` for a sampler call, only when the steps are not one hour
+    (as ``mc._simulate_blocks`` passes it)."""
+    return {} if inputs.step_h is None else {"step_h": inputs.step_h}
+
+
+def _same_steps(a, b) -> bool:
+    if a is None or b is None:
+        return a is b
+    return np.array_equal(a, b)
 
 
 class _AreaState:
@@ -207,7 +220,7 @@ class _AreaState:
         self.link_t = np.ascontiguousarray(sample_capacity(
             link_only, H, draws, _fresh(ss),
             exclude=frozenset(range(len(units))) - imp,
-            periods=hub.periods).T)
+            periods=hub.periods, **_step_kw(hub)).T)
         self.firm = np.asarray(area.firm_import_mw, dtype=np.float64)
         self.ratio = np.asarray(area.delivery_ratio, dtype=np.float64)
         g = area.grid
@@ -222,9 +235,14 @@ class _AreaState:
                     f"{g.residual.size} vs {H} hours, periods "
                     f"{len(g.periods)} vs {len(hub.periods)}) — both must come "
                     "from the same network snapshot")
+            if not _same_steps(g.step_h, hub.step_h):
+                raise ValueError(
+                    "grid area and hub disagree on the length of the time "
+                    "steps — both must come from the same network snapshot")
             key = GRID_STREAM_KEY - int(area.stream)
             self.grid_t = np.ascontiguousarray(sample_capacity(
-                g.units, H, draws, _fresh(ss, (key,)), periods=g.periods).T)
+                g.units, H, draws, _fresh(ss, (key,)), periods=g.periods,
+                **_step_kw(g)).T)
             self.stores = (_active_storage(g, True, ())
                            if grid_storage_enabled else ())
         self.any_series = any(getattr(s, "capacity_series", None) is not None
@@ -241,10 +259,11 @@ class _AreaState:
                              q=float(cm.q), mttr_hours=float(cm.mttr_hours))
             up = np.ascontiguousarray(sample_capacity(
                 (chain,), H, draws, _fresh(ss, (CM_STREAM_KEY - int(cm.stream),)),
-                periods=hub.periods).T).astype(np.float64)
+                periods=hub.periods, **_step_kw(hub)).T)
             self.cm_up = up if self.cm_up is None else self.cm_up * up
         self.soc_frac = float(initial_soc_frac)
         self.draws = draws
+        self.step_h = hub.step_h
 
     def start_block(self, start, end):
         (self.n_s, self.p_nom, self.e_nom, self.eff_s,
@@ -259,7 +278,7 @@ class _AreaState:
         Grid-first → ``(offered, imp)`` in hub-side MW for hour ``h``;
         also leaves the hour's grid state for ``support`` / ``charge``.
         """
-        offered = self.link_t[h].astype(np.float64) + self.firm[h]
+        offered = self.link_t[h] + self.firm[h]
         if self.cm_up is not None:
             # A common-mode event takes the Links AND the grid down together.
             offered = offered * self.cm_up[h]
@@ -267,16 +286,17 @@ class _AreaState:
             self.p_rem = None
             self.surplus_g = None
             return offered, offered
-        g_def = self.grid_t[h].astype(np.float64)
-        g_def = self.area.grid.residual[h] - g_def
+        g_def = self.area.grid.residual[h] - self.grid_t[h]
         if self.n_s:
+            dt = _step_at(self.step_h, h)
             self.p_rem = np.repeat(self.p_nom[:, None], self.draws, axis=1)
             short = np.maximum(g_def, 0.0)
             if short.any():
                 unmet, given = _discharge_only(short, self.soc, self.p_rem,
-                                               self.e_nom, self.eff_s, self.eff_d)
+                                               self.e_nom, self.eff_s, self.eff_d,
+                                               dt)
                 if self.track:
-                    self.own_mwh += float(given.sum())
+                    self.own_mwh += float(given.sum()) * dt
                 g_def = np.where(g_def > 0.0, unmet, g_def)
         self.surplus_g = np.maximum(-g_def, 0.0)
         if self.cm_up is not None:
@@ -297,10 +317,11 @@ class _AreaState:
                             np.maximum(offered - imp, 0.0))
         if not need_h.any():
             return deficit
+        dt = _step_at(self.step_h, h)
         _, given = _discharge_only(need_h / r, self.soc, self.p_rem,
-                                   self.e_nom, self.eff_s, self.eff_d)
+                                   self.e_nom, self.eff_s, self.eff_d, dt)
         if self.track:
-            self.support_mwh += float(given.sum())
+            self.support_mwh += float(given.sum()) * dt
         return deficit - given * r
 
     def charge(self, h, imp):
@@ -313,7 +334,7 @@ class _AreaState:
         if left.any():
             before = self.soc.sum() if self.track else 0.0
             _charge_only(left, self.soc, self.p_rem, self.e_nom, self.eff_s,
-                         self.eff_d)
+                         self.eff_d, _step_at(self.step_h, h))
             if self.track:
                 self.charge_mwh += float(self.soc.sum() - before)
 
@@ -370,14 +391,15 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     if not pockets:
         hub_t = np.ascontiguousarray(sample_capacity(
             hub_units, H, draws, _fresh(ss), exclude=all_imp,
-            periods=hub.periods).T)
+            periods=hub.periods, **_step_kw(hub)).T)
         run = None
     else:
         # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
         # units and its feeders' cut-off path (``mc._PocketRun``).
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
-                                       periods=hub.periods)
+                                       periods=hub.periods,
+                                       **_step_kw(hub))
         run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
@@ -411,25 +433,25 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
             run.start_block(all_stores, start, end, any_series=any_series)
         for h in range(start, end):
             offers = [a.offer(h) for a in areas]
-            # float32 accumulation in Link-position order, like
-            # sample_capacity's: the hub's units, then each area's import —
-            # so unbound areas replay v1 (see the module docstring).
-            cap32 = hub_t[h]
+            # Summed in Link-position order, like sample_capacity's: the
+            # hub's units, then each area's import — so unbound areas replay
+            # v1 (see the module docstring). float64 as there (E4-02).
+            cap = hub_t[h]
             for k in add_order:
-                cap32 = cap32 + offers[k][1].astype(np.float32)
-            cap = cap32.astype(np.float64)
+                cap = cap + offers[k][1]
             deficit = residual_raw[h] - cap
             if run is not None:
                 deficit = run.split(h, deficit)
             if n_store:
+                dt = _step_at(hub.step_h, h)
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
                 if run is None:
                     deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
-                                        eff_d, order)
+                                        eff_d, order, dt)
                 else:
                     deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
-                                           eff_s, eff_d, order)
+                                           eff_s, eff_d, order, dt)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
