@@ -8,10 +8,12 @@ import datetime
 import pytest
 import yaml
 
+from gridspine.ingest.campus import load_campus
 from gridspine.schema import refusal
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.refusal import clip, is_finite_number, load_yaml, short, text_name
-from gridspine.templates.campus_assets import DEFAULT_PATH
+from gridspine.templates.campus_assets import DEFAULT_PATH, load_asset_library
+from gridspine.templates.grid_codes import load_grid_code
 from tests.gridspine.test_campus import t
 from tests.gridspine.test_refusal_every_place import nested
 
@@ -157,3 +159,21 @@ def test_a_number_inside_a_long_list_is_shortened_by_the_same_bound():
 def test_a_long_list_inside_a_mapping_is_shortened():
     assert short({"a": list(range(200))}) == "{'a': [0, 1, 2, 3, 4, 5, ...]}"
     assert short({"a": [2**256]}) == "{'a': [a whole number of about 78 digits]}"
+
+
+@pytest.mark.parametrize("text", ["a: 2030-02-31", "a: " + "9" * 5000, "a: &a [*a]"])
+def test_every_file_loader_refuses_a_file_that_cannot_be_read(tmp_path, text):
+    file = tmp_path / "mine.yaml"
+    file.write_text(text)
+    for load in (
+        lambda: load_campus(file),
+        lambda: load_asset_library(file),
+        lambda: load_grid_code("mine", extra_dirs=(tmp_path,)),
+    ):
+        with pytest.raises(ContractError, match="cannot be read|digits|itself"):
+            load()
+
+
+def test_whoever_handles_invalid_yaml_handles_a_document_past_the_bounds():
+    with pytest.raises(yaml.YAMLError, match="the value contains itself"):
+        load_yaml("a: &a [*a]")

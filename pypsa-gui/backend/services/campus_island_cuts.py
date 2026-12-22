@@ -198,7 +198,7 @@ def refresh_ratings(project) -> list[dict]:
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
 
     path = ce.campus_dir(project) / ce.CAMPUS_FILE
-    spec = yaml.safe_load(path.read_text())
+    spec = ce.stored_campus(path)
     campus = spec["campus"]
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
     from services import dc_layout

@@ -212,6 +212,7 @@ def campus_f_hz(project_dir) -> float:
     try:
         from gridspine.ingest.campus import campus_f_hz as rule
         from gridspine.schema.contracts import ContractError
+        from gridspine.schema.refusal import clip, load_yaml
     except ImportError as exc:
         # The guarded seam (tests/test_packaging_requirements.py): a build
         # without gridspine refuses by name rather than assume 50 Hz.
@@ -219,9 +220,9 @@ def campus_f_hz(project_dir) -> float:
             f"{CAMPUS_FILE} states the campus, but gridspine is not available in "
             f"this build, so its f_hz cannot be read") from exc
     try:
-        spec = yaml.safe_load(path.read_text())
+        spec = load_yaml(path.read_text())
     except yaml.YAMLError as exc:
-        raise IslandRefusal(f"{CAMPUS_FILE} is not valid YAML, so its f_hz cannot be read: {exc}") from exc
+        raise IslandRefusal(f"{CAMPUS_FILE} is not valid YAML, so its f_hz cannot be read: {clip(exc)}") from exc
     campus = spec.get("campus") if isinstance(spec, dict) else None
     if not isinstance(campus, dict):
         raise IslandRefusal(f"{CAMPUS_FILE} has no 'campus' mapping to read f_hz from")

@@ -104,7 +104,7 @@ def _run(project):
 
 
 def _spec(project) -> dict:
-    return yaml.safe_load((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
+    return ce.load_yaml((ce.campus_dir(project) / ce.CAMPUS_FILE).read_text())
 
 
 def fingerprint(project) -> dict:

@@ -779,7 +779,14 @@ def _read_profile(path: Path, what: str, profile_id: str) -> tuple:
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"no {what} grid-code profile {profile_id!r}")
     text = path.read_text()
-    return text, yaml.safe_load(text)
+    try:
+        profile = ce.load_yaml(text)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=ce.clip(
+            f"the {what} grid-code profile {profile_id!r} cannot be read: {exc}")) from exc
+    if not isinstance(profile, dict):
+        raise HTTPException(status_code=422, detail=f"the {what} grid-code profile {profile_id!r} is not a mapping")
+    return text, profile
 
 
 def _shape(project, profile_id: str, text: str, profile: dict, review) -> dict:
@@ -827,10 +834,10 @@ def check_draft_text(profile_id: str, text: str) -> dict:
         raise HTTPException(status_code=413, detail=f"the profile is larger than {MAX_PROFILE_BYTES} bytes")
     try:
         spec = ce.load_yaml(text)
-    except yaml.YAMLError as exc:
-        raise HTTPException(status_code=422, detail=ce.clip(f"the profile is not valid YAML: {exc}"))
     except ce.ContractError as exc:
         raise ce._unprocessable(exc)
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=ce.clip(f"the profile is not valid YAML: {exc}"))
     return _validate(_profile_id(profile_id), spec)
 
 
@@ -958,7 +965,7 @@ def _summaries(directory: Path) -> list:
         if not ce.cs.PROFILE_ID.fullmatch(f.stem):
             continue
         try:
-            p = yaml.safe_load(f.read_text())
+            p = ce.load_yaml(f.read_text())
         except yaml.YAMLError:
             p = None
         if not isinstance(p, dict):

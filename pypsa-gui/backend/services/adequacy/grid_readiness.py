@@ -1276,10 +1276,11 @@ def _poc_sk_min(inp: _Inputs):
     try:
         import yaml
         from gridspine.drivers.campus_study import SK_CAMPUS, _pcc_sk_min, _sk_source
+        from gridspine.schema.refusal import load_yaml
     except ImportError:  # pragma: no cover - build-shape branch
         return None, None
     try:
-        campus = yaml.safe_load((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
+        campus = load_yaml((inp.dir / "campus_electrical" / "campus_input.yaml").read_text())
         pcc = campus["campus"]["pcc"]
         bus = pcc.get("pypsa_name")
         if bus not in inp.n.buses.index or not _truthy(inp.n.buses.at[bus, "eh_poc"]):

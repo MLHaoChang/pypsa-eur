@@ -33,6 +33,10 @@ _UNREADABLE = (
 )
 
 
+class UnreadableYaml(ContractError, yaml.YAMLError):
+    """A document ``load_yaml`` refuses; whoever handles invalid YAML handles it."""
+
+
 class _Short(reprlib.Repr):
     def __init__(self):
         super().__init__()
@@ -118,7 +122,7 @@ def _check_nodes(root) -> None:
             continue
         if isinstance(node, yaml.ScalarNode):
             if node.tag == "tag:yaml.org,2002:int" and len(node.value) > MAX_INT_CHARS:
-                raise ContractError(
+                raise UnreadableYaml(
                     f"line {node.start_mark.line + 1}: a whole number has more than {MAX_INT_CHARS} digits"
                 )
             chars[k], depth[k] = len(node.value) + 1, 1
@@ -130,7 +134,7 @@ def _check_nodes(root) -> None:
         )
         if not done:
             if k in open_:
-                raise ContractError(
+                raise UnreadableYaml(
                     f"line {node.start_mark.line + 1}: the value contains itself"
                 )
             open_.add(k)
@@ -141,11 +145,11 @@ def _check_nodes(root) -> None:
         chars[k] = 1 + sum(chars[id(x)] for x in kids)
         depth[k] = 1 + max((depth[id(x)] for x in kids), default=0)
         if depth[k] > MAX_DEPTH:
-            raise ContractError(
+            raise UnreadableYaml(
                 f"line {node.start_mark.line + 1}: values are nested more than {MAX_DEPTH} deep"
             )
         if chars[k] > MAX_WRITTEN_CHARS:
-            raise ContractError(
+            raise UnreadableYaml(
                 f"line {node.start_mark.line + 1}: the value is longer than {MAX_WRITTEN_CHARS} characters"
             )
 
@@ -153,7 +157,7 @@ def _check_nodes(root) -> None:
 def load_yaml(text: str):
     """
     ``yaml.safe_load`` for a user's text. Raises ``yaml.YAMLError`` as that
-    does, and ``ContractError`` for a document it could not build or that is
+    does, and ``UnreadableYaml`` for a document it could not build or that is
     past the bounds above. Aliases are read.
     """
     loader = yaml.SafeLoader(text)
@@ -161,7 +165,7 @@ def load_yaml(text: str):
         try:
             node = loader.get_single_node()
         except RecursionError:
-            raise ContractError(
+            raise UnreadableYaml(
                 f"values are nested more than {MAX_DEPTH} deep"
             ) from None
         if node is None:
@@ -170,6 +174,6 @@ def load_yaml(text: str):
         try:
             return loader.construct_document(node)
         except _UNREADABLE as exc:
-            raise ContractError(f"a value cannot be read: {short(str(exc))}") from exc
+            raise UnreadableYaml(f"a value cannot be read: {short(str(exc))}") from exc
     finally:
         loader.dispose()

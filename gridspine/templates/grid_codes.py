@@ -197,7 +197,7 @@ from pathlib import Path
 import yaml
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.refusal import is_finite_number, short
+from gridspine.schema.refusal import clip, is_finite_number, load_yaml, short
 
 _DEFAULT = Path(__file__).parent / "data" / "grid_codes.yaml"
 SOURCES = frozenset({"code", "assumed", "extracted"})
@@ -751,9 +751,9 @@ def _project_files(extra_dirs, shipped) -> dict:
 
 def _read_project(name, f) -> dict:
     try:
-        p = yaml.safe_load(f.read_text())
+        p = load_yaml(f.read_text())
     except yaml.YAMLError as exc:
-        raise ContractError(f"project grid-code profile {name!r} ({f}) is not valid YAML: {exc}") from exc
+        raise ContractError(f"project grid-code profile {name!r} ({f}) is not valid YAML: {clip(exc)}") from exc
     if not isinstance(p, dict):
         raise ContractError(f"project grid-code profile {name!r} ({f}) must be a mapping of the profile's fields")
     return p

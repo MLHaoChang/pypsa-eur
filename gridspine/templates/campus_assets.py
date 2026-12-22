@@ -62,10 +62,9 @@ yaml only, like the rest of ``templates/``; never the unsafe full ``yaml.load``.
 import math
 from pathlib import Path
 
-import yaml
 
 from gridspine.schema.contracts import ContractError
-from gridspine.schema.refusal import is_finite_number, short
+from gridspine.schema.refusal import is_finite_number, load_yaml, short
 from gridspine.schema.transformer import check_tap, check_vector_group
 from gridspine.static.cable_r import check_basis
 
@@ -204,7 +203,7 @@ def load_asset_library(path=None) -> dict:
     path = Path(path or DEFAULT_PATH)
     if not path.is_file():
         raise ContractError(f"asset library file not found: {path}")
-    data = yaml.safe_load(path.read_text())
+    data = load_yaml(path.read_text())
     if not isinstance(data, dict):
         raise ContractError("the asset library file must be a mapping")
     _check_library(data)

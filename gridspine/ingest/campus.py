@@ -204,7 +204,6 @@ from pathlib import Path
 
 import pandapower as pp
 import pandas as pd
-import yaml
 
 from gridspine.schema.campus import TORSIONAL_MODES_KEY, check_torsional_modes, check_vendor_models
 from gridspine.schema.contracts import ContractError
@@ -216,7 +215,7 @@ from gridspine.schema.island import (
     validate_unit_island,
 )
 from gridspine.schema.network import validate_canonical
-from gridspine.schema.refusal import is_finite_number, short, text_name
+from gridspine.schema.refusal import is_finite_number, load_yaml, short, text_name
 from gridspine.schema.transformer import VECTOR_GROUP, check_tap
 from gridspine.static import series_caps as SC
 from gridspine.static.cable_r import check_basis, operating_r
@@ -1005,4 +1004,4 @@ def load_campus(path) -> Campus:
     path = Path(path)
     if not path.is_file():
         raise ContractError(f"campus file not found: {path}")
-    return build_campus(yaml.safe_load(path.read_text()))
+    return build_campus(load_yaml(path.read_text()))

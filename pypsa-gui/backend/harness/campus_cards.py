@@ -94,8 +94,10 @@ def _note(name: str, i: int, text: str) -> dict:
 
 def _load(text: str | None) -> dict:
     """A stored file's mapping ({} for none, or for text that is not one)."""
+    from services import campus_electrical_service as ce
+
     try:
-        spec = yaml.safe_load(text) if text is not None else None
+        spec = ce.load_yaml(text) if text is not None else None
     except yaml.YAMLError:
         spec = None
     return spec if isinstance(spec, dict) else {}
