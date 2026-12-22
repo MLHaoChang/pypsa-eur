@@ -55,10 +55,6 @@ STUDY_KEY = "investment_case"
 # under the case build's lock), a dict the worker makes per call and the build writes
 # into; a build that does not write (a seam's fake) leaves it empty.
 BUILD_STATS: _contextvars.ContextVar[dict | None] = _contextvars.ContextVar("ic_build_stats", default=None)
-# The version of the LCOE's rule, for the staleness key: raise it when the rule changes.
-# 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
-# 2 (E5-02): with a comparison site, the added cost over the added electricity.
-LCOE_RULE = 2
 STAGES: tuple[str, ...] = ("build_case", "load_pack", "run_engine", "assemble", "store")
 
 
@@ -119,12 +115,23 @@ def pack_versions(fin: FinanceInputs | None, *, load_pack=None) -> dict[str, str
 
 
 # A changed part that is no input of the user's, in words (the frontend's STALE_PART_LABELS).
-_CHANGED_WORDS = {"lcoe_rule": "how the app works out the LCOE"}
+_CHANGED_WORDS = {"case_rules": "how the app works out this case"}
 
 
 def changed_words(part: str) -> str:
     """One entry of a staleness block's `changed` as the workbook and the study words print it."""
     return _CHANGED_WORDS.get(part, part)
+
+
+def case_rules(commercial: dict | None) -> dict[str, int]:
+    """{rule: version} of the app's own rules that reach this case, for the staleness key: a new
+    version makes the cases it touches read out of date, and no other. Raise the version when the
+    rule changes; add a rule only for the cases whose figures it can move.
+
+    `lcoe` 1 (E5-01): the settlement of a sale is revenue, never an asset cost.
+    `lcoe` 2 (E5-02): the cost the investment adds over the electricity it adds. It reaches every
+    case: whether one has a comparison site is known only once it is built."""
+    return {"lcoe": 2}
 
 
 def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatch: str | None,
@@ -158,8 +165,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     A part only when the network carries one, so a key without it stays as
     it was.
 
-    `lcoe_rule` is the version of the LCOE's rule (`LCOE_RULE`): a case stored under
-    a rule before it reads out of date."""
+    `case_rules` is `case_rules(commercial)`, present only when one of the app's rules
+    reaches the case, so every other key is the key it was."""
     commercial = commercial if isinstance(commercial, dict) else None
     parts = {
         "solver_config": json_digest(None if solver is None else
@@ -181,7 +188,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
         # DC coherence 04: a case on the Guided study's run names that run, so another run (a
         # later study, the project's own solve) is another key. The live solve adds no part.
         parts["run_source"] = run_source
-    parts["lcoe_rule"] = LCOE_RULE
+    if rules := case_rules(commercial):
+        parts["case_rules"] = rules
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it

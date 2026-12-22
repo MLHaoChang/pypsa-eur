@@ -24,7 +24,7 @@ The hybrid plant's cash, with the contract tenor removed, written three ways. NP
 3. The adapter marks the line from the contract's parties (`TemplateLine.sale`). The stream does not tell (a bought PPA has the same one), nor does the sign (a losing sale is negative too).
 4. The lifecycle cost copied the old rule, so it had the same fault. It follows the new one.
 5. Cash, NPV, IRR, solve-for-PPA and the energy in the denominator do not change.
-6. A stored case reads out of date when the project has a PPA or a CfD (`lcoe_rule`, a version number in the assumptions digest). Every other stored case keeps its key.
+6. A stored case reads out of date when the project has a PPA or a CfD (`case_rules: {"lcoe": 1}`, one part for all the rules of the app, in the assumptions digest). Every other stored case keeps its key.
 
 ## Before and after, the nine templates as shipped
 
