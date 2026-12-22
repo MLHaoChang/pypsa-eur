@@ -58,6 +58,13 @@ The order is: the network, then the template's `site` block, else None. A fact i
 8. `is_generating_plant` is compared with the function on `claude/generating-plant-reactive` now, and is that one function once both are on master.
 9. For 1b: an older project falls back per fact, not per block. A key that is there and empty means "stated: none". Test: a project made between the two PRs.
 
-**Planning lead (6).** One goal and one `Product`. 1b adds an optional field to `Product`, the contract per period; if it is given, it names every period of the site. The field is to be agreed with P0 (issue 16, condition 10b, `claude/reliability-network-spec` @c1c02e98fa4c3a2ff2ddc901a8bfb3fb3bfbd92e). The three owner decisions come to master with #3044; 1b waits for that.
+**Planning lead (6).** One goal and one `Product`. 1b adds an optional field to `Product`, the contract per period; if it is given, it names every period of the site. Decision in issue 16, condition 10b, `claude/reliability-network-spec` @c1c02e98fa4c3a2ff2ddc901a8bfb3fb3bfbd92e. The three owner decisions come to master with #3044; 1b waits for that.
+
+**P0 (6), agreed.** `Product.contract_by_period: Mapping[str, float] | None = None`, keyed by the period's name, in `contract_unit`.
+
+- `Product` checks that each value is a number and the mapping is not empty. `Result` checks, once, that it names every period of the site, and that `contract` is the value of `site.periods[0]`.
+- A contract of 0 in a period is refused, or its share is not judged, with the reason.
+- `SCHEMA_VERSION` goes up. The JSON round trip is tested with the field set and with None.
+- Built on #3119, or after it has merged: it changes `contracts.py` too.
 
 **Open:** GK A2 on the facts, and on the tie that the user closes.
