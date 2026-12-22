@@ -106,7 +106,7 @@ def test_a_run_on_another_network_or_grid_code_marks_the_sheet_stale(
     _run(hub, network=network, grid=grid)
     assert ce.control_settings_sheet(hub)["state"] == C.STALE
     assert ce.control_settings_file(hub, C.SHEET_CSV)[2] == C.STALE
-    _run(hub, network="f" * 64)                               # a change the user made is named first
+    _run(hub, network="f" * 64)  # a change the user made is named first
     s = ce.control_settings_sheet(hub)
     assert (s["state"], s["state_reason"]) == (C.STALE, "inputs")
 
@@ -443,5 +443,7 @@ def test_an_old_pick_with_a_damaged_row_reads_unknown(hub, row):
 def test_a_row_without_one_grid_link_names_none():
     assert C.grid_link({"row": {"assets": {"q_ss": {}, "store:b": {}}}}) is None
     assert C.grid_link({"row": {"assets": {"a": {}, "b": {}}}}) is None
-    assert C.grid_link({"row": {"assets": {"a": {}, "charger:b": {}, "e_sm": {}}}}) == "a"
+    assert (
+        C.grid_link({"row": {"assets": {"a": {}, "charger:b": {}, "e_sm": {}}}}) == "a"
+    )
     assert C.grid_link({}) is None
