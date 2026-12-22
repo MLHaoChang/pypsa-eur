@@ -306,7 +306,7 @@ ISLAND_STATIC_SUMMARY_JSON = "campus_island_summary.json"
 FREQ_SUMMARY_KEYS = ("label", "ledger", "scenarios", "island_hours", "every_hour_e1", "failing_hours",
                      "bridge_failing_hours", "planned_infeasible_hours", "e1_failing_hours",
                      "e1_failing_not_selected", "tie_open_hours", "e1_bridge_note", "running_rule", "event_rule",
-                     "not_viable_hours", "keep_running")
+                     "not_checked_hours", "not_viable_hours", "keep_running")
 MILP_HISTORY_CSV = "campus_milp_history.csv"
 MILP_COMPARISON_CSV = "campus_milp_comparison.csv"
 METHODS = ("least_cost", "milp")
@@ -576,6 +576,9 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
     bridge_fail = failing(study.bridge)
     e4 = study.events[study.events["event"] == "E4"]
     incomplete = {(int(p), int(h)) for p, h, done in zip(e4["period"], e4["hour"], e4["pickup_complete"]) if F.failed(done)}
+    decides = study.events[study.events["i_max_pu"].isna()]              # a Q8 rerun is a sensitivity
+    unchecked = sorted({(int(r["period"]), int(r["hour"])) for df in (decides, sweep) for _, r in df.iterrows()
+                        if str(r["binding"]).startswith(F.NOT_CHECKED)})
     open_hours = [h for h in hours if h in tie_open]
     infeasible = (sorted({(int(r["period"]), int(r["hour"])) for _, r in study.planned.iterrows() if not r["feasible"]})
                   if not study.planned.empty else [])
@@ -597,6 +600,8 @@ def island_frequency_campus(run_dir, every_hour: bool = True, workers=1, should_
         "e1_bridge_note": F.TIE_OPEN_NOT_EVALUATED if hours and len(open_hours) == len(hours) else None,
         "running_rule": F.RUNNING_RULE,
         "event_rule": F.EVENT_RULE,
+        # an event that had not settled at the longest run, or a UPS left open: neither passing nor failing
+        "not_checked_hours": [list(h) for h in unchecked],
         # open-tie hours whose running units cannot form the island: failing, with the reason
         "not_viable_hours": [[int(p), int(h), str(why)] for p, h, ok, why in zip(
             study.losses["period"], study.losses["hour"], study.losses["i4_viable"], study.losses["i4_reason"])

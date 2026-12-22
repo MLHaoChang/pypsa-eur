@@ -199,8 +199,9 @@ def _rule_text(rule) -> str:
 def _event_rule_text(rule) -> str:
     from services.campus_electrical_service import EVENT_RULE
 
-    return ("The rate of change is the steepest one over the window anywhere in the event." if rule == EVENT_RULE else
-            "This run used an earlier rule for how fast the frequency changes. Run the campus study again.")
+    return ("The rate of change is the steepest one over the window anywhere in the event. Each event runs until it has "
+            "settled, and fails when a UPS on its battery is rated below its load or runs out of energy." if rule == EVENT_RULE else
+            "This run used an earlier rule for how an event is judged. Run the campus study again.")
 
 
 def _static_rule_text(rule) -> str:
@@ -272,6 +273,8 @@ def _summary_table(tid, title, summary, keys, group) -> dict:
 _LATER_COLUMNS = {
     "trip_s": "trip times",
     "trips": "how much of a genset the unit trip takes out",
+    "rating_mw": "the ratings of the UPSs",
+    "it_mw": "the loads of the UPSs",
     "pickup_complete": "whether the start from a dead bus settled after its last block",
 }
 

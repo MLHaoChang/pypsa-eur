@@ -434,6 +434,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
         for r in events
         if F.failed(r["ok"]) and r["i_max_pu"] != r["i_max_pu"]
     }
+    # An event not judged to its end says why itself (gridspine's ``NOT_CHECKED``).
+    open_events = {
+        (*_hour(r), r["scenario"], r["event"])
+        for r in events
+        if str(r["binding"]).startswith(F.NOT_CHECKED) and r["i_max_pu"] != r["i_max_pu"]
+    }
 
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
@@ -450,6 +456,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 )
         elif row["binding"] == F.TIE_OPEN_NA and not F.failed(row["ok"]):
             tie_open.add(hour)
+        elif str(row["binding"]).startswith(F.NOT_CHECKED):
+            why = str(row["binding"]).removeprefix(f"{F.NOT_CHECKED}: ")
+            _add(unjudged, (words, why), hour)
         else:
             key = (*hour, row["scenario"])
             if event == "E4" and F.failed(row["ok"]):
@@ -460,8 +469,17 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 words,
                 cut=key in can_fix and (*key, event) not in infeasible,
             )
+    def too_small(row):
+        """Why the UPS of ``row`` cannot carry its load, or None."""
+        if not F.overloaded(row["it_mw"], row["rating_mw"]):
+            return None
+        return f"is rated {row['rating_mw']:.4g} MW, below its IT load of {row['it_mw']:.4g} MW"
+
     for row in bridge:
         hour, words = _hour(row), f"stored energy of “{row['unit']}”"
+        if small := too_small(row):
+            read(hour, False, f"UPS “{row['unit']}” {small}")
+            continue
         if F.failed(row["pickup_complete"]):
             # the time to bridge is then endless, so ``ok`` says nothing of the energy
             read(hour, False, stopped.get(hour, EVENT_WORDS["E4"]))
@@ -476,10 +494,13 @@ def judge(run, proposed=(), new=()) -> Judgement:
             read(hour, row["ok"], words)
     for row in ups:
         hour, event = _hour(row), row["event"]
-        if (*hour, row["scenario"], event) in failed_events:
-            continue
+        key = (*hour, row["scenario"], event)
         name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
         energy, stored = row["energy_mwh"], row["e_mwh"]
+        if energy > 0 and (small := too_small(row)):
+            read(hour, False, f"{name} {small},")
+        if key in open_events or key in failed_events and not energy > stored + 1e-12:
+            continue
         if F.passed(row["autonomy_ok"]):
             results += 1
         elif energy != energy or stored != stored:
