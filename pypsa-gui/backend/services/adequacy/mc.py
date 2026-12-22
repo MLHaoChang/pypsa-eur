@@ -1258,9 +1258,8 @@ def _surely_full(rank, power, left) -> np.ndarray:
     last = np.where(served.any(axis=0), served.argmax(axis=0), len(rank) - 1)
     end = np.take_along_axis(np.take_along_axis(rank, by, axis=0),
                              last[None], axis=0)[0]
-    end = np.where(served.any(axis=0), end, -np.inf)
     apart = 4.0 * LEVEL_TOL * np.maximum(np.maximum(np.abs(rank), np.abs(end)), 1.0)
-    return (power > 0.0) & (rank > end + np.where(np.isfinite(end), apart, 0.0))
+    return (power > 0.0) & (rank > end + apart)
 
 
 #: Up to this many stores, comparing every pair is the quickest way.

@@ -312,6 +312,15 @@ def test_many_stores_share_and_meet_as_every_pair_says(monkeypatch):
         assert (np.isfinite(pairs[2]) == np.isfinite(neighbours[2])).all()
 
 
+def test_many_huge_stores_level_within_rounding_share():
+    # Twelve stores of a million MWh, 1e-4 MWh apart: one level, 1 MW each.
+    soc = 9e5 + np.arange(12.0)[:, None] * 1e-5
+    rest, slope = M._fullest_first(np.array([12.0]), soc, np.full((12, 1), 10.0),
+                                   np.full(12, 1e6), *np.ones((2, 12)))  # fmt: skip
+    assert rest.tolist() == [0.0]
+    assert slope[:, 0] == pytest.approx([-1.0] * 12)
+
+
 def test_a_hundred_stores_on_long_steps_run_in_seconds():
     # Comparing every pair took over 4 minutes for these 80 steps.
     rng = np.random.default_rng(1)
