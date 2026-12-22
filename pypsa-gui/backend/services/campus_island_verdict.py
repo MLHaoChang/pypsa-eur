@@ -438,7 +438,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
     open_events = {
         (*_hour(r), r["scenario"], r["event"])
         for r in events
-        if str(r["binding"]).startswith(F.NOT_CHECKED) and r["i_max_pu"] != r["i_max_pu"]
+        if str(r["binding"]).startswith(F.NOT_CHECKED)
+        and r["i_max_pu"] != r["i_max_pu"]
     }
 
     beyond: dict = {}
@@ -472,6 +473,7 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 words,
                 cut=key in can_fix and (*key, event) not in infeasible,
             )
+
     def too_small(row):
         """Why the UPS of ``row`` cannot carry its load, or None."""
         if not F.overloaded(row["it_mw"], row["rating_mw"]):
@@ -501,7 +503,9 @@ def judge(run, proposed=(), new=()) -> Judgement:
         key = (*hour, row["scenario"], event)
         name, during = f"UPS “{row['ups']}”", f"during {EVENT_WORDS.get(event, event)}"
         energy, stored = row["energy_mwh"], row["e_mwh"]
-        if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(key, f"UPS {row['ups']}:"):
+        if key in open_events or f"UPS {row['ups']}:" not in failed_events.get(
+            key, f"UPS {row['ups']}:"
+        ):
             continue  # the event says why itself, or failed for another reason that the UPS follows from
         if energy > 0 and (small := too_small(row)):
             read(hour, False, f"{name} {small}, {during}")
