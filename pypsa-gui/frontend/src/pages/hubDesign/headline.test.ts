@@ -191,6 +191,18 @@ describe('headline (§5.5)', () => {
       + 'Outage data for the Crit feeder, a second feeder, or a more reliable one would settle it.')
   })
 
+  it('a load\'s only feed that is in no figure holds the verdict back, or stands beside it (E4-13)', () => {
+    const uncounted_text = 'The outages of “t1” are not counted, although it is the only supply of a load.'
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3,
+      feeder_bound: { pockets: [], chained: [], uncounted: ['t1'], uncounted_text } })
+    expect(headline(rv, null)).toBe('Not decided: no shortfall expected, under the 3 h/yr goal. '
+      + `${uncounted_text} A second feed would settle it.`)
+    const note = 'Not counted: “t1” is the only supply of a load and has no outage data.'
+    const met = review({ verdict: 'pass', mc_lole_h_per_year: 0, target_lole_h: 3 })
+    expect(headline(met, report({ ...cert({ verdict: 'pass', feeds_without_rate_note: note }) })))
+      .toBe(`${headline(met, null)} ${note}`)
+  })
+
   it('inconclusive held by a chained feeder says it cannot be bounded', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
       feeder_bound: { pockets: [], chained: ['crit_feeder'] } })

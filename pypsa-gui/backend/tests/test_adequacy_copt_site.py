@@ -611,7 +611,11 @@ def test_the_report_says_the_feeder_warning_beside_the_figure():
 
     from services.adequacy.study_report import _sections
 
-    payload = _copt(T.BUILDERS["eh_datacenter_staged"]())
+    n = T.BUILDERS["eh_datacenter"]()
+    # A generator at the servers' bus: what it carries is not in the figure.
+    n.add("Generator", "backup", bus="it_bus", p_nom=1.0, outage_rate_value=0.1,
+          outage_rate_basis="FOR", mttr_hours=24.0)  # fmt: skip
+    payload = _copt(n)
     rows = {r["id"]: r for r in _sections(lambda k: payload if k == "copt" else None)}
     assert rows["copt"]["caveat"].startswith(
         "Outages of “site_transformer” (at most 43.8 h/yr) are not counted here"

@@ -101,7 +101,7 @@ describe('CoptChips — the screening row', () => {
       { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
       { id: 'link_more', text: 'And 2 more links.', names: [] },
       { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
-      { id: 'mc_differs', text: 'The Monte Carlo run on this tab differs.', names: [] },
+      { id: 'feeder_counted', text: 'Outages of “t2” are counted.', names: ['t2'] },
       { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
     ]
     useUIStore.setState({ uiMode: 'expert' })
@@ -118,7 +118,7 @@ describe('CoptChips — the screening row', () => {
     render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
     expect(paragraphs(screen.getByTestId('fmea-scope'))).toEqual([
       ['text-warn', said(statements.slice(0, 3))],
-      ['text-muted', said(statements.slice(3).filter(s => s.id !== 'mc_differs'))]])
+      ['text-muted', said(statements.slice(3))]])
     render(<ScopeStatements lines={statements.slice(0, 1)} testId="only-warning" />)
     expect(paragraphs(screen.getByTestId('only-warning'))).toEqual([['text-warn', statements[0].text]])
     render(<ScopeStatements lines={statements.slice(5, 6)} testId="no-warning" />)

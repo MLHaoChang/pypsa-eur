@@ -262,7 +262,9 @@ LOOP_FIELDS = ("status", "solves_used", "probe_solves", "restore", "base_restore
                "target_lole_h", "horizon_years", "draws", "basis", "goal_sources", "lever_star", "eps_star", "confident",
                "started_at", "finished_at", "error", "network_revision",
                # Adequacy loops 04 (D3): the goal verdict's numbers.
-               "event_h", "settle_draws", "settle_reason",
+               "event_h", "settle_draws", "settle_reason", "held",
+               # E4-13: the correction of the calculation it ran with (`engine_revision`).
+               "reliability_engine",
                # Adequacy loops 02 (AL-2): what the supplying-Link walk decided.
                "fleet_notes")
 
@@ -281,10 +283,18 @@ def _firm_import_words(loop):
 # Read as not evaluated with words, like the budget cut: never met, never a
 # pass.
 LOOP_NOT_CONFIDENT = "not_confident"
+# E4-13: a kept "met" that did not count every outage; run the loop again.
+LOOP_CORRECTED = "corrected"
+LOOP_CORRECTED_WORDS = ("an app update corrected the reliability calculation after this loop ran, so its \"met\" "
+                        "no longer counts; run the loop again")
 
 
 def _not_confident_words(loop):
     from services.adequacy.lole_verdict import settle_text
+    if isinstance(loop.get("held"), dict):
+        return ("the loop's nearest plan estimates LOLE at or below the goal, but not everything that can fail is "
+                f"counted, so the rule is not evaluated; it never counts as met; {loop['held'].get('text')}"
+                + (f"; {_firm_import_words(loop)}" if _firm_import_words(loop) else ""))
     return ("the loop's nearest plan estimates LOLE at or below the goal, but not confidently, and one "
             "more sampled draw as heavy as the heaviest seen would put it above, so the rule is not evaluated; "
             f"it never counts as met; {settle_text(loop)}"
@@ -313,6 +323,8 @@ def engine_step(task, rule_id):
 
 def _loop_converged(env, rule):
     from services.adequacy.coupling import NOTHING_TO_SAMPLE
+    from services.adequacy.engine_revision import loop_outdated
+    from services.adequacy.scope_statements import OUT_OF_REACH_LEAD
     step = engine_step(env.task, rule["id"])
     if step is None:
         return NoEvidence("not_started", "the engine loop for this rule has not run")
@@ -321,6 +333,8 @@ def _loop_converged(env, rule):
     loop = (step.get("result") or {}).get("loop")
     if not isinstance(loop, dict):
         reason = step.get("error") or "the engine loop left no record"
+        if str(reason).startswith(OUT_OF_REACH_LEAD):  # no plan size meets the goal, so the loop had nothing to search
+            return Looped(False, {"status": "unreachable", "error": str(reason)})
         if NOTHING_TO_SAMPLE in str(reason):
             # GK A (19) SH11-L1: the runner's own refusal, typed (F1: cause-neutral).
             return NoEvidence(LOOP_NOTHING_TO_SAMPLE, NOTHING_TO_SAMPLE_DETAIL)
@@ -341,6 +355,8 @@ def _loop_converged(env, rule):
             return NoEvidence(LOOP_BUDGET_SPENT, _capped_words(granted, wanted))
     if loop.get("status") == LOOP_NOT_CONFIDENT:
         return NoEvidence(LOOP_NOT_CONFIDENT, _not_confident_words(loop))
+    if loop_outdated(loop, env.ctx.network):
+        return NoEvidence(LOOP_CORRECTED, LOOP_CORRECTED_WORDS)
     return Looped(converged(loop), {k: loop[k] for k in LOOP_FIELDS if k in loop})
 
 

@@ -25,6 +25,7 @@ import pytest
 from fastapi import HTTPException
 from harness import continuation, job_adapters, runner as harness_runner
 from services import dirty_state, run_envelope, run_gates, run_profiles
+from services.adequacy.scope_statements import OUT_OF_REACH_LEAD
 from services.adequacy import coupling, coupling_loop_runner, margin_loop_runner
 from services.pypsa_service import PyPSAService
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
@@ -803,6 +804,48 @@ def test_a_goal_less_target_is_a_typed_refusal_and_the_run_needs_the_user(
     assert (
         isinstance(reading, run_gates.NoEvidence) and "target_lole_h" in reading.reason
     )
+
+
+def _reading(step, monkeypatch, network=None):
+    """The gate's reading of one stored engine step."""
+    import types
+
+    monkeypatch.setattr(run_gates, "engine_step", lambda task, rule: step)
+    monkeypatch.setattr(run_gates, "_goal_problem", lambda env, loop: None)
+    env = types.SimpleNamespace(task={}, ctx=types.SimpleNamespace(network=network))
+    return run_gates._loop_converged(env, {"id": "r"})
+
+
+def test_a_kept_met_from_before_the_feeders_counted_is_no_evidence(monkeypatch):
+    """E4-13. ``None``: a network that cannot be read proves nothing."""
+    from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
+
+    def read(**loop):
+        return _reading({"status": "succeeded", "result": {"loop": loop}}, monkeypatch)
+
+    old = read(status="met")
+    assert (old.value, old.reason) == ("corrected", run_gates.LOOP_CORRECTED_WORDS)
+    assert read(status="met", **{ENGINE_KEY: ENGINE_REVISION}).value is True
+    assert read(status="unreachable").value is False
+
+
+def test_a_goal_no_plant_size_can_reach_is_not_met(monkeypatch):
+    why = f"{OUT_OF_REACH_LEAD} the goal of 1 h/yr met: …"
+    got = _reading({"status": "failed", "result": None, "error": why}, monkeypatch)
+    assert got == run_gates.Looped(False, {"status": "unreachable", "error": why})
+
+
+def test_a_withheld_pass_says_what_is_not_counted(monkeypatch):
+    held = {
+        "reason": "feeder",
+        "names": ["t1"],
+        "text": "The outages of “t1” are not counted.",
+    }
+    loop = {"status": "not_confident", "held": held}
+    got = _reading({"status": "succeeded", "result": {"loop": loop}}, monkeypatch)
+    assert got.value == "not_confident"
+    assert got.reason.endswith(held["text"]) and "never counts as met" in got.reason
+    assert {"held", "reliability_engine"} <= set(run_gates.LOOP_FIELDS)
 
 
 # ── Condition 6: the catch is the 422 set only (#1020) ──────────────────────

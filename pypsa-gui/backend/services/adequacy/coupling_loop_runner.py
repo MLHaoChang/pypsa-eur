@@ -21,6 +21,7 @@ from models.schemas import Finite as _Finite
 from services.adequacy.link_supply import nothing_to_sample
 from services.adequacy import site_shortfall
 from services.adequacy.eh_study_runner import voll_refusal
+from services.adequacy.engine_revision import ENGINE_KEY, ENGINE_REVISION
 from services.adequacy.lole_verdict import goal_fields, not_confident_copy
 from services.pypsa_service import PyPSAService
 
@@ -476,6 +477,7 @@ def start_coupling_loop(
     stop_event = _threading.Event()
     record: dict = {
         "study": "coupling_loop",
+        ENGINE_KEY: ENGINE_REVISION,
         "status": "running",
         # Adequacy loops 01 (AL-2): what the supplying-Link walk decided.
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),

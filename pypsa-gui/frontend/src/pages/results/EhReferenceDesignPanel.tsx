@@ -303,11 +303,14 @@ export const CERTIFICATION_NEXT = {
   feederBound: 'Next: add a second feeder to the must-stay-on bus or make its feeder more reliable; more simulation draws would not settle this verdict.',
   // GK R2: a feeder without outage data is taken as always out; its data
   // comes first.
+  onlyFeed: 'Next: add a second feed to the load; more simulation draws would not settle this verdict.',
   feederNoData: "Next: add outage data for the must-stay-on bus's feeder, or add a second feeder; more simulation draws would not settle this verdict.",
 } as const
 
 function feederNext(fb: unknown): string {
-  const pockets = (fb as { pockets?: { no_data?: string[] }[] } | null)?.pockets ?? []
+  const bound = fb as { pockets?: { no_data?: string[] }[]; chained?: string[]; uncounted?: string[] } | null
+  const pockets = bound?.pockets ?? []
+  if (bound?.uncounted?.length && !pockets.length && !bound.chained?.length) return CERTIFICATION_NEXT.onlyFeed
   return pockets.some((p) => (p.no_data ?? []).length > 0)
     ? CERTIFICATION_NEXT.feederNoData : CERTIFICATION_NEXT.feederBound
 }
@@ -1862,6 +1865,11 @@ export function EhReferenceDesignPanel() {
                         <span data-testid="eh-certification-ens">
                           <span className="text-muted">ENS target </span>
                           <span className="text-text">{certification.ens_met ? 'met' : 'missed'}</span>
+                        </span>
+                      )}
+                      {certification.feeds_without_rate_note && (
+                        <span data-testid="eh-feeds-without-rate" className="text-warn">
+                          {certification.feeds_without_rate_note}
                         </span>
                       )}
                       {certification.critical_feeder_note && (

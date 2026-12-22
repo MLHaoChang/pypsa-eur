@@ -540,6 +540,22 @@ def _bound_review(verdict, fb):
         "status": "ok", "payload": cert}}), RECORD)
 
 
+def test_a_loads_only_feed_that_no_figure_counts_is_named():
+    said = "The outages of “t1” are not counted, although it is the only supply of a load."
+    out = {"pockets": [], "chained": [], "uncounted": ["t1"], "uncounted_text": said}
+    f = _by_id(_bound_review("inconclusive", out), "certification_inconclusive")
+    assert f["title"] == f"Certification not decided. {said}" and f["actions"] == []
+    assert f["recommendation"] == (
+        "Not a failure: the study does not count this feed yet. A second feed settles it; "
+        "more simulation draws do not.")
+    f = _by_id(_bound_review("inconclusive", {**out, "chained": ["mid"]}), "certification_inconclusive")
+    assert f["title"] == f"Certification not decided. mid cannot be bounded. {said}"
+    assert "own area" in f["recommendation"]
+    f = _by_id(_bound_review("inconclusive", {**_BOUND, **{k: out[k] for k in ("uncounted", "uncounted_text")}}),
+               "certification_inconclusive")
+    assert f["title"].endswith(said) and "it_bus" in f["title"]
+
+
 def test_a_chained_feeder_alone_cannot_be_bounded():
     f = _by_id(_bound_review("inconclusive", {"chained": ["mid_feeder"]}),
                "certification_inconclusive")

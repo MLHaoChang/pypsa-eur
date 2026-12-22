@@ -13,13 +13,20 @@ repairs on the time index's steps. A record from before it is spared only when
 the network it was made on proves both make no difference: every step one hour,
 no Link, and every sampled capacity a fixed whole number of MW. Any doubt marks
 it.
+
+Revision 5 (E4-13): the Monte Carlo run and both sizing loops count the grid's
+own units and the feeders of loads that must stay on, and nothing says a goal is
+met while a load's only feed is left out. It only takes a "met" away: an older
+study that says "pass" is marked where such a feed is left out, and an older
+loop's "met", which a run keeps, is no evidence unless its network has none of
+the three (``loop_outdated``).
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-ENGINE_REVISION = 2
+ENGINE_REVISION = 5
 ENGINE_KEY = "reliability_engine"
 
 #: ``report_freshness``'s reason for a study this module marks.
@@ -42,12 +49,34 @@ def outdated(record, n=None) -> bool:
     not at hand, which proves nothing."""
     if not isinstance(record, dict) or record.get("study") != "eh_study":
         return False
-    made_with = record.get(ENGINE_KEY)
-    if isinstance(made_with, int) and made_with >= ENGINE_REVISION:
+    made_with = _made_with(record)
+    if made_with >= ENGINE_REVISION:
         return False
     if not _has_mc_figures(record.get("report")):
         return False
-    return not _unaffected(n)
+    if made_with < 2 and not _unaffected(n):
+        return True
+    return _may_have_passed(record["report"]) and not _every_feed_counted(n)
+
+
+def loop_outdated(loop: dict, n) -> bool:
+    """Whether a kept record of a sizing loop says "met" without the outages that
+    revision 5 counts. ``n``: the network the loop ran on."""
+    if loop.get("status") != "met" or _made_with(loop) >= 5:
+        return False
+    try:
+        from services.adequacy.site_shortfall import loop_site
+
+        site = loop_site(n, None)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return True
+    rated = any(f["has_rate"] for f in site.uncounted)
+    return site.zonal is not None or bool(site.feeders) or rated
+
+
+def _made_with(record: dict) -> int:
+    made_with = record.get(ENGINE_KEY)
+    return made_with if isinstance(made_with, int) else 0
 
 
 def corrected_fields(payload) -> dict:
@@ -68,6 +97,29 @@ def _has_mc_figures(report) -> bool:
         for s in stages
         if isinstance(s, dict)
     )
+
+
+def _may_have_passed(report: dict) -> bool:
+    """Whether the certification says "pass"; a damaged one that cannot be read may have."""
+    part = report
+    for key in ("sections", "certification", "payload"):
+        part = part.get(key)
+        if part is None:
+            return False
+        if not isinstance(part, dict):
+            return True
+    return part.get("verdict") == "pass"
+
+
+def _every_feed_counted(n) -> bool:
+    if n is None:
+        return False
+    try:
+        from services.adequacy.link_supply import loop_scope
+
+        return not any(f["has_rate"] for f in loop_scope(n).uncounted_feeds)
+    except Exception:  # noqa: BLE001  unreadable proves nothing
+        return False
 
 
 def _unaffected(n) -> bool:

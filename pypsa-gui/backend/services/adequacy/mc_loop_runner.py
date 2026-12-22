@@ -18,6 +18,7 @@ from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy import site_shortfall
 from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy.scope_statements import ELCC_SCOPE_TEXT
 from services.adequacy.private_study import (
     FRESHNESS_KEY,
     FRESHNESS_STUDY_BASIS,
@@ -380,6 +381,8 @@ def start_mc(
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
+                    **({"elcc_scope_note": ELCC_SCOPE_TEXT}
+                       if baseline is not metrics else {}),
                     "elcc_installed": installed,
                     # Phase 12c: a SIBLING of `elcc`, never a row in it.
                     "elcc_portfolio": portfolio,

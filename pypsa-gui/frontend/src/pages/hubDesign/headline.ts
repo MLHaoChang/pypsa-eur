@@ -88,6 +88,10 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
     : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
       : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
   const pk = fb.pockets ?? []
+  // E4-13: a load's only feed that no figure counts, in the study's words.
+  if (fb.uncounted_text && !pk.length && !fb.chained?.length) {
+    return `${expectedClause} ${fb.uncounted_text} A second feed would settle it.`
+  }
   if (!pk.length) {
     return `${expectedClause} ${capitalised(withThe(fb.chained ?? []))} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound. A feeder straight from a supplied bus would settle it.`
   }
@@ -135,8 +139,11 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   }
   if (verdict === 'pass' && lole != null && target != null) {
     // A computed zero (below the one-decimal rounding) says so (UX audit M7).
-    return lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected, under the ${g(target)} h/yr goal.`
-      : `${verdictWord('pass')}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`
+    // E4-13: a load's only feed without outage data is named beside the verdict.
+    const note = report ? certificationPayload(report)?.feeds_without_rate_note : null
+    const beside = note ? ` ${note}` : ''
+    return (lole < 0.05 ? `${verdictWord('pass')}: no shortfall expected, under the ${g(target)} h/yr goal.`
+      : `${verdictWord('pass')}: about ${lole.toFixed(1)} h/yr of shortfall, under the ${g(target)} h/yr goal.`) + beside
   }
   if (lole != null && target == null) {
     return lole < 0.05 ? 'No reliability goal was set: the study expects no shortfall. Set a goal to certify.'

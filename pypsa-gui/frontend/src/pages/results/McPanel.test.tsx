@@ -507,6 +507,10 @@ describe('mcGoalText', () => {
     expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, settle_draws: 4200 }))
       .toBe('Not confident: at or under the 3 h/yr goal, but not by enough to call it a pass; '
         + 'about 4,200 draws would settle it')
+    const held = { reason: 'feeder', names: ['t1'], text: 'The outages of “t1” are not counted.' }
+    expect(mcGoalText({ ...g, verdict: 'not_confident', confident: false, held }))
+      .toBe('Not decided: at or under the 3 h/yr goal, but not everything that can fail is counted. '
+        + 'The outages of “t1” are not counted.')
     // A goal nobody set: the same words; the panel marks it with the chip.
     expect(mcGoalText({ ...g, verdict: 'miss', target_source: 'default' }))
       .toBe('Goal missed: above the 3 h/yr goal')
@@ -553,6 +557,17 @@ describe('McPanel goal verdict', () => {
       'Samples the network as it stands: an asset a solve sizes counts at the last solve\'s size, '
       + 'and as 0 MW until a solve builds it; the Guided verdict uses the sized design.')
     expect(screen.getByTestId('elcc-size-Wind-North').textContent).toMatch(/6 MW installed · .* MW peak/)
+  })
+
+  it('names what the verdict and the credits leave out (E4-13)', async () => {
+    const note = 'Not counted: “t1” is the only supply of a load and has no outage data.'
+    const goal = { target_lole_h: 3, target_source: 'stored' as const, verdict: 'pass' as const, confident: true,
+      settle_draws: null, settle_reason: null }
+    vi.mocked(resultsApi.getMc).mockResolvedValue({
+      ...DONE, result: { ...DONE.result!, goal: { ...goal, not_counted: note }, elcc_scope_note: 'These credits leave out …' } })
+    await openPanel()
+    expect((await screen.findByTestId('mc-goal-not-counted')).textContent).toBe(note)
+    expect(screen.getByTestId('elcc-scope-note').textContent).toBe('These credits leave out …')
   })
 
   it('a finished run states its own draws, not the defaults (GK B3 (3) 3)', async () => {

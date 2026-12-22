@@ -182,7 +182,9 @@ def _closing(base_restored: bool) -> str:
 def goal_fields(nearest, final) -> dict:
     """A finished loop record's ``event_h`` / ``settle_draws`` /
     ``settle_reason``: the nearest iterate's goal verdict when the loop ended
-    not confident, else the final iterate's, else all None."""
+    not confident, else the final iterate's, else all None; with ``held`` when
+    ``hold`` withheld the pass."""
     row = nearest if nearest is not None else final
     goal = ((row or {}).get("mc") or {}).get("goal") or {}
-    return {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")}
+    out = {k: goal.get(k) for k in ("event_h", "settle_draws", "settle_reason")}
+    return {**out, "held": goal["held"]} if goal.get("held") else out

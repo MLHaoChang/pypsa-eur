@@ -294,12 +294,18 @@ export interface McGoalVerdict {
   confident: boolean
   settle_draws: number | null
   settle_reason: string | null
+  /** Why a pass was withheld: something that can fail is not in the figure (E4-13). */
+  held?: { reason: string; names: string[]; text: string }
+  /** Feeds without outage data, named beside the verdict (E4-13). */
+  not_counted?: string
 }
 
 /** One vre asset's installed capacity beside its ELCC row (walkthrough 07). */
 export interface ElccInstalled { mw: number | null; basis: 'p_nom' | 'p_nom_opt' | 'not_built' }
 
 export interface McResult {
+  /** What the capacity credits leave out that the shortfall counts (E4-13). */
+  elcc_scope_note?: string
   engine: string
   fidelity: string
   metrics: McMetrics
@@ -529,6 +535,8 @@ export interface CouplingLoopPayload {
   final: CouplingIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: CouplingIteration | null
+  /** Why its pass was withheld, when something that can fail is not counted (E4-13). */
+  held?: McGoalVerdict['held']
   /** A ready sentence ([N6]/v1.3 §4) — RENDER IT, never re-word it here. */
   verdict: string | null
   warning: string
@@ -659,6 +667,8 @@ export interface MarginLoopPayload {
   final: MarginIteration | null
   /** Adequacy loops 04: the cheapest not-confident iterate when `status` is `not_confident`; never the met plan. */
   nearest?: MarginIteration | null
+  /** Why its pass was withheld, when something that can fail is not counted (E4-13). */
+  held?: McGoalVerdict['held']
   /** A ready sentence — RENDER IT, never re-word it here. */
   verdict: string | null
   warning: string
@@ -881,6 +891,9 @@ export interface EhFeederBound {
     no_data?: string[]; own_units?: boolean }[]
   chained: string[]
   target_h_per_year?: number
+  /** A load's only feeds that have outage data but are in no figure (E4-13), and the sentence that says so. */
+  uncounted?: string[]
+  uncounted_text?: string
 }
 
 export interface EhFleetScope {
@@ -916,6 +929,8 @@ export interface EhCertificationPayload {
   clock?: StepClock | null
   /** Must-stay-on feeders inside the hub, one sentence (walkthrough 2026-11-17 issue 02). */
   critical_feeder_note?: string | null
+  /** A load's only feeds without outage data, named beside the verdict (E4-13). */
+  feeds_without_rate_note?: string
   critical_feeders?: EhCriticalFeeder[]
   critical_pocket_lole_h_per_year?: number | null
   /** The bounded pockets' upper bound, h/yr (GK R1); null with none. */

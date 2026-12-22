@@ -225,10 +225,18 @@ def feeders_held_text(entries: list[dict]) -> str:
     )
 
 
+ELCC_SCOPE_TEXT = (
+    "These credits leave out the outages of the grid's own units and of the feeders "
+    "of loads that must stay on; the shortfall above counts them."
+)
+
+OUT_OF_REACH_LEAD = "No plant size can show"
+
+
 def feeders_bar_text(entries: list[dict], goal_h_per_year: float) -> str:
     """Why a sizing loop doesn't start: no plant size makes up for a feeder."""
     return (
-        f"No plant size can show the goal of {goal_h_per_year:g} h/yr met: outages of "
+        f"{OUT_OF_REACH_LEAD} the goal of {goal_h_per_year:g} h/yr met: outages of "
         f"{_with_hours(entries)} cut off loads that must stay on. Add a second feeder, "
         "lower the feeder's outage rate or allow more shortfall."
     )

@@ -120,6 +120,7 @@ export function mcGoalText(g: McGoalVerdict): string {
   const goal = `${trim(g.target_lole_h)} h/yr goal`
   if (g.verdict === 'pass') return `${NATIVE_OUTCOME_WORDS.met}: at or under the ${goal}`
   if (g.verdict === 'miss') return `Goal missed: above the ${goal}`
+  if (g.held) return `Not decided: at or under the ${goal}, but not everything that can fail is counted. ${g.held.text}`
   const settle = g.settle_draws != null
     ? `; about ${g.settle_draws.toLocaleString('en-GB')} draws would settle it` : ''
   return `${NATIVE_OUTCOME_WORDS.not_confident}: at or under the ${goal}, but not by enough to call it a pass${settle}`
@@ -711,6 +712,11 @@ export function McPanel() {
                   )}
                 </span>
               )}
+              {result?.goal?.not_counted && (
+                <span data-testid="mc-goal-not-counted" className="text-[11px] text-warn self-end">
+                  {result.goal.not_counted}
+                </span>
+              )}
               {result?.goal && (
                 <span data-testid="mc-fleet-note" className="text-[10px] text-muted self-end">
                   {MC_FLEET_NOTE}
@@ -735,6 +741,9 @@ export function McPanel() {
             />
           </div>
 
+          {result?.elcc_scope_note && (
+            <p className="text-[11px] text-warn" data-testid="elcc-scope-note">{result.elcc_scope_note}</p>
+          )}
           {elcc.length > 0 && (
             <div className="flex flex-col gap-1">
               <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">

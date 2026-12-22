@@ -410,7 +410,7 @@ export function MarginLoopPanel() {
                     : notHeldWord(payload)}
                 </span>
               </div>
-              {payload.status === 'not_confident' && (
+              {payload.status === 'not_confident' && !payload.held && (
                 <p className="text-[10px] text-warn" data-testid="margin-loop-not-confident-key">
                   {NOT_CONFIDENT_KEY}
                 </p>
