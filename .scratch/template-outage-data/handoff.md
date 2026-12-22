@@ -75,5 +75,9 @@ Scripts, run from the repo root: `measure.py <backend dir> <out.json> <template>
 ## Then
 
 - **PR 2, OUTAGE-DATA-3:** published data for the grid connection in all seven templates and the site form. It now ranks first in both data centres. Constants: `GRID_CONNECTION_FOR`, `GRID_CONNECTION_MTTR_H`; `eh_ipp.py` still has its own literals. Lead, seen only in search results: IEEE survey of utility supplies, single circuit, 1.956 failures a year at 1.32 h (Gold Book 1997). Avoid counting upstream grid failures twice with `grid_supply`.
+  Leads found by opening the documents, page numbers still to be read off:
+  - Bollen 93-E-276: 110 kV circuit breaker, open: one failure in 48 years (37 to 63), 15 h (12 to 24); 110 kV/MV transformer: 30 years (20 to 45); cable above 15 kV, 1972 IEEE survey (Table 44): 90 years (50 to 450), 16.0 h, length unit to be checked.
+  - Nordic and Baltic Grid Disturbance Statistics 2018 (ENTSO-E), Table 6.4.1: faults and permanent faults of 100-150 kV overhead lines per km; no repair times found in it.
+  - The 1.956 a year and 1.32 h row counts interruptions of the utility's supply, so with `grid_supply` it would count the upstream grid twice.
 - **PR 3:** a real length field for the hospital feeder that recalculates its rate, because the owner was told the 1 km is editable. `cable_feeder(length_km)` and `hospital_feeder_outage(length_km)` take the length. UX (65) waits for the design before any code.
 - **After that:** `.scratch/integrated-design/issues/30` on `claude/reliability-network-spec`.

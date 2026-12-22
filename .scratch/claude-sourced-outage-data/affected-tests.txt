@@ -23,3 +23,6 @@ tests/test_dc21_gka64_fixes.py  PASS  40p 0f  34s
 tests/test_dc21_template_technology.py  PASS  7p 0f  13s
 tests/test_dc21_gka64_paths.py  PASS  12p 0f  37s
 tests/test_dc_architecture.py  PASS  51p 0f  39s
+tests/test_dc40c_poc_ramp_source.py  PASS  70p 0f  110s
+tests/test_dc_assumed.py  PASS  50p 0f  107s
+tests/test_dc_backup_built.py  PASS  23p 0f  58s
