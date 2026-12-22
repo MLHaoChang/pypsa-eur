@@ -91,3 +91,12 @@ Not covered in loops 1 to 3:
 - the small test per loop that the brief asks for in the suite. The harness cases stay in `harness/` because most of them show an open fault.
 
 Harness: `harness/e8_adequacy_loops.py` (cases c1, c2, m1, m2, t1, t2, f1) and `harness/e8_exact_lole.py`. The sizing-loop figures of E8-01 to E8-05 come from the network in `tests/test_sizing_loop_runner.py`; the scripts are `harness/e8_sizing_*.py`.
+
+### Asked by the coordinator after loops 1 to 3 were checked; none of it is done
+
+- **Inputs of each loop** (README, "Where each input comes from"): tolerances, round limits, step sizes, targets, starting designs and values a round fills in, each with its source and whether the user sees it and can change it. Check that a typed value survives every round.
+- **The E8-01 pattern** in the margin, Monte Carlo, coupling and frontier loops: a size fixed by switching extendable off, and with it its cost, budget share or outage data. Start with `front_runner._apply_rows` and `sweep.freeze_capacities`.
+- **ELCC**: run at least one case against a direct sweep of firm MW.
+- **Small network**: one 100 kW case through every loop. Done so far for the coupling loop only (E8-07).
+- **Campus loops**: a solve stopped by the limit, infeasible or cancelled in the middle of a loop, and what the loop then reports and keeps.
+- **Re-run the cases on the builders' heads** when they ask: "Sizing loop fixes" (E8-01 to E8-04) and "Reliability search loops" (E8-06 to E8-10 without E8-05).
