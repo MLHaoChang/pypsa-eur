@@ -3,7 +3,7 @@
 
 # Plan: a battery counts at the grid connection only with a stated control
 
-Status: GO WITH CONDITIONS B1 to B13 (GK A2 (13), 22 December; GK A2 (14) checks this file). UX GO (section 11). No code yet.
+Status: GO for the code (GK A2 (14), 22 December, @b19d9de3) with B1 to B13 and section 13. UX GO (sections 11 and 13). GK app's answer on the fields is open.
 Issue: 31 on `claude/reliability-network-spec` (owner: BATTERY-RELIEF-1, BATTERY-RELIEF-2). Read on master 05ac647b and on `claude/reliability-engine-fixes-1` @a0e22025.
 
 ## 1. The rule in one formula
@@ -190,3 +190,23 @@ They hold over the text above.
 **Issues in the same push as the code:** real transformers as connections; the N-1 sweep and stress scenarios.
 
 **Reviews:** GK A2, GK GridSpine for the control's record, GK app for field and API (plan first), UX, second pass.
+
+## 13. Final answers, 22 December (they win over the text above)
+
+**GK A2 (14)**
+
+- An import Link left out for missing outage data: `connection_unknown`, also when other import Links are usable. The text names the Link and says to enter its outage data.
+- A Link with size 0 in some hours only is a connection and is not up in those hours.
+- No test may claim that more help or more capacity gives a better figure with two or more batteries: the fullest serves first. The range takes the lower and the higher end of the two runs, whichever run they come from.
+- The owner's table says plainly that B1 and B5 go beyond what the owner decided.
+
+**UX (68)**
+
+1. Connection not known, warning colour: "The app can't tell which connection limits this site, so it does not count “bess_1” after a failure. The range goes from the result with the battery's help to the result without it." Several: "... does not count the batteries after a failure. ... with the batteries' help ...". Only when not decided for this reason: "The goal is met by only one of the two, so it is not decided." Last sentence by the cause, which is a field:
+   - no grid link drawn: "Draw the grid connection as a link from the grid to the site."
+   - without outage data: "Enter the outage data of “grid_import”: it has none." / "... of “grid_import” and “grid_import_2”: they have none." (five names, then "and N more"; Guided: the app's plain name and a link to the outage-data group)
+   - any other cause: words to be asked for (a link that does not separate the sides, or was matched by its carrier).
+   "With the battery's help" may stand beside it; no "Not counted: ..." line then, also when a control is stated.
+2. Off the grid, muted, only with a battery: "No grid connection found: treated as off the grid, so “bess_1” counts in full." / "... so the batteries count in full." Then "If the site has a grid connection, add it." (Guided: "add it" links to the Connection & grid step).
+3. At (i): "When a unit or a connection has failed and a grid connection is still in use, a battery counts only if an automatic control starts it within seconds. It always counts for planned use, such as peak shaving or planned maintenance, and when no grid connection is left."
+4. Pictures: connection not known, decided or with the outage-data cause; the same not decided (one of them dark); the off-grid line; the rest of section 11.
