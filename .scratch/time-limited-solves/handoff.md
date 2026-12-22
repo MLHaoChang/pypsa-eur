@@ -43,21 +43,15 @@ The frontier drew all three stops as points. With the time-limited LP and with t
 - Tests: `test_time_limited_solves.py`, `test_lc06_d05_foresight.py`. T5: `test_stopped_solve_not_served.py`, needs #3081.
 - Review finding fixed: a successful AC power flow after the solve replaced the condition with `lopf+ac_pf_ok`, so a stopped MIP read as optimal everywhere. It now reads `time_limit; ac_pf_ok`.
 
-## State (2026-12-22, third session). No PR yet
+## State (2026-12-22, fourth session). No PR yet
 
-`test_time_limited_solves.py` passed in parts. `priority-tests.txt` lists the suites that passed; `remaining-tests.txt` those with no result. The two last fixes (AC power flow, a miss after an unsolved value) came during that run: run the loop suites and the AC power flow suites again. `test_operational_rolling`, `test_operational_gap`, `test_process_uc_solve_path` passed on 45e5787d.
+All review findings of the third session are fixed (lost load and CO2 price of a stopped LP, T3 tests, the myopic period in the condition, a search that stops early, `infeasible_or_unbounded` in the cost curve, `optimum_only` refuses `suboptimal`, stopped windows in the operational gap, plain words). New: the sizing loop's relaxed rounds (`solve_once`). `test_time_limited_solves.py` and `test_lc06_d05_foresight.py`: 116 passed on cca30bf0. The PR text is `pr-body.md` here.
+
+Asked the gatekeeper about `suboptimal`; no answer yet. For the gatekeeper too: the loops still read `infeasible_or_unbounded` as infeasible, as on master.
 
 ## Next
 
-1. Read readers of the condition for the new `<limit>; ac_pf_ok` (`run_gates.lp_condition`, `run_grid_pf:302`, `harness/calculations`): all fail closed by reading, not tested.
-2. T5: a trial merge with #3081 (4c6381b2) has import conflicts in `operational.py` and `solver_service.py` (keep both imports), and one at the rolling call: `with _operational.keep_initial_state(network), _stopped.WindowJudge(network) as _judged:`. `test_stopped_solve_not_served.py.txt` here is the T5 test; its 4 tests passed on that merge. Copy it to `tests/` once #3081 is on master.
-3. Review findings still open:
-   - `solver_service` emits `last_lost_load` without a status guard, so a stopped LP with VOLL > 0 publishes its last iterate's shedding. Guard it; the path tests run with VOLL 0 and miss it.
-   - T3 tests: `stopped._is_mip` and `judge` for integer, semi-continuous and unreadable models.
-   - T1: a failed myopic period is named in the log only, not in the condition (`test_lc06_d05_foresight` pins the bare word).
-   - `coupling.py`: a miss, then a failed solve, then infeasible ends `budget_exhausted` with budget left, and the text says the budget was spent.
-   - `infeasible_or_unbounded` reads "no plan meets this target"; the solver has not proved it.
-   - `optimum_only` lets `suboptimal` through although its callers subtract optima: ask the gatekeeper.
-   - An operational run's gap counts a stopped MIP window as solved.
-   - UX: raw words such as `time_limit` in the loop verdict and the cost curve row, nested brackets.
-4. Mutants (none run), `prepush.sh`, `tsc` (not finished), ruff (no result), PR body: T8 table, T9 changed tests, overlap with #3060, #3073, #3092. Then GK A2 (7), second pass, UX.
+1. 346 suites on cca30bf0, then the `test_sizing_loop*` suites on the later head.
+2. Mutants of each changed module; survivors into the PR body.
+3. T5: once #3081 is on master, merge it. Conflicts: imports in `operational.py` and `solver_service.py` (keep both), and the rolling call: `with _operational.keep_initial_state(network), _stopped.WindowJudge(network) as _judged:`. Copy `test_stopped_solve_not_served.py.txt` to `tests/`.
+4. `prepush.sh`, open the PR, then GK A2, UX and second pass.
