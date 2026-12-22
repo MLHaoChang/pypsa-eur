@@ -598,7 +598,7 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
     renderPanel()
     expect((await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent)
-      .toBe('not checkedNo result in 1 of the 2 studied hours.')
+      .toBe('not confirmedNo result in 1 of the 2 studied hours.')
     expect(screen.getByTestId('trafo-verdict-OVER').textContent).toContain('undersized')
   })
 
