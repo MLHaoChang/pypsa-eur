@@ -41,3 +41,20 @@ Checked:
 - **Sampling.** LOLE within 0.3 h of exact at 4.3 h and within 0.01 h at 0.16 h and below, 2000 draws. Two seeds give the same margin.
 - **Stops.** Target 0.0008 h, too fine for the draws: "not confident", as it should. Ceiling missed: named.
 - **ELCC bisection.** By reading: every probe reuses the baseline's draws, a stop mid-way returns "aborted" with no credit.
+
+## 3. Coupling, frontier and front
+
+| Item | Coupling loop | Frontier study | Front study |
+|---|---|---|---|
+| Each round | Expansion under an energy cap, then sampled LOLE | Expansion per cap | Expansion per reliability level and CO2 limit, then sampled LOLE |
+| Stop | As the margin loop | All caps done | All points done |
+| Limit | 8 solves | The list of caps | 16 solves |
+| State | A private copy | A private copy | A fresh copy per point |
+| Ends shown | met, not confident, budget exhausted, unreachable, aborted, failed | done, aborted, failed | done, aborted, failed |
+
+Checked:
+
+- **Right answer.** Coupling loop against a sweep of caps and exact enumeration: finds 60.8 per 10,000 where the sweep has its step between 60 and 70. Faults: E8-06, E8-07.
+- **Nothing carried over.** The coupling loop reuses one copy for all rounds; its cost at a cap of 50 equals the cost on a fresh copy (1,424,217.5 EUR).
+- **Front.** Six points against a merit-order dispatch and cost sum written by hand: total cost and CO2 agree to the euro and the tonne; the CO2 limit holds; the front marking is right.
+- **Stops.** E8-10. The front reads the condition and is right.
