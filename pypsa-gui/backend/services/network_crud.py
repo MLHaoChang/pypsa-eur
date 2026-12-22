@@ -739,7 +739,7 @@ def _reattach_component_series(n, attr: str, name: str,
             continue
 
 
-def _table_order(n, attr: str) -> list[tuple[object, bool, "pd.Index"]]:
+def _table_order(n, attr: str) -> list[tuple[object, bool, pd.Index]]:
     """``(table, is a row table, its labels in order)`` for the component's row table and every
     ``n.<attr>_t`` table, read before a remove+add."""
     ts_store = getattr(n, f"{attr}_t", None)
@@ -749,7 +749,7 @@ def _table_order(n, attr: str) -> list[tuple[object, bool, "pd.Index"]]:
     return out
 
 
-def _keep_table_order(n, attr: str, order: list[tuple[object, bool, "pd.Index"]]) -> None:
+def _keep_table_order(n, attr: str, order: list[tuple[object, bool, pd.Index]]) -> None:
     """Put the re-added component back in its place, in its row table and its time-series tables.
 
     ``n.add`` appends, so an edit moved the asset to the end of its table. The solve's input
