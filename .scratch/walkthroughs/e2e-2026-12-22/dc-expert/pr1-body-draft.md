@@ -63,7 +63,7 @@ A stored report's hash ignores the "not recorded" sentence, so a report saved on
 
 ## Size
 
-SIZE_LINE One PR, decided by the coordinator under PR-SIZE-1.
+`pypsa-gui` adds about 2,150 lines: about 585 of code and 1,566 of tests and fixtures. One PR, decided by the coordinator under PR-SIZE-1.
 
 ## Tests
 
@@ -71,7 +71,7 @@ SIZE_LINE One PR, decided by the coordinator under PR-SIZE-1.
 
 `tests/test_mc_reads_study_solve.py` drives the Monte Carlo part, red first: its fleet equals the COPT's (names, MW, q), except that it samples the import Link where the COPT counts the grid behind it; a study replaced during the read; refusals unchanged; staleness; the report; every candidate accepted. The real study test also runs it.
 
-MUTANTS_MC
+`mutants.py` on the Monte Carlo part: MUTANTS_MC (fill in from the hand-off). Survivors so far are each killed by an existing test file: the two on the location gate by `test_live_runner_location_gate.py`, the two on `solve_match` and `sweep_of_another_solve` by `test_adequacy_reads_study_solve.py` (each applied by hand and seen to fail).
 
 Before the Monte Carlo part, `mutants.py` on the eight modules changed then: 21 survivors. Tests were added and 12 mutants covering most of them were applied again by hand; all 12 were killed. Not rerun: near-duplicate variants on the same lines (`or {}` operands, `held is not None`). Accepted: two on `now < _SHOWN_SIZE <= was` that differ only for a size of exactly 0.005.
 

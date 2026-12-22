@@ -4,26 +4,29 @@
 
 Built and pushed: see `pr1-body-draft.md`. Reviewer answers are verbatim under `## Comments` in issues 02 and 08.
 
-### Left to do, in order (2026-12-22, second hand-off)
+### Left to do, in order (2026-12-22, third hand-off)
 
-1. **The Monte Carlo run reads the study's solve too (blocks; not started, no code written).** The app gatekeeper's P1; GK A (68) gave a GO for option (a) with conditions M1 to M6, verbatim at the end of issue 02.
-   - Code read so far: the whole snapshot sits in one `with PyPSAService.get_lock():` block of `start_mc` (`services/adequacy/mc_loop_runner.py`), which reads `n`, `solver_state["solver_config"]` and `solver_state["last_reserve_margin"]`. The mutation lock is an RLock. `start_fmea_sweep` shows the pattern: `read_pair` with a callback that also returns `study_solve.solve_name(...)`.
-   - The study's own side results are in `fallback()["state"]`, so its `last_reserve_margin`, if it has one, is there. `portfolio_block` already compares the margin's fingerprint with the network's.
-   - `sweep_of_another_solve` reads a record with no `solve_source` as matching; M4 wants "not known" for the MC.
-   - `elcc.elcc_candidates(n, cfg)` builds its own fleet through the same `link_supply` calls as the run.
-   - Consumers found by search: `routers/results.py` `get_mc`, `services/chat_tools.py` (`"mc": "get_mc"`), `services/reports/evidence.py`, `services/run_evidence.py`, `McPanel.tsx` `EngineComparison`. Not checked: whether the workbook shows the MC.
-   - Take the MC and the candidates out of issue 32 and out of the body's reader table when done.
-2. **Size.** `pypsa-gui` is at 1,545 added lines before this part. GK A wants to hear, with the coordinator, before a split; if split, the MC part merges first or together.
-3. **`scripts/coord/prepush.sh` in full on the final head.** Not finished on any head: ruff, tsc and every contract step passed at the commit before `7da5417c`; the mapped backend tests were stopped each time because the code changed. Do not edit while it runs.
-4. **Mutants** on the MC part, and the trial merge with master again: `test_tool_error_kind_manifest.py`, `ChatPanel.manifest.test.tsx`, `test_report_chapters`, `LeftOutLine.test.tsx`, `tsc` (the app gatekeeper's P5; the first two passed on a trial merge before the last commits). P5 also asks for a check that a report saved on master for a project without a study stays current. List them in the body.
-5. **Open the PR** from `pr1-body-draft.md` (set the `Session:` line to your own id, refresh line numbers), then ask for the reviews.
+The Monte Carlo part is built and committed with its pictures. No PR is open and no review has been asked for.
+
+1. **Mutants on the Monte Carlo part** (`scripts/coord/mutants.py <src> pypsa-gui/backend/tests/test_mc_reads_study_solve.py --base d21e7938`). `mc_loop_runner.py` is complete: 8 mutants, 6 killed, 2 survivors on the location gate. `study_solve.py`: 14 of 16 seen, 2 survivors. `study_state.py`: 6 of 9 seen, none survived. All four survivors were applied by hand and fail in the test files the body names. Still to run: the rest of those two, then `adequacy/campaign.py`, `reports/evidence.py`, `adequacy/study_report.py`, `adequacy/portfolio.py`, `routers/results.py`. The run needs a clean tree, so use a separate worktree. Then replace `MUTANTS_MC` in the body.
+2. **`scripts/coord/prepush.sh` in full on the final head.** Not run on this head, nor finished on any earlier one. Don't edit while it runs. Run by hand on this part so far, all passing: `test_mc_reads_study_solve`, `test_adequacy_reads_study_solve` (the real study test included), the MC endpoint, abort, sampled-fleet, portfolio, link-supply, revision-capture, RAM-input, maintenance-store and `test_*evidence*` files, `tsc`, and the McPanel and LeftOutLine vitest files. The batch of `test_*campaign*`, `test_*study_report*` and `test_studies_off_shared_lock` was past 84 % with no failure when this was written, not finished.
+3. **Open the PR** from `pr1-body-draft.md`: set the `Session:` line to your own id, check the line numbers. Then ask GK A, the app gatekeeper, UX (with the pictures) and the coordinator (`review <pr>: second pass`).
+
+Trial merge with master (P5, 2026-12-22, `be6b0141`): merged clean; `tsc`, `ChatPanel.manifest`, `LeftOutLine`, `McPanel`, `test_tool_error_kind_manifest`, `test_report_chapters*` and `test_mc_reads_study_solve` pass on it. Repeat if master moved. The P5 check that a report saved on master stays current is `test_a_report_saved_before_the_stamp_stays_current`.
+
+### To tell the reviewers
+
+- GK A: every solve of the user's own is named "live", so a Monte Carlo run or a sweep made before Run LOPF, with no edit and no study, still reads as the same solve. It is so on master too; it is in the body's known limits. M4 may read as asking for more, so ask.
+- GK A: M4's "never a match" and P5's "stays current" pull apart for a run from before the stamp. The sentence is shown, but the report's hash leaves it out.
+- UX (59) was told the plan for the Monte Carlo notice and had not answered. The sentence replaces the "edited" line in the panel's notice slot; it does not repeat above the table, where only the row's name changes.
+- mp-code-review ran on this part: the context is now read inside the lock, the report's Monte Carlo section gets the sentence, and the fleet test compares both ways. Left: `snapshot` answers a 15-value tuple.
 
 ### Done since the first hand-off
 
 - The contingency sweep, GK A (66)'s option (a): `start_fmea_sweep` reads through `read_pair`; the record carries `solve_source`; rows of another solve are set aside with a sentence (`SWEEP_SET_ASIDE`). The live test compares the sweep's link outages with the study's, and was red without the fix.
 - The app gatekeeper's P2 (every figure compared), P3 (`asset_label` and a shared case table) and P4 (issue 33).
 - The Expert failure-mode table had no height on a long page (also on master); fixed with `shrink-0`.
-- Pictures `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
+- Pictures `mc-*` (`MC=1`, with the backend's "unknown" sentence in `UNKNOWN`) and `sweep-set-aside-*`. `SWEEP=1` on `shoot.mjs` makes them. A fresh container needs an admin with a workspace: `tools/bootstrap_super_admin.py`, then `tenancy_service.ensure_personal_org`.
 - No file overlaps with #3056 or with master as of 2026-12-22 06:01Z.
 
 ### Reviewers and ids now
