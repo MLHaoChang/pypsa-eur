@@ -761,10 +761,10 @@ TEMPLATE_STATES = {
                   "commercial": "warning", "scenarios": "warning"},
     # Generation-only (IPP ticket 03): no Load, so loads `not_needed` and no study.
     # Assumed limits (connection) and finance, tax and charges (commercial) read warning.
-    # The export connection's failure data have no source (OUTAGE-DATA-3) → assets warning.
+    # The grid connection's one source row covers the export link too (OUTAGE-DATA-4) → assets complete.
     "eh_ipp_hybrid": {"project": "warning", "carriers": "complete",
                       "connection": "warning", "loads": "not_needed",
-                      "assets": "warning", "profiles": "complete",
+                      "assets": "complete", "profiles": "complete",
                       "commercial": "warning", "scenarios": "complete"},
 }
 

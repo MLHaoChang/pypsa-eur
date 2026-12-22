@@ -13,7 +13,7 @@ In the concentrator the grid connection fails and the solar and batteries on sit
 
 **What reads it today**
 
-- The link ranking (`sweep._attach_process_loss`) stores `process_loss: {"status": "ok", "stopped_units": [], "by_period": {}}` on the row. No screen, report or export reads that field, so nobody sees it yet. Anyone who shows it must not turn it into "nothing lost".
+- The link ranking (`sweep._process_loss_rows`) stores `process_loss: {"status": "ok", "stopped_units": [], "by_period": {}}` on the row. No screen, report or export reads that field, so nobody sees it yet. Anyone who shows it must not turn it into "nothing lost".
 - The grid-risk section's N-1 line (`grid_risk_production._n_1`) leaves such a site transformer out and names it as "not counted: no outage rate, no repair time or no process unit behind it". For a transformer with a small source behind it that reason is wrong.
 - The gate `process.n_1.site_transformer` (`run_gates_concentrator.n_1_site_transformer_of`) writes "out of service stops no process unit" and counts it as passed.
 
