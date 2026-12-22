@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import Sidebar from './Sidebar'
+import { projectsApi } from '../api/projects'
 
 // Guided-mode spec §3.4 (G4, literal): Sidebar.newProjectMut's success
 // handler calls noteNewProjectCreated('blank') before anything else, so an
@@ -34,11 +35,12 @@ vi.mock('../api/localSettings', () => ({
   fetchLocalSettings: vi.fn().mockResolvedValue({ api_key_hint: null, log_path: '/tmp/app.log' }),
 }))
 vi.mock('../pages/ImportExport', () => ({ ImportZone: () => <div /> }))
-// The wizard's Blank tab calls onConfirm(name) — that is the only thing the
+// The wizard's Blank tab calls onConfirm(name, overwrite) — that is the only thing the
 // Sidebar hands it, so the stub exposes exactly that.
+const wizard = { overwrite: false }
 vi.mock('./NewProjectWizard', () => ({
-  default: ({ onConfirm }: { onConfirm: (name: string) => void }) => (
-    <button data-testid="wizard-confirm" onClick={() => onConfirm('Fresh')}>create</button>
+  default: ({ onConfirm }: { onConfirm: (name: string, overwrite: boolean) => void }) => (
+    <button data-testid="wizard-confirm" onClick={() => onConfirm('Fresh', wizard.overwrite)}>create</button>
   ),
 }))
 vi.mock('../components/ProjectPicker', () => ({ default: () => <div /> }))
@@ -80,6 +82,12 @@ beforeEach(() => {
 })
 
 describe('Sidebar.newProjectMut — new-project rule', () => {
+  it.each([true, false])('forces the save only when the dialog warned (%s)', async (overwrite) => {
+    wizard.overwrite = overwrite
+    await createViaSidebar()
+    expect(vi.mocked(projectsApi.save)).toHaveBeenLastCalledWith('Fresh', overwrite)
+  })
+
   it("calls noteNewProjectCreated('blank') before setting the current project", async () => {
     useUIStore.setState({ uiMode: 'expert', uiModeExplicit: false })
     const order: string[] = []
