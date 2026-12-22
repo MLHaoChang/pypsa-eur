@@ -133,7 +133,7 @@ it('says when the project now gives another kind than the draft wrote, and keeps
   expect(chosen()).toBe('IT')
   expect(screen.queryByText('from the project')).toBeNull()
   expect(kindField().getAttribute('aria-describedby')).toBe(screen.getByText('the project now says Cooling').id)
-  fireEvent.click(screen.getByRole('button', { name: 'Keep IT' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Keep IT for HALL' }))
   expect(onSet).toHaveBeenCalledExactlyOnceWith(['campus', 'units', 'HALL', 'load_kind'], { value: 'it', source: 'user' })
 })
 

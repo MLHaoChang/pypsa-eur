@@ -11,7 +11,7 @@ import { Tag } from '../components/PageKit'
 import type { ModelAssignmentRow } from '../api/campusElectrical'
 import { openCampusFile } from './CampusIslandSection'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
-import { kindOption, LOAD_KINDS } from './loadKinds'
+import { kindOption, LOAD_KINDS, NOT_STATED } from './loadKinds'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
 interface StatusWords { tone: Tone; tag: string; count: string; key: string }
@@ -42,8 +42,8 @@ const NO_DIP = 'The case does not show how it rides through a voltage dip.'
 
 /** What a static load's row says, from its kind. */
 function staticNote({ load_kind: kind, kind_source, contradicts: c }: ModelAssignmentRow): string {
-  if (c) return `The campus file says ${kindOption(c.campus_file)}, the project now says ${kindOption(c.site_facts)}, so neither is used and the load stays static in the .raw. ${NO_DIP}`
-  if (kind == null) return `${kind_source === 'user' ? 'You left its load kind open' : 'Its load kind is not stated'}, so it stays static in the .raw. ${NO_DIP}`
+  if (c) return `The campus file says ${kindOption(c.campus_file)}, but the project now says ${kindOption(c.site_facts)}. Neither is used, so the load stays static in the .raw. ${NO_DIP}`
+  if (kind == null) return `${kind_source === 'user' ? `Its load kind is set to “${NOT_STATED}”` : 'Its load kind is not stated'}, so it stays static in the .raw. ${NO_DIP}`
   const known = kind in LOAD_KINDS ? `${LOAD_KINDS[kind].note} ` : ''
   return `${known}The app has no load model for this kind yet, so the load stays static in the .raw. ${NO_DIP}`
 }
@@ -121,7 +121,7 @@ function OpenLoads({ rows, testid, say }: {
   if (loads.length === 0) return null
   const names = loads.length > NAMES_SHOWN ? [...loads.slice(0, NAMES_SHOWN), `${loads.length - NAMES_SHOWN} more`] : loads
   return (
-    <p data-testid={testid} className="text-[11px] text-muted mt-1">
+    <p data-testid={testid} className="text-[11px] text-warn mt-1">
       {say(list(names), loads.length === 1)}{' '}
       <button type="button" className="text-link underline" onClick={openCampusFile}>Campus file ›</button>
     </p>
@@ -134,14 +134,14 @@ function LoadsToSettle({ rows }: { rows: ModelAssignmentRow[] }) {
   const open = rows.filter(r => isStatic(r) && r.load_kind === null)
   return (
     <>
-      <OpenLoads rows={open.filter(r => !r.contradicts && r.kind_source !== 'user')} testid="model-assignment-not-stated"
-        say={(names, one) => one
-          ? `The load kind of ${names} is not stated, so it is kept as a static load. Choose it in the campus file, then run the study again.`
-          : `The load kinds of ${names} are not stated, so they are kept as static loads. Choose them in the campus file, then run the study again.`} />
       <OpenLoads rows={open.filter(r => r.contradicts)} testid="model-assignment-contradicts"
         say={(names, one) => one
           ? `The campus file and the project give different load kinds for ${names}, so it is kept as a static load. Choose its kind in the campus file, then run the study again.`
           : `The campus file and the project give different load kinds for ${names}, so they are kept as static loads. Choose their kinds in the campus file, then run the study again.`} />
+      <OpenLoads rows={open.filter(r => !r.contradicts && r.kind_source !== 'user')} testid="model-assignment-not-stated"
+        say={(names, one) => one
+          ? `The load kind of ${names} is not stated, so it is kept as a static load. Choose it in the campus file, then run the study again.`
+          : `The load kinds of ${names} are not stated, so they are kept as static loads. Choose them in the campus file, then run the study again.`} />
     </>
   )
 }

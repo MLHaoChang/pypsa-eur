@@ -38,7 +38,8 @@ KINDS = {
     "eh_h2_hub_staged": HUB | NEW,
     "eh_ammonia_staged": HUB | NEW | {"haber_bosch": "process"},
     "eh_concentrator_staged": dict.fromkeys(
-        ("crusher", "mill_1", "mill_2", "mill_3", "flotation", "flotation_2035"), "process"
+        ("crusher", "mill_1", "mill_2", "mill_3", "flotation", "flotation_2035"),
+        "process",
     )
     | {"site_services": "other"},
     "eh_ipp_hybrid": {},
@@ -82,9 +83,7 @@ def test_the_kinds_are_the_campus_files():
 def test_each_electrical_load_of_a_template_has_its_kind(networks, tid):
     n = _network(networks, tid)
     units = draft_campus(n).spec["campus"]["units"]
-    loads = {
-        u: d["pypsa_name"] for u, d in units.items() if d["kind"] == "load"
-    }
+    loads = {u: d["pypsa_name"] for u, d in units.items() if d["kind"] == "load"}
     assert set(loads.values()) == set(KINDS[tid])
     assert _kinds(_marker(tid), n, units) == {
         u: KINDS[tid][name] for u, name in loads.items()

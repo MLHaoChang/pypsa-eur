@@ -228,9 +228,11 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     renderSection()
     expect((await screen.findByTestId('model-assignment-not-stated')).textContent).toMatch(/^The load kind of ASK is not stated/)
     expect(screen.getByTestId('model-assignment-contradicts').textContent).toBe('The campus file and the project give different load kinds for M1, so it is kept as a static load. Choose its kind in the campus file, then run the study again. Campus file ›')
+    const [first] = [...document.querySelectorAll('[data-testid^="model-assignment-"]')].filter(e => /not-stated|contradicts/.test(e.getAttribute('data-testid')!))
+    expect(first.getAttribute('data-testid')).toBe('model-assignment-contradicts')
     if (mode === 'expert') {
-      expect(screen.getByTestId('model-assignment-row-OPEN').textContent).toBe(`OPENload—Static loadYou left its load kind open, so it stays static in the .raw. ${DIP}`)
-      expect(screen.getByTestId('model-assignment-row-M1').textContent).toBe(`M1load—Static loadThe campus file says IT, the project now says Cooling, so neither is used and the load stays static in the .raw. ${DIP}`)
+      expect(screen.getByTestId('model-assignment-row-OPEN').textContent).toBe(`OPENload—Static loadIts load kind is set to “Not stated”, so it stays static in the .raw. ${DIP}`)
+      expect(screen.getByTestId('model-assignment-row-M1').textContent).toBe(`M1load—Static loadThe campus file says IT, but the project now says Cooling. Neither is used, so the load stays static in the .raw. ${DIP}`)
     }
     cleanup()
     api.psse.mockResolvedValue(withRows([moved('M1'), moved('M2')]))

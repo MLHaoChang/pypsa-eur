@@ -109,7 +109,8 @@ function LoadKindField({ path, unit, onSet }: Pick<Edit, 'onSet'> & { path: Path
           </span>
         )}
         {moved && (
-          <button type="button" className="text-link underline" onClick={() => pick(shown)}>Keep {kindOption(shown)}</button>
+          <button type="button" aria-label={`Keep ${kindOption(shown)} for ${path[path.length - 1]}`}
+                  className="text-link underline" onClick={() => pick(shown)}>Keep {kindOption(shown)}</button>
         )}
       </div>
     </div>

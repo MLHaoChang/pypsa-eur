@@ -53,10 +53,14 @@ def test_a_draft_writes_the_sites_kind_as_the_templates_and_nothing_else(hub):
     drafted = yaml.safe_load(ce.planned_draft(hub)[0])["campus"]
     (uid,) = _loads(drafted["units"])
     assert drafted["units"][uid].pop("load_kind") == IT
-    assert drafted == plain  # one key more on the load, every other byte is gridspine's draft
+    assert (
+        drafted == plain
+    )  # one key more on the load, every other byte is gridspine's draft
 
 
-@pytest.mark.parametrize("loads", [None, [], [("Link", "dc_load", "it")], [("Load", "other", "it")]])
+@pytest.mark.parametrize(
+    "loads", [None, [], [("Link", "dc_load", "it")], [("Load", "other", "it")]]
+)
 def test_a_load_the_site_does_not_know_is_drafted_without_the_key(hub, loads):
     if loads is not None:
         _site(hub, *loads)
@@ -70,26 +74,36 @@ def test_the_changed_lines_of_each_templates_draft(hub, tid, monkeypatch):
     """GK M4: one ``load_kind`` per load unit, and no other change. The networks are sized, not solved."""
     monkeypatch.setattr(ce.cs, "is_solved", lambda n: True)
     d = project_registry.project_dir(hub)
-    _facts._sized(_facts.build_for_solve(_facts.T, tid)).export_to_netcdf(str(d / "network.nc"))
+    _facts._sized(_facts.build_for_solve(_facts.T, tid)).export_to_netcdf(
+        str(d / "network.nc")
+    )
     before = yaml.safe_load(ce.planned_draft(hub)[0])["campus"]
     (d / MARKER_FILE).write_text(json.dumps(_facts._marker(tid)))
     after = yaml.safe_load(ce.planned_draft(hub)[0])["campus"]
     kinds = {u: s.pop("load_kind", None) for u, s in after["units"].items()}
     assert after == before
-    assert {after["units"][u]["pypsa_name"]: k for u, k in kinds.items() if k is not None} == {
-        name: {"value": kind, "source": "template"} for name, kind in _facts.KINDS[tid].items()
+    assert {
+        after["units"][u]["pypsa_name"]: k for u, k in kinds.items() if k is not None
+    } == {
+        name: {"value": kind, "source": "template"}
+        for name, kind in _facts.KINDS[tid].items()
     }
     assert {u for u, k in kinds.items() if k} == set(_loads(after["units"]))
 
 
 def test_every_part_of_a_split_load_gets_the_kind(hub):
-    units = {f"IT{i}": {"kind": "load", "pypsa_name": "dc_load", "pypsa_share": 0.5} for i in (1, 2)}
+    units = {
+        f"IT{i}": {"kind": "load", "pypsa_name": "dc_load", "pypsa_share": 0.5}
+        for i in (1, 2)
+    }
     _site(hub, ("Load", "dc_load", "it"))
     ce.state_load_kinds(hub, units)
     assert [u["load_kind"] for u in units.values()] == [IT, IT]
 
 
-def test_drafting_again_replaces_a_kind_the_user_chose_and_the_preview_says_the_same(hub):
+def test_drafting_again_replaces_a_kind_the_user_chose_and_the_preview_says_the_same(
+    hub,
+):
     """The whole file is replaced today (``overwrite``), the user's kind with it."""
     _site(hub, ("Load", "dc_load", "it"))
     ce.draft(hub)
@@ -117,7 +131,9 @@ def test_a_refresh_keeps_the_users_kind_and_states_an_added_loads(hub):
     cic.refresh_ratings(hub)
     loads = _loads(_units(hub))
     assert loads.pop(uid)["load_kind"] == mine
-    assert [u["load_kind"] for u in loads.values()] == [{"value": "cooling", "source": "template"}]
+    assert [u["load_kind"] for u in loads.values()] == [
+        {"value": "cooling", "source": "template"}
+    ]
 
 
 def test_no_other_stage_of_the_study_reads_the_kind_or_its_source(island):
@@ -155,7 +171,9 @@ def test_the_state_reads_a_network_once_per_version_and_marker(hub, monkeypatch)
     ce.draft(hub)
     reads = []
     real = ce.cs.load_solved_network
-    monkeypatch.setattr(ce.cs, "load_solved_network", lambda p: reads.append(p) or real(p))
+    monkeypatch.setattr(
+        ce.cs, "load_solved_network", lambda p: reads.append(p) or real(p)
+    )
     ce._read_site_kinds.cache_clear()
     for _ in range(3):
         ce._site_kinds(hub)["x"] = "never kept"
@@ -194,7 +212,9 @@ def test_a_run_passes_the_sites_kinds_and_leaves_an_older_file_as_it_is(island):
     run = _run(island)
     assert _file(island).read_text() == text
     rows, bundles = _load_rows(island)
-    assert {(r["load_kind"], r["kind_source"], r["status"]) for r in rows} == {("it", "site_facts", "pending")}
+    assert {(r["load_kind"], r["kind_source"], r["status"]) for r in rows} == {
+        ("it", "site_facts", "pending")
+    }
     for b in bundles:
         assert b["load_kinds_known"] is True
         assert (run / "psse" / b["name"] / ce.DC_LOAD_CSV).is_file()
@@ -207,10 +227,15 @@ def test_a_run_passes_the_sites_kinds_and_leaves_an_older_file_as_it_is(island):
         ("cooling", ("cooling", "user", "missing")),
         ({"value": "it", "source": "template"}, ("it", "template", "pending")),
         ({"value": "not_stated", "source": "user"}, (None, "user", "missing")),
-        ({"value": "cooling", "source": "template"}, (None, "template", "missing")),  # the site says it
+        (
+            {"value": "cooling", "source": "template"},
+            (None, "template", "missing"),
+        ),  # the site says it
     ],
 )
-def test_the_files_own_kind_wins_unless_the_site_contradicts_the_templates(island, stated, row):
+def test_the_files_own_kind_wins_unless_the_site_contradicts_the_templates(
+    island, stated, row
+):
     spec = yaml.safe_load(_file(island).read_text())
     for u in _loads(spec["campus"]["units"]).values():
         u["load_kind"] = stated
@@ -218,9 +243,13 @@ def test_the_files_own_kind_wins_unless_the_site_contradicts_the_templates(islan
     run = _run(island)
     rows, bundles = _load_rows(island)
     assert {(r["load_kind"], r["kind_source"], r["status"]) for r in rows} == {row}
-    assert (run / "psse" / bundles[0]["name"] / ce.DC_LOAD_CSV).is_file() == (row[0] == "it")
+    assert (run / "psse" / bundles[0]["name"] / ce.DC_LOAD_CSV).is_file() == (
+        row[0] == "it"
+    )
     contradicts = {"campus_file": "cooling", "site_facts": "it"}
-    assert [r.get("contradicts") for r in rows] == [contradicts if row[1:] == ("template", "missing") else None] * len(rows)
+    assert [r.get("contradicts") for r in rows] == [
+        contradicts if row[1:] == ("template", "missing") else None
+    ] * len(rows)
 
 
 def test_the_files_own_kind_wins_for_a_name_that_is_a_load_and_a_link(hub):
@@ -253,7 +282,9 @@ def test_the_files_own_kind_wins_for_a_name_that_is_a_load_and_a_link(hub):
         (None, None),
     ],
 )
-def test_an_older_case_is_known_by_its_manifest_and_is_never_rewritten(tmp_path, manifest, known):
+def test_an_older_case_is_known_by_its_manifest_and_is_never_rewritten(
+    tmp_path, manifest, known
+):
     f = tmp_path / "case" / "manifest.json"
     f.parent.mkdir()
     if manifest is not None:
@@ -282,10 +313,15 @@ def test_a_manifest_that_is_a_symlink_or_outside_the_run_is_not_read(tmp_path):
         ({"load_models": []}, {}),
         ({"load_models": {"L": 1}}, {}),
         ({"load_models": {"G": {"load_kind": "it", "kind_source": "user"}}}, {}),
-        ({"load_models": {"L": {"load_kind": "it", "model": "CMLDBLU2"}}}, {"load_kind": "it"}),  # before its source
+        (
+            {"load_models": {"L": {"load_kind": "it", "model": "CMLDBLU2"}}},
+            {"load_kind": "it"},
+        ),  # before its source
     ],
 )
-def test_an_older_case_says_the_source_is_not_recorded_never_that_the_kind_is_not_stated(manifest, more):
+def test_an_older_case_says_the_source_is_not_recorded_never_that_the_kind_is_not_stated(
+    manifest, more
+):
     """GK condition 3."""
     load, genset = {"unit_id": "L", "kind": "load"}, {"unit_id": "G", "kind": "genset"}
     got = ce._with_load_kinds([dict(load), dict(genset)], manifest)
@@ -301,4 +337,6 @@ def test_a_case_from_before_load_kinds_lists_so(island):
         f.write_text(json.dumps(m))
     rows, bundles = _load_rows(island)
     assert {b["load_kinds_known"] for b in bundles} == {False}
-    assert {r["kind_source"] for r in rows} == {"not_recorded"} and all("load_kind" not in r for r in rows)
+    assert {r["kind_source"] for r in rows} == {"not_recorded"} and all(
+        "load_kind" not in r for r in rows
+    )
