@@ -166,6 +166,37 @@ def test_common_events_and_the_grid_side_are_read_too():
     assert len(lines) == 3
 
 
+def test_a_battery_on_the_grid_side_counts_as_a_store():
+    # With a store anywhere, the line is the chance x all hours, not the hours out.
+    hub = _inputs([_unit()])
+    area = SimpleNamespace(
+        grid=_inputs([], storage=(_store(),)),
+        import_idx=(),
+        firm_import_mw=np.zeros(168),
+        common_mode=(),
+    )
+    [alone] = R.rare_outages(hub, 500)
+    [line] = R.rare_outages(hub, 500, areas=(area,))
+    assert alone.hours[0] == pytest.approx(Q * 8760)
+    assert line.hours[0] == pytest.approx(line.chance[0] * 8760)
+
+
+def test_an_event_behind_an_import_that_is_never_built_has_no_line():
+    event = SimpleNamespace(link="import", q=1e-4, mttr_hours=8.0)
+    area = SimpleNamespace(
+        grid=None,
+        import_idx=(0,),
+        firm_import_mw=np.zeros(168),
+        common_mode=(event,),
+    )
+    hub = _inputs([_unit("import", cap=0.0, q=0.0)])
+    assert R.rare_outages(hub, 500, areas=(area,)) == []
+
+
+def test_a_range_below_the_goal_passes_without_the_length_of_an_event():
+    assert lole_verdict(1.0, (0.0, 3.0), 3.0, None, 500, 2000)["verdict"] == "pass"
+
+
 def _touched(unit, *, steps=168, draws=100_000, step_h=None, seed=11):
     path = np.empty((steps, draws), dtype=bool)
     mc._unit_chain(
