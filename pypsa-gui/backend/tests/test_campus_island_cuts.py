@@ -319,6 +319,42 @@ def test_pickup_blocks_that_cannot_be_read_are_not_judged(saved, blocks):
     assert _after(saved, events=_blocks([True]), blocks=blocks) == (f"not judged. {why[0].upper()}{why[1:]}", why)
 
 
+def test_an_early_stop_is_not_blamed_on_the_ups(saved):
+    """No pickup time, so the engine needs the UPS to last for ever and writes its ``ok`` False whatever it holds."""
+    verdict, _ = _after(saved, events=_blocks([True, True]), blocks=(5.0, 5.0, 5.0),
+                        bridge=[{"hour": 5, "ok": False, "pickup_complete": False, "needed_s": float("inf")}])
+    assert verdict == ("fails at 1 hour. No cut can fix: start from a dead bus (E4) stopped after block 2 of 3 "
+                       "at hour 5 of 2030")
+
+
+# ── a battery's bridge that the run ends before ─────────────────────────────
+
+
+def _gfm(ok, until, join=125.0):
+    return {"hour": 9, "scenario": "seamless", "unit": "BESS", "kind": "gfm", "ok": ok, "join_s": join,
+            "until_s": until}
+
+
+def test_a_bridge_counted_only_to_the_end_of_the_run_is_not_judged(saved):
+    left = ("Stored energy of “BESS” not judged at hour 9 of 2030 because the simulated time ends before the gensets "
+            "have joined")
+    assert _after(saved, bridge=[_gfm(True, 20.0)]) == (f"pass. {left}", f"everything judged passes. {left}")
+
+
+def test_a_bridge_cut_short_by_a_failed_islanding_names_the_islanding_alone(saved):
+    verdict, _ = _after(saved, events=[_event("E1", hour=9)], bridge=[_gfm(True, 3.0)])
+    assert verdict == "fails at 1 hour. No cut can fix: grid opens (E1) at hour 9 of 2030"
+
+
+def test_a_bridge_that_is_empty_before_the_run_ends_fails(saved):
+    verdict, _ = _after(saved, bridge=[_gfm(False, 20.0)])
+    assert verdict == "fails at 1 hour. No cut can fix: stored energy of “BESS” at hour 9 of 2030"
+
+
+def test_a_bridge_counted_until_the_gensets_join_passes(saved):
+    assert _after(saved, bridge=[_gfm(True, 15.0, join=15.0)]) == ("pass", "all pass")
+
+
 # ── a UPS that runs empty during an event ───────────────────────────────────
 
 
@@ -361,6 +397,14 @@ def test_a_failing_converter_current_rerun_does_not_hide_a_ups_that_runs_empty(s
     verdict, _ = _after(saved, events=[_event("E2", hour=5, ok=True), _event("E2", hour=5, i_max_pu=1.1)],
                         ups=[_ups(energy=2.0, hour=5)])
     assert verdict.startswith("fails at 1 hour. No cut can fix: UPS “UPS1” runs empty during load step (E2)")
+
+
+def test_a_failure_of_the_every_hour_check_does_not_hide_a_ups_that_runs_empty(saved):
+    """That check is another run (it can be the export lost), so the UPS did not follow from it."""
+    verdict, _ = _after(saved, events=[_event("E1", hour=5, ok=True)], ups=[_ups(energy=2.0, hour=5, event="E1")],
+                        sweep=[{"hour": 5, "ok": False, "direction": "export"}])
+    assert verdict == ("fails at 1 hour. No cut can fix: grid opens (E1) at hour 5 of 2030, "
+                       "UPS “UPS1” runs empty during grid opens (E1) at hour 5 of 2030")
 
 
 def test_a_ups_that_never_dropped_passes():

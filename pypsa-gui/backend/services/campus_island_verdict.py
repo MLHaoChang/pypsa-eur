@@ -267,7 +267,12 @@ def judge(run, proposed=(), new=()) -> Judgement:
     stopped = _stopped_early(events, blocks) if blocks else {}
     for hour, words in stopped.items():
         read(hour, False, words)
-    failed_events = set()  # their UPS rows say nothing more
+    # What fails here explains its own UPS and bridge rows (the every-hour E1 is another run).
+    failed_events = {
+        (*_hour(r), r["scenario"], r["event"])
+        for r in events
+        if F.failed(r["ok"]) and r["i_max_pu"] != r["i_max_pu"]
+    }
 
     for row in [*events, *sweep]:
         hour, event = _hour(row), row["event"]
@@ -286,10 +291,8 @@ def judge(run, proposed=(), new=()) -> Judgement:
             tie_open.add(hour)
         else:
             key = (*hour, row["scenario"])
-            if F.failed(row["ok"]):
-                failed_events.add((*key, event))
-                if event == "E4":
-                    words = stopped.get(hour, words)
+            if event == "E4" and F.failed(row["ok"]):
+                words = stopped.get(hour, words)
             read(
                 hour,
                 row["ok"],
@@ -297,9 +300,16 @@ def judge(run, proposed=(), new=()) -> Judgement:
                 cut=key in can_fix and (*key, event) not in infeasible,
             )
     for row in bridge:
-        read(_hour(row), row["ok"], f"stored energy of “{row['unit']}”")
+        hour, words = _hour(row), f"stored energy of “{row['unit']}”"
         if F.failed(row["pickup_complete"]):
-            read(_hour(row), False, stopped.get(_hour(row), EVENT_WORDS["E4"]))
+            # the time to bridge is then endless, so ``ok`` says nothing of the energy
+            read(hour, False, stopped.get(hour, EVENT_WORDS["E4"]))
+        elif F.passed(row["ok"]) and row["until_s"] < row["join_s"] - 1e-6:
+            if (*hour, row["scenario"], "E1") not in failed_events:
+                why = "the simulated time ends before the gensets have joined"
+                _add(unjudged, (words, why), hour)
+        else:
+            read(hour, row["ok"], words)
     for row in ups:
         hour, event = _hour(row), row["event"]
         if (*hour, row["scenario"], event) in failed_events:
