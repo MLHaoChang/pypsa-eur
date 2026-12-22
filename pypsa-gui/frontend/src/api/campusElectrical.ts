@@ -76,6 +76,8 @@ export interface TransformerSizing {
   unconverged_hours: number
   margin: number
   n_minus_1: boolean
+  /** Why switches leave the group without a verdict; campus with switches only. */
+  not_judged?: string | null
 }
 
 export interface CompensationSizing {

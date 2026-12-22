@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { NOT_CALCULATED } from '../api/campusElectrical'
 import type { CampusRunJob, CampusState, InvestmentRow, MilpJobRecord } from '../api/campusElectrical'
 import CampusElectricalPanel from './campusTestParts'
 import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOnly } from './CampusElectricalPanel'
@@ -505,6 +506,68 @@ describe('CampusElectricalPanel', () => {
     const bought = (await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent
     expect(bought).toContain('drafted rating not checked')
     expect(bought).toContain('found no solution in 2 hours, so the drafted size is not checked there.')
+  })
+
+  it('says once which studies a campus with switches does not get, and each says so in its place', async () => {
+    const s = sized()
+    const all = 'This campus has switches. Not calculated yet: harmonics, purchases, equipment schedule.'
+    const closed = { error: NOT_CALCULATED }
+    api.state.mockResolvedValue({ ...s, owner_assets_not_calculated: true, results: { ...s.results!, not_calculated: all,
+      investment: null, compliance_invested: null, purchases: closed, harmonic_scan: closed as never,
+      harmonic_emission: closed as never, dips_restart: closed as never } })
+    const { unmount } = renderPanel()
+    expect((await screen.findByTestId('campus-not-calculated')).textContent).toBe(all)
+    for (const id of ['campus-purchases-closed', 'scan-error', 'emission-error', 'dips-error', 'campus-cases-closed'])
+      expect(screen.getByTestId(id).textContent).toBe(NOT_CALCULATED)
+    expect(screen.getByTestId('switchgear-closed').textContent).toContain(NOT_CALCULATED)
+    expect(screen.getByText(/do not support switches yet\.$/)).toBeTruthy()
+    expect(screen.queryByText(/needs a least-cost run first/)).toBeNull()
+    unmount()
+    api.state.mockResolvedValue(s)
+    renderPanel()
+    await screen.findByTestId('comp-capacitive')
+    for (const id of ['campus-not-calculated', 'campus-purchases-closed', 'campus-cases-closed', 'switchgear-closed'])
+      expect(screen.queryByTestId(id)).toBeNull()
+  })
+
+  it('says why hours have no result shortly in each row and whole once', async () => {
+    const s = sized()
+    const why = 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact. No supply: “DC_LOAD”.'
+    const row = { ...s.results!.compliance[0], no_result: why, detail: `${why} At -5.2 Mvar.` }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, compliance_invested: null,
+      compliance: [row, { ...row, check: 'switch_loading', detail: `${why} “BC”: 0.2 kA.` }] } })
+    renderPanel()
+    expect((await screen.findByTestId('compliance-no-supply')).textContent).toBe(why)
+    const shown = screen.getByTestId('compliance-switch_loading').textContent!
+    expect(shown).toContain('Current through switches')
+    expect(shown).toContain('No result in 1 of the 2 studied hours. “BC”: 0.2 kA.')
+    expect(shown).not.toContain('First one')
+  })
+
+  it('names the switch position of the highest fault current, and a bus without supply', async () => {
+    const s = sized()
+    const f = s.results!.short_circuit[0]
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, short_circuit: [
+      { ...f, bus: 'A', position: 'with “BC” closed and “TR1” out' }, { ...f, bus: 'B', position: '' },
+      { ...f, bus: 'C', position: '', ikss_max_ka: null as never, rated_ka: null, adequate: null },
+      { ...f, bus: 'D', position: '', rated_ka: 25, adequate: null, detail: 'Not judged: 4 of 8 switch positions are not calculated' }] } })
+    renderPanel()
+    const text = async (bus: string) => (await screen.findByTestId(`fault-${bus}-${f.period}`)).textContent!
+    expect(await text('A')).toContain('Highest with “BC” closed and “TR1” out')
+    expect(await text('B')).not.toContain('Highest')
+    expect(await text('C')).toContain('No supply')
+    expect(await text('D')).toContain('not checkedNot judged: 4 of 8 switch positions are not calculated')
+  })
+
+  it('does not call a transformer undersized that switches cut off', async () => {
+    const s = sized()
+    const t = { ...s.results!.transformers[0], adequate: false, utilisation: null as never,
+      not_judged: 'No result in 1 of the 2 studied hours. First one: period 2030, hour 1, intact.' }
+    api.state.mockResolvedValue({ ...s, results: { ...s.results!, transformers: [t, { ...t, group: 'OVER', utilisation: 1.2 }] } })
+    renderPanel()
+    expect((await screen.findByTestId('trafo-verdict-GRID_IMPORT')).textContent)
+      .toBe('not checkedNo result in 1 of the 2 studied hours.')
+    expect(screen.getByTestId('trafo-verdict-OVER').textContent).toContain('undersized')
   })
 
   it('says when the compensation is sized without some of the hours', async () => {

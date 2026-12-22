@@ -671,9 +671,12 @@ function boughtFor(rows: InvestmentRow[] | null, group: string): InvestmentRow |
  *  a placeholder), the group is planned, and the verdict is shown as context. */
 function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentRow | undefined }) {
   // not adequate only because an hour, or an outage in it, has no load flow result
-  const open = !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
+  const cut = !t.adequate && !!t.not_judged && !(t.utilisation != null && t.utilisation > 1)
+  const open = cut || !t.adequate && t.unconverged_hours > 0 && t.utilisation != null && t.utilisation <= 1
   const verdict = t.adequate ? 'adequate' : open ? 'not checked' : 'undersized'
-  const unsolved = !t.adequate && t.unconverged_hours > 0 && (
+  const unsolved = cut ? (
+    <span className="block text-[11px] text-muted">{shortReason(t.not_judged!)}</span>
+  ) : !t.adequate && t.unconverged_hours > 0 && (
     <span className="block text-[11px] text-muted">
       The load flow found no solution in {t.unconverged_hours} hour{t.unconverged_hours === 1 ? '' : 's'}, so {bought ? 'the drafted' : 'this'} size is not checked there.
     </span>
