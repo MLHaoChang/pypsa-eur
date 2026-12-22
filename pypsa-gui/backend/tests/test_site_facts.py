@@ -307,11 +307,18 @@ def _site(periods=(), tag=True, load=True, **link):
     if load:
         n.add("Load", "load", bus="site", p_set=5)
     n.add("Link", "tie", **{"bus0": "grid", "bus1": "site", "p_nom": 10} | link)
+    for column, value in link.items():
+        if isinstance(value, float) and np.isnan(value):
+            n.links.at["tie", column] = value  # `add` puts the default there
     return n
 
 
 def _grids(n):
     return [p.grid.state for p in S.read(None, n).periods.values()]
+
+
+def _imports(n):
+    return [p.grid.imports for p in S.read(None, n).periods.values()]
 
 
 @pytest.mark.parametrize(
@@ -323,7 +330,15 @@ def _grids(n):
         ({"p_max_pu": 0}, "absent"),
         ({"p_max_pu": [0, 0, 0.5]}, "connected"),  # open in some hours only
         ({"p_max_pu": [0, 0, 0]}, "absent"),
-        ({"p_max_pu": [np.nan, 0, 0]}, "absent"),
+        ({"p_max_pu": [np.nan, 0, 0]}, None),
+        ({"p_max_pu": [np.nan, 0, 1]}, "connected"),  # a known hour shows it
+        ({"p_max_pu": np.nan, "efficiency": 0}, "absent"),  # nothing arrives either way
+        ({"p_max_pu": 0, "efficiency": np.nan}, "absent"),
+        ({"efficiency": np.nan}, None),
+        ({"p_min_pu": np.nan}, None),  # it may export
+        ({"p_min_pu": np.nan, "p_nom": 0}, "absent"),
+        ({"p_min_pu": np.nan, "active": False}, "absent"),
+        ({"p_min_pu": [np.nan, -1, 0]}, "connected_export"),
         ({"p_min_pu": -1}, "connected_export"),
         ({"p_min_pu": [0, -0.1, 0]}, "connected_export"),
         ({"p_nom": 0, "p_min_pu": -1}, "absent"),
@@ -354,6 +369,44 @@ def test_a_size_that_is_not_a_number_is_unknown(extendable, column, value):
     n.links.at["tie", column] = value
     grid = S.read(None, n).periods["all"].grid
     assert grid.state is None and "tie" in grid.reason
+
+
+def test_an_availability_that_is_not_a_number_is_named():
+    for column in ("p_max_pu", "p_min_pu", "efficiency"):
+        grid = S.read(None, _site(**{column: np.nan})).periods["all"].grid
+        assert grid.state is None
+        assert "availability or the efficiency of tie" in grid.reason
+    # The import is known, the export is not.
+    grid = S.read(None, _site(p_min_pu=np.nan)).periods["all"].grid
+    assert (grid.state, grid.imports) == (None, "connected")
+
+
+@pytest.mark.parametrize(
+    "tie, imports",
+    [
+        ({}, "connected"),
+        ({"p_nom": 0}, "absent"),
+        ({"p_nom": 0, "p_nom_extendable": True}, "undecided"),
+        ({"p_max_pu": np.nan}, None),
+    ],
+)
+def test_a_site_that_can_deliver_says_whether_it_can_import(tie, imports):
+    n = _site(**tie)
+    n.add("Link", "out", bus0="site", bus1="grid", p_nom=10)
+    grid = S.read(None, n).periods["all"].grid
+    assert (grid.state, grid.imports) == ("connected_export", imports)
+    assert (grid.reason is None) == (imports is not None)
+
+
+def test_one_link_that_is_there_settles_the_import():
+    n = _site(p_max_pu=np.nan)
+    n.add("Link", "tie 2", bus0="grid", bus1="site", p_nom=10)
+    grid = S.read(None, n).periods["all"].grid
+    assert (grid.state, grid.imports, grid.reason) == ("connected", "connected", None)
+    n.links.loc["tie 2", ["p_nom", "p_nom_extendable"]] = [0, True]
+    assert _grids(n) == [None]  # the first may be there
+    n.links.at["tie", "p_max_pu"] = 0
+    assert _imports(n) == ["undecided"]
 
 
 def test_closing_the_tie_connects_the_site():
@@ -514,7 +567,17 @@ def test_a_load_on_the_grid_side_is_not_the_sites():
 
 
 @pytest.mark.parametrize(
-    "efficiency2, plant", [(-0.1, False), (0.0, True), (0.1, True)]
+    "efficiency2, plant",
+    [
+        (-0.1, False),
+        (0.0, True),
+        (0.1, True),
+        ([-0.1, -0.1, -0.1], False),
+        ([0, 0, -0.1], False),
+        ([0, 0, 0], True),
+        (np.nan, None),
+        ([np.nan, 0, -0.1], False),
+    ],
 )
 def test_electricity_drawn_at_a_third_end_is_a_load(efficiency2, plant):
     """A compressor takes hydrogen at ``bus0`` and its electricity at ``bus2``."""
@@ -530,7 +593,28 @@ def test_electricity_drawn_at_a_third_end_is_a_load(efficiency2, plant):
         efficiency2=efficiency2,
         p_nom=5,
     )
+    if isinstance(efficiency2, float):
+        n.links.at["compressor", "efficiency2"] = efficiency2  # `add` drops a nan
     assert _plant(n) == [plant]
+
+
+@pytest.mark.parametrize("draw", [-0.02, [-0.02, -0.02, -0.02]])
+def test_an_electrolysers_own_use_reads_the_same_either_way(draw):
+    n = _site(load=False)
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Bus", "h2", carrier="H2")
+    ends = {"bus0": "site", "bus1": "h2", "bus2": "site"}
+    n.add("Link", "electrolyser", **ends, efficiency=0.7, efficiency2=draw, p_nom=5)
+    assert _plant(n) == [False]
+
+
+def test_an_own_use_of_one_period_counts_there():
+    n = _site((2027, 2030), load=False)
+    n.add("Generator", "pv", bus="site", p_nom=5)
+    n.add("Bus", ["h2", "h2_high"], carrier="H2")
+    ends = {"bus0": "h2", "bus1": "h2_high", "bus2": "site"}
+    n.add("Link", "compressor", **ends, efficiency2=[0, 0, 0, -0.1, 0, 0], p_nom=5)
+    assert _plant(n) == [True, False]
 
 
 def _reason(n):

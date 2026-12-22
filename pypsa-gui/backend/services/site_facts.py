@@ -157,11 +157,18 @@ def state_kinds(kinds: dict[str, str], units: dict) -> None:
 class GridFact:
     """What grid the site has in one period: ``CONNECTED``, ``EXPORT`` (it can also deliver to the grid), ``ABSENT``
     (the connection is marked, and nothing can flow through it), ``UNDECIDED``, or None with the ``reason``. ``links``
-    are the links between the site and its grid."""
+    are the links between the site and its grid.
+
+    ``imports`` is whether the site can take power from its grid: ``CONNECTED``, ``UNDECIDED``, ``ABSENT``, or None
+    with the ``reason``. ``EXPORT`` does not say it: a site may only deliver.
+
+    Both are about what the network allows, not about what a finished solve built: a connection that the solve left at
+    0 MW stays ``UNDECIDED``."""
 
     state: str | None
     links: tuple[str, ...] = ()
     reason: str | None = None
+    imports: str | None = None
 
 
 @dataclass(frozen=True)
@@ -319,25 +326,43 @@ def _grid(
 ) -> GridFact:
     if reason is not None:
         return GridFact(None, reason=reason)
-    into, out = [], []
+    into, out, unknown = [], [], None
     for x in links:
         size, along, back = _flow(n, x, period)
         if size is None:
             return GridFact(None, links, f"the size of {x} is not a number")
         outward = str(n.links.at[x, "bus1"]) in side
-        into.append(size if (back if outward else along) else ABSENT)
-        out.append(size if (along if outward else back) else ABSENT)
-    if CONNECTED in out:
-        return GridFact(EXPORT, links)
-    if CONNECTED in into:
-        return GridFact(CONNECTED, links)
-    return GridFact(UNDECIDED if UNDECIDED in (*into, *out) else ABSENT, links)
+        for side_of, can in (
+            (into, back if outward else along),
+            (out, along if outward else back),
+        ):
+            side_of.append(ABSENT if can is False or size == ABSENT else can and size)
+        if size != ABSENT and None in (along, back):
+            unknown = f"the availability or the efficiency of {x} is not a number"
+    imports, exports = _best(into), _best(out)
+    if exports == CONNECTED:
+        return GridFact(EXPORT, links, None if imports else unknown, imports)
+    if None in (imports, exports):
+        return GridFact(None, links, unknown, imports)
+    if imports == CONNECTED:
+        return GridFact(CONNECTED, links, None, imports)
+    return GridFact(
+        UNDECIDED if UNDECIDED in (imports, exports) else ABSENT, links, None, imports
+    )
 
 
-def _flow(n, link, period) -> tuple[str | None, bool, bool]:
+def _best(states: list[str | None]) -> str | None:
+    """What several links give together. One that is there settles it; one that is unknown leaves it open."""
+    for state in (CONNECTED, None, UNDECIDED):
+        if state in states:
+            return state
+    return ABSENT
+
+
+def _flow(n, link, period) -> tuple[str | None, bool | None, bool | None]:
     """Whether the link is there in the period (``CONNECTED``, ``UNDECIDED`` while the solve may still build it,
     ``ABSENT``; None when its size is not a number), and whether it can carry power from ``bus0`` to ``bus1`` and back
-    in some hour."""
+    in some hour (None when no hour shows that it can, and one is not a number)."""
     row = n.links.loc[link]
     if not _active(n, "links", period)[link]:
         return ABSENT, False, False
@@ -351,10 +376,22 @@ def _flow(n, link, period) -> tuple[str | None, bool, bool]:
         size = CONNECTED
     else:
         size = UNDECIDED if extendable and sizes.iloc[1] > 0 else ABSENT
-    delivers = _values(n, "Link", "efficiency", link, period) > 0
-    along = ((_values(n, "Link", "p_max_pu", link, period) > 0) & delivers).any()
-    back = (_values(n, "Link", "p_min_pu", link, period) < 0).any()
-    return size, bool(along), bool(back)
+    # Both have to be above 0 in the same hour, so the smaller one decides; one at 0 settles it alone.
+    pair = pd.concat(
+        [_values(n, "Link", a, link, period) for a in ("p_max_pu", "efficiency")],
+        axis=1,
+    )
+    along = pair.min(axis=1).where(pair.notna().all(axis=1) | (pair <= 0).any(axis=1))
+    return (
+        size,
+        _in_some_hour(along),
+        _in_some_hour(-_values(n, "Link", "p_min_pu", link, period)),
+    )
+
+
+def _in_some_hour(values: pd.Series) -> bool | None:
+    """Whether a value is above 0. None when none is, and one is not a number."""
+    return True if (values > 0).any() else None if values.isna().any() else False
 
 
 def _active(n, table: str, period) -> pd.Series:
@@ -381,9 +418,10 @@ def _generating_plant(n, period, side: set[str]) -> bool | None:
                 return False
             unknown |= bool(p.isna().any())
     for x in n.links.index:
-        if _draws_only(n, x, electric_bus):
+        draws = _draws_only(n, x, period, electric_bus)
+        if draws is not False:
             size = _flow(n, x, period)[0]
-            if size == CONNECTED:
+            if draws and size == CONNECTED:
                 return False
             unknown |= size != ABSENT
     supply = any(
@@ -395,10 +433,11 @@ def _generating_plant(n, period, side: set[str]) -> bool | None:
     return None if unknown or not supply else True
 
 
-def _draws_only(n, link, electric_bus) -> bool:
+def _draws_only(n, link, period, electric_bus) -> bool | None:
     """Whether the link takes electricity and gives none back: ``bus0`` is an input, and each further end is one where
-    its efficiency is negative."""
+    its efficiency is negative in an hour of the period. None when an efficiency that decides it is not a number."""
     row, takes = n.links.loc[link], electric_bus(n, n.links.at[link, "bus0"])
+    unknown = False
     for c in n.links.columns:
         if (
             not (c.startswith("bus") and c[3:].isdigit())
@@ -407,7 +446,16 @@ def _draws_only(n, link, electric_bus) -> bool:
         ):
             continue
         if electric_bus(n, row[c]):
-            if row["efficiency" if c == "bus1" else f"efficiency{c[3:]}"] >= 0:
+            draws = _in_some_hour(
+                -_values(
+                    n,
+                    "Link",
+                    "efficiency" if c == "bus1" else f"efficiency{c[3:]}",
+                    link,
+                    period,
+                )
+            )
+            if draws is False:
                 return False
-            takes = True
-    return takes
+            takes, unknown = True, unknown or draws is None
+    return None if unknown else takes
