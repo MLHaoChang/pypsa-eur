@@ -34,6 +34,8 @@ Blocked by: 05, `../../reliability-network/issues/02`, GridSpine 02; `03` for si
 
     With a stated control (GK GridSpine (8), a to h): per battery the branches it protects, its response time and its own chance to fail, each with a source; a failed control gives no relief; no default "yes"; a design that needs the control lists it as a requirement; the response time is compared with what the branch or its relay allows, else "not checked"; only a battery on the load side helps, within its power and that hour's energy, and AC load flow confirms the state; the lower charge carries on and the state key holds the new power; an empty battery means a cut from that hour on. The same connection drawn as import Links or as transformers follows one rule (BATTERY-RELIEF-2, owner): issue 31 brings it to the simulation and carries the record of the stated control; this issue reads both. Tests: 2.01 with the control and 11.40 without; a battery on the wrong side changes nothing; one connection drawn both ways gives one result.
 
+12. **Counting outages (GK A2 (12)):** a period that starts from the long-run share of outages gives the right hours but too many outages once a repair is long against the period. Where the plan counts events, it follows issue 04, condition 5.
+
 ## Tests, each with a mutant that fails it
 
 - Two generators, two batteries, three branches against the exact chain.
