@@ -61,7 +61,7 @@ def tagged(df, cols, **key):
 def test_the_islanding_case_holds_the_running_gensets_and_steady_every_built_unit():
     camp = build_campus(campus_spec())
     r = rows()
-    assert IH.island_cases(camp, r, unit_table(gen_online=0.0)) == {
+    assert IH.island_cases(camp, rows(gen=0.0), unit_table(gen_online=0.0)) == {
         "islanding": {"DC_LOAD", "BESS1", "PV1"}, "steady": {"DC_LOAD", "BESS1", "PV1", "GEN1"}}
     assert IH.island_cases(camp, r, unit_table(gen_online=1.0))["islanding"] == {"DC_LOAD", "BESS1", "PV1", "GEN1"}
     # without I3a, the dispatch says whether the genset runs; a unit not built in the period is in neither
@@ -71,8 +71,8 @@ def test_the_islanding_case_holds_the_running_gensets_and_steady_every_built_uni
 
 def test_the_flow_is_i4s_after_the_gensets_join_on_the_built_units():
     camp = build_campus(campus_spec())
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
-    res = IF.island_flow(camp, rows(), online={"DC_LOAD", "BESS1", "PV1", "GEN1"})
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
+    res = IF.island_flow(camp, rows(gen=0.0), online={"DC_LOAD", "BESS1", "PV1", "GEN1"})
     f = st.flow.iloc[0]
     assert (f["viable"], f["df_hz"], f["delta_p_ac_mw"]) == (res.viable, res.df_hz, res.delta_p_ac_mw)
     assert (f["sync_df_hz"], f["sync_dv_pu"]) == (res.sync["df_hz"], res.sync["dv_pu"])
@@ -96,7 +96,7 @@ def test_a_unit_not_built_is_not_in_the_island_flow():
                                           ("steady", {"DC_LOAD", "BESS1", "PV1", "GEN1"})])
 def test_each_short_circuit_table_is_its_function_on_that_cases_units(case, online):
     camp = build_campus(campus_spec())
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
 
     def mine(df):                                      # its ``assumed`` is tested on its own below
         out = df[df["case"] == case].reset_index(drop=True)
@@ -120,7 +120,7 @@ def test_each_short_circuit_table_is_its_function_on_that_cases_units(case, onli
 
 def test_the_genset_raises_the_steady_fault_level_above_the_islanding_one():
     camp = build_campus(campus_spec())
-    sc = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0)).sc
+    sc = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0)).sc
     by = sc.set_index(["case", "bus"])["ikss_max_ka"]
     assert by.loc[("steady", "MV2")] > by.loc[("islanding", "MV2")]
 
@@ -184,7 +184,7 @@ def write_run(run, s, selected=((0, "max_island_dp_up"), (1, "max_import")), isl
 
     run.mkdir(parents=True, exist_ok=True)
     (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(s, sort_keys=False))
-    h = hourly(hours=(0, 1))
+    h = hourly(hours=(0, 1), gen=5.0 if gen_online or not island_tables else 0.0)
     h[["unit_id", "period", "hour", "p_mw", "status"]].to_csv(run / "campus_hourly.csv", index=False)
     pd.DataFrame({"period": 2030, "hour": [0, 1], "weight": 1.0, "import_mw": 10.0}).to_csv(
         run / "campus_pcc.csv", index=False)
@@ -283,7 +283,7 @@ def test_the_tables_carry_the_assumed_inputs_and_a_relays_own_assumed_pickup():
     s = campus_spec()
     s["campus"]["relays"][0]["i_pickup_ka"] = t(0.5)                     # assumed; the earth pickup is not
     camp = build_campus(s)
-    st = IH.island_static_study(camp, hourly(), [(2030, 0)], unit_table(gen_online=0.0))
+    st = IH.island_static_study(camp, hourly(gen=0.0), [(2030, 0)], unit_table(gen_online=0.0))
     isl = ALL - {"GEN1"}
     assert st.flow.iloc[0]["assumed"] == "; ".join(IH.assumed_inputs(camp, ALL, "flow"))
     by_case = st.sc.groupby("case")["assumed"].unique()

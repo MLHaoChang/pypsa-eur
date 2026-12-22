@@ -1053,9 +1053,18 @@ def built(rows):
     return {str(u) for u, st in zip(rows["unit_id"], rows["status"]) if int(st) == 1}
 
 
+#: A genset delivers power in an hour from this share of its rating up: a
+#: solved dispatch's zero is not exactly 0.
+RUNNING_MIN_PU = 1e-3
+
+
 def cold_gensets(campus, rows, unit_rows=None):
-    """The gensets with island data that are not running at the hour: from
-    I3a's ``online`` where it has the unit, else not in service or at 0."""
+    """The gensets with island data that are not running at the hour (owner,
+    2026-12-22, GRID-DIESEL-RUNNING-1). A genset runs when I3a's ``online``
+    marks it as always running (1), or when it is built and delivers more
+    than ``RUNNING_MIN_PU`` of its rating. An ``online`` strictly between 0
+    and 1 is a share under linearised unit commitment: it runs from 0.5,
+    whatever it delivers (committed off, 0, it delivers nothing)."""
     online = {}
     if unit_rows is not None:
         online = {r["unit_id"]: r["online"] for _, r in unit_rows.iterrows() if r["online"] == r["online"]}
@@ -1064,8 +1073,10 @@ def cold_gensets(campus, rows, unit_rows=None):
     for uid, b in campus.island["units"].items():
         if b["kind"] != "genset":
             continue
-        running = (online[uid] >= 0.5 if uid in online
-                   else int(hour.at[uid, "status"]) == 1 and float(hour.at[uid, "p_mw"]) > 0.0)
+        share = online.get(uid, 0.0)
+        running = (share >= 0.5 if share > 0.0
+                   else int(hour.at[uid, "status"]) == 1
+                   and float(hour.at[uid, "p_mw"]) > RUNNING_MIN_PU * float(campus.units.at[uid, "p_mw"]))
         if not running:
             out.add(uid)
     return out

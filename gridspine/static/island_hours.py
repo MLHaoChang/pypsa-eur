@@ -13,7 +13,8 @@ each ``(period, hour)``:
   (``unbalanced_fault_levels``, ``earth_reference``,
   ``earth_fault_relay_check``) in two ``case``s:
   * ``islanding``: just after the PCC opens, with the gensets that run at
-    the hour (I3a's ``online``, else the dispatch);
+    the hour (``frequency.cold_gensets``: marked as always running, or
+    delivering power);
   * ``steady``: after every genset with island data has joined.
 
 The island holds the units built in the hour's period (``status`` 1) and no

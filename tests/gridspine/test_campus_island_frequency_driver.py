@@ -40,8 +40,8 @@ def campus_spec(scenarios=("seamless",), island=True):
     return s
 
 
-def hour_rows(load=25.0):
-    return pd.concat([rows(load=load), pd.DataFrame({"unit_id": ["UPS1"], "p_mw": [0.0], "status": [1]})],
+def hour_rows(load=25.0, gen=5.0):
+    return pd.concat([rows(load=load, gen=gen), pd.DataFrame({"unit_id": ["UPS1"], "p_mw": [0.0], "status": [1]})],
                      ignore_index=True)
 
 
@@ -49,7 +49,7 @@ def write_run(run, s, dp_up=(2.0, 2.0, 40.0), selected=((0, "max_island_dp_up"),
               island_tables=True, load=25.0, genset_online=1.0):
     run.mkdir(parents=True, exist_ok=True)
     (run / D.CAMPUS_YAML).write_text(yaml.safe_dump(s, sort_keys=False))
-    hourly = pd.concat([hour_rows(load).assign(period=2030, hour=h) for h in HOURS], ignore_index=True)
+    hourly = pd.concat([hour_rows(load, 5.0 if genset_online else 0.0).assign(period=2030, hour=h) for h in HOURS], ignore_index=True)
     hourly[["unit_id", "period", "hour", "p_mw", "status"]].to_csv(run / "campus_hourly.csv", index=False)
     pd.DataFrame({"period": 2030, "hour": list(HOURS), "weight": 1.0, "import_mw": 10.0}).to_csv(
         run / "campus_pcc.csv", index=False)
