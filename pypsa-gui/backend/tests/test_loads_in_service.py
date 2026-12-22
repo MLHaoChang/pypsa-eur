@@ -275,3 +275,196 @@ def test_with_every_load_off_the_cap_and_the_margin_say_so():
     cfg = SimpleNamespace(reserve_margin=0.1)
     assert reserve_margin_facts(n, cfg, emit=said.append) is None
     assert "No load in service" in said[0] and "reserve margin skipped" in said[0]
+
+
+# ── what a result says about them ─────────────────────────────────────────
+
+NOTE = "switched-off loads are not counted: hourly"
+
+
+def _all_off(n):
+    n.loads["active"] = False
+    return n
+
+
+def _loop_fleet(n):
+    from services.adequacy.link_supply import sampled_fleet
+
+    return sampled_fleet(n)
+
+
+def test_the_fleet_every_study_samples_names_the_loads_that_are_off():
+    fleet = _loop_fleet(off("hourly"))
+    assert fleet.loads_off == ("hourly",) and NOTE in fleet.fleet_notes
+    on = _loop_fleet(network())
+    assert on.loads_off == () and not any("switched-off" in x for x in on.fleet_notes)
+
+
+def test_the_monte_carlo_result_names_them():
+    from services.adequacy.mc import mc_adequacy
+
+    assert mc_adequacy(_loop_fleet(off("hourly")), draws=20, seed=1)["loads_off"] == [
+        "hourly"
+    ]
+    assert "loads_off" not in mc_adequacy(_loop_fleet(network()), draws=20, seed=1)
+
+
+def test_the_panels_warning_ends_with_them():
+    from services.adequacy.demand import with_loads_off
+    from services.adequacy.mc import MC_WARNING_V1, mc_adequacy
+
+    said = mc_adequacy(_loop_fleet(off("hourly")), draws=20, seed=1)["warning"]
+    assert said == f"{MC_WARNING_V1} Switched-off loads are not counted: hourly."
+    assert (
+        mc_adequacy(_loop_fleet(network()), draws=20, seed=1)["warning"]
+        == MC_WARNING_V1
+    )
+    assert with_loads_off(None, []) is None
+
+
+def test_the_solve_names_them_beside_the_cap_and_the_margin():
+    said = []
+    reserve_margin_facts(
+        off("hourly"), SimpleNamespace(reserve_margin=0.1), emit=said.append
+    )
+    assert "Switched-off loads are not counted: hourly." in said
+    assert "Switched-off loads are not counted: hourly." in _capped(off("hourly"))[1]
+
+
+def test_no_load_in_service_is_not_evaluated_never_zero_hours():
+    import contextlib
+
+    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.adequacy.demand import NoLoadInService
+
+    n = _all_off(network())
+    with pytest.raises(
+        NoLoadInService, match="not evaluated: every load is switched off"
+    ):
+        _loop_fleet(n)
+    with pytest.raises(NoLoadInService):
+        build_copt_payload(n, SimpleNamespace(), get_lock=contextlib.nullcontext)
+
+
+def test_the_screening_and_the_assumption_rows_name_them():
+    import contextlib
+
+    from services.adequacy.copt_endpoint import build_copt_payload
+    from services.adequacy.run_assumptions import loads_off_rows
+
+    rows = build_copt_payload(
+        off("hourly"), SimpleNamespace(), get_lock=contextlib.nullcontext
+    )["assumptions"]
+    (row,) = [r for r in rows if r["key"] == "loads_off"]
+    assert row["shown"] == "hourly" and row["value"] == ["hourly"]
+    assert loads_off_rows(network()) == []
+
+
+def test_a_bus_with_one_load_off_stays_critical_and_only_that_load_is_named():
+    from services.adequacy.rbd import template_rbd
+
+    def fed(n):
+        n.add("Generator", "grid", bus="grid", carrier="gas", p_nom=99.0)
+        n.generators["outage_rate"], n.generators["mttr_hours"] = 0.05, 50.0
+        return n
+
+    model = template_rbd(fed(off("hourly")), balance_of_plant=False)
+    assert model.assumptions["loads_off"] == ["hourly"]
+    assert model.assumptions["critical_peak_mw"] == 10.0
+    assert (
+        "loads_off"
+        not in template_rbd(fed(network()), balance_of_plant=False).assumptions
+    )
+    n = off("hourly")
+    n.loads.loc["static", "active"] = False
+    with pytest.raises(
+        ValueError, match="every load on the critical bus site is switched off"
+    ):
+        template_rbd(n)
+
+
+def test_a_pocket_with_every_load_off_has_no_figure_and_says_why():
+    from services.adequacy.critical_feeders import COMPOSED, pocket_series
+
+    def rows():
+        return [
+            {
+                "name": "imp",
+                "model": COMPOSED,
+                "buses": ["site"],
+                "pocket_buses": ["site"],
+                "feeders": ["imp"],
+                "pocket_unavailability": 0.1,
+                "reason": None,
+            }
+        ]
+
+    n = off("hourly")
+    r = rows()
+    assert len(pocket_series(n, r, demand_scaled_in_place=True)) == 1 and r == rows()
+    n.loads.loc["static", "active"] = False
+    assert pocket_series(n, r, demand_scaled_in_place=True) == []
+    assert r[0]["reason"] == (
+        "not evaluated: every load behind it is switched off (hourly, static)"
+    )
+
+
+@pytest.mark.parametrize("attribution", ["per_load", "bus_aggregate_not_per_load"])
+def test_an_outage_stress_with_every_critical_load_off_is_refused(attribution):
+    import threading
+
+    from models.energy_hub import DtcConfig
+    from services.adequacy.dtc import (
+        DtcPlanningError,
+        DtcStressError,
+        apply_retained_critical_demand,
+        run_dtc_stress,
+    )
+
+    dtc = DtcConfig(
+        critical_bus_ids=["site"],
+        islanding_contingencies=["imp"],
+        attribution=attribution,
+    )
+    n = off("hourly")
+    apply_retained_critical_demand(n, dtc)[0]()  # one is on: not refused
+    n.loads.loc["static", "active"] = False
+    with pytest.raises(DtcStressError, match="every critical load is switched off"):
+        run_dtc_stress(n, None, lock=None, stop_event=threading.Event(), dtc=dtc)
+    with pytest.raises(DtcPlanningError, match="every critical load is switched off"):
+        apply_retained_critical_demand(n, dtc)
+
+
+def test_the_backup_is_sized_for_the_critical_loads_in_service():
+    from services.adequacy.dc_backup import DcBackupError, critical_in_service
+
+    island = {
+        "units": {x: {"kind": "load", "critical": True} for x in ("hourly", "static")}
+    }
+    mw, notes = critical_in_service(off("hourly"), island)
+    assert mw.max() == 10.0 and notes == [NOTE]
+    assert critical_in_service(network(), island)[1] == []
+    with pytest.raises(DcBackupError, match="every critical load is switched off"):
+        critical_in_service(_all_off(network()), island)
+
+
+def test_the_site_peak_names_them():
+    from services.adequacy.site_peak import peak_check
+
+    n = off("hourly")
+    n.links["eh_role"] = "import"
+    (row,) = peak_check(n, None)
+    assert row["loads_off"] == ["hourly"] and row["peak_mw"] == 15.0
+
+
+def test_firm_power_with_every_load_off_is_refused_not_met():
+    from services.solver.firm_power import FirmPowerRefusal, facts
+
+    cfg = SimpleNamespace(
+        firm_power_k=1,
+        firm_power_availability_target=None,
+        firm_power_bess_duration_h=None,
+        firm_power_unit_mw={},
+    )
+    with pytest.raises(FirmPowerRefusal, match="no load in service"):
+        facts(_all_off(network()), cfg)

@@ -186,6 +186,22 @@ def _critical_buses(n, dtc: DtcConfig) -> set[str]:
     return buses
 
 
+def _loads_on(n, buses: set[str]) -> list[str]:
+    if n.loads is None or n.loads.empty:
+        return []
+    return [str(i) for i, b in n.loads["bus"].items() if str(b) in buses]
+
+
+def _refuse_all_off(n, loads, error: type[Exception]) -> None:
+    """Every critical load switched off: nothing has to ride the outage."""
+    from services.adequacy.demand import NoLoadInService, refuse_no_load
+
+    try:
+        refuse_no_load(n, sorted(loads), "critical load")
+    except NoLoadInService as exc:
+        raise error(str(exc)) from exc
+
+
 def _critical_loads(n, dtc: DtcConfig) -> set[str]:
     """``per_load`` critical set: named Loads plus every Load on a critical
     bus (``critical_bus_ids`` / ``eh_critical``). A named Load does NOT
@@ -424,6 +440,7 @@ def run_dtc_stress(
         crit_loads = _critical_loads(network, dtc)
         if not crit_loads:
             raise DtcStressError("no critical Loads resolved from DtC config")
+        _refuse_all_off(network, crit_loads, DtcStressError)
         noncrit_loads = {str(i) for i in network.loads.index} - crit_loads
         load_bus = _load_to_bus(network)
         critical = {load_bus.get(lid, "") for lid in crit_loads} - {""}
@@ -433,6 +450,7 @@ def run_dtc_stress(
         critical = _critical_buses(network, dtc)
         if not critical:
             raise DtcStressError("no critical buses resolved from DtC config")
+        _refuse_all_off(network, _loads_on(network, critical), DtcStressError)
         noncritical = _all_load_buses(network) - critical
         premium = {}
 
@@ -598,6 +616,7 @@ def apply_retained_critical_demand(
             raise DtcPlanningError("no critical buses resolved for retained demand")
         keep = {str(lid) for lid in n.loads.index
                 if "bus" in n.loads.columns and str(n.loads.at[lid, "bus"]) in crit}
+    _refuse_all_off(n, keep, DtcPlanningError)
     snap = n.loads.copy(deep=True)
     zeroed: list[str] = []
     for lid in list(n.loads.index):

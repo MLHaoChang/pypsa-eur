@@ -517,6 +517,7 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.adequacy.demand import loads_off_note
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     rows = []
@@ -560,6 +561,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                  "fixed loads only (a flexible conversion unit is a decision, not counted)"]
         if r.get("not_electric"):
             notes.append("not electric load: " + ", ".join(r["not_electric"]))
+        if r.get("loads_off"):
+            notes.append(loads_off_note(r["loads_off"]))
         if step is not None:
             notes.append(step[1])
         rows.append(_row(f"energization_peak:{r['period']}", f"{req} ({r['period']})",

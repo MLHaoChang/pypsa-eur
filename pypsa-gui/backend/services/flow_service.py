@@ -1441,6 +1441,15 @@ def _run_default_items(rows: list[dict], template: dict | None) -> list[dict]:
     for r in rows:
         if (r["entity"], r["field"]) in ledger:
             continue
+        if r["key"] == "loads_off":
+            # The user's own switch, not a fallback to confirm.
+            out.append(_item("loads_switched_off", "warning",
+                             f"{r['label']}: {r['shown']}. {r['reason'][0].upper()}{r['reason'][1:]}. "
+                             "Switch a load on if it should count.", "run_defaults", r["section"],
+                             component=r["component"], entity=r["entity"], fld=r["field"],
+                             value=json.dumps(r["value"])))
+            out[-1]["card"] = r["card"]
+            continue
         out.append(_item(f"assumed_run_{r['key']}", "warning",
                          f"{r['label']}: {r['shown']} (assumed: {r['reason']}): "
                          "confirm it or set your own.", "run_defaults", r["section"],

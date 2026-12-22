@@ -58,6 +58,45 @@ def loads_off(n) -> list[str]:
     return [str(x) for x in loads.index if x not in on]
 
 
+class NoLoadInService(ValueError):
+    """Every load the study would look at is switched off, so there is nothing
+    to be short of: a result of 0 h would read as "covered"."""
+
+
+def off_words(names) -> str:
+    names = [str(x) for x in names]
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+
+
+def loads_off_note(names) -> str:
+    """The one sentence every result with hours or a verdict carries."""
+    return f"switched-off loads are not counted: {off_words(names)}"
+
+
+def with_loads_off(warning: str | None, names) -> str | None:
+    """A study's standing warning, with ``loads_off_note`` when a load is off.
+    The panels show the warning as the server words it."""
+    if not names:
+        return warning
+    note = loads_off_note(names)
+    return f"{warning + ' ' if warning else ''}{note[0].upper()}{note[1:]}."
+
+
+def refuse_no_load(n, names=None, what: str = "load") -> None:
+    """Raise ``NoLoadInService`` when there are loads (``names``, or the
+    network's electrical ones) and every one of them is switched off."""
+    from services.adequacy.metrics import electrical_columns
+
+    if names is None:
+        loads = getattr(n, "loads", None)
+        names = [] if loads is None else electrical_columns(n, [str(i) for i in loads.index])
+    off = set(loads_off(n))
+    names = [str(x) for x in names]
+    if names and all(x in off for x in names):
+        raise NoLoadInService(
+            f"not evaluated: every {what} is switched off ({off_words(names)})")
+
+
 def load_scale_factors(n, cfg) -> list[tuple]:
     """``[(period, column, carrier_key, factor), ...]`` for every
     (period, load column) whose resolved factor is not 1.0 — the LP's

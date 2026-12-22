@@ -54,7 +54,7 @@ import datetime
 import numpy as np
 import pandas as pd
 
-from services.adequacy.demand import loads_in_service
+from services.adequacy.demand import loads_in_service, loads_off
 
 
 def import_links(n) -> list[str]:
@@ -475,6 +475,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
     not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
+    off = loads_off(n)
     snaps = list(n.snapshots)
     multi = len(_periods(n)) > 1
     out = []
@@ -523,7 +524,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
                     "peak_mw": float(load[idx].max()),
                     "energized_max_mw": float(total_e[idx].max()), "firm": firm,
                     "firm_mw": firm_mw + float(shave[j]), "import_links": list(links),
-                    "not_electric": not_electric,
+                    "not_electric": not_electric, "loads_off": off,
                     "scheduled": bool(scheduled), "unset": missing})
     return out
 

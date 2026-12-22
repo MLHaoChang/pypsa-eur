@@ -94,6 +94,15 @@ def start_frontier(
     n = PyPSAService.get_network()
     lock = PyPSAService.get_lock()
 
+    from services.adequacy.demand import loads_off, refuse_no_load, with_loads_off
+
+    with lock:
+        off = loads_off(n)
+        try:
+            refuse_no_load(n)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     stop_event = _threading.Event()
     # IEEE 39-bus review, F3: the standing reserve margin travels with the
     # record. The frontier deliberately does NOT strip it (unlike the
@@ -110,6 +119,7 @@ def start_frontier(
                         if getattr(cfg, "reserve_margin", None) is not None
                         else None),
                     "targets_permyriad": targets, "base_restored": None,
+                    **({"loads_off": off} if off else {}),
                     "base_restore_status": None,
                     "started_at": time.time(),
                     # LC-37: the edit counter when the study STARTED, as the
@@ -158,7 +168,7 @@ def start_frontier(
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if res.get("aborted") else "done",
-                points=res["points"], warning=res["warning"],
+                points=res["points"], warning=with_loads_off(res["warning"], off),
                 ram={**ram, "applied": res.get("ram_floor")},
                 knee=knee_index(res["points"], voll),
                 voll_eur_per_mwh=voll,

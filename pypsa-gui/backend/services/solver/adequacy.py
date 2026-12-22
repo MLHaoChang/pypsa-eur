@@ -325,13 +325,15 @@ def _wrap_with_ens_cap(network: "pypsa.Network", user_fn, cfg, log_queue=None):
 
         # Electrical demand per snapshot: static p_set overridden per-column
         # by loads_t.p_set where present, restricted to electrical buses.
-        from services.adequacy.demand import loads_in_service
+        from services.adequacy.demand import loads_in_service, off_words, with_loads_off
         wired = [str(l) for l in loads.index if str(loads.at[l, "bus"]) in elec_buses]
         on = set(map(str, loads_in_service(n)))
         elec_loads = [l for l in wired if l in on]
         if wired and not elec_loads:
-            _emit(NO_LOAD_IN_SERVICE.format(what="cap skipped", names=", ".join(wired[:5])))
+            _emit(NO_LOAD_IN_SERVICE.format(what="cap skipped", names=off_words(wired)))
             return
+        if len(elec_loads) < len(wired):
+            _emit(with_loads_off(None, [l for l in wired if l not in on]))
         demand = pd.Series(0.0, index=snapshots)
         p_set_t = getattr(getattr(n, "loads_t", None), "p_set", None)
         for l in elec_loads:
@@ -1056,7 +1058,7 @@ def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) 
         periods = ["ALL"]
     return {"snapshots": snapshots, "elec_buses": elec_buses, "demand": demand,
             "period_of": period_of, "periods": periods,
-            "all_off": wired if not elec_loads else []}
+            "off": [l for l in wired if l not in on], "all_off": bool(wired) and not elec_loads}
 
 
 class ReserveMarginError(ValueError):
@@ -1291,6 +1293,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     that, because the stash is solve-time truth and its lifetime is the
     solve's.
     """
+    from services.adequacy.demand import off_words, with_loads_off
     from services.adequacy.occurrence import basis_refusal, resolve_outage_params
 
     margin = _prm_margin(cfg)
@@ -1323,8 +1326,10 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     if scope["all_off"]:
         if emit is not None:
             emit(NO_LOAD_IN_SERVICE.format(
-                what="reserve margin skipped", names=", ".join(scope["all_off"][:5])))
+                what="reserve margin skipped", names=off_words(scope["off"])))
         return None
+    if scope["off"] and emit is not None:
+        emit(with_loads_off(None, scope["off"]))
     snapshots = scope["snapshots"]
     elec_buses = scope["elec_buses"]
     demand = scope["demand"]
