@@ -109,6 +109,8 @@ def test_a_transformer_behind_a_closed_switch_at_the_connection_point_is_at_it()
         campus = _campus(spec)
         assert F.held_transformers(campus) == held
         assert ("HV2" in voltage_bands(campus, PROFILE)) == (position == "open")
+        at_pcc = {g.name for g in Taps(campus, PROFILE).groups if g.pcc}
+        assert at_pcc == held
 
 
 def test_compensation_never_goes_to_a_bus_without_supply():
@@ -612,6 +614,11 @@ def test_what_stands_on_a_dead_bus_gives_the_connection_point_nothing():
     assert r.converged and r.unit_q == {}
     assert r.q_final_mvar == pytest.approx(r.q0_mvar) and r.q0_mvar > 0.5
     assert r.dispatch["CAP"]["steps"] == 0 and r.dispatch["STAT"]["q_mvar"] == 0.0
+    # a bank that has supply switches in its own steps and none of the dead one's
+    c["compensation"].append({**c["compensation"][0], "name": "CAP_A", "bus": "A"})
+    campus = _campus(spec)
+    r = reactive_need(campus, hour(campus, PUMPS=0.0), req, residual=False)
+    assert r.dispatch["CAP"]["steps"] == 0 and r.dispatch["CAP_A"]["steps"] > 0
 
 
 def test_the_plant_controller_refuses_a_campus_with_switches():
