@@ -19,6 +19,12 @@ The other direction is the dangerous one: units made smaller still read at their
 
 **Line at fault.** `services/adequacy/copt.py` `solved_capacity`: for an asset that is not extendable it takes `p_nom_opt` before `p_nom`. Readers of that rule: the analytic and simulated reliability runs, the reliability diagram and the storage list. `services/network_bulk.py` `apply_bulk_update` leaves `p_nom_opt` in place. The campus draft has the right rule (`gridspine/producers/campus.py` `_rating`: a fixed asset has its own size).
 
-**Read, not run.** Applying a point of the trade-off study (`front_runner.apply_front_point`) writes its sizes through the same bulk edit and then clears only the hourly results.
+**Also after "apply this design"** (`harness/e8_front_apply.py`: solved, trade-off study run, design with 50 MW gas and 50 MW clean applied, outage rate 0.05 each, load 100 MW, 4 hours). The apply writes its sizes through the same bulk edit and then clears only the hourly results. Here the error is on the optimistic side:
+
+| | Hours short | Energy not served |
+|---|---|---|
+| **Shown after the apply** | **0.20 h** | **10.5 MWh** |
+| After solving again | 0.39 h | 20.0 MWh |
+| By hand | 4 x (1 - 0.95^2) = 0.39 h | 4 x (2 x 0.05 x 0.95 x 50 + 0.05^2 x 100) = 20.0 MWh |
 
 **Fix.** Both sides: the bulk edit clears the solved size of a row whose size, limits or "may grow" flag changed, and `solved_capacity` takes `p_nom` for a fixed asset. Check assets split by build year first, whose parent carries the sum in `p_nom_opt`. Test: the table above, both ways of editing, larger and smaller.

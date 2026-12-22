@@ -105,7 +105,7 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Start | Cheapest of each need | The least-cost result | Nothing dispatched | The file's taps | Both ends first |
    | On no result | Need "unresolved" | Least-cost result, with its reason | Nearest to the band | Smallest excursion | "not converged" or at its limit |
 
-   - **Joint optimisation: right answer.** `harness/e8_campus_joint.py` against every combination solved directly: 55 random campuses, 48 the same cost, 6 where neither finds a design, 1 where a design only passes inside the 0.01 Mvar tolerance (not a fault).
+   - **Joint optimisation: right answer.** `harness/e8_campus_joint.py` against every combination solved directly: 138 random campuses, 123 the same cost, 13 where neither finds a design. In 2 the cheapest design passes by less than 0.01 Mvar and the engine takes the next one, in one case 19 % dearer (not a fault).
    - **Least-cost loop:** E8-23 (not the least cost), E8-22 (stops with other needs open), E8-24 (the comparison).
    - **Reactive dispatch:** E8-21, 4 of 120 random hours. It never passes an hour that fails.
    - **Taps and voltage control:** read, not run again. The suite already compares the taps with every position, for one and two groups, and tests the control loop on both grids and at its limits.
@@ -137,7 +137,13 @@ Loops 1 to 3 are checked. Still open, in this order:
    | Price for a target return (`finance/engine.py`) | Root to 1e-12, then the return is computed again at that price | "no root" or "ambiguous", with the candidate price | Read |
    | Rate of return (`finance/metrics.py`) | Scan from -99 % to 1000 %, each crossing refined | "not established"; several sign changes are flagged | Read |
 
-7. Loops after each other on one project: not started.
+7. Loops after each other on one project:
+
+   | Order | Result |
+   |---|---|
+   | Solve, trade-off study, apply a design, reliability, solve, reliability | **E8-28** (0.20 h shown, 0.39 h right), **E8-30** (a design with an unbuilt asset blocks the solve). `harness/e8_front_apply.py` |
+   | Solve, edit several assets, reliability | **E8-28** |
+   | Sizing loop, chain feedback, reliability | **E8-25** |
 
 Not covered in loops 1 to 3:
 
@@ -167,7 +173,7 @@ Question: which hand-offs fall back to the last saved solve when this plan has n
 | Chain feedback, reliability check | **E8-25** |
 | Bulk edit, then any reliability run | **E8-28** |
 | Mix scenario, reliability stage before planning | **E8-29** |
-| Applying a trade-off point | Same path as E8-28, read, not run |
+| Applying a trade-off point | **E8-28**, shown on the optimistic side |
 | Edit of one asset | Clean: the solved size is cleared |
 | Campus draft | Clean: a fixed asset has its own size |
 | Islanded survival check | Clean: refuses an asset without a solved size |
