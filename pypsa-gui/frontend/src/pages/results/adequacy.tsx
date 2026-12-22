@@ -365,7 +365,7 @@ export function yearlyAverage(
 
 export interface ScopeStatement {
   id: 'storage' | 'link_counted' | 'link_never_fails' | 'link_open' | 'link_more' | 'link_bypassed'
-    | 'link_unmarked' | 'no_limits' | 'import_rounded' | 'ranking' | 'ranking_events'
+    | 'link_unmarked' | 'no_limits' | 'import_rounded' | 'mc_differs' | 'ranking' | 'ranking_events'
   text: string
   /** The links the sentence quotes, each as “name”. */
   names: string[]
@@ -380,11 +380,11 @@ export const coptLimits = (mode?: string) =>
  *  Guided reads each link by its display name. */
 export function ScopeStatements({ lines, testId, ranking = false }: {
   lines?: ScopeStatement[] | null; testId: string
-  /** Also the sentence on how the failure modes are ranked. */
+  /** The failure modes' own tab: how they are ranked, instead of the Monte Carlo row beside the chips. */
   ranking?: boolean
 }) {
   const guided = useUIStore(s => s.uiMode !== 'expert')
-  const shown = lines?.filter(s => ranking || !s.id.startsWith('ranking'))
+  const shown = lines?.filter(s => ranking ? s.id !== 'mc_differs' : !s.id.startsWith('ranking'))
   if (!shown?.length) return null
   const words = (s: ScopeStatement) => guided
     ? s.names.reduce((text, name) => text.replace(`“${name}”`, () => `“${displayName(name)}”`), s.text)

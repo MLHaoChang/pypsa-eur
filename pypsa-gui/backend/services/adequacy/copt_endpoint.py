@@ -85,7 +85,7 @@ def build_copt_payload(
     )
     from services.adequacy.link_supply import grid_side_assets
     from services.adequacy.mc_zonal import exact_import_metrics
-    from services.adequacy.scope_statements import rounding_statements, scope_statements
+    from services.adequacy.scope_statements import scope_statements, with_rounding
 
     # Phase 12c-0: under the mutation lock, like /mc — a solve scales the
     # load frame IN PLACE for its duration, and a bare read mid-solve saw a
@@ -120,7 +120,7 @@ def build_copt_payload(
     if zonal is not None:
         exact = exact_import_metrics(zonal)
         metrics = exact_headline(metrics, exact)
-        statements += rounding_statements(exact)
+        statements = with_rounding(statements, exact)
     rows, _ranking = _rank_import_links_once(
         analysis["rows"], {"import_units": _supply_link_of(inputs)})
     split = analysis["split"]

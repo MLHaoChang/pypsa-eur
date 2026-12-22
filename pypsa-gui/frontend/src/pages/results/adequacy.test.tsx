@@ -98,18 +98,19 @@ describe('CoptChips — the screening row', () => {
       { id: 'storage', text: 'Batteries and other storage are not counted.', names: [] },
       { id: 'link_counted', text: 'The grid counts only through “grid_import”, up to 12 MW.', names: ['grid_import'] },
       { id: 'link_unmarked', text: '“tie” looks like the grid connection.', names: ['tie'] },
+      { id: 'mc_differs', text: 'The Monte Carlo run on this tab differs.', names: [] },
       { id: 'ranking', text: 'The failure modes are ranked.', names: [] },
     ]
     useUIStore.setState({ uiMode: 'expert' })
     render(<CoptChips copt={coptPayload({ scope: { mode: 'hub_side', statements } })} proxyEnsMwh={null} />)
     const line = screen.getByTestId('copt-scope')
-    expect(line.textContent).toBe(statements.slice(0, 3).map(s => s.text).join(' '))
+    expect(line.textContent).toBe(statements.slice(0, 4).map(s => s.text).join(' '))
     expect(line.querySelector('[data-statement="link_unmarked"]')!.className).toBe('text-warn')
     expect(line.querySelector('[data-statement="link_counted"]')!.className).toBe('')
     expect(screen.getByText('screening, no storage').title).toContain('no line or link limits inside the site.')
     // The failure modes' own tab says how they are ranked too.
     render(<ScopeStatements lines={statements} testId="fmea-scope" ranking />)
-    expect(screen.getByTestId('fmea-scope').textContent).toBe(statements.map(s => s.text).join(' '))
+    expect(screen.getByTestId('fmea-scope').textContent).toBe(statements.filter(s => s.id !== 'mc_differs').map(s => s.text).join(' '))
     act(() => useUIStore.setState({ uiMode: 'guided' }))
     expect(screen.getByTestId('copt-scope').textContent).toContain(`only through “${displayName('grid_import')}”, up to`)
     expect(displayName('grid_import')).not.toBe('grid_import')
