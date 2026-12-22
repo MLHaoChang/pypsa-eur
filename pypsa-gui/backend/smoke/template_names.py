@@ -128,12 +128,12 @@ def problems() -> list[str]:
     for module in sorted({*found, *stored}):
         a, b = Counter(found.get(module, [])), Counter(stored.get(module, []))
         out += [
-            f"{module} names a template or a data-centre word: {line!r}. Ask services.site_facts for the fact instead; "
+            f"{module} names a template or a data-centre word: '{line}'. Ask services.site_facts for the fact instead; "
             f"if it must stay, give the reviewer the reason and run `{COMMAND}`."
             for line in (a - b).elements()
         ]
         out += [
-            f"{module}: a stored line is no longer there: {line!r}. Run `{COMMAND}`."
+            f"{module}: a stored line is no longer there: '{line}'. Run `{COMMAND}`."
             for line in (b - a).elements()
         ]
     return out
