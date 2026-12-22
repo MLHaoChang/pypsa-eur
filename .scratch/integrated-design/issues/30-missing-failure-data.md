@@ -18,5 +18,5 @@ Blocked by: - (same files as OUTAGE-DATA-2 and -3 for the values themselves)
 2. **Data without a source:** gensets (3 %, 24 h), diesels (5 %, 48 h), electrolysers (4 %, 48 h), fuel cells (5 %, 36 h), batteries (2 %, 24 h).
 3. Per value: document, table or page, what was measured, unit it holds for, failures a year and hours to repair apart from planned stops, and whether it is per machine or per site.
 4. Published values that differ by more than a factor of two: both, with the result each gives on the template.
-6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.
 5. No good source: say so. The result then stays "not decided"; no value is made up.
+6. On-site fuel store with its transfer pumps: the library's 0.05 a year and 24 h are judgement; on the microgrid they take 0.46 of the 3 h/yr.

@@ -3,7 +3,7 @@
 
 # 32 A full year in the templates, and what else stands before "Validated"
 
-Status: needs-info; plan first, may start now. The run itself needs 11
+Status: needs-info; plan first, builder session_01G7qCukHGVUFSaoJMnTKovM. The run itself needs 11
 Size: M for the plan and the first template, S for each further one
 Review: GK A2; UX for the words; the owner sees changed sizes before a merge
 Blocked by: - for the plan and the builders; REAL-RATE-1 on master before any table of sizes

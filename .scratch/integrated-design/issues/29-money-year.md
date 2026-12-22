@@ -3,7 +3,7 @@
 
 # 29 Convert equipment costs to the project's money year
 
-Status: in work, session_01G7qCujNM45w51QoWwttmoN, branch `claude/money-year-2`; one PR, then a small one with the three follow-ups of #3066; waits for the finance gatekeeper and for #3066
+Status: in work, session_01G7qCuj7yNRsgpdjcyBPvaQ, branch `claude/money-year-2`; one PR, then a small one with the three follow-ups of #3066; waits for the finance gatekeeper and for #3066
 Size: S to M
 Review: finance gatekeeper, second pass; the owner sees the table before the merge
 Blocked by: #3066 (changes the same place in `routers/results.py`). Merges after REAL-RATE-1, unless it is in review first

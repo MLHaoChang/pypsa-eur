@@ -3,7 +3,7 @@
 
 # 28 Concentrator: mill start method and its remedy
 
-Status: ready-for-agent, waits for nothing, no builder yet
+Status: ready-for-agent, waits for nothing, session_01G7qCuk3U2uW1Dzu6ubSdNa
 Size: S
 Review: GK GridSpine, UX for new words
 Blocked by: -
