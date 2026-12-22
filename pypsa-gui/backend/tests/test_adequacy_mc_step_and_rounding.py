@@ -730,6 +730,18 @@ def test_a_pockets_feeder_is_out_for_the_repair_time_in_hours(step):
     assert down.mean() == pytest.approx(0.2, rel=0.03)
 
 
+def test_draws_worked_out_together_equal_each_draw_alone():
+    # One draw has nothing to serve and one no energy left while others go on.
+    soc = np.array([[8.0, 0.0, 6.0, 8.0], [8.0, 0.0, 2.0, 0.0]])
+    need = np.array([0.0, 5.0, 7.0, -3.0])
+    p, e, eff = np.full((2, 1), 4.0), np.full(2, 8.0), np.array([0.9, 1.0])
+    rest, slope = M._fullest_first(need, soc, p, e, eff, eff)
+    alone = [M._fullest_first(need[[i]], soc[:, [i]], p, e, eff, eff) for i in range(4)]
+    assert rest == pytest.approx([r[0] for r, _s in alone])
+    assert slope == pytest.approx(np.column_stack([s for _r, s in alone]))
+    assert rest[:2] == pytest.approx([0.0, 5.0])
+
+
 def test_two_very_large_stores_are_level_within_their_own_rounding():
     # 1,000 TWh each, 0.1 MWh apart: level, so they share the load.
     soc = np.array([[1e9], [1e9 * (1 - 1e-10)]])
