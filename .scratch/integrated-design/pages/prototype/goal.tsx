@@ -144,7 +144,7 @@ function Body({ site, part, mode, version, goal, setGoal, say }: { site: Site; p
         {open > 0 && <button type="button" className={btn} onClick={() => setGoal({ ...goal, missing: goal.missing.map(r => (proposed(r) ? { ...r, kept: true } : r)) })}>Confirm all proposed values</button>}
       </div>
       <Rows rows={goal.missing} set={patch('missing')} say={say} none="No proposal: no source found. Type your own value." grid={mode === 'expert'} />
-      <div className="text-[10.5px]"><AssumedKey /></div>
+      <div className="text-[10.5px]"><AssumedKey /><p className="mt-0.5 text-muted">Confirmed: the result still lists it as assumed.</p></div>
     </div>)
 }
 

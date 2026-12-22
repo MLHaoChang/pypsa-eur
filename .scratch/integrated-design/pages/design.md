@@ -41,7 +41,7 @@ The word needs all of: goal reached, load flow of the outages done, grid checks 
 |---|---|
 | **Missing for "validated"** | each reason, with a link where a field can fix it: no load flow; goal not reached or not decided; a grid check failed or not made, in **any** period; a week repeated for the year; outage states not judged or not checked; units without failure data; a unit without a price. With the word: one sentence on what ran |
 | **Assumed** | names by kind, up to five each, then "and N more" and "Show all". A default the user keeps stays assumed |
-| **Added to the upper end of the range** (a share: "Taken off the lower end of the range") | a row per effect of known size with amount and source, then the end with one digit more than the headline |
+| **Added to the upper end of the range** (a share: "Taken off the lower end of the range") | first the end of the simulation, then a row per effect with amount and source, then the end with these effects. The column adds up as printed. Several goals: a first and a last row each. A quick estimate says that it adds none |
 | **Not covered by this result:** | five fixed lines, the words of `NOT_MODELLED` in P0's `contracts.py` (PR #3098). The last one changes when a common cause is counted |
 
 - **Shown once, as an example** (`r2-validated*`): the data centre with a full year, failure data for every unit and a price for the transformer. The page says that no template gets the word as shipped.
@@ -50,14 +50,15 @@ The word needs all of: goal reached, load flow of the outages done, grid checks 
 
 ## Rules for the figures
 
-- **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. Without failure data for the main producers it stays "not decided".
+- **Goal reached** only when the whole range is within the goal. **Not reached** when the whole range is outside. Otherwise **not decided**. 
+- **A unit without failure data** (rule of UX (68); the planning lead and GK A2 have to agree, since P0's records must enforce the same): the goal is "reached" only if it still is with that unit always out. If that is not calculated: "not decided", with the units named. In the prototype only the data centre has such a figure (+0.1 h/yr, invented); the other eight end as "not decided"
 - **Defaults:** 3 h/yr; 99 % of a contract; 97 % for the hybrid plant, of what the plant as first dimensioned would deliver without failures. All can be changed. A missed delivery counts when it is made up within 30 days.
 - **A goal for a part of the site** with the same or a looser limit says that it asks for nothing more.
 - **Baseline (BASELINE-1):** "As first dimensioned" by default. One without a figure says why.
 - **Interruptions (SWITCHING-3):** longer than 3 min and up to 3 min apart, the number before the hours. In the first version what is not counted says so, never 0.
 - **Sets that break a project rule:** a marker of their own with a key; one muted line beside the answer when such a set is cheaper; "not reached" when only such sets reach the goal.
 - **No price is not free.** A sum names the unit without one, and such sets are a line of their own on the curve.
-- **Hollow points** on the curve: "another set costs no more and is at least as reliable". Ties count.
+- **Hollow points** on the curve: "another set costs no more and is at least as reliable". Ties count: of two equal sets both stay filled, and the proposed one is never hollow.
 - **Money:** one decimal from € 1 m up.
 
 ## Goal setup
@@ -86,9 +87,9 @@ One set of components. `data.ts`, `goal.tsx`, `result.tsx` and `oneline.tsx` nam
 | Data centre, single and staged | hours | staged: periods, purchase years |
 | Microgrid, single and staged | hours, hospital by itself | no grid connection: two checks do not apply; the shared fuel store is counted and assumed |
 | Hydrogen, single and staged | share of the contract | make-up period; a second group for the process load |
-| Hybrid plant | share of the failure-free export | goals on load do not apply; not decided until wind and solar have failure data |
+| Hybrid plant | share of the failure-free export | goals on load do not apply |
 | Ammonia, staged | share of the contract | bought-in product is not counted |
-| Concentrator, staged | hours, and share of the contract | not decided until crushers and mills have failure data |
+| Concentrator, staged | hours, and share of the contract | two goals of different kinds, each with its own list of added effects |
 
 ## The shared campus diagram (`oneline.tsx`)
 
@@ -115,13 +116,15 @@ It draws what it is given and derives nothing. States are told by line style and
 
 ## Open
 
-- UX: the rows and words listed in the message to UX (68).
+- The rule on units without failure data, see above.
+- The fixed list may change with P0's constant ("a flood on the site"). The app takes the constant, never a copy of the words.
+- The dashed "Example" box is for the prototype only.
 - May an effect sized in hours only stand beside "Validated" when the goal is a share? With GK A2.
 - The grid connection's new value (OUTAGE-DATA-4, 18.4 h/yr) is not in the data centre's figures; they change when the planning lead has the new table.
 - Three microgrid sets with a second cable are estimated (figure without the fuel store plus 0.3 to 0.5 h/yr).
 
 ## Checked and not checked
 
-- `typecheck.sh`; `check.mjs`, about 35 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes add up, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Three planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list.
+- `typecheck.sh`; `check.mjs`, about 40 s: click path, nine sites, both versions, every state, the marks, the four parts under them, causes and added effects add up as printed, labels of every diagram, no sideways scrolling at 390, 1024 and 1360 px, no console error, contrast of the answer block and of the disabled Save in both themes. Three planted faults each made it fail: effects not added, kept defaults not counted as assumed, a line missing from the fixed list.
 - **Not checked:** a screen reader; other browsers; the shell, which is a stand-in; the invented figures against any run.
 - **Limits of the prototype:** unticking the first goal while another stays ticked leaves the first one on the result page. A run finishes by a button. A goal saved from the "Validated" example is not carried over to the data centre.

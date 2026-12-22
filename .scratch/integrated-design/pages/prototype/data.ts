@@ -54,8 +54,6 @@ export interface Target {
   tight: number
   /** What a share is a share of, per period, and in which unit. */
   of?: { unit: string; amount: number[]; text: string }
-  /** Nothing can be decided while this data is missing. */
-  held?: { why: string; fix: string }
   /** Its short hours are part of this other goal's hours, so it asks for more only with a stricter limit. */
   within?: string
 }
@@ -139,8 +137,9 @@ export interface Site {
   offer?: Partial<Record<RunState, (have: Buy) => boolean>>
   /** The hours the model covers. `gap`: why they may not stand for the year; without it they do. */
   time: { source: string; gap?: string }
-  /** Units that never fail in the run, because nobody has failure data for them. */
-  noFailure?: string
+  /** Units that never fail in the run, because nobody has failure data for them. The goal counts as reached only if it still is
+   *  with them always out: `alwaysOut` is what that adds, in h/yr; without it nobody calculated it, and nothing is decided. */
+  noFailure?: { units: string; one?: boolean; alwaysOut?: number }
   sized: Sized[]
   /** Assumed inputs that no field of the goal page holds. */
   assumes?: { kind: Kind; label: string }[]
@@ -236,7 +235,7 @@ export const outcome = (t: Target, f: Fig, limit: number): Outcome => {
   const low = t.counted.better === 'lower', best = low ? f.lo : f.hi, last = low ? f.hi : f.lo
   if (f.none) return 'not_decided'
   if (low ? best > limit : best < limit) return 'not_reached'
-  return !t.held && (low ? last <= limit : last >= limit) ? 'reached' : 'not_decided'
+  return (low ? last <= limit : last >= limit) ? 'reached' : 'not_decided'
 }
 const join = (all: Outcome[]): Outcome => (all.includes('not_reached') ? 'not_reached' : all.includes('not_decided') ? 'not_decided' : 'reached')
 
@@ -254,6 +253,8 @@ export interface Run {
   points: Point[]; base: Point; shown: Point; name: 'proposed' | 'closest'
   limits: Record<string, number>
   result: Outcome
+  /** The ranges alone would reach the goal: only missing failure data stands against it. */
+  free: boolean
   /** The goal and the period furthest from their limit, on the shown design. */
   target: Target; period: number
   /** The cheapest set that reaches the goal but breaks the project's rule, when it is cheaper or the only one. */
@@ -281,13 +282,18 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
     const f = base.figs[t.id][far(t, base)]
     return [t.id, state === 'not_reached' ? t.tight : state === 'not_needed' ? (t.counted.better === 'lower' ? Math.ceil(f.hi) : Math.floor(f.lo)) : t.limit]
   }))
-  const at = (t: Target, p: Point, i: number, free = false) => outcome(free ? { ...t, held: undefined } : t, p.figs[t.id][i], limits[t.id])
+  /** `free`: without the rule on missing failure data, to find the set the page shows. */
+  const at = (t: Target, p: Point, i: number, free = false): Outcome => {
+    const f = p.figs[t.id][i], o = outcome(t, f, limits[t.id]), out = s.noFailure?.alwaysOut
+    if (free || o !== 'reached' || !s.noFailure) return o
+    return out !== undefined && t.counted.better === 'lower' && f.hi + out <= limits[t.id] ? 'reached' : 'not_decided'
+  }
   const all = (p: Point, free = false) => join(s.targets.flatMap(t => s.periods.map((_, i) => at(t, p, i, free))))
   const fine = points.filter(p => all(p, true) === 'reached'), kept = fine.find(p => !p.breaks)
   const allowed = points.filter(p => !p.breaks)
   const score = (p: Point) => s.targets.reduce((x, t) => x + loss(t.counted, p.figs[t.id][far(t, p)].v) / Math.max(loss(t.counted, limits[t.id]), 0.1), 0)
   const shown = kept ?? (allowed.length ? allowed : points).reduce((a, b) => (score(b) < score(a) - 1e-9 ? b : a))
-  if (state === 'undecided' && !s.targets.some(t => t.held)) {
+  if (state === 'undecided' && (!s.noFailure || s.noFailure.alwaysOut !== undefined)) {
     const i = far(first, shown), f = shown.figs[first.id][i]
     if (s.unjudged) for (const p of points) for (const t of s.targets) p.figs[t.id] = p.figs[t.id].map(q => (t.counted.better === 'lower' ? { ...q, hi: q.hi + (s.unjudged as number) } : { ...q, lo: q.lo - (s.unjudged as number) }))
     else limits[first.id] = r(f.v, 1)
@@ -295,7 +301,7 @@ export function runOf(s: Site, version: Version, wanted: RunState): Run {
   const result = all(shown), target = s.targets.find(t => join(s.periods.map((_, i) => at(t, shown, i))) === result) ?? first
   const breaker = fine.find(p => p.breaks)
   return {
-    site: s, version, state: wanted, staged: s.periods.length > 1, judged: version === 'full' && state !== 'quick', points, base, shown, limits, result, target, period: far(target, shown),
+    site: s, version, state: wanted, staged: s.periods.length > 1, judged: version === 'full' && state !== 'quick', points, base, shown, limits, result, free: all(shown, true) === 'reached', target, period: far(target, shown),
     name: result === 'not_reached' ? 'closest' : 'proposed',
     ruleBreaker: breaker && (!kept || breaker.capex < kept.capex) ? breaker : undefined,
     open: state === 'undecided' ? [] : points.filter(p => !p.breaks && p.capex < shown.capex && all(p, true) === 'not_decided'),
@@ -397,9 +403,10 @@ export function goalSentence(s: Site, g: Goal, v: Version, limits?: Record<strin
     .map(q => (q.say as (x: string) => string)(limits?.[q.id] !== undefined ? String(limits[q.id]) : q.value))
   const days = g.reliability.find(x => x.makeUp)?.makeUp?.value
   parts.push(s.gridText)
+  const empty = goalRows(g).filter(q => q.on && q.value.trim() === '' && (v === 'full' || !q.missingWhy)).map(q => ` ${q.label}: no value yet.`).join('')
   const lead = g.minimise === 'capex' ? 'Lowest investment' : 'Lowest lifetime cost'
   const years = s.periods.map(p => p.year)
   const late = days ? ` A missed delivery still counts when it is made up within ${days} days.` : ''
   const each = years.length > 1 ? ` This holds in each of ${years.slice(0, -1).join(', ')} and ${years[years.length - 1]}.` : ''
-  return `${lead} with ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.${late}${each}`
+  return `${lead} with ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.${empty}${late}${each}`
 }

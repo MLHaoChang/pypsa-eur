@@ -30,7 +30,7 @@ async function walk() {
   assert.equal(await p.getByRole('button', { name: 'Save goal' }).isEnabled(), true, 'a value still missing never blocks')
   // A wrong value blocks Save and says why; both modes hold the same goal.
   const field = p.getByLabel('Expected shortfall, h per year', { exact: true })
-  await part(p, 1); await field.fill(''); await has('Cannot be saved: “Expected shortfall” has no value yet.'); await field.fill('2'); await has('Lowest investment with at most 2 h of shortfall a year and a grid connection of 40 MW.')
+  await part(p, 1); await field.fill(''); await has('Cannot be saved: “Expected shortfall” has no value yet.'); await has('Lowest investment with a grid connection of 40 MW. Expected shortfall: no value yet.'); await field.fill('2'); await has('Lowest investment with at most 2 h of shortfall a year and a grid connection of 40 MW.')
   await button('Expert'); assert.equal(await field.inputValue(), '2'); await button('Go to Readiness and run ›'); await has(/changes that are not saved/)
   await button('Change the goal ›'); await button('Save goal'); await button(/Results & reports/); await has(/The goal changed after this run/); await has(/at most 3 h of shortfall/)
   await button('Go to Readiness and run ›'); await has(/at most 2 h of shortfall/); await button('Run integrated design'); await has('Step 2 of 3: upgrades'); await has(/The figures below are from the run of/)
@@ -55,16 +55,27 @@ async function word() {
   assert.match(await text('[data-example]'), /^Example\. None of the nine templates/); assert.equal(await p.locator('[data-not-covered] li').count(), 5); assert.match(await text('[data-assumed]'), /Failure rates and repair times: .*and \d+ more/)
   assert.match(await text('[data-basis]'), /Common causes other than the ones counted in this run/)
   // The range in the headline holds what was added, line by line: 0.55 from the simulation, 0.315 added, 0.865 together.
-  assert.match(await text('[data-added]'), /0\.015 h\/yr[^]*0\.1 h\/yr[^]*0\.2 h\/yr[^]*Upper end with these effects\s*0\.8[67] h\/yr/); assert.match(await text('[data-block=verdict]'), /range 0\.5 to 0\.9/)
+  assert.match(await text('[data-added]'), /Upper end of the simulation\s*0\.55\d* h\/yr[^]*0\.015 h\/yr[^]*0\.100 h\/yr[^]*0\.200 h\/yr[^]*Upper end with these effects\s*0\.8[67]\d* h\/yr/); assert.match(await text('[data-block=verdict]'), /range 0\.5 to 0\.9/)
   await p.getByRole('button', { name: 'Show all' }).click(); assert.doesNotMatch(await text('[data-assumed]'), /more/)
   // A default that the user keeps stays assumed.
   const go = name => p.getByRole('button', { name }).first().click()
   await view(p, 'screen=result&version=full'); const kept = await text('[data-assumed]'); await go('Look at them ›'); await go('Confirm all proposed values'); await go('Save goal'); await go('Go to Readiness and run ›'); await go('Run integrated design')
   await go('Show the finished run'); assert.equal(await text('[data-assumed]'), kept, 'a kept default stays assumed')
   for (const site of STAGED) { await view(p, `screen=result&version=full&site=${site}`); const open = await p.locator('[data-block=periods]').getByText(/not checked/).count(); if (open) assert.match(await text('[data-basis]'), /One grid check was not made for \d{4}/, `${site}: a missing check of any period is named`) }
-  await view(p, 'screen=result&version=full'); assert.match(await text('[data-added]'), /not judged or not checked\s*0\.3 h\/yr[^]*1\.1[67] h\/yr/)
+  await view(p, 'screen=result&version=full'); assert.match(await text('[data-added]'), /not judged or not checked\s*\+ 0\.300 h\/yr[^]*1\.1[67]\d* h\/yr/); assert.match(await text('[data-basis]'), /With it always out the upper end is 1\.2\d h\/yr: still within the goal/)
   await view(p, 'screen=result&version=full&site=concentrator'); assert.match(await text('[data-added]'), /Added to the upper end of the range/)
   await view(p, 'screen=result&site=microgrid'); assert.match(await text('[data-not-covered]'), /other than the ones counted/)
+  // As printed: the end of the simulation and every row add up to the end shown, for each goal.
+  for (const site of SITES) for (const state of ['reached', 'undecided', 'not_reached']) for (const version of ['first', 'full']) {
+    if (version === 'first' && STAGED.includes(site)) continue
+    await view(p, `screen=result&version=${version}&site=${site}&state=${state}`)
+    for (const rows of await p.locator('[data-added] ul').evaluateAll(all => all.map(u => [...u.querySelectorAll('li')].map(l => [l.firstChild.textContent, l.lastChild.textContent])))) {
+      const value = x => Number(x.replace('−', '-').replace(/[^0-9.-]/g, '')), sims = rows.filter(([k]) => / end of the simulation/.test(k)), ends = rows.filter(([k]) => / end with these effects/.test(k)), extra = rows.filter(([, x]) => /^[+−]/.test(x)).reduce((n, [, x]) => n + value(x), 0)
+      if (!sims.length) continue
+      assert.equal(sims.length, ends.length); sims.forEach(([, x], i) => assert.ok(Math.abs(value(x) + extra - value(ends[i][1])) < 1e-9, `${site} ${version} ${state}: ${x} and ${extra} do not add up to ${ends[i][1]}`))
+    }
+  }
+  await view(p, 'screen=result&site=ammonia&version=full'); assert.match(await text('[data-block=verdict]'), /synthesis unit[^]*have no failure data\. The goal counts as reached only if it is still reached with them always out, and that is not calculated/)
   for (const site of SITES) {
     await view(p, `screen=result&version=full&site=${site}`); assert.equal(await p.locator('[data-marks]').getByText('Validated', { exact: true }).count(), 0); assert.ok(await p.getByRole('heading', { name: 'Missing for “validated”' }).isVisible())
     assert.equal(await p.getByText(/^· ?The model covers/).or(p.locator('[data-basis] li', { hasText: 'The model covers' })).count(), site === 'hybrid' ? 0 : 1, `${site}: hours of the model`)
@@ -102,7 +113,9 @@ async function contrast() {
   await p.close()
 }
 
-const SITES = ['dc', 'dc_staged', 'microgrid', 'microgrid_staged', 'hydrogen', 'hydrogen_staged', 'hybrid', 'ammonia', 'concentrator'], HELD = ['hybrid', 'concentrator'], STAGED = ['dc_staged', 'microgrid_staged', 'hydrogen_staged', 'ammonia', 'concentrator']
+// Units without failure data, and no run with them always out inside the goal: every site but the data centre.
+const SITES_WITHOUT_DATA = ['dc_staged', 'microgrid', 'microgrid_staged', 'hydrogen', 'hydrogen_staged', 'hybrid', 'ammonia', 'concentrator']
+const SITES = ['dc', 'dc_staged', 'microgrid', 'microgrid_staged', 'hydrogen', 'hydrogen_staged', 'hybrid', 'ammonia', 'concentrator'], HELD = SITES_WITHOUT_DATA, STAGED = ['dc_staged', 'microgrid_staged', 'hydrogen_staged', 'ammonia', 'concentrator']
 const num = t => Number(t.replace(/[^0-9.]/g, ''))
 /** The two marks, from the owner's rules and not from the page's code. */
 function expected(site, version, state) {
