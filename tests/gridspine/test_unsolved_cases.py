@@ -85,8 +85,8 @@ def test_an_outage_without_a_solution_keeps_the_rows_from_passing():
     for check in LOAD_FLOW_ROWS:
         assert rows.at[check, "status_as_is"] == "unknown", check
         assert rows.at[check, "status_with_measures"] != "pass", check
-        assert rows.at[check, "detail"].startswith(
-            "Not judged: the load flow found no solution in 1 of 3 cases. First one: period 2030, hour 0, with “TR1” out. "
+        assert rows.at[check, "detail"].endswith(
+            ". No load-flow solution in 1 case: period 2030 hour 0 N-1:TR1."
         ), check
     # the connection point is judged on the intact case, and the fault level on none
     assert set(rows.loc[[*Q_ROWS, "switchgear"], "status_as_is"]) <= {"pass", "unknown"}
@@ -115,15 +115,13 @@ def test_an_hour_without_a_solution_keeps_every_load_flow_row_from_passing():
     for check in LOAD_FLOW_ROWS:
         assert rows.at[check, "status_as_is"] == "unknown", check
         assert (
-            "found no solution in 3 of 6 cases. First one: period 2030, hour 1, intact."
+            "No load-flow solution in 3 cases: period 2030 hour 1 intact, "
             in rows.at[check, "detail"]
         )
-    for check in Q_ROWS:
-        assert rows.at[check, "status_as_is"] != "pass", check
-        assert (
-            "found no solution in 1 of 2 hours. First one: period 2030, hour 1, intact."
-            in rows.at[check, "detail"]
-        )
+    assert "pass" not in set(rows.loc[Q_ROWS, "status_as_is"])
+    assert rows.at["pcc_reactive", "detail"].endswith(  # the others have no limit
+        "No load-flow solution in 1 case: period 2030 hour 1 intact."
+    )
     assert rows.at["switchgear", "status_as_is"] == "pass"
 
 
@@ -136,12 +134,12 @@ def test_an_overload_still_fails_beside_a_case_without_a_solution():
     for check in ("transformer_loading", "cable_loading"):
         assert rows.at[check, "status_as_is"] == "fail", check
         said, also = rows.at[check, "detail"].split(
-            ". The load flow also found no solution in 1 of 3 cases. "
+            ". No load-flow solution in 1 case: "
         )
         assert (
             "recommended" if check == "transformer_loading" else "worst CB1"
         ) in said
-        assert also == "First one: period 2030, hour 0, with “TR1” out."
+        assert also == "period 2030 hour 0 N-1:TR1."
         assert rows.at[check, "status_with_measures"] != "pass"
     assert "(now 22 + 5 MVA)" in rows.at["transformer_loading", "detail"]
 

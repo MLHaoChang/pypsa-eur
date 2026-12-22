@@ -371,18 +371,6 @@ def units_text(ratings) -> str:
 SIZING_REASON = "not_judged"
 
 
-NO_SOLUTION = "found no solution"
-
-
-def no_solution(count, total, first, of="cases") -> str:
-    """How many ``of`` a study have no load flow solution, to follow "the load
-    flow"; ``first`` is ``(period, hour, case)``."""
-    period, hour, case = first
-    if case.startswith("N-1:"):
-        case = f"with “{case[4:]}” out"
-    return f"{NO_SOLUTION} in {count} of {total} {of}. First one: period {period}, hour {hour}, {case}."
-
-
 def _supply_reason(members, flows) -> str:
     """Why the group ``members`` cannot be judged on ``flows``, or "": an hour
     has units without supply, or the group is without supply in every hour."""
@@ -434,9 +422,11 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
 
         for (period, hour), cases in flows.items():
             intact = cases["intact"]
+            counted = [f"N-1:{x}" for x in members] if n >= 2 and criteria.n_minus_1 else []
+            lost = [cases[c] for c in ("intact", *counted) if c in cases and not cases[c].converged]
+            if any(not f.no_supply for f in lost):
+                unsolved.add((period, hour))
             if not intact.converged:
-                if not intact.no_supply:
-                    unsolved.add((period, hour))
                 continue
             t = intact.trafo.set_index("trafo")["s_mva"].reindex(members).fillna(0.0)
             total = float(t.sum())
@@ -445,11 +435,7 @@ def size_transformers(flows: dict, campus, criteria: SizingCriteria = SizingCrit
             if n >= 2 and criteria.n_minus_1:
                 for name in members:
                     case = cases.get(f"N-1:{name}")
-                    if case is None:
-                        continue
-                    if not case.converged:
-                        if not case.no_supply:
-                            unsolved.add((period, hour))
+                    if case is None or not case.converged:
                         continue
                     surv = case.trafo.set_index("trafo")["s_mva"].reindex([x for x in members if x != name])
                     n1 = max(n1, float(surv.max()))
