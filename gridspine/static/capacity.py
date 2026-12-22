@@ -239,16 +239,18 @@ def _named(ids: list) -> str:
     return ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
 
 
-def _left_out(base: _State) -> tuple:
+def _left_out(base: _State, before: str) -> tuple:
     """``(unsolved, cut)``: what ``_breaches`` cannot compare, each a phrase or
     None. ``unsolved`` names the outages without a load flow solution before
-    anything connects, so a result that rests on them is not judged; ``cut``
+    anything connects (``before``, the caller's words for that) and what to do,
+    so a result that rests on them is not judged; ``cut``
     those that cut the grid in two, which is topology."""
     none = [cid for cid, (conv, isl, _ld, _vm) in base.n1.items() if not conv and not isl]
     cut = [cid for cid, (_conv, isl, _ld, _vm) in base.n1.items() if isl]
     return (
-        f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, without the site too "
-        f"({_named(none)})" if none else None,
+        f"the load flow {NO_SOLUTION} in {len(none)} of {len(base.n1)} outages, even {before} "
+        f"({_named(none)}). The grid itself has no solution there: check its data for "
+        f"{'this outage' if len(none) == 1 else 'these outages'}, or choose another hour" if none else None,
         f"Not compared, since {'it cuts' if len(cut) == 1 else 'they cut'} the grid in two: {_named(cut)}"
         if cut else None,
     )
@@ -276,7 +278,7 @@ def capacity_ac(net, bus, kind, contingencies, criteria=DEFAULT_CRITERIA, start_
     base = _evaluate(copy.deepcopy(net), cset)
     if base is None:
         raise ContractError("the base case does not converge; there is no capacity to measure against it")
-    unsolved, cut = _left_out(base)
+    unsolved, cut = _left_out(base, "before anything connects")
     if unsolved:
         return {"capacity_mw": math.nan, "binding_kind": "not_judged", "binding_element": None,
                 "binding_contingency": None, "binding_preexisting": False, "evaluations": 0,

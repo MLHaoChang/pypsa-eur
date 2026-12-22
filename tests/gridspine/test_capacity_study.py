@@ -87,7 +87,8 @@ def test_an_outage_without_a_solution_leaves_the_hour_not_judged(run):
     got = compute_capacity_ac(out, "BUS_16", "load")
     assert sorted(got["hour"]) == _hours(result)
     assert (got["binding_kind"] == "not_judged").all() and got["capacity_mw"].isna().all()
-    assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, without the site too (G_BUS_39)",
+    assert got["not_evaluated"].str.contains("found no solution in 1 of 60 outages, even before anything connects (G_BUS_39). The grid itself has no "
+                                             "solution there: check its data for this outage, or choose another hour",
                                              regex=False).all()
 
 

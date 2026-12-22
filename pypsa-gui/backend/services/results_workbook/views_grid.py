@@ -270,7 +270,7 @@ def _grid_code(run, project) -> ViewData | None:
                         "tab reads it (the campus study): a steady-state screen at the selected "
                         "hours, not a compliance certificate.", NO_PERIODS])
     if state.get("stale"):
-        d.notes.append(f"{run.name}: the campus changed since this study ran.")
+        d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     comp = res.get("compliance") or []
     for status in sorted({str(r.get(f)) for r in comp
                           for f in ("status_as_is", "status_with_measures")}):
@@ -316,7 +316,7 @@ def _electrical_design(run, project) -> ViewData | None:
                         "the horizon is their sum only when every period's cost is known; the annualised "
                         "cost has no horizon value (EUR/a of different periods do not add)."])
     if state.get("stale"):
-        d.notes.append(f"{run.name}: the campus changed since this study ran.")
+        d.notes.append(f"{run.name}: the campus or the app's own checks changed since this study ran.")
     cost = res.get("cost") or []
     if cost:
         periods = {str(p) for p in _periods(n)}
