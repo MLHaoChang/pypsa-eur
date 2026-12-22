@@ -1529,7 +1529,8 @@ def _undo_preview(args: dict) -> list[dict]:
         handle.write(netcdf)
     try:
         restored = pypsa.Network()
-        restored.import_from_netcdf(path)
+        with PyPSAService.get_netcdf_io_lock():
+            restored.import_from_netcdf(path)
     finally:
         path.unlink(missing_ok=True)
     now = PyPSAService.get_network()
