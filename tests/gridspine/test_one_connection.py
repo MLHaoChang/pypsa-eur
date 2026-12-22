@@ -15,6 +15,7 @@ import pypsa
 import pytest
 import yaml
 
+from gridspine.drivers import campus_study
 from gridspine.drivers.campus_study import (
     CAMPUS_MANIFEST,
     COMPLIANCE_CSV,
@@ -519,6 +520,44 @@ def test_a_run_prepared_before_the_pair_was_recorded_is_not_judged_either(tmp_pa
     size_campus(out)
     assert loading(out)[0]["status_as_is"] == "unknown"
     assert planning_campus(out)["not_judged"]
+
+
+@pytest.mark.parametrize("pair", ["cables", "transformers"])
+def test_a_compliance_row_drops_only_what_the_open_question_overrides(
+    monkeypatch, pair
+):
+    """The size recommended for a possible half and "passes ..." on an unjudged row go; every other figure stays."""
+    unstated = {"IMP": ["export", "import"], "EXP": ["export", "import"]}
+    campus = {pair: {"IMP": {}, "EXP": {}}}
+    monkeypatch.setattr(campus_study, "run_unstated", lambda run: unstated)
+    monkeypatch.setattr(
+        campus_study, "_run_campus_spec", lambda run: {"campus": campus}
+    )
+    ours = "EXP+IMP: 2 x 40 MVA recommended (now 20 MVA)"
+    other = "PARK: 1 x 25 MVA recommended (now 16 MVA)"
+    rows = {
+        "transformer_loading": f"EXP+IMP: 90 %; {ours}; {other}",
+        "pcc_reactive": "passes within the solver tolerance; 3 Mvar",
+        "switchgear": "passes on its rating; every bus",
+        "pcc_voltage": "passes at every hour",
+    }
+    table = pd.DataFrame({"check": list(rows), "detail": list(rows.values())})
+    table[["status_as_is", "status_with_measures"]] = "pass"
+    out = campus_study._compliance_not_judged(None, table).set_index("check")
+    status, detail = out["status_as_is"].to_dict(), out["detail"].to_dict()
+    assert detail["pcc_reactive"].endswith("As drawn: 3 Mvar")
+    assert detail["switchgear"].startswith(rows["switchgear"])
+    assert detail["pcc_voltage"] == rows["pcc_voltage"]
+    assert status["switchgear"] == status["pcc_voltage"] == "pass"
+    assert status["pcc_reactive"] == "unknown"
+    if pair == "cables":  # no transformer is half of the connection
+        assert status["transformer_loading"] == "pass"
+        assert detail["transformer_loading"] == rows["transformer_loading"]
+    else:
+        assert status["transformer_loading"] == "unknown"
+        assert detail["transformer_loading"].endswith(
+            f"As drawn: EXP+IMP: 90 %; {other}"
+        )
 
 
 def test_two_connections_stated_as_two_are_judged_as_drawn(tmp_path):
