@@ -67,3 +67,13 @@ The PR needs a second pass, because it changes a headline figure. It needs no se
 1. The maintenance block is the period with the lowest calendar availability. (a) When it is not the worksheet's period, its text names both, in the payload, the xlsx, the report and the chat; otherwise the text stays. (b) Those outputs are tested on `_close_call`.
 2. A group with a member out of service keeps its beta for the others. (a) `common_cause_partial` appears only when a group is partial, and the flat pin does not move. (b) A group is in `common_cause_partial` or `common_cause_not_applied`, never both; tested with 3, 2 and 1 of three in service. (c) The top-level list is the worksheet period's.
 3. The refusal as data is fine. (a) The panels, the xlsx, the chat, the report and the workbook read the object the route sends, and the new kind has its own fragment. (b) `NoDiagram` stays a `ValueError` apart from `NoCriticalLoad`, and the error keeps `.models`. (c) The PR body lists what each `except ValueError` around `template_rbd` and `period_rbds` does with the new type.
+
+**2026-12-22 · UX (62) on slice 2, replacing UX (61), whose plan GO stands.** The seven conditions in UX (62)'s short form, word for word; UX (61)'s own message is not copied here.
+
+> (1) The first line, and when it names the groups. (2) The "All investment periods" table, with a "Downtime (h per year)" column. (3) The count line names the period. (4) The diagram table and the download name the period. (5) A refused period gives one sentence per cause, sent as data and not rebuilt from a message. (6) Groups that are left out read "not counted". (7) The overlap with #3085 is resolved, so nothing is said twice. Line order: "Left out", then the period line, then RamSummary.
+
+Settled since:
+
+- (1) "It has the lowest availability, with common-cause groups counted.", without "the saved". On a tie, judged on the unrounded values: "No other period has a lower availability."
+- (6) More than five names in a list read "and N more".
+- After a capped search that found no single point of failure, UX (62) agrees that "none" stands again if GK A2 (5) accepts it. A visible line then says the search was capped and larger cut sets may be missing.
