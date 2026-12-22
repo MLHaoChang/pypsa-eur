@@ -3,14 +3,22 @@
 
 # 17 T1: microgrid
 
-Status: needs-info; waits for 01, 09, island load flow
+Status: first part ready-for-agent, plan to GK A2 first; the rest needs-info
 Size: M, single then staged
 Review: GK A2, UX; GK GridSpine for the checks
-Blocked by: 01, 09, island load flow
+Blocked by: first part: -. Rest: P0's PR 2 (the flow), the island load flow fix; its grid checks also 09
 
 **Goal:** The whole chain on a site without a grid.
 
 **Files:** run profile and tests of the template; `services/integrated_design/sites/` only if a fact is not enough.
+
+## Parts
+
+The fields of the records are fixed (GK A2 (14), #3098 @0bd2bdb02480284a6841c154b2b148724315f319).
+
+1. **Now:** the shared fuel store as a common cause of the units that run from it, a function in `services/adequacy/common_cause.py` that adds it to the simulation's inputs by `bop.fuel_kind`, with the rule for a unit that is already in an entered group (`mc.py` allows one event per unit). Own small PR from master. Not switched on in any view, so no figure changes; issue 33 names the gap meanwhile.
+2. **After P0's PR 2:** goal, baseline, search with the feeder among the units, result, on P0's flow.
+3. **After the island load flow fix and 09:** the grid checks. Until then the result says "not run" with the reason.
 
 ## Conditions
 
