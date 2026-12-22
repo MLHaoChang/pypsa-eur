@@ -55,6 +55,14 @@ def _set(n, table, attr, **series):
     setattr(getattr(n, table), attr, frame)
 
 
+def _unsolved(n):
+    for table in ("generators_t", "loads_t", "links_t"):
+        for attr in ("p", "p0", "p1"):
+            if attr in getattr(n, table):
+                setattr(getattr(n, table), attr, pd.DataFrame(index=n.snapshots))
+    return n
+
+
 def names(draft):
     return {u["pypsa_name"] for u in draft.spec["campus"]["units"].values()}
 
@@ -233,6 +241,16 @@ def test_a_link_port_on_an_ac_bus_is_listed_with_its_peak():
     assert "2030" in gap and "hour 2" in gap and "-6.0" in gap
 
 
+def test_an_unsolved_links_port_is_listed_at_its_rating_times_efficiency():
+    n = site()
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Bus", "heat", carrier="heat")
+    n.add("Link", "chp", bus0="gas", bus1="heat", bus2="mv", p_nom=20.0)
+    n.links.loc["chp", "efficiency2"] = 0.3
+    (line,) = lines_about(draft_campus(_unsolved(n)), "chp")
+    assert "at most 6.0 MW" in line
+
+
 # ── the import at the connection point ─────────────────────────────────────
 
 
@@ -315,6 +333,15 @@ def test_a_line_fed_site_reads_the_grid_generators_dispatch():
     assert imports(n, draft) == pytest.approx([40.0, 30.0, 20.0])
 
 
+def test_a_connection_point_nothing_joins_is_refused():
+    n = site()
+    draft = draft_campus(n)
+    n.remove("Link", "tr")
+    n.remove("Generator", "grid")
+    with pytest.raises(ContractError, match="nothing in the project connects.*poc"):
+        campus_hourly(n, draft.spec)
+
+
 # ── the tie state ──────────────────────────────────────────────────────────
 
 
@@ -329,7 +356,7 @@ def test_a_switched_off_branch_does_not_hold_an_open_tie_closed():
     assert pcc["p_connection_mw"]["value"] == 80.0  # not the switched-off 30
 
 
-@pytest.mark.parametrize("flag", [np.nan, None, "no"])
+@pytest.mark.parametrize("flag", [np.nan, pd.NA, None, "no"])
 def test_a_flag_that_cannot_be_read_leaves_the_tie_closed(flag):
     n = site()
     n.links.loc["tr", "p_max_pu"] = 0.0
@@ -346,6 +373,21 @@ def test_a_links_third_port_at_the_connection_point_holds_the_tie_closed():
     n.add("Bus", "heat", carrier="heat")
     n.add("Link", "chp", bus0="gas", bus1="heat", bus2="poc", p_nom=9.0)
     assert not pcc_tie_open(n, "poc").any()
+
+
+def test_a_line_in_service_beside_an_open_tie_leaves_no_connection_rating():
+    n = site()
+    n.links.loc["tr", "p_max_pu"] = 0.0
+    n.add("Line", "ohl", bus0="poc", bus1="mv", s_nom=80.0, x=0.1, r=0.1)
+    assert "tie_normally_open" not in draft_campus(n).spec["campus"]["pcc"]
+
+
+def test_only_links_at_the_connection_point_decide_the_tie():
+    n = site()
+    n.links.loc["tr", "p_max_pu"] = 0.0
+    n.add("Bus", "mv2", v_nom=20.0)
+    n.add("Link", "feed", bus0="mv", bus1="mv2", p_nom=5.0)
+    assert pcc_tie_open(n, "poc").all()
 
 
 def test_a_branch_outside_its_build_window_still_holds_the_tie_closed():
@@ -378,6 +420,21 @@ def test_a_links_losses_are_not_a_gap():
     grid = np.array([40.0, 30.0, 20.0]) / 0.9
     _set(n, "generators_t", "p", grid=grid)
     _set(n, "links_t", "p0", tr=grid)
+    assert balance(draft_campus(n)) == []
+
+
+def test_a_campus_without_a_load_is_still_checked():
+    n = site()
+    n.remove("Load", "it")
+    (gap,) = balance(draft_campus(n))
+    assert "in 3 of 3 hours" in gap and "+40.0 MW" in gap
+
+
+def test_a_switched_off_links_old_flow_is_not_a_loss():
+    n = site()
+    n.add("Link", "tr2", bus0="poc", bus1="mv", p_nom=30.0, active=False)
+    _set(n, "links_t", "p0", tr2=9.0)
+    _set(n, "links_t", "p1", tr2=-8.0)
     assert balance(draft_campus(n)) == []
 
 
@@ -421,10 +478,5 @@ def test_an_unsolved_network_or_an_unreadable_flow_reads_not_checked():
     _set(n, "links_t", "p1", tr=[-40.0, np.nan, -20.0])
     (line,) = balance(draft_campus(n))
     assert "not checked" in line
-    n = site()
-    for table in ("generators_t", "loads_t", "links_t"):
-        for attr in ("p", "p0", "p1"):
-            if attr in getattr(n, table):
-                setattr(getattr(n, table), attr, pd.DataFrame(index=n.snapshots))
-    (line,) = balance(draft_campus(n))
+    (line,) = balance(draft_campus(_unsolved(site())))
     assert "not checked" in line and "not solved" in line
