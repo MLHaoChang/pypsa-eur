@@ -65,6 +65,8 @@ COPIED = 0.9
 #: A rate, a limit or a planned outage moves between a few levels and holds each. So can weather in coarse steps: what
 #: is known to be weather is never a schedule.
 LEVELS, HELD_H = 12, 4
+#: A time-of-use rate that changes with the month has many levels in a year, and only these in a week.
+WEEK_LEVELS = range(2, 5)
 
 _CUSTOM_PRICES = (IMPORT_PRICE_ATTR, EXPORT_PRICE_ATTR, PPA_PRICE_ATTR)
 
@@ -290,7 +292,7 @@ def _finding(
         return VARIES, None, ""
     if (
         kind in (PRICE, LIMIT)
-        and len(np.unique(x)) <= LEVELS
+        and (len(np.unique(x)) <= LEVELS or _week_levels(x) in WEEK_LEVELS)
         and np.count_nonzero(np.diff(x)) <= len(x) / HELD_H
     ):
         return SCHEDULE, None, ""
@@ -322,6 +324,12 @@ def _finding(
                 "one week, scaled",
             )
     return VARIES, different, ""
+
+
+def _week_levels(x: np.ndarray) -> int:
+    """How many values ``x`` takes in a typical week."""
+    weeks = x[: len(x) // WEEK_H * WEEK_H].reshape(-1, WEEK_H)
+    return int(np.median([len(np.unique(w)) for w in weeks]))
 
 
 def _moving(x: np.ndarray, hours: int, tolerance: float) -> np.ndarray:

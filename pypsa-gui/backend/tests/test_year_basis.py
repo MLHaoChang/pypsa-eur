@@ -454,6 +454,28 @@ def test_a_market_price_in_few_levels_is_no_schedule_when_it_moves_every_hour():
     assert unit("marginal_cost", x).finding == Y.REPEATED
 
 
+@pytest.mark.parametrize("levels", [2, 4])
+def test_a_time_of_use_rate_that_changes_every_month_is_a_schedule(levels):
+    """24 or 48 levels in the year, few in a week: a contract, not a week in copies."""
+    month = pd.date_range("2030-01-01", periods=8760, freq="h").month.to_numpy()
+    x = 40 + month + 10 * (H % 24 // 6 % levels)
+    assert len(np.unique(x)) > Y.LEVELS
+    assert unit("marginal_cost", x).finding == Y.SCHEDULE
+
+
+def test_a_price_for_each_day_is_no_time_of_use_rate():
+    """Seven levels a week, held for a day: four weeks of a daily fuel price in copies are copies."""
+    x = np.repeat(copies(30 + WIND[:28], 28), 24)[:8760]
+    assert unit("marginal_cost", x).finding == Y.REPEATED
+
+
+@pytest.mark.parametrize("carrier", ["biomass", "Biogas", "geothermal"])
+def test_a_fuelled_renewable_units_limit_is_no_weather(carrier):
+    x = np.where(H % 168 < 60, 0.6, 1.0)
+    assert unit("p_max_pu", x, carrier).finding == Y.SCHEDULE
+    assert unit("p_max_pu", x, "solar").finding == Y.REPEATED
+
+
 def test_a_price_that_is_negative_on_average_has_no_scaled_week():
     """Dividing by such a mean would turn the week over; the hours themselves decide."""
     assert unit("marginal_cost", WIND - 0.6).finding == Y.VARIES
