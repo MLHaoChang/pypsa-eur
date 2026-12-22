@@ -30,9 +30,7 @@ def crf(rate, years):
 
 
 def cfg(rule="part_lifetimes", **kw):
-    return SolverConfig(
-        discount_rate=RATE, finance={"replacement_rule": rule}, **kw
-    )
+    return SolverConfig(discount_rate=RATE, finance={"replacement_rule": rule}, **kw)
 
 
 def net(days=1, price_gap=300.0, fixed=None, hours=None, cells=CELLS):
@@ -42,22 +40,76 @@ def net(days=1, price_gap=300.0, fixed=None, hours=None, cells=CELLS):
     n.snapshot_weightings.loc[:, :] = hours or 8760.0 / (24 * days)
     n.snapshot_weightings["stores"] = 1.0
     n.add("Bus", "b")
-    n.add("Load", "l", bus="b", p_set=[1.0 if 4 <= h % 24 < 8 else 0.0 for h in range(24 * days)])
-    n.add("Generator", "cheap", bus="b", p_nom=10.0, marginal_cost=10.0,
-          p_max_pu=[1.0 if h % 24 < 4 else 0.0 for h in range(24 * days)])
+    n.add(
+        "Load",
+        "l",
+        bus="b",
+        p_set=[1.0 if 4 <= h % 24 < 8 else 0.0 for h in range(24 * days)],
+    )
+    n.add(
+        "Generator",
+        "cheap",
+        bus="b",
+        p_nom=10.0,
+        marginal_cost=10.0,
+        p_max_pu=[1.0 if h % 24 < 4 else 0.0 for h in range(24 * days)],
+    )
     n.add("Generator", "dear", bus="b", p_nom=10.0, marginal_cost=10.0 + price_gap)
-    n.add("StorageUnit", "bat", bus="b", max_hours=4.0, cyclic_state_of_charge=True,
-          p_nom_extendable=fixed is None, p_nom=fixed or 0.0)
-    for col, v in {"inv_power_overnight": 100_000.0, "inv_power_lifetime": 10.0,
-                   "inv_energy_overnight": cells, "inv_energy_lifetime": STATED}.items():
+    n.add(
+        "StorageUnit",
+        "bat",
+        bus="b",
+        max_hours=4.0,
+        cyclic_state_of_charge=True,
+        p_nom_extendable=fixed is None,
+        p_nom=fixed or 0.0,
+        p_nom_max=5.0,
+        capital_cost=1.0,
+    )  # re-derived from the parts by every solve
+    for col, v in {
+        "inv_power_overnight": 100_000.0,
+        "inv_power_lifetime": 10.0,
+        "inv_energy_overnight": cells,
+        "inv_energy_lifetime": STATED,
+    }.items():
         n.storage_units[col] = v
+    return n
+
+
+def two_periods():
+    n = net()
+    n.set_investment_periods([2030, 2035])
+    n.investment_period_weightings["objective"] = [5.0, 3.0]
+    n.investment_period_weightings["years"] = [5.0, 5.0]
+    n.storage_units[["build_year", "lifetime"]] = [2030, 25.0]
+    return n
+
+
+def run(n, c):
+    """The app's own solve, with its restores."""
+    import threading
+
+    from services.solver_service import run_simulation
+
+    log = queue.SimpleQueue()
+    got = run_simulation(c, n, threading.RLock(), threading.Event(), log)
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert got[0] == "ok", (
+        got,
+        [x for x in lines if "error" in x.lower() or "ERROR" in x],
+    )
     return n
 
 
 def solve(n, c):
     revert = fill_periodized_cost_defaults(n, c)
     try:
-        status, cond = n.optimize(solver_name="highs", extra_functionality=build_lp_chain(n, c, queue.SimpleQueue()))
+        status, cond = n.optimize(
+            solver_name="highs",
+            extra_functionality=build_lp_chain(n, c, queue.SimpleQueue()),
+        )
     finally:
         revert()
     assert (status, cond) == ("ok", "optimal")
@@ -150,26 +202,27 @@ def test_a_new_solve_without_wear_forgets_the_last_one():
 
 
 def test_each_period_is_charged_with_its_own_weight():
-    def two():
-        n = net()
-        n.set_investment_periods([2030, 2035])
-        n.investment_period_weightings["objective"] = [5.0, 3.0]
-        n.investment_period_weightings["years"] = [5.0, 5.0]
-        n.storage_units[["build_year", "lifetime"]] = [2030, 25.0]
-        return n
-
-    n, c = two(), cfg(multi_investment_periods=True)
+    n, c = two_periods(), cfg(multi_investment_periods=True)
     revert = fill_periodized_cost_defaults(n, c)
     try:
-        n.optimize(multi_investment_periods=True, solver_name="highs",
-                   extra_functionality=build_lp_chain(n, c, queue.SimpleQueue()))
+        n.optimize(
+            multi_investment_periods=True,
+            solver_name="highs",
+            extra_functionality=build_lp_chain(n, c, queue.SimpleQueue()),
+        )
     finally:
         revert()
     a, b = W.charged(n)
     assert (a["period"], b["period"]) == (2030, 2035)
-    assert a["eur_per_year"] == pytest.approx(b["eur_per_year"]) and a["eur_per_year"] > 0
+    assert (
+        a["eur_per_year"] == pytest.approx(b["eur_per_year"]) and a["eur_per_year"] > 0
+    )
     assert a["objective_eur"] / b["objective_eur"] == pytest.approx(5 / 3)
-    used = n.model.variables[W.VARIABLE].solution.to_series() if n.model is not None else None
+    used = (
+        n.model.variables[W.VARIABLE].solution.to_series()
+        if n.model is not None
+        else None
+    )
     if used is not None:
         assert used.iloc[0] == pytest.approx(a["eur_per_year"], rel=1e-6)
 
@@ -182,10 +235,125 @@ def test_the_objective_breakdown_names_the_wear_and_leaves_no_gap():
     n = solve(net(), c)
     (w,) = W.charged(n)
     paid = horizon_system_cost(n, c)
-    assert paid == pytest.approx(n.objective - w["objective_eur"], rel=1e-6)  # no wear in the money paid
-    got = compute_objective_decomposition(n, {"total": paid, "opex": 365 * 4 * 10.0, "by_period": []}, c)
+    assert paid == pytest.approx(
+        n.objective - w["objective_eur"], rel=1e-6
+    )  # no wear in the money paid
+    got = compute_objective_decomposition(
+        n, {"total": paid, "opex": 365 * 4 * 10.0, "by_period": []}, c
+    )
     assert got["battery_wear_eur"] == pytest.approx(w["objective_eur"])
     assert got["residual_gap_eur"] == pytest.approx(0.0, abs=1.0)
     plain = solve(net(), cfg("fixed"))
     assert "battery_wear_eur" not in compute_objective_decomposition(
-        plain, {"total": plain.objective, "opex": 0.0, "by_period": []}, cfg("fixed"))
+        plain, {"total": plain.objective, "opex": 0.0, "by_period": []}, cfg("fixed")
+    )
+
+
+def test_a_year_by_year_run_keeps_every_period():
+    n = run(two_periods(), cfg(multi_investment_periods=True, solve_strategy="myopic"))
+    got = W.charged(n)
+    assert [w["period"] for w in got] == [2030, 2035]
+    assert all(w["eur_per_year"] > 0 for w in got)
+
+
+def test_a_battery_bought_in_stages_is_charged_per_stage():
+    from services.vintage_service import set_bounds_for_asset
+
+    n = two_periods()
+    set_bounds_for_asset(
+        n,
+        "StorageUnit",
+        "bat",
+        {
+            "2030": {"p_nom_min": 0.4, "p_nom_max": 0.4},
+            "2035": {"p_nom_min": 0.6, "p_nom_max": 0.6},
+        },
+    )
+    n = run(n, cfg(multi_investment_periods=True))
+    assert not any(
+        "@" in name for name in n.storage_units.index
+    )  # the stages are gone again
+    got = [(w["asset"], w["stage"], w["period"]) for w in W.charged(n)]
+    assert ("bat", "bat@2030", 2030) in got and ("bat", "bat@2035", 2035) in got
+    assert ("bat", "bat@2035", 2030) not in got  # not bought yet
+
+
+def test_shallow_cycles_say_that_the_battery_may_be_too_small():
+    deep = run(net(days=7), cfg())
+    assert W.charged(deep)[0]["may_be_too_small"] is False
+    n = net(days=7, fixed=1.0)
+    n.loads_t.p_set["l"] = n.loads_t.p_set["l"] * 0.3  # 30 % of the cells a day
+    n.snapshot_weightings["objective"] = 3 * 365.0 / 7  # three such cycles a day
+    assert W.charged(run(n, cfg()))[0]["may_be_too_small"] is True
+
+
+def test_the_charge_is_served_per_battery():
+    from services.results.objective_decomposition import compute_objective_decomposition
+
+    n = run(net(), cfg())
+    got = compute_objective_decomposition(n, None, cfg())
+    assert got["battery_wear"] == W.charged(n) != []
+    assert "battery_wear" not in compute_objective_decomposition(
+        run(net(), cfg("fixed")), None, cfg()
+    )
+
+
+def test_the_record_survives_a_save(tmp_path):
+    n = run(net(), cfg())
+    n.export_to_netcdf(tmp_path / "n.nc")
+    assert W.charged(pypsa.Network(tmp_path / "n.nc")) == W.charged(n)
+
+
+@pytest.mark.parametrize(
+    "carrier, wears", [("battery", 1), ("Li-ion", 1), ("", 1), ("H2", 0), ("PHS", 0)]
+)
+def test_only_cells_wear(carrier, wears):
+    n = net()
+    n.add("Carrier", carrier or "x")
+    n.storage_units["carrier"] = carrier
+    assert len(W.batteries(n, cfg())) == wears
+
+
+def test_a_running_cost_of_the_batterys_own_is_named():
+    n = net()
+    n.storage_units["marginal_cost"] = 2.0
+    assert W.charged(run(n, cfg()))[0]["own_cost"] == 2.0
+
+
+def test_a_solve_after_an_older_result_keeps_the_size_before():
+    n = run(net(), cfg("fixed"))  # as before this charge existed
+    old = float(n.storage_units.at["bat", "p_nom_opt"])
+    first = W.charged(run(n, cfg()))[0]
+    assert first["before_mw"] == pytest.approx(old)
+    assert (
+        W.charged(run(n, cfg()))[0]["before_mw"] is None
+    )  # both solves count the wear now
+
+
+def test_a_new_project_has_no_size_before():
+    assert W.charged(run(net(), cfg()))[0]["before_mw"] is None
+
+
+def test_a_battery_without_a_price_for_its_cells_is_named():
+    from services.results.objective_decomposition import compute_objective_decomposition
+
+    n = net()
+    n.storage_units["carrier"] = "battery"
+    n.storage_units["inv_energy_overnight"] = float("nan")
+    assert W.not_charged(n, cfg()) == ["bat"]
+    assert W.not_charged(n, cfg("fixed")) == []
+    assert compute_objective_decomposition(n, None, cfg())[
+        "battery_wear_not_charged"
+    ] == ["bat"]
+
+
+def test_the_cost_split_names_the_wear():
+    from services.solver.firm_power import cost_split
+
+    n = run(net(), cfg())
+    split = cost_split(n, cfg())
+    wear = split["residual"]["battery_wear"]
+    assert wear == pytest.approx(W.charged(n)[0]["objective_eur"]) and wear > 0
+    assert split["residual"]["unexplained"] == pytest.approx(
+        0.0, abs=1e-3 * split["objective"]
+    )

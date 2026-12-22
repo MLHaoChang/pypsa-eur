@@ -27,13 +27,20 @@ import math
 
 import pandas as pd
 
-from services.finance.degradation import GENERIC_LFP, DegradationParams
+from services.finance.degradation import (
+    GENERIC_LFP,
+    DegradationParams,
+    cycle_counts,
+    cycle_fade,
+)
 
 META_KEY = "battery_wear"
 VARIABLE = "BatteryWear-cost"
 #: The lives (years) whose tangents bound the cell cost; 0.3 % below the true cost at most between them.
 LIVES = (15.0, 10.0, 7.0, 5.0, 3.0)
 HOURS_PER_YEAR = 8760.0
+#: A charge this much above the curve's own, cycle by cycle, may make the battery too small: worth saying.
+OVERCHARGE = 1.10
 
 
 def _annuity_and_slope(rate: float, x: float) -> tuple[float, float]:
@@ -49,8 +56,9 @@ def wear_rate(params: DegradationParams, cycles: float) -> float:
     return params.calendar_fade / params.eol_fade + cycles * params.damage(1.0)
 
 
-def wear_lines(price: float, rate: float, stated: float,
-               params: DegradationParams = GENERIC_LFP) -> list[tuple[float, float]]:
+def wear_lines(
+    price: float, rate: float, stated: float, params: DegradationParams = GENERIC_LFP
+) -> list[tuple[float, float]]:
     """(a, b) of each row W >= a·E + b·T, W in EUR a year, E in MWh, T in MWh a year out of the cells."""
     base, _ = _annuity_and_slope(rate, 1.0 / stated)
     out = []
@@ -63,25 +71,46 @@ def wear_lines(price: float, rate: float, stated: float,
 
 def replaces_worn_cells(cfg) -> bool:
     """Whether the finance step replaces cells when they wear out (`replacement_rule` `part_lifetimes`)."""
-    finance = cfg.get("finance") if isinstance(cfg, dict) else getattr(cfg, "finance", None)
-    return isinstance(finance, dict) and finance.get("replacement_rule") == "part_lifetimes"
+    finance = (
+        cfg.get("finance") if isinstance(cfg, dict) else getattr(cfg, "finance", None)
+    )
+    return (
+        isinstance(finance, dict)
+        and finance.get("replacement_rule") == "part_lifetimes"
+    )
 
 
 def batteries(n, cfg) -> dict[str, dict]:
     """Every battery whose cells have a price and a life of their own, with its rows."""
     from services.asset_schema.derive import effective_discount_rate, number
+    from services.solver.bess_roles import cells_wear
     from services.solver.periodized_costs import rates_on
 
     df = n.storage_units
-    if df.empty or "inv_energy_overnight" not in df.columns or not replaces_worn_cells(cfg):
+    if (
+        df.empty
+        or "inv_energy_overnight" not in df.columns
+        or not replaces_worn_cells(cfg)
+    ):
         return {}
     out = {}
     for name, row in df.iterrows():
-        price, stated = number(row.get("inv_energy_overnight")), number(row.get("inv_energy_lifetime"))
+        if not cells_wear("StorageUnit", row.get("carrier")):
+            continue
+        price, stated = (
+            number(row.get("inv_energy_overnight")),
+            number(row.get("inv_energy_lifetime")),
+        )
         if not price or price < 0 or not stated or not math.isfinite(stated):
             continue
         rate = effective_discount_rate(row.get("discount_rate"), rates_on(n, cfg))
-        out[str(name)] = {"stated_years": stated, "lines": [list(v) for v in wear_lines(price, rate, stated)]}
+        out[str(name)] = {
+            "stated_years": stated,
+            "price": price,
+            "rate": rate,
+            "own_cost": number(row.get("marginal_cost")) or 0.0,
+            "lines": [list(v) for v in wear_lines(price, rate, stated)],
+        }
     return out
 
 
@@ -92,22 +121,28 @@ def _periods(n, snapshots) -> dict:
     if not isinstance(snapshots, pd.MultiIndex):
         return {None: (float(covered.sum()), float(covered.sum() / hours.sum()), 1.0)}
     whole = hours.groupby(level=0).sum()
-    weight = (n.investment_period_weightings["objective"] if getattr(n, "_multi_invest", 0)
-              else pd.Series(1.0, index=whole.index))
-    return {p: (float(h), float(h / whole[p]), float(weight[p]))
-            for p, h in covered.groupby(level=0).sum().items()}
+    weight = (
+        n.investment_period_weightings["objective"]
+        if getattr(n, "_multi_invest", 0)
+        else pd.Series(1.0, index=whole.index)
+    )
+    return {
+        p: (float(h), float(h / whole[p]), float(weight[p]))
+        for p, h in covered.groupby(level=0).sum().items()
+    }
 
 
 def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
     """Write W, its rows and its objective term on `n.model`; the number of rows added."""
     import xarray as xr
 
-    from services.solver.periodized_costs import fom_horizon_factor
+    from services.solver.periodized_costs import fom_horizon_factor, fom_is_scaled
 
     found = batteries(n, cfg)
     if not found:
         return 0
-    m, factor = n.model, fom_horizon_factor(n)
+    # The basis `capital_cost` is on: per modelled horizon inside a fill, else a year.
+    m, factor = n.model, fom_horizon_factor(n) if fom_is_scaled(n) else 1.0
     units = n.storage_units
     dispatch = m.variables["StorageUnit-p_dispatch"]
     label = dispatch.dims[-1]
@@ -116,23 +151,37 @@ def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
     periods = _periods(n, snapshots)
     keys = []
     for p in periods:
-        active = (units["active"].astype(bool) if p is None or not getattr(n, "_multi_invest", 0)
-                  else n.get_active_assets("StorageUnit", p))
+        active = (
+            units["active"].astype(bool)
+            if p is None or not getattr(n, "_multi_invest", 0)
+            else n.get_active_assets("StorageUnit", p)
+        )
         keys += [(name, p) for name in found if bool(active[name])]
     if not keys:
         return 0
-    index = pd.Index([f"{name}|{'' if p is None else p}" for name, p in keys], name="battery_wear")
+    index = pd.Index(
+        [f"{name}|{'' if p is None else p}" for name, p in keys], name="battery_wear"
+    )
     wear = m.add_variables(lower=0.0, coords=[index], name=VARIABLE)
     rows = 0
     coef = []
     for key, (name, p) in zip(index, keys):
         covered, share, weight = periods[p]
         per_year = HOURS_PER_YEAR / covered
-        w = hours if p is None else hours.where(hours.index.get_level_values(0) == p, 0.0)
+        w = (
+            hours
+            if p is None
+            else hours.where(hours.index.get_level_values(0) == p, 0.0)
+        )
         eff = float(units.at[name, "efficiency_dispatch"])
-        out_of_cells = (dispatch.sel({label: name}) * xr.DataArray(
-            w.to_numpy(dtype=float) * per_year / eff, coords={"snapshot": dispatch.indexes["snapshot"]},
-            dims="snapshot")).sum()
+        out_of_cells = (
+            dispatch.sel({label: name})
+            * xr.DataArray(
+                w.to_numpy(dtype=float) * per_year / eff,
+                coords={"snapshot": dispatch.indexes["snapshot"]},
+                dims="snapshot",
+            )
+        ).sum()
         size = float(units.at[name, "max_hours"])
         for i, (a, b) in enumerate(found[name]["lines"]):
             row = wear.sel(battery_wear=key) - out_of_cells * b
@@ -145,21 +194,36 @@ def add_rows(n, snapshots, cfg, emit=lambda msg: None) -> int:
             m.add_constraints(row >= rhs, name=f"BatteryWear-{key}-{i}")
             rows += 1
         coef.append(factor * share * weight)
-    m.objective += (wear * xr.DataArray(coef, coords={"battery_wear": index}, dims="battery_wear")).sum()
-    n.meta[META_KEY] = {
-        "batteries": found,
-        "factor": {"" if p is None else str(p): factor * w for p, (_h, _s, w) in periods.items()},
-    }
-    emit(f"[WEAR] {len(found)} batteries: the cells' wear is charged by use ({rows} rows)")
+    m.objective += (
+        wear * xr.DataArray(coef, coords={"battery_wear": index}, dims="battery_wear")
+    ).sum()
+    # Merged: a year-by-year run builds one LP per period.
+    record = n.meta.setdefault(
+        META_KEY, {"batteries": {}, "factor": {}, "before_mw": {}}
+    )
+    record["batteries"].update(found)
+    record["factor"].update(
+        {"" if p is None else str(p): factor * w for p, (_h, _s, w) in periods.items()}
+    )
+    emit(
+        f"[WEAR] {len(found)} batteries: the cells' wear is charged by use ({rows} rows)"
+    )
     return rows
 
 
 def wrap_lp(network, user_fn, cfg, log_queue=None):
     """`user_fn` followed by the wear rows; `user_fn` itself when no battery has them."""
-    if isinstance(network.meta, dict):
-        network.meta.pop(META_KEY, None)
-    if not batteries(network, cfg):
+    earlier = (
+        network.meta.pop(META_KEY, None) if isinstance(network.meta, dict) else None
+    )
+    found = batteries(network, cfg)
+    if not found:
         return user_fn
+    network.meta[META_KEY] = {
+        "batteries": {},
+        "factor": {},
+        "before_mw": {} if earlier is not None else _solved_sizes(network, found),
+    }
     from services.solver.runtime import _safe_log
 
     def fn(n, snapshots):
@@ -170,30 +234,113 @@ def wrap_lp(network, user_fn, cfg, log_queue=None):
     return fn
 
 
+def _solved_sizes(n, names) -> dict[str, float]:
+    """The sizes of a stored solve that did not charge the wear yet, so the page can show both."""
+    solved = n.storage_units_t.state_of_charge.columns
+    sizes = {
+        str(a): float(n.storage_units.at[a, "p_nom_opt"])
+        for a in names
+        if a in solved and bool(n.storage_units.at[a, "p_nom_extendable"])
+    }
+    return {a: v for a, v in sizes.items() if math.isfinite(v)}
+
+
+def not_charged(n, cfg) -> list[str]:
+    """The batteries the solve sizes without counting their wear, since their cells have no price and life of
+    their own: the investment case may still replace their cells early."""
+    from services.solver.bess_roles import is_battery
+
+    if not replaces_worn_cells(cfg):
+        return []
+    seen = batteries(n, cfg)
+    return [
+        str(a)
+        for frame, nom in ((n.storage_units, "p_nom"), (n.stores, "e_nom"))
+        for a, row in frame.iterrows()
+        if bool(row[f"{nom}_extendable"])
+        and is_battery(row["carrier"])
+        and str(a) not in seen
+    ]
+
+
 def charged(n) -> list[dict]:
-    """What the last solve charged, per battery and period, read from the solved network and the rows it used:
-    `eur_per_year` (W), `objective_eur` (as the objective carries it), `mwh`, `mwh_per_year` and `life_years`,
-    the life by the curve at full depth, at most the stated one."""
+    """What the last solve charged, per battery and period: `eur_per_year` (W), `objective_eur` (as the objective
+    carries it), `mwh`, `mwh_per_year`, `life_years` (by the curve at full depth, at most the stated life) and
+    `may_be_too_small` (the charge is well above the curve's own over the solved cycles, depth by depth)."""
     record = (n.meta or {}).get(META_KEY) if isinstance(n.meta, dict) else None
     if not record:
         return []
+    return record["charged"] if "charged" in record else _read(n, record)
+
+
+def finish(n) -> None:
+    """Keep what the solve charged, while its purchase stages (`battery@2030`) still stand as assets of their own."""
+    record = n.meta.get(META_KEY) if isinstance(n.meta, dict) else None
+    if record:
+        record["charged"] = _read(n, record)
+
+
+def _read(n, record) -> list[dict]:
+    from services.solver.storage_inventory import state_of_charge
+
     units, hours = n.storage_units, n.snapshot_weightings["objective"]
     multi = isinstance(n.snapshots, pd.MultiIndex)
     out = []
     for name, info in record["batteries"].items():
         if name not in units.index or name not in n.storage_units_t.p.columns:
             continue
-        dis = n.storage_units_t.p[name].clip(lower=0.0) / float(units.at[name, "efficiency_dispatch"])
+        dis = n.storage_units_t.p[name].clip(lower=0.0) / float(
+            units.at[name, "efficiency_dispatch"]
+        )
         size = float(units.at[name, "p_nom_opt"]) * float(units.at[name, "max_hours"])
         for key, factor in record["factor"].items():
-            mask = slice(None) if not multi else n.snapshots.get_level_values(0).astype(str) == key
+            mask = (
+                slice(None)
+                if not multi
+                else n.snapshots.get_level_values(0).astype(str) == key
+            )
             h = hours[mask]
             if multi and not bool(n.get_active_assets("StorageUnit", int(key))[name]):
                 continue
             use = float((dis[mask] * h).sum() * HOURS_PER_YEAR / h.sum())
             cost = max(0.0, *(a * size + b * use for a, b in info["lines"]))
-            life = min(info["stated_years"], 1.0 / wear_rate(GENERIC_LFP, use / size)) if size > 1e-9 else None
-            out.append({"asset": name, "period": int(key) if multi else None, "mwh": size, "mwh_per_year": use,
-                        "eur_per_year": cost, "objective_eur": cost * factor, "life_years": life,
-                        "stated_years": info["stated_years"]})
+            life, high = None, False
+            if size > 1e-6:
+                life = min(
+                    info["stated_years"], 1.0 / wear_rate(GENERIC_LFP, use / size)
+                )
+            level = (
+                state_of_charge(n, "StorageUnit", name) if life is not None else None
+            )
+            if level is not None:
+                counts = cycle_counts(
+                    level.soc_mwh.to_numpy(dtype=float)[mask],
+                    size,
+                    HOURS_PER_YEAR / float(n.snapshot_weightings["stores"][mask].sum()),
+                )
+                worn = (
+                    GENERIC_LFP.calendar_fade + cycle_fade(GENERIC_LFP, counts)
+                ) / GENERIC_LFP.eol_fade
+                by_curve = max(
+                    0.0,
+                    _annuity_and_slope(info["rate"], worn)[0]
+                    - _annuity_and_slope(info["rate"], 1.0 / info["stated_years"])[0],
+                )
+                high = cost > OVERCHARGE * by_curve * info["price"] * size + 1.0
+            out.append(
+                {
+                    "asset": name.partition("@")[0],
+                    "stage": name if "@" in name else None,
+                    "period": int(key) if multi else None,
+                    "mwh": size,
+                    "mwh_per_year": use,
+                    "eur_per_year": cost,
+                    "objective_eur": cost * factor,
+                    "life_years": life,
+                    "stated_years": info["stated_years"],
+                    "own_cost": info["own_cost"],
+                    "may_be_too_small": high,
+                    "before_mw": record.get("before_mw", {}).get(name),
+                }
+            )
     return out

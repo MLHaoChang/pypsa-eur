@@ -26,7 +26,23 @@ The curve's cycle life changed in the sizing and the finance step alike (`CYCLE_
 | 12,000 | 17.5 | 419 | 13.5 years | 113.5 | 26.57 | 51.80 |
 | 18,000 | 40.1 | 456 | 16.5 years | 126.9 | 26.02 | 53.02 |
 
-So the battery comes back, but it still lowers the NPV, by 2.2 to 2.7 million EUR after tax. Wear is then no longer the cause. Not yet explained; the two known differences left are the end value (issue 02) and the tax (issue 06).
+The battery comes back but still lowers the NPV, by 2.2 to 2.7 million EUR after tax. Every item of that difference has a name (GK finance's stand-in, 22 December; held by `tests/test_battery_benefit_bridge.py`). Battery against none, million EUR:
+
+| Item | 12,000 | 18,000 | Whose |
+| --- | --- | --- | --- |
+| The sizing's own benefit | +0.08 | +2.73 | |
+| Every cycle charged at full depth | +0.15 | +0.44 | this issue, accepted |
+| Cell life in whole years in the finance step | +0.06 | +0.50 | named in the text |
+| First purchase in 2030 money, paid in 2029, not deflated | -0.19 | -0.44 | money-year session |
+| 40 % of it paid a year earlier | -0.27 | -0.62 | issue 08 |
+| 5 % contingency, not in the sizing | -0.50 | -1.14 | issue 08 |
+| The battery's sales fade at the wind and PV rates | -0.53 | -1.22 | money-year session |
+| Value at the end of the study | +0.06 and -0.15 | +0.19 and -0.51 | issue 02 |
+| Before tax | -1.30 | -0.09 | |
+| Tax | -0.88 | -2.64 | the sizing stays before tax |
+| After tax | -2.19 | -2.73 | |
+
+Neither step lowers the battery's usable energy as its cells fade (about 1.5 million EUR at 12,000 cycles). Not in any issue yet.
 
 ## Notes
 
@@ -118,7 +134,7 @@ All sizes, the charge per battery and period, and both lives:
    W bess_new_2030 2030 E -0.00 cyc 0  0 EUR/yr life None of 25.0
    W bess_new_2030 2035 E -0.00 cyc 0  0 EUR/yr life None of 25.0
    W bess_new_2035 2035 E -0.00 cyc 0  0 EUR/yr life None of 25.0
-   finance life [('h2_storage', 12.0)]
+   finance life [('h2_storage', 12.0)]   (issue 07; gone with the shared rule)
 == eh_concentrator_staged completed obj 180024568 -> 185374833
    generators:pv_new_2030              40.000 ->    35.099
    generators:pv_new_2035              36.869 ->    26.165

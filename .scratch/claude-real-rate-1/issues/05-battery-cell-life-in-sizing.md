@@ -68,3 +68,39 @@ GK finance (3) judges the cost side. Answers: (a) all four paths and every solve
 11. Before and after for all nine templates (battery size, objective, W, both lives, NPV), to the owner through the coordinator as a choice before the merge.
 
 Own PR after PR A, reviewed by GK A2 (14).
+
+## Every path that solves (condition 1), 22 December
+
+`battery_wear.wrap_lp` sits in `solver_service.build_lp_chain`, so every caller of `run_simulation` has W.
+
+| Path | W | Why, and what is compared |
+| --- | --- | --- |
+| Full solve, single and several periods, security constrained | yes | `build_lp_chain` |
+| Year by year (myopic), sizing and dispatch-only years | yes | same chain; the record keeps every period |
+| Rolling horizon, operational run | yes | same chain; each window is charged on its own, on the yearly use that the window alone implies |
+| Sizing loop, margin and coupling loops, reliability investment, redundancy, frontier, front, levers, Guided study, solve queue | yes | all through `run_simulation` or `build_lp_chain`; their cost differences have W on both sides |
+| Island cost study | yes (new) | its own plain solves; W on the baseline and on every variant |
+| Operational gap | no matter | sizes fixed, and it compares PyPSA operating cost only; its text lists wear among the terms left out |
+| Island survival | no | sizes fixed; the answer is whether the plan holds, no cost |
+| Unit check of process units | no | sizes fixed; the result already says that no added rows are in it |
+| Outage sweeps | yes through `run_simulation`, else no | sizes fixed; the answer is unserved energy |
+
+## Every reader of the objective (condition 8)
+
+Status bar and toast, Guided cost, sizing loop cost, levers, frontier, front, island study: contain W, and the cost note names it. Objective breakdown, asset cost check in the assistant and firm-power cost split: W is a line of its own. Finance case, bill, payback: read neither the objective nor bus prices (`test_the_wear_is_never_cash`).
+
+## Conditions, state
+
+1 done. 2 done. 3 done: such a battery is named under its size. 4 done. 5 done: `may_be_too_small`. 6 done in the text and in the note's one-year margin. 7 done: a tangent at the stated life, and a note below 3 years. 8 done. 9 done: a line on the prices page. 10 done: no battery with priced cells, no change of the chain. 11 done, `table/wear.md`.
+
+## GK finance's stand-in, 22 December, on `e12797d4`: charge right, four points
+
+1. Tanks and pumped hydro wore like lithium: one rule now, `bess_roles.cells_wear`, for sizing, finance step and stored-case key (also closes 07).
+2. A battery's own running cost on top of the wear: named under its size. It is not changed by the app, see rule C.
+3. Named items instead of two suspicions: `table/wear.md`, `tests/test_battery_benefit_bridge.py`.
+4. Release note and the over-10 % warning: done.
+
+## Rules from the coordinator (owner reads them 23 December, 02:00Z)
+
+- B. The sizing stays before tax and says so. Open: the line "sized before tax", and naming an asset whose addition lowers the NPV after tax.
+- C. A saved project solved again gets the wear, with the old and new size and without blaming the wear for the change (done). Open: the hybrid plant's old 2 EUR/MWh in saved projects. Proposed: name it with one press to remove it, rather than change a saved project unasked.

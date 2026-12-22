@@ -14,7 +14,8 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import FuelRunHours from './FuelRunHours'
 import OperatingReserve from './OperatingReserve'
-import { CellLifeRow } from './investment/cellLife'
+import { CellLifeRow, CellWearRow } from './investment/cellLife'
+import { getObjectiveDecomposition, type ObjectiveDecomposition } from '../../api/results'
 import { studyStale } from './investment/financeModel'
 import type { Generator, Line as LineT, Link as LinkT, ShortLivedCells, StorageUnit, Store, Transformer } from '../../api/types'
 import { fmtCurrency, fmtPower, fmtEnergy, downloadCSV, KPI, isRenewableCarrier, ChartActions,
@@ -155,6 +156,9 @@ export default function CapacityExpansion() {
     queryKey: nk(currentProject, 'results', 'investment_case'), queryFn: financeApi.getInvestmentCase, enabled: !!currentProject,
   })
   const shortCells = studyStale(investmentCase).stale ? undefined : investmentCase?.short_lived_cells
+  const { data: decomposition } = useQuery({
+    queryKey: nk(currentProject, 'results', 'objective_decomposition'), queryFn: getObjectiveDecomposition,
+  })
   const { data: vintageResults } = useQuery({
     queryKey: nk(currentProject, 'vintage_results'),
     queryFn: networkApi.listVintageResults,
@@ -1358,10 +1362,10 @@ export default function CapacityExpansion() {
               <TransformersTable rows={visibleTransformers} />
             )}
             {visibleStorage.length > 0 && (
-              <StorageTable rows={visibleStorage} cells={shortCells} />
+              <StorageTable rows={visibleStorage} cells={shortCells} wear={decomposition} />
             )}
             {visibleStores.length > 0 && (
-              <StoresTable rows={visibleStores} cells={shortCells} />
+              <StoresTable rows={visibleStores} cells={shortCells} wear={decomposition} />
             )}
             {visibleLinks.length > 0 && (
               <LinksTable rows={visibleLinks} />
@@ -1614,7 +1618,7 @@ function TransformersTable({ rows }: { rows: SizedRowBase[] }) {
 // StorageUnit's "size" is power (p_nom MW); the energy rating MWh is derived
 // as p_nom × max_hours. Both shown so the user can spot if max_hours was set
 // inconsistently across the storage fleet.
-function StorageTable({ rows, cells }: { rows: SizedStorageRow[]; cells?: ShortLivedCells[] }) {
+function StorageTable({ rows, cells, wear }: { rows: SizedStorageRow[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   type SKey = 'name' | 'carrier' | 'initial' | 'delta' | 'optimal' | 'max_hours' | 'optimal_energy' | 'build_year' | 'capex'
   const ft = useFilterableTable<SizedStorageRow, SKey>({
     rows,
@@ -1667,6 +1671,7 @@ function StorageTable({ rows, cells }: { rows: SizedStorageRow[]; cells?: ShortL
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
           <CellLifeRow name={r.name} cells={cells} columns={9} />
+          <CellWearRow name={r.name} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={9} />
           </Fragment>
         ))}
       </tbody>
@@ -1677,7 +1682,7 @@ function StorageTable({ rows, cells }: { rows: SizedStorageRow[]; cells?: ShortL
 // ── Stores ─────────────────────────────────────────────────────────────────
 // Store's primary capacity is energy (e_nom MWh) — they have no separate
 // power rating in PyPSA (that's the connected Link's job).
-function StoresTable({ rows, cells }: { rows: SizedRowBase[]; cells?: ShortLivedCells[] }) {
+function StoresTable({ rows, cells, wear }: { rows: SizedRowBase[]; cells?: ShortLivedCells[]; wear?: ObjectiveDecomposition | null }) {
   const exportCSV = () => downloadCSV(
     'results_stores_expansion.csv',
     ['name', 'carrier', 'initial_MWh', 'optimal_MWh', 'delta_MWh',
@@ -1707,6 +1712,7 @@ function StoresTable({ rows, cells }: { rows: SizedRowBase[]; cells?: ShortLived
             <Td align="right" mono bold>{fmtCapexCell(r.capex)}</Td>
           </RowBg>
           <CellLifeRow name={r.name} cells={cells} columns={7} />
+          <CellWearRow name={r.name} wear={wear?.battery_wear} notCharged={wear?.battery_wear_not_charged} columns={7} />
           </Fragment>
         ))}
       </tbody>

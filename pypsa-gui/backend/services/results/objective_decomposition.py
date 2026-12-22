@@ -157,7 +157,8 @@ def _bridge(n, cost_breakdown, cfg) -> dict:
     # The cells' cost above their stated life at the use they get: in the objective, no payment, in no component.
     from services.solver.battery_wear import charged
 
-    wear = sum(w["objective_eur"] for w in charged(n))
+    worn = charged(n)
+    wear = sum(w["objective_eur"] for w in worn)
     cb_total = float(cost_breakdown["total"])
     # U2 WP10 removed the decision study's `demand_charge_eur` term (F1-B4):
     # a site demand charge is an Investment Case commercial term, which
@@ -313,6 +314,13 @@ def compute_objective_decomposition(n, cost_breakdown, cfg=None):
                 "objective_decomposition bridge failed; gap_eur is reported "
                 "without its breakdown",
             )
+    # Per battery: the life the sizing charged its cells for. Also where there is no single LP total.
+    from services.solver.battery_wear import charged, not_charged
+
+    if worn := charged(n):
+        out["battery_wear"] = worn
+    if missing := not_charged(n, cfg):
+        out["battery_wear_not_charged"] = missing
     # Sanity: replace NaN/Inf with None for JSON safety.
     for k, v in list(out.items()):
         if isinstance(v, float) and not _math.isfinite(v):

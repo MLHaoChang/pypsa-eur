@@ -1620,6 +1620,7 @@ def run_simulation(
                     # DC 20: the built fleet's actual trip and the margin left after it.
                     if getattr(network, "objective", None) is not None:
                         _firm_power.finish(network)
+                        _battery_wear.finish(network)
                         # DC 26: the per-mode cost split, expected shortfall and scope, kept with the run.
                         # Inside the finally: a failure here is reported, never hides the solve's own error
                         # or skips the restores below.

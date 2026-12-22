@@ -225,7 +225,7 @@ from services.finance.degradation import GENERIC_LFP, DegradationParams
 from services.finance.degradation import apply as apply_degradation
 from services.finance.degradation import mean_depth
 from services.solver import battery_wear
-from services.solver.bess_roles import is_battery
+from services.solver.bess_roles import cells_wear
 from services.solver.periodized_costs import basis_in_force
 
 ANNUAL_TOL = 0.005                      # plan C3: within 0.5 % of a year
@@ -2303,10 +2303,13 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
     weight (the hours the period represents over the hours its series spans:
     a representative day, sub-hourly steps). (None, ()), flagged
     `degradation_dispatch_not_established:<asset>`, without a solved state of
-    charge, with E ≤ 0, or with weightings that give no scale."""
+    charge, with E ≤ 0, or with weightings that give no scale. A storage
+    without cells that wear has no count, and nothing to flag."""
     from services.finance.degradation import cycle_counts
     from services.solver.storage_inventory import state_of_charge
 
+    if not _has_cells(n, comp, name):
+        return None, ()
     st = state_of_charge(n, comp, name) if can_degrade(n, comp, name) else None
     sw = n.snapshot_weightings
     obj = float(sw["objective"].to_numpy(dtype=float)[m].sum())
@@ -2321,12 +2324,17 @@ def _cycling(n, comp: str, name: str, m, dis_mwh: float, flags: list[str]
 def can_degrade(n, comp: str, name: str) -> bool:
     """Whether the degradation curve can reach storage asset `name` of class
     `comp` (DC chain 45, GK A): a StorageUnit or Store whose solve wrote a
-    state of charge over a positive energy capacity (`state_of_charge`). The
+    state of charge over a positive energy capacity (`state_of_charge`), and
+    whose cells wear (`bess_roles.cells_wear`: not a tank or a stockpile). The
     one predicate `_cycling` gates its count on (so `degradation.apply` sees
     cycles only where it holds) and `degradation_digest` keys the report on."""
     from services.solver.storage_inventory import state_of_charge
 
-    return comp in _STORAGE_FRAMES and state_of_charge(n, comp, name) is not None
+    return _has_cells(n, comp, name) and state_of_charge(n, comp, name) is not None
+
+
+def _has_cells(n, comp: str, name: str) -> bool:
+    return comp in _STORAGE_FRAMES and cells_wear(comp, getattr(n, _STORAGE_FRAMES[comp][0]).at[name, "carrier"])
 
 
 def short_lived_cells(n, cfg) -> list[dict]:
@@ -2343,8 +2351,7 @@ def short_lived_cells(n, cfg) -> list[dict]:
     vf = P.parse_value_flows(_lp._parse(cfg.commercial).value_flows)
     owner, owned = _resolve_owner(vf, None)
     owned = [(c, a) for c, a in owned if c in _STORAGE_FRAMES and can_degrade(n, c, a)
-             and _is_extendable(n, c, a)
-             and is_battery(getattr(n, _STORAGE_FRAMES[c][0]).at[a, "carrier"])]
+             and _is_extendable(n, c, a)]
     if not owned:
         return []
     templates = []

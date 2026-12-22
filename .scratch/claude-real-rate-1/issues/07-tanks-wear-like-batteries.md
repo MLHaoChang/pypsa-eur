@@ -11,3 +11,5 @@ Found while measuring issue 05. On master since DC45-DEGR-ON-1, whose decision n
 - The key of a stored case changes only where a tank had one (`degradation_digest`).
 
 For GK finance.
+
+Status update, 22 December: fixed with issue 05 by the shared rule `bess_roles.cells_wear`. The hydrogen tank itself was never worn in the ammonia investment case (it is not on an electric bus); storage other than batteries on an electric bus was exposed.

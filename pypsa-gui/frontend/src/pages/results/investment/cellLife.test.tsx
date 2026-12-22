@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ShortLivedCells } from '../../../api/types'
-import { CellLifeNote, CellLifeRow, shortLivedCells } from './cellLife'
+import type { BatteryWear } from '../../../api/results'
+import { CellLifeNote, CellLifeRow, shortLivedCells, wearWords } from './cellLife'
 
 const cells = (asset: string, over: Partial<ShortLivedCells> = {}): ShortLivedCells =>
   ({ asset, part: 'energy', sizing_years: 25, finance_years: 7, ...over })
@@ -14,7 +15,7 @@ describe('the cell life note', () => {
     expect(screen.getByTestId('ic-cell-life').textContent).toBe(
       '“bess”: the sizing assumes that the cells last 25 years. With this use they last 7 years. '
       + 'The battery may be too large, and the NPV pays for new cells that the sizing did not count. '
-      + 'To size with a shorter life, enter it as the battery\'s “Energy part: lifetime” and solve again.')
+      + 'The sizing now counts the wear of the cells: solve again to use it.')
   })
 
   it('names at most five batteries and says the outcome once', () => {
@@ -27,7 +28,7 @@ describe('the cell life note', () => {
 
   it('leaves the advice out where the cells have no lifetime field of their own', () => {
     render(<CellLifeNote cells={[cells('bess', { part: 'investment' })]} />)
-    expect(screen.getByTestId('ic-cell-life').textContent).not.toContain('Energy part: lifetime')
+    expect(screen.getByTestId('ic-cell-life').textContent).not.toContain('solve again')
   })
 
   it('shows nothing without a case, or when both lives are the same whole year', () => {
@@ -45,5 +46,41 @@ describe('the cell life note', () => {
     expect(screen.getByTestId('cell-life-bess').textContent).toBe(
       'Sized with cells that last 9.6 years. With this use they last 7 years, so the battery may be too large.')
     expect(screen.queryByTestId('cell-life-other')).toBeNull()
+  })
+})
+
+describe('what the sizing counted for the wear', () => {
+  const wear = (o: Partial<BatteryWear> = {}): BatteryWear => ({
+    asset: 'bess', stage: null, period: null, mwh: 10, eur_per_year: 120000, life_years: 9.55, stated_years: 25,
+    own_cost: 0, may_be_too_small: false, before_mw: null, ...o,
+  })
+
+  it('names both lives and the yearly amount, and that it is no payment', () => {
+    const w = wearWords('bess', [wear()], undefined)!
+    expect(w.warn).toBe(false)
+    expect(w.text).toContain('With this use the cells last 9.6 years instead of 25.')
+    expect(w.text).toContain('it is not a payment')
+  })
+  it('says nothing where nothing was charged', () => {
+    expect(wearWords('bess', [wear({ life_years: 25, eur_per_year: 0 })], undefined)).toBeNull()
+    expect(wearWords('other', [wear()], undefined)).toBeNull()
+    expect(wearWords('bess', undefined, undefined)).toBeNull()
+  })
+  it('takes the period with the shortest life', () => {
+    const w = wearWords('bess', [wear({ period: 2030, life_years: 12 }), wear({ period: 2035, life_years: 8 })], undefined)!
+    expect(w.text).toContain('With this use in 2035 the cells last 8 years')
+  })
+  it('warns of a very short life, shallow cycles and a running cost of its own', () => {
+    expect(wearWords('bess', [wear({ life_years: 2.4 })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('Below 3 years') })
+    expect(wearWords('bess', [wear({ may_be_too_small: true })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('may be too small') })
+    expect(wearWords('bess', [wear({ own_cost: 2 })], undefined)).toMatchObject({ warn: true, text: expect.stringContaining('running cost of 2 €/MWh') })
+  })
+  it('gives the size before without blaming the wear for the change', () => {
+    const { text } = wearWords('bess', [wear({ before_mw: 46.8 })], undefined)!
+    expect(text).toContain('Before this solve the size was 46.8 MW')
+    expect(text).toContain('other changes since then count too')
+  })
+  it('names a battery whose wear the sizing could not count', () => {
+    expect(wearWords('bess', undefined, ['bess'])).toMatchObject({ warn: true, text: expect.stringContaining('does not count the wear') })
   })
 })
