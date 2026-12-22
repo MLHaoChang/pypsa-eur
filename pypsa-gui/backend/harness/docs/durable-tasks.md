@@ -1105,7 +1105,10 @@ else.
     the edit counter. It also copies, byte for byte, every other file the
     queued solve reads, plus the template sidecars (`solve_capture.sidecars()`:
     the island config, cuts and campus input; `eh_template.json` and
-    `grid_readiness_limits.json`). The directory is written under a temporary
+    `grid_readiness_limits.json`) and the common-cause groups
+    (`solve_capture.captured_only()`: a contingency rule reads them, but they
+    are no sidecar, so only a rule that uses them puts them in the compare,
+    through the exact fingerprint). The directory is written under a temporary
     name, `manifest.json` (each file's sha256, the exact fingerprint, the
     edit counter) last, then renamed. The manifest's sha256 is the identity on
     the job row (`solve_jobs.capture`, migration 0011).
@@ -1126,7 +1129,9 @@ else.
     runs with user code off. A file the manifest names that is missing from
     the capture is `capture_mismatch`; the loaders never fall back to the
     project's copy. `results_state.pkl` is not captured: the write-back saves
-    the new solve's own results, never an older state.
+    the new solve's own results. Of the older state it carries over only the
+    finished Energy Hub study record; while a study runs, the finished one on
+    disk stays.
   - **Write-back.** Under the project's locks, the result is saved to the
     project only when the full identity (exact fingerprint, edit counter,
     sidecar sha256) still equals the capture's. Otherwise nothing is written,
@@ -1139,7 +1144,10 @@ else.
     and is not the run's evidence). Only `applied: true` counts: the
     `solve.*` gate facts read anything else on a captured job as no
     evidence, so the run stops for the user, and the run evidence's summary
-    names the capture.
+    names the capture. The open project keeps what only it holds: a pending
+    market-pack pin is written beside the saved config (if that write fails
+    it stays pending), and its own settings stay, so a finance or
+    business-case edit made while the job waited is kept.
   - **Refusals and cleanup.** A run's enqueue is refused
     `solve_already_queued` while another job of the project is active: it is
     never merged into one. One naming another project is refused

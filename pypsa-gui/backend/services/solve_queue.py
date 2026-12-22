@@ -1560,6 +1560,7 @@ class SolveQueue:
             else:
                 probe = PyPSAService.build_context()
                 _hydrate_context_from_disk(probe, project_dir, job.project_id)
+                probe.storage_dir = str(project_dir)  # the identity reads project files through it
             now = solve_capture.current(probe, project_dir)
             if not solve_capture.unchanged(manifest, now):
                 settle(False, "inputs_changed")

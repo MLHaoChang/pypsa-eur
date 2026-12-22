@@ -9,6 +9,7 @@ Real project, runner, queue and HiGHS solve, as `test_harness_immutable_solve`."
 import json
 import pathlib
 import threading
+import uuid
 
 import pytest
 from services import project_contents, solve_capture, solve_queue
@@ -304,23 +305,16 @@ def test_a_sidecar_landing_after_the_save_leaves_the_pin_and_the_study_right(
 def test_an_ordinary_queued_solve_ends_with_the_same_study_and_config(
     eh, site, held_queue
 ):
-    """The two ways to queue one project agree on disk. They differ in the
-    pin: the ordinary solve leaves it pending on the open project (it solves
-    a config snapshot), the captured one writes it."""
+    """The two ways to queue one project agree on disk."""
     _, root = site
     root = pathlib.Path(root)
     ctx().solver_state["eh_study"] = dict(KEPT)
-    pack = _pend(root)
     job_id, _ = _enqueued(eh, site)
     _solved(job_id, held_queue)
     captured = (
         _reloaded(root).solver_state["eh_study"],
         json.loads((root / "solver_config.json").read_text()),
     )
-    assert MP.read_pin(root)["pack_hash"] == pack.pack_hash
-
-    (root / MP.PIN_FILE).unlink()
-    _pend(root)
     row = solve_queue.solve_queue._jobs[job_id]
     held_queue.pause()
     plain, _ = solve_queue.solve_queue.enqueue_unique(
@@ -336,7 +330,6 @@ def test_an_ordinary_queued_solve_ends_with_the_same_study_and_config(
         _reloaded(root).solver_state["eh_study"],
         json.loads((root / "solver_config.json").read_text()),
     ) == captured
-    assert MP.PENDING_KEY in ctx().solver_state and not (root / MP.PIN_FILE).exists()
 
 
 # ── the common-cause groups ─────────────────────────────────────────────────
@@ -421,6 +414,41 @@ def test_a_groups_edit_changes_the_input_only_when_a_rule_uses_the_groups(
             solve_capture.unchanged(manifest, solve_capture.current(target, root))
             is not changed
         )
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["unchanged", "groups_edited"])
+def test_a_rule_with_groups_is_written_back_to_a_project_that_is_not_open(
+    eh, site, edited
+):
+    """After a restart only the disk holds the project: the compare must read
+    the rule's groups from the project's folder, not call the rule refused."""
+    from routers.projects import _hydrate_context_from_disk, _save_context
+
+    _, root = site
+    root, target = pathlib.Path(root), ctx()
+    target.network, _ = _dc_project(root)
+    target.solver_state["solver_config"].contingency_scenarios = [CC]
+    with target.mutation_lock, target.solver_state_lock:
+        _save_context(target, "Tool Baseline", expect="Tool Baseline", storage_dir=root)
+    opened = _reloaded(root)
+    opened.storage_dir = str(root)
+    with opened.mutation_lock, opened.solver_state_lock:
+        record = solve_capture.capture(opened, root, None)
+    manifest = solve_capture.verify(record)
+    solved = PyPSAService.build_context()
+    _hydrate_context_from_disk(solved, pathlib.Path(record["dir"]), "Tool Baseline")
+    if edited:
+        _dc_project(root, beta=0.2)
+    job = solve_queue.SolveJob(
+        id=uuid.uuid4(),
+        project_id="Tool Baseline",
+        storage_dir=str(root),
+        capture=record,
+    )
+    solve_queue.solve_queue._apply_capture(
+        job, solved, solved.solver_state["solver_config"], manifest, "completed"
+    )
+    assert job.capture["applied"] is not edited, job.capture
 
 
 def test_an_unused_groups_edit_while_the_job_waits_does_not_discard_the_result(
