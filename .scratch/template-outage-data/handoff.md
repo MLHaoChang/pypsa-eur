@@ -16,13 +16,13 @@ Written 22 December 2026, about 12:53Z. Branch `claude/sourced-outage-data`, bas
 
 | Who | Session | State |
 |---|---|---|
-| GK A2 (11) | session_01G7qCunw3AE2GpG72JCmPyv | plan GO stands; asked at 12:50Z for a ruling, no answer yet; no code OK |
-| UX (65) | session_01G7qCukLJYrwDZjpwcxh5Px | GO on the six labels and the notes ("assumed, no source" stays); wants two crops in the PR; told about the digits change; no OK on a head yet |
+| GK A2 (11) | session_01G7qCunKsZWuLXi6atkwAr8 (now GK A2 (12)) | exception for `site_transformer` accepted if the O1 test passes on the PR head and the body says so; `frontier` is the right stage; no code OK |
+| UX (66) | session_01G7qCuo5vSsVxFTLKPHe9qg | GO on the six labels and the notes ("assumed, no source" stays); wants two crops in the PR; told about the digits change; no OK on a head yet |
 | Second pass (14) | session_01G7qCukauPd98ULVQMoALzN | wants the PR number and full head sha when the PR is open |
 | P0 (4) | session_01G7qCuiwEwoPLv4B5QqkfBN | has the row's name; tell it if review changes the name |
 | Merge lead (6) | session_01G7qCukWLJoRyh4nHLDzqTs | gets `ready for batch <full sha>` |
 
-**Open question to the gatekeeper.** `test_energy_hub_templates.py::test_template_is_feasible_tagged_and_mttr_safe` allowed no repair time above 168 h. It now keeps that limit for every generator and link and names one exception: `site_transformer` in the two data centres, exactly 1178.5 h.
+**Settled with the gatekeeper.** `test_energy_hub_templates.py::test_template_is_feasible_tagged_and_mttr_safe` allowed no repair time above 168 h. It now keeps that limit for every generator and link and names one exception: `site_transformer` in the two data centres, exactly 1178.5 h.
 
 ## Test state
 
@@ -42,10 +42,10 @@ Before is 05ac647b, after is commit b0fa2cd2, which has the final values. Ranges
 | Microgrid | 87.60, fail | 1.948, pass | 131.4 / 2.92 | 0.989492 / 0.999315 |
 | Microgrid, staged | 87.60, fail | 1.948, pass | 2693.7 / 59.9 | 0.989492 / 0.999315 |
 | Hydrogen hub | 1.408 (0.311 to 2.505) | the same | 20.13 / the same | 0 / 0 |
-| Hydrogen hub, staged | 0.225 (0.030 to 0.419) | not finished | 26.54 / - | refused: two source buses |
-| Ammonia | 0.343 (0.176 to 0.511) | not finished | 44.41 / - | 0 / 0 |
-| Concentrator | not finished | not finished | - | 0 / 0 |
-| Hybrid plant | no certificate: the grid cannot be separated | not finished | - | refused: no critical bus |
+| Hydrogen hub, staged | 0.225 (0.030 to 0.419) | the same | 26.54 / the same | refused: two source buses |
+| Ammonia | 0.343 (0.176 to 0.511) | the same | 44.41 / the same | 0 / 0 |
+| Concentrator | 0, pass | the same | 0 / 0 | 0 / 0 |
+| Hybrid plant | no certificate: the grid cannot be separated | the same | - | refused: no critical bus |
 
 Failure ranking (criticality, EUR per year; the expected unserved energy per year in brackets, MWh):
 

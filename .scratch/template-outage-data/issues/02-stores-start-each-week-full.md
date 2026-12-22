@@ -26,6 +26,12 @@ Stores behind the transformer were emptied at the first hour of a week whenever 
 
 `eh_study.py:628` refuses a study whose horizon is shorter than the longest repair. It compares the repair with the **weighted** horizon (8,760 h for one week weighted to a year), not with the 168 h that are simulated. A repair of 1,178.5 h passes.
 
+## The number of outages is wrong too, the hours are not
+
+Added on the gatekeeper's ruling, 22 December 2026. Each modelled week starts from the long-run share of time in outage, so the hours without supply come out right (`test_energy_hub_critical_feeder.py` checks them against 18.09 h/yr). The count of outages does not. A week that begins with the transformer out would count as an event: 52 x 0.0020655 = 0.107 such weeks a year, against 0.015 real failures, about seven times too many.
+
+No figure shown today counts events from the draws. A goal by outage frequency would. It must leave out outages already running at a week's start, or take the frequency from the rates.
+
 ## To decide
 
 - Start a store empty when its pocket's feeder is out in the first hour of a period, or state the bias in the result.
