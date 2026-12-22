@@ -1,7 +1,48 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# P0, first slice: proposal and hand-off
+# P0, integrated design: state at the second hand-off (22 December 2026)
+
+Read this section first. The sections after it are older; where they differ, this one and `p0-conditions.md` hold.
+
+**Built, no PR, not reviewed on this head**
+
+| File | What | Tests |
+|---|---|---|
+| `contracts.py` | shared records for all nine templates | 57 pass. GK A2: not yet, K1 to K15. Lead: GO with R1 to R12 |
+| `reliability.py` | shortfall of one set of units, common draws | in `test_integrated_design_reliability.py` |
+| `candidates.py` | units on offer, second transformer included | same file |
+| `search.py` | cheapest set that reaches the goal | `test_integrated_design_search.py` |
+
+Mutation checks were stopped early and are to be run again after the rebuild. Not started: compliance, flow, stage records, store, route, job, page, release note, `prepush.sh`, mp-code-review.
+
+**Next, in this order**
+1. PR 1: K1 to K15 and R1 to R12 in `contracts.py`, one failing test each first; then `DESIGN_STAGES` in `study_chain/record.py`, store and readers (`p0-verdict-app.md`). Then ask GK A2 (8), GK app (7) and the lead (3).
+2. PR 2: `reliability.py`, `candidates.py`, `search.py`, flow, compliance, job, routes.
+3. PR 3: the page.
+
+**To change in what is built (D1, D3)**
+- `search.py` uses a shortcut (a miss rules out smaller sets). GK A2 and the lead both want every set simulated. Remove `_shortcut` and `worse_seen`, and simulate all sets.
+- It doubles the draws until the range decides. D3 wants a fixed number of looks that share the 5 %, then the chosen set again on fresh draws, tested over 300 seeds.
+- The island rule becomes a limit of the search, with the cheapest set without it shown beside.
+- `candidates.py`: capex source says "the project's own cost inputs" with kind `user`; a template's value should carry the template's own provenance.
+- `annual_cost_eur` and the outage figures: name the rate as unavailability (K14).
+
+**Exact feeder part (for D3 and the lead's question on draws).** The transformer's outages are still drawn, but the hours the draws cut the bus off are replaced by their exact expectation (a control variate, `reliability.py` module text). Same draws, 20,000, template's old transformer value: 62.2 (60.2 to 64.2) h/yr with no upgrade, where the plain simulation gave 62.3 ± 6.4; 43.9 (43.8 to 44.4) with two generators, where it gave 44.0 ± 6.1. So a rare long transformer outage no longer widens the range, and 20 times the draws may not be needed. Not yet shown to GK A2.
+
+**First run of offer and search** (`repro/p0_search.py`, goal 3 h/yr, old transformer value; do not quote in a PR, the value is being replaced): second transformer and one 10 MW generator, 2.1 (1.7 to 2.5) h/yr, 40,000 draws. The microgrid runs too: its hospital feeder alone gives 87.6 h/yr and has no transformer to double, so the goal is not reachable with what is offered (C19: feeders as offered units). The hydrogen hub was stopped after 115 s: up to 40 battery units of 5 MW make many slow sets, so "every set" needs a measured limit there.
+
+**Traps**
+- PyPSA's own upfront cost of a battery is 1.11 m EUR/MW, worked back with one lifetime; the inputs give 0.97 m. `upfront_per_mw` uses the inputs.
+- `mc.simulate` advances the seed object it is given: make a new one per call.
+- `loop_scope`'s note says feeders are not drawn; in `reliability.py` they are, so that note is dropped.
+- The study's certificate also draws the grid behind the connection (`mc_zonal`); this one takes the connection as one unit. Name it as left out.
+
+**Contacts:** lead (3) session_01G7qCujLQEB3Fe12NXfvBLA; GK A2 (8) session_01G7qCumaEVRe3V5FvdKS6A8; GK app (7) session_01G7qCuje3dK4SLk9ZUMaGsH; UX (64) session_01G7qCuiSTqehPvM8WzCxDBb; transformer data session_01G7qCunWEucwtLnig6wjHCt (asked for the value and the date, no answer yet); package G session_01G7qCunkMUNMvovjRWvqegJ (its field names wait for our answer); #3059 session_01G7qCumLuZ17r3wJXkyysNH; source labels session_01G7qCujyeqDQWKBnjSUoCcv (told, no answer).
+
+---
+
+## Older: P0, first slice: proposal and hand-off
 
 22 December 2026, on master 05ac647b. Branch `claude/integrated-design-p0`. No PR yet.
 Status: `contracts.py` and its tests are written (27 pass). Nobody has reviewed them. `flow.py`, the stage records, the route and the page are not started.
