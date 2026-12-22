@@ -33,6 +33,7 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 - **SWITCHING-1 and SWITCHING-2:** switches that exist in the electrical model count in the base figure, within interlocks and fault level. A remote switch that works causes no outage (its time is shown, not counted); a manual one interrupts for its minutes unless a UPS or battery bridges it; a failed one gives no relief. Shifting output between running units is shown separately. The campus file has no such switches today.
 - **BASELINE-1:** "without upgrades" means as first dimensioned: what the site has, plus what it needs to serve the load when nothing fails. "Exactly as it is today" and "bare site" stay selectable.
 - **ALL-TEMPLATES-1:** every site type gets the whole chain, not only the data centre. See the next section.
+- **GENERIC-1:** the engine takes facts, never a template name. Package G, inventory and split in `generic.md`.
 
 ## Every site type
 
@@ -64,16 +65,17 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 | # | Package | Main files (new files in **bold**) | Needs | Review |
 |---|---|---|---|---|
 | **P0** | **First slice**, below. Fixes the shared records, for all site types | **`services/integrated_design/`** `contracts.py`, `flow.py`; `study_chain/record.py` | - | GK A, GK B, UX |
+| **G** | One engine for every site type: site description, guard test, refactors G0 to G7 | `generic.md`; **`services/site_facts.py`** | G0, G1: - | GK A, GK app, UX |
 | P1 | Goal: what is minimised, several reliability goals, sustainability, limits, proposed defaults with source | `reliability_goal.py`, `study_chain/basis.py`, `SolverConfig` fields | P0 | GK A, GK B |
 | **P2a** | Outage frequency and outage hours of the critical load from the drawn paths, with a rate per outage state | **`adequacy/outage_frequency.py`**, small changes in `mc.py` | E4 fixes | GK A |
-| P2 | Reliability of a design: share per outage type, common cause and maintenance inside, batteries that fail | **`adequacy/design_reliability.py`**, small changes in `mc.py` | P0, P2a | GK A |
+| P2 | Reliability of a design: share per outage type, common cause and maintenance inside, batteries that fail | **`adequacy/design_reliability.py`**, small changes in `mc.py` | P0, P2a, G4 | GK A |
 | P3 | Judge one outage state by load flow, and the smallest cut (network plan S2, S3) | **`gridspine/static/outage_state.py`** | - | GK GridSpine |
 | P3b | Switching in the outage state: every allowed position, before and after | `gridspine/static/outage_state.py` | P3, **switch data** | GK GridSpine |
 | P4 | Load flow of outage states in the reliability figure (network plan S4) | **`adequacy/network_states.py`** | P2, P3, GS 02; P3b for sites with switches | GK A |
 | P5 | Offered units: size, cost per purchase year, failure rate, common-cause share, fade, each with source | **`integrated_design/candidates.py`**, defaults pack, campus library, `bop.py` rows | P0 | GK A, finance |
 | P6 | Joint search, curve and knee, value of each asset and goal, blocking goal and nearest reachable value | **`integrated_design/search.py`**, **`solver/unit_choice.py`** | P2, P5; P4 for the certified figure | GK A |
 | P7 | Compliance on the final design with its control strategy; failed check to limit or remedy | **`integrated_design/compliance.py`**, `control_strategy.py`, `campus_island_cuts.py` | P0, GS 02, 03, 17 | GK GridSpine |
-| P8 | Chain for every template; background job; the "validated" rule | `study_chain/*`, `run_profiles.py` | P0, #3059 merged | GK B |
+| P8 | Chain for every template; background job; the "validated" rule | `study_chain/*`, `run_profiles.py` | P0, G3, #3059 merged | GK B |
 | P8b | Long run: own process, progress and time estimate, saved steps, resume, cancel, memory limit | `solve_queue.py`, `solve_job_store.py`, **`integrated_design/run_job.py`** | P0, #3059 merged | GK B, Security |
 | P9a | Goal setup, Guided and Expert | `hubDesign/cards/GoalCard.tsx`, `components/reliabilityGoal/` | P1; UX first | UX |
 | P9b | Result page: baseline beside upgrade, curve, compliance | **`pages/results/integrated/`** | P0; UX first | UX |
@@ -89,10 +91,10 @@ These are method figures, not results: the unit size of 5 MW is mine, and the ra
 
 ## Order
 
-- **Now:** P0, P12, the switch data (outside the split), the design of P9a and P9b, and the **plans** of P11 and T1. The gaps of `state.md` that need no new engine: proposed goals for the three site types without one, falling cost per purchase year (P5's data), the concentrator's run.
+- **Now:** P0, G0, G1, P12, the switch data (outside the split), the design of P9a and P9b, and the **plans** of P11 and T1. The gaps of `state.md` that need no new engine: proposed goals for the three site types without one, falling cost per purchase year (P5's data), the concentrator's run.
 - **Once E4-01 to E4-04 are on master:** P2a and P3. P3 includes the island load flow from the start.
-- **After P0 merges:** P1, P5, P7 and **T1**. P2 after P2a.
-- **After #3059 merges:** P8 for every template, then P8b.
+- **After P0 merges:** P1, P7 and **T1**. G4 before P2 and P5; P2 also after P2a.
+- **After #3059 merges:** G3, then P8 for every template, then P8b.
 - **After P1 and P2:** P11's code, then T2 and T3, then T4 and T5.
 - **In parallel, once P2 and P5 are in:** P4, P6, P10, then P9a and P9b. P3b after the switch data.
 - **Last:** P9c, and T6.
