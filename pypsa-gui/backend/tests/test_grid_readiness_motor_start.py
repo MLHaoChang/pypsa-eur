@@ -224,3 +224,17 @@ def test_without_a_limit_there_is_no_remedy(tmp_path):
     row = _rows(G.grid_readiness(tmp_path, _site(), name, profile_dirs=dirs))["motor_start:mill"]
     assert row["motor_start"]["remedy"] is None and "within the limit" not in row["note"]
     assert "the limit" not in row["motor_start"]["assumed_inputs"]
+
+
+def test_a_limit_from_the_grid_code_is_not_listed_as_assumed(tmp_path):
+    from tests.test_grid_readiness import _profile_without
+
+    name, dirs = _profile_without(tmp_path)
+    path = dirs[0] / f"{name}.yaml"
+    code = json.loads(path.read_text())
+    code["rvc_limit_pct"].update(value=3.0, clause="Code 4.2", source="code")
+    path.write_text(json.dumps(code))
+    row = _rows(G.grid_readiness(tmp_path, _site(), name, profile_dirs=dirs))["motor_start:mill"]
+    assert row["verdict"] == "warn"
+    assert row["motor_start"]["assumed_inputs"] == ["start current and power factor", "the fault level"]
+    assert "Assumed data behind this result: start current and power factor, the fault level." in row["note"]

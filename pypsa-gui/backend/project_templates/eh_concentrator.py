@@ -501,23 +501,23 @@ def _ledger() -> list[dict]:
                  "preset's"},
         {"item": "PoC fault level", "value": f"{FAULT_LEVEL_MVA:g} MVA (SCR about 6 against 25 MW)",
          "source": "demo",
-         "note": "no published value for a comparable mine connection was found; the network operator's value "
+         "note": "no published value for a comparable mine connection was found. The network operator's value "
                  "governs. The weak connection is why the mills have variable-speed drives"},
         {"item": "mill motor and start", "value": f"{MILL_MOTOR_KW:,.0f} kW per mill line, variable-speed drive",
          "source": "demo",
          "note": "chosen because the grid connection is weak. Drives with a voltage source inverter are well suited "
-                 "to weak networks (Ahrens and Gonser, ABB, SME 2007, Preprint 07-024, p. 4; also ABB, Ring-geared "
-                 "mill drives, 2018, p. 6); not every drive type is. SAG mills are mainly driven with variable speed "
+                 "to weak networks (Ahrens and Gonser, ABB, SME 2007, Preprint 07-024, p. 4, and ABB, Ring-geared "
+                 "mill drives, 2018, p. 6). Not every drive type is. SAG mills are mainly driven with variable speed "
                  "(von Ow and Gerhard, ABB, SME 2010, Preprint 10-136, p. 2). All three sources are from one "
                  "manufacturer that sells these drives. The motor size, start current and power factor are demo "
-                 "values; use the maker's data. The drive's cost and losses are not in the model, and its rectifier "
+                 "values. Use the maker's data. The drive's cost and losses are not in the model, and its rectifier "
                  "type is not chosen, so harmonic distortion stays unknown"},
         {"item": "mill restart time and ride-through curve",
          "value": f"{MILL_RESTART_H:g} h to full rate; curve {MILL_RIDE_THROUGH} (depth %:duration s)",
          "source": "demo",
          "note": "for the dip and restart screens only (the LP reads min down time): the curve is not a drive's. A "
                  "drive may trip on shallower dips than this curve, so the trips and the tonnes lost can be too "
-                 "low; the unit's tested curve governs. The crusher and flotation carry none, so they read unknown"},
+                 "low. The unit's tested curve governs. The crusher and flotation carry none, so they read unknown"},
         {"item": "PV, BESS candidates", "value": "pack prices (solar-utility, battery)", "source": "sourced",
          "note": f"defaults pack {T_PACK}; per period, PV up to {PV_MAX_MW:g} MW, BESS up to "
                  f"{BESS_MAX_MW:g} MW × {BESS_HOURS:g} h"},

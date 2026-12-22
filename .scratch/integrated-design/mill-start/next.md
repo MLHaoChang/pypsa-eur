@@ -3,7 +3,7 @@
 
 # Issues 28 and 27: state and plan for the next builder
 
-22 December 2026, base master 0f35efbb1c. No product code is written and no PR is open. This branch, `claude/mill-start`, holds only this folder. The issue files are on `claude/reliability-network-spec` @47b2cfb9 (`.scratch/integrated-design/issues/27-*.md`, `28-*.md`); GK GridSpine (12) asks that the conditions below are copied into them.
+22 December 2026, base master 0f35efbb1c. PR 1 (issue 28) is built on this branch, `claude/mill-start`; its result is under "After" at the end. PR 2 (issue 27) is not started. The issue files are on `claude/reliability-network-spec` @47b2cfb9 (`.scratch/integrated-design/issues/27-*.md`, `28-*.md`); GK GridSpine (12) asks that the conditions below are copied into them.
 
 GK GridSpine (12), session_01G7qCujzn3gxLA6b6KvCYQb: PLAN GO for both PRs, 22 December, with the 14 conditions below. UX (68), session_01G7qCujqkKtcD8jjoJiBoJm: GO on the words, and gives the verdict on the PR and its pictures.
 
@@ -16,7 +16,7 @@ Plan:
 - `grid_readiness._motor_start_rows`: a failed row names the remedy and the assumed data. `run_gates_concentrator.motor_start_of`: the same remedy in its detail.
 - File an issue: the check reads `rvc_limit_pct` although a profile can set `rvc_limit_infrequent_pct`, and mill starts are rare (GK agrees; the stricter limit cannot give a false pass).
 
-Design worked out from the code, not built:
+Design, as built:
 
 - The function calls `motor_start_table` once per method: the method in use keeps the unit's `i_start_pu`, for the others it is cleared.
 - The row's note is split into sentences at each "; " at the end (`_note_sentences`). UX wants the remedy directly after the result: the result ends where `short_circuit_power(source)[-1]` starts in the note.
@@ -96,6 +96,6 @@ The solved networks are not kept. `solve9.py`, `nine_sites.py` and `table.py` ar
 
 ## After (22 Dec 2026)
 
-Pictures of a failed row (a mill set to direct on line): `expert-light.small.png`, `guided-dark.small.png`.
+Pictures of a failed row (a mill set to direct on line): `../shots/28-mill-start-*.small.png`.
 
 Concentrator mills 1 to 3: 29.6282 % warn, now 1.6164 % pass (assumed data). Motor-start gate: fail, now not evaluated (`motor_start_unknown`). Restart gate: 3 units fail, now not evaluated (`restart_unknown`). Campus studies of all nine templates and the motor rows of the other eight: no change. The limit issue is filed as issue 33.
