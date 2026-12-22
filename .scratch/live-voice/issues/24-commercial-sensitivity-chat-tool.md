@@ -146,3 +146,39 @@ Conditions:
   the adapter. List the survivors in each PR.
 
 Send each PR to GK B (session_01G7qCunUQ2f5WzT9tUYcYcD) when it opens.
+
+## PR-B plan verdict (GK B 111, 2026-12-21): GO with option A under P1–P12
+
+Option A: one commercial case per experiment. Two commercial cases are two experiments, compared
+or failed independently; a two-case commercial plan stays in the unsupported table.
+
+- P1. Shape table both ways: the one supported shape pinned; every other commercial shape refuses
+  `experiment_domain_unsupported` at prepare and advance with nothing written (including a
+  case-sensitive driver, a trailing dot, a unit, a list index).
+- P2. Typed kinds are literal `error_kind` dicts in the fragment; each is tested at start and again
+  at prepare for a plan changed after start.
+- P3. Effect safety: the reserved attempt and `submitting` are saved before the handler; a crash
+  there reads uncertain, never ready; an unreadable ledger is `experiment_checkpoint_unreadable`;
+  double advance, second invoke and replay after restart are tested; a handler raise is uncertain
+  and never retried.
+- P4. Completion (C8): one killing tamper case per evidence check (manifest status, kind, mode,
+  actor, fingerprint, availability; step key, driver, side, step, basis, base_case, base
+  assumptions hash, input fingerprint; NPV finite, missing, NaN, inf); evidence changed after
+  completion → `experiment_evidence_changed`.
+- P5. The job is taken only when its id is the ledger's, its kind is `ic_sensitivity`, its project
+  is the baseline's, and it carries the ledger's run id.
+- P6. NPV/IRR come from the recorded evidence, never the handler's return or the model; the e2e
+  asserts exact equality with the panel's step.
+- P7. Comparison: different kind or basis → `comparison_kind_differs`; a commercial pair needs the
+  same currency (`comparison_currency_differs`) and the same prepared baseline; one failed → partial.
+- P8. Stale: an edit after prepare refuses advance (`experiment_preflight_required`); an edit after
+  advance but before invoke → `experiment_context_changed`, nothing submitted; a guard refusal
+  reads the preflight stale.
+- P9. Reconcile refuses commercial with `experiment_adapter_unavailable`; uncertain never
+  auto-completes (listed as skipped).
+- P10. `runnable()` admits only (commercial, 1); a brief agrees for one case and refuses two.
+- P11. The step writes no project input: the e2e checks only the run evidence and the experiment
+  records are new.
+- P12. Trial-merge run of the error-kind manifest, route disposition, write-surface lock, golden
+  coverage, the experiment suites, and inventory/parity/control matrix; mutant survivors get a
+  probe test.
