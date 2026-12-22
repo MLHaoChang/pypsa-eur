@@ -516,6 +516,31 @@ def test_a_false_limit_does_not_stick_when_both_passes_end_with_the_same_words()
     assert (res.units["saturated"] == "none").all() and IF.check_gate(res)["ok"]
 
 
+def test_an_early_limit_is_still_remembered_after_a_later_one():
+    """The first limit is taken while Q still moves, the last one is not. The
+    first pass then finds every source at its limit, which is false: the
+    genset has room."""
+    camp, r = two_batteries_case(110.0, 8.0, i_max=1.2, tie=0.4, pv_mw=70.0)
+    first, settled, early = IF._solve(camp, r, None, IF.IslandSettings(), damped=False)
+    assert settled and early and "every grid-forming source" in first.reason
+    res = IF.island_flow(camp, r)
+    assert res.reason.startswith("voltage out of band")
+    assert unit(res, "G").saturated == "none" and IF.check_gate(res)["ok"]
+
+
+def test_a_limit_in_the_middle_of_the_jumping_does_not_break_the_check_for_it():
+    """On a curve three times as steep, B2 reaches its limit in the fourth
+    round, after two rounds of set-points. The held source is a new row among the set-points, so the rounds
+    before it cannot be compared with those after."""
+    camp, r = two_batteries_case(82.0, 5.0, i_max=1.6, tie=0.4)
+    camp.island["units"]["PV"]["values"]["qu_points"] = [[u, 3.0 * q] for u, q in HUB_CURVE]
+    first = IF._solve(camp, r, None, IF.IslandSettings(), damped=False)[0]
+    assert first.reason == "the island load flow did not converge"
+    res = IF.island_flow(camp, r)
+    assert res.reason == "overload: unit B1, unit G"
+    assert (res.units["saturated"] == "none").all() and IF.check_gate(res)["ok"]
+
+
 @pytest.mark.parametrize("w,last,now,share", [
     (1.0, None, 5.0, 1.0),           # first round: the full step
     (1.0, 6.0, -18.0, 0.25),         # overshot: the secant between the two errors
@@ -742,6 +767,7 @@ def test_the_gate_catches_a_reference_off_the_common_frequency_and_fw_off_its_la
     ("PV", "p_mw", 200.0, "outside its range"),
     ("PV", "p_mw", -200.0, "outside its range"),
     ("B1", "q_mvar", 10.0, "beyond its current limit"),
+    ("B1", "q_mvar", 7.4, "beyond its current limit"),      # 25.9 MVA: past 1.2 * 22 at 0.966 pu, not at 1 pu
 ])
 def test_the_gate_catches_q_off_the_full_law_and_a_unit_beyond_its_limits(uid, column, value, says):
     res = IF.island_flow(build_campus(weak_hub()), weak_rows())

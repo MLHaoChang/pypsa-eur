@@ -29,7 +29,8 @@ output P0, then opens the PCC and solves the island the units form:
   Q = P * tan phi (a fixed cos phi, over-excited) or follows its cos phi(P)
   curve (a negative cos phi absorbs); ``gfl_fw`` adds
   -K_fw * sign(Δf) * max(0, |Δf| - db), capped at ``fw_p_limit_mw``. The
-  unit stays inside its range. The common Δf is a fixed point that includes that response.
+  unit stays inside its range. The common Δf is a fixed point that includes
+  that response.
 * **Range of P** (``p_range``). Solar, wind and a fuel cell, grid-forming or
   not, stay between 0 MW and their dispatch: power that was curtailed is not
   counted. A battery stays within plus and minus its rating, a genset between
