@@ -13,12 +13,15 @@ import pytest
 from gridspine.handoff import psse_system_cases as sc
 from gridspine.handoff.psse_system_cases import (
     MAX_PLAYBACK_SAMPLES,
+    MAX_REASON,
     MIN_PLAYBACK_DT_S,
     PLAYBACK_HEADER,
     QUANTITIES,
     SYSTEM_CHANNEL_CALLS,
     SYSTEM_EVENT_CALLS,
     SYSTEM_KIND_PARAMS,
+    DispatchPoint,
+    Genset,
     GridMachine,
     PlaybackSource,
     RawIds,
@@ -28,6 +31,7 @@ from gridspine.handoff.psse_system_cases import (
     check_targets,
     grid_source,
     playback_csv,
+    whole_gensets,
     write_system_scripts,
 )
 from gridspine.handoff.psspy_scripts import check_script
@@ -880,6 +884,51 @@ def test_the_script_spacing_guard_keeps_its_tolerance(
     assert [e[1] for e in sets] == [1.0 + t for t, _ in series]
 
 
+def _source(**kw):
+    return dataclasses.replace(SOURCE, **kw)
+
+
+@pytest.mark.parametrize(
+    ("kw", "why"),
+    [
+        ({"hour": 18.0}, "hour: 18.0 is not a whole number"),
+        ({"period": "2030"}, "period: '2030' is not a whole number"),
+        ({"start_s": -1.0}, "start_s: .*is not a finite number of 0 or more"),
+        ({"dispatch_load_mw": -0.1}, "dispatch_load_mw: .*0 or more"),
+        ({"length_s": 0.0}, "length_s: .*is not above 0"),
+        ({"start_s": 1.0}, "length_s: .*runs past the end of the hour"),
+        ({"load": 5}, "load: .*is not a load's unit id"),
+        ({"load": ""}, "load: .*is not a load's unit id"),
+    ],
+)
+def test_a_playback_source_refuses_what_no_hour_holds(kw, why):
+    with pytest.raises(ContractError, match=why):
+        _source(**kw)
+
+
+def test_the_last_sample_lies_inside_the_sources_window():
+    """A zero-order hold: a window of L s has its last sample before L."""
+    case("load_playback", source=_source(length_s=0.05))
+    with pytest.raises(ContractError, match="last sample at 0.04 s is past the source"):
+        case("load_playback", source=_source(length_s=0.03))
+
+
+def test_a_reason_may_fill_its_line_and_no_more():
+    assert case(other_corner_not_run="x" * MAX_REASON)
+    with pytest.raises(ContractError, match="other_corner_not_run: .*at most 200"):
+        case(other_corner_not_run="x" * (MAX_REASON + 1))
+
+
+def test_only_a_running_genset_of_several_units_is_named_as_one_machine():
+    gensets = (
+        Genset("MANY", 4.0, 2, 3, 2.0),
+        Genset("ONE", 2.0, 1, 1, 2.0),
+        Genset("OFF", 0.0, 0, 3, 2.0),
+    )
+    point = DispatchPoint(2030, 18, "12" * 32, None, gensets)
+    assert [r["element"] for r in whole_gensets(point)] == ["MANY"]
+
+
 # --- the grid's source impedance (GK A (69) R1-R6) -----------------------------------------
 
 
@@ -923,6 +972,18 @@ def test_a_corner_without_its_data_is_refused_and_the_other_is_not(
         written(tmp_path / "p", case(grid_corner=corner), ids={"dp_peak.raw": ids})
     assert not (tmp_path / "p").exists()
     assert len(case_grids(case(grid_corner=other), ids)) == 2
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"s_sc_min_mva": 1e-310, "rx_min": 0.3},  # overflows: nan + j nan
+        {"s_sc_min_mva": 1e308, "rx_min": 1e160},  # underflows: X = 0
+    ],
+)
+def test_a_grid_strength_no_float_can_hold_is_refused(data):
+    with pytest.raises(ContractError, match="not two finite numbers > 0"):
+        grid_source(grid_machine(**data), "minimum")
 
 
 @pytest.mark.parametrize("bad", ["min", "Minimum", "", None, True, ["minimum"]])
