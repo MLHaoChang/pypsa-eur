@@ -1,0 +1,8 @@
+check,status_as_is,status_with_measures,value,limit,unit,worst_period,worst_hour,clause,source,detail,worst_case,limit_min,limit_max
+pcc_reactive,fail,pass,25.0,19.2,Mvar,2030.0,2.0,DCC Art. 15(1)(a): ...,code,"inverters supply up to 3.0 Mvar; compensation recommended: 4 Mvar capacitive, 0 Mvar inductive",,,
+pcc_voltage,pass,not_rechecked,1.0,0.9,pu,2030.0,1.0,"DCC Annex II (first table) and RfG Art. 16(2)(a) Table 6.1, Continental Europe: 0,90-1,118 pu unlimited",code,worst at PCC (intact); code band at the connection point; band 0.9-1.118 pu,intact,0.9,1.118
+campus_voltage,fail,not_rechecked,0.89,0.9,pu,2030.0,2.0,not set by RfG/DCC below 110 kV; +/-10 % used,assumed,"worst at MV1 (N-1:TR1); design limit inside the campus, the code band applied as one; band 0.9-1.1 pu",N-1:TR1,0.9,1.1
+transformer_loading,fail,pass,175.0,100.0,%,2030.0,2.0,equipment rating (not a grid-code clause),assumed,TR1+TR2: 2 x 100 MVA recommended (now 40 MVA),N-1:TR1,,
+switchgear,not_rated,not_rated,15.0,31.5,kA,2030.0,,"equipment rating (IEC 62271-1 peak ratio, assumed)",assumed,no rating for ['MV1'],,,
+pcc_q_band,unknown,unknown,,,Mvar,,,,assumed,The grid code sets no limit for this.,,,
+pcc_power_factor,unknown,unknown,,,,,,,assumed,The grid code sets no limit for this.,,,

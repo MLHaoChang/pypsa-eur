@@ -669,13 +669,16 @@ def _stage_mc_certify(st: _Study) -> None:
     # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
     # frozen plan a later stage (fmea_top) records.
     feeders = [dict(r) for r in scope.get("critical_feeders") or []]
-    res = cf.compose(res, list(frozen.critical_pockets or []),
-                     weights=inputs.weights, periods=inputs.periods)
-    # DC COH 29b: a sampled pocket whose draws held no outage carries its
-    # closed-form figure on the interval's upper end, not a bare [0, 0].
-    res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
-                           weights=inputs.weights, periods=inputs.periods,
-                           years=horizon_years)
+    try:
+        res = cf.compose(res, list(frozen.critical_pockets or []),
+                         weights=inputs.weights, periods=inputs.periods)
+        # DC COH 29b: a sampled pocket whose draws held no outage carries its
+        # closed-form figure on the interval's upper end, not a bare [0, 0].
+        res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
+                               weights=inputs.weights, periods=inputs.periods,
+                               years=horizon_years)
+    except cf.PeriodMismatch as exc:
+        return _not_established(str(exc), dict(disclosure))
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
@@ -1527,8 +1530,9 @@ def _run_eh_study(
     log_queue = log_queue or queue.SimpleQueue()
 
     if store is not None:
-        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY, "eh_study_solve"):
+        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY,):
             store.pop(key, None)
+        store["eh_study_solve"] = None
 
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
