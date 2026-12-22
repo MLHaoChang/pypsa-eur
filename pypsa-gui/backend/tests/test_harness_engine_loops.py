@@ -1582,6 +1582,7 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
     import types
 
     from harness import run_loops
+    from services.adequacy.private_study import RULE_STAMPS
 
     updates: list = []
     monkeypatch.setattr(harness_runner, "_update", lambda path, fn: updates.append(fn))
@@ -1605,6 +1606,7 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
         "lever_star": 0.2,
         "network_revision": 5,
         "base_restore_status": word,
+        **RULE_STAMPS,  # as every loop record; the fake context has no network
     }
     assert run_loops.engine_applied("task.json", ctx, step, loop) is True
     assert len(updates) == rows
