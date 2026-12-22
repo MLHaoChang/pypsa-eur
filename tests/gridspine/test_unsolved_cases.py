@@ -149,11 +149,27 @@ def test_no_smaller_transformers_are_bought_than_there_are():
     for loads, floor in (((3.0,), 0.0), ((3.0, 5000.0), 40.0)):
         got, _ = study(spec, *loads)
         assert got.sizing["unconverged_hours"].tolist() == [len(loads) - 1]
+        # a smaller size is recommended when every hour has a result, and not otherwise
+        (row,) = got.sizing.to_dict("records")
+        assert (row["recommended_unit_mva"] < 40.0) == (floor == 0.0) and row["adequate"] == (floor == 0.0)
         for margin in (0.0, 0.2):
             needs = I._needs(spec, got, library, F.SizingCriteria(margin=margin), [2030], by_id)
             cands = next(n for n in needs if n.kind == "transformer").candidates
             smallest = min(by_id[lid]["s_mva"]["value"] * n / 2 for c in cands for kind, lid, n in c.items)
             assert smallest >= floor and (smallest < 40.0) == (floor == 0.0)
+
+
+def test_two_units_in_place_of_three_carry_as_much_with_one_out():
+    spec = lopsided(40.0)
+    c = spec["campus"]["transformers"]
+    c["TR1"]["sn_mva"] = t(40.0)
+    c["TR3"] = {**c["TR2"]}
+    got, _ = study(spec, 3.0, 5000.0)
+    library = load_asset_library(None)
+    by_id = {r["id"]: r for rows in library.values() if isinstance(rows, list) for r in rows}
+    needs = I._needs(spec, got, library, F.SizingCriteria(margin=0.0), [2030], by_id)
+    groups = [c.items[0] for c in next(n for n in needs if n.kind == "transformer").candidates]
+    assert groups and all(by_id[lid]["s_mva"]["value"] * (n - 1) >= 80.0 for _, lid, n in groups)
 
 
 def test_only_a_campus_with_a_cable_has_one_that_is_not_judged():

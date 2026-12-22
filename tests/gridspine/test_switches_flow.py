@@ -454,7 +454,7 @@ def test_a_cut_hour_counts_and_fails_the_campus_voltage_and_nothing_else_passes(
             "No result in 1 of 2 hours. First one: period 2030, hour 1, intact. "
             "No supply: “PUMPS” at bus “PUMP_BOARD” has"
         )
-        assert "converge" not in detail
+        assert "converge" not in detail and "no solution" not in detail
     assert not sizing["adequate"].any() and set(sizing["unconverged_hours"]) == {0}
     assert (sizing["recommended_unit_mva"] >= sizing["unit_rating_mva"]).all()
     assert (
