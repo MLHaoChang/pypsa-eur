@@ -87,7 +87,7 @@ Up to 24 h for the whole chain (RUNTIME-24H-1), as its own job with progress, es
 
 ## Worked examples
 
-Calculated on 22 December, without load flow or grid checks: electricity with P0's simulation (`repro/example_sets_exact.py`), hydrogen with `repro/example_h2.py`. In brackets the 95 % range. The share of a transformer or feeder that alone supplies a critical load is taken at its exact expected value, so it no longer widens the range. That is right here, where nothing on offer stands behind it; with a battery or generator behind it the method changes (issue 01). Upper ends of figures below about 1 h/yr are probably too low (GK A2: few draws with a shortfall); no decision in the tables depends on them; `repro/example_sets.py` is the older script without that. Method figures, no design advice.
+Calculated on 22 December, without load flow or grid checks: electricity with P0's simulation (`repro/example_sets_exact.py`), hydrogen with `repro/example_h2.py`. In brackets the 95 % range. The share of a transformer or feeder that alone supplies a critical load is taken at its exact expected value, so it no longer widens the range. With a battery or generator behind it P0's code cuts the mean at 0, and the method changes (issue 01). The data centre's batteries do stand behind the transformer; its figures hold as method figures because they lie far from 0, where that cut does not act (GK A2). On the microgrid nothing stands behind the hospital feeder. Upper ends of figures below about 1 h/yr are probably too low (GK A2: few draws with a shortfall); no decision in the tables depends on them; `repro/example_sets.py` is the older script without that. Method figures, no design advice.
 
 ### Data centre, goal 3 h/yr
 
