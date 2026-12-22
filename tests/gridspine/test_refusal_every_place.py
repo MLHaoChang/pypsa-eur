@@ -208,7 +208,7 @@ def test_a_wrong_value_anywhere_in_an_asset_library_is_refused_by_name_in_a_shor
 
     def check(data):
         monkeypatch.setattr(
-            campus_assets, "load_yaml", lambda _text: data
+            campus_assets, "read_yaml", lambda _text: data
         )  # the value itself, not its text
         load_asset_library(path)
 
