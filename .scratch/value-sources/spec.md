@@ -232,7 +232,7 @@ On 3: a campus verdict at another power factor needs another load flow over the 
 
 ### LOAD-PF-1: open: 0.95 or 0.98, after the table
 
-The provisional 0.95 was withdrawn by the coordinator on 22 December, after GK GridSpine's point on the assumed limits. Nothing changes until the owner decides. They get: all nine templates at both values (verdicts, sizes, Mvar bought, cost), which limit was assumed, a column with a typed limit, and published ranges per load kind. The new load at a grid bus is its own PR. The conditions below hold for whichever value is chosen.
+The provisional 0.95 was withdrawn by the coordinator on 22 December, after GK GridSpine's point on the assumed limits. Nothing changes until the owner decides. They get: all nine templates at both values (verdicts, sizes, Mvar bought, cost), which limit was assumed, a column with a typed limit, and published ranges per load kind. The new load at a grid bus is its own PR. The table, the sources and the three choices are in `load-pf-table.md`. The conditions below hold for whichever value is chosen.
 
 It is the fallback, with a value per load that the user can change; never keyed to a template name.
 
