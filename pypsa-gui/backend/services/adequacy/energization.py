@@ -173,22 +173,22 @@ def schedule_rows(n, snapshots) -> None:
     in every hour with a value (E8-12). PyPSA's own limit, p_max_pu x size, stays beside it. The schedule is an
     import limit: a reverse flow is not limited by it, as on a fixed Link."""
     for link, members, e in scheduled_groups(n, snapshots):
-        limit_rows(n, e, {m: 1.0 for m in members}, n.model.variables["Link-p"], f"{ROW}-{link}")
-
-
-def limit_rows(n, e: pd.Series, weights: dict[str, float], var, name: str) -> None:
-    """Rows ``sum(weight x var) <= e`` over the Links of ``weights`` in ``var``, one per snapshot of ``e``."""
-    at = np.flatnonzero(pd.Index(var.indexes["snapshot"]).isin(e.index))
-    flow = var.sel(name=list(weights)).isel(snapshot=at)
-    w = xr.DataArray(list(weights.values()), dims=["name"], coords={"name": list(weights)})
-    limit = xr.DataArray(e.to_numpy(dtype=float), dims=["snapshot"], coords={"snapshot": flow.coords["snapshot"]})
-    n.model.add_constraints((flow * w).sum("name") <= limit, name=name)
+        var = n.model.variables["Link-p"]
+        # PyPSA leaves a Link out of service out of the model.
+        members = [m for m in members if m in var.indexes["name"]]
+        if not members:
+            continue
+        at = np.flatnonzero(pd.Index(var.indexes["snapshot"]).isin(e.index))
+        flow = var.sel(name=members).isel(snapshot=at)
+        limit = xr.DataArray(e.to_numpy(dtype=float), dims=["snapshot"], coords={"snapshot": flow.coords["snapshot"]})
+        n.model.add_constraints(flow.sum("name") <= limit, name=f"{ROW}-{link}")
 
 
 def add_schedule_duals(n) -> None:
     """Add the schedule rows' shadow prices of the solve just run to ``links_t.mu_upper``, so an hour the schedule
     limits reads as binding on a sized Link as it does on a fixed one, whose schedule is in PyPSA's own limit.
-    Before any rescale of the duals. No-op without rows or duals (a mixed-integer solve has none)."""
+    Before any rescale of the duals. No-op without rows or duals (a mixed-integer solve has none). Not for a run
+    solved in windows: only its last window's model is left, and a fixed Link has no price there either."""
     m = getattr(n, "model", None) if energized_links(n) else None
     if m is None:
         return

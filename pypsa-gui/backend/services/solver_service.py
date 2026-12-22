@@ -1483,7 +1483,7 @@ def run_simulation(
                             except _operational.OperationalWindowFailed as _wexc:
                                 _windows, _failed = None, _wexc
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _failed is not None:
                             phase(f"{_failed} [{_failed.kind}]")
                             status = _failed.window["status"]
@@ -1525,7 +1525,7 @@ def run_simulation(
                         finally:
                             _roll_logger.removeHandler(_roll_catcher)
                         _capture_extendable_p_nom_opt_to_frozen_store(network, phase)
-                        _rescale_results_for_objective(network, log_queue=log_queue)
+                        _rescale_results_for_objective(network, log_queue=log_queue, windowed=True)
                         if _roll_catcher.failures:
                             _fst, _fcond = _roll_catcher.failures[0]
                             phase(

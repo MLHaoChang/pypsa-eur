@@ -922,7 +922,7 @@ describe('leverNote — an import cap on a connection the solve sizes (E8-11)', 
 
   it('shows the solved size beside the cap, in the table and the CSV', () => {
     const o = { ...row, size_note: 'builds 30 MW' }
-    expect(leverNote(o)).toBe('meets; builds 30 MW')
+    expect(leverNote(o)).toBe('meets · builds 30 MW')
     expect(leverNote({ ...o, meets_target: null })).toBe('builds 30 MW')
     expect(note(o)).toBe('builds 30 MW')
     expect(note(row)).toBe('')

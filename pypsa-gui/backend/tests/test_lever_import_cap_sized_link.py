@@ -117,8 +117,9 @@ def test_the_reserve_margin_refusal_shows_on_the_cap():
     n.generators["mttr_hours"] = 24.0
     [o] = table(n, (40.0,), reserve_margin=0.1)
     assert o["status"] not in ("ok", "optimal")
-    assert o["refusal"].startswith(
-        "The reserve margin cannot credit supply behind an extendable grid import"
+    assert o["refusal"] == (
+        "the reserve margin counts only supply behind a connection of a fixed size, "
+        f"and the solve sizes {LINK}. Fix that size, or turn the reserve margin off"
     )
 
 

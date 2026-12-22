@@ -754,14 +754,15 @@ def _no_solution_is_a_failure(network: "pypsa.Network", status: str, condition: 
     return "warning", condition
 
 
-def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None) -> None:
+def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None, windowed: bool = False) -> None:
     """
     Reverse the LP-objective scaling on reported result fields.
 
     Called once per solve, right after `n.optimize(...)` returns (success
     OR failure — duals from a failed solve are usually empty, but the
     call is no-op safe). First adds a connection schedule's shadow prices
-    to `links_t.mu_upper` (`add_schedule_duals`). Multiplies every value the user reads back in
+    to `links_t.mu_upper` (`add_schedule_duals`), unless the run was solved
+    in windows (`windowed`). Multiplies every value the user reads back in
     EUR / €/MWh by ``1/scale`` so the GUI labels stay correct.
 
     Touches:
@@ -775,7 +776,8 @@ def _rescale_results_for_objective(network: "pypsa.Network", log_queue=None) -> 
 
     from services.adequacy.energization import add_schedule_duals
 
-    add_schedule_duals(network)  # before the rescale, so they get it too
+    if not windowed:
+        add_schedule_duals(network)  # before the rescale, so they get it too
 
     scale = getattr(network, "_pypsa_gui_objective_scale", 1.0)
     try:

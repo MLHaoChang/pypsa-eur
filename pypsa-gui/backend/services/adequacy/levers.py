@@ -188,11 +188,14 @@ def _solved_size_note(n, links: list[str], cap: float) -> str | None:
 
 def _margin_refusal(n, cfg, links: list[str]) -> str | None:
     """Why the reserve margin refuses the extendable import ``links``, or None."""
-    from services.solver.adequacy import import_link_extendable_message, reserve_margin_facts
+    from services.solver.adequacy import reserve_margin_facts
 
     facts = (reserve_margin_facts(n, cfg, n.snapshots) or {}) if links else {}
     named = facts.get("import_link_extendable")
-    return import_link_extendable_message(named) if named else None
+    if not named:
+        return None
+    return (f"the reserve margin counts only supply behind a connection of a fixed size, and the solve sizes "
+            f"{', '.join(named)}. Fix that size, or turn the reserve margin off")
 
 
 def apply_lever_scenario(

@@ -258,6 +258,28 @@ def test_the_shadow_price_of_a_link_built_in_steps_is_a_fixed_links():
     assert np.allclose(mu[True], mu[False])
 
 
+@pytest.mark.parametrize("fixed_sizes", ["off", "nameplate"])
+def test_a_run_solved_in_windows_reports_no_shadow_price_of_the_schedule(fixed_sizes):
+    """Only the last window's model is left: its prices beside zeros for the other hours would be wrong."""
+    n = network(np.tile([30.0, 45.0], 12), p_nom=100.0, p_nom_min=100.0)
+    solve(
+        n,
+        solve_strategy="rolling",
+        rolling_horizon=8,
+        rolling_overlap=2,
+        fixed_sizes=fixed_sizes,
+    )
+    mu = n.links_t.mu_upper
+    assert LINK not in mu.columns or (mu[LINK] == 0.0).all()
+
+
+def test_a_scheduled_link_out_of_service_does_not_stop_the_solve():
+    n = network(active=False)
+    n.add("Link", "second", bus0="grid", bus1="site", p_nom=5.0)
+    solve(n)
+    assert n.links_t.p0["second"].max() == pytest.approx(5.0)
+
+
 def test_the_island_study_solves_its_copies_with_the_rows():
     from services.solver import island as I
 
@@ -430,44 +452,80 @@ def test_the_island_check_holds_the_schedule_of_a_link_built_in_steps(monkeypatc
     assert _survival_peak(n, monkeypatch) == [pytest.approx(30.0)]
 
 
-#: Every place the app calls PyPSA's solve, and how a connection schedule reaches it. A new call belongs here, with a
-#: test above: ``energization.apply_energization`` for a fixed link and ``energization.wrap_lp`` for a sized one.
+#: Every function of the app that calls PyPSA's solve, with how often, and how a connection schedule reaches it. A new
+#: one belongs here, with a test above: ``energization.apply_energization`` for a fixed link and
+#: ``energization.wrap_lp`` for a sized one.
 SOLVES = {
-    "services/solver_service.py": 3,  # build_lp_chain: full, SCLOPF, rolling
-    "services/solver/myopic.py": 4,  # the same extra_fn, one call per period and its operational steps
-    "services/solver/operational.py": 1,  # the same extra_fn, one call per window
-    "services/solver/operational_gap.py": 1,  # the same keywords as the windows
-    "services/solver/process_uc.py": 1,  # wrap_lp on the window's copy
-    "services/solver/island.py": 1,  # wrap_lp in island_study
-    "services/adequacy/island_survival.py": 1,  # wrap_lp in survival
-    "services/adequacy/sizing_loop_runner.py": 1,  # build_lp_chain in _prepare
-    "project_templates/_build.py": 1,  # wrap_lp in _verify_feasible
+    (
+        "services/solver_service.py",
+        "run_simulation",
+    ): 3,  # build_lp_chain: full, SCLOPF, rolling
+    (
+        "services/solver/myopic.py",
+        "_run_myopic_foresight",
+    ): 4,  # the same extra_fn, per period and operational step
+    (
+        "services/solver/operational.py",
+        "run_windows",
+    ): 1,  # the same extra_fn, one call per window
+    (
+        "services/solver/operational_gap.py",
+        "reference",
+    ): 1,  # the same keywords as the windows
+    (
+        "services/solver/process_uc.py",
+        "_solve_window",
+    ): 1,  # wrap_lp on the window's copy
+    ("services/solver/island.py", "_default_solve"): 1,  # wrap_lp in island_study
+    ("services/adequacy/island_survival.py", "_solve"): 1,  # wrap_lp in survival
+    (
+        "services/adequacy/sizing_loop_runner.py",
+        "solve_once",
+    ): 1,  # build_lp_chain in _prepare
+    ("project_templates/_build.py", "_verify_feasible"): 1,  # wrap_lp in it
 }
 
 
-def test_every_solve_call_of_the_app_is_listed():
+def solve_sites(sources) -> dict:
+    """``{(file, function): solve references}``, each in its innermost function ("" outside one)."""
     import ast
-    import pathlib
 
-    root = pathlib.Path(__file__).resolve().parents[1]
-    solves = {
+    from tests.test_link_port_frames import solve_refs
+
+    names = {
         "optimize",
         "optimize_security_constrained",
         "optimize_with_rolling_horizon",
         "solve_model",
     }
     found = {}
-    for path in sorted(root.rglob("*.py")):
-        rel = path.relative_to(root)
-        if rel.parts[0] == "tests" or "node_modules" in rel.parts:
-            continue
-        calls = [
-            c
-            for c in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(c, ast.Call)
-            and isinstance(c.func, ast.Attribute)
-            and c.func.attr in solves
+    for rel, text in sources:
+        tree = ast.parse(text)
+        fns = [
+            f
+            for f in ast.walk(tree)
+            if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]
-        if calls:
-            found[rel.as_posix()] = len(calls)
-    assert found == SOLVES
+        # By line: ``n.optimize.optimize_security_constrained`` is one solve.
+        for line in {ref.lineno for ref in solve_refs(tree, names)}:
+            holders = [f for f in fns if f.lineno <= line <= f.end_lineno]
+            where = max(holders, key=lambda f: f.lineno).name if holders else ""
+            found[rel, where] = found.get((rel, where), 0) + 1
+    return found
+
+
+def test_every_solve_call_of_the_app_is_listed():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    paths = [p.relative_to(root) for p in sorted(root.rglob("*.py"))]
+    assert SOLVES == solve_sites(
+        (p.as_posix(), (root / p).read_text(encoding="utf-8"))
+        for p in paths
+        if p.parts[0] != "tests" and "node_modules" not in p.parts
+    )
+
+
+def test_the_list_sees_an_aliased_solve_and_the_function_it_sits_in():
+    planted = "def f(n):\n    def g():\n        opt = n.optimize\n        opt()\n    getattr(n, 'optimize')()\n"
+    assert solve_sites([("x.py", planted)]) == {("x.py", "g"): 1, ("x.py", "f"): 1}

@@ -736,7 +736,7 @@ const NOT_PERMITTED = 'the pack does not permit this plan'
 export function leverNote(o: EhLeverOption): string {
   if (o.refusal) return `Not solved: ${o.refusal.replace(/\.$/, '')}.`
   const verdict = leverVerdict(o)
-  return o.size_note ? [verdict, o.size_note].filter(Boolean).join('; ') : verdict
+  return o.size_note ? [verdict, o.size_note].filter(Boolean).join(' · ') : verdict
 }
 
 function leverVerdict(o: EhLeverOption): string {
