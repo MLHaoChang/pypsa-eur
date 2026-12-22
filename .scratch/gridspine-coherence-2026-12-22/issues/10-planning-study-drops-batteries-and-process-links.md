@@ -18,9 +18,9 @@ Related: 23, 26
 
 Refuse by name an element that injects or draws power and has no row, and check generation against load per hour. Mapping them to injections is a later slice.
 
-- [ ] Each case is refused, naming the elements
-- [ ] The plain IEEE 39-bus study is unchanged
-- [ ] An hour whose imbalance exceeds losses is refused, naming the hour and MW
+- [x] Each case is refused, naming the elements
+- [x] The plain IEEE 39-bus study is unchanged
+- [x] An hour whose imbalance exceeds losses is refused, naming the hour and MW
 
 ## Files
 
@@ -55,14 +55,14 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 - 8: losses come from PyPSA's `loss` series of Lines and Transformers, not from `p0 + p1`. PyPSA 1.1.2 charges the losses of Transformers but writes only those of Lines into `p0`/`p1`, so the 39-bus template solved with losses showed a false gap of about 8.5 MW. The bus injections (`buses_t.p`), used at first, are generation minus load and closed every gap.
 - a: the record is also kept beside the tables, in `dispatch_balance.json` with both files' digests. A study that reuses its own directory has already lost its manifest by then.
 - b: client tables already have a balance check (`producers/external._check_balance`, which records `max_imbalance_mw`), so no follow-up was filed.
-- c: issue 26.
+- c: issue 30.
 
 **2026-12-22 · Builder, faults an independent review found, fixed.** `repro/10/t4_app_solves.py` solves each case through the app.
 
 - The balance check was circular (see 8), and passed a switched-off unit's or load's old power. Every solved series is now read as 0 where the element is not in service.
 - A battery or link switched off and solved again was refused, for the same reason.
 - A project with load growth over several periods was refused with untrue causes. The study now takes the demand that was solved.
-- A reuse of a reuse, and a generated run that ended before its manifest, were told that batteries may be missing. The chain is now followed to its first run.
+- A reuse of a reuse, and a generated run that ended before its manifest, were told that batteries may be missing. (The chain was then followed to its first run; see the next entry.)
 
 **2026-12-22 · GridSpine gatekeeper, on the demand that was solved.** Option B of three, with conditions:
 
@@ -75,3 +75,12 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/` o
 > If a lossy solve comes back without [the loss tables], the balance reads "not checked", never closed. After an AC power flow, show that the check still reads the optimisation's figures, or refuse.
 
 The tolerance in 2 is 0.001 MW per load and hour (`DEMAND_TOL_MW`).
+
+**2026-12-22 · Builder, faults the second pass and the security review found, fixed.**
+
+- A reuse did not notice that the project behind it was edited. The balance record now holds the digest of the project's file, and a reuse takes it over. The app finds the project through the stored `config.json` of the studies in the chain, and the status and the run compare the two. "Changed" reads `stale`; a project that cannot be found reads `unknown`. Both have a note.
+- Nothing that a manifest names is opened, because a project bundle brings its own manifest. So a reuse of a reuse made before the balance record is no longer followed to its first run: it says "Not checked".
+- A run made before the balance record says so itself. When the dispatch stage refuses, the tables of an earlier run of the same inputs go too.
+- `from_dispatch` is fingerprinted with the source's balance record. A run recorded before that reads as having seen no record: `stale` once its source has one, else unchanged.
+- A link between two grid buses that is out of service but still has saved power is listed as not checked: the balance cannot see it. For a battery the balance settles it, so it keeps the plain note.
+- A record of another shape, too large or too deep counts as no record. The lists name five elements and count the rest.

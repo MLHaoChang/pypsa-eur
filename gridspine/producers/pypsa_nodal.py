@@ -545,16 +545,22 @@ def run_uc_rolling(
     return n
 
 
-def _solved(n: pypsa.Network, component: str, attr: str) -> pd.DataFrame:
-    """A solved series for every element and snapshot; 0 where the element is not
-    in service. PyPSA writes only the elements a solve had, so one switched off
-    since an earlier solve still carries that solve's values. An element without
-    a column, and a series that was emptied, read as 0; a NaN stays."""
+def _saved(n: pypsa.Network, component: str, attr: str) -> pd.DataFrame:
+    """A solved series as the file has it, for every element and snapshot. An
+    element without a column, and a series that was emptied, read as 0; a NaN
+    stays."""
     c = n.c[component]
     p = c.dynamic.get(attr, pd.DataFrame())
     if p.empty:
         p = pd.DataFrame(0.0, index=n.snapshots, columns=c.static.index)
-    return p.reindex(columns=c.static.index, fill_value=0.0).where(c.get_activity_mask(), 0.0)
+    return p.reindex(columns=c.static.index, fill_value=0.0)
+
+
+def _solved(n: pypsa.Network, component: str, attr: str) -> pd.DataFrame:
+    """`_saved`, and 0 where the element is not in service. PyPSA writes only the
+    elements a solve had, so one switched off since an earlier solve still
+    carries that solve's values."""
+    return _saved(n, component, attr).where(n.c[component].get_activity_mask(), 0.0)
 
 
 def to_dispatch_table(n: pypsa.Network) -> pd.DataFrame:
@@ -676,7 +682,9 @@ def _unmapped_elements(n: pypsa.Network, net) -> list:
     `mw` is the solved injection per grid bus, bus-side, so efficiency is
     already in it: +p of a StorageUnit or Store, -p_i at port i of a Link. A
     saved network keeps no column for an all-zero series, so zero here means
-    "no solved power" and cannot be told from "added after the solve".
+    "no solved power" and cannot be told from "added after the solve". `left`
+    is the same for the hours the element is not in service: what a solve
+    before that left in the file.
     """
     on_grid = _ac_grid(n, net)
     found = []
@@ -687,19 +695,20 @@ def _unmapped_elements(n: pypsa.Network, net) -> list:
             terminals = [(f"bus{i}", f"p{i}", -1.0) for i in ports]
         else:
             terminals = [("bus", "p", 1.0)]
-        solved = {p_attr: _solved(n, component, p_attr) for _, p_attr, _ in terminals}
+        solved = {p_attr: _saved(n, component, p_attr) for _, p_attr, _ in terminals}
         for name, rec in static.iterrows():
-            mw = {}
+            mw, left = {}, {}
             for bus_attr, p_attr, direction in terminals:
                 bus = rec[bus_attr]
                 if bus not in on_grid:
                     continue
                 p = direction * float(rec.get("sign", 1.0)) * solved[p_attr][name]
-                mw[bus] = mw.get(bus, 0.0) + p
+                mw[bus] = mw.get(bus, 0.0) + p.where(in_service[name], 0.0)
+                left[bus] = left.get(bus, 0.0) + p.mask(in_service[name], 0.0)
             if mw:
                 built = rec[f"{size_attr}_opt" if rec[f"{size_attr}_extendable"] else size_attr]
                 found.append({
-                    "name": str(name), "label": f"{kind} “{name}”", "mw": mw,
+                    "name": str(name), "label": f"{kind} “{name}”", "mw": mw, "left": left,
                     "size": float(built), "unit": unit, "active": bool(rec["active"]),
                     "in_service": bool(in_service[name].any()),
                 })
@@ -738,11 +747,43 @@ def _refuse_unmapped(n: pypsa.Network, elements: list) -> None:
     raise refusal
 
 
-def _left_out(elements: list) -> list:
-    """One sentence per element that `_refuse_unmapped` let pass."""
-    notes = []
+def _solve_unknown(e: dict, balance: dict) -> float:
+    """MW saved for an element while it is out of service, when that may have
+    been part of the saved solve; else 0.
+
+    The balance settles it for an element that would have left a gap: the tables
+    balance without it, so the project was solved again since. A link between
+    two grid buses leaves none.
+    """
+    left = [np.nan_to_num(mw.to_numpy(dtype=float)) for mw in e["left"].values()]
+    largest = max(float(np.abs(mw).max(initial=0.0)) for mw in left)
+    settled = balance["checked"] and np.abs(np.sum(left, axis=0)).max(initial=0.0) > BALANCE_TOL_MW
+    return 0.0 if settled or largest <= UNMAPPED_TOL_MW else largest
+
+
+def _first_few(sentences: list, more: str) -> list:
+    """The first `NAMED_AT_MOST` sentences and one that counts the rest."""
+    rest = len(sentences) - NAMED_AT_MOST
+    return sentences if rest <= 0 else [*sentences[:NAMED_AT_MOST], more.format(rest)]
+
+
+def _left_out(elements: list, balance: dict) -> tuple:
+    """`(notes, unchecked)` for the elements that `_refuse_unmapped` let pass."""
+    notes, unchecked = [], []
     for e in elements:
         where = f"{e['label']} on {' and '.join(e['mw'])}"
+        if left := _solve_unknown(e, balance):
+            state = (
+                "switched off in the project" if not e["active"]
+                else "outside its build year and lifetime in at least one period"
+            )
+            unchecked.append(
+                f"Not checked: {where} is {state}, but the saved project still has up to {left:.1f} MW "
+                "through it then. The study cannot tell whether the project was solved again since. If it was "
+                "not, solve it, save it and run the study again."
+            )
+            if not e["in_service"]:
+                continue
         if not e["active"]:
             notes.append(f"{where} is switched off in the project, so it has no part in the study.")
         elif not e["in_service"]:
@@ -759,7 +800,10 @@ def _left_out(elements: list) -> list:
                 f"{where} ({e['size']:g} {e['unit']}) {power} in the saved project. The "
                 "study leaves out its fault contribution and its outage."
             )
-    return notes
+    return (
+        _first_few(notes, "The study leaves out {} more storage units, stores or links for reasons like these."),
+        _first_few(unchecked, "Not checked: {} more storage units, stores or links, for the same reason."),
+    )
 
 
 def _sentence_case(text: str) -> str:
@@ -831,12 +875,12 @@ def _solved_demand(n: pypsa.Network) -> tuple:
         )
         refusal.element_ids = [str(c) for c in solved.columns[bad.any()]]
         raise refusal
-    return solved, [
+    return solved, _first_few([
         f"{_sentence_case(_load_names(n, names))} in period {period}: the project was solved with {ratio} times the "
         "stated demand. That is load growth, or a uniform change made after the solve. The saved "
         "file cannot tell them apart. The study uses the demand the project was solved with."
         for (period, ratio), names in grown.items()
-    ]
+    ], "{} more groups of loads were solved with another multiple of their stated demand.")
 
 
 def _grid_losses(n: pypsa.Network, net) -> tuple:
@@ -970,7 +1014,7 @@ def tables_from_network(n: pypsa.Network, net, registry):
     demand, notes = _solved_demand(n)
     dispatch, loads = to_dispatch_table(n), to_loads_table(n, net, demand)
     balance = check_balance(n, net, dispatch, loads)
-    unchecked = []
+    left_out, unchecked = _left_out(elements, balance)
     if not balance["checked"]:
         unchecked.append(
             "Not checked: the project was solved with grid losses, and the saved file does not hold them, so the "
@@ -981,6 +1025,6 @@ def tables_from_network(n: pypsa.Network, net, registry):
     return dispatch, loads, {
         "commitment": _commitment_note(n),
         "balance": balance,
-        "notes": _left_out(elements) + notes,
+        "notes": left_out + notes,
         "unchecked": unchecked,
     }

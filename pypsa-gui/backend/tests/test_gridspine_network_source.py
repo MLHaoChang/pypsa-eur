@@ -182,6 +182,47 @@ def test_the_study_runs_from_the_projects_network_and_the_source_is_exclusive(us
     assert out["from_network"] is None and out["from_dispatch"] is None
 
 
+def _study_of(db, user, name, source):
+    gs.create_study(db, user, name, config={"k": 1, "screen": False})
+    row = db.query(Project).filter(Project.name == name).one()
+    gs.set_dispatch_source(db, row, source, user=user)
+    assert gs.run_pipeline(db, row, queued=False)["status"] == "completed"
+    return row
+
+
+def test_a_reused_dispatch_says_when_its_project_was_edited(user_and_db, study, solved):
+    """The project is found through the studies' own configs, also behind a reuse
+    of a reuse, and also when this run's manifest says otherwise."""
+    from gridspine.drivers.year_study import PROJECT_NOTES
+
+    db, user = user_and_db
+    first = _study_of(db, user, "First", {"from_project": "Solved 39"})
+    second = _study_of(db, user, "Second", {"from_dispatch": str(gs.run_dir(first))})
+    third = _study_of(db, user, "Third", {"from_dispatch": str(gs.run_dir(second))})
+
+    def said(row):
+        st = gs.get_stage_status(row)
+        return st["freshness"], st["source_unchecked"]
+
+    assert [said(row) for row in (first, second, third)] == [("current", [])] * 3
+    with open(_nc(solved), "ab") as network:
+        network.write(b"saved again")
+    changed = ("stale", [PROJECT_NOTES["changed"]])
+    assert [said(row) for row in (first, second, third)] == [("stale", []), changed, changed]
+    # run again from the same old dispatch, it still says so
+    assert gs.run_pipeline(db, second, queued=False)["source_unchecked"] == changed[1]
+    assert said(second) == changed
+    # the reuse of it has not taken that note over yet
+    assert said(third) == changed
+    # the study that read the project reads something else now: nothing to compare with
+    gs.set_dispatch_source(db, first, "generate", user=user)
+    assert said(second) == ("unknown", changed[1])
+    assert said(third) == ("stale", [PROJECT_NOTES["unknown"]])
+    # a study that names its own run comes to an end too
+    gs.update_config(first, {"from_dispatch": str(gs.run_dir(first))}, db=db, user=user)
+    assert said(second) == ("unknown", changed[1])
+
+
 def test_demand_the_solve_did_not_serve_is_refused_with_both_causes_named(user_and_db, study, solved):
     """Load shedding as the app solves it: priced generators at the loads, taken
     out again before the network is saved, so the tables miss their power."""

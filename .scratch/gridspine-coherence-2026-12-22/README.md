@@ -30,7 +30,7 @@ Relayed by the coordinator.
 
 ## Ranked gaps
 
-Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23, 24 and 26 are new capability, so their place is not a ranking.
+Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for a plan or for someone to take them. 23, 24 and 30 are new capability, so their place is not a ranking.
 
 | # | Gap | Size | Status |
 |---|---|---|---|
@@ -58,7 +58,7 @@ Ranked by user impact. "Ready" issues can be built; "needs-triage" ones wait for
 | 22 | [Island checks take minutes for a day and do not finish for a week](issues/22-island-checks-do-not-scale-to-a-week.md) | M | needs-triage |
 | 23 | [The planning study accepts a real project's grid](issues/23-planning-study-accepts-a-real-grid.md) | L | needs-triage |
 | 24 | [Grid findings return to the expansion plan](issues/24-grid-findings-return-to-the-expansion-plan.md) | L | needs-triage |
-| 26 | [The planning study carries batteries and process links](issues/26-planning-study-carries-batteries-and-links.md) | L | needs-triage |
+| 30 | [The planning study carries batteries and process links](issues/30-planning-study-carries-batteries-and-links.md) | L | needs-triage |
 
 **Build order.** 01 first, since 08 and part of 16 depend on it. Then 02 with 03, 10 with 11, 09, 12 with 19, 13 and 15. 06, 07 and 14 wait for open PRs #3038 and #3039, which change the same packs. 04 is ready; its callers in DC 27 and DC 32 need coordinating. 05 is with another session.
 

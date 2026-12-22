@@ -129,4 +129,30 @@ with TestClient(app) as c:
         except Exception as e:
             print("SRC", cand, getattr(e, "detail", e))
     gs.run_pipeline(db, row, queued=False)
-    print("NOTES", gs.get_stage_status(row)["source_notes"])
+    print("NOTES", gs.get_stage_status(row)["source_unchecked"])
+    # a reuse whose project was solved and saved again
+    n = base()
+    row = project("Edited site", n)
+    first = study("Study edited site", "Edited site")
+    s = gs.create_study(
+        db,
+        user,
+        "Study of an old dispatch",
+        config={"hours": 24, "k": 1, "window": 24, "overlap": 0, "screen": False},
+    )
+    second = db.get(Project, uuid.UUID(s["id"]))
+    gs.set_dispatch_source(
+        db, second, {"from_dispatch": str(gs.run_dir(first))}, user=user
+    )
+    gs.run_pipeline(db, second, queued=False)
+    n.add(
+        "StorageUnit",
+        "Battery North",
+        bus="BUS_16",
+        p_nom=800,
+        max_hours=4,
+        state_of_charge_initial=3200,
+    )
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    n.export_to_netcdf(str(pr.project_dir(row) / "network.nc"))
+    print("NOTES", gs.get_stage_status(second)["source_unchecked"])

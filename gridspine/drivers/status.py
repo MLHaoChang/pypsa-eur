@@ -28,10 +28,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from gridspine.drivers.freshness import BALANCE_JSON
 from gridspine.drivers.freshness import compare as _compare_inputs
+from gridspine.drivers.freshness import project_now, project_of, read_balance, read_record, said_of_dispatch
 from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
-from gridspine.drivers.year_study import REASON_SEP, STAGES
+from gridspine.drivers.year_study import REASON_SEP, STAGES, with_project_note
 from gridspine.schema.contracts import ContractError
 
 #: A live record whose `updated_at` is older than this belongs to a dead run.
@@ -63,9 +63,10 @@ def _manifest(outdir: Path) -> dict:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _n_selected(outdir: Path):
@@ -129,25 +130,43 @@ def _live_record(outdir: Path) -> dict:
         return {}
 
 
-def _source_notes(outdir, manifest: dict) -> dict:
-    """What is said about the dispatch. From the manifest; for a run that has none yet, or failed before it, from
-    the record the dispatch stage left beside its tables."""
+#: Said of a run whose tables have no balance record and may come from a project.
+OLD_RUN_NOTE = (
+    "Not checked: this run was made before the study checked for batteries, stores and process links, "
+    "so some may be missing from it. Run {again} to check it."
+)
+
+
+def _source_notes(outdir: Path, manifest: dict, project_file) -> tuple:
+    """`(notes, project)`: what is said about the dispatch, and for a reuse how its project is now
+    (`freshness.project_now`).
+
+    From the manifest; for a run that has none yet, or failed before it, from the record the dispatch stage left
+    beside its tables. A run made before there was one says so itself, unless no project fed it.
+    """
     source = manifest.get("dispatch_source")
-    if not manifest:
-        try:
-            source = json.loads((Path(outdir) / BALANCE_JSON).read_text())
-        except (OSError, ValueError):
-            pass
-    source = source or {}
+    if manifest:
+        reuse = isinstance(source, dict) and "path" in source
+    else:
+        reuse = "from_dispatch" in (read_record(outdir)[0] or {}).get("sources", {})
+    said = said_of_dispatch(source) or read_balance(outdir)
+    if said is None:
+        has_tables = (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file()
+        project = project_of(outdir) if has_tables else {}
+        again = "the source study again, then this one," if reuse else "the study again"
+        said = {"notes": [], "unchecked": [] if project == {} else [OLD_RUN_NOTE.format(again=again)]}
+    else:
+        project = said["project"]
+    now = project_now(project, project_file) if reuse else "same"
     return {
         # What it leaves out of, or changes from, its source.
-        "source_notes": list(source.get("notes", [])),
+        "source_notes": said["notes"],
         # What could not be checked about it.
-        "source_unchecked": list(source.get("unchecked", [])),
-    }
+        "source_unchecked": with_project_note(said["unchecked"], project, now),
+    }, now
 
 
-def stage_status(outdir, inputs: dict | None = None) -> dict:
+def stage_status(outdir, inputs: dict | None = None, project_file=None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 
     Returns ``{"status", "resumable", "error", "selected_hours",
@@ -161,6 +180,10 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     started, and `freshness_reason` for an unknown
     (`drivers.freshness.compare`); `status` stays the run's own. A stale run is not
     `resumable`: resuming would reuse a dispatch computed from the old inputs.
+
+    `project_file` is the project behind a reused dispatch, as the caller knows
+    it. When it is not the one the dispatch was solved in, or cannot be
+    compared, the notes say so and the run is not `current`.
     """
     outdir = Path(outdir)
     manifest = _manifest(outdir)
@@ -243,6 +266,13 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
         status = "not started"
 
     freshness = _compare_inputs(outdir, inputs) if inputs is not None else None
+    source_notes, project = _source_notes(outdir, manifest, project_file)
+    if freshness is not None and freshness[0] == "current" and project != "same":
+        # The tables it took over are unchanged, but not the project they came from.
+        freshness = (
+            ("stale", ["from_dispatch"], None) if project == "changed"
+            else ("unknown", [], "the project behind the dispatch cannot be compared")
+        )
     resumable = (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file()
     out = {
         "status": status,
@@ -253,7 +283,7 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
         "converged_hours": [int(h) for h in manifest.get("converged_hours", [])],
         "bundles": {str(h): p.name for h, p in _bundles(outdir).items()},
         "stages": stages,
-        **_source_notes(outdir, manifest),
+        **source_notes,
         # Spec stage 6 (increment 6): per bundle hour, whether the engineer's
         # PowerFactory export has been read back and how it did — the short
         # form; `drivers.readback.readback_status` has the whole summary.

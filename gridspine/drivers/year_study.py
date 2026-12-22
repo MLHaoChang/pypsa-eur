@@ -34,7 +34,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from gridspine.drivers.freshness import BALANCE_JSON, read_record
+from gridspine.drivers.freshness import BALANCE_JSON, SUPERSEDED_ARTIFACTS, project_now, project_of, read_balance, same_dir
 from gridspine.drivers.planning import CASE39_F_HZ
 from gridspine.drivers.planning import LEDGER as PLANNING_LEDGER
 from gridspine.drivers.progress import NULL_PROGRESS
@@ -262,7 +262,7 @@ def dispatch_year(outdir, hours: int = 8760, window: int = 168, overlap: int = 2
             on_start=lambda total: progress.begin("dispatch", total),
         ))
         dispatch.to_csv(outdir / "dispatch.csv", index=False)
-        _write_balance(outdir, _table_gap(dispatch, loads), [], [])
+        _write_balance(outdir, _table_gap(dispatch, loads), [], [], {})
         return net, registry, dispatch, loads
     except Exception as exc:
         StageError(stage=stage, element_ids=[], cause=repr(exc)).write(outdir)
@@ -281,60 +281,53 @@ def _table_gap(dispatch, loads) -> dict:
     return {"checked": False, "largest_gap_mw": round(float(gap[hour]), 6), "hour": hour}
 
 
-def _write_balance(outdir: Path, balance: dict, notes: list, unchecked: list) -> dict:
+def _write_balance(outdir: Path, balance: dict, notes: list, unchecked: list, project) -> dict:
+    said = {"balance": balance, "notes": notes, "unchecked": unchecked, "project": project}
     record = {
-        "balance": balance,
-        "notes": notes,
-        "unchecked": unchecked,
+        **said,
         "dispatch_sha256": _sha256(outdir / "dispatch.csv"),
         "loads_sha256": _sha256(outdir / "loads.csv"),
     }
     (outdir / BALANCE_JSON).write_text(json.dumps(record, indent=2))
-    return {"balance": balance, "notes": notes, "unchecked": unchecked}
+    return said
 
 
-def _no_project_fed(src: Path) -> bool:
-    """Whether the tables in `src` were generated here or are a client's own, so
-    that no project had anything to lose on the way. False when that is unknown.
+#: What the status and a reuse say when the project behind a dispatch is not the
+#: one that was solved for it (`freshness.project_now`).
+PROJECT_NOTES = {
+    "changed": (
+        "Not checked: the project was saved again after this dispatch was made, or the source study now "
+        "reads another project, so the dispatch may no longer match. Run the source study again, then this one."
+    ),
+    "unknown": (
+        "Not checked: the study cannot tell whether the project was changed after this dispatch was made, "
+        "because it no longer finds the project the dispatch comes from. To be sure, study the project itself."
+    ),
+}
 
-    A reuse names the run it took its tables from, and that run is asked, as
-    long as it still holds the same tables. A run that ended before its manifest
-    has the record of its inputs.
-    """
-    seen = set()
-    try:
-        tables = [_sha256(src / name) for name in ("dispatch.csv", "loads.csv")]
-        while (src := src.resolve()) not in seen:
-            seen.add(src)
-            if [_sha256(src / name) for name in ("dispatch.csv", "loads.csv")] != tables:
-                return False
-            if not (src / "manifest.json").is_file():
-                record, _ = read_record(src)
-                return record is not None and not {"from_network", "from_dispatch"} & set(record["sources"])
-            source = json.loads((src / "manifest.json").read_text())["dispatch_source"]
-            if source is None or "external" in source:
-                return True
-            src = Path(source["path"])
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return False
+
+def with_project_note(unchecked: list, project, now: str) -> list:
+    """`unchecked` with the note for `now` (`project_now`) first. A dispatch whose
+    project is not known at all has the note of a run without a record already."""
+    note = None if project is None else PROJECT_NOTES.get(now)
+    if note is None or note in unchecked or PROJECT_NOTES["changed"] in unchecked:
+        return unchecked
+    return [note, *(said for said in unchecked if said not in PROJECT_NOTES.values())]
 
 
 def _source_balance(src: Path, dispatch, loads) -> tuple:
-    """`(balance, notes, unchecked)` of the run whose tables are being reused.
+    """`(balance, notes, unchecked, project)` of the run whose tables are being reused.
 
     From its record; else, for a run made before the record existed, from where
-    its dispatch came from (`_no_project_fed`).
+    its dispatch came from (`freshness.project_of`).
     """
-    try:
-        record = json.loads((src / BALANCE_JSON).read_text())
-        if all(record[f"{t}_sha256"] == _sha256(src / f"{t}.csv") for t in ("dispatch", "loads")):
-            return dict(record["balance"]), list(record["notes"]), list(record["unchecked"])
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    record = read_balance(src)
+    if record is not None:
+        return record["balance"], record["notes"], record["unchecked"], record["project"]
+    project = project_of(src)
     gap = _table_gap(dispatch, loads)
-    if _no_project_fed(src):
-        return gap, [], []
+    if project == {}:
+        return gap, [], [], project
     mw = gap["largest_gap_mw"]
     meaning = (
         "above load, which may be grid losses, or power that a missing element drew"
@@ -346,7 +339,7 @@ def _source_balance(src: Path, dispatch, loads) -> tuple:
         "before the study checked for batteries, stores and process links, so some may be "
         f"missing from it. At hour {gap['hour']}, where the two differ most, generation is {abs(mw):.1f} MW "
         f"{meaning}. Run the source study again to check it."
-    ]
+    ], project
 
 
 def resume_from_dispatch(
@@ -359,6 +352,7 @@ def resume_from_dispatch(
     progress=NULL_PROGRESS,
     config_json: dict = None,
     templates_overlay=None,
+    project_file=None,
 ) -> StudyResult:
     """Follow-ups F3: stages ranking to handoff from another run's `dispatch.csv`
     and `loads.csv`, without re-solving the unit commitment (~2 h for a year
@@ -369,6 +363,9 @@ def resume_from_dispatch(
     source directory and both files' sha256, so a bundle made here is traceable
     to the solve it came from. `window`/`overlap` are None in the manifest —
     they belong to the solve, which did not happen here.
+
+    `project_file` is the project the source run reads, as the caller knows it
+    (`freshness.project_now`): a project changed since then gets a note.
     """
     src = Path(src)
     outdir = Path(outdir)
@@ -386,7 +383,9 @@ def resume_from_dispatch(
                 f"resume_from_dispatch: dispatch covers {len(d_hours)} hours, loads {len(l_hours)}; "
                 f"they must be the same hours ({sorted(d_hours ^ l_hours)[:5]} differ)"
             )
-        balance, notes, unchecked = _source_balance(src, dispatch, loads)
+        balance, notes, unchecked, project = _source_balance(src, dispatch, loads)
+        unchecked = with_project_note(unchecked, project, project_now(project, project_file))
+        said = {"balance": balance, "notes": notes, "unchecked": unchecked, "project": project}
         for name in ("dispatch.csv", "loads.csv"):
             (outdir / name).write_bytes((src / name).read_bytes())
         dispatch_source = {
@@ -394,7 +393,8 @@ def resume_from_dispatch(
             "dispatch_sha256": _sha256(src / "dispatch.csv"),
             "loads_sha256": _sha256(src / "loads.csv"),
             "hours": len(d_hours),
-            **_write_balance(outdir, balance, notes, unchecked),
+            # A run reading its own directory leaves the record: it is its input.
+            **(said if same_dir(src, outdir) else _write_balance(outdir, **said)),
         }
         net = load_case39_res()
         registry = registry_from_net(net)
@@ -438,13 +438,21 @@ def dispatch_from_network(src, outdir, *, progress=NULL_PROGRESS):
             "network_sha256": _sha256(src),
             "hours": int(pd.Series(dispatch["hour"]).nunique()),
             "commitment": record["commitment"],
-            **_write_balance(outdir, record["balance"], record["notes"], record["unchecked"]),
+            **_write_balance(
+                outdir, record["balance"], record["notes"], record["unchecked"],
+                {"network_sha256": _sha256(src)},
+            ),
         }
         progress.tick("dispatch", 1, 1)
         return net, registry, dispatch, loads, dispatch_source
     except Exception as exc:
         # A refusal is a sentence for the user; anything else keeps its type.
         cause = str(exc) if isinstance(exc, ContractError) else repr(exc)
+        if isinstance(exc, ContractError):
+            # An earlier run of the same inputs may have left tables that are now
+            # refused (`begin_run` keeps them): nobody may resume from those.
+            for name in SUPERSEDED_ARTIFACTS:
+                (outdir / name).unlink(missing_ok=True)
         StageError(stage=stage, element_ids=getattr(exc, "element_ids", []), cause=cause).write(outdir)
         raise
 
@@ -544,7 +552,7 @@ def dispatch_from_external(dispatch_src, loads_src, outdir, *, progress=NULL_PRO
             load_buses=_demand_buses(net),
         )
         _write_stage_tables(outdir, loads, dispatch)
-        _write_balance(outdir, _table_gap(dispatch, loads), [], [])
+        _write_balance(outdir, _table_gap(dispatch, loads), [], [], {})
         progress.tick("dispatch", 1, 1)
         return net, registry, dispatch, loads, dispatch_source
     except Exception as exc:

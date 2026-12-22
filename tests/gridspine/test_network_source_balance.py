@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -19,10 +20,23 @@ import pandas as pd
 import pypsa
 import pytest
 
-from gridspine.drivers.freshness import RECORD_VERSION
+from gridspine.drivers.freshness import (
+    BALANCE_JSON,
+    RECORD_VERSION,
+    SUPERSEDED_ARTIFACTS,
+    read_balance,
+    run_inputs,
+    said_of_dispatch,
+    write_record,
+)
 from gridspine.drivers.status import stage_status
 from gridspine.drivers.study import StudyConfig, run_study
-from gridspine.drivers.year_study import res_cf_for, year_load_shape
+from gridspine.drivers.year_study import (
+    PROJECT_NOTES,
+    res_cf_for,
+    with_project_note,
+    year_load_shape,
+)
 from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
 from gridspine.producers.pypsa_nodal import (
     check_balance,
@@ -433,6 +447,61 @@ def test_an_element_switched_off_and_solved_again_is_no_refusal(
     assert f"“{name}” on {BUS} is switched off in the project" in note
 
 
+def _tie(n):
+    """A link whose two ends are on the grid, made to carry its 200 MW."""
+    n.add("Link", "TIE", bus0=BUS, bus1="BUS_01", p_nom=200, p_min_pu=1.0)
+
+
+def _tie_off(n):
+    n.links.loc["TIE", "active"] = False
+
+
+def test_a_link_between_grid_buses_switched_off_after_the_solve_is_not_vouched_for(
+    grid, solve
+):
+    record = _tables(solve(_tie, after=_tie_off), grid)[2]
+    assert record["balance"]["checked"] is True and record["notes"] == []
+    (note,) = record["unchecked"]
+    assert note.startswith(
+        "Not checked: Link “TIE” on BUS_16 and BUS_01 is switched off"
+    )
+    assert "up to 200.0 MW" in note and "cannot tell" in note
+
+
+@pytest.mark.parametrize("mw, said", [(0.099, False), (0.101, True)])
+def test_the_tolerance_of_power_left_behind_holds_on_both_sides(mw, said, grid, solve):
+    n = load_solved_network(solve(_tie, after=_tie_off))
+    n.links_t.p0["TIE"], n.links_t.p1["TIE"] = mw, -mw
+    record = tables_from_network(n, *grid)[2]
+    assert bool(record["unchecked"]) is said and bool(record["notes"]) is not said
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_power_left_behind_by_a_battery_is_settled_by_the_balance(known, grid, lossy):
+    n = lossy
+    n.add("StorageUnit", "OLD", bus=BUS, p_nom=800, active=False)
+    n.storage_units_t.p["OLD"] = 700.0
+    if not known:  # the file does not hold the losses: nothing settles it
+        n.lines_t.loss = n.lines_t.loss.iloc[:, :0]
+        n.transformers_t.loss = n.transformers_t.loss.iloc[:, :0]
+    record = tables_from_network(n, *grid)[2]
+    assert record["balance"]["checked"] is known
+    assert any("“OLD”" in u for u in record["unchecked"]) is not known
+    assert any("“OLD”" in u for u in record["notes"]) is known
+
+
+def test_power_left_behind_outside_the_lifetime_is_named_too(grid, grown):
+    n = grown
+    _tie(n)
+    n.links.loc["TIE", ["build_year", "lifetime"]] = 2035, 100
+    n.links_t.p0["TIE"], n.links_t.p1["TIE"] = 0.0, 0.0
+    first = n.snapshots.get_level_values("period") == n.investment_periods[0]
+    n.links_t.p0.loc[first, "TIE"], n.links_t.p1.loc[first, "TIE"] = 200.0, -200.0
+    record = tables_from_network(n, *grid)[2]
+    assert any("“TIE”" in u and "at least one period" in u for u in record["unchecked"])
+    assert any("“TIE”" in u and "has no solved power" in u for u in record["notes"])
+
+
 # ---------------------------------------------------------------------------
 # the demand a project was solved with
 # ---------------------------------------------------------------------------
@@ -638,8 +707,9 @@ def test_quiet_elements_leave_the_tables_alone_and_are_named(grid, solve, plain)
 # ---------------------------------------------------------------------------
 
 
-def _study(out, **source):
-    run_study(StudyConfig(outdir=out, k=1, screen=False, **source))
+def _study(out, project_file=None, **source):
+    config = StudyConfig(outdir=out, k=1, screen=False, **source)
+    run_study(config, project_file=project_file)
     return json.loads((out / "manifest.json").read_text())
 
 
@@ -667,7 +737,8 @@ def test_a_run_made_before_the_record_says_what_may_be_missing(tmp_path):
     source = _study(tmp_path / "reuse", from_dispatch=OLD_RUN)["dispatch_source"]
     assert source["balance"]["checked"] is False
     assert source["balance"]["largest_gap_mw"] == pytest.approx(-800.0, abs=1.0)
-    (note,) = source["unchecked"]
+    unknown, note = source["unchecked"]
+    assert unknown == PROJECT_NOTES["unknown"]  # its project is not kept
     assert source["notes"] == [] and note.startswith("Not checked: ")
     assert (
         "batteries, stores and process links" in note
@@ -681,7 +752,7 @@ def test_an_old_run_with_a_surplus_says_it_may_be_losses(tmp_path):
     loads = pd.read_csv(old / "loads.csv")
     loads["p_mw"] *= 0.8
     loads.to_csv(old / "loads.csv", index=False)
-    (note,) = _study(tmp_path / "reuse", from_dispatch=old)["dispatch_source"][
+    _, note = _study(tmp_path / "reuse", from_dispatch=old)["dispatch_source"][
         "unchecked"
     ]
     assert "MW above load, which may be grid losses" in note
@@ -713,31 +784,49 @@ def _unchecked(tmp_path, source):
     ]
 
 
-@pytest.mark.parametrize("first, silent", [(None, True), ({"network": "x.nc"}, False)])
-def test_a_chain_of_reuses_is_followed_to_its_first_run(first, silent, tmp_path):
+def test_an_old_reuse_of_a_generated_run_does_not_know_that(tmp_path):
+    """What the run it names holds is not asked: see the next test."""
     a = tmp_path / "a"
     shutil.copytree(OLD_RUN, a)
-    (a / "manifest.json").write_text(json.dumps({"dispatch_source": first}))
-    c = _old_reuse(tmp_path / "c", _old_reuse(tmp_path / "b", a))
-    assert (_unchecked(tmp_path, c) == []) is silent
+    (a / "manifest.json").write_text(json.dumps({"dispatch_source": None}))
+    assert _unchecked(tmp_path / "one", a) == []
+    (note,) = _unchecked(tmp_path, _old_reuse(tmp_path / "b", a))
+    assert "has no balance record" in note
+
+
+_OPENED = []
+
+
+def _record_opens(event, args):
+    if event == "open":
+        _OPENED.append(str(args[0]))
+
+
+@pytest.mark.parametrize(
+    "source", [{"path": "{outside}"}, {"network": "{outside}/network.nc"},
+               {"network": "{outside}/network.nc", "network_sha256": "d"}],
+)  # fmt: skip
+def test_nothing_that_a_manifest_names_is_opened(source, tmp_path):
+    """A project bundle brings its own manifest, so its paths are a user's text."""
+    outside = tmp_path / "outside"
+    shutil.copytree(OLD_RUN, outside)
+    (outside / "network.nc").write_bytes(b"another project")
+    run = tmp_path / "run"
+    shutil.copytree(OLD_RUN, run)
+    source = {k: v.format(outside=outside) for k, v in source.items()}
+    (run / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
+    sys.addaudithook(_record_opens)
+    _OPENED.clear()
+    assert stage_status(run, inputs={})["source_unchecked"]
+    _study(tmp_path / "reuse", from_dispatch=run)
+    config = StudyConfig(outdir=tmp_path / "reuse", from_dispatch=run)
+    assert stage_status(tmp_path / "reuse", run_inputs(config))["source_unchecked"]
+    assert any(str(run) in name for name in _OPENED)
+    assert not [name for name in _OPENED if str(outside) in name]
 
 
 def test_a_reuse_of_itself_ends_and_keeps_the_note(tmp_path):
     assert _unchecked(tmp_path, _old_reuse(tmp_path / "a", tmp_path / "a"))
-
-
-@pytest.mark.parametrize("change", ["rewritten", "gone"])
-def test_a_first_run_that_no_longer_holds_the_tables_proves_nothing(change, tmp_path):
-    a = tmp_path / "a"
-    shutil.copytree(OLD_RUN, a)
-    (a / "manifest.json").write_text(json.dumps({"dispatch_source": None}))
-    b = _old_reuse(tmp_path / "b", a)
-    if change == "gone":
-        shutil.rmtree(a)
-    else:
-        with open(a / "loads.csv", "a") as table:
-            table.write("\n")
-    assert _unchecked(tmp_path, b)
 
 
 @pytest.mark.parametrize(
@@ -778,3 +867,333 @@ def test_a_refused_battery_ends_the_dispatch_stage_and_writes_no_tables(
     assert error["element_ids"] == ["BESS"]
     assert error["cause"].startswith("The planning study cannot carry")
     assert not (out / "dispatch.csv").exists() and not (out / "loads.csv").exists()
+
+
+# ---------------------------------------------------------------------------
+# a project edited after its dispatch was made
+# ---------------------------------------------------------------------------
+
+
+def _status(out, project_file=None, **source):
+    config = StudyConfig(outdir=out, k=1, screen=False, **source)
+    return stage_status(out, inputs=run_inputs(config), project_file=project_file)
+
+
+def _change(path, edit):
+    """Edit the saved project, solve it again and save it, as a user does."""
+    n = load_solved_network(path)
+    edit(n)
+    _again(n)
+    n.export_to_netcdf(str(path))
+
+
+@pytest.fixture
+def chain(plain_path, tmp_path):
+    """A project, study A of it, and study B that reuses A."""
+    project = tmp_path / "network.nc"
+    shutil.copy(plain_path, project)
+    a, b = tmp_path / "a", tmp_path / "b"
+    _study(a, from_network=project)
+    _study(b, from_dispatch=a, project_file=project)
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["freshness"], st["source_unchecked"]) == ("current", [])
+    return project, a, b
+
+
+def test_a_reuse_says_when_the_project_behind_it_was_edited(chain):
+    project, a, b = chain
+    _change(project, _battery)
+    assert _status(a, from_network=project)["freshness"] == "stale"
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["status"], st["freshness"]) == ("completed", "stale")
+    assert st["stale_inputs"] == ["from_dispatch"] and st["resumable"] is False
+    assert st["source_unchecked"] == [PROJECT_NOTES["changed"]]
+    # run again from the same old dispatch: it still says so, once, and in what it hands on
+    manifest = _study(b, from_dispatch=a, project_file=project)
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert st["freshness"] == "stale"
+    assert st["source_unchecked"] == [PROJECT_NOTES["changed"]]
+    assert PROJECT_NOTES["changed"] in manifest["ledger"]
+    # and so does a reuse of the reuse, also once A is gone
+    shutil.rmtree(a)
+    c = b.parent / "c"
+    _study(c, from_dispatch=b, project_file=project)
+    st = _status(c, from_dispatch=b, project_file=project)
+    assert st["freshness"] == "stale"
+    assert st["source_unchecked"] == [PROJECT_NOTES["changed"]]
+
+
+def test_running_both_studies_again_clears_the_note(chain):
+    project, a, b = chain
+    _change(
+        project,
+        lambda n: n.add(
+            "StorageUnit", "IDLE", bus=BUS, p_nom=400, p_max_pu=0, p_min_pu=0
+        ),
+    )
+    _study(a, from_network=project)
+    # the tables are the same, what is said about them is not
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["freshness"], st["stale_inputs"]) == ("stale", ["from_dispatch"])
+    _study(b, from_dispatch=a, project_file=project)
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["freshness"], st["source_unchecked"]) == ("current", [])
+    assert any("“IDLE”" in note for note in st["source_notes"])
+
+
+def test_a_reuse_says_when_the_project_behind_it_is_gone(chain):
+    project, a, b = chain
+    project.unlink()
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert (st["freshness"], st["source_unchecked"]) == (
+        "unknown",
+        [PROJECT_NOTES["unknown"]],
+    )
+    assert "project" in st["freshness_reason"]
+
+
+def test_a_reuse_that_failed_before_its_manifest_says_it_too(chain):
+    project, a, b = chain
+    (b / "manifest.json").unlink()
+    assert _status(b, from_dispatch=a, project_file=project)["source_unchecked"] == []
+    project.write_bytes(b"other")
+    assert _status(b, from_dispatch=a, project_file=project)["source_unchecked"] == [
+        PROJECT_NOTES["changed"]
+    ]
+
+
+@pytest.mark.parametrize("manifest", [True, False])
+def test_a_study_of_the_project_itself_is_only_stale(manifest, chain):
+    """The note is for a reuse: here running the study again is all it takes."""
+    project, a, _ = chain
+    if not manifest:
+        (a / "manifest.json").unlink()
+    project.write_bytes(b"other")
+    st = _status(a, from_network=project)
+    assert (st["freshness"], st["source_unchecked"]) == ("stale", [])
+
+
+def test_a_reuse_of_an_old_run_checks_the_project_too(plain_path, tmp_path):
+    """The source has no balance record, but its manifest has the digest."""
+    project, a, b = tmp_path / "network.nc", tmp_path / "a", tmp_path / "b"
+    shutil.copy(plain_path, project)
+    shutil.copytree(OLD_RUN, a)
+    digest = hashlib.sha256(project.read_bytes()).hexdigest()
+    source = {"network": str(project), "network_sha256": digest}
+    (a / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
+    _study(b, from_dispatch=a, project_file=project)
+    st = _status(b, from_dispatch=a, project_file=project)
+    (old,) = st["source_unchecked"]
+    assert st["freshness"] == "current" and "has no balance record" in old
+    project.write_bytes(b"other")
+    st = _status(b, from_dispatch=a, project_file=project)
+    assert st["freshness"] == "stale"
+    assert st["source_unchecked"] == [PROJECT_NOTES["changed"], old]
+
+
+def test_an_old_reuse_says_itself_that_it_was_not_checked(tmp_path):
+    b = _old_reuse(tmp_path / "b", OLD_RUN)
+    (note,) = stage_status(b)["source_unchecked"]
+    assert "Run the source study again, then this one, to check it." in note
+
+
+# ---------------------------------------------------------------------------
+# runs made before the balance record, seen by themselves
+# ---------------------------------------------------------------------------
+
+
+def test_an_old_run_says_itself_that_it_was_not_checked():
+    (note,) = stage_status(OLD_RUN)["source_unchecked"]
+    assert note.startswith("Not checked: this run was made before")
+    assert "Run the study again to check it." in note
+
+
+@pytest.mark.parametrize("source", [None, {"external": "client.csv"}])
+def test_an_old_run_without_a_project_says_nothing(source, tmp_path):
+    old = tmp_path / "old"
+    shutil.copytree(OLD_RUN, old)
+    (old / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
+    assert stage_status(old)["source_unchecked"] == []
+
+
+def test_a_refusal_takes_the_tables_of_an_earlier_run_with_it(solve, tmp_path):
+    """The old code accepted this project, and its inputs are the same now."""
+    project, out = solve(_battery), tmp_path / "out"
+    shutil.copytree(OLD_RUN, out)
+    write_record(out, StudyConfig(outdir=out, k=1, screen=False, from_network=project))
+    with pytest.raises(ContractError, match="BESS"):
+        _study(out, from_network=project)
+    left = [name for name in SUPERSEDED_ARTIFACTS if (out / name).exists()]
+    st = _status(out, from_network=project)
+    assert left == [] and st["resumable"] is False
+    assert (st["status"], st["source_unchecked"]) == ("failed", [])
+
+
+# ---------------------------------------------------------------------------
+# where the record is written and kept
+# ---------------------------------------------------------------------------
+
+
+def test_another_source_that_fails_early_does_not_show_the_old_notes(solve, tmp_path):
+    out = tmp_path / "out"
+    _study(out, from_network=solve(_quiet))
+    assert stage_status(out)["source_notes"]
+    broken = tmp_path / "broken.nc"
+    broken.write_bytes(b"no network")
+    with pytest.raises(Exception):  # noqa: B017 - whatever the reader raises
+        _study(out, from_network=broken)
+    assert not (out / BALANCE_JSON).exists()
+    assert stage_status(out)["source_notes"] == []
+
+
+def test_a_study_of_its_own_directory_keeps_the_record(solve, tmp_path):
+    out = tmp_path / "out"
+    first = _study(out, from_network=solve(_quiet))["dispatch_source"]
+    record = (out / BALANCE_JSON).read_bytes()
+    again = _study(out, from_dispatch=out)["dispatch_source"]
+    assert again["notes"] == first["notes"] and again["balance"] == first["balance"]
+    assert (out / BALANCE_JSON).read_bytes() == record
+    st = _status(out, from_dispatch=out, project_file=tmp_path / "network.nc")
+    assert (st["freshness"], st["source_unchecked"][1:]) == ("current", [])
+
+
+def test_an_old_run_reused_in_its_own_directory_is_not_stale(tmp_path):
+    out = tmp_path / "out"
+    shutil.copytree(OLD_RUN, out)
+    _study(out, from_dispatch=out)
+    st = _status(out, from_dispatch=out)
+    assert st["status"] == "completed" and len(st["source_unchecked"]) == 1
+    # its tables and its record are its own input, so only the project is open
+    assert (st["freshness"], st["stale_inputs"]) == ("unknown", [])
+    assert "project" in st["freshness_reason"]
+
+
+def test_a_generated_dispatch_and_a_clients_own_have_a_record(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    _study(a, hours=24, window=24, overlap=0)
+    _study(b, from_external=a / "dispatch.csv", from_external_loads=a / "loads.csv")
+    for run in (a, b):
+        record = read_balance(run)
+        assert record["project"] == {} and record["notes"] == record["unchecked"] == []
+        assert record["balance"]["largest_gap_mw"] == pytest.approx(0, abs=1e-3)
+
+
+def test_the_bundle_carries_what_is_said_about_the_dispatch(solve, tmp_path):
+    out = tmp_path / "out"
+    run_study(StudyConfig(outdir=out, k=1, from_network=solve(_quiet)))
+    notes = json.loads((out / "manifest.json").read_text())["dispatch_source"]["notes"]
+    ledgers = [
+        json.loads(path.read_text()) for path in out.glob("bundle_h*/ledger.json")
+    ]
+    assert len(notes) == 3 and ledgers
+    assert all(ledger["entries"][-3:] == notes for ledger in ledgers)
+
+
+MISSING = object()
+DEEP = "[" * 100_000 + "]" * 100_000
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("project", MISSING), ("project", "p"), ("project", {"a": 1}), ("project", 3),
+        ("balance", MISSING), ("balance", 3), ("balance", []),
+        ("balance", {"checked": True, "largest_gap_mw": "x", "hour": 0}),
+        ("balance", {"checked": True, "largest_gap_mw": float("nan"), "hour": 0}),
+        ("balance", {"checked": True, "largest_gap_mw": 0, "hour": float("inf")}),
+        ("notes", MISSING), ("notes", 3), ("notes", "text"), ("notes", [{"a": 1}]),
+        ("unchecked", {"a": 1}), ("unchecked", [["x"]]),
+        ("dispatch_sha256", "d"), ("loads_sha256", 3),
+    ],
+)  # fmt: skip
+def test_an_unusable_record_is_none(field, value, plain_path, tmp_path):
+    out = tmp_path / "out"
+    _study(out, from_network=plain_path)
+    record = json.loads((out / BALANCE_JSON).read_text())
+    assert read_balance(out) is not None
+    del record[field]
+    if value is not MISSING:
+        record[field] = value
+    (out / BALANCE_JSON).write_text(json.dumps(record))
+    assert read_balance(out) is None
+    # the same shapes in a manifest: the run then counts as one without a record
+    if field not in ("dispatch_sha256", "loads_sha256"):
+        (out / "manifest.json").write_text(json.dumps({"dispatch_source": record}))
+        assert "Not checked: this run" in stage_status(out)["source_unchecked"][0]
+
+
+@pytest.mark.parametrize("text", ["3", "[]", "null", '"x"', "{", DEEP])
+def test_a_record_that_is_no_object_is_none(text, tmp_path):
+    out = tmp_path / "out"
+    shutil.copytree(OLD_RUN, out)
+    (out / BALANCE_JSON).write_text(text)
+    assert read_balance(out) is None
+    (note,) = stage_status(out)["source_unchecked"]
+    assert note.startswith("Not checked")
+    reused = _unchecked(tmp_path, out)
+    assert any("has no balance record" in said for said in reused)
+    (out / "manifest.json").write_text(text)
+    assert stage_status(out)["source_unchecked"] == [note]
+
+
+@pytest.mark.parametrize("source", [3, "x", [1], {"path": 3}, {"path": ["x"]}, True])
+def test_a_manifest_source_of_another_shape_is_not_checked(source, tmp_path):
+    out = tmp_path / "out"
+    shutil.copytree(OLD_RUN, out)
+    (out / "manifest.json").write_text(json.dumps({"dispatch_source": source}))
+    (note,) = stage_status(out)["source_unchecked"]
+    assert note.startswith("Not checked")
+
+
+@pytest.mark.parametrize(
+    "before, now, after",
+    [
+        ([], "same", []), ([], "changed", ["changed"]), ([], "unknown", ["unknown"]),
+        (["changed"], "changed", ["changed"]), (["unknown"], "changed", ["changed"]),
+        (["changed"], "unknown", ["changed"]), (["unknown"], "unknown", ["unknown"]),
+        (["changed"], "same", ["changed"]),
+    ],
+)  # fmt: skip
+def test_one_note_about_the_project_at_most(before, now, after):
+    """What was known when the run was made stays; the stronger of two is kept."""
+    said = [PROJECT_NOTES[k] for k in before] + ["other"]
+    expected = [PROJECT_NOTES[k] for k in after] + ["other"]
+    assert with_project_note(said, {"network_sha256": "d"}, now) == expected
+
+
+def test_a_dispatch_of_an_unknown_project_keeps_its_own_note():
+    assert with_project_note(["old run"], None, "unknown") == ["old run"]
+
+
+def test_what_a_record_says_is_limited():
+    record = {
+        "balance": {"checked": True, "largest_gap_mw": 0.0, "hour": 0, "more": [1]},
+        "notes": ["x" * 9_000] * 900, "unchecked": [], "project": None,
+    }  # fmt: skip
+    said = said_of_dispatch(record)
+    assert (len(said["notes"]), len(said["notes"][0])) == (50, 2_000)
+    assert set(said["balance"]) == {"checked", "largest_gap_mw", "hour"}
+
+
+def test_a_record_that_is_too_large_is_not_read(plain_path, tmp_path):
+    out = tmp_path / "out"
+    _study(out, from_network=plain_path)
+    record = json.loads((out / BALANCE_JSON).read_text())
+    (out / BALANCE_JSON).write_text(json.dumps({**record, "more": "x" * 1_000_000}))
+    assert read_balance(out) is None
+
+
+def test_the_notes_name_five_elements_and_count_the_rest(grid, solve):
+    def edit(n):
+        for i in range(8):
+            n.add("StorageUnit", f"IDLE {i}", bus=BUS, p_nom=10)
+            n.add("Link", f"TIE {i}", bus0=BUS, bus1="BUS_01", p_nom=20, p_min_pu=1.0)
+
+    def off(n):
+        n.links["active"] = False
+
+    record = _tables(solve(edit, after=off), grid)[2]
+    assert len(record["notes"]) == len(record["unchecked"]) == 6
+    assert "leaves out 3 more storage units" in record["notes"][-1]
+    assert "3 more storage units" in record["unchecked"][-1]
+    assert "“IDLE 4”" in record["notes"][4] and "“TIE 4”" in record["unchecked"][4]

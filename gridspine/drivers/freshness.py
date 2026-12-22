@@ -20,6 +20,7 @@ calls between runs, and this answers part of the same question.
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 
@@ -47,6 +48,13 @@ _SOURCE_DESCRIBED = ("hours", "window", "overlap")
 
 #: The files `resume_from_dispatch` reads from a `from_dispatch` directory.
 _DISPATCH_FILES = ("dispatch.csv", "loads.csv")
+
+#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances, what the
+#: source project had that they do not carry, and which project that was. It
+#: holds both digests, so a record left by another run is never read as this
+#: pair's.
+BALANCE_JSON = "dispatch_balance.json"
+_NO_BALANCE = "none"
 
 _HASH_CACHE: dict = {}
 _HASH_CACHE_MAX = 64
@@ -101,7 +109,12 @@ def _source_digests(config) -> dict:
             out[name] = _file_digest(value)
     if config.from_dispatch is not None:
         src = Path(config.from_dispatch)
-        out["from_dispatch"] = {n: _file_digest(src / n) for n in _DISPATCH_FILES}
+        out["from_dispatch"] = {
+            **{n: _file_digest(src / n) for n in _DISPATCH_FILES},
+            # Its notes are taken over, so they count too. A run made before
+            # the record has none, which is a value and not a missing file.
+            BALANCE_JSON: _file_digest(src / BALANCE_JSON) or _NO_BALANCE,
+        }
     return out
 
 
@@ -164,11 +177,6 @@ def write_record(outdir, config, inputs: dict | None = None) -> None:
             staged.unlink()
 
 
-#: Beside `dispatch.csv` and `loads.csv`: whether the pair balances and what the
-#: source project had that they do not carry. It holds both digests, so a record
-#: left by another run is never read as this pair's.
-BALANCE_JSON = "dispatch_balance.json"
-
 #: The previous run's summary artifacts: the dispatch a resume would reuse,
 #: and every stage's completion signal that `drivers.status` reads before the
 #: per-hour files. Removing them makes every stage after `ingest` read
@@ -201,7 +209,7 @@ def begin_run(outdir, config) -> None:
     out = Path(outdir)
     inputs = run_inputs(config)
     previous, _reason = read_record(out)
-    own_source = config.from_dispatch is not None and _same_dir(
+    own_source = config.from_dispatch is not None and same_dir(
         config.from_dispatch, out
     )
     if previous != inputs:
@@ -214,7 +222,7 @@ def begin_run(outdir, config) -> None:
     write_record(out, config, inputs)
 
 
-def _same_dir(a, b) -> bool:
+def same_dir(a, b) -> bool:
     try:
         return Path(a).resolve() == Path(b).resolve()
     except OSError:
@@ -231,7 +239,7 @@ def read_record(outdir):
         return None, "no record of the run's inputs"
     try:
         data = json.loads(path.read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None, "the record of the run's inputs is unreadable"
     if (
         not isinstance(data, dict)
@@ -241,6 +249,123 @@ def read_record(outdir):
     ):
         return None, "the record of the run's inputs has an unknown format"
     return data, None
+
+
+#: What is read of a record at most. A bundle brings its own, so the file is a
+#: user's text: its size, its shape and its sentences are not taken on trust.
+_BALANCE_MAX_BYTES = 1_000_000
+_NOTES_MAX, _NOTE_MAX_CHARS = 50, 2_000
+
+
+def _sentences(value) -> list:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise TypeError("not a list of sentences")
+    return [v[:_NOTE_MAX_CHARS] for v in value[:_NOTES_MAX]]
+
+
+def said_of_dispatch(record):
+    """
+    What a balance record, or the `dispatch_source` of a manifest, says of its
+    tables: `{"balance", "notes", "unchecked", "project"}`; None when it is
+    not one, as in a run made before there were any.
+
+    `project` is the project the tables were solved in, as `{"network_sha256"}`;
+    `{}` when they were generated here or are a client's own; None when that is
+    unknown. Never a path: nothing that a record names is opened.
+    """
+    try:
+        balance, project = record["balance"], record["project"]
+        gap = float(balance["largest_gap_mw"])
+        if not math.isfinite(gap):
+            return None
+        if project:
+            project = {"network_sha256": str(project["network_sha256"])[:64]}
+        elif project not in ({}, None):
+            return None
+        return {
+            "balance": {
+                "checked": balance["checked"] is True,
+                "largest_gap_mw": gap,
+                "hour": int(balance["hour"]),
+            },
+            "notes": _sentences(record["notes"]),
+            "unchecked": _sentences(record["unchecked"]),
+            "project": project,
+        }
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
+def _read_json(path: Path):
+    """The parsed file, or None: missing, unreadable, too large or nested too deep."""
+    try:
+        if path.stat().st_size > _BALANCE_MAX_BYTES:
+            return None
+        return json.loads(path.read_text())
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def read_balance(run):
+    """
+    `said_of_dispatch` of the record beside the tables in `run`; None too when
+    it is that of other tables.
+    """
+    run = Path(run)
+    record = _read_json(run / BALANCE_JSON)
+    if not isinstance(record, dict):
+        return None
+    tables = [_file_digest(run / name) for name in _DISPATCH_FILES]
+    if None in tables:
+        return None
+    if [record.get("dispatch_sha256"), record.get("loads_sha256")] != tables:
+        return None
+    return said_of_dispatch(record)
+
+
+def project_of(run):
+    """
+    The `project` (`said_of_dispatch`) of a run without a balance record, from
+    its own folder: its manifest, or for a run that ended before it the record
+    of its inputs. A run that took its tables from another one does not know.
+    """
+    run = Path(run)
+    if not (run / "manifest.json").is_file():
+        record, _ = read_record(run)
+        if record is None or "from_dispatch" in record["sources"]:
+            return None
+        if "from_network" not in record["sources"]:
+            return {}
+        digest = record["sources"]["from_network"]
+        return {"network_sha256": digest} if isinstance(digest, str) else None
+    manifest = _read_json(run / "manifest.json")
+    if not isinstance(manifest, dict) or "dispatch_source" not in manifest:
+        return None
+    source = manifest["dispatch_source"]
+    if source is None:
+        return {}
+    if not isinstance(source, dict) or "path" in source:
+        return None
+    if isinstance(source.get("network_sha256"), str):
+        return {"network_sha256": source["network_sha256"]}
+    return {} if "external" in source else None
+
+
+def project_now(project, project_file=None) -> str:
+    """
+    `"same"`, `"changed"` or `"unknown"`: the project a dispatch was solved in,
+    against `project_file` as it is now.
+
+    `project_file` comes from the caller, who knows which project the study may
+    read; None when there is none, and then only a dispatch that no project fed
+    is the same.
+    """
+    if project == {}:
+        return "same"
+    digest = None if project_file is None else _file_digest(Path(project_file))
+    if project is None or digest is None:
+        return "unknown"
+    return "same" if digest == project["network_sha256"] else "changed"
 
 
 def _missing(digest) -> bool:
@@ -275,7 +400,11 @@ def compare(outdir, inputs: dict) -> tuple:
     changed = []
     if record["config"] != inputs.get("config"):
         changed.append("config")
-    then, now = record["sources"], inputs.get("sources", {})
+    then, now = dict(record["sources"]), inputs.get("sources", {})
+    if isinstance(then.get("from_dispatch"), dict):
+        # A record from before the balance counted: the run saw no notes, so it
+        # is stale once its source has some.
+        then["from_dispatch"] = {BALANCE_JSON: _NO_BALANCE, **then["from_dispatch"]}
     unreadable = []
     for name in _PATH_FIELDS:
         if name not in then and name not in now:
