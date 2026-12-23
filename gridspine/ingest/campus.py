@@ -156,7 +156,9 @@ Refused at load, each with a message naming the field:
 * a malformed ``tap`` block, or a position outside its range;
 * a malformed ``vector_group``, earthing on a delta winding, or solid or
   resistance earthing on a star whose neutral is not brought out;
-* a relay with neither pickup;
+* a relay with neither pickup, or with a ``side`` that is not ``hv`` or
+  ``lv`` or on a cable (a relay on a transformer without one is taken, but
+  not judged);
 * a series capacitor between unknown buses, the same bus or buses of
   different nominal voltages; with both or neither of ``xc_ohm`` and ``k``;
   with ``k`` outside (0, 1), or ``k`` without a ``line`` that is a cable in
@@ -251,8 +253,11 @@ _TOP = frozenset({"name", "f_hz", "pcc", "buses", "transformers", "cables", "uni
 #: must see, its pickups (tagged: the phase ``i_pickup_ka`` and the
 #: earth-fault ``i_pickup_e_ka``, at least one) and its timing. An instantaneous relay is
 #: judged on the breaking current at ``t_min_s`` (IEC 60909 mu), a
-#: time-delayed one on the steady-state current (lambda).
+#: time-delayed one on the steady-state current (lambda). On a transformer
+#: ``side`` says where it measures: the currents on its two sides differ by
+#: the ratio, and a delta winding passes no earth current (E2-24).
 _RELAY_TIMINGS = ("instantaneous", "time_delayed")
+_RELAY_SIDES = ("hv", "lv")
 _RELAY_T_MIN = (0.02, 0.05, 0.10, 0.25)
 _PCC_FIELDS = ("vm_pu", "sk_max_mva", "sk_min_mva", "rx_max", "rx_min")
 #: Optional at the PCC: the contracted connection capacity, the P_ref of the
@@ -398,7 +403,8 @@ class Campus:
 _COMP_COLUMNS = ["name", "kind", "bus", "q_mvar", "steps", "library_id", "pypsa_name"]
 
 
-_RELAY_COLUMNS = ["relay", "branch", "kind", "fault_bus", "i_pickup_ka", "i_pickup_e_ka", "timing", "t_min_s"]
+_RELAY_COLUMNS = ["relay", "branch", "kind", "fault_bus", "i_pickup_ka", "i_pickup_e_ka", "timing", "t_min_s",
+                  "side"]
 _ET_COLUMNS = ["bus", "x0_ohm", "r_n_ohm"]
 
 
@@ -484,7 +490,7 @@ def _relays(c, buses, trafos, cables, rows):
         if not isinstance(r, dict) or not isinstance(r.get("name"), str) or not r["name"]:
             raise ContractError(f"{where}: needs a mapping with a string 'name'")
         where = f"relays.{r['name']}"
-        _fields(where, r, ("i_pickup_ka", "i_pickup_e_ka", "t_min_s"), ("name", "branch", "fault_bus", "timing"))
+        _fields(where, r, ("i_pickup_ka", "i_pickup_e_ka", "t_min_s"), ("name", "branch", "fault_bus", "timing", "side"))
         branch = str(r.get("branch"))
         kind = "line" if branch in cables else "trafo" if branch in trafos else None
         if kind is None:
@@ -494,6 +500,11 @@ def _relays(c, buses, trafos, cables, rows):
         timing = r.get("timing")
         if timing not in _RELAY_TIMINGS:
             raise ContractError(f"{where}.timing is {timing!r}; allowed {list(_RELAY_TIMINGS)}")
+        side = r.get("side")
+        if side is not None and kind == "line":
+            raise ContractError(f"{where}.side is for a relay on a transformer; {branch} is a cable")
+        if side is not None and side not in _RELAY_SIDES:
+            raise ContractError(f"{where}.side is {side!r}; allowed {list(_RELAY_SIDES)}")
         if "i_pickup_ka" not in r and "i_pickup_e_ka" not in r:
             raise ContractError(f"{where}: needs a pickup, i_pickup_ka (phase) or i_pickup_e_ka (earth fault)")
         pickup = _tagged(where, "i_pickup_ka", r, rows) if "i_pickup_ka" in r else math.nan
@@ -506,7 +517,8 @@ def _relays(c, buses, trafos, cables, rows):
             if t_min not in _RELAY_T_MIN:
                 raise ContractError(f"{where}.t_min_s must be one of {list(_RELAY_T_MIN)} s, got {t_min:g}")
         out.append({"relay": str(r["name"]), "branch": branch, "kind": kind, "fault_bus": str(r["fault_bus"]),
-                    "i_pickup_ka": pickup, "i_pickup_e_ka": pickup_e, "timing": timing, "t_min_s": t_min})
+                    "i_pickup_ka": pickup, "i_pickup_e_ka": pickup_e, "timing": timing, "t_min_s": t_min,
+                    "side": side})
     if len({x["relay"] for x in out}) != len(out):
         raise ContractError("campus.relays: duplicate relay names")
     return pd.DataFrame(out, columns=_RELAY_COLUMNS) if out else _empty_relays()

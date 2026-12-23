@@ -86,3 +86,43 @@ it('a number can be cleared and retyped; text that is not a number is not passed
   fireEvent.change(field, { target: { value: '2500' } })
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })
+
+const RELAYS = {
+  campus: {
+    cables: { F1: { from_bus: 'A', to_bus: 'B' } },
+    transformers: { T1: { hv_bus: 'B', lv_bus: 'LV' } },
+    relays: [
+      { name: 'R1', branch: 'T1', fault_bus: 'LV', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' } },
+      { name: 'R2', branch: 'F1', fault_bus: 'B', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' } },
+      { name: 'R3', branch: 'T1', fault_bus: 'LV', timing: 'time_delayed', i_pickup_ka: { value: 1, source: 'datasheet' }, side: 'lv' },
+    ],
+  },
+}
+const SIDE = 'Side of the transformer where the relay measures'
+
+it('asks a relay on a transformer for its side, and only that one', () => {
+  render(<CampusFileForm tree={RELAYS} onSet={() => {}} onRemove={() => {}} />)
+  const sides = screen.getAllByLabelText(SIDE) as HTMLSelectElement[]
+  expect(sides.map(s => s.value)).toEqual(['', 'lv'])
+  expect([...sides[0].options].map(o => o.text)).toEqual(['Not stated', 'High voltage', 'Low voltage'])
+  expect(screen.getAllByText('Without it, the relay is not checked.').length).toBe(1)
+  expect(screen.getAllByLabelText('Pickup, phase current (kA)').length).toBe(3)
+})
+
+it('writes the side as the file spells it, and takes it out again', () => {
+  const onSet = vi.fn()
+  const onRemove = vi.fn()
+  render(<CampusFileForm tree={RELAYS} onSet={onSet} onRemove={onRemove} />)
+  const sides = screen.getAllByLabelText(SIDE)
+  fireEvent.change(sides[0], { target: { value: 'hv' } })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'relays', 0, 'side'], 'hv')
+  fireEvent.change(sides[1], { target: { value: '' } })
+  expect(onRemove).toHaveBeenLastCalledWith(['campus', 'relays', 2, 'side'])
+})
+
+it('a side the file spells wrongly stays visible, so it can be corrected, also on a cable', () => {
+  const relay = { ...RELAYS.campus.relays[1], side: 'top' }
+  render(<CampusFileForm tree={{ campus: { ...RELAYS.campus, relays: [relay] } }} onSet={() => {}} onRemove={() => {}} />)
+  const side = screen.getByLabelText(SIDE) as HTMLSelectElement
+  expect(side.options[side.selectedIndex].text).toBe('Unrecognised side')
+})

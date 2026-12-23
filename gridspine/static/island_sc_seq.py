@@ -79,6 +79,8 @@ R_SCREEN_OHM_PER_KM = 0.727
 #: A drafted genset zero-sequence reactance, as a share of x''d.
 GENSET_X0_RATIO = 0.4
 FAULTS = ("1ph", "2ph", "3ph")
+#: The residual-current columns of ``Fault.branch``.
+RESIDUALS = ("i_e_ka", "i_e_hv_ka", "i_e_lv_ka")
 #: The grid's zero-sequence shunt in ``SeqNet.earth``.
 GRID = "GRID"
 #: A bus's Thevenin reactance with its protection-none series capacitors in,
@@ -145,6 +147,10 @@ class Branch:
         """The branch current at its i side, pu, for series admittance ``y``."""
         return y / self.t ** 2 * v[self.i] - y / self.t * v[self.j]
 
+    def lv_per_hv(self, vn):
+        """The kA at the j side of 1 kA at the i side: a transformer's rated ratio, 1 for a line."""
+        return self.t * vn[self.i] / vn[self.j]
+
 
 @dataclasses.dataclass
 class SeqNet:
@@ -176,13 +182,14 @@ class Fault:
     determinable: bool
     earth_path: bool
     note: str
-    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows)
+    branch: pd.DataFrame         # branch, kind, i_e_ka (residual 3 I0, where it flows) and the same at the
+                                 # branch's two ends, i_e_hv_ka (from / HV) and i_e_lv_ka (to / LV)
 
 
 @dataclasses.dataclass
 class RelayFault:
     """A 3-phase fault as the relay on one branch sees it (``relay_fault``)."""
-    relay_ka: float              # at the branch's from / HV side; negative: away from the fault
+    relay_ka: float              # on the relay's side of its branch; negative: away from the fault
     total_ka: float              # the fault current, at the fault bus's voltage
     total_at_relay_ka: float     # the same current brought to the relay's voltage by the transformers' ratios
     bypass_ka: float             # the part of it that does not pass the relay, at the fault bus's voltage
@@ -601,7 +608,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     n, f = len(comp), pos[f_all]
     ibase = sn.sbase / (math.sqrt(3.0) * sn.vn[f_all])
     earthed = earth_zone(sn, f_all)[0]
-    zero_rows = [{"branch": br.name, "kind": br.kind, "i_e_ka": 0.0} for br in sn.branches]
+    zero_rows = [{"branch": br.name, "kind": br.kind, **dict.fromkeys(RESIDUALS, 0.0)} for br in sn.branches]
     if fault == "1ph" and not earthed:
         return Fault(fault, bus, 0.0, 0.0, True, False, NO_EARTH, pd.DataFrame(zero_rows))
     c = c_factor(sn.vn[f_all], sn.case)
@@ -610,7 +617,7 @@ def solve_fault(sn, bus, fault) -> Fault:
     for _ in range(MAX_LIMIT_ITER):
         x = _linear(sn, comp, f, fault, c, scale, rot)
         if x is None:
-            nan = pd.DataFrame([{**row, "i_e_ka": math.nan} for row in zero_rows])
+            nan = pd.DataFrame([{**row, **dict.fromkeys(RESIDUALS, math.nan)} for row in zero_rows])
             return Fault(fault, bus, math.nan, math.nan, False, earthed, NO_NEG, nan)
         new = {}
         for uid, b, i_pu, y2c in sn.conv:
@@ -631,21 +638,24 @@ def solve_fault(sn, bus, fault) -> Fault:
     v0[comp] = x[2 * n:3 * n]
     rows = []
     for br in sn.branches:
+        ends = [0.0, 0.0]                                                  # its from / HV end and its to / LV end
         if br.i not in pos:
             i_e = 0.0
         elif br.y0 is not None:
             i_e = 3.0 * abs(br.current(br.y0, v0)) * sn.sbase / (math.sqrt(3.0) * sn.vn[br.i])
+            ends = [i_e, i_e * br.lv_per_hv(sn.vn)]
         elif br.shunt0 is not None:
             b = br.shunt0[0]
             i_e = 3.0 * abs(br.shunt0[1] * v0[b]) * sn.sbase / (math.sqrt(3.0) * sn.vn[b])
+            ends[0 if b == br.i else 1] = i_e                              # none in the lines of a delta
         else:
             i_e = 0.0
-        rows.append({"branch": br.name, "kind": br.kind, "i_e_ka": float(i_e)})
+        rows.append({"branch": br.name, "kind": br.kind, **dict(zip(RESIDUALS, map(float, (i_e, *ends))))})
     return Fault(fault, bus, float(abs(phase) * ibase), float(abs(3.0 * s0) * ibase), True, earthed, "",
                  pd.DataFrame(rows))
 
 
-def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
+def relay_fault(sn, bus, branch, decay=None, side=None) -> RelayFault:
     """A bolted 3-phase fault at bus name ``bus`` of an island, with every
     source at once, as the relay on ``branch`` sees it at its operating time.
 
@@ -660,7 +670,8 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
       are current-limited: no decay.
 
     Without ``decay`` it is ``solve_fault(sn, bus, "3ph")``, whose voltage
-    factor and phases it takes. A ``decay`` of NaN makes every current NaN."""
+    factor and phases it takes. A ``decay`` of NaN makes every current NaN.
+    ``side``: the winding of a transformer the relay measures at, ``hv`` or ``lv`` (else the branch's from / HV side)."""
     f_all = sn.node[bus]
     comp = _component(sn, f_all)
     pos = {b: k for k, b in enumerate(comp)}
@@ -693,9 +704,12 @@ def relay_fault(sn, bus, branch, decay=None) -> RelayFault:
     total = i_g + i_c
 
     br = next(b for b in sn.branches if b.name == branch)
-    ibase_f, ibase_r = (sn.sbase / (math.sqrt(3.0) * sn.vn[k]) for k in (f_all, br.i))
+    ibase_f = sn.sbase / (math.sqrt(3.0) * sn.vn[f_all])
+    # everything below is at the branch's from / HV side; the rated ratio brings it to the relay's
+    end_r, to_side = (br.j, br.lv_per_hv(sn.vn)) if side == "lv" else (br.i, 1.0)
+    ibase_r = sn.sbase / (math.sqrt(3.0) * sn.vn[br.i]) * to_side
     whole = float(abs(total))
-    vn_r = float(sn.vn[br.i])
+    vn_r = float(sn.vn[end_r])
     if math.isnan(whole):                                                  # a genset's current is not known
         return RelayFault(math.nan, math.nan, math.nan, math.nan, vn_r, False)
     if br.i not in pos:
@@ -811,7 +825,9 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
     island's min case (``relay_e_ka``), the fault's earth current there
     (``fault_e_ka``), the same residual grid-connected (``grid_e_ka``), and
     the verdict at s * ``i_pickup_e_ka`` (s: the requirements'
-    ``relay_sensitivity``, else 1.5). A screening, not a protection study."""
+    ``relay_sensitivity``, else 1.5). A relay on a transformer measures on its
+    ``side``; without one it has no current and no verdict (``ISC.NO_SIDE``).
+    A screening, not a protection study."""
     req = campus.island.get("requirements")
     gfl = _gfl_min_case(campus, gfl_min_case)
     s = sensitivity or (req["values"]["relay_sensitivity"] if req else ISC.RELAY_S_DEFAULT)
@@ -824,18 +840,22 @@ def earth_fault_relay_check(campus, online=None, gfl_min_case=None, sensitivity=
             continue
         fi = solve_fault(_net_at(campus, sources, True, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
         fg = solve_fault(_net_at(campus, every, False, "min", gfl, r["fault_bus"], nets), r["fault_bus"], "1ph")
-        relay_ka = float(fi.branch.set_index("branch").at[r["branch"], "i_e_ka"])
-        grid_ka = float(fg.branch.set_index("branch").at[r["branch"], "i_e_ka"])
+        unknown = ISC.no_side(r)
+        col = f"i_e_{r['side']}_ka" if r["kind"] == "trafo" else "i_e_ka"
+        relay_ka, grid_ka = (math.nan if unknown else float(x.branch.set_index("branch").at[r["branch"], col])
+                             for x in (fi, fg))
         need = s * float(pickup)
-        if not fi.determinable:
+        if unknown:
+            verdict, detail = ISC.NOT_CALCULATED, ISC.NO_SIDE
+        elif not fi.determinable:
             verdict, detail = "not determinable", fi.note
         elif relay_ka >= need:
             verdict, detail = SEES_E, ""
         else:
             verdict = BLIND_E
             detail = NO_EARTH if not fi.earth_path else f"{relay_ka:.3f} kA < {s:g} x {float(pickup):.3f} kA"
-        rows.append({"relay": r["relay"], "branch": r["branch"], "fault_bus": r["fault_bus"],
+        rows.append({"relay": r["relay"], "branch": r["branch"], "side": r["side"], "fault_bus": r["fault_bus"],
                      "i_pickup_e_ka": float(pickup), "relay_e_ka": relay_ka, "fault_e_ka": fi.earth_ka,
                      "grid_e_ka": grid_ka, "sensitivity": s, "verdict": verdict, "detail": detail})
-    return pd.DataFrame(rows, columns=["relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
-                                       "grid_e_ka", "sensitivity", "verdict", "detail"])
+    return pd.DataFrame(rows, columns=["relay", "branch", "side", "fault_bus", "i_pickup_e_ka", "relay_e_ka",
+                                       "fault_e_ka", "grid_e_ka", "sensitivity", "verdict", "detail"])

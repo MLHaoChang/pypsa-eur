@@ -49,8 +49,8 @@ FLOW_BUS_COLUMNS = (*_KEY, "bus", "vm_pu", "in_band")
 FLOW_BRANCH_COLUMNS = (*_KEY, "kind", "branch", "loading_pct")
 SC_COLUMNS = (*_CASE_KEY, "bus", "ikss_max_ka", "ikss_min_ka", "ikss_min_n1_ka", "largest_out", "method_min",
               "assumed")
-RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "timing", "relay_ka", "initial_ka", "fault_total_ka",
-                 "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",
+RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "side", "fault_bus", "timing", "relay_ka", "initial_ka",
+                 "fault_total_ka", "bypass_ka", "pickup_ka", "s", "verdict", "detail", "grid_ikss_max_ka", "grid_to_island",
                  "largest_out", "relay_n1_ka", "assumed")
 #: The relay current at each GFM current limit of ``i_max_sensitivity_pu``
 #: (plan Q8), long.
@@ -59,8 +59,8 @@ UNBALANCED_COLUMNS = (*_CASE_KEY, "bus", "ik1_max_ka", "ik2_max_ka", "ik3_max_ka
                       "ik3_min_ka", "earth_path", "earth_assumed", "ic_e_ka", "note", "method", "assumed")
 EARTH_COLUMNS = (*_CASE_KEY, "bus", "earthed_grid", "earthed_island", "lost_on_islanding", "island_assumed",
                  "finding")
-EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "fault_bus", "i_pickup_e_ka", "relay_e_ka", "fault_e_ka",
-                       "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
+EARTH_RELAY_COLUMNS = (*_CASE_KEY, "relay", "branch", "side", "fault_bus", "i_pickup_e_ka", "relay_e_ka",
+                       "fault_e_ka", "grid_e_ka", "sensitivity", "verdict", "detail", "assumed")
 SUMMARY_KEYS = ("label", "ledger", "models", "island_hours", "not_viable_hours", "gate_failing_hours",
                 "blind_relay_hours", "blind_earth_relay_hours", "earth_lost_hours", "not_determinable_hours",
                 "fault_rule")
@@ -307,7 +307,7 @@ def summary(study: IslandStatic, hours) -> dict:
                                                       lambda d: d["lost_on_islanding"].astype(bool))],
         "not_determinable_hours": sorted(
             [list(x) for x in _pairs(study.earth_relays, (*_CASE_KEY, "relay"),
-                                     lambda d: d["verdict"] == NOT_DETERMINABLE)]
+                                     lambda d: d["verdict"].isin((NOT_DETERMINABLE, SC.NOT_CALCULATED)))]
             + [list(x) for x in _pairs(study.relays, (*_CASE_KEY, "relay"),
                                        lambda d: d["verdict"] == SC.NOT_CALCULATED)]
             + [list(x) for x in _pairs(study.unbalanced, (*_CASE_KEY, "bus"),

@@ -1,9 +1,9 @@
 // The Campus file as a form: one labelled field per value, a source choice beside
 // each number, one row per list item. It edits a parsed tree and hands the whole
 // tree back; the caller turns it into YAML text and saves it.
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
+import { campusLabel, isTagged, itemLabel, parseEdit, RELAY_SIDE_WORDS, relayNeedsSide, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -27,6 +27,27 @@ function NumField({ label, value, className, onValue }: { label: string; value: 
 }
 
 type Edit = FormEdits
+
+/** The whole campus description, for a field that depends on another part of the file. */
+const CampusContext = createContext<unknown>(undefined)
+
+/** Where a relay on a transformer measures. The grid study gives it no verdict until this is stated. */
+function RelaySide({ path, value, onSet, onRemove }: Edit & { path: Path; value: unknown }) {
+  const label = 'Side of the transformer where the relay measures'
+  const known = value === undefined || String(value) in RELAY_SIDE_WORDS
+  return (
+    <label className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+      {label}
+      <select aria-label={label} className={`${INPUT} w-[160px]`} value={value === undefined ? '' : String(value)}
+              onChange={e => (e.target.value ? onSet(path, e.target.value) : onRemove(path))}>
+        <option value="">Not stated</option>
+        {!known && <option value={String(value)}>Unrecognised side</option>}
+        {Object.entries(RELAY_SIDE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+      </select>
+      {value === undefined && <span>Without it, the relay is not checked.</span>}
+    </label>
+  )
+}
 
 function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: unknown }) {
   const common = { 'aria-label': label, className: `${INPUT} w-[160px]` }
@@ -75,6 +96,7 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
 
 function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
   const label = given ?? campusLabel(name)
+  const campus = useContext(CampusContext)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
   if (Array.isArray(value)) {
     return (
@@ -92,13 +114,15 @@ function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { nam
     )
   }
   if (isObj(value)) {
+    const withSide = relayNeedsSide(campus, path, value)
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
-          {Object.entries(value).map(([k, v]) => (
+          {Object.entries(value).filter(([k]) => !(withSide && k === 'side')).map(([k, v]) => (
             <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
+          {withSide && <RelaySide path={[...path, 'side']} value={value.side} onSet={onSet} onRemove={onRemove} />}
         </div>
       </fieldset>
     )
@@ -111,10 +135,12 @@ export default function CampusFileForm({ tree, onSet, onRemove }: FormEdits & { 
   const campus = isObj(tree) ? tree.campus : undefined
   if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
-    <div className="flex flex-col gap-3" data-testid="campus-file-form">
-      {Object.entries(campus).map(([k, v]) => (
-        <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
-      ))}
-    </div>
+    <CampusContext.Provider value={campus}>
+      <div className="flex flex-col gap-3" data-testid="campus-file-form">
+        {Object.entries(campus).map(([k, v]) => (
+          <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
+        ))}
+      </div>
+    </CampusContext.Provider>
   )
 }

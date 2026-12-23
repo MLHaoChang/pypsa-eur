@@ -232,7 +232,7 @@ def with_a_transformer(vn_hv=20.0, caps=None):
             "BM": {**battery(4.0), "bus": "M"},
         },
         "relays": [
-            relay("R", "T", "N", 0.1, "instantaneous", t_min_s=t(0.1)),
+            relay("R", "T", "N", 0.1, "instantaneous", t_min_s=t(0.1), side="hv"),
             relay("RF", "F", "N", 0.1),
         ],
     }
@@ -341,6 +341,8 @@ def test_an_off_nominal_transformer_makes_no_bypass_of_its_own(hv_kv, lv_kv, bra
         u["bus"] = "A0"
     spec["transformers"]["T"]["vn_lv_kv"] = t(lv_kv)
     spec["relays"][0]["branch"] = branch
+    if branch == "UP":
+        del spec["relays"][0]["side"]  # a cable has none
     seen = the_relay(build_campus({"campus": copy.deepcopy(spec)}))
     assert seen.bypass_ka == pytest.approx(0.0, abs=1e-9)
     assert seen.relay_ka == pytest.approx(seen.fault_total_ka * lv_kv / hv_kv, rel=1e-9)

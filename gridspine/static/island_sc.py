@@ -191,9 +191,16 @@ def current_source_fault(net, fault_bus, injections, sbase=1.0) -> SourceFault:
 GENSET_COS_PHI = 0.8
 #: How the minimum fault currents and the phase relays are calculated. A stored study made under another rule may
 #: hold a wrong relay verdict (E2-13), so it is marked: change this text with the rule.
-FAULT_RULE = "one-solve-1"
+FAULT_RULE = "one-solve-relay-side-1"
 METHOD_MIN = "converter-aware (not IEC 60909)"
 NOT_CALCULATED = "not calculated"
+#: A relay on a transformer whose ``side`` the campus file does not give (E2-24).
+NO_SIDE = "State on which side of the transformer this relay measures: high voltage or low voltage"
+
+
+def no_side(relay) -> bool:
+    """Whether a row of ``Campus.relays`` is on a transformer and does not say on which side it measures."""
+    return relay["kind"] == "trafo" and relay["side"] not in ("hv", "lv")
 
 
 def converter_k(campus, uid, case="max", override=None):
@@ -467,12 +474,16 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
     (``fault_total_ka``) and what bypasses the relay (``bypass_ka``; currents add as phasors, so the parts can
     add up to more than the total), the
     verdict at s * pickup, the grid-connected Ik''max at the fault bus and
-    its ratio to the island current (the setting-group question), the
+    its ratio to the island current through the relay, both at the fault bus's
+    voltage (the setting-group question), the
     current with the largest source out (``relay_n1_ka``, reported only: a
     feeder whose only source is out carries no fault to clear), and the
     current at each GFM current limit in ``sensitivity`` (default: the
     requirements' ``i_max_sensitivity_pu``). A screening, not a protection
-    study."""
+    study.
+
+    A relay on a transformer measures on its ``side``; without one it has no
+    current and no verdict (``NO_SIDE``)."""
     from gridspine.static import island_sc_seq as SEQ       # no cycle at import
     from gridspine.static.campus_sc import campus_fault_levels
 
@@ -496,13 +507,16 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
 
         def seen(units, override=None, at=decay):
             sn = SEQ._net_at(campus, units, True, "min", gfl_min_case, bus, nets, override)
-            return SEQ.relay_fault(sn, bus, r["branch"], at)
+            return SEQ.relay_fault(sn, bus, r["branch"], at, r["side"])
 
         now, initial = seen(sources), seen(sources, at=None)
-        relay_ka, whole = now.relay_ka, now.total_at_relay_ka
+        unknown = no_side(r)
+        relay_ka, whole = math.nan if unknown else now.relay_ka, now.total_at_relay_ka
         need = s * float(r["i_pickup_ka"])
         at_relay = f" (at the relay's {now.vn_relay_kv:g} kV)" if now.vn_relay_kv != vn[bus] else ""
-        if math.isnan(relay_ka):
+        if unknown:
+            verdict, detail = NOT_CALCULATED, NO_SIDE
+        elif math.isnan(relay_ka):
             no_data = sorted(u for u in sources if campus.units.at[u, "kind"] == "genset"
                              and u not in campus.island["units"])
             verdict = NOT_CALCULATED
@@ -517,17 +531,17 @@ def relay_check(campus, online=None, gfl_min_case=None, sensitivity=None) -> pd.
                       f"blinded by infeed that bypasses the relay: it sees {relay_ka:.3f} of {whole:.3f} kA{at_relay}, "
                       f"against {need:.3f} kA" if whole >= need else
                       f"the island drives only {whole:.3f} kA into the fault{at_relay}, against {need:.3f} kA")
-        if now.in_loop:
+        if now.in_loop and not unknown:
             detail += "; the relay's branch is part of a loop: direction not judged"
         grid_ik = float(grid.at[bus, "ikss_max_ka"])
-        out = {"relay": r["relay"], "branch": r["branch"], "fault_bus": bus, "timing": r["timing"],
-               "relay_ka": relay_ka, "initial_ka": initial.relay_ka, "fault_total_ka": now.total_ka,
+        out = {"relay": r["relay"], "branch": r["branch"], "side": r["side"], "fault_bus": bus, "timing": r["timing"],
+               "relay_ka": relay_ka, "initial_ka": math.nan if unknown else initial.relay_ka, "fault_total_ka": now.total_ka,
                "bypass_ka": now.bypass_ka, "pickup_ka": float(r["i_pickup_ka"]), "s": s,
                "verdict": verdict, "detail": detail, "grid_ikss_max_ka": grid_ik,
-               "grid_to_island": math.nan if math.isnan(relay_ka) else grid_ik / relay_ka if relay_ka > 0
+               "grid_to_island": math.nan if math.isnan(relay_ka) else grid_ik * whole / (relay_ka * now.total_ka) if relay_ka > 0
                else math.inf,
-               "largest_out": largest, "relay_n1_ka": seen(rest).relay_ka if largest else 0.0}
+               "largest_out": largest, "relay_n1_ka": math.nan if unknown else seen(rest).relay_ka if largest else 0.0}
         for v in sensitivity:
-            out[f"relay_ka_at_{v:g}"] = seen(sources, v).relay_ka
+            out[f"relay_ka_at_{v:g}"] = math.nan if unknown else seen(sources, v).relay_ka
         rows.append(out)
     return pd.DataFrame(rows)

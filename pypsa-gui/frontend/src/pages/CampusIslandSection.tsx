@@ -36,6 +36,7 @@ import CampusIslandCutsSection, { scenarioWords } from './CampusIslandCutsSectio
 import { openBackupInputs, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { money } from '../utils/money'
+import { RELAY_SIDE_WORDS } from './campusFileForm'
 import { ISLAND_REQUIREMENT_LABELS } from './islandWords'
 
 export const ISLAND_KEY = (name: string) => ['campusElectrical', 'island', name] as const
@@ -69,7 +70,7 @@ const COLUMN_WORDS: Record<string, string> = {
   loading_pct: 'Loading (%)', bus: 'Bus', vm_pu: 'Voltage (pu)', in_band: 'In band', branch: 'Branch',
   ikss_max_ka: 'Max fault current (kA)', ikss_min_ka: 'Min fault current (kA)',
   ikss_min_n1_ka: 'Min fault current, one out (kA)', largest_out: 'Largest unit out', method_min: 'Min-current method',
-  relay: 'Relay', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
+  relay: 'Relay', side: 'Side of the transformer', fault_bus: 'Fault bus', timing: 'Timing', relay_ka: 'Relay current (kA)',
   initial_ka: 'Initial current (kA)', fault_total_ka: 'Total fault current (kA)', bypass_ka: 'Bypass current (kA)',
   pickup_ka: 'Pickup (kA)', s: 'Margin', grid_ikss_max_ka: 'Grid max fault current (kA)',
   grid_to_island: 'Grid-to-island ratio', relay_n1_ka: 'Relay current, one out (kA)', i_max_pu: 'Current limit (pu)',
@@ -183,6 +184,7 @@ function ReportTable({ table }: { table: IslandTable }) {
                   const text = table.id === 'requirements' && j === 0 && typeof v === 'string' ? fieldWords(v)
                     : col === 'scenario' && typeof v === 'string' ? scenarioWords(v)
                     : col === 'status' && v === 'ok' ? 'OK'
+                    : col === 'side' && typeof v === 'string' && v in RELAY_SIDE_WORDS ? RELAY_SIDE_WORDS[v]
                     : col === 'row' && typeof v === 'string' ? limitWords(v)
                     : (table.id === 'costs' || (table.id === 'binding' && col === 'sum of duals')) && typeof v === 'number' ? money(v, 'EUR')
                     : cell(v)

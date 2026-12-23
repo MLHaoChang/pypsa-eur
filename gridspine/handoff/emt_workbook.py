@@ -507,11 +507,15 @@ def workbook(campus) -> tuple:
         fixed = {
             "branch": r["branch"],
             "kind": r["kind"],
+            "side": r["side"] or ("not stated" if r["kind"] == "trafo" else ""),
             "fault_bus": r["fault_bus"],
             "timing": r["timing"],
         }
         s.add(str(r["relay"]), fixed, need)
-    sheets["protection_relays"] = (s, ["branch", "kind", "fault_bus", "timing"])
+    sheets["protection_relays"] = (
+        s,
+        ["branch", "kind", "side", "fault_bus", "timing"],
+    )
 
     s = _Sheet("insulation", held)
     for _, b in net.bus.sort_values("name").iterrows():

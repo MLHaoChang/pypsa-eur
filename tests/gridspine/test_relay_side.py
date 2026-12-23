@@ -1,0 +1,187 @@
+"""
+A relay on a transformer is judged on the side it measures at (E2-24).
+
+Hand oracle: an island of one 12.5 MVA genset at 20 kV behind a cable and a
+2 MVA 20/0.4 kV transformer. The fault is at 0.4 kV. In the three-phase case
+the low-voltage side carries the whole fault and the high-voltage side the
+same times 0.4/20. In the one-phase case of a delta-star transformer the
+star's side carries the whole earth current and the delta's lines carry none.
+"""
+
+import math
+
+import pytest
+
+from gridspine.ingest.campus import build_campus
+from gridspine.schema.contracts import ContractError
+from gridspine.static import island_hours as IH
+from gridspine.static import island_sc as ISC
+from gridspine.static import island_sc_seq as SEQ
+from tests.gridspine.test_campus import t
+from tests.gridspine.test_island_relays import feeder
+
+SQ3 = math.sqrt(3.0)
+SEES, BLIND = "sees the fault", "protection blind in island"
+XK = math.sqrt(0.06**2 - 0.01**2)
+KT = 0.95 * 1.1 / (1.0 + 0.6 * XK)
+#: at 0.4 kV: the corrected transformer, the genset and 1 km of cable at 80 degC
+ZT = KT * complex(0.01, XK) * 0.4**2 / 2.0
+KG = 1.1 / (1.0 + 0.15 * 0.6)
+Z1 = (
+    ZT
+    + KG * complex(0.07 * 0.15, 0.15) * 0.4**2 / 12.5
+    + complex(0.124, 0.1) * 0.02**2
+)
+
+
+def spec(
+    side=None, vector_group="Dyn5", phase=1.0, earth=1.0, vn_lv=0.4, hv=None, **relay
+):
+    s = feeder([], genset_at_a=True, b_unit=None)
+    c = s["campus"]
+    c["buses"]["LV"] = {"vn_kv": 0.4}
+    c["transformers"] = {
+        "T": {
+            "hv_bus": "B",
+            "lv_bus": "LV",
+            "sn_mva": t(2.0),
+            "vn_hv_kv": t(20.0),
+            "vn_lv_kv": t(vn_lv),
+            "vk_percent": t(6.0),
+            "vkr_percent": t(1.0),
+            "pfe_kw": t(0.0),
+            "i0_percent": t(0.0),
+            "vector_group": vector_group,
+            "earthing_lv": "solid",
+            **({"earthing_hv": hv} if hv else {}),
+        }
+    }
+    r = {
+        "name": "R",
+        "branch": "T",
+        "fault_bus": "LV",
+        "timing": "instantaneous",
+        "t_min_s": t(0.02),
+        **relay,
+    }
+    if phase:
+        r["i_pickup_ka"] = t(phase, "datasheet")
+    if earth:
+        r["i_pickup_e_ka"] = t(earth, "datasheet")
+    if side:
+        r["side"] = side
+    c["relays"] = [r]
+    return s
+
+
+def phase(s):
+    return ISC.relay_check(build_campus(s)).iloc[0]
+
+
+def earth(s):
+    return SEQ.earth_fault_relay_check(build_campus(s)).iloc[0]
+
+
+def test_the_phase_current_is_the_one_on_the_stated_side():
+    whole = 0.95 * 0.4 / SQ3 / abs(Z1)
+    lv, hv = phase(spec("lv")), phase(spec("hv"))
+    assert lv.initial_ka == pytest.approx(whole, rel=1e-9)
+    assert hv.initial_ka == pytest.approx(whole * 0.4 / 20.0, rel=1e-9)
+    assert (lv.side, hv.side) == ("lv", "hv")
+    # both pickups are 1 kA: enough at 0.4 kV, far too little at 20 kV
+    assert lv.verdict == SEES
+    assert hv.verdict == BLIND and "(at the relay's 20 kV)" in hv.detail
+
+
+@pytest.mark.parametrize("side", ["hv", "lv"])
+def test_nothing_bypasses_the_relay_and_both_sides_give_one_grid_to_island_ratio(side):
+    r = phase(spec(side))
+    assert r.bypass_ka == pytest.approx(0.0, abs=1e-9)
+    assert r.grid_to_island == pytest.approx(
+        r.grid_ikss_max_ka / r.fault_total_ka, rel=1e-9
+    )
+    assert 1.0 < r.grid_to_island < 3.0
+
+
+def test_a_blind_relay_at_low_voltage_names_the_current_at_its_own_side():
+    r = phase(spec("lv", phase=1000.0))
+    assert r.verdict == BLIND
+    assert (
+        f"drives only {r.fault_total_ka:.3f} kA into the fault, against" in r.detail
+    )
+
+
+def test_the_lines_of_a_delta_carry_no_earth_current():
+    lv, hv = earth(spec("lv")), earth(spec("hv"))
+    whole = SQ3 * 0.95 * 0.4 / abs(2 * Z1 + ZT)
+    assert lv.fault_e_ka == pytest.approx(whole, rel=1e-9)
+    assert (
+        lv.relay_e_ka == pytest.approx(whole, rel=1e-9) and lv.verdict == SEQ.SEES_E
+    )
+    assert hv.relay_e_ka == 0.0 and hv.grid_e_ka == 0.0
+    assert hv.verdict == SEQ.BLIND_E
+
+
+@pytest.mark.parametrize("vn_lv", [0.4, 0.42])
+def test_between_two_earthed_stars_the_earth_current_follows_the_rated_ratio(vn_lv):
+    kw = {"vector_group": "YNyn0", "hv": "solid", "vn_lv": vn_lv}
+    lv, hv = earth(spec("lv", **kw)), earth(spec("hv", **kw))
+    assert lv.relay_e_ka == pytest.approx(lv.fault_e_ka, rel=1e-9)
+    assert hv.relay_e_ka == pytest.approx(lv.relay_e_ka * vn_lv / 20.0, rel=1e-9)
+    assert phase(spec("hv", **kw)).relay_ka == pytest.approx(
+        phase(spec("lv", **kw)).relay_ka * vn_lv / 20.0, rel=1e-9
+    )
+
+
+def test_the_current_at_a_limit_and_with_one_source_out_is_on_the_same_side():
+    s = spec("lv")
+    unit = feeder([])["campus"]["units"]["BA"]
+    s["campus"]["units"]["BA"] = unit
+    camp = build_campus(s)
+    lv = ISC.relay_check(camp, sensitivity=[1.0]).iloc[0]
+    s["campus"]["relays"][0]["side"] = "hv"
+    hv = ISC.relay_check(build_campus(s), sensitivity=[1.0]).iloc[0]
+    for col in ("relay_ka", "initial_ka", "relay_n1_ka", "relay_ka_at_1"):
+        assert lv[col] == pytest.approx(hv[col] * 50.0, rel=1e-9) and lv[col] > 1.0
+
+
+def test_without_a_side_the_relay_has_no_current_and_no_verdict():
+    for r, cols in (
+        (phase(spec()), ("relay_ka", "initial_ka", "relay_n1_ka", "grid_to_island")),
+        (earth(spec()), ("relay_e_ka", "grid_e_ka")),
+    ):
+        assert (r.verdict, r.detail) == (ISC.NOT_CALCULATED, ISC.NO_SIDE)
+        assert all(math.isnan(r[c]) for c in cols)
+
+
+def test_a_relay_without_a_side_is_listed_and_not_called_blind():
+    camp = build_campus(spec())
+    key = {"period": 0, "hour": 3, "case": "steady"}
+    frames = {
+        name: IH.pd.DataFrame(columns=list(cols)).astype(
+            {"viable": bool, "gate_ok": bool} if name == "flow" else {}
+        )
+        for name, cols in IH.TABLES
+    }
+    for name, df in (
+        ("relays", ISC.relay_check(camp)),
+        ("earth_relays", SEQ.earth_fault_relay_check(camp)),
+    ):
+        frames[name] = df.assign(**key)
+    out = IH.summary(IH.IslandStatic(**frames), [])
+    assert out["blind_relay_hours"] == out["blind_earth_relay_hours"] == []
+    assert out["not_determinable_hours"] == [[0, 3, "steady", "R"]] * 2
+
+
+def test_the_side_is_kept_and_a_wrong_one_is_refused():
+    assert build_campus(spec("lv")).relays.at[0, "side"] == "lv"
+    with pytest.raises(ContractError, match=r"relays\.R\.side is 'LV'"):
+        build_campus(spec("LV"))
+    with pytest.raises(ContractError, match="for a relay on a transformer; F1 is a cable"):
+        build_campus(spec("lv", branch="F1", fault_bus="B"))
+
+
+def test_a_relay_on_a_cable_needs_no_side():
+    s = spec(phase=0.01, branch="F1", fault_bus="B")
+    assert phase(s).verdict == SEES
+    assert "side" not in s["campus"]["relays"][0]

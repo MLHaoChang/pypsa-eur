@@ -28,18 +28,33 @@ const LABELS: Record<string, string> = {
   from_bus: 'From bus',
   to_bus: 'To bus',
   f_hz: 'Frequency (Hz)',
+  fault_bus: 'Fault bus',
+  i_pickup_ka: 'Pickup, phase current (kA)',
+  i_pickup_e_ka: 'Pickup, earth current (kA)',
+  t_min_s: 'Shortest operating time (s)',
 }
+
+/** The side of a transformer a relay measures on, as the file writes it, in words. */
+export const RELAY_SIDE_WORDS: Record<string, string> = { hv: 'High voltage', lv: 'Low voltage' }
 
 /** One row of a list in words ("Bus 1"): the singular of the list's key, else "Item 1". */
 const SINGULAR: Record<string, string> = {
   buses: 'Bus', cables: 'Cable', lines: 'Line', transformers: 'Transformer', units: 'Unit', loads: 'Load',
   compensation: 'Compensation device', series_capacitors: 'Series capacitor', params: 'Parameter',
+  relays: 'Relay',
 }
 export const itemLabel = (listKey: string, index: number): string => `${SINGULAR[listKey] ?? 'Item'} ${index + 1}`
 
 export const campusLabel = (key: string): string => LABELS[key] ?? sentenceCase(key)
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** Whether this is a relay that needs a side: one on a transformer of the file, or one that has a side already. */
+export function relayNeedsSide(campus: unknown, path: Path, item: unknown): boolean {
+  if (path.length !== 3 || path[1] !== 'relays' || !isObj(item)) return false
+  const transformers = isObj(campus) ? campus.transformers : undefined
+  return 'side' in item || (isObj(transformers) && String(item.branch) in transformers)
+}
 
 /** A `{value, source}` number. */
 export const isTagged = (v: unknown): v is { value: unknown; source: unknown } =>
