@@ -145,3 +145,74 @@ def test_the_editor_names_the_native_series_from_the_network(
 
     current = describe_current(session_ctx(client), "generators", "p_max_pu", "g_a")
     assert current["exists"] is True and current["provenance"] == "network"
+
+
+# ── before the store holds the series (an import or an edit, not yet saved) ──
+
+
+def _forget_the_store(ctx):
+    ctx.user_ts.clear()
+    ctx.user_ts_meta.clear()
+
+
+def test_a_loads_own_series_is_left_alone_before_a_save_stores_it(
+    client, install_network, session_ctx
+):
+    n = _network()
+    n.add("Bus", "B2", carrier="AC")
+    n.add("Load", ["office", "flat office"], bus="B2", p_set=2.0)
+    n.loads_t.p_set["office"] = 2.0
+    install_network(n)
+    name = "Unsaved Site"
+    saved = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
+    assert saved.status_code == 200, saved.text
+    ctx = session_ctx(client)
+    _forget_the_store(ctx)
+    resp = client.post(f"/api/projects/{name}/profiles/defaults/preview", json={})
+    assert resp.status_code == 200, resp.text
+    rows = {r["component"]: r for r in resp.json()["rows"]}
+    assert "the network's own series" in rows["office"]["skipped"]
+    assert not rows["flat office"].get("skipped")
+
+
+def test_the_editor_and_a_refinement_find_the_series_before_a_save_stores_it(
+    client, project, session_ctx
+):
+    from services.profile_gen.current import describe_current, series_from_current
+
+    ctx = session_ctx(client)
+    _forget_the_store(ctx)
+    current = describe_current(ctx, *KEY)
+    assert current["exists"] is True and current["provenance"] == "network"
+    assert current["rows"] == len(ctx.network.snapshots)
+    series, _meta = series_from_current(ctx, *KEY)
+    assert series.dropna().eq(0.9).all()
+
+
+def test_prices_a_solve_may_have_written_are_no_series_of_the_user(
+    client, project, session_ctx
+):
+    from services.profile_gen.current import describe_current
+
+    ctx = session_ctx(client)
+    _forget_the_store(ctx)  # the test network's own p_max_pu is in it
+    ctx.network.generators_t.marginal_cost["g_a"] = 7.0
+    out = describe_current(ctx, "generators", "marginal_cost", "g_a")
+    assert out == {"exists": False}
+    # Nor is a column of blanks, which a change of the snapshots leaves.
+    ctx.network.generators_t.p_max_pu["g_a"] = float("nan")
+    assert describe_current(ctx, *KEY) == {"exists": False}
+
+
+def test_a_save_never_takes_in_prices_a_solve_may_have_written(
+    client, project, session_ctx
+):
+    ctx = session_ctx(client)
+    ctx.network.generators_t.marginal_cost["g_a"] = 7.0
+    saved = client.post(
+        f"/api/projects/{project}", params={"force": True, "rebind": True}
+    )
+    assert saved.status_code == 200, saved.text
+    ctx = session_ctx(client)
+    assert KEY in ctx.user_ts
+    assert ("generators", "marginal_cost", "g_a") not in ctx.user_ts

@@ -371,6 +371,11 @@ def _period_basis(value: Any) -> str:
     return _PERIOD_BASIS.get(value, F.fmt_text(value))
 
 
+def _shed_unit(payload: dict) -> str:
+    """The solve weighs shed hours by each period's years, so only a one-period study's count is per year."""
+    return "h, sum over all years of the horizon" if payload.get("period_basis") == "npv_multi_period" else "h/yr"
+
+
 # ── disclosures and the negative space ───────────────────────────────────
 
 
@@ -466,7 +471,7 @@ def _t_headline(headline: dict[str, Any]) -> EvidenceTable:
         ("Archetype", F.fmt_text(headline.get("archetype"))),
         ("ENS cap (‱ of demand)", F.fmt_number(headline.get("ens_cap_permyriad"), digits=2)),
         ("Achieved ENS (‱ of demand)", F.fmt_number(headline.get("achieved_ens_permyriad"), digits=2)),
-        ("Achieved shed hours (h/yr)", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
+        (f"Achieved shed hours ({_shed_unit(headline)})", F.fmt_number(headline.get("achieved_shed_hours"), digits=1)),
         (FW.label("expected_shortfall"),
          F.fmt_number(headline.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
         ("Cost at target", cost),
@@ -510,14 +515,20 @@ def _t_adequacy_sections(sections: dict[str, EvidenceSection]) -> EvidenceTable:
 
 
 def _t_certification(payload: dict) -> EvidenceTable:
+    # The sampler's interval and EUE count the whole horizon; the LOLE and its target are per year.
+    ci, years = payload.get("lole_ci"), payload.get("horizon_years")
+    per_year = isinstance(years, (int, float)) and years > 0
+    if per_year and isinstance(ci, (list, tuple)):
+        ci = [x / years if isinstance(x, (int, float)) else x for x in ci]
+    whole = f" over {years:g} years" if per_year and years != 1 else ""
     rows = [
         ("Metric", F.fmt_text(payload.get("metric"))),
         ("Target LOLE", F.fmt_number(payload.get("target_lole_h"), unit="h/yr", digits=2)),
         (FW.name("expected_shortfall"),
          F.fmt_number(payload.get("mc_lole_h"), unit=FW.unit("expected_shortfall"), digits=2)),
-        ("LOLE interval", F.fmt_ci(payload.get("lole_ci"), unit="h/yr")),
-        ("EUE", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
-        ("EUE interval", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
+        ("LOLE interval", F.fmt_ci(ci, unit="h/yr" if per_year else "h over the whole horizon")),
+        (f"EUE{whole}", F.fmt_number(payload.get("eue_mwh"), unit="MWh", digits=1)),
+        (f"EUE interval{whole}", F.fmt_ci(payload.get("eue_ci"), unit="MWh", digits=1)),
         ("Draws (sampled / requested)",
          f"{F.fmt_number(payload.get('n_samples'))} / "
          f"{F.fmt_number(payload.get('draws_requested'))}"),
@@ -560,7 +571,7 @@ def _t_frontier(payload: dict) -> EvidenceTable:
     return EvidenceTable(
         table_id="frontier",
         columns=["Target (‱)", "Status", "Total system cost", "ENS (MWh)",
-                 "Shed hours (h/yr)"],
+                 f"Shed hours ({_shed_unit(payload)})"],
         rows=rows,
         caption=(f"Cost of reliability, one full expansion solve per target; "
                  f"{_period_basis(payload.get('period_basis'))}; excludes "
