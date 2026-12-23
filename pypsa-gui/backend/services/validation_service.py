@@ -2402,8 +2402,12 @@ def _check_capex_budget(n, solver_config) -> list[Issue]:
     issues: list[Issue] = []
     if names := capex_budget.unclear(n, solver_config):
         issues.append(_err("capex_budget_unclear", "", "", capex_budget.unclear_message(names, solver_config)))
-    if names := capex_budget.between_periods(n, solver_config):
-        issues.append(_warn("capex_budget_asset_not_covered", "", "", capex_budget.between_message(names)))
+    if names := capex_budget.outside_the_periods(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.outside_the_periods_message(names)))
+    if names := capex_budget.without_an_upfront_cost(n, solver_config):
+        issues.append(_warn("capex_budget_asset_not_covered", "", "",
+                            capex_budget.without_an_upfront_cost_message(names)))
     return issues
 
 

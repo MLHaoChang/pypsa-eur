@@ -102,8 +102,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
        ``KeyError`` when X is absent from the variable's coords, and PyPSA
        builds the nominal variable on ``extendables ∩ active_assets`` — so an
        ``active=False`` extendable is in the frame and not in the coords.
-       ``_wrap_with_capex_budget`` guards only the variable's existence and
-       has exactly that bug; this mirrors the curtailment wrapper instead.
+       ``_wrap_with_capex_budget`` and the curtailment wrapper check the same.
 
     4. **Nothing in ``d`` may default to 1.0.** ``resolve_outage_params``
        returns ``source="missing"`` for any carrier outside the 10-entry

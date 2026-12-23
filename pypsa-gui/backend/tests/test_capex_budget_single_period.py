@@ -226,3 +226,100 @@ def test_the_rule_reaches_only_a_plan_made_without_its_budget(
     assert ("budget_single_period" in solve_rules.outdated(n, cfg)) is reached
     solve_rules.record(n, cfg)
     assert solve_rules.outdated(n, cfg) == ()
+
+
+# ── what counts as spending ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_making_an_existing_plant_smaller_frees_no_budget(staged):
+    """100 MW that stands idle may go. That pays for nothing: the new plant still gets 4 MW."""
+    n = _net(2030, staged=staged)
+    n.add(
+        "Generator",
+        "idle",
+        bus="b",
+        p_nom=100.0,
+        p_nom_max=200.0,
+        p_nom_extendable=True,
+        overnight_cost=1e6,
+        lifetime=20.0,
+        build_year=2030,
+        marginal_cost=200.0,
+    )
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert float(n.generators.p_nom_opt["new0"]) == pytest.approx(4.0, abs=1e-4)
+    assert float(n.generators.p_nom_opt["idle"]) < 100.0
+    cfg = _cfg({"2030": 4e6}, n)
+    n.meta.pop(solve_rules.META_KEY, None)
+    assert "budget_counts_additions" in solve_rules.outdated(n, cfg)
+    n.generators.loc["idle", "p_nom_opt"] = 100.0
+    assert "budget_counts_additions" not in solve_rules.outdated(n, cfg)
+
+
+def test_adding_to_a_plant_that_may_shrink_is_counted():
+    n = _net(2030, 2030, existing=3.0, load=40.0)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(4.0, abs=1e-4)
+
+
+def test_a_cost_per_year_without_an_upfront_figure_is_named():
+    """Endless life at 0 %: the budget cannot count it, and neither the check nor the log hides that."""
+    n = _net(2030, 2030)
+    n.generators.loc["new1", ["overnight_cost", "capital_cost", "lifetime"]] = [float("nan"), 5e4, float("inf")]
+    cfg = _cfg({"2030": 4e6})
+    cfg.discount_rate = 0.0
+    (issue,) = _check_capex_budget(n, cfg)
+    assert issue.code == NOT_COVERED and issue.severity == "warning"
+    assert "Generator new1" in issue.message and "new0" not in issue.message
+    n.generators["discount_rate"] = 0.0
+    n.optimize.create_model()
+    log = queue.SimpleQueue()
+    _wrap_with_capex_budget(n, None, cfg, log_queue=log)(n, n.snapshots)
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert any("'new1' is not covered" in line for line in lines)
+
+
+@pytest.mark.parametrize("comp", ["Line", "Transformer"])
+def test_a_staged_line_with_limits_per_period_is_built_in_its_own_year(comp):
+    n = _net(2030, staged=True)
+    n.add("Bus", "c", carrier="AC")
+    n.add(comp, "wire", bus0="b", bus1="c", x=0.1, s_nom=5.0, overnight_cost=1e5, lifetime=40.0, build_year=2028)
+    assert _codes(n, {"2030": 4e6}) == {}
+    n.meta["vintage_bounds"] = {comp: {"wire": {"2030": {"p_nom_max": 5.0}}}}
+    assert "wire (2028)" in _codes(n, {"2030": 4e6})[NOT_COVERED].message
+    n.meta["vintage_bounds"] = {comp: {"wire": {"2030": {"p_nom_max": None}}}}
+    assert _codes(n, {"2030": 4e6}) == {}
+
+
+# ── fixed sizes build nothing ─────────────────────────────────────────────
+
+
+def test_a_run_on_fixed_sizes_has_no_budget():
+    n = _net(2030, None, existing=6.0)
+    n.generators.loc[["new0", "new1"], "p_nom_min"] = 6.0
+    cfg = _cfg({"2030": 4e6, "2035": 2e6}, n)
+    cfg.fixed_sizes = "nameplate"
+    assert _check_capex_budget(n, cfg) == []
+    assert solve_rules.outdated(n, cfg) == ()
+    log = queue.SimpleQueue()
+    status, why = run_simulation(cfg, n, threading.RLock(), threading.Event(), log)
+    assert status == "ok", why
+    lines = []
+    while not log.empty():
+        lines.append(str(log.get()))
+    assert any("no investment budget applies" in line for line in lines)
+
+
+def test_a_study_on_the_plans_sizes_is_not_stopped_by_the_budget():
+    """An outage study re-solves the plan as it is, also one made before its budget was held."""
+    from services.adequacy.sweep import freeze_capacities
+
+    n = _net(None)
+    n.generators.loc["new0", "p_nom_opt"] = 10.0
+    undo = freeze_capacities(n)
+    assert _solve(n, {"2030": 4e6})[0] == "ok"
+    assert _built(n) == pytest.approx(10.0, abs=1e-4)
+    undo()

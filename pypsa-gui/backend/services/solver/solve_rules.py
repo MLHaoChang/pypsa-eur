@@ -28,8 +28,16 @@ def _budget_single_period(n, cfg) -> bool:
     return bool(without_a_year(n, cfg))
 
 
+def _budget_counts_additions(n, cfg) -> bool:
+    """E1-10: a plan that made an existing asset smaller could spend more than its budget on others."""
+    from services.solver.capex_budget import shrunk
+
+    return bool(shrunk(n, cfg))
+
+
 RULES: dict[str, tuple[int, Callable[[Any, Any], bool]]] = {
     "budget_single_period": (1, _budget_single_period),
+    "budget_counts_additions": (1, _budget_counts_additions),
 }
 
 

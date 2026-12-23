@@ -56,23 +56,31 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
     asset whatever its build_year (E1-10); several budgets that leave an asset
     without a year stop the solve (``capex_budget.unclear``), and so does a
     constraint that cannot be added: a budget is held or the solve says why not.
+    A solve on fixed sizes builds nothing and gets no budget: on pinned sizes it
+    could only make the solve infeasible. Making an existing asset smaller frees
+    no budget.
 
     Surfaces a `[BUDGET]` log line per period showing the configured cap and
     the assets contributing to that period's CAPEX. Returns ``user_fn``
     unchanged when no budget is set, so the LP stays untouched for runs
     that don't need this.
     """
+    from services.commercial.connection import OPERATIONAL_ATTR
     from services.solver import capex_budget
     from services.solver.periodized_costs import rates_on
 
     normalized = capex_budget.budgets(cfg)
     if not normalized:
+        if getattr(cfg, "capex_budget_per_period", None) and getattr(cfg, "fixed_sizes", "off") != "off":
+            _safe_log(log_queue, "[BUDGET] Sizing is off, so nothing is built and no investment budget applies.")
         return user_fn
 
     def _emit(msg: str) -> None:
         _safe_log(log_queue, f"[BUDGET] {msg}")
 
     def capex_budget_fn(n, snapshots):
+        if getattr(n, OPERATIONAL_ATTR, False):
+            return  # a study's re-solve on the plan's sizes (`sweep.freeze_capacities`)
         # Budgets are keyed by period year. On a MULTI-PERIOD network a key
         # that is no longer in n.investment_periods is stale — the user removed
         # that year from the horizon — and must not constrain the LP. Per-period
@@ -102,23 +110,10 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                     f"the model's investment periods {sorted(active)}"
                 )
                 continue
-            # Find every extendable asset whose build_year matches this
-            # period AND whose capacity variable lives in the LP.
-            terms: list = []  # list of (name, coef, p_nom_var, p_nom_existing)
-            for comp_class, attr, pnom in capex_budget.CAPACITY_ATTRS:
-                df = getattr(n, attr, None)
-                if df is None or df.empty:
-                    continue
-                ext_col = f"{pnom}_extendable"
-                if ext_col not in df.columns or "build_year" not in df.columns:
-                    continue
-                by = df["build_year"]
-                # Some inputs leave build_year NaN — treat NaN as "not in
-                # any period" (skip rather than match arbitrarily).
-                mask = df[ext_col].astype(bool)
-                if not covers_all:
-                    mask &= by.fillna(-1).astype("Int64") == period
-                if not mask.any():
+            # Every asset this budget covers whose capacity variable lives in the LP.
+            terms: list = []  # list of (name, coef, p_nom_var, p_nom_existing, may shrink)
+            for comp_class, pnom, name, year in capex_budget.extendable(n):
+                if not covers_all and year != period:
                     continue
                 # The LP variable for p_nom is `{ComponentClass}-{p_nom}` in
                 # linopy; same naming convention the curtailment wrapper
@@ -127,36 +122,46 @@ def _wrap_with_capex_budget(network: "pypsa.Network", user_fn, cfg, log_queue=No
                 if var_name not in n.model.variables:
                     continue
                 p_nom_var = n.model.variables[var_name]
+                if name not in p_nom_var.indexes["name"]:
+                    continue
                 # Upfront EUR per unit of capacity (asset_schema.access): a
                 # battery's parts, a typed overnight_cost, or an annualised
                 # capital_cost back-calculated to upfront and logged. Never an
                 # annualised figure used as if it were upfront.
-                for name in df.index[mask]:
-                    if name not in p_nom_var.indexes["name"]:
-                        continue  # switched off: the solve cannot build it
-                    coef, derived = budget_coefficient(n, comp_class, name, rates_on(n, cfg))
-                    if coef is None or coef <= 0 or not math.isfinite(coef):
-                        continue
-                    if derived:
-                        _emit(f"Period {period}: {comp_class} '{name}' has no upfront cost; its "
-                              f"annualised capital_cost was converted to upfront for the budget.")
-                    p_nom_existing = float(df.at[name, pnom] or 0.0)
-                    terms.append((name, coef, p_nom_var.sel(name=name), p_nom_existing))
+                coef, derived = budget_coefficient(n, comp_class, name, rates_on(n, cfg))
+                if coef is None and capex_budget.costs(n, cfg, comp_class, name) is None:
+                    _emit(f"Period {period}: {comp_class} '{name}' is not covered: its cost per year "
+                          f"gives no upfront cost.")
+                if coef is None or coef <= 0 or not math.isfinite(coef):
+                    continue
+                if derived:
+                    _emit(f"Period {period}: {comp_class} '{name}' has no upfront cost; its "
+                          f"annualised capital_cost was converted to upfront for the budget.")
+                row = n.c[comp_class].static.loc[name]
+                p_nom_existing = float(row[pnom] or 0.0)
+                may_shrink = p_nom_existing > 0 and float(row[f"{pnom}_min"] or 0.0) < p_nom_existing
+                terms.append((name, coef, p_nom_var.sel(name=name), p_nom_existing, may_shrink))
             if not terms:
                 _emit(
                     f"Period {period}: budget €{budget:,.0f} set but nothing "
-                    f"with a cost can be built in it. No constraint needed."
+                    f"it covers can be built. No constraint needed."
                 )
                 continue
-            # Build the linopy expression: Σ coef × (p_nom_var − p_nom_existing) ≤ budget
-            # Equivalent: Σ coef × p_nom_var ≤ budget + Σ coef × p_nom_existing
-            existing_capex = sum(coef * p_nom_existing for _, coef, _, p_nom_existing in terms)
-            rhs = budget + existing_capex
-            # Linopy `merge` builds the linear combination from individual var terms.
-            expr = sum(coef * var for _, coef, var, _ in terms)
+            # Σ coef × (p_nom_var − p_nom_existing) ≤ budget, as Σ coef × p_nom_var ≤ budget + Σ coef × p_nom_existing.
+            # An asset that may shrink stands in with what is added to it, at least 0: selling 100 MW must not
+            # pay for 100 MW elsewhere.
             cname = f"capex_budget_{period}"
             try:
-                n.model.add_constraints(expr <= rhs, name=cname)
+                lhs, rhs = [], budget
+                for i, (_name, coef, var, there, may_shrink) in enumerate(terms):
+                    if may_shrink:
+                        added = n.model.add_variables(lower=0, name=f"{cname}_added_{i}")
+                        n.model.add_constraints(added - var >= -there, name=f"{cname}_added_{i}")
+                        lhs.append(coef * added)
+                    else:
+                        lhs.append(coef * var)
+                        rhs += coef * there
+                n.model.add_constraints(sum(lhs) <= rhs, name=cname)
                 _emit(
                     f"Period {period}: cap = €{budget:,.0f} on "
                     f"{len(terms)} extendable asset(s); LP enforces "

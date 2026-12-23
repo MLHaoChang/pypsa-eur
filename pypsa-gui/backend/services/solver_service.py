@@ -382,6 +382,8 @@ class SolverConfig:
     # EUR. Applied as the LP constraint:
     #   Σ over extendable assets with build_year=P:
     #     overnight_cost_g × Δp_nom_g ≤ capex_budget_per_period[str(P)]
+    # On a project with a single period, one budget covers every extendable
+    # asset whatever its build_year (`services/solver/capex_budget.py`).
     # Empty / missing entries are unconstrained (no upper bound for that
     # period). Models real-world planning constraints — utilities can't
     # build unlimited capacity in any single year regardless of LP
