@@ -686,7 +686,7 @@ def test_the_grid_study_comes_from_the_bound_project_not_from_its_name(
     assert read == [row.id]
 
 
-@pytest.mark.parametrize("how", ["replaced", "own", "busy"])
+@pytest.mark.parametrize("how", ["replaced", "own", "unforced", "busy"])
 def test_a_network_of_no_project_saved_over_one_takes_its_grid_study_out(
     client, studied, project_storage_dir, how
 ):
@@ -696,6 +696,9 @@ def test_a_network_of_no_project_saved_over_one_takes_its_grid_study_out(
     _ok(client.post("/api/network/buses", json={"name": "other"}))
     if how == "own":  # the caller has this project open: its own save after a reset
         assert "grid_study_warning" not in _save(client, studied, expect=studied)
+        assert _tree(project_storage_dir(studied)) == {**FILES, **LEFT}
+    elif how == "unforced":  # may be the project's own save too
+        client.post(f"/api/projects/{studied}")
         assert _tree(project_storage_dir(studied)) == {**FILES, **LEFT}
     elif how == "busy":
         with ce._lock(d / "run"):
