@@ -23,6 +23,9 @@ WIDE = hm.Limits(thd_pct=90.0)
 VN = 20.0
 
 
+LOOSE_7 = {5: 2.0, 7: 9.0}
+
+
 def _site(smin, smax, i_l, mva, spec=None, limits=WIDE, stated=True, **over):
     net = pp.create_empty_network(f_hz=50, sn_mva=100)
     b = pp.create_bus(net, VN, name="PoC")
@@ -389,6 +392,12 @@ def test_a_column_never_reads_pass_for_what_was_not_judged():
     assert "fail" in set(rows["tdd_verdict"]) or "flag" in set(
         rows["resonance_verdict"]
     )
+    assert (known["sk_min_mva"] == 500).all() and (known["sk_max_mva"] == 900).all()
+    # everything known: the voltage can pass
+    limits = hm.Limits(orders_pct=dict.fromkeys(spec, 50.0))
+    for over in ({}, {"background_pct": {5: 0.1, 7: 0.1}}, {"limits": limits}):
+        rows = hf.design(_site(500, 900, 47, 20, spec, **over)).rows
+        assert "pass" in set(rows["voltage_verdict"]), over
     # a background measured at some of the orders only leaves the voltage open, not the rest
     rows = hf.design(_site(500, 900, 47, 20, spec, background_pct={5: 0.1})).rows
     assert "pass" not in set(rows["voltage_verdict"]) and "pass" in set(
@@ -607,6 +616,12 @@ def test_a_resonance_that_cannot_be_followed_passes_no_set(monkeypatch):
     d = hf.design(_site(500, 700, 47, 20))
     assert d.chosen is None and "unknown" in set(d.rows["verdict"])
     assert not {"pass", "clear"} & set(d.rows["resonance_verdict"])
+    close = hf.TOO_CLOSE.format(limit="resonance clearance")
+    assert d.rows["not_judged"].str.contains(close, regex=False).any()
+    # nothing to follow without a stated maximum, which has its own words
+    _with_a_set(monkeypatch, "unknown", "", None)
+    rows = hf.design(_site(500, 700, 47, 20)).rows
+    assert not rows["not_judged"].fillna("").str.contains(close, regex=False).any()
 
 
 def test_with_a_source_missing_only_what_it_cannot_mend_rejects(monkeypatch):
@@ -668,6 +683,11 @@ def test_generation_named_either_way_holds_the_strictest_row(monkeypatch):
         # the background is over by itself: only a plant that is too asks for a filter
         ({"orders_pct": {5: 2.0}}, {5: 0.5}, {5: 3.0}, None, [], ["order 5"]),
         ({"orders_pct": {5: 2.0}}, {5: 2.5}, {5: 3.0}, None, [5], ["order 5"]),
+        # ... named itself, not the plant's largest voltage, which is under its limit
+        ({"orders_pct": LOOSE_7}, {5: 2.5, 7: 3.0}, {5: 3.0}, None, [5], ["order 5"]),
+        ({"orders_pct": LOOSE_7}, {5: 1.5, 7: 3.0}, {5: 1.6}, None, [5], []),
+        # over by itself is not "lifted by the site's own bank"
+        ({"orders_pct": {3: 2.0}}, {7: 0.01}, {3: 3.0}, 55.0, [], ["order 3"]),
         # an order the site's own bank lifts is no reason to filter the plant's
         ({"orders_pct": {3: 2.0, 7: 5.0}}, {7: 0.01}, {3: 0.5}, 55.0, [], []),
         # the order over its limit, not the one with the largest voltage
@@ -689,7 +709,7 @@ def test_which_orders_ask_for_a_filter(limits, i_h, background, bank, orders, al
     )
     assert before["verdict"] == "fail"
     assert (before["orders"], before["background"]) == (orders, alone)
-    own_bank = bank is not None and "orders_pct" in limits
+    own_bank = bank is not None and "orders_pct" in limits and not alone
     assert before["amplified"] == (["order 3"] if own_bank else [])
 
 
@@ -866,3 +886,16 @@ def test_a_resonance_the_scan_already_flags_is_named_once():
     site = _site(500, 510, 47, 20, {5: 0.1}, bank=20.0)
     trigger = hf.design(site).rows.iloc[0]["trigger"]
     assert "resonance" in trigger and "over the fault levels" not in trigger
+
+
+def test_the_second_capacitor_keeps_the_rating_of_the_nominal_set(monkeypatch):
+    real, held = hf.duty, {}
+
+    def duty(b, currents, *a, **k):
+        if k.get("c2_rating") is not None:
+            held.setdefault(repr(k["nominal"]), set()).add(k["c2_rating"])
+        return real(b, currents, *a, **k)
+
+    monkeypatch.setattr(hf, "duty", duty)
+    hf.design(_site(400, 900, 47, 40))
+    assert held and all(len(ratings) == 1 for ratings in held.values())
