@@ -379,10 +379,14 @@ def with_rare_outages(
 
     def simulated(hub, sides, lines):
         """The run and ``lines`` with its chances: its run-up is longer where such an outage settles slowly."""
-        plan = plan_of(hub, sides) if _stores(inputs, areas) else None
-        lines = [_in_run_up(line, inputs, plan) for line in lines]
-        draws = _draws(n, lines, inputs, plan)
         try:
+            plan = (
+                plan_of(hub, sides, stop_event=stop_event)
+                if _stores(inputs, areas)
+                else None
+            )
+            lines = [_in_run_up(line, inputs, plan) for line in lines]
+            draws = _draws(n, lines, inputs, plan)
             again = run(hub, sides, draws)
         except BatchStopped:
             return None

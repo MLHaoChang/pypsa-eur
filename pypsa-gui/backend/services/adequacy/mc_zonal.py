@@ -409,7 +409,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 
     kw = {"storage_enabled": storage_enabled,
           "grid_storage_enabled": grid_storage_enabled}
-    plan = run_up_plan(z, from_level=initial_soc_frac, **kw)
+    plan = run_up_plan(z, from_level=initial_soc_frac, stop_event=stop_event, **kw)
     if plan is not None:
         z = ZonalInputs(
             hub=run_up.extend(z.hub, plan.repeats),
@@ -421,7 +421,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
 
 
 def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True,
-                grid_storage_enabled: bool = True):
+                grid_storage_enabled: bool = True, stop_event=None):
     """``run_up.make_plan`` on the zonal simulation."""
     from services.adequacy.run_up import kept, make_plan
 
@@ -429,14 +429,18 @@ def run_up_plan(z: ZonalInputs, *, from_level=None, storage_enabled: bool = True
         return _run_zonal(ZonalInputs(hub=hub, areas=areas), draws=draws, seed=0,
                           start=start, end=end, sizes=sizes,
                           storage_enabled=storage_enabled,
-                          grid_storage_enabled=grid_storage_enabled)
+                          grid_storage_enabled=grid_storage_enabled,
+                          stop_event=stop_event)
 
     if not (_active_storage(z.hub, storage_enabled, ()) or (
             grid_storage_enabled
             and any(a.grid is not None and a.grid.storage for a in z.areas))):
         return None
-    return kept(z, (from_level, storage_enabled, grid_storage_enabled),
-                lambda: make_plan(z.hub, run, areas=z.areas, from_level=from_level))
+    # On the hub: each caller wraps the same hub and areas in a ``ZonalInputs``
+    # of its own. The areas are kept with the plan, so their ids stay theirs.
+    key = (from_level, storage_enabled, grid_storage_enabled, *map(id, z.areas))
+    return kept(z.hub, key, lambda: (make_plan(
+        z.hub, run, areas=z.areas, from_level=from_level), z.areas))[0]
 
 
 def _run_zonal(z: ZonalInputs, *, draws: int, seed, storage_enabled: bool = True,
