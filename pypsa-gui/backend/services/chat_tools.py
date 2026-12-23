@@ -3122,8 +3122,10 @@ def _ic_summary(status: dict | None, report: dict | None) -> dict:
     if p.get("lcoe_not_established"):
         out["lcoe_not_established"] = _cut(p["lcoe_not_established"], 600)
     if p.get("irr_notes"):
-        # Said with the figure, never as the headline (IRR-NOTE-1).
-        out["irr_notes"] = {f"{k}_irr": _cut(v, 400) for k, v in p["irr_notes"].items()}
+        # Out of the headlines, with its note beside it (IRR-NOTE-1).
+        out["irrs_with_a_note"] = {
+            f"{k}_irr": {"value": out["headlines"].pop(f"{k}_irr", _NE), "note": _cut(v, 400)}
+            for k, v in p["irr_notes"].items()}
     if p.get("solve_ppa_status") is not None:
         out["solve_ppa"] = {"status": _cut(p.get("solve_ppa_status"), 120),
                             "price_per_mwh": _ne(p.get("solved_ppa_price"), 4),
@@ -3495,6 +3497,8 @@ def _ic_rate(report: dict, sim_state) -> tuple[float, str]:
 
 
 def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
+    from services.finance.irr_note import note_of
+
     p = _section(report, "project").get("payload") or {}
     years = [int(y) for y in p.get("years") or []]
     eq = ((p.get("cash") or {}).get("equity_post_tax"))
@@ -3528,6 +3532,7 @@ def _ic_equity_attribution(report: dict, rate: float, top: int) -> dict:
     return {
         "status": "ok",
         "equity_post_tax_irr": _ne(p.get("equity_post_tax_irr"), 6),
+        **({"equity_post_tax_irr_note": note} if (note := note_of(p, "equity_post_tax")) else {}),
         "equity_post_tax_npv_at_rate": _money(sum(float(c) * d for c, d in zip(eq, disc))),
         "sum_of_stream_pvs": _money(sum(pv.values())),
         "reconciles": residual <= 0.01 + 1e-9 * max(1.0, max(abs(float(v)) for v in eq)),

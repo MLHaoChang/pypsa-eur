@@ -1394,6 +1394,11 @@ def evidence_hash(evidence: Evidence) -> str:
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:
         payload["no_reliability"] = True
+    # An IRR's note says what the figures already say: a report from before it is no older study.
+    said = tuple(text for section in payload["sections"].values()
+                 for text in ((section.get("payload") or {}).pop("irr_notes", None) or {}).values())
+    if said:
+        payload["required_disclosures"] = [d for d in payload["required_disclosures"] if not d.endswith(said)]
     text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

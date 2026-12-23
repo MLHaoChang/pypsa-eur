@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from models.finance import InvestmentCaseReport, export_investment_case
+from services.finance.irr_note import early_income_irr, flag
 from services.finance.irr_note import notes as irr_notes
 from services.finance.added_energy import not_established_words
 from services.finance.cashflow import STREAM_CLASS
@@ -51,8 +52,6 @@ def ic_report_http_payload(store: dict) -> tuple[dict[str, Any] | None, int]:
 def add_irr_notes(stored: Any) -> None:
     """Notes on a stored report from before IRR-NOTE-1, in place: its yearly cash and capex lines say all
     that `early_income_irr` reads. No figure changes. A report that lacks them, or has its notes, stays as it is."""
-    from services.finance.irr_note import early_income_irr, flag
-
     try:
         payload = stored["sections"]["project"]["payload"]
         if payload.get("irr_notes"):

@@ -27,6 +27,7 @@ from typing import Any
 from openpyxl.utils import get_column_letter
 
 from services.finance.investment_case_runner import changed_words
+from services.finance.irr_note import note_of
 from services.results_workbook import charts
 from services.results_workbook.cells import BOLD, formula, heading, put, width
 from services.results_workbook.overview import (
@@ -521,8 +522,7 @@ def write_scenarios(ws, base: Run, scen: Scenarios) -> dict:
     for run in every:
         for key, label, _unit, reader in CASE_ROWS:
             if key in IRR_ROWS and _case_value(run, reader) is not None:
-                said = _payload(run.ic_report, "project").get("irr_notes") or {}
-                if text := said.get(IRR_ROWS[key]):
+                if text := note_of(_payload(run.ic_report, "project"), IRR_ROWS[key]):
                     notes.append(f"{run.name}, {label}: {text}")
     for i, text in enumerate(notes):
         put(ws, 3 + i, 1, text)

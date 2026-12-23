@@ -166,6 +166,7 @@ def read_returns(ctx, on) -> dict:
     if report is None:
         return {**fact, "returns": None}
     from services.chat_tools import _NE, _ic_headlines, _section
+    from services.finance.irr_note import note_of
     heads = _ic_headlines(report)
     npv, irr = heads["project_post_tax_npv_at_wacc"], heads["project_post_tax_irr"]
     missing = [name for name, v in (("npv", npv), ("irr", irr)) if v == _NE or v is None]
@@ -173,7 +174,7 @@ def read_returns(ctx, on) -> dict:
         return {"state": NOT_ESTABLISHED, "basis": fact["basis"],
                 "reasons": [f"{m}_not_established" for m in missing], "returns": None}
     payload = _section(report, "project").get("payload") or {}
-    note = (payload.get("irr_notes") or {}).get("project_post_tax")
+    note = note_of(payload, "project_post_tax")
     return {**fact, "returns": {"npv_at_wacc": npv, "irr": irr, "currency": payload.get("currency"),
                                 **({"irr_note": note} if note else {})}}
 
@@ -199,13 +200,14 @@ def read_pre_tax_irr(ctx, on) -> dict:
     "reasons", "irr"}``. An IRR the case could not establish (no sign change)
     is `not_established`, never a zero."""
     from services.chat_tools import _ic_headlines, _section
+    from services.finance.irr_note import note_of
     fact, report = _current_report(ctx, on)
     if report is None:
         return {**fact, "irr": None}
     irr = _ic_headlines(report)["project_pre_tax_irr"]
     if not _finite(irr):
         return {"state": NOT_ESTABLISHED, "basis": fact["basis"], "reasons": ["irr_not_established"], "irr": None}
-    note = ((_section(report, "project").get("payload") or {}).get("irr_notes") or {}).get("project_pre_tax")
+    note = note_of(_section(report, "project").get("payload"), "project_pre_tax")
     return {**fact, "irr": float(irr), **({"irr_note": note} if note else {})}
 
 

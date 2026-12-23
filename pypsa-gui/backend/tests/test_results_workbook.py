@@ -522,7 +522,10 @@ def test_an_irr_that_hangs_on_its_early_income_has_its_note_everywhere(solved):
     assert noted == {"irr_project_pre_tax": False, "irr_project_post_tax": True,
                      "irr_equity_pre_tax": True, "irr_equity_post_tax": False}
     stored = rep.model_dump(mode="json")
-    assert _ic_summary({}, stored)["irr_notes"] == {"project_post_tax_irr": note, "equity_pre_tax_irr": note}
+    said = _ic_summary({}, stored)
+    assert set(said["irrs_with_a_note"]) == {"project_post_tax_irr", "equity_pre_tax_irr"}
+    assert said["irrs_with_a_note"]["project_post_tax_irr"] == {"value": 0.095, "note": note}
+    assert "project_post_tax_irr" not in said["headlines"] and "project_pre_tax_irr" in said["headlines"]
     payload = chapters.investment_payload(stored)
     assert f"Investment case, project IRR after tax: {note}" in chapters.investment_disclosures(payload)
     assert "irr_notes" not in chapters.investment_payload(_report().model_dump(mode="json"))

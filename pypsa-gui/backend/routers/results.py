@@ -3251,6 +3251,7 @@ def _ics_base() -> tuple:
     equipment in the case, or a saved project that is not the case's base.
     The Results panel's chain and the chat's single step (live-voice 24)
     both start through it."""
+    from services.finance.irr_note import note_of
     from services import dirty_state
     from services.finance.investment_case_runner import staleness
     from services import ic_sensitivity as ics
@@ -3309,7 +3310,7 @@ def _ics_base() -> tuple:
         "irr": stored.get("project_irr_post_tax"),
         "currency": _ics_project_payload(stored).get("currency"),
     }
-    if note := (_ics_project_payload(stored).get("irr_notes") or {}).get("project_post_tax"):
+    if note := note_of(_ics_project_payload(stored), "project_post_tax"):
         base["irr_note"] = note
     return ctx, base
 
@@ -3324,6 +3325,7 @@ def get_investment_case_sensitivities():
     no run is recorded.
     """
     from services.finance.investment_case_runner import staleness
+    from services.finance.irr_note import note_of
 
     from services import ic_sensitivity as ics
 
@@ -3339,6 +3341,9 @@ def get_investment_case_sensitivities():
         out_of_date = bool(staleness(stored, current, reason=why).get("stale"))
     base = {k: v for k, v in (rec.get("base") or {}).items()
             if k in ("npv", "irr", "irr_note", "currency", "owner")}
+    # A run from before the notes: its base is the stored case's own IRR.
+    if not out_of_date and (note := note_of(_ics_project_payload(stored), "project_post_tax")):
+        base["irr_note"] = note
     return {**{k: v for k, v in rec.items() if k != "base"}, "base": base,
             "out_of_date": out_of_date}
 

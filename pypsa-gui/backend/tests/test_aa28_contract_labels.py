@@ -330,12 +330,16 @@ def test_an_irr_that_hangs_on_its_early_income_has_its_note_in_the_card():
         "index": ["2026"],
         "basis_statement": "nominal basis",
         "rates": {"cost_of_equity": 0.10, "wacc_nominal": 0.07},
+        "cash": {s: [-1.0, 1.2] for s in ("equity_post_tax", "project_post_tax")},
     }
     plain = inv.notes(raw, str)
     raw["irr_notes"] = {"project_post_tax": "why", "project_pre_tax": "not on the card"}
     assert inv.notes(raw, str) == [*plain, "Project IRR: why"]
     raw["irr_notes"] = {"equity_post_tax": "why"}
     assert inv.notes(raw, str) == [*plain, "Equity IRR: why"]
+    # Cash that changes its sign twice has no one IRR to put on the card, so no note either.
+    raw["cash"]["equity_post_tax"] = [-1.0, 3.0, -2.1]
+    assert inv.notes(raw, str) == plain
 
 
 def test_an_investment_request_in_chat_yields_investment_case_3():

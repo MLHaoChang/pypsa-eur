@@ -22,6 +22,7 @@ from typing import Any
 
 from services import figure_words as FW
 from services.finance.breakeven import LABEL as ISLAND_BREAKEVEN_LABEL
+from services.finance.irr_note import note_of
 from services.reports import formatting as F
 
 INVESTMENT = "investment_case"
@@ -184,7 +185,7 @@ def investment_disclosures(payload: dict) -> list[str]:
     if payload.get("lcoe_not_established"):
         out.append(f"Investment case: no LCOE, because {payload['lcoe_not_established']}.")
     for series, when in (("project_pre_tax", "before"), ("project_post_tax", "after")):
-        if text := (payload.get("irr_notes") or {}).get(series):
+        if text := note_of(payload, series):
             out.append(f"Investment case, project IRR {when} tax: {text}")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):

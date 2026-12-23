@@ -71,6 +71,8 @@ from services.finance.case import (
 )
 from services.finance.cashflow import _templates_by_year, build_operating
 from services.finance.engine import _net, run_case
+from services.finance.irr_note import early_income_irr
+from services.finance.irr_note import note as irr_note
 from services.finance.irr_note import notes as irr_notes
 from services.finance.metrics import npv
 from services.finance.report import _fallback_hash
@@ -1283,6 +1285,24 @@ KPI_ROW: dict[str, str] = {
     "revenue_per_capacity_gross": "ebitda",
     "revenue_per_capacity_net": "ebitda",
 }
+
+
+def add_irr_notes(stored) -> None:
+    """The IRR notes a business-case report from before IRR-NOTE-1 lacks, in place, from its own yearly rows."""
+    try:
+        rows, k = stored["pnl"]["rows"], stored["kpis"]
+        for owner in ("project", "equity"):
+            irr_kpi, cash = k[f"{owner}_irr"], rows[f"{owner}_post_tax"]
+            if irr_kpi["status"] != "ok" or irr_kpi.get("reason") or cash is None or None in cash:
+                continue
+            paid = np.add(rows["capex"], rows["stage_capex"])
+            if owner == "equity":
+                paid = paid - rows["draws"]
+            if found := early_income_irr(cash, paid, irr_kpi["value"]):
+                established = k[f"{owner}_npv"]["status"] == "ok"
+                irr_kpi["reason"] = irr_note(found, irr_kpi["value"], npv_established=established)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return
 
 
 def kpis(

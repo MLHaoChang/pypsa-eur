@@ -58,11 +58,18 @@ def early_income_irr(cash, investment, value: float | None) -> dict | None:
 
 #: In a result's flags: ``<series>:irr_hangs_on_early_income:<share>:<IRR without it, or none>:<large_later, 1 or 0>``.
 FLAG = "irr_hangs_on_early_income"
+#: The four IRRs in words, by series.
+NAMES = {f"{o}_{t}": f"{o.capitalize()} IRR, {t.replace('_', '-')}" for o in ("project", "equity") for t in ("pre_tax", "post_tax")}
 
 
 def flag(series: str, found: dict) -> str:
     left = found["irr_without_early_income"]
     return f"{series}:{FLAG}:{float(found['first_payment_share'])!r}:{'none' if left is None else repr(float(left))}:{found['large_later']:d}"
+
+
+def note_of(payload: dict | None, series: str) -> str | None:
+    """The note a report's project payload keeps for one IRR, or None."""
+    return ((payload or {}).get("irr_notes") or {}).get(series)
 
 
 def notes(flags, metrics: dict) -> dict[str, str]:

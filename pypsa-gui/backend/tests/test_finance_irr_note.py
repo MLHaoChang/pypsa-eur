@@ -324,3 +324,77 @@ def test_a_stored_case_takes_what_each_owner_pays():
     cash = _stored()["sections"]["project"]["payload"]["cash"]
     cash["project_pre_tax"][7] = None
     assert set(read(cash=cash)) == {"equity_pre_tax"}
+
+
+def test_a_stored_business_case_takes_its_notes_from_its_own_rows():
+    from services.finance.business_case import add_irr_notes
+
+    cash, _, own = _year_one({0: 2, 4: 60}, 8)
+    equity = cash.copy()
+    equity[0], equity[4] = -1, -50
+    zeros = [0.0] * 20
+
+    def at(first, later):
+        return [float(first), 0.0, 0.0, 0.0, float(later)] + zeros[5:]
+
+    def read(**project):
+        rows = {
+            "project_post_tax": list(cash),
+            "equity_post_tax": list(equity),
+            "capex": at(2, 0),
+            "stage_capex": at(0, 60),
+            "draws": at(1, 10),
+        }
+        kpis = {
+            "project_irr": {"value": own, "status": "ok", "reason": None, **project},
+            "equity_irr": {"value": irr(equity)[0], "status": "ok", "reason": None},
+            "project_npv": {"value": 1.0, "status": "ok"},
+            "equity_npv": {"value": None, "status": "not_established"},
+        }
+        stored = {"pnl": {"rows": rows}, "kpis": kpis}
+        add_irr_notes(stored)
+        return stored["kpis"]
+
+    said = read()
+    assert said["project_irr"]["reason"].startswith("The first payment is 3.2 % of all")
+    assert said["project_irr"]["reason"].endswith("is the better guide.")
+    assert said["equity_irr"]["reason"].startswith("The first payment is 2.0 % of all")
+    assert not said["equity_irr"]["reason"].endswith("guide.")
+    assert read(reason="its own")["project_irr"]["reason"] == "its own"
+    assert read(value=None, status="not_established")["project_irr"]["reason"] is None
+    for broken in (None, {}, {"pnl": None}, {"pnl": {"rows": {}}, "kpis": {}}):
+        add_irr_notes(broken)
+
+
+def test_a_note_makes_no_report_an_older_study():
+    """The note says what the case's figures already say, so a report from before it still fits its study."""
+    from services.reports.evidence import collect_evidence, evidence_hash
+
+    def read(**payload):
+        project = {"currency": "EUR", "project_post_tax_irr": 0.2, **payload}
+        case = {"sections": {"project": {"payload": project}}}
+        kw = dict(study_report=None, eh_report=None, worksheet=None)
+        return collect_evidence(**kw, template_ledger={"ledger": []}, ic_report=case)
+
+    said = "Investment case, project IRR after tax: why"
+    plain, noted = read(), read(irr_notes={"project_post_tax": "why"})
+    assert (
+        said in noted.required_disclosures and said not in plain.required_disclosures
+    )
+    assert evidence_hash(noted) == evidence_hash(plain)
+    assert evidence_hash(read(project_post_tax_irr=0.3)) != evidence_hash(plain)
+
+
+def test_explaining_the_cash_flow_says_the_note_beside_the_irr():
+    from services.chat_tools import _ic_equity_attribution
+
+    payload = {
+        "years": [2030, 2031],
+        "cash": {"equity_post_tax": [-1.0, 1.2]},
+        "equity_post_tax_irr": 0.2,
+    }
+    report = {"sections": {"project": {"payload": payload}}, "cashflow_lines": []}
+    assert "equity_post_tax_irr_note" not in _ic_equity_attribution(report, 0.1, 5)
+    payload["irr_notes"] = {"equity_post_tax": "why"}
+    out = _ic_equity_attribution(report, 0.1, 5)
+    assert out["equity_post_tax_irr_note"] == "why"

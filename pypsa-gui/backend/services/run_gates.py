@@ -1056,7 +1056,7 @@ def _ic_figure(env, reader, key):
 def _ic_pre_tax_irr(env):
     """I5: the stored case's project pre-tax IRR (a current case, an
     established counterfactual, an IRR the case established), as `{"irr":
-    value}` so the rule asks that it is present, never what it is worth (the
+    value}` with its note, if it has one (`irr_note`), so the rule asks that it is present, never what it is worth (the
     gate reports it, as `ic.returns`)."""
     from services import ic_counterfactual as ic
     fact = ic.read_pre_tax_irr(env.ctx, lambda fn: _on(env.ctx, fn))
