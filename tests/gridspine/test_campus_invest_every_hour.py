@@ -465,7 +465,12 @@ def _stopped_with_a_design(monkeypatch, costs, unmet=(), stop="cancelled", fails
 
 @pytest.mark.parametrize(
     "stop, finished",
-    [("cancelled", False), ("max_iter", False), ("stalled", False), ("converged", True)],
+    [
+        ("cancelled", False),
+        ("max_iter", False),
+        ("stalled", False),
+        ("converged", True),
+    ],
 )
 def test_a_stopped_search_gives_its_design_when_it_holds_at_every_hour(
     run, monkeypatch, stop, finished
@@ -512,7 +517,11 @@ def test_a_least_cost_choice_that_fails_is_not_compared(run, monkeypatch):
 
 @pytest.mark.parametrize(
     "sn, existing, open_needs",
-    [(30.0, True, ["transformer TR1+TR2"]), (40.0, True, []), (40.0, False, ["transformer TR1+TR2"])],
+    [
+        (30.0, True, ["transformer TR1+TR2"]),
+        (40.0, True, []),
+        (40.0, False, ["transformer TR1+TR2"]),
+    ],
     ids=["too small", "cured by the bank", "planned"],
 )
 def test_a_need_the_library_has_nothing_for_does_not_end_the_joint_search(
