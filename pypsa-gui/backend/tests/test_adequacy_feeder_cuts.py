@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 
 import numpy as np
@@ -308,3 +309,93 @@ def test_a_store_sends_what_it_holds_over_the_whole_step(step, names):
     inputs = _two_links((20.0, 20.0), (3.5, 3.5))
     inputs = replace(inputs, storage=(_bat("b", 5.0, 12.0),), step_h=np.full(H, step))
     assert [x[0] for x in rare_outages._chains(inputs, ())] == names
+
+
+def test_a_loss_one_way_does_not_hide_what_two_cost_the_other_way():
+    """The gatekeeper (14) on #3270: "f" alone costs 13 MW inward, which the hub does
+    not miss; "f" and "o" cost 10 MW on the way back, and it is 5 MW short."""
+    hours = 8760
+
+    def flat(mw):
+        return np.full(hours, mw)
+
+    pocket = PocketSpec(
+        name="p",
+        feeders=(("f", 0.04, 3000.0),),
+        outlets=(("o", 0.01, 3000.0),),
+        load=flat(8.0),
+        units=("big",),
+        stores=("b",),
+        feeder_mw=(flat(20.0),),
+        back_mw=(flat(5.0), flat(5.0)),
+    )
+    inputs = MCInputs(
+        units=(
+            CoptUnit(name="big", capacity_mw=18.0, q=0.0, mttr_hours=8.0),
+            CoptUnit(name="own", capacity_mw=20.0, q=0.0, mttr_hours=8.0),
+        ),
+        residual=flat(33.0),
+        weights=np.ones(hours),
+        periods=(("ALL", 0, hours),),
+        storage=(_bat("b", 5.0, 5.0),),
+        pockets=(pocket,),
+    )
+    cuts = {some: lost[0] for some, lost in rare_outages._feeder_cuts(pocket, inputs)}
+    assert cuts == {(0,): 13.0, (1,): 5.0, (0, 1): 10.0}
+    empty = 0
+    for seed in range(12):
+        res = mc.mc_adequacy(inputs, draws=500, max_draws=500, seed=seed)
+        out = rare_outages.against_goal(res, inputs, 2.0, seed=seed)
+        empty += res["lole_ci"][1] == 0.0
+        assert out["lole_ci"][1] > 3.5
+    assert empty
+
+
+def test_the_sets_are_those_that_cost_more_than_every_smaller_one():
+    """Random buses against the definition itself, each way for itself."""
+    rng = np.random.default_rng(7)
+    for _ in range(60):
+        n, extra = int(rng.integers(1, 4)), int(rng.integers(0, 3))
+        size = rng.choice([0.0, 5.0, 10.0, 20.0], (2, n + extra))
+        lossy = rng.random() < 0.5
+        eff = rng.choice([0.8, 0.9, 1.0], n + extra) if lossy else np.ones(n + extra)
+        base = _two_links((1.0, 1.0), (1.0, 1.0))
+        pocket = replace(
+            base.pockets[0],
+            feeders=tuple((f"f{i}", 0.01, 48.0) for i in range(n)),
+            outlets=tuple((f"o{i}", 0.01, 48.0) for i in range(extra)),
+            feeder_mw=tuple(np.full(H, x) for x in size[0, :n]),
+            back_mw=tuple(np.full(H, x) for x in size[1]),
+            back_eff=tuple(np.full(H, x) for x in eff) if lossy else (),
+        )
+        store = _bat("b", float(rng.choice([5.0, 12.0])), 100.0)
+        inputs = replace(base, pockets=(pocket,), storage=(store,))
+
+        def through(names):
+            back, sent = 0.0, store.p_nom_mw
+            for j in sorted(names, key=lambda j: -eff[j]):
+                mw = min(sent, size[1, j])
+                back, sent = back + mw * eff[j], sent - mw
+            into = sum(size[0, j] for j in names if j < n)
+            return np.array([back, min(into, 5.0 + store.p_nom_mw)])
+
+        every = range(n + extra)
+        cost = {
+            some: through(every) - through([j for j in every if j not in some])
+            for k in range(n + extra + 1)
+            for some in itertools.combinations(every, k)
+        }
+        want = {
+            some
+            for some, lost in cost.items()
+            if some
+            and any(
+                all(
+                    lost[w] > less[w] + 1e-6
+                    for x, less in cost.items()
+                    if set(x) < set(some)
+                )
+                for w in (0, 1)
+            )
+        }
+        assert {x for x, _ in rare_outages._feeder_cuts(pocket, inputs)} == want
