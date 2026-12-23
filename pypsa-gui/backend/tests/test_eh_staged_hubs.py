@@ -334,7 +334,8 @@ def test_the_single_year_h2_hub_case_buys_grey_h2_in_its_counterfactual(reset_ba
     assert "counterfactual_basis:site_today" in case.flags
     assert not any(f.startswith(("counterfactual_buys", "counterfactual_not_established"))
                    for f in case.flags)
-    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(11_667_705.0, rel=0.01)
+    # END-VALUE-1, 2026-12-23: 11 667 705 before it; the same change as above.
+    assert run_case(case).metrics["project_pre_tax_npv"] == pytest.approx(16_061_778.0, rel=0.01)
 
 
 @pytest.mark.live_solve
