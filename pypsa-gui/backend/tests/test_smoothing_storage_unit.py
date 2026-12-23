@@ -158,6 +158,27 @@ def test_what_a_marked_battery_cannot_hold_is_refused_by_name(role, kw, said):
     _solve(n)  # an ordinary solve asks for no smoothing and is not refused
 
 
+def test_an_energy_floor_or_a_flicker_cut_alone_asks_for_smoothing():
+    from services.solver.sizing_cuts import tag_cuts
+
+    refused = {"standing_loss": 0.001}
+    n = _flat()
+    _unit(n, role="load_side", **refused)
+    with pytest.raises(EF.EnvelopeFloorsError, match="standing loss"):
+        _solve(n, energy_floor_mwh=5.0)
+    n.add("Link", "poc", bus0="ac", bus1="ac")
+    tag_cuts(n, "poc", {"pst_rhs_mva": 1.752})
+    with pytest.raises(EF.EnvelopeFloorsError, match="standing loss"):
+        _solve(n)
+
+
+def test_a_marked_store_without_its_charger_adds_no_reach():
+    n = _flat()
+    n.add("Store", "bare", bus="ac", e_nom=10.0)
+    EF.tag_store(n, "bare", smoothing_tier=True)
+    assert EF.smoothing_reach(n) == (0.0, 0.0)
+
+
 def test_a_start_level_inside_the_band_and_a_loss_on_a_battery_that_may_recharge_are_fine():
     n = _flat()
     _unit(
@@ -172,6 +193,23 @@ def test_a_start_level_inside_the_band_and_a_loss_on_a_battery_that_may_recharge
     n = _flat()
     _unit(n, role="both", standing_loss=0.001)
     _solve(n, power_floor_mw=40.0, energy_floor_mwh=30.0)
+
+
+def test_the_batterys_hours_count_in_its_size_its_band_and_its_reach():
+    """Two hours: 60 MWh of smoothing needs 30 MW, and a start level of 50 of 80 MWh leaves 60."""
+    n = _flat()
+    _unit(n, max_hours=2.0)
+    _solve(n, energy_floor_mwh=60.0)
+    assert n.storage_units.at["fast", "p_nom_opt"] == pytest.approx(30.0)
+    n = _flat()
+    start = {"cyclic_state_of_charge": False, "state_of_charge_initial": 50.0}
+    _unit(n, role="load_side", max_hours=2.0, p_nom_max=40.0, **start)
+    assert EF.smoothing_reach(n) == (40.0, 60.0)
+    _solve(n, power_floor_mw=40.0, energy_floor_mwh=60.0)
+    n = _flat()
+    add_split_storage(n, "split", "ac", "high_c_bess", p_nom_max=10.0, hours=(0.5, 0.5))
+    EF.tag_store(n, "split", smoothing_tier=True)
+    assert EF.smoothing_reach(n) == pytest.approx((10.0, 5.0))
 
 
 def test_a_battery_that_may_recharge_starts_where_it_likes():

@@ -252,7 +252,7 @@ def refusals(n: pypsa.Network, floors: dict[str, float]) -> list[str]:
     if _asks_smoothing(n, floors):
         out += _unit_refusals(n)
     if (floors.get("power_floor_mw", 0) > 0 or floors.get("energy_floor_mwh", 0) > 0) and not has_smoothing_battery(n):
-        out.append("envelope_floors sets a power or energy floor, but no Store or StorageUnit is flagged smoothing_tier")
+        out.append("envelope_floors sets a power or energy floor, but no battery is marked as a smoothing battery")
     if floors.get("backup_mwh", 0) > 0 and not backup:
         out.append("envelope_floors sets backup_mwh, but no Store is flagged backup_reserve")
     return out

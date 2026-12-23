@@ -130,6 +130,9 @@ def test_the_single_year_template_is_unchanged():
     # master's NaN, give master's digest (test_dc_grid_supply_outage pins them).
     assert n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]].notna().all()
     n.generators.loc["grid_supply", ["outage_rate_value", "mttr_hours"]] = np.nan
+    # E6-18: the smoothing battery's mark, without which the build is master's.
+    marked = n.storage_units.pop("smoothing_tier")
+    assert list(marked.index[marked > 0]) == ["bess_smoothing_new"]
     # DC 21 M1: without the `eh_technology` label, master's digest.
     assert _digest(_without_technology(at_the_nominal_rate(n))) == "2004dc56808b820a"
 

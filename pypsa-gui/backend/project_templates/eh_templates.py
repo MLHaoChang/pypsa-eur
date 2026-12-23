@@ -2890,7 +2890,8 @@ _RAMP_ONLY_SITE = {
 #: Said of the data centre's fault level (E6-18): it decides the flicker result.
 _FAULT_LEVEL_NOTE = dict.fromkeys(("eh_datacenter", "eh_datacenter_staged"), (
     ". Very weak for 132 kV, and below the 3,000 MVA the app assumes at this voltage when no value is given. "
-    "The flicker result rests on it: ask the grid operator for the minimum fault level"))
+    "The flicker result rests on it, and a low value is the safe side only there: for the switchgear a high one is. "
+    "Ask the grid operator for the minimum and the maximum fault level"))
 
 
 def grid_readiness_ledger(template_id: str) -> list[dict]:
