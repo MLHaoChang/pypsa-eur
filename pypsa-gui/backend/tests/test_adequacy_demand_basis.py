@@ -338,6 +338,20 @@ def test_the_readers_after_the_solve_count_the_demand_it_served(monkeypatch):
     assert split.loc[2035].iloc[0].to_dict() == pytest.approx({"l": 3.0, "profile": 1.0})
 
 
+def test_the_studys_energy_leaves_out_a_product_typed_as_one_number():
+    """A hub's hydrogen offtake is no electricity, so it does not lower the cost per MWh."""
+    from services.adequacy.eh_report import served_energy_mwh_from_network
+
+    n = two_period_network(static_load=True)
+    before = served_energy_mwh_from_network(n)
+    n.add("Carrier", "H2")
+    n.add("Bus", "h2", carrier="H2")
+    n.add("Load", "h2_offtake", bus="h2", p_set=25.0)
+    assert served_energy_mwh_from_network(n) == before == pytest.approx(150.0 * 2 * H)
+    n.add("Load", "site_services", bus="b", p_set=3.0)
+    assert served_energy_mwh_from_network(n) == pytest.approx(153.0 * 2 * H)
+
+
 def test_a_comparison_of_an_unsolved_project_with_constant_loads_alone_shows_the_growth():
     from services.results.load_frames import lp_scaled_load_frame
 

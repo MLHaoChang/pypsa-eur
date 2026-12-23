@@ -406,16 +406,20 @@ def sized_assets(n) -> list[dict[str, Any]]:
 def served_energy_mwh_from_network(n, *, ens_mwh: float | None = None) -> float | None:
     """Weighted electrical demand less ENS (served energy for LCOE).
 
-    The demand is the solve's (``demand.solved_demand``): every load, by profile or
-    typed as one number, with its growth. Subtract ``ens_mwh`` when provided so LCOE
-    is cost / *served* energy, not cost / gross demand.
+    The demand is the solve's (``demand.solved_demand``), with its growth: every load
+    with a profile, and each electric load typed as one number. Subtract ``ens_mwh``
+    when provided so LCOE is cost / *served* energy, not cost / gross demand.
     """
     if n.loads is None or n.loads.empty:
         return None
     weights = n.snapshot_weightings.generators
     from services.adequacy.demand import solved_demand
+    from services.adequacy.site_peak import electric_loads
 
-    demand = float(solved_demand(n).mul(weights, axis=0).sum().sum())
+    # A product load with a profile still counts, see
+    # .scratch/claude-growth-constant-loads/issues/02-product-loads-in-the-study-energy.md
+    counted = n.loads.index.isin([*n.loads_t.p_set.columns, *electric_loads(n)])
+    demand = float(solved_demand(n, n.loads.index[counted]).mul(weights, axis=0).sum().sum())
     if demand <= 0:
         return None
     return demand if ens_mwh is None else max(0.0, demand - float(ens_mwh))
