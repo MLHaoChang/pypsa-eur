@@ -72,37 +72,58 @@ def test_mc_certify_is_implemented_in_the_driver():
 
     assert callable(S._STAGE_HANDLERS["mc_certify"])
     assert callable(eh_stages.freeze_fixed_plan)
-    assert callable(S.certification_verdict)
+    assert callable(S.study_verdict)
 
 
-# Merge 2026-09-28: the verdict is the P11 rule on the LOLE 95% CI (spec §4
-# amendment, Q1) — pass / fail / inconclusive, none without a target — not a
-# point comparison. Same decision-2 cases, on the CI.
-@pytest.mark.parametrize(
-    "ci,target,floor,expected",
-    [
-        ((0.5, 1.5), 3.0, None, "pass"),
-        ((2.0, 3.0), 3.0, None, "pass"),            # upper bound AT target
-        ((3.2, 3.9), 3.0, None, "fail"),
-        ((2.5, 3.5), 3.0, None, "inconclusive"),    # CI straddles
-        ((0.0, 0.1), 3.0, 5.0, "inconclusive"),     # below the resolution floor
-        ((0.5, 1.5), None, None, None),             # no target
-    ],
-)
-def test_certification_verdict_rule(ci, target, floor, expected):
-    verdict, _note = S.certification_verdict(
-        lole_ci=ci, target_h=target, resolution_floor_h=floor)
-    assert verdict == expected
+def _drawn(verdict, **goal):
+    """What ``enough_draws.draw_plan`` gives for a plan over two years, goal 6 h."""
+    goal = {"verdict": verdict, "confident": verdict == "pass", "range_h": [4.0, 9.0],
+            "settle_draws": None, "limit_draws": 256_000, **goal}
+    return {"lole_hours": 5.0, "n_samples": 256_000, "goal": goal}
 
 
-def test_no_mc_lole_gives_no_verdict():
-    """Master's (None, 3.0) → not_established case, restored (merge review
-    N3): without an MC LOLE there is no verdict; the section itself is
-    not_established (see the no-occurrence test below)."""
-    for ci in (None, (None, None), (float("nan"), 1.0)):
-        verdict, note = S.certification_verdict(lole_ci=ci, target_h=3.0)
-        assert verdict is None
-        assert "not established" in note
+# E4-32 (GK A2 (14)): drawing goes on until the plan is decided, so the study
+# has no rule of its own on the interval any more, nor one on a resolution floor.
+@pytest.mark.parametrize("verdict,expected", [
+    ("pass", ("pass", None)),
+    ("miss", ("fail", "LOLE fails the target although the ENS target is met (spec decision 2)")),
+])
+def test_the_studys_verdict_is_the_drawing_rules(verdict, expected):
+    assert S.study_verdict(_drawn(verdict), 6.0, years=2.0, ens_met=True) == expected
+    assert S.study_verdict(_drawn(verdict), 6.0, years=2.0, ens_met=False) == (expected[0], None)
+
+
+HEAD = ("Not decided: too few draws. 256,000 simulated draws are the most there are. The estimate is 2.5 h/yr "
+        "without supply, almost surely between 2 and 4.5 h/yr, and the goal is 3 h/yr. ")
+
+
+@pytest.mark.parametrize("goal,note", [
+    ({"settle_draws": 400_000},
+     HEAD + "About 400,000 draws would decide it. Plan a little more supply, or allow more shortfall."),
+    ({}, HEAD + "The estimate lies on the goal itself, so more draws would not decide it. Plan a little more "
+     "supply, or allow more shortfall."),
+    ({"held_by": ["a", "b"]}, HEAD + "Outages of “a” and “b” are too rare to draw often enough. Check their "
+     "outage data, or plan supply for such an outage."),
+    ({"held_by": [], "held_by_also": ["start"]}, HEAD + "How full the storage is at the start of the modelled "
+     "hours still makes a difference: model a longer time."),
+    ({"held_by": [], "held_by_also": ["joint"]}, HEAD + "Units that rarely fail at the same time may cost more "
+     "than the draws show. Check their outage data, or plan supply for such an outage."),
+    ({"settle_draws": 400_000, "stopped": True},
+     HEAD.replace("too few draws. 256,000 simulated draws are the most there are", "stopped after 256,000 simulated "
+     "draws") + "About 400,000 draws would decide it. Run the study again to the end."),
+])
+def test_an_undecided_study_says_why_and_what_to_do(goal, note):
+    assert S.study_verdict(_drawn("not_confident", **goal), 6.0, years=2.0) == ("inconclusive", note)
+
+
+@pytest.mark.parametrize("said,tail", [
+    ({"precise": True}, ""),
+    ({"precise": False}, "; not more precise after 1,000 simulated draws, the most there are"),
+    ({"precise": False, "stopped": True}, "; stopped after 1,000 simulated draws"),
+])
+def test_without_a_goal_there_is_no_verdict(said, tail):
+    assert S.study_verdict({"n_samples": 1000, **said}, None, years=1.0) == (
+        None, "no target_lole_h — LOLE reported, not certified" + tail)
 
 
 @pytest.mark.live_solve
@@ -238,102 +259,6 @@ def test_no_stage_is_recorded_as_unimplemented_anymore():
     assert "not implemented in sync driver" not in src
 
 
-# template-e2e 21: a goal below the resolution floor names the floor and the
-# fewest draws that resolve it. The first MC batch is min(draws, MAX_DRAWS),
-# so draws >= ceil(w_min / target_h) puts the floor (w_min / n) at or under
-# the target.
-@pytest.mark.parametrize(
-    "floor,n,target,expected",
-    [
-        (52.1, 1, 3.0, 18),          # 52.1 / 3 = 17.37 → 18
-        (52.1, 2, 3.0, 35),          # w_min = floor·n = 104.2 h → 34.7 → 35
-        (6.0, 1, 3.0, 2),            # exact boundary: 6 / 3 = 2 draws
-        (1.0, 500, 3.0, 167),        # w_min 500 h → 166.7 → 167
-        (52.1, 1, 0.0, None),        # no draw count resolves a zero goal
-        (None, 1, 3.0, None),        # no floor → nothing to state
-        (52.1, None, 3.0, None),
-    ],
-)
-def test_min_draws_to_resolve(floor, n, target, expected):
-    assert S.min_draws_to_resolve(floor, n, target) == expected
-
-
-def test_min_draws_resolves_the_target_exactly_at_the_boundary():
-    """At `min_draws` the floor is at or under the target, one fewer is not."""
-    for w_min, target in ((52.1, 3.0), (6.0, 3.0), (0.25, 0.1), (168.0, 8.4)):
-        m = S.min_draws_to_resolve(w_min, 1, target)
-        assert w_min / m <= target
-        assert m == 1 or w_min / (m - 1) > target
-
-
-def test_below_floor_note_names_the_floor_and_the_runs_needed():
-    verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=6.0, resolution_floor_h=104.2,
-        n_samples=1, horizon_years=2.0)
-    assert verdict == "inconclusive"
-    # Per year: goal 3 h/yr, floor 52.1 h/yr at 1 draw; 104.2 / 6 → 18 draws.
-    assert note == ("target 3 h/yr is below the MC resolution floor 52.1 h/yr "
-                    "at 1 draw: at least 18 draws resolve it")
-
-
-def test_below_floor_note_past_the_draws_cap_names_no_count():
-    # template-e2e 42 (GK A nit on #1927): 168 / 0.01 → 16800 draws, past
-    # the MC's 2000-draw cap, so the note names the cap, not the count.
-    verdict, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=0.01, resolution_floor_h=168.0,
-        n_samples=1)
-    assert verdict == "inconclusive"
-    assert note == ("target 0.01 h/yr is below the MC resolution floor "
-                    "168 h/yr at 1 draw: even 2000 draws (the most allowed) "
-                    "could not resolve it")
-    assert "16800" not in note
-    from services.adequacy.mc import MAX_DRAWS  # the figure is the MC's cap
-
-    assert f"even {MAX_DRAWS} draws (the most allowed)" in note
-
-
-@pytest.mark.parametrize("floor,need,expected_tail", [
-    (2000.0, 2000, "at least 2000 draws resolve it"),
-    (2001.0, 2001, "even 2000 draws (the most allowed) could not resolve it"),
-])
-def test_below_floor_note_at_the_draws_cap_boundary(floor, need, expected_tail):
-    # 2000 draws resolve a 1 h/yr goal on a 2000 h floor; 2001 needs one more.
-    # The figure is the MC's own cap, so a cap change moves the note.
-    from services.adequacy.mc import MAX_DRAWS
-
-    assert MAX_DRAWS == 2000
-    assert S.min_draws_to_resolve(floor, 1, 1.0) == need
-    _v, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=1.0, resolution_floor_h=floor,
-        n_samples=1)
-    assert note.endswith(f"at 1 draw: {expected_tail}")
-
-
-def test_below_floor_note_for_a_zero_goal_says_no_draw_count_resolves_it():
-    _v, note = S.certification_verdict(
-        lole_ci=(0.0, 0.0), target_h=0.0, resolution_floor_h=52.1, n_samples=1)
-    assert note == ("target 0 h/yr is below the MC resolution floor 52.1 h/yr "
-                    "at 1 draw: no draw count resolves a zero target")
-
-
-@pytest.mark.parametrize("floor,n,target", [
-    (52.1, 1, None), (float("inf"), 1, 3.0), (52.1, 1, float("nan")),
-    (52.1, 1, -1.0)])
-def test_min_draws_has_no_answer_without_a_finite_positive_target(floor, n, target):
-    assert S.min_draws_to_resolve(floor, n, target) is None
-
-
-def test_min_draws_compares_as_the_floor_does_not_by_rounded_ratio():
-    # 2.1 / 0.15 is 14.000000000000002 in floats, but 2.1 / 14 == 0.15: the
-    # MC's floor at 14 draws is exactly the target, so 14 resolve it.
-    assert 2.1 / 0.15 > 14 and 2.1 / 14 == 0.15
-    assert S.min_draws_to_resolve(2.1, 1, 0.15) == 14
-
-
-def test_one_draw_suffices_when_the_weight_is_under_the_target():
-    assert S.min_draws_to_resolve(0.5, 1, 3.0) == 1
-
-
 # ── the study start's runs check, on a network without a solve ─────────────
 
 
@@ -356,31 +281,30 @@ def _goal_pack(target, draws=500):
             certification_metric="mc_lole" if target is not None else "none")})
 
 
-# Owner decision on #1927: the start refuses only a goal that no draw count up
-# to the 2000-draw cap resolves; fewer requested draws still run (the verdict
-# names the floor and the fewest draws afterwards).
-CAP_REFUSAL = ("Simulation runs per check: the 0.01 h/yr goal cannot be decided. "
+# Owner decision on #1927: the start refuses only a goal that no number of draws
+# up to the limit resolves: 256,000 since the study draws on by itself (E4-32).
+CAP_REFUSAL = ("Simulation runs per check: the 0.0001 h/yr goal cannot be decided. "
                "A check that finds no shortfall cannot show it is met. With "
-               "2000 runs (the most allowed), one full time step without "
-               "supply still counts as 0.0261 h/yr. Allow more shortfall in the goal.")
+               "256,000 runs, the most there are, one full time step without "
+               "supply still counts as 0.000204 h/yr. Allow more shortfall in the goal.")
 
 
-def test_runs_check_refuses_only_past_the_draw_cap():
-    # 168 h of weight 1: one draw resolves 1 h on a 168/8760 yr horizon, so
-    # 2000 draws resolve 0.0261 h/yr. 3 h/yr needs 18 draws: never refused.
+def test_runs_check_refuses_only_past_the_limit():
+    # 168 h of weight 1 on a 168/8760 yr horizon: 1 h in 256,000 draws is
+    # 8760/168/256000 = 0.000204 h/yr. The requested first look never matters.
     n = _weighted_network()
     for draws in (1, 17, 2000, None):
-        assert S.draws_short_of_target(n, _goal_pack(3.0), draws) is None
-        assert S.draws_short_of_target(n, _goal_pack(0.01), draws) == CAP_REFUSAL
-    assert S.draws_short_of_target(n, _goal_pack(0.01, draws=1), None) == CAP_REFUSAL
+        assert S.draws_short_of_target(n, _goal_pack(0.01), draws) is None
+        assert S.draws_short_of_target(n, _goal_pack(0.0001), draws) == CAP_REFUSAL
+    assert S.draws_short_of_target(n, _goal_pack(0.0001, draws=1), None) == CAP_REFUSAL
 
 
-def test_runs_check_at_the_exact_cap_boundary_passes():
+def test_runs_check_at_the_exact_limit_passes():
     # Weight 2 h over 168 snapshots: horizon 336/8760 yr; a goal making
-    # target_h exactly 2/2000 = 0.001 h resolves at the cap, so it runs.
+    # target_h exactly 2/256,000 h resolves at the limit, so it runs.
     n = _weighted_network(weight=2.0)
-    goal = 0.001 / (336 / 8760)
-    assert S.draws_short_of_target(n, _goal_pack(goal), 1) is None
+    goal = 2 / 256_000 / (336 / 8760)
+    assert S.draws_short_of_target(n, _goal_pack(goal * 1.0000001), 1) is None
     assert S.draws_short_of_target(n, _goal_pack(goal * 0.999), 1) is not None
 
 
@@ -399,19 +323,8 @@ def test_runs_check_ignores_zero_weight_snapshots():
     n = _weighted_network()
     n.snapshot_weightings.loc[n.snapshots[0], :] = 0.0
     # A zero w_min would never refuse; the 1 h weight still does.
-    assert "Allow more shortfall" in S.draws_short_of_target(n, _goal_pack(0.01), 1)
+    assert "Allow more shortfall" in S.draws_short_of_target(n, _goal_pack(0.0001), 1)
     assert S.draws_short_of_target(n, _goal_pack(3.0), 1) is None
-
-
-def test_below_floor_note_counts_one_draw_and_many_draws():
-    """UX 3 on #1927: '1 draw', '18 draws' (the Expert panel shows this note)."""
-    _v, one = S.certification_verdict(lole_ci=(0.0, 0.0), target_h=3.0,
-                                      resolution_floor_h=52.1, n_samples=1)
-    _v, many = S.certification_verdict(lole_ci=(0.0, 0.0), target_h=3.0,
-                                       resolution_floor_h=52.1 / 18 * 1.5,
-                                       n_samples=18)
-    assert "at 1 draw:" in one and "at 1 draws" not in one
-    assert "at 18 draws:" in many
 
 
 #: DC chain 72: each stored RAM input a view does not model, as

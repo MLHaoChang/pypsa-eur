@@ -277,7 +277,12 @@ def normalise(raw: Any) -> Record:
         list(ci)
         if isinstance(ci, list)
         and len(ci) == 2
-        and all(not isinstance(_number({"v": x}, "v"), Unrecorded) for x in ci)
+        and all(
+            not isinstance(_number({"v": x}, "v"), Unrecorded)
+            # E4-32: a missed goal's range is open at the top.
+            or (x is None and k == 1 and payload.get("goal"))
+            for k, x in enumerate(ci)
+        )
         else Unrecorded("lole_ci: not a pair of numbers")
     )
     verdict = (

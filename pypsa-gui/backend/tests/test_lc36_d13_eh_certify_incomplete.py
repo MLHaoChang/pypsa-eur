@@ -19,9 +19,9 @@ table says so in words (`finalists_mc_certified` False): finalist MC
 certification is not built (`LC-D13.finalist_certification` is
 `_unavailable`).
 
-Verdict by hand (`certification_verdict`, eh_study.py): pass iff the CI's
-upper bound <= target x horizon_years, fail iff its lower bound > target,
-inconclusive otherwise; `certified` is the pass. Mutation: the target moves
+Verdict by hand (`enough_draws`, E4-32): it draws until the whole range is at
+or below target x horizon_years (pass) or above it (fail, then without an upper
+end), inconclusive at the last draw; `certified` is the pass. Mutation: the target moves
 through the three bands: 3 h/yr fails, the hand COPT LOLE 1270.2 (inside the
 CI) is inconclusive, 8760 h/yr passes.
 
@@ -36,7 +36,8 @@ lifts the budget to 10: every scenario runs and `n1_generation` is selected.
 import pytest
 
 from services import chat_tools
-from services.adequacy.eh_study import certification_verdict
+from services.adequacy import enough_draws
+from services.adequacy.lole_verdict import decided
 from tests.eh_stage_fixtures import islanded_certify_network
 from tests.test_lc06_d05_foresight import seam  # noqa: F401
 from tests.test_lc06_d13_energization_dtc import run_study
@@ -69,15 +70,19 @@ def certify(seam, target_lole_h: float, **extra) -> dict:
 def test_the_certification_oracle_by_hand():
     assert ens_plan_lole() == pytest.approx(1270.2)
     assert finalist_lole() == pytest.approx(479.61)
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=3.0)[0] == 'fail'
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=ens_plan_lole())[0] == 'inconclusive'
-    assert certification_verdict(lole_ci=(1155.0, 1414.0), target_h=HOURS_PER_YEAR)[0] == 'pass'
+    # An estimate of 1285 h with an error of 40 h, 2.81 errors wide.
+    assert decided(1285.0, 40.0, 10.0, 3.0, 2.81) == 'miss'
+    assert decided(1285.0, 40.0, 10.0, ens_plan_lole(), 2.81) is None
+    assert decided(1285.0, 40.0, 10.0, HOURS_PER_YEAR, 2.81) == 'pass'
 
 
 @pytest.mark.parametrize('target, verdict', [(3.0, 'fail'), (round(ens_plan_lole(), 1), 'inconclusive'),
                                              (HOURS_PER_YEAR, 'pass')],
                          ids=['fail_3h', 'inconclusive_copt', 'pass_8760h'])
-def test_certification_covers_the_ens_plan_and_the_finalist_is_disclosed_uncertified(seam, target, verdict):
+def test_certification_covers_the_ens_plan_and_the_finalist_is_disclosed_uncertified(
+        seam, target, verdict, monkeypatch):
+    # The goal at the plan's own hours is never decided: a small limit ends it in seconds.
+    monkeypatch.setattr(enough_draws, 'MAX_LOOP_DRAWS', 4_000)
     sections = certify(seam, target)
     cert = sections['certification']
     assert cert['status'] == 'ok', cert
@@ -86,9 +91,10 @@ def test_certification_covers_the_ens_plan_and_the_finalist_is_disclosed_uncerti
     assert p['target_lole_h_per_horizon'] == pytest.approx(target * p['horizon_years'])
     lo, hi = p['lole_ci']
     # The ENS plan's two-unit LOLE is inside the CI; the finalist's three-unit LOLE is not.
-    assert lo <= ens_plan_lole() <= hi, p['lole_ci']
-    assert not lo <= finalist_lole() <= hi, p['lole_ci']
-    expected = 'pass' if hi <= target else 'fail' if lo > target else 'inconclusive'
+    assert lo <= ens_plan_lole() <= (hi or HOURS_PER_YEAR), p['lole_ci']
+    assert lo > finalist_lole(), p['lole_ci']
+    assert (hi is None) is (verdict == 'fail')
+    expected = 'fail' if lo > target else 'pass' if hi <= target else 'inconclusive'
     assert (p['verdict'], expected) == (verdict, verdict)
     report = chat_tools.get_adequacy_results('eh_reference_design')
     assert (report.get('result') or report)['certified'] is (verdict == 'pass')

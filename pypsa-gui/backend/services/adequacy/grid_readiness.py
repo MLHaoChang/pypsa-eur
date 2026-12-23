@@ -2538,6 +2538,8 @@ def _lole_row(inp: _Inputs) -> dict:
     chained = sorted(str(f.get("name")) for f in payload.get("critical_feeders") or []
                      if isinstance(f, dict) and f.get("chained"))
     held = payload.get("verdict") == "inconclusive" and isinstance(payload.get("feeder_bound"), dict)
+    if lo is not None and hi is None and payload.get("goal"):
+        hi = math.inf  # E4-32: a missed goal's range is open at the top
     if lo is None or hi is None:
         verdict, why = "warn", "the study gives no confidence interval"
     else:

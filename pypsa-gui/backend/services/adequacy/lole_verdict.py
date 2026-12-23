@@ -52,6 +52,7 @@ __all__ = [
     "looks",
     "not_confident_copy",
     "settle_text",
+    "undecided_text",
 ]
 
 
@@ -304,6 +305,8 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
             f"About {int(goal['settle_draws']):,} draws would decide it. Plan a "
             "little more supply, or allow more shortfall. "
         )
+    if goal.get("held_by_also"):
+        return head + _held_by_also(goal)
     if not goal.get("held_by"):
         return head + (
             "The estimate lies on the goal itself, so more draws would not decide it. "
@@ -312,6 +315,53 @@ def _undecided_text(mc: dict, goal: dict, target_h: float, lever: str, years: fl
     return head + (
         f"Outages of {quoted(goal['held_by'])} are too rare to draw "
         "often enough. Check their outage data, or plan supply for such an outage. "
+    )
+
+
+def _held_by_also(goal: dict) -> str:
+    """What else than single rare outages keeps a plan undecided, and what to do."""
+    from services.adequacy.rare_outages import quoted
+
+    said = ""
+    if goal.get("held_by"):
+        said += f"Outages of {quoted(goal['held_by'])} are too rare to draw often enough. "
+    if "joint" in goal["held_by_also"]:
+        said += "Units that rarely fail at the same time may cost more than the draws show. "
+    if "start" in goal["held_by_also"]:
+        said += (
+            "How full the storage is at the start of the modelled hours still makes a difference: "
+            "model a longer time. "
+        )
+    if goal.get("held_by") or "joint" in goal["held_by_also"]:
+        said += "Check their outage data, or plan supply for such an outage. "
+    return said
+
+
+def undecided_text(res: dict, target_h: float, years: float) -> str:
+    """Why a study could not decide a plan (E4-32), per year as its goal is set."""
+    goal = res["goal"]
+    low, high = (None if x is None else x / years for x in goal["range_h"])
+    drawn = f"{int(res['n_samples']):,} simulated draws"
+    head = (
+        f"Not decided: stopped after {drawn}. "
+        if goal.get("stopped")
+        else f"Not decided: too few draws. {drawn[0].upper()}{drawn[1:]} are the most there are. "
+    ) + (
+        f"The estimate is {float(res['lole_hours']) / years:.3g} h/yr without supply, almost surely "
+        f"between {low:.3g} and {high:.3g} h/yr, and the goal is {target_h / years:.3g} h/yr. "
+    )
+    if goal.get("settle_draws") is not None:
+        head += f"About {int(goal['settle_draws']):,} draws would decide it. "
+        return head + (
+            "Run the study again to the end."
+            if goal.get("stopped")
+            else "Plan a little more supply, or allow more shortfall."
+        )
+    if goal.get("held_by_also") or goal.get("held_by"):
+        return head + _held_by_also({"held_by_also": (), **goal}).rstrip()
+    return head + (
+        "The estimate lies on the goal itself, so more draws would not decide it. "
+        "Plan a little more supply, or allow more shortfall."
     )
 
 

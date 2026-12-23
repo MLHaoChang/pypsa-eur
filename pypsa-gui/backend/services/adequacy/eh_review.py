@@ -313,6 +313,15 @@ def review_report(report: dict, record: dict | None = None,
             + (f" of {quoted(rare_held['names'])}" if rare_held["names"] else ""),
             {**ev, "rare_outages": _rare_lines(cert)},
             "Not a failure. " + rare_held["text"], acts)
+    elif verdict == "inconclusive" and cert.get("undecided"):
+        # E4-32: the study draws on by itself, so no larger number of runs is
+        # left to offer; a stopped one can be run to its end.
+        add("certification_inconclusive", "medium",
+            "Certification not decided", {**ev, "goal": cert.get("goal")},
+            "Not a failure. " + cert["undecided"],
+            [_action("run_eh_study", rerun.with_(),
+                     "run the study again and let it finish")]
+            if cert.get("stopped") else [])
     elif verdict == "inconclusive" and cert.get("below_floor") is True:
         # template-e2e 21: the target sits under what this many draws can
         # resolve; doubling cannot settle a floor many times the target. The

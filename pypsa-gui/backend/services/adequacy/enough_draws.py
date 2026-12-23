@@ -276,14 +276,17 @@ class PlanDraws:
             return [low, None]
         return [low, max(mean, min(high, self._horizon_h))]
 
-    def _held_by(self) -> list[str]:
-        """The outages too rare to draw that alone keep the plan from passing: the largest, until the rest fit."""
-        lines = sorted(self.lines, key=lambda r: -sum(r.hours))
-        out = []
-        beside = sum(self._start) + self._joint_h
-        while lines and self._decide(sum(sum(r.hours) for r in lines) + beside) != "pass":
-            out.append(lines.pop(0).name.removeprefix("link:"))
-        return out
+    def _held_by(self) -> tuple[list[str], list[str]]:
+        """What the draws don't show and that alone keeps the plan from passing, the largest first, until the rest
+        fit: the outages too rare to draw by name, and ``"joint"`` (``_joint``) and ``"start"`` (the stores' level)."""
+        beside = [(sum(r.hours), None, r.name.removeprefix("link:")) for r in self.lines]
+        beside += [(self._joint_h, "joint", None), (sum(self._start), "start", None)]
+        beside.sort(key=lambda x: -x[0])
+        names, others = [], []
+        while beside and self._decide(sum(x[0] for x in beside)) != "pass":
+            _hours, other, name = beside.pop(0)
+            (names if other is None else others).append(other or name)
+        return names, others
 
     def goal(self, res: dict) -> dict:
         """The ``goal`` block of a plan (``lole_verdict``'s fields), from its finished result."""
@@ -299,10 +302,13 @@ class PlanDraws:
         if self.verdict is None:
             out["settle_draws"] = self.needed()
             if out["settle_draws"] is None:
-                out["held_by"] = self._held_by() if self._decide(0.0) == "pass" else []
+                names, others = self._held_by() if self._decide(0.0) == "pass" else ([], [])
+                out["held_by"] = names
+                if others:
+                    out["held_by_also"] = others
                 out["settle_reason"] = (
-                    "an outage too rare to draw decides"
-                    if out["held_by"]
+                    "what the draws hardly show decides"
+                    if names or others
                     else "the estimate lies on the goal itself"
                 )
         return out
@@ -338,10 +344,11 @@ def study_seed(seed: int) -> np.random.SeedSequence:
 
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None, progress=None,
-              seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05) -> dict:  # fmt: skip
+              seeded=loop_seed, closed=(), bound=None, keep_stopped=False, cov_target=0.05,
+              limit=None) -> dict:  # fmt: skip
     """One plan's Monte Carlo result with its ``goal`` block. ``simulate(inputs, areas, **sampling)`` is
     ``mc.mc_adequacy`` or its two-area form. ``lole_ci`` is the range that decided the plan
-    (``lole_verdict.deciding_range``). ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
+    (``lole_verdict.deciding_range``). ``limit``: the most draws, ``MAX_LOOP_DRAWS`` if None. ``seeded``: whose random numbers (``loop_seed``, ``study_seed``).
 
     ``closed``: ``critical_feeders.Pocket`` whose outages count in closed form; the result holds them.
     ``bound(res)``: a result with the feeders its draws missed on the upper end (``critical_feeders.bound_undrawn``).
@@ -365,7 +372,7 @@ def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_e
     cut_off = [cf.pocket_terms(list(closed), np.asarray(inputs.weights, dtype=float), slice(s, e))[0]
                for _lab, s, e in inputs.periods] if closed else None  # fmt: skip
     plan = PlanDraws(inputs, target_h, areas=areas, first=first, run=run, progress=progress, stop_event=stop_event,
-                     cut_off=cut_off, cov_target=cov_target)  # fmt: skip
+                     cut_off=cut_off, cov_target=cov_target, limit=limit or MAX_LOOP_DRAWS)  # fmt: skip
     res = simulate(inputs, areas, draws=plan.first, max_draws=plan.limit, seed=seeded(seed),
                    until=plan, stop_event=stop_event)  # fmt: skip
     stopped = plan.verdict is None and not plan.settled and stop_event is not None and stop_event.is_set()
