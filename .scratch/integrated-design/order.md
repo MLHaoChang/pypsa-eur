@@ -29,7 +29,8 @@
 | beside | 34, rare outages as groups | ready | #3136, the grid connection's PR |
 | beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, E4-35 (start of the week, being built) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
-| beside | 30 point 8, sourced outage data for diesels and gensets | new, data only, can start now; decides the microgrid | - |
+| beside | 30 point 8, outage data for engines | sources found, GK A2 chooses the bad end | - |
+| 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | figures with GK A2 | 37, 30 point 8 |
 | beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
 | beside | 02, G3 and G4 | G1 is #3144 | G3: #3059 |
 | beside | 32, full year | reader is #3155 | GK A2 for the next slices |
