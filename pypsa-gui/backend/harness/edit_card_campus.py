@@ -552,15 +552,20 @@ def _library_readback(args: dict, rows: list[dict]) -> list[Any]:
 register("campus_set_library", Adapter("settings_edit", _library_preview, _library_readback, section_id="assets"))
 
 
-# campus_set_switchgear_bays: the rated current of a bay per voltage, in the same copy of the library.
+# campus_set_switchgear_bays: the rated current of a bay per voltage and its price per entry, in the same copy of the
+# library. A row's field is the voltage, or "price " and the entry's id.
 
 _BAYS_NAME = "Switchgear bays"
+_PRICE_ROW = "price "
 
 
-def _bays_now(project) -> dict[str, dict]:
+def _bays_now(project) -> tuple[dict[str, dict], dict[str, dict]]:
+    """The library's ``{kV: level}`` and ``{entry id: price}``, each price with its level's voltage."""
     from services import campus_bay_ratings as br
 
-    return {f"{lv['vn_kv']:g}": lv for lv in br.library_levels(project)}
+    levels = br.library_levels(project)
+    return ({f"{lv['vn_kv']:g}": lv for lv in levels},
+            {p["id"]: {**p, "vn_kv": lv["vn_kv"]} for lv in levels for p in lv["prices"]})
 
 
 def _bays_preview(args: dict) -> list[dict]:
@@ -568,10 +573,10 @@ def _bays_preview(args: dict) -> list[dict]:
 
     def run(project, db, user):
         with _as_card_refusal():
-            asked = br.by_voltage(args.get("levels"))
-            br.library_with_ratings(project, asked)  # every check of the save
-        now = _bays_now(project)
-        rows = []
+            asked, eur = br.by_voltage(args.get("levels")), br.by_entry(args.get("prices"))
+            br.library_with_ratings(project, asked, eur)  # every check of the save
+        now, prices = _bays_now(project)
+        rows, kept = [], []
         for kv, new in asked.items():
             old = now[f"{kv:g}"]
             if old["i_rated_a"] == new and old["source"] == br.DECLARED:
@@ -581,12 +586,21 @@ def _bays_preview(args: dict) -> list[dict]:
             if old["differs"]:
                 row["words"] = {"old": "not the same in every entry", "new": f"{new:g}"}
             rows.append(row)
+            kept += [p for p in old["prices"] if p["id"] not in eur and p["source"] != br.DECLARED
+                     and old["i_rated_a"] != new]
+        for name, new in eur.items():
+            old = prices[name]
+            if old["price_eur"] == new and old["source"] == br.DECLARED:
+                continue
+            label = f"Price per switchgear bay at {old['vn_kv']:g} kV, {old['ik_rated_ka']:g} kA"
+            rows.append(_settings_row(_BAYS_NAME, _PRICE_ROW + name, label, old["price_eur"], float(new), "EUR"))
         if not rows:
-            _refuse("empty_edit", "The switchgear bays already have these rated currents.")
+            _refuse("empty_edit", "The switchgear bays already have these values.")
         if _stored_library(project)[1]:
             rows.append(_note("Settings", _LIBRARY_NAME, "copy", _OWN_COPY))
-        rows.append(_note("Settings", _BAYS_NAME, "price", "The price per bay stays as it is. A bay with a higher rated "
-                                                         "current costs more: change the price in the equipment library."))
+        if kept:
+            rows.append(_note("Settings", _BAYS_NAME, "price", "Prices per bay that are not listed here stay as they "
+                                                             "are. A bay with a higher rated current costs more."))
         return rows
 
     return _with_project(args, run, lock="write")
@@ -594,8 +608,14 @@ def _bays_preview(args: dict) -> list[dict]:
 
 def _bays_readback(args: dict, rows: list[dict]) -> list[Any]:
     def run(project, db, user):
-        now = _bays_now(project)
-        return [None if r["role"] == "note" else (now.get(r["field"]) or {}).get("i_rated_a") for r in rows]
+        now, prices = _bays_now(project)
+
+        def stored(field):
+            if field.startswith(_PRICE_ROW):
+                return (prices.get(field.removeprefix(_PRICE_ROW)) or {}).get("price_eur")
+            return (now.get(field) or {}).get("i_rated_a")
+
+        return [None if r["role"] == "note" else stored(r["field"]) for r in rows]
 
     return _with_project(args, run)
 

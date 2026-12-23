@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 #
 # SPDX-License-Identifier: MIT
-"""The rated current of a switchgear bay as a project input (owner decision BAY-RATING-1)."""
+"""The rated current and the price of a switchgear bay as project inputs (owner decision BAY-RATING-1)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ def _levels(out):
     return {x["vn_kv"]: x for x in out["levels"]}
 
 
+def _still_library(level):
+    return {p["id"] for p in level["prices"] if p["still_library"]}
+
+
 def test_the_default_is_the_librarys_and_marked_assumed(hub):  # noqa: F811
     got = _levels(br.get_bay_ratings(hub))
     assert list(got) == [132.0, 110.0, 33.0, 20.0, 11.0]  # no campus file yet
@@ -35,9 +39,20 @@ def test_the_default_is_the_librarys_and_marked_assumed(hub):  # noqa: F811
         "i_rated_a": 1250.0,
         "source": "assumed",
         "differs": False,
-        "price_eur_per_bay": [40300, 52400],
-        "price_unchanged": False,
+        "prices": [
+            {
+                "id": e["id"],
+                "ik_rated_ka": e["ik_rated_ka"]["value"],
+                "price_eur": e["capex_eur"]["value"],
+                "source": e["capex_eur"]["source"],
+                "still_library": False,
+            }
+            for e in _switchgear(default_library_text(), 11.0)
+        ],
     }
+    ratings = [p["ik_rated_ka"] for p in got[11.0]["prices"]]
+    assert ratings == sorted(ratings) and len(ratings) > 1
+    assert br.get_bay_ratings(hub)["price_year"] == 2025
     assert (got[132.0]["i_rated_a"], got[132.0]["source"]) == (3150.0, "datasheet")
 
 
@@ -57,10 +72,9 @@ def test_only_the_campus_voltages_show_and_one_without_switchgear_is_named(hub):
 def test_a_typed_value_is_kept_in_the_projects_library_and_nothing_else_changes(hub):  # noqa: F811
     out = _levels(br.save_bay_ratings(hub, {11.0: 2500}))
     assert (out[11.0]["i_rated_a"], out[11.0]["source"]) == (2500.0, "declared")
-    assert (
-        out[11.0]["price_unchanged"] is True
-    )  # the page says that the price is still the library's
-    assert out[33.0]["source"] == "assumed" and out[33.0]["price_unchanged"] is False
+    # the page says that the price is still the library's
+    assert _still_library(out[11.0]) == {p["id"] for p in out[11.0]["prices"]}
+    assert out[33.0]["source"] == "assumed" and _still_library(out[33.0]) == set()
     lib = ce.get_library(hub)
     assert lib["is_default"] is False
     old, new = default_library_text().splitlines(), lib["yaml"].splitlines()
@@ -77,7 +91,7 @@ def test_a_changed_price_ends_the_remark(hub):  # noqa: F811
         if e["vn_kv"]["value"] == 11.0:
             e["capex_eur"] = {"value": 60000, "source": "datasheet"}
     ce.save_library(hub, yaml.safe_dump(data))
-    assert _levels(br.get_bay_ratings(hub))[11.0]["price_unchanged"] is False
+    assert _still_library(_levels(br.get_bay_ratings(hub))[11.0]) == set()
 
 
 @pytest.mark.parametrize("flow", [False, True])
@@ -92,7 +106,7 @@ def test_an_older_library_without_the_field_gets_it(hub, flow):  # noqa: F811
     assert (out[20.0]["i_rated_a"], out[132.0]["i_rated_a"]) == (1600.0, 4000.0)
     assert out[11.0]["i_rated_a"] is None
     # no rated current is not a changed one
-    assert (out[11.0]["differs"], out[11.0]["price_unchanged"]) == (False, False)
+    assert (out[11.0]["differs"], _still_library(out[11.0])) == (False, set())
     kept = yaml.safe_load(ce.get_library(hub)["yaml"])
     for e in kept["switchgear"]:
         assert ("i_rated_ka" in e) is (e["vn_kv"]["value"] in (20.0, 132.0))
@@ -135,7 +149,7 @@ def test_a_wrong_value_is_refused_in_words_and_nothing_is_kept(hub, amps, said):
 
 @pytest.mark.parametrize(
     "amps, said",
-    [({}, "at least one voltage"), ({66.0: 2000}, "no switchgear at 66 kV")],
+    [({}, "at least one switchgear bay"), ({66.0: 2000}, "no switchgear at 66 kV")],
 )
 def test_no_voltage_or_an_unknown_one_is_refused(hub, amps, said):  # noqa: F811
     with pytest.raises(HTTPException) as exc:
@@ -178,6 +192,96 @@ def test_a_change_makes_the_run_out_of_date_and_the_next_one_counts_with_it(hub)
 
     assert bays(after) > bays(before)
     assert ce.get_state(hub)["stale"] is False and after["stale"] is False
+
+
+def test_a_typed_price_changes_one_entry_and_nothing_else(hub):  # noqa: F811
+    first, second = (e["id"] for e in _switchgear(default_library_text(), 11.0)[:2])
+    out = _levels(br.save_bay_ratings(hub, {11.0: 2500}, {first: 60000}))
+    prices = {p["id"]: p for p in out[11.0]["prices"]}
+    assert (prices[first]["price_eur"], prices[first]["source"]) == (60000, "declared")
+    assert _still_library(out[11.0]) == set(prices) - {first} and second in prices
+    want = yaml.safe_load(default_library_text())
+    for e in want["switchgear"]:
+        if e["vn_kv"]["value"] == 11.0:
+            e["i_rated_ka"] = {
+                "value": 2.5,
+                "source": "declared",
+                "note": "typed by the user",
+            }
+        if e["id"] == first:
+            e["capex_eur"] = {
+                "value": 60000,
+                "source": "declared",
+                "note": "typed by the user",
+            }
+    assert yaml.safe_load(ce.get_library(hub)["yaml"]) == want
+    # the library's own price, typed by the user, is the user's: no remark
+    out = _levels(br.save_bay_ratings(hub, {}, {second: prices[second]["price_eur"]}))
+    assert second not in _still_library(out[11.0])
+    assert out[11.0]["i_rated_a"] == 2500.0  # a price alone keeps the rated current
+
+
+@pytest.mark.parametrize("eur", [1000, 10_000_000, 60000.5])
+def test_a_price_in_the_range_is_kept_as_typed(hub, eur):  # noqa: F811
+    name = _switchgear(default_library_text(), 11.0)[0]["id"]
+    out = _levels(br.save_bay_ratings(hub, {}, {name: eur}))
+    assert {p["id"]: p["price_eur"] for p in out[11.0]["prices"]}[name] == eur
+
+
+@pytest.mark.parametrize(
+    "eur, said",
+    [
+        (0, "between 1,000 and 10,000,000 EUR, got 0 EUR"),
+        (-5, "got -5 EUR"),
+        (60, "got 60 EUR"),  # typed in thousands
+        (999.99, "got 999.99 EUR"),
+        (10_000_001, "got 10,000,001 EUR"),
+        (float("nan"), "between 1,000 and 10,000,000 EUR"),
+        (None, "Give the price per switchgear bay at 11 kV, "),
+        (True, "Give the price per switchgear bay at 11 kV, "),
+    ],
+)
+def test_a_wrong_price_is_refused_in_words_and_nothing_is_kept(hub, eur, said):  # noqa: F811
+    name = _switchgear(default_library_text(), 11.0)[0]["id"]
+    with pytest.raises(HTTPException) as exc:
+        br.save_bay_ratings(hub, {33.0: 2000}, {name: eur})
+    assert exc.value.status_code == 422 and said in exc.value.detail
+    assert ce.get_library(hub)["is_default"] is True
+
+
+def test_an_unknown_entry_and_one_given_twice_are_refused(hub):  # noqa: F811
+    with pytest.raises(HTTPException) as exc:
+        br.save_bay_ratings(hub, {}, {"NOPE": 60000})
+    assert exc.value.status_code == 422 and "no switchgear “NOPE”" in exc.value.detail
+    assert br.by_entry(None) == {}
+    with pytest.raises(HTTPException) as exc:
+        br.by_entry([{"id": "A", "price_eur": 60000}, {"id": "A", "price_eur": 70000}])
+    assert exc.value.status_code == 422 and "“A” is given twice" in exc.value.detail
+
+
+def test_a_changed_price_reaches_the_schedule_and_the_investment(hub):  # noqa: F811
+    ce.draft(hub)
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    before = es.for_project(hub)
+    row = next(
+        r for r in before["rows"] if r["kind"] == "switchgear" and r["capex_eur"]
+    )
+    old = row["capex_eur"] / row["quantity"]
+    br.save_bay_ratings(hub, {}, {row["library_id"]: old + 10000})
+    assert ce.get_state(hub)["stale"] is True and es.for_project(hub)["stale"] is True
+    ce.run(hub, {"k": 1, "pf": 0.95})
+    out = es.for_project(hub)
+    after = next(r for r in out["rows"] if r["asset"] == row["asset"])
+    assert after["quantity"] == row["quantity"]
+    assert after["capex_eur"] == pytest.approx(row["quantity"] * (old + 10000))
+    said = [
+        a
+        for a in out["assumptions"]
+        if a["name"] == "bay_price" and a["source"] == "declared"
+    ]
+    (only,) = said
+    assert float(only["value"]) == pytest.approx(old + 10000)
+    assert only["label"] == "Price per switchgear bay" and " kA" in only["unit"]
 
 
 def test_the_schedule_says_which_bays_have_no_price(tmp_path):
@@ -227,6 +331,12 @@ def test_the_assistant_reads_and_sets_only_the_voltage_it_names(hub):  # noqa: F
         )
     assert e.value.status_code == 422
     assert _levels(br.get_bay_ratings(hub))[11.0]["i_rated_a"] == 2500.0
+    name = out[11.0]["prices"][0]["id"]
+    out = chat_tools.DISPATCHERS["campus_set_switchgear_bays"](
+        project_id=hub.name, prices=[{"id": name, "price_eur": 60000}]
+    )
+    assert _levels(out)[11.0]["prices"][0]["price_eur"] == 60000
+    assert _levels(out)[11.0]["i_rated_a"] == 2500.0
 
 
 def _block(first_line, entry):
@@ -259,7 +369,7 @@ def test_a_library_with_a_yaml_alias_is_refused_in_words_and_kept(hub, shared): 
         br.save_bay_ratings(hub, {11.0: 2500})
     assert (
         e.value.status_code == 422
-        and "Change it in the equipment library" in e.value.detail
+        and "Change them in the equipment library" in e.value.detail
     )
     assert ce.get_library(hub)["yaml"] == text
 

@@ -152,7 +152,12 @@ def _expectation(tool: str, args: dict, project, files: dict) -> dict:
         from services import campus_bay_ratings as B
 
         return text(
-            _LIBRARY, B.library_with_ratings(project, B.by_voltage(args.get("levels")))
+            _LIBRARY,
+            B.library_with_ratings(
+                project,
+                B.by_voltage(args.get("levels")),
+                B.by_entry(args.get("prices")),
+            ),
         )
     if tool == "campus_draft_campus":
         planned, skipped = C.planned_draft(project, bool(args.get("overwrite")))

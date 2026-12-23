@@ -1,9 +1,9 @@
-// The rated current of a switchgear bay as an input field (owner decision BAY-RATING-1).
+// The rated current and the price of a switchgear bay as input fields (owner decision BAY-RATING-1).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { BayLevel } from '../api/campusElectrical'
+import type { BayLevel, BayPrice } from '../api/campusElectrical'
 import { useUIStore } from '../store/uiStore'
 import CampusBayRatings from './CampusBayRatings'
 
@@ -13,24 +13,29 @@ vi.mock('../api/campusElectrical', async () => {
   return { ...real, campusApi: { ...real.campusApi, ...api } }
 })
 
-const level = (o: Partial<BayLevel> = {}): BayLevel => ({
-  vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, price_eur_per_bay: [40300, 52400], price_unchanged: false, ...o,
+const price = (ik_rated_ka: number, price_eur: number, o: Partial<BayPrice> = {}): BayPrice => ({
+  id: `SG_${ik_rated_ka}_${price_eur}`, ik_rated_ka, price_eur, source: 'literature', still_library: false, ...o,
 })
-const HV = level({ vn_kv: 132, i_rated_a: 3150, source: 'datasheet', price_eur_per_bay: [343600, 343600] })
+const level = (o: Partial<BayLevel> = {}): BayLevel => ({
+  vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, prices: [price(25, 40300), price(40, 52400)], ...o,
+})
+const HV = level({ vn_kv: 132, i_rated_a: 3150, source: 'datasheet', prices: [price(31.5, 343600)] })
+const state = (...levels: BayLevel[]) => ({ levels, not_priced_kv: [], price_year: 2025 })
 const onChanged = vi.fn()
 const mount = (blocked?: string) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <CampusBayRatings name="Hub" onChanged={onChanged} blocked={blocked} />
   </QueryClientProvider>)
-const FIELD = 'Rated current per switchgear bay at 11 kV (A)'
-const button = () => screen.getByRole('button', { name: 'Save rated currents' }) as HTMLButtonElement
-const type = async (text: string) => {
-  const input = await screen.findByLabelText(FIELD)
+const FIELD = 'Rated current per switchgear bay (A), 11 kV'
+const PRICE = 'Price per bay for 25 kA (EUR), 11 kV'
+const button = () => screen.getByRole('button', { name: 'Save switchgear bays' }) as HTMLButtonElement
+const type = async (text: string, field = FIELD) => {
+  const input = await screen.findByLabelText(field)
   await userEvent.clear(input)
   if (text) await userEvent.type(input, text)
 }
 
-beforeEach(() => { api.switchgearBays.mockResolvedValue({ levels: [HV, level()], not_priced_kv: [] }) })
+beforeEach(() => { api.switchgearBays.mockResolvedValue(state(HV, level())) })
 afterEach(() => { cleanup(); vi.clearAllMocks(); useUIStore.setState({ readOnly: false, readOnlyReason: undefined }) })
 
 describe('CampusBayRatings', () => {
@@ -40,25 +45,29 @@ describe('CampusBayRatings', () => {
     const text = screen.getByTestId('switchgear-bays').textContent!
     expect(text).toContain('Assumed')
     expect(text).toContain('Datasheet')
-    expect(text).toContain('40,300 to 52,400 EUR per bay')
-    expect(text).toContain('343,600 EUR per bay')
+    expect((screen.getByLabelText(PRICE) as HTMLInputElement).value).toBe('40300')
+    expect((screen.getByLabelText('Price per bay for 40 kA (EUR), 11 kV') as HTMLInputElement).value).toBe('52400')
+    expect((screen.getByLabelText('Price per bay for 31.5 kA (EUR), 132 kV') as HTMLInputElement).value).toBe('343600')
+    expect(text).toContain('Published price')
+    expect(text).toContain('Prices are in EUR of 2025.')
     expect(text).not.toContain('still the library')
-    expect(text).toContain('Assumed: the price list behind the prices gives no rated current.')
+    expect(text).toContain('Rated currents marked Assumed: the price list behind the prices gives none.')
     expect(button().disabled).toBe(true)
   })
 
   it('saves only what changed, then says that the price is still the library one', async () => {
-    const saved = level({ i_rated_a: 2500, source: 'declared', price_unchanged: true })
-    api.saveSwitchgearBays.mockResolvedValue({ levels: [HV, saved], not_priced_kv: [] })
+    const saved = level({ i_rated_a: 2500, source: 'declared',
+      prices: [price(25, 40300, { still_library: true }), price(40, 52400, { still_library: true })] })
+    api.saveSwitchgearBays.mockResolvedValue(state(HV, saved))
     mount()
     await type('2500')
     await userEvent.click(button())
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
-    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', [{ vn_kv: 11, i_rated_a: 2500 }])
+    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [{ vn_kv: 11, i_rated_a: 2500 }], prices: [] })
     const text = screen.getByTestId('switchgear-bays').textContent!
     expect(text).toContain('Your value')
-    expect(text).toContain("At 11 kV the price per bay is still the library's. It was not made for this rated current")
-    expect(text).not.toContain('Assumed:')
+    expect(text).toContain("At 11 kV the price per bay for 25 kA and 40 kA is still the library's. It was not made for this rated current")
+    expect(text).not.toContain('marked Assumed')
     expect(button().disabled).toBe(true)
   })
 
@@ -68,15 +77,42 @@ describe('CampusBayRatings', () => {
     await type(text)
     await userEvent.click(button())
     expect((await screen.findByRole('alert')).textContent).toBe('must be between 100 and 10000 A')
-    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', [{ vn_kv: 11, i_rated_a: sent }])
+    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [{ vn_kv: 11, i_rated_a: sent }], prices: [] })
     expect((screen.getByLabelText(FIELD) as HTMLInputElement).value).toBe(text)
     expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('saves a price for one short-circuit rating, and together with the rated current', async () => {
+    const saved = level({ i_rated_a: 2500, source: 'declared',
+      prices: [price(25, 60000, { source: 'declared' }), price(40, 52400, { still_library: true })] })
+    api.saveSwitchgearBays.mockResolvedValue(state(HV, saved))
+    mount()
+    await type('60000', PRICE)
+    expect(button().disabled).toBe(false)
+    await type('2500')
+    await userEvent.click(button())
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub',
+      { levels: [{ vn_kv: 11, i_rated_a: 2500 }], prices: [{ id: 'SG_25_40300', price_eur: 60000 }] })
+    expect(screen.getByTestId('switchgear-bays').textContent)
+      .toContain("At 11 kV the price per bay for 40 kA is still the library's.")
+  })
+
+  it.each([['', null], ['abc', null], ['0', 0], ['-5', -5]])('sends the price %j to be refused, and marks its field only', async (text, sent) => {
+    api.saveSwitchgearBays.mockRejectedValue({ response: { status: 422, data: { detail: 'must be between 1,000 and 10,000,000 EUR' } } })
+    mount()
+    await type(text, PRICE)
+    await userEvent.click(button())
+    expect((await screen.findByRole('alert')).textContent).toBe('must be between 1,000 and 10,000,000 EUR')
+    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [], prices: [{ id: 'SG_25_40300', price_eur: sent }] })
+    expect(screen.getByLabelText(PRICE).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByLabelText(FIELD).getAttribute('aria-invalid')).toBe('false')
   })
 
   it('names what is not checked and what has no price', async () => {
     api.switchgearBays.mockResolvedValue({
       levels: [level({ i_rated_a: null, source: null }), level({ vn_kv: 33, i_rated_a: null, source: null, differs: true })],
-      not_priced_kv: [220],
+      not_priced_kv: [220], price_year: 2025,
     })
     mount()
     const text = (await screen.findByTestId('switchgear-bays')).textContent!
@@ -105,7 +141,7 @@ describe('CampusBayRatings', () => {
     await userEvent.click(button())
     const input = screen.getByLabelText(FIELD) as HTMLInputElement
     await waitFor(() => expect(input.disabled).toBe(true))
-    done({ levels: [HV, level({ i_rated_a: 2500, source: 'declared' })], not_priced_kv: [] })
+    done(state(HV, level({ i_rated_a: 2500, source: 'declared' })))
     await waitFor(() => expect(input.disabled).toBe(false))
     expect(input.value).toBe('2500')
   })
@@ -119,7 +155,7 @@ describe('CampusBayRatings', () => {
     const input = screen.getByLabelText(FIELD)
     expect(input.getAttribute('aria-invalid')).toBe('true')
     expect(input.getAttribute('aria-describedby')!.split(' ')).toContain(alert.id)
-    expect(screen.getByLabelText('Rated current per switchgear bay at 132 kV (A)').getAttribute('aria-invalid')).toBe('false')
+    expect(screen.getByLabelText('Rated current per switchgear bay (A), 132 kV').getAttribute('aria-invalid')).toBe('false')
   })
 
   it('says in words that the bays could not be read', async () => {

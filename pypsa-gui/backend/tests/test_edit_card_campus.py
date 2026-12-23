@@ -339,9 +339,25 @@ def test_the_bay_current_card_shows_old_to_new_per_voltage(grid, island_hub):
         "11": ("Rated current per switchgear bay at 11 kV", 1250.0, 2500.0, "A"),
         "33": ("Rated current per switchgear bay at 33 kV", 1250.0, 1250.0, "A")}
     notes = " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
-    assert "price per bay stays" in notes and "own copy" in notes
+    assert "Prices per bay that are not listed here stay" in notes and "own copy" in notes
     _verified(result, grid)
     _refused("campus_set_switchgear_bays", args, "empty_edit")
+
+
+def test_the_bay_price_card_shows_old_to_new_per_entry(grid, island_hub):
+    entry = next(e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11)
+    args = {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 60000}]}
+    frames, cards, result = _dispatch(grid, "campus_set_switchgear_bays", args)
+    card = cards[0]["edit_card"]
+    ((field, row),) = _rows(card).items()
+    assert field == f"price {entry['id']}"
+    assert (row["label"], row["old"], row["new"], row["unit"]) == (
+        f"Price per switchgear bay at 11 kV, {entry['ik_rated_ka']['value']:g} kA", entry["capex_eur"]["value"], 60000.0, "EUR")
+    assert "not listed here" not in " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
+    _verified(result, grid)
+    _refused("campus_set_switchgear_bays", args, "empty_edit")
+    _refused("campus_set_switchgear_bays", {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 0}]},
+             "invalid_edit_value", 422)
 
 
 def test_the_bay_current_card_says_when_the_entries_differ(island_hub):

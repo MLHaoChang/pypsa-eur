@@ -2,10 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 """
-The rated current of a switchgear bay as a project input (owner decision BAY-RATING-1).
+The rated current and the price of a switchgear bay as project inputs (owner decision BAY-RATING-1).
 
-The value lives in the project's asset library (``i_rated_ka`` of its switchgear, one per voltage level), which the
-study buys from and prices with. So a change is in the bay counts, the schedule and the investment of the next run,
+Both live in the project's asset library, which the study buys from and prices with: ``i_rated_ka`` of its switchgear,
+one value per voltage level, and ``capex_eur``, one per entry, as a bay for a higher short-circuit current costs more.
+So a change is in the bay counts, the schedule and the investment of the next run,
 and a run made before it reads out of date, both by the library's own rules. Saving here makes the project's copy of
 the library when there is none, and changes nothing else in its text.
 """
@@ -19,9 +20,13 @@ from services import campus_electrical_service as ce
 
 #: A bay is rated in amperes. The limits catch a value typed in kA; standard ratings go from 400 to 6300 A.
 MIN_A, MAX_A = 100, 10_000
+#: The limits of a price catch a value typed in thousands or millions of EUR.
+MIN_EUR, MAX_EUR = 1_000, 10_000_000
 #: The source tag of a value the user typed.
 DECLARED = "declared"
 FIELD = "i_rated_ka"
+PRICE = "capex_eur"
+NOTE = "typed by the user"
 
 
 def _by_level(library: dict) -> dict[float, list]:
@@ -48,11 +53,26 @@ def _campus_levels(d) -> set[float] | None:
         return None
 
 
-def _level(kv: float, entries: list, shipped: list) -> dict:
+def _price(e: dict, shipped: dict | None) -> dict:
+    price = e[PRICE]
+    return {
+        "id": e["id"],
+        "ik_rated_ka": e["ik_rated_ka"]["value"],
+        "price_eur": price["value"],
+        "source": price["source"],
+        # the rating is not the shipped one and the price, which was made for that one, still is
+        "still_library": shipped is not None
+        and FIELD in e
+        and FIELD in shipped
+        and e[FIELD]["value"] != shipped[FIELD]["value"]
+        and price["value"] == shipped[PRICE]["value"]
+        and price["source"] != DECLARED,
+    }
+
+
+def _level(kv: float, entries: list, shipped: dict[str, dict]) -> dict:
     rated = [e.get(FIELD) for e in entries]
     amps = {None if r is None else round(r["value"] * 1e3, 6) for r in rated}
-    default = {round(e[FIELD]["value"] * 1e3, 6) for e in shipped if FIELD in e}
-    prices = [e["capex_eur"]["value"] for e in entries]
     one = amps.pop() if len(amps) == 1 else None
     return {
         "vn_kv": kv,
@@ -60,12 +80,10 @@ def _level(kv: float, entries: list, shipped: list) -> dict:
         "i_rated_a": one,
         "source": rated[0]["source"] if one is not None else None,
         "differs": bool(amps),  # one value alone was taken out above
-        "price_eur_per_bay": [min(prices), max(prices)],
-        # the rating is not the shipped one and the prices still are
-        "price_unchanged": one is not None
-        and default != {one}
-        and {e["id"]: e["capex_eur"]["value"] for e in shipped}
-        == {e["id"]: e["capex_eur"]["value"] for e in entries},
+        "prices": [
+            _price(e, shipped.get(e["id"]))
+            for e in sorted(entries, key=lambda e: e["ik_rated_ka"]["value"])
+        ],
     }
 
 
@@ -81,27 +99,46 @@ def by_voltage(levels) -> dict[float, float]:
     return out
 
 
+def by_entry(prices) -> dict[str, float]:
+    """``{entry id: EUR}`` of the request's ``[{id, price_eur}]``; an entry given twice is refused."""
+    out = {}
+    for x in prices or []:
+        if x["id"] in out:
+            _refuse(f"The price of the switchgear “{x['id']}” is given twice.")
+        out[x["id"]] = x["price_eur"]
+    return out
+
+
+def _library(project) -> dict:
+    return ce.cs.load_asset_library(ce.effective_library(_dir(project)))
+
+
 def library_levels(project) -> list[dict]:
     """Every voltage of the library a study buys from, whether the campus has it or not."""
-    library = _by_level(ce.cs.load_asset_library(ce.effective_library(_dir(project))))
-    shipped = _by_level(ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH))
+    library = _by_level(_library(project))
+    shipped = {
+        e["id"]: e
+        for e in ce.cs.load_asset_library(ce.cs.ASSET_LIBRARY_PATH)["switchgear"]
+    }
     return [
-        _level(kv, entries, shipped.get(kv, []))
+        _level(kv, entries, shipped)
         for kv, entries in sorted(library.items(), reverse=True)
     ]
 
 
 def get_bay_ratings(project) -> dict:
-    """``{levels, not_priced_kv}``: the rated current and price of a bay per voltage of the campus (of the library
-    when there is no campus file), and the campus voltages the library has no switchgear for."""
+    """``{levels, not_priced_kv, price_year}``: the rated current and prices of a bay per voltage of the campus (of
+    the library when there is no campus file), the campus voltages the library has no switchgear for, and the year of
+    the library's money."""
     ce.require_capacity_expansion(project)
-    levels = library_levels(project)
+    levels, year = library_levels(project), _library(project)["price_year"]
     campus = _campus_levels(_dir(project))
     if campus is None:
-        return {"levels": levels, "not_priced_kv": []}
+        return {"levels": levels, "not_priced_kv": [], "price_year": year}
     return {
         "levels": [x for x in levels if x["vn_kv"] in campus],
         "not_priced_kv": sorted(campus - {x["vn_kv"] for x in levels}, reverse=True),
+        "price_year": year,
     }
 
 
@@ -120,27 +157,45 @@ def _checked(kv: float, amps) -> float:
     return float(amps)
 
 
+def _checked_price(entry: dict, eur) -> float:
+    at = f"at {entry['vn_kv']['value']:g} kV, {entry['ik_rated_ka']['value']:g} kA"
+    if isinstance(eur, bool) or not isinstance(eur, (int, float)):
+        _refuse(f"Give the price per switchgear bay {at} in EUR.")
+    if not MIN_EUR <= eur <= MAX_EUR:  # also not a number
+        _refuse(
+            f"The price per switchgear bay {at} must be between {MIN_EUR:,} and {MAX_EUR:,} EUR, "
+            f"got {eur:,.10g} EUR."
+        )
+    return float(eur)
+
+
 def _keys(node: yaml.MappingNode) -> dict:
     return {k.value: (k, v) for k, v in node.value}
 
 
-def _with_ratings(text: str, amps: dict[float, float]) -> str:
-    """The library ``text`` with these ratings, everything else as the user wrote it: YAML's own positions say where."""
+def _tag_edits(tag: yaml.Node, value: str) -> list:
+    """The edits that make this ``{value, source, note}`` the user's own ``value``."""
+    words = {"value": value, "source": DECLARED, "note": f'"{NOTE}"'}
+    return [
+        (v.start_mark.index, v.end_mark.index, words[k])
+        for k, (_, v) in _keys(tag).items()
+    ]
+
+
+def _with_values(text: str, amps: dict[float, float], prices: dict[str, float]) -> str:
+    """The library ``text`` with these values, everything else as the user wrote it: YAML's own positions say where."""
     root = _keys(yaml.compose(text, Loader=yaml.SafeLoader))
     edits = []  # (start, end, new text)
     for node in root["switchgear"][1].value:
         entry = _keys(node)
+        if (name := entry["id"][1].value) in prices:
+            edits += _tag_edits(entry[PRICE][1], f"{prices[name]:.10g}")
         kv = float(_keys(entry["vn_kv"][1])["value"][1].value)
         if kv not in amps:
             continue
         new = f"{amps[kv] / 1e3:.10g}"
         if FIELD in entry:
-            tag = _keys(entry[FIELD][1])
-            words = {"value": new, "source": DECLARED, "note": '"typed by the user"'}
-            edits += [
-                (v.start_mark.index, v.end_mark.index, words[k])
-                for k, (_, v) in tag.items()
-            ]
+            edits += _tag_edits(entry[FIELD][1], new)
         else:  # before the entry's first field
             at = node.value[0][0].start_mark
             gap = ", " if node.flow_style else "\n" + " " * at.column
@@ -151,41 +206,56 @@ def _with_ratings(text: str, amps: dict[float, float]) -> str:
     return text
 
 
-def library_with_ratings(project, amps: dict[float, float]) -> str:
-    """The text of the project's library with these ratings, after every check; nothing is written."""
+def _declare(entry: dict, field: str, value: float) -> None:
+    had_note = "note" in entry.get(field, {})
+    entry[field] = {"value": float(f"{value:.10g}"), "source": DECLARED}
+    if had_note:
+        entry[field]["note"] = NOTE
+
+
+def library_with_ratings(
+    project, amps: dict[float, float], prices: dict[str, float] | None = None
+) -> str:
+    """The text of the project's library with these values, after every check; nothing is written."""
     ce.require_capacity_expansion(project)
     text = ce.effective_library(_dir(project)).read_text()
-    levels = _by_level(yaml.safe_load(text))
-    if not amps:
-        _refuse("Give a rated current per switchgear bay for at least one voltage.")
-    checked = {}
+    want = yaml.safe_load(text)
+    levels = _by_level(want)
+    entries = {e["id"]: e for e in want["switchgear"]}
+    if not amps and not prices:
+        _refuse("Give a rated current or a price for at least one switchgear bay.")
+    ratings, eur = {}, {}
     for kv, a in amps.items():
         if float(kv) not in levels:
             _refuse(f"The asset library has no switchgear at {kv:g} kV.")
-        checked[float(kv)] = _checked(kv, a)
+        ratings[float(kv)] = _checked(kv, a)
+    for name, x in (prices or {}).items():
+        if name not in entries:
+            _refuse(f"The asset library has no switchgear “{name}”.")
+        eur[name] = _checked_price(entries[name], x)
     try:
-        new = yaml.safe_load(edited := _with_ratings(text, checked))
+        new = yaml.safe_load(edited := _with_values(text, ratings, eur))
     except (
         KeyError,
         yaml.YAMLError,
     ):  # two entries share one text by a YAML alias or merge key
         new = None
-    want = yaml.safe_load(text)
-    for e in want["switchgear"]:
+    for e in yaml.safe_load(text)["switchgear"]:
         kv = float(e["vn_kv"]["value"])
-        if kv in checked:
-            had_note = "note" in e.get(FIELD, {})
-            e[FIELD] = {"value": float(f"{checked[kv] / 1e3:.10g}"), "source": DECLARED}
-            if had_note:
-                e[FIELD]["note"] = "typed by the user"
+        if kv in ratings:
+            _declare(entries[e["id"]], FIELD, ratings[kv] / 1e3)
+        if e["id"] in eur:
+            _declare(entries[e["id"]], PRICE, eur[e["id"]])
     if new != want:
         _refuse(
-            "The rated current could not be written into this library's text. Change it in the equipment library."
+            "These values could not be written into this library's text. Change them in the equipment library."
         )
     return edited
 
 
-def save_bay_ratings(project, amps: dict[float, float]) -> dict:
-    """Keep the user's rated current per bay, ``{kV: A}``, in the project's asset library."""
-    ce.save_library(project, library_with_ratings(project, amps))
+def save_bay_ratings(
+    project, amps: dict[float, float], prices: dict[str, float] | None = None
+) -> dict:
+    """Keep the user's rated current ``{kV: A}`` and price ``{entry id: EUR}`` per bay in the project's library."""
+    ce.save_library(project, library_with_ratings(project, amps, prices))
     return get_bay_ratings(project)

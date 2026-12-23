@@ -10,7 +10,7 @@ load flows, which takes seconds of CPU, so they run off the event loop.
 The asset library the investment step buys from (plan C9) is under
 ``/{name}/library``: ``GET``, ``PUT`` (validated by the engine's loader; 422
 names the entry and field, 413 over 1 MB) and ``POST /library/reset``. The
-rated current of its switchgear bays alone is under ``/{name}/switchgear-bays``.
+rated current and price of its switchgear bays alone are under ``/{name}/switchgear-bays``.
 
 The joint optimisation (plan C12, the MILP of C11) is a background job:
 ``POST /{name}/milp`` starts it with the run settings (202 with its record;
@@ -94,8 +94,15 @@ class BayRating(BaseModel):
     i_rated_a: float | None
 
 
+class BayPrice(BaseModel):
+    #: A switchgear entry of the library.
+    id: str
+    price_eur: float | None
+
+
 class BayRatings(BaseModel):
-    levels: list[BayRating] = Field(max_length=50)
+    levels: list[BayRating] = Field(default=[], max_length=50)
+    prices: list[BayPrice] = Field(default=[], max_length=200)
 
 
 class LibraryText(BaseModel):
@@ -1144,9 +1151,12 @@ def save_switchgear_bays(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Keep the user's rated current per bay in the project's copy of the library; 422 says which value is wrong."""
+    """Keep the user's rated current and price per bay in the project's copy of the library; 422 says which value is
+    wrong."""
     _check_lock(proj, db, user)
-    return campus_bay_ratings.save_bay_ratings(_row(proj, db), campus_bay_ratings.by_voltage(body.model_dump()["levels"]))
+    asked = body.model_dump()
+    return campus_bay_ratings.save_bay_ratings(_row(proj, db), campus_bay_ratings.by_voltage(asked["levels"]),
+                                               campus_bay_ratings.by_entry(asked["prices"]))
 
 
 # ── the equipment schedule (DC review 09) ─────────────────────────────────

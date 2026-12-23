@@ -868,14 +868,16 @@ def test_the_library_differs_from_the_previous_pin_only_in_the_220_110_losses_an
     assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == PREV_SHA256
 
 
-def test_only_the_rated_current_of_a_bay_may_be_tagged_declared(tmp_path):
-    """The user's own value (owner decision BAY-RATING-1); a price or another rating keeps its tags."""
+def test_only_the_rated_current_and_price_of_a_bay_may_be_tagged_declared(tmp_path):
+    """The user's own values (owner decision BAY-RATING-1); another rating or another price keeps its tags."""
     data = yaml.safe_load(DEFAULT_PATH.read_text())
     entry, path = data["switchgear"][0], tmp_path / "lib.yaml"
-    entry["i_rated_ka"]["source"] = "declared"
+    entry["i_rated_ka"]["source"] = entry["capex_eur"]["source"] = "declared"
     path.write_text(yaml.safe_dump(data))
-    assert load_asset_library(path)["switchgear"][0]["i_rated_ka"]["source"] == "declared"
-    for field in ("ik_rated_ka", "capex_eur"):
+    got = load_asset_library(path)["switchgear"][0]
+    assert got["i_rated_ka"]["source"] == got["capex_eur"]["source"] == "declared"
+    other = data["transformers"][0]
+    for entry, field in ((entry, "ik_rated_ka"), (entry, "opex_frac"), (other, "capex_eur")):
         entry[field]["source"] = "declared"
         path.write_text(yaml.safe_dump(data))
         with pytest.raises(ContractError, match=f"{field} has unknown source 'declared'"):

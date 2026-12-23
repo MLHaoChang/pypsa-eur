@@ -1877,7 +1877,7 @@ def extra_owner_assets(project, replacements: bool = False) -> list:
     ``upfront_per_unit`` is the library's ``capex_eur_per_km`` for a cable and
     ``capex_eur`` otherwise. ``meta`` is what the IC does not take:
     ``provenance`` is the source tag of that cost in the library (``measured``,
-    ``datasheet``, ``literature`` or ``assumed``), ``illustrative`` is True
+    ``datasheet``, ``literature``, ``assumed``, or ``declared`` for the user's own), ``illustrative`` is True
     when it is ``assumed``, and ``study_method`` is the run's method. A
     ``literature`` cost is a cited reference value, not a quote, and is not
     illustrative: in the defaults pack's sense that flag means "not taken from

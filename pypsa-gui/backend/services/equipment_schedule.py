@@ -145,6 +145,7 @@ ASSUMPTION_LABELS = {
     "margin": "Margin",
     "bays": "Switchgear bays",
     "bay_rated_current": "Rated current per switchgear bay",
+    "bay_price": "Price per switchgear bay",
     "capacitor_overcurrent": "Highest continuous current of a capacitor bank or filter",
     "filter_price": "Harmonic filter price per Mvar",
     "cable_r_basis": "Cable resistance for voltage drop",
@@ -526,7 +527,8 @@ def _compensation_bus(spec: dict) -> str:
 
 
 def _bay_ratings(rows: list, lib: dict) -> list:
-    """The rated current of the bays the schedule counts, one assumption per voltage, with its source."""
+    """The rated current of the bays the schedule counts, one per voltage, and their prices, one per entry, each
+    with its source."""
     used = {r["library_id"] for r in rows if r["kind"] == "switchgear"}
     rated = {
         value(e["vn_kv"]): e["i_rated_ka"]
@@ -542,6 +544,18 @@ def _bay_ratings(rows: list, lib: dict) -> list:
             "source": i_ka["source"],
         }
         for kv, i_ka in sorted(rated.items(), reverse=True)
+    ] + [
+        {
+            "applies_to": "switchgear",
+            "name": "bay_price",
+            "value": f"{value(e['capex_eur']):.10g}",
+            "unit": f"EUR at {value(e['vn_kv']):g} kV, {value(e['ik_rated_ka']):g} kA",
+            "source": e["capex_eur"]["source"],
+        }
+        for e in sorted(
+            (e for e in lib["switchgear"] if e["id"] in used),
+            key=lambda e: (-value(e["vn_kv"]), value(e["ik_rated_ka"])),
+        )
     ]
 
 
