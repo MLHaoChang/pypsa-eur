@@ -193,6 +193,32 @@ def test_a_ups_whose_walk_in_is_not_known_is_not_counted_and_said_so(tmp_path, m
     assert "walk-in time is not known. The flicker is below the limit without it. " in row["note"]
 
 
+def test_a_ups_too_small_for_the_swing_whose_walk_in_is_not_known_is_not_a_plain_warning(tmp_path, monkeypatch):
+    """The screen calls this phase short before it reads the walk-in; with the walk-in known the row passes."""
+    from services.adequacy import smoothing
+
+    def small(n):
+        _hours(4.0)(n)
+        n.storage_units.at["ups_battery", "p_nom"] = 26.0
+
+    assert _storage_row(_mk(tmp_path, "known"), small)["verdict"] == "pass"
+    monkeypatch.setattr(smoothing, "_walk_in_s", lambda block: None)
+    row = _storage_row(_mk(tmp_path, "unknown"), small)
+    # Not counted at all, as the larger one: the figure is the one without a battery.
+    assert row["verdict"] == "unknown" and row["project_value"] == pytest.approx(1.189, abs=1e-3)
+    assert "“UPS battery” is not counted, because its walk-in time is not known. " in row["note"]
+
+
+def test_a_short_phase_leaves_out_only_the_ups_without_its_walk_in():
+    lat = [{"unit": "bess", "kind": "bess"}, {"unit": "ups", "kind": "ups"}, {"unit": "gone", "kind": "ups"}]
+    ph = {"units": ["bess", "ups"], "latency": lat, "missing": ["UPS walk-in not known"]}
+    assert G._not_counted(ph, {}) == (["ups"], True)
+    assert G._not_counted(ph, None) == (["bess", "ups"], True)
+    assert G._not_counted({**ph, "missing": []}, {}) is None
+    assert G._not_counted({"units": ["bess"]}, None) == (["bess"], False)
+    assert G._not_counted({"units": []}, None) is None
+
+
 def test_without_a_readable_ramp_limit_the_battery_is_not_counted(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_ramp_limit", lambda inp: (None, "not readable", False))
     row = _storage_row(tmp_path, _hours(4.0))
@@ -228,7 +254,6 @@ def test_the_smoothing_words_for_one_and_for_several_units():
         "“BESS a” takes nothing off the swing: too little power or energy is left after its backup duty")
     assert G._smoothing_words({"units": ["bess_a", "ups_b"], "reserve_mwh": 0.0}, env) == (
         "“BESS a” and “UPS b” take nothing off the swing: no energy is left after their backup duty")
-    several = {"units": ["bess_a", "bess_b", "ups_c"], "missing": ["UPS walk-in not known"]}
-    assert G._not_counted_words(several, True) == (
+    assert G._not_counted_words(["bess_a", "bess_b", "ups_c"], True, True) == (
         "“BESS a”, “BESS b” and “UPS c” are not counted, because the UPS walk-in time is not known; "
         "the flicker is below the limit without them")
