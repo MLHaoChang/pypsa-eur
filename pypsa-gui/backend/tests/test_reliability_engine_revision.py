@@ -411,3 +411,10 @@ def test_an_older_study_with_storage_and_a_week_for_the_year_is_old(made_with, o
     assert R.outdated(rec, net(1095.0, store=False)) is False
     assert R.outdated(rec, net(1.0)) is False
     assert R.outdated(rec, None) is old
+
+
+def test_a_store_alone_is_storage_too():
+    n = _net()
+    n.snapshot_weightings.loc[:] = 4.0
+    n.add("Store", "tank", bus="b", e_nom=20.0)
+    assert R.outdated(_record(**{R.ENGINE_KEY: 4}), n)
