@@ -160,13 +160,13 @@ def test_a_frequency_table_written_before_trip_s_still_shows_with_it_empty(saved
 
 
 def test_the_static_summary_names_what_fails_and_carries_the_ledger_and_case_note(saved):
-    _static(_run_dir(saved), summary={"not_viable_hours": [[0, 5, "no grid-forming unit"]]})
+    _static(_run_dir(saved), summary={"not_viable_hours": [[0, "5-7", "no grid-forming unit"]]})
     t = _tables(island_report(saved))["static_summary"]
     assert t["model"] == IH.LABEL
     assert t["columns"] == ["item", "value"]
     rows = {r[0]: r[1] for r in t["rows"] if r[0] != "ledger"}
-    assert rows["island_hours"] == "p0 h3"
-    assert rows["not_viable_hours"] == "p0 h5 no grid-forming unit"
+    assert "island_hours" not in rows
+    assert rows["not_viable_hours"] == "hours 5-7 of 0: the island load flow does not hold (no grid-forming unit)"
     assert rows["blind_relay_hours"] == "p0 h3 islanding R1"
     assert rows["gate_failing_hours"] == "none"
     assert "models" not in rows and "label" not in rows
@@ -576,14 +576,57 @@ def test_a_table_is_cut_only_past_the_rows_shown(saved, monkeypatch, n, cut):
     assert ("shown" in table["title"]) == ("0 of" in table["title"]) == cut
 
 
-def test_the_load_flow_says_how_many_failing_hours_it_leaves_out(saved):
+def _check(name, failed=0, hours=(), open_=0, worst=None, value=None, where=()):
+    return {"check": name, "hours_failed": failed, "failing_hours": [list(h) for h in hours],
+            "hours_without_verdict": open_, "worst_hour": worst, "worst_value": value, "where": list(where)}
+
+
+@pytest.mark.parametrize("check, label, text", [
+    (_check("island_forms", 2, [(2030, "3, 5")]), "The island can carry the hour", "fails in 2 of 24 hours (3, 5 of 2030)"),
+    (_check("flow_gate"), "The load flow agrees with each unit's own control", "holds in all 24 hours"),
+    (_check("voltage", open_=1, worst=[2030, 2], value=-0.078, where=("FB", 0.978)),
+     "Bus voltages stay within their band",
+     "holds in 23 of 24 hours; 1 not judged. Closest: hour 2 of 2030, bus FB at 0.978 pu"),
+    (_check("loading", 1, [(2030, "4")], worst=[2030, 4], value=104.04, where=("trafo", "TR1")),
+     "Transformers and cables stay within their rating",
+     "fails in 1 of 24 hours (4 of 2030). Worst: hour 4 of 2030, transformer TR1 at 104.0 %"),
+    (_check("relays", 2, [(2030, "18-19")], worst=[2030, 18], value=0.77, where=("islanding", "R1")),
+     "Relays see a fault in the island",
+     "fails in 2 of 24 hours (18-19 of 2030). Worst: hour 18 of 2030, relay R1 gets 0.77 times the current it needs "
+     "as the island forms"),
+    ({"check": "relays"}, "checks", "This value cannot be read. Run the campus study again."),
+])
+def test_each_check_of_the_island_load_flow_says_how_many_hours_fail_and_the_worst(saved, check, label, text):
+    _static(_run_dir(saved), summary={"checks": [check], "hours_total": 24, "not_judged_hours": []})
+    assert [label, text] in _tables(island_report(saved))["static_summary"]["rows"]
+
+
+def test_an_older_run_of_the_load_flow_reads_out_of_date_and_keeps_its_tables(saved):
     run = _run_dir(saved)
     _static(run)
-    _freq(run, summary={"failing_hours": [[0, 3], [0, 7]], "island_hours": [[0, 3]]})
-    note = _tables(island_report(saved))["static_summary"]["note"]
-    assert note.startswith("1 more hour fails the frequency check. The load flow")
-    _freq(run, summary={"failing_hours": [[0, 3]], "island_hours": [[0, 3]]})
-    assert "note" not in _tables(island_report(saved))["static_summary"]
+    old = ["hour" if c == "hours" else c for c in IH.RELAY_COLUMNS]
+    _write(run, cs.ISLAND_STATIC_CSV["relays"], old, [_row(old, period=0, hour=3, case="steady", relay="R1")])
+    tables = _tables(island_report(saved))
+    assert ["hours_rule", "An app update changed how the island is checked after this run. Run the campus study again."
+            ] in tables["static_summary"]["rows"]
+    assert tables["static_relays"]["columns"] == list(IH.RELAY_COLUMNS)
+    assert tables["static_relays"]["rows"][0][:3] == [0, "3", "steady"]
+
+
+@pytest.mark.parametrize("name", ["flow", "flow_bus", "flow_branch", "relays"])
+def test_a_long_load_flow_table_shows_its_failing_rows_first(saved, name):
+    from services import campus_island_report as R
+
+    run, columns = _run_dir(saved), dict(IH.TABLES)[name]
+    ok = {"viable": True, "gate_ok": True, "in_band": True, "loading_pct": 50.0, "verdict": "sees the fault"}
+    bad = {"viable": False, "gate_ok": False, "in_band": False, "loading_pct": 120.0, "verdict": IH.BLIND}
+    key = "hours" if "hours" in columns else "hour"
+    _static(run)
+    _write(run, cs.ISLAND_STATIC_CSV[name], columns,
+           [_row(columns, period=0, **{key: h}, **(bad if h == 249 else ok)) for h in range(250)])
+    table = _tables(island_report(saved))[f"static_{name}"]
+    assert len(table["rows"]) == R.FREQ_ROWS_SHOWN and str(table["rows"][0][1]) == "249"
+    assert f"({R.FREQ_ROWS_SHOWN} of 250 rows shown" in table["title"] and cs.ISLAND_STATIC_CSV[name] in table["title"]
 
 
 def test_an_hour_without_a_result_names_the_event_and_the_scenario_in_words(saved):
