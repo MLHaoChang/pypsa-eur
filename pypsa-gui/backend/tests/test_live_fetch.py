@@ -738,9 +738,11 @@ def test_time_01_slow_connect(live, net, server):
 
 
 def test_time_02_slow_drip_under_read_timeout_over_wall_clock(live, net, server):
+    body = PDF + b"x" * 300  # 30 s of dripping, far over the bound below
+
     def drip(tls):
-        tls.sendall(response(PDF).split(b"\r\n\r\n")[0] + b"\r\n\r\n")
-        for byte in PDF:
+        tls.sendall(response(body).split(b"\r\n\r\n")[0] + b"\r\n\r\n")
+        for byte in body:
             tls.sendall(bytes([byte]))
             time.sleep(0.1)
 
@@ -752,7 +754,7 @@ def test_time_02_slow_drip_under_read_timeout_over_wall_clock(live, net, server)
         ).fetch_page(*PAGE),
         lf.TIMEOUT,
     )
-    assert time.monotonic() - started < 2.5 and rows(live, reason=lf.TIMEOUT)
+    assert time.monotonic() - started < 10 and rows(live, reason=lf.TIMEOUT)
 
 
 def test_time_03_redirect_chain_over_the_document_wall(live, net, server):
@@ -1195,11 +1197,13 @@ def test_c_two_location_headers_refused(live, net, server):
 
 
 def test_d_slow_resolver_bounded_by_the_document_deadline(live, net, server):
+    done = threading.Event()
+
     def slow(host):
-        time.sleep(3)
+        done.wait(30)
         return [PUBLIC_V4]
 
-    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.5, fetch_wall=6)
+    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.5, fetch_wall=60)
     f = lf.Fetcher(
         live["ctx"],
         env=live["env"],
@@ -1210,8 +1214,11 @@ def test_d_slow_resolver_bounded_by_the_document_deadline(live, net, server):
         facts=policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0),
     )
     started = time.monotonic()
-    _refused(lambda: f.fetch_page(*PAGE), lf.TIMEOUT)
-    assert time.monotonic() - started < 2 and net.dialled == []
+    try:
+        _refused(lambda: f.fetch_page(*PAGE), lf.TIMEOUT)
+    finally:
+        done.set()
+    assert time.monotonic() - started < 10 and net.dialled == []
     assert rows(live, reason=lf.TIMEOUT, decision="refused")
 
 
@@ -1341,7 +1348,7 @@ def test_w5_slots_bound_concurrent_requests(live, net, server, monkeypatch):
     slots = threading.BoundedSemaphore(1)
     slots.acquire()  # another fetch holds the only slot
     monkeypatch.setattr(lf, "_SLOTS", slots)
-    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.5, fetch_wall=6)
+    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=2, fetch_wall=6)
     _refused(lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TIMEOUT)
     assert net.dialled == [] and rows(live, decision="attempt")
     slots.release()
@@ -1448,37 +1455,38 @@ def test_d_outstanding_resolver_threads_capped(live, net, server, monkeypatch):
     gate = threading.Event()
 
     def stuck(host):
-        gate.wait(10)
+        gate.wait(60)
         return [PUBLIC_V4]
 
-    limits = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=0.3, fetch_wall=6)
     facts = policy.ProcessFacts("linux", 1000, 0, 1000, 0, 0)
 
-    def make(resolver):
+    def make(resolver, doc_wall):
         return lf.Fetcher(
             live["ctx"],
             env=live["env"],
             sessions=live["sessions"],
             resolver=resolver,
             dialer=net.dial,
-            limits=limits,
+            limits=lf.Limits(doc_wall=doc_wall),
             facts=facts,
         )
 
     try:
-        first = _refused(lambda: make(stuck).fetch_page(*PAGE), lf.TIMEOUT)
+        first = _refused(lambda: make(stuck, 2).fetch_page(*PAGE), lf.TIMEOUT)
         assert first.detail == "resolve"  # its thread is still blocked
         called = []
         started = time.monotonic()
         full = _refused(
-            lambda: make(lambda h: called.append(h) or [PUBLIC_V4]).fetch_page(*PAGE),
+            lambda: make(lambda h: called.append(h) or [PUBLIC_V4], 30).fetch_page(
+                *PAGE
+            ),
             lf.TIMEOUT,
         )
-        assert time.monotonic() - started < 0.3 and called == []
+        assert time.monotonic() - started < 10 and called == []  # not its 30 s wall
         assert full.detail == "too many resolves outstanding" and net.dialled == []
     finally:
         gate.set()
-    for _ in range(100):  # the stuck thread returns and frees its place
+    for _ in range(500):  # the stuck thread returns and frees its place
         if lf._RESOLVERS.acquire(blocking=False):
             lf._RESOLVERS.release()
             break
@@ -1854,10 +1862,10 @@ def test_w8_dial_failure_detail_names_proxy_or_direct(live, net, server):
 
 _W8_PROXY_ENV = {lf.PROXY_ENV: "http://proxy.internal:3128"}
 _W8_QUICK = lf.Limits(
-    connect_timeout=0.3,
-    read_timeout=0.3,
-    doc_wall=0.5,
-    fetch_wall=6,
+    connect_timeout=1,  # the silent handshake waits this long
+    read_timeout=10,
+    doc_wall=20,
+    fetch_wall=40,
     doc_bytes=1000,
     header_bytes=2048,
     header_fields=20,
