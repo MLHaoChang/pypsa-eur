@@ -207,6 +207,37 @@ def test_random_limits_hold_in_each_period(cfg):
     assert solved > 12  # the cases build batteries, so the limits were at work
 
 
+def test_a_look_ahead_is_not_held_at_0_by_cells_it_has_not_decided_yet():
+    """2030 needs the battery most. Its look ahead sees 2035 without cells, because those are decided in 2035."""
+    n = _site()
+    n.stores.loc[CELLS, ["build_year", "lifetime"]] = [2030, 5.0]
+    n.loads_t.p_set.loc[(2035, slice(None)), "load"] *= 0.3
+    _limit(n, CELLS, 200.0, 200.0)
+    status, condition, _lines = _solve(n, **MODES[2])
+    assert status == "ok", condition
+    ch, dis = _standing(n, CHARGER, 2030), _standing(n, DISCHARGER, 2030)
+    assert ch > 1.0 and ch == pytest.approx(0.95 * dis, abs=2e-3)
+    for period in (2030, 2035):
+        assert _standing(n, CELLS, period) == pytest.approx(4.0 * ch, abs=5e-3)
+
+
+@pytest.mark.parametrize("cfg", MODES)
+@pytest.mark.parametrize("c_rate, shortest", [(1.0, 4.0), (0.2, 5.0)])
+def test_short_peaks_meet_the_minimum_hours_or_the_c_rate(c_rate, shortest, cfg):
+    """One dear hour a day and priced cells: the plan wants as few hours as it may have."""
+    n = _site(hours=(4.0, 8.0))
+    n.stores.loc[CELLS, ["c_rate_max", "capital_cost"]] = [c_rate, 5000.0]
+    n.links.loc["imp", ["p_nom_extendable", "p_nom"]] = [False, 30.0]
+    spike = [60.0 if h == 12 else 20.0 for h in range(24)] * 2
+    n.loads_t.p_set["load"] = pd.Series(spike, n.snapshots)
+    _limit(n, CELLS, 40.0, 200.0)
+    _limit(n, CHARGER, 100.0, 100.0)
+    status, condition, _lines = _solve(n, **cfg)
+    assert status == "ok", condition
+    ch, cells = _standing(n, CHARGER, 2030), _standing(n, CELLS, 2030)
+    assert ch > 1.0 and cells == pytest.approx(shortest * ch, abs=1e-2)
+
+
 def test_a_battery_without_limits_per_period_keeps_its_rows():
     seen = {}
     for staged_import in (False, True):
