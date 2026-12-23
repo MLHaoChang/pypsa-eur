@@ -270,6 +270,11 @@ export default function CampusInvestmentSection({ state }: { state: CampusState 
         {r.scope?.parallel && <ParallelLine rules={r.scope.parallel} />}
         {r.scope?.horizon && <HorizonLine horizon={r.scope.horizon} />}
         <InvestmentTable rows={r.investment} />
+        {r.investment.some(x => x.kind === 'switchgear') && (
+          <p data-testid="invest-bays" className="text-[11.5px] text-muted mt-2">
+            Why a board has more bays than connections is in the equipment schedule.
+          </p>
+        )}
         {unresolved.length > 0 && (
           <div data-testid="unresolved" role="alert" className="mt-3 rounded border border-danger/50 bg-danger/5 px-3 py-2">
             <div className="text-[12px] font-semibold text-danger">

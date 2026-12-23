@@ -582,7 +582,7 @@ def _bays_preview(args: dict) -> list[dict]:
             if old["i_rated_a"] == new and old["source"] == br.DECLARED:
                 continue
             label = f"Rated current per switchgear bay at {kv:g} kV"
-            row = _settings_row(_BAYS_NAME, f"{kv:g}", label, old["i_rated_a"], float(new), "A")
+            row = _settings_row(_BAYS_NAME, f"{kv:g}", label, old["i_rated_a"], float(new), "A", says_name=label)
             if old["differs"]:
                 row["words"] = {"old": "not the same in every entry", "new": f"{new:g}"}
             rows.append(row)
@@ -593,7 +593,9 @@ def _bays_preview(args: dict) -> list[dict]:
             if old["price_eur"] == new and old["source"] == br.DECLARED:
                 continue
             label = f"Price per switchgear bay at {old['vn_kv']:g} kV, {old['ik_rated_ka']:g} kA"
-            rows.append(_settings_row(_BAYS_NAME, _PRICE_ROW + name, label, old["price_eur"], float(new), "EUR"))
+            row = _settings_row(_BAYS_NAME, _PRICE_ROW + name, label, old["price_eur"], float(new), "EUR", says_name=label)
+            row["words"] = {k: f"{row[k]:,}".removesuffix(".0") for k in ("old", "new")}  # every digit, never 1.2e+06
+            rows.append(row)
         if not rows:
             _refuse("empty_edit", "The switchgear bays already have these values.")
         if _stored_library(project)[1]:

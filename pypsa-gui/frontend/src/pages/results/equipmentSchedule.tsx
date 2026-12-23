@@ -53,7 +53,7 @@ export function flagsOf(r: Pick<EquipmentScheduleRow, 'flag'>): string[] {
 /** The source chips, one style each (keyed in `ChipKey`). */
 const SOURCE: Record<EquipmentScheduleRow['source'], { tone: 'accent' | 'purple' | 'neutral'; label: string; means: string }> = {
   computed: { tone: 'accent', label: 'Computed', means: 'chosen by the study' },
-  declared: { tone: 'purple', label: 'Declared', means: 'typed into the campus file' },
+  declared: { tone: 'purple', label: 'Declared', means: 'given by you' },
   assumed: { tone: 'neutral', label: 'Assumed', means: 'a value the study does not know' },
   'not sized': { tone: 'neutral', label: 'Not sized', means: 'the study cannot size it yet' },
 }
@@ -61,6 +61,13 @@ const SOURCE: Record<EquipmentScheduleRow['source'], { tone: 'accent' | 'purple'
 export function SourceChip({ source }: { source: EquipmentScheduleRow['source'] }) {
   const s = SOURCE[source] ?? SOURCE.assumed
   return <Tag tone={s.tone}>{s.label}</Tag>
+}
+
+/** What an assumption's value rests on: the schedule's own sources, or a price list's or datasheet's. */
+export function AssumptionChip({ source }: { source: string }) {
+  if (source in SOURCE) return <SourceChip source={source as EquipmentScheduleRow['source']} />
+  const words: Record<string, string> = { datasheet: 'Datasheet', measured: 'Measured', literature: 'Published price' }
+  return <Tag tone="neutral">{words[source] ?? 'Source not known'}</Tag>
 }
 
 /** The warning chip: warn colour, in words, never the error red. */

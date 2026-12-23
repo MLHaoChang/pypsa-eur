@@ -353,11 +353,20 @@ def test_the_bay_price_card_shows_old_to_new_per_entry(grid, island_hub):
     assert field == f"price {entry['id']}"
     assert (row["label"], row["old"], row["new"], row["unit"]) == (
         f"Price per switchgear bay at 11 kV, {entry['ik_rated_ka']['value']:g} kA", entry["capex_eur"]["value"], 60000.0, "EUR")
+    assert row["words"] == {"old": f"{entry['capex_eur']['value']:,}", "new": "60,000"}
+    assert row["label"] in card["says"] and "60,000 EUR" in card["says"] and "price SG" not in card["says"]
     assert "not listed here" not in " ".join(r["note"] for r in card["rows"] if r["role"] == "note")
     _verified(result, grid)
     _refused("campus_set_switchgear_bays", args, "empty_edit")
     _refused("campus_set_switchgear_bays", {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 0}]},
              "invalid_edit_value", 422)
+
+
+def test_the_bay_price_card_shows_every_digit(island_hub):
+    entry = next(e for e in _shipped_library()["switchgear"] if e["vn_kv"]["value"] == 11)
+    card = edit_card.preview("campus_set_switchgear_bays",
+                             {"project_id": "Island Hub", "prices": [{"id": entry["id"], "price_eur": 1234567.5}]})
+    assert _rows(card)[f"price {entry['id']}"]["words"]["new"] == "1,234,567.5" and "1,234,567.5 EUR" in card["says"]
 
 
 def test_the_bay_current_card_says_when_the_entries_differ(island_hub):

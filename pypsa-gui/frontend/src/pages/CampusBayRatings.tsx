@@ -5,7 +5,7 @@
 import { useId, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
-import { campusApi, errorText, type SwitchgearBays } from '../api/campusElectrical'
+import { campusApi, errorText, type BayChanges, type SwitchgearBays } from '../api/campusElectrical'
 import { Btn, Field, Tag } from '../components/PageKit'
 import { useUIStore } from '../store/uiStore'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
@@ -36,7 +36,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
   const [typed, setTyped] = useState<Record<string, string>>({})
   const levels = bays.data?.levels ?? []
   const isChanged = (key: string, value: number | null) => key in typed && typed[key].trim() !== asTyped(value)
-  const changes = {
+  const changes: BayChanges = {
     levels: levels.filter(l => isChanged(ratingKey(l.vn_kv), l.i_rated_a))
       .map(l => ({ vn_kv: l.vn_kv, i_rated_a: asNumber(typed[ratingKey(l.vn_kv)].trim()) })),
     prices: levels.flatMap(l => l.prices).filter(p => isChanged(priceKey(p.id), p.price_eur))
@@ -44,7 +44,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
   }
   const changed = changes.levels.length + changes.prices.length > 0
   const save = useMutation({
-    mutationFn: () => campusApi.saveSwitchgearBays(name, changes),
+    mutationFn: (what: BayChanges) => campusApi.saveSwitchgearBays(name, what),
     onSuccess: (d: SwitchgearBays) => { qc.setQueryData(BAYS_KEY(name), d); setTyped({}); onChanged() },
   })
   if (bays.isError) {
@@ -81,9 +81,10 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
       </div>
       <div className="flex flex-col gap-1 mt-2 text-[11.5px] text-muted">
         <p>
-          A feeder with a higher design current gets more than one bay. Bays side by side share the current only when
-          each has its own cable. A change applies to the next run of the grid study, and earlier results then read out
-          of date.
+          Each transformer, cable, unit, compensation bank and the grid connection has one bay at its bus. If its
+          current, with the study's margins, is higher than the rated current here, it gets more bays. Bays side by side
+          share the current only when each has its own cable. A change applies to the next run of the grid study. Results
+          from before are then out of date.
         </p>
         <p>
           The price depends on the short-circuit current the bay withstands (kA), which the study chooses for each
@@ -101,8 +102,14 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
         ))}
         {levels.map(l => ({ kv: l.vn_kv, kept: l.prices.filter(p => p.still_library) })).filter(x => x.kept.length > 0).map(x => (
           <p key={`price-${x.kv}`} className="text-warn">
-            At {x.kv} kV the price per bay for {listed(x.kept.map(p => `${p.ik_rated_ka} kA`))} is still the library's. It
-            was not made for this rated current: check it, and type your own price if it doesn't fit.
+            At {x.kv} kV you changed the rated current, but the price per bay for {listed(x.kept.map(p => `${p.ik_rated_ka} kA`))} is
+            still the library's.
+            {x.kept.some(p => p.still_library === 'higher') && ' A bay with a higher rated current usually costs more, so the investment can be too low.'}
+            {' '}Type your own price, or{' '}
+            <button type="button" className="underline disabled:opacity-50" disabled={viewer || save.isPending || changed || !!blocked}
+                    onClick={() => save.mutate({ levels: [], prices: x.kept.map(p => ({ id: p.id, price_eur: p.price_eur })) })}>
+              keep the library's price at {x.kv} kV as yours
+            </button>.
           </p>
         ))}
         {bays.data.not_priced_kv.map(kv => (
@@ -114,7 +121,7 @@ export default function CampusBayRatings({ name, onChanged, blocked }: {
       </div>
       {levels.length > 0 && (
         <div className="flex justify-end mt-2">
-          <Btn onClick={() => save.mutate()} disabled={!changed || save.isPending || viewer || !!blocked}>
+          <Btn onClick={() => save.mutate(changes)} disabled={!changed || save.isPending || viewer || !!blocked}>
             <Save size={13} /> Save switchgear bays
           </Btn>
         </div>

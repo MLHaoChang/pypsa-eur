@@ -45,7 +45,7 @@ def test_the_default_is_the_librarys_and_marked_assumed(hub):  # noqa: F811
                 "ik_rated_ka": e["ik_rated_ka"]["value"],
                 "price_eur": e["capex_eur"]["value"],
                 "source": e["capex_eur"]["source"],
-                "still_library": False,
+                "still_library": None,
             }
             for e in _switchgear(default_library_text(), 11.0)
         ],
@@ -75,6 +75,10 @@ def test_a_typed_value_is_kept_in_the_projects_library_and_nothing_else_changes(
     # the page says that the price is still the library's
     assert _still_library(out[11.0]) == {p["id"] for p in out[11.0]["prices"]}
     assert out[33.0]["source"] == "assumed" and _still_library(out[33.0]) == set()
+    out = _levels(br.save_bay_ratings(hub, {11.0: 630}))
+    assert {p["still_library"] for p in out[11.0]["prices"]} == {"lower"}
+    out = _levels(br.save_bay_ratings(hub, {11.0: 2500}))
+    assert {p["still_library"] for p in out[11.0]["prices"]} == {"higher"}
     lib = ce.get_library(hub)
     assert lib["is_default"] is False
     old, new = default_library_text().splitlines(), lib["yaml"].splitlines()
@@ -136,8 +140,14 @@ def test_both_ends_of_the_range_are_accepted(hub, amps):  # noqa: F811
         (1.25, "between 100 and 10000 A, got 1.25 A"),  # typed in kA
         (10001, "between 100 and 10000 A"),
         (float("nan"), "between 100 and 10000 A"),
-        (None, "Give the rated current per switchgear bay at 11 kV in amperes"),
-        (True, "Give the rated current per switchgear bay at 11 kV in amperes"),
+        (
+            None,
+            "Give the rated current per switchgear bay at 11 kV in amperes, as a number",
+        ),
+        (
+            True,
+            "Give the rated current per switchgear bay at 11 kV in amperes, as a number",
+        ),
     ],
 )
 def test_a_wrong_value_is_refused_in_words_and_nothing_is_kept(hub, amps, said):  # noqa: F811
@@ -221,7 +231,7 @@ def test_a_typed_price_changes_one_entry_and_nothing_else(hub):  # noqa: F811
     assert out[11.0]["i_rated_a"] == 2500.0  # a price alone keeps the rated current
 
 
-@pytest.mark.parametrize("eur", [1000, 10_000_000, 60000.5])
+@pytest.mark.parametrize("eur", [1000, 10_000_000, 60000.5, 69000.123456])
 def test_a_price_in_the_range_is_kept_as_typed(hub, eur):  # noqa: F811
     name = _switchgear(default_library_text(), 11.0)[0]["id"]
     out = _levels(br.save_bay_ratings(hub, {}, {name: eur}))
@@ -237,7 +247,7 @@ def test_a_price_in_the_range_is_kept_as_typed(hub, eur):  # noqa: F811
         (999.99, "got 999.99 EUR"),
         (10_000_001, "got 10,000,001 EUR"),
         (float("nan"), "between 1,000 and 10,000,000 EUR"),
-        (None, "Give the price per switchgear bay at 11 kV, "),
+        (None, "kA in EUR, as a number, for example 60000."),
         (True, "Give the price per switchgear bay at 11 kV, "),
     ],
 )

@@ -53,6 +53,16 @@ def _campus_levels(d) -> set[float] | None:
         return None
 
 
+def _still_library(e: dict, shipped: dict | None) -> str | None:
+    """ "higher" or "lower" when the rating was changed that way and the price, made for the shipped one, was not."""
+    if shipped is None or FIELD not in e or FIELD not in shipped:
+        return None
+    if e[PRICE]["value"] != shipped[PRICE]["value"] or e[PRICE]["source"] == DECLARED:
+        return None
+    now, then = e[FIELD]["value"], shipped[FIELD]["value"]
+    return None if now == then else "higher" if now > then else "lower"
+
+
 def _price(e: dict, shipped: dict | None) -> dict:
     price = e[PRICE]
     return {
@@ -60,13 +70,7 @@ def _price(e: dict, shipped: dict | None) -> dict:
         "ik_rated_ka": e["ik_rated_ka"]["value"],
         "price_eur": price["value"],
         "source": price["source"],
-        # the rating is not the shipped one and the price, which was made for that one, still is
-        "still_library": shipped is not None
-        and FIELD in e
-        and FIELD in shipped
-        and e[FIELD]["value"] != shipped[FIELD]["value"]
-        and price["value"] == shipped[PRICE]["value"]
-        and price["source"] != DECLARED,
+        "still_library": _still_library(e, shipped),
     }
 
 
@@ -148,7 +152,9 @@ def _refuse(message: str):
 
 def _checked(kv: float, amps) -> float:
     if isinstance(amps, bool) or not isinstance(amps, (int, float)):
-        _refuse(f"Give the rated current per switchgear bay at {kv:g} kV in amperes.")
+        _refuse(
+            f"Give the rated current per switchgear bay at {kv:g} kV in amperes, as a number, for example 1250."
+        )
     if not MIN_A <= amps <= MAX_A:  # also not a number
         _refuse(
             f"The rated current per switchgear bay at {kv:g} kV must be between {MIN_A} and {MAX_A} A, "
@@ -160,7 +166,9 @@ def _checked(kv: float, amps) -> float:
 def _checked_price(entry: dict, eur) -> float:
     at = f"at {entry['vn_kv']['value']:g} kV, {entry['ik_rated_ka']['value']:g} kA"
     if isinstance(eur, bool) or not isinstance(eur, (int, float)):
-        _refuse(f"Give the price per switchgear bay {at} in EUR.")
+        _refuse(
+            f"Give the price per switchgear bay {at} in EUR, as a number, for example 60000."
+        )
     if not MIN_EUR <= eur <= MAX_EUR:  # also not a number
         _refuse(
             f"The price per switchgear bay {at} must be between {MIN_EUR:,} and {MAX_EUR:,} EUR, "
@@ -171,6 +179,11 @@ def _checked_price(entry: dict, eur) -> float:
 
 def _keys(node: yaml.MappingNode) -> dict:
     return {k.value: (k, v) for k, v in node.value}
+
+
+def _eur_text(eur: float) -> str:
+    """Every digit the user typed; the limits keep it free of an exponent."""
+    return repr(eur).removesuffix(".0")
 
 
 def _tag_edits(tag: yaml.Node, value: str) -> list:
@@ -189,7 +202,7 @@ def _with_values(text: str, amps: dict[float, float], prices: dict[str, float]) 
     for node in root["switchgear"][1].value:
         entry = _keys(node)
         if (name := entry["id"][1].value) in prices:
-            edits += _tag_edits(entry[PRICE][1], f"{prices[name]:.10g}")
+            edits += _tag_edits(entry[PRICE][1], _eur_text(prices[name]))
         kv = float(_keys(entry["vn_kv"][1])["value"][1].value)
         if kv not in amps:
             continue
@@ -208,7 +221,7 @@ def _with_values(text: str, amps: dict[float, float], prices: dict[str, float]) 
 
 def _declare(entry: dict, field: str, value: float) -> None:
     had_note = "note" in entry.get(field, {})
-    entry[field] = {"value": float(f"{value:.10g}"), "source": DECLARED}
+    entry[field] = {"value": value, "source": DECLARED}
     if had_note:
         entry[field]["note"] = NOTE
 
@@ -243,7 +256,7 @@ def library_with_ratings(
     for e in yaml.safe_load(text)["switchgear"]:
         kv = float(e["vn_kv"]["value"])
         if kv in ratings:
-            _declare(entries[e["id"]], FIELD, ratings[kv] / 1e3)
+            _declare(entries[e["id"]], FIELD, float(f"{ratings[kv] / 1e3:.10g}"))
         if e["id"] in eur:
             _declare(entries[e["id"]], PRICE, eur[e["id"]])
     if new != want:

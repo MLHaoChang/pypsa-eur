@@ -801,8 +801,8 @@ export interface BayPrice {
   ik_rated_ka: number
   price_eur: number
   source: string
-  /** The rated current is not the shipped one and this price still is. */
-  still_library: boolean
+  /** This price is still the shipped one, for a rated current that is now higher or lower; null otherwise. */
+  still_library: 'higher' | 'lower' | null
 }
 export interface SwitchgearBays { levels: BayLevel[]; not_priced_kv: number[]; price_year: number }
 /** Only what changes; null is an empty or unreadable field, which the backend refuses in words. */

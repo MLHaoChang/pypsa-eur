@@ -46,6 +46,8 @@ from gridspine.templates.grid_codes import band_for
 
 #: The feeder of the grid operator's connection at the PCC.
 GRID_FEEDER = "grid connection"
+#: Names the reason lists before it says how many more there are.
+MOST_NAMES = 5
 #: The current of a capacitor bank at the breaker, in rated currents: 1.3 for the overload it may carry for good
 #: (voltage and harmonics) times 1.1 for a capacitance above its rating. Assumed (GK GridSpine): the text of
 #: IEC 60871-1 was not read. The 1.43 is in electrical-engineering-portal.com, "Special measures for switching MV
@@ -154,6 +156,10 @@ def rated_currents(campus: dict, bus: str) -> dict:
     return {f: s / (math.sqrt(3) * _kv(campus, bus)) for f, s in mva.items()}
 
 
+def _quoted(feeder: str) -> str:
+    return feeder if feeder == GRID_FEEDER else f"“{feeder}”"
+
+
 def bank_current(q_mvar: float, kv: float, total_ka: float = 0.0) -> float:
     """The kA that the bay of a capacitor bank or a filter branch carries; ``total_ka`` is its calculated total current."""
     return max(CAPACITOR_OVERCURRENT * q_mvar / (math.sqrt(3) * kv), total_ka)
@@ -223,21 +229,21 @@ class BayRule:
         for f, n in bays.items():
             if n > 1:
                 if f not in rated or _is_load(campus, f):
-                    why = (
-                        f"{amps[f] * 1e3:.0f} A with the {self.margin * 100:g} % margin"
-                    )
+                    why = f"{amps[f] * 1e3:,.0f} A with the {self.margin * 100:g} % margin"
                 elif f in _capacitors(campus):
-                    why = f"a capacitor bank can carry {amps[f] * 1e3:.0f} A for good"
+                    why = f"its current can stay as high as {amps[f] * 1e3:,.0f} A"
                 elif amps[f] > rated[f]:
-                    why = f"its load-flow current is {amps[f] * 1e3:.0f} A"
+                    why = f"its load-flow current is {amps[f] * 1e3:,.0f} A"
                 else:
-                    why = f"its rated current is {amps[f] * 1e3:.0f} A"
-                said.append(f"{f} has {n} bays: {why}, above the {one:.0f} A of one")
+                    why = f"its rated current is {amps[f] * 1e3:,.0f} A"
+                said.append(
+                    f"{_quoted(f)} has {n} bays: {why}, above the {one:,.0f} A of one bay"
+                )
             at_low = rated.get(f, 0.0) * 1e3 / low
             if f in units and at_low > n * one:
                 said.append(
-                    f"{f} can take {at_low:.0f} A at the lowest allowed voltage ({low:g} pu), above the "
-                    f"{n * one:.0f} A of its {'bay' if n == 1 else f'{n} bays'}"
+                    f"{_quoted(f)} can take {at_low:,.0f} A at the lowest allowed voltage ({low:g} pu), above the "
+                    f"{n * one:,.0f} A of its {'bay' if n == 1 else f'{n} bays'}"
                 )
         if any(n > 1 for n in bays.values()):
             said.append(
@@ -245,14 +251,14 @@ class BayRule:
             )
         unknown = [f for f, i_ka in amps.items() if i_ka is None]
         if unknown:
+            names = ", ".join(_quoted(f) for f in unknown[:MOST_NAMES])
+            more = len(unknown) - MOST_NAMES
             said.append(
-                f"{NOT_CHECKED}: no load flow gives the current of {', '.join(unknown)}"
+                f"{NOT_CHECKED}: no load flow gives the current of {names}"
+                + (f" and {more} more" if more > 0 else "")
             )
         if unsolved:
             said.append(
-                f"{NOT_CHECKED} in the {unsolved} load-flow case{'' if unsolved == 1 else 's'} without a solution"
+                f"{NOT_CHECKED} in {unsolved} load-flow case{'' if unsolved == 1 else 's'} without a solution"
             )
-        return ". ".join(
-            x[0].upper() + x[1:] if i and x.startswith(NOT_CHECKED) else x
-            for i, x in enumerate(said)
-        )
+        return ". ".join(x[0].upper() + x[1:] if i else x for i, x in enumerate(said))

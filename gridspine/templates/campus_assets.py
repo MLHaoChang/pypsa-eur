@@ -24,6 +24,9 @@ with the reference and any conversion in its note. It is not a quote. A
 campus file (``static/campus_invest.py``), whose tags are the three above, so
 a ``literature`` rating is refused here rather than there.
 
+A switchgear entry's ``i_rated_ka`` and ``capex_eur`` may also be tagged ``declared``:
+the user's own value for the project (owner decision BAY-RATING-1).
+
 Refused at load, each with a message naming the entry and the field:
 
 * an unknown kind, entry field or tag key, or a missing field;

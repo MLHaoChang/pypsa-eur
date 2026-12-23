@@ -15,7 +15,7 @@ import { useUIStore } from '../../store/uiStore'
 import { openSectionInGuided, withReturnFrom } from '../../layout/flowNavigation'
 import { money } from '../../utils/money'
 import {
-  ChipKey, FlagCell, ScheduleScroll, SourceChip, TH, cap, declaredText, ratingText,
+  AssumptionChip, ChipKey, FlagCell, ScheduleScroll, SourceChip, TH, cap, declaredText, ratingText,
   useEquipmentSchedule,
 } from './equipmentSchedule'
 
@@ -82,11 +82,11 @@ function Assumptions({ data }: { data: EquipmentSchedule }) {
   if (data.assumptions.length === 0) return null
   const kinds = new Map(data.rows.map(r => [r.kind, r.kind_label]))
   return (
-    <PageSection title="Assumptions" hint="the study assumed these values">
+    <PageSection title="Assumptions" hint="the values behind the ratings, and where each comes from">
       <ul className="text-[11px] space-y-1" data-testid="schedule-assumptions">
         {data.assumptions.map((a, i) => (
           <li key={`${a.applies_to}-${a.name}-${i}`} className="flex items-center gap-2">
-            <SourceChip source="assumed" />
+            <AssumptionChip source={a.source} />
             <span>
               <span className="text-muted">{kinds.get(a.applies_to) ?? cap(a.applies_to)}: </span>
               {a.label}: {String(a.value)}{a.unit ? ` ${a.unit}` : ''}

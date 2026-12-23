@@ -51,6 +51,16 @@ function renderTab() {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('Hand-off › Equipment schedule', () => {
+  it.each([['assumed', 'Assumed'], ['declared', 'Declared'], ['datasheet', 'Datasheet'], ['literature', 'Published price'],
+    ['computed', 'Computed'], ['x', 'Source not known']])('an assumption with the source %s reads %s', async (source, words) => {
+    useUIStore.setState({ currentProject: 'dc-a', uiMode: 'expert' })
+    api.equipmentSchedule.mockResolvedValue({ ...SCHEDULE, assumptions: [{ applies_to: 'switchgear', name: 'bay_rated_current',
+      label: 'Rated current per switchgear bay', value: '2500', unit: 'A at 11 kV', source }] })
+    renderTab()
+    expect((await screen.findByTestId('schedule-assumptions')).textContent)
+      .toBe(`${words}Switchgear: Rated current per switchgear bay: 2500 A at 11 kV`)
+  })
+
   it('renders every row, the chip key, the warning in words and each missing value as a reason', async () => {
     useUIStore.setState({ currentProject: 'dc-a', uiMode: 'expert' })
     api.equipmentSchedule.mockResolvedValue(SCHEDULE)

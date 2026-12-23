@@ -14,7 +14,7 @@ vi.mock('../api/campusElectrical', async () => {
 })
 
 const price = (ik_rated_ka: number, price_eur: number, o: Partial<BayPrice> = {}): BayPrice => ({
-  id: `SG_${ik_rated_ka}_${price_eur}`, ik_rated_ka, price_eur, source: 'literature', still_library: false, ...o,
+  id: `SG_${ik_rated_ka}_${price_eur}`, ik_rated_ka, price_eur, source: 'literature', still_library: null, ...o,
 })
 const level = (o: Partial<BayLevel> = {}): BayLevel => ({
   vn_kv: 11, i_rated_a: 1250, source: 'assumed', differs: false, prices: [price(25, 40300), price(40, 52400)], ...o,
@@ -57,7 +57,7 @@ describe('CampusBayRatings', () => {
 
   it('saves only what changed, then says that the price is still the library one', async () => {
     const saved = level({ i_rated_a: 2500, source: 'declared',
-      prices: [price(25, 40300, { still_library: true }), price(40, 52400, { still_library: true })] })
+      prices: [price(25, 40300, { still_library: 'higher' }), price(40, 52400, { still_library: 'higher' })] })
     api.saveSwitchgearBays.mockResolvedValue(state(HV, saved))
     mount()
     await type('2500')
@@ -66,9 +66,33 @@ describe('CampusBayRatings', () => {
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [{ vn_kv: 11, i_rated_a: 2500 }], prices: [] })
     const text = screen.getByTestId('switchgear-bays').textContent!
     expect(text).toContain('Your value')
-    expect(text).toContain("At 11 kV the price per bay for 25 kA and 40 kA is still the library's. It was not made for this rated current")
+    expect(text).toContain("At 11 kV you changed the rated current, but the price per bay for 25 kA and 40 kA is still the library's. "
+      + 'A bay with a higher rated current usually costs more, so the investment can be too low. Type your own price')
     expect(text).not.toContain('marked Assumed')
     expect(button().disabled).toBe(true)
+  })
+
+  it('names no risk of a too low investment when the rated current was lowered', async () => {
+    api.switchgearBays.mockResolvedValue(state(level({ i_rated_a: 630, prices: [price(25, 40300, { still_library: 'lower' })] })))
+    mount()
+    expect((await screen.findByTestId('switchgear-bays')).textContent)
+      .toContain("but the price per bay for 25 kA is still the library's. Type your own price")
+  })
+
+  it('takes the library price as the user\'s own in one click, which ends the warning', async () => {
+    const kept = (source: string, still: 'higher' | null) => level({ i_rated_a: 2500, source: 'declared',
+      prices: [price(25, 40300, { source, still_library: still }), price(40, 52400, { source: 'declared' })] })
+    api.switchgearBays.mockResolvedValue(state(kept('literature', 'higher')))
+    api.saveSwitchgearBays.mockResolvedValue(state(kept('declared', null)))
+    mount()
+    const keep = await screen.findByRole('button', { name: "keep the library's price at 11 kV as yours" }) as HTMLButtonElement
+    await type('2000')
+    expect(keep.disabled).toBe(true) // the typed value would be lost
+    await type('2500')
+    await userEvent.click(keep)
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub', { levels: [], prices: [{ id: 'SG_25_40300', price_eur: 40300 }] })
+    expect(screen.getByTestId('switchgear-bays').textContent).not.toContain('still the library')
   })
 
   it.each([['', null], ['abc', null], ['0', 0], ['-5', -5]])('sends %j to be refused, and shows why', async (text, sent) => {
@@ -84,7 +108,7 @@ describe('CampusBayRatings', () => {
 
   it('saves a price for one short-circuit rating, and together with the rated current', async () => {
     const saved = level({ i_rated_a: 2500, source: 'declared',
-      prices: [price(25, 60000, { source: 'declared' }), price(40, 52400, { still_library: true })] })
+      prices: [price(25, 60000, { source: 'declared' }), price(40, 52400, { still_library: 'higher' })] })
     api.saveSwitchgearBays.mockResolvedValue(state(HV, saved))
     mount()
     await type('60000', PRICE)
@@ -95,7 +119,7 @@ describe('CampusBayRatings', () => {
     expect(api.saveSwitchgearBays).toHaveBeenCalledWith('Hub',
       { levels: [{ vn_kv: 11, i_rated_a: 2500 }], prices: [{ id: 'SG_25_40300', price_eur: 60000 }] })
     expect(screen.getByTestId('switchgear-bays').textContent)
-      .toContain("At 11 kV the price per bay for 40 kA is still the library's.")
+      .toContain("but the price per bay for 40 kA is still the library's.")
   })
 
   it.each([['', null], ['abc', null], ['0', 0], ['-5', -5]])('sends the price %j to be refused, and marks its field only', async (text, sent) => {

@@ -1018,7 +1018,7 @@ def test_the_rate_stage_counts_the_bays_and_says_what_was_not_checked(
     assert list(sg.index) == ["PCC", mv1, mv2]
     assert list(sg["bays"]) == [3, 6, 4]
     assert list(sg["grid_side_bays"]) == [1, 0, 0]
-    unsolved = "bay current not checked in the 1 load-flow case without a solution"
+    unsolved = "bay current not checked in 1 load-flow case without a solution"
     assert sg.at["PCC", "bays_note"] == unsolved
-    assert sg.at[mv1, "bays_note"].startswith("TR1 has 2 bays: 1320 A with the 20 %")
-    assert "no load flow gives the current of CB1" in sg.at[mv2, "bays_note"]
+    assert sg.at[mv1, "bays_note"].startswith("“TR1” has 2 bays: 1,320 A with the 20 %")
+    assert "no load flow gives the current of “CB1”" in sg.at[mv2, "bays_note"]
