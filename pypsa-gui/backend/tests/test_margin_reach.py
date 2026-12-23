@@ -243,6 +243,48 @@ def test_the_check_and_the_solve_hold_the_same_figure():
     )
 
 
+@pytest.mark.parametrize("imports", [True, False])
+def test_a_supply_without_outage_data_is_asked_for_it_when_one_hour_lets_it_in(imports):
+    def facts(cable):
+        n = _site(cable, imports=imports)
+        n.add("Carrier", "unknown")
+        n.generators.loc["unit", "carrier"] = "unknown"
+        n.generators.loc["unit", ["outage_rate_value", "mttr_hours"]] = np.nan
+        n.generators.loc["unit", "outage_rate_basis"] = ""
+        # The peak is in the second half; the cable opens before it.
+        n.loads_t.p_set = pd.DataFrame(
+            {"site_load": [30.0] * 12 + [60.0] * 12}, index=n.snapshots
+        )
+        return reserve_margin_facts(n, _cfg())
+
+    shut = facts([0.0] * 24)
+    assert shut["unpriceable"] == [] and shut["not_counted"] == {"unit": ["cable"]}
+    assert "needs no outage data" in left_out_messages(shut)[0]
+    one_hour = facts([1.0] + [0.0] * 23)
+    assert one_hour["unpriceable"] == ["unit"] and one_hour["not_counted"] == {}
+
+
+def test_a_network_without_a_load_is_left_alone():
+    n = _site(0.0, imports=False)
+    n.remove("Load", "site_load")
+    n.buses["eh_critical"] = False
+    f = reserve_margin_facts(n, _cfg())
+    assert _per(f)["firm_fixed_mw"] == pytest.approx(120.0 * 0.99)
+    assert f["cut_off"] == {}
+
+
+def test_a_weak_unit_behind_the_import_lowers_the_credit():
+    """Today's figure, not the right one: adequacy-loops issue 08 has to change it to 89.1 in both."""
+    firm = {}
+    for cable in (1.0, 0.0):
+        n = _site(cable)
+        n.generators.loc["unit", ["p_nom", "p_max_pu"]] = [100.0, 0.2]
+        n.add("Generator", "beside", bus="grid", carrier="gas", p_nom=40.0)
+        _outage(n, "generators", "beside", 0.01)
+        firm[cable] = _firm(n)
+    assert firm == {1.0: pytest.approx(66.4714, abs=1e-3), 0.0: pytest.approx(89.1)}
+
+
 # ── the property GK A (74) asked for ──────────────────────────────────────
 
 
@@ -278,6 +320,8 @@ def _random_site(rng):
 
 @pytest.mark.parametrize("seed", range(40))
 def test_shutting_a_branch_never_raises_the_credit(seed):
+    """With equal outage rates: a less available unit in the group lowers its credit (adequacy-loops
+    issue 08), so shutting that unit's cable raises it."""
     rng = np.random.default_rng(seed)
     n = _random_site(rng)
 
