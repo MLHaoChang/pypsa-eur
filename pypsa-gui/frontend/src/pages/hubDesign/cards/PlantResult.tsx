@@ -117,8 +117,9 @@ export function PlantResult({ reliability }: { reliability: ChapterInputs['relia
           : npvNote ? `Not established: ${plainReason(npvNote)}.` : 'Not established: the investment case says why in Expert.'}
         link={OPEN_CASE} />
       <Kpi testId="hub-plant-irr" label={irr.label}
-        value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null ? 'ready' : 'unavailable'}
-        reason={irr.value != null ? undefined : irr.marked ? irr.marked
+        value={irr.value != null ? fmtHeadline('pct', irr.value) : '—'} state={irr.value != null || irr.marked ? 'ready' : 'unavailable'}
+        caveat={irr.marked && `Not shown as a main figure. ${irr.marked}`}
+        reason={irr.value != null || irr.marked ? undefined
           : `Not established${irr.note ? `: ${plainReason(irr.note)}` : ''}.`} />
       {equityNpv != null && (
         <Kpi testId="hub-plant-equity-npv" label={figureName('equity_npv')}

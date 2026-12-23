@@ -106,8 +106,8 @@ def test_no_irr_left_is_marked():
     found = early_income_irr([-1.0, 5.0, -19.0], [1, 0, 19], 3.0)
     assert found["irr_without_early_income"] is None
     assert note(found, 3.0, npv_established=False) == (
-        "The first payment is 5.0 % of all investment. Without the income before the "
-        "next large investment there would be no IRR instead of 300.0 %."
+        "The first payment is 5.0 % of all investment. The IRR is 300.0 %, but without the "
+        "income before the next large investment there would be none."
     )
 
 
@@ -405,3 +405,58 @@ def test_explaining_the_cash_flow_says_the_note_beside_the_irr():
     payload["irr_notes"] = {"equity_post_tax": "why"}
     out = _ic_equity_attribution(report, 0.1, 5)
     assert out["equity_post_tax_irr_note"] == "why"
+
+
+@pytest.mark.parametrize(
+    "left, said", [(0.043, "4.3 % instead of 10.8 %"), (None, "none instead of 10.8 %")]
+)
+def test_the_figures_alone_for_a_list(left, said):
+    from services.finance.irr_note import figures, flag
+
+    found = {
+        "first_payment_share": 0.03,
+        "irr_without_early_income": left,
+        "large_later": True,
+    }
+    flags = ["other", flag("project_post_tax", found)]
+    metrics = {"project_post_tax_irr": 0.108}
+    assert figures(flags, metrics, "project_post_tax") == said
+    assert figures(flags, metrics, "equity_post_tax") is None
+
+
+def test_the_lcoes_reason_points_to_no_irr_with_a_note():
+    import types
+
+    from services.finance import added_energy as A
+    from services.finance.irr_note import flag
+    from services.finance.report import _lcoe_reason
+
+    found = {
+        "first_payment_share": 0.03,
+        "irr_without_early_income": None,
+        "large_later": True,
+    }
+    marked = flag("project_post_tax", found)
+
+    def reason(code, *flags, npv=1.0):
+        m = {"project_post_tax_irr": 0.1, "project_post_tax_npv": npv}
+        flags = [f"{A.NOT_ESTABLISHED}{code}", *flags]
+        return _lcoe_reason(types.SimpleNamespace(flags=flags, metrics=m))
+
+    # Every reason that names the IRR is changed, so a new one with other words fails here.
+    for code, words in A.WORDS.items():
+        said = reason(f"{code}:x", marked)
+        assert "IRR" not in said and "IRR" not in reason(f"{code}:x", marked, npv=None)
+        assert ("NPV" in said) is ("NPV" in words)
+        assert "NPV" not in reason(f"{code}:x", marked, npv=None)
+        assert reason(f"{code}:x") == A.not_established_words(
+            [f"{A.NOT_ESTABLISHED}{code}:x"]
+        )
+    assert reason(A.COST_NOT_ADDED, marked).endswith("to divide. Use the NPV instead")
+    assert reason(A.COST_NOT_ADDED, marked, npv=None).endswith("added cost to divide")
+    assert (
+        _lcoe_reason(
+            types.SimpleNamespace(flags=[marked], metrics={"project_post_tax_irr": 0.1})
+        )
+        is None
+    )

@@ -256,7 +256,10 @@ describe('Guided Results on a plant with no load', () => {
     cleanup()
     vi.mocked(financeApi.getReport).mockResolvedValue(marked({ project_post_tax: note, project_pre_tax: note }) as never)
     mount()
-    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain(note))
+    await waitFor(() => expect(screen.getByTestId('hub-plant-irr').textContent).toContain(`Not shown as a main figure. ${note}`))
+    // The case has the figure: the tile must not call it missing.
+    expect(screen.getByTestId('hub-plant-irr').getAttribute('data-state')).toBe('ready')
+    expect(screen.getByTestId('hub-plant-irr').textContent).toContain('—')
     expect(screen.getByTestId('hub-plant-irr').textContent).not.toContain('8.1')
   })
 

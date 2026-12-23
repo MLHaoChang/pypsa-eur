@@ -85,43 +85,56 @@ def note_of(payload: dict | None, series: str) -> str | None:
     return ((payload or {}).get("irr_notes") or {}).get(series)
 
 
-def notes(flags, metrics: dict) -> dict[str, str]:
-    """``{series: note}`` for the IRRs a result's flags mark, e.g. ``project_post_tax``."""
+def _marked(flags) -> dict[str, dict]:
+    """What `early_income_irr` found, by series, read back from a result's flags."""
     out = {}
     for f in flags or ():
         series, _, rest = str(f).partition(f":{FLAG}:")
         if rest:
             share, left, large_later = rest.split(":")
-            out[series] = note(
-                {
-                    "first_payment_share": float(share),
-                    "irr_without_early_income": None if left == "none" else float(left),
-                    "large_later": large_later == "1",
-                },
-                metrics[f"{series}_irr"],
-                npv_established=metrics.get(f"{series}_npv") is not None,
-            )
+            out[series] = {
+                "first_payment_share": float(share),
+                "irr_without_early_income": None if left == "none" else float(left),
+                "large_later": large_later == "1",
+            }
     return out
+
+
+def notes(flags, metrics: dict) -> dict[str, str]:
+    """``{series: note}`` for the IRRs a result's flags mark, e.g. ``project_post_tax``."""
+    return {
+        series: note(
+            found,
+            metrics[f"{series}_irr"],
+            npv_established=metrics.get(f"{series}_npv") is not None,
+        )
+        for series, found in _marked(flags).items()
+    }
+
+
+def figures(flags, metrics: dict, series: str) -> str | None:
+    """A note's two IRRs alone, for a list whose first note is said in full; None without one."""
+    if (found := _marked(flags).get(series)) is None:
+        return None
+    left = found["irr_without_early_income"]
+    return f"{'none' if left is None else _pct(left)} instead of {_pct(metrics[f'{series}_irr'])}"
 
 
 def note(found: dict, value: float, *, npv_established: bool) -> str:
     """The note beside such an IRR, in words."""
     left = found["irr_without_early_income"]
-    after = (
-        f"the IRR would be {_pct(left)} instead of {_pct(value)}"
-        if left is not None
-        else f"there would be no IRR instead of {_pct(value)}"
-    )
     income = (
         "income before the next large investment"
         if found["large_later"]
         else "first year's income"
     )
-    guide = " The net present value is the better guide." if npv_established else ""
-    return (
-        f"The first payment is {_pct(found['first_payment_share'])} of all investment. "
-        f"Without the {income} {after}.{guide}"
+    effect = (
+        f"Without the {income} the IRR would be {_pct(left)} instead of {_pct(value)}."
+        if left is not None
+        else f"The IRR is {_pct(value)}, but without the {income} there would be none."
     )
+    guide = " The net present value is the better guide." if npv_established else ""
+    return f"The first payment is {_pct(found['first_payment_share'])} of all investment. {effect}{guide}"
 
 
 def _pct(x: float) -> str:

@@ -358,6 +358,7 @@ def test_an_unchanged_copy_re_solved_gives_the_reports_npv(ipp, monkeypatch):
     assert out["npv"] == pytest.approx(report["npv_at_wacc"], rel=1e-9)
     assert out["irr"] == pytest.approx(report["project_irr_post_tax"], rel=1e-9)
     assert out["irr"] > 0 and out["irr_note"].startswith("The first payment is ")
+    assert out["irr_note_figures"].endswith(f" instead of {100 * out['irr']:.1f} %")
 
 
 @pytest.mark.live_solve

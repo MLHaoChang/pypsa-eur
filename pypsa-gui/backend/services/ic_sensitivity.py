@@ -453,7 +453,7 @@ def evaluate(
     if stop_event.is_set():
         raise StepAborted()
     from services.finance.engine import run_case
-    from services.finance.irr_note import notes as irr_notes
+    from services.finance import irr_note
     from services.finance.packs.base import load_pack
 
     pack = (
@@ -467,8 +467,13 @@ def evaluate(
         "npv": _num(m.get("project_post_tax_npv")),
         "irr": _num(m.get("project_post_tax_irr")),
         **(
-            {"irr_note": note}
-            if (note := irr_notes(result.flags, m).get("project_post_tax"))
+            {
+                "irr_note": note,
+                "irr_note_figures": irr_note.figures(
+                    result.flags, m, "project_post_tax"
+                ),
+            }
+            if (note := irr_note.notes(result.flags, m).get("project_post_tax"))
             else {}
         ),
         "flags": list(result.flags),

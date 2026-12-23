@@ -96,12 +96,19 @@ export function tornadoRows(rec: SensitivitiesPayload, measure: Measure): Tornad
   return rows.sort((x, y) => (y.swing ?? -1) - (x.swing ?? -1))
 }
 
-/** The base case and the steps whose IRR hangs on its early income, each with its note (IRR-NOTE-1). */
-export const irrStepNotes = (rec: SensitivitiesPayload) =>
-  [...(rec.base.irr_note ? [`Base case: ${rec.base.irr_note}`] : []), ...rec.drivers.flatMap(d => (['low', 'high'] as const).flatMap(side => {
-    const note = rec.steps[`${d.key}:${side}`]?.irr_note
-    return note ? [`${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}: ${note}`] : []
-  }))]
+/** The base case and the steps whose IRR hangs on its early income (IRR-NOTE-1): the first note in full, of
+ *  the others the figures alone. */
+export function irrStepNotes(rec: SensitivitiesPayload): string[] {
+  const marked = [
+    { name: 'Base case', ...rec.base },
+    ...rec.drivers.flatMap(d => (['low', 'high'] as const).map(side => (
+      { name: `${d.label} ${stepText(d, side === 'low' ? MINUS : '+')}`, ...rec.steps[`${d.key}:${side}`] }))),
+  ].filter(c => c.irr_note)
+  if (!marked.length) return []
+  const [first, ...rest] = marked
+  return [`${first.name}: ${first.irr_note}`,
+    ...(rest.length ? [`The same holds for: ${rest.map(c => `${c.name}: ${'irr_note_figures' in c ? c.irr_note_figures : ''}`).join('; ')}.`] : [])]
+}
 
 export const finishedSteps = (rec: SensitivitiesPayload) =>
   Object.values(rec.steps).filter(s => s.status === 'done').length

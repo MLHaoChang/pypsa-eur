@@ -24,6 +24,8 @@ export interface SensitivityStep {
   irr?: number | null
   /** Beside an IRR that hangs on its early income. */
   irr_note?: string
+  /** The note's two IRRs alone: "4.3 % instead of 10.8 %". */
+  irr_note_figures?: string
   /** A failed step's reason, in plain words. */
   reason?: string
   contracts?: string[]

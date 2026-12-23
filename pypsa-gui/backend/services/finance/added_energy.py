@@ -60,6 +60,15 @@ def product_reason(case: FinanceCase) -> str | None:
     return None
 
 
+def without_irr(words: str | None, *, npv_established: bool) -> str | None:
+    """A reason in words that no longer points to an IRR which hangs on its early income (IRR-NOTE-1)."""
+    if words is None:
+        return None
+    for both, npv in ((". Use NPV and IRR instead", ". Use the NPV instead"), (", or NPV and IRR", ", or the NPV")):
+        words = words.replace(both, npv if npv_established else "")
+    return words
+
+
 def _names(units) -> str:
     """At most five names in quotes, then how many more."""
     units = list(units)
