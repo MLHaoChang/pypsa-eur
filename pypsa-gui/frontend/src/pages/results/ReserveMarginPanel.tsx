@@ -144,7 +144,7 @@ export function reachText(
 
 /** Whether connections hold back or lose part of what several supplies could give. */
 export function supplyIsShared(assets: Pick<ReserveMarginAsset, 'capacity_mw' | 'derate' | 'firm_mw'>[]): boolean {
-  return assets.length > 1 && assets.some(a => a.capacity_mw * a.derate - a.firm_mw > 1e-3)
+  return assets.length > 1 && assets.some(a => (a.capacity_mw ?? 0) * a.derate - a.firm_mw > 1e-3)
 }
 
 /** What holds the period's firm capacity down, in the peak hours in which it is lowest. */

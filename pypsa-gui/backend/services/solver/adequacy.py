@@ -175,7 +175,7 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
 
             flow = per["flow"]
             if flow is not None and not flow.simple and required > 0:
-                from services.solver.margin_flow import add_to_model
+                from services.solver.margin_flow import SLOW_IN_SOLVE, add_to_model
                 added = add_to_model(n, flow, 1.0 + margin, f"reserve_margin_{P}",
                                      {f'{m["kind"]}:{m["name"]}': m for m, _d in facts["terms"].get(P, ())})
                 _emit(
@@ -183,6 +183,10 @@ def _wrap_with_reserve_margin(network: "pypsa.Network", user_fn, cfg, log_queue=
                     f"capacity required against a {peak:,.1f} MW peak, delivered to every load "
                     f"through its connections; {firm_fixed:,.1f} MW are there already"
                     + ("." if added else ", and nothing can be built: no constraint added."))
+                if added > SLOW_IN_SOLVE:
+                    _emit(
+                        f"Period {P}: the peak hours have {len(flow.groups):,} different combinations of loads and "
+                        "connections, so this solve takes longer. A lower number of peak hours shortens it.")
                 continue
 
             terms: list = []

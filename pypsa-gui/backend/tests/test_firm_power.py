@@ -151,7 +151,8 @@ def _prm_pin(facts: dict) -> dict:
             P: {
                 k: _plain(v)
                 for k, v in per.items()
-                if k not in ("flow", "largest", "limiting", "import_averaged")
+                if k
+                not in ("flow", "largest", "limiting", "import_averaged", "too_slow")
             }  # test_margin_branch_limits.py holds those
             for P, per in facts["stash"]["periods"].items()
         },

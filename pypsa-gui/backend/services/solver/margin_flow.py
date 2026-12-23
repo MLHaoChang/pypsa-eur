@@ -15,7 +15,10 @@ VARIABLE = {
 }
 
 
-MOST_IN_SOLVE = 2_000_000
+# The solve holds the flows of all different peak hours at once. Measured with HiGHS on 20 buses: 60,000 flows add
+# about half a minute, 150,000 add 165 s and 0.5 GB, and the time grows almost with the square.
+MOST_IN_SOLVE = 500_000
+SLOW_IN_SOLVE = 50_000
 
 
 def too_large_message(flows: int, groups: int) -> str:
@@ -344,9 +347,10 @@ def only_imports_bind(
     )
 
 
-def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> bool:
+def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -> int:
     """The period's equations as constraints: the loads covered ``factor`` times on average over the peak hours,
-    with the sizes the solve chooses as variables. False when it chooses none, so that there is nothing to constrain."""
+    with the sizes the solve chooses as variables. Returns how many flows that takes: 0 when it chooses no size, so
+    that there is nothing to constrain."""
     import xarray as xr
     from linopy import LinearExpression
 
@@ -363,7 +367,7 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
         if var in n.model.variables and at in n.model.variables[var].indexes["name"]:
             size[key] = int(n.model.variables[var].labels.sel(name=at))
     if not size:
-        return False
+        return 0
     cols = np.arange(len(p.columns))
     upper = xr.DataArray(p.upper, dims="flow", coords={"flow": cols})
     x = n.model.add_variables(
@@ -401,4 +405,4 @@ def add_to_model(n, flow: PeriodFlow, factor: float, name: str, members: dict) -
     )
     add(p.loads, ">=", np.zeros(len(p.loads)), "loads")
     add([dict(p.factors)], ">=", [factor], "margin")
-    return True
+    return len(p.columns)

@@ -6,6 +6,7 @@ on both. The cable passes 10 MW, so 0.99 x (50 + 10) = 59.4 MW count.
 
 from __future__ import annotations
 
+import queue
 from itertools import combinations
 
 import numpy as np
@@ -303,6 +304,18 @@ def test_a_solve_with_too_many_flows_is_refused_by_name(monkeypatch):
     assert "lower number of peak hours" in issue.message
     n.links.at["cable", "p_nom_extendable"] = False  # nothing to choose: hour by hour
     assert _per(reserve_margin_facts(n, _cfg()))["firm_fixed_mw"] == pytest.approx(59.4)
+
+
+def test_the_log_says_when_the_margin_makes_the_solve_longer(monkeypatch):
+    n = _taking_turns()
+    n.links["p_nom_extendable"] = True
+    monkeypatch.setattr("services.solver.margin_flow.SLOW_IN_SOLVE", 3)
+    n.links["capital_cost"] = 1e3
+    said = queue.SimpleQueue()
+    wrapped = _wrap_with_reserve_margin(n, None, _cfg(), said)
+    n.optimize(extra_functionality=wrapped, solver_name="highs")
+    lines = [str(said.get()) for _ in range(said.qsize())]
+    assert any("2 different combinations of loads" in line for line in lines)
 
 
 def test_a_ring_of_lines_is_named_because_the_flow_cannot_choose_its_way():
