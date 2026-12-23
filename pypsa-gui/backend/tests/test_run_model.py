@@ -13,11 +13,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness import research, run_loops, run_model
+from harness import research, run_explore, run_loops, run_model, run_report
 from harness import runner as harness_runner
 from harness import session as harness_session
 from harness.providers import wiring
-from services import chat_tools, llm_config, run_monitor
+from services import (
+    assistant_tasks,
+    chat_tools,
+    llm_config,
+    run_envelope,
+    run_monitor,
+)
 from services.reports import revisions
 from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     baseline,
@@ -335,7 +341,6 @@ def test_a_draft_asks_the_runs_model_or_nobody(made, models):
 
 
 def test_the_report_is_written_by_the_runs_model(models, monkeypatch, tmp_path):
-    from harness import run_report
     from routers import report_jobs
 
     path = tmp_path / "t.json"
@@ -385,6 +390,69 @@ def test_the_report_is_written_by_the_runs_model(models, monkeypatch, tmp_path):
     assert run["model"]["profile_id"] == "other" and "model_problem" not in run
 
 
+@pytest.mark.parametrize("reason", ["envelope_expired", "budget", "user"])
+def test_the_chosen_model_outlives_another_stop_at_the_click(
+    session, granted, models, monkeypatch, reason
+):
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    models.save(_profile("other"))
+    run = go(harness_runner.Runner("a"), path, task)["run"]
+    assert run["reason"] == "model_unusable"
+
+    def click():
+        chat_tools.set_acting_user(task_owner(path))
+        run_monitor.resume(task["task_id"], session, "other")
+        return record_of(path)["run"]
+
+    if reason == "user":
+        chat_tools.set_acting_user(task_owner(path))
+        run_monitor.pause(task["task_id"])
+    else:
+        with monkeypatch.context() as stops:
+            stops.setattr(harness_runner, "budget_spent", lambda t: reason == "budget")
+            if reason == "envelope_expired":
+                stops.setattr(run_envelope, "lapsed", lambda path: True)
+                stops.setattr(run_envelope, "end", lambda *a: True)
+            run = click()
+        assert run["model"]["profile_id"] == "chat" and run["model_problem"]
+    assert record_of(path)["run"]["reason"] == reason
+    run = click()
+    assert run["status"] == "running" and "model_problem" not in run
+    assert run["model"]["profile_id"] == "other"
+
+
+def test_a_resume_asked_for_in_the_chat_takes_the_chats_model(session, granted, models):
+    session.profile_id = "chat"
+    task, path, _ = granted()
+    models.save(_profile("other"))
+    go(harness_runner.Runner("a"), path, task)
+    session.profile_id = "other"
+    chat_tools.set_acting_user(task_owner(path))
+    token = chat_tools._CHAT_SESSION.set(session)
+    try:
+        assistant_tasks.resume_task(task["task_id"])
+    finally:
+        chat_tools._CHAT_SESSION.reset(token)
+    assert record_of(path)["run"]["model"]["profile_id"] == "other"
+
+
+@pytest.mark.parametrize("stored", [7, ["x"], {"a": 1}, None, "", "\x00\n"])
+def test_a_stored_problem_that_is_no_text_is_not_shown(stored):
+    assert run_model.problem({"model_problem": stored}) == ""
+    assert run_model.problem({"model_problem": "a\nb" + "c" * 900}) == "ab" + "c" * 478
+
+
+def test_the_model_it_switches_to_needs_a_price_too(models):
+    assert run_model.price_known(_profile("chat", fallback_model="other-model"))
+    assert not run_model.price_known(_profile("chat", fallback_model="unpriced"))
+    models.save(_profile("chat", fallback_model="unpriced"))
+    with pytest.raises(run_model.ModelUnusableError) as stop:
+        run_model.usable({"run": {"model": run_model.record("chat")}}, None)
+    assert stop.value.reason == "model_no_price"
+    assert "no price for the fallback model of “Model chat”" in stop.value.cause
+
+
 @pytest.mark.parametrize("reason", ["envelope_expired", "step_failed", None])
 def test_a_run_stopped_for_another_reason_keeps_its_model(models, reason):
     own = run_model.record("chat")
@@ -393,21 +461,30 @@ def test_a_run_stopped_for_another_reason_keeps_its_model(models, reason):
     assert run["model"] == own
 
 
-def test_research_on_an_unusable_model_stops_the_run(
-    session, granted, profile, models, monkeypatch
+@pytest.mark.parametrize("turn", ["research", "explore", "report"])
+def test_a_turn_on_an_unusable_model_stops_the_run(
+    session, granted, profile, models, monkeypatch, turn
 ):
-    profile({**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}})
+    block = {**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}}
+    profile(block)
     session.profile_id = "chat"
-    task, path, _ = granted(
-        envelope={**BLOCK, "research": {"allowed": True, "cost_cap_eur": 2.0}}
-    )
+    task, path, _ = granted(envelope=block)
     models.save(_profile("other"))
     runner, turns = harness_runner.Runner("a"), []
+
+    def taken(*args, **kwargs):
+        turns.append(turn)
+        return "waiting"
+
     monkeypatch.setattr(run_loops, "due", lambda task: False)
-    monkeypatch.setattr(research, "due", lambda task: True)
-    monkeypatch.setattr(
-        runner, "_research_turn", lambda *a: turns.append(a) or "waiting"
-    )
+    monkeypatch.setattr(research, "due", lambda task: turn == "research")
+    monkeypatch.setattr(run_explore, "due", lambda task: turn == "explore")
+    monkeypatch.setattr(runner, "_research_turn", taken)
+    monkeypatch.setattr(runner, "_explore_turn", taken)
+    if turn == "report":
+        step = {"id": "report.1", "native": "report", "status": "pending"}
+        monkeypatch.setattr(assistant_tasks, "_next", lambda task: step)
+        monkeypatch.setattr(run_report, "start", taken)
     run = go(runner, path, task)["run"]
     assert (run["status"], run["reason"]) == ("needs_user", "model_unusable")
     assert run["model_problem"] == "“Model chat”: It was deleted"

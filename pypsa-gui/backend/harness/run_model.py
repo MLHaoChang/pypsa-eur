@@ -12,6 +12,7 @@ user has chosen a model and resumes it (`choose`)."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 UNUSABLE = "model_unusable"
@@ -47,12 +48,17 @@ def record(profile_id: str | None) -> dict[str, str]:
     return {"profile_id": profile.id, "label": _short(profile.label)}
 
 
-def _short(label: Any) -> str:
+def _short(label: Any, size: int = _LABEL_CHARS) -> str:
     """A profile's name for a sentence: one short line of plain text."""
     if not isinstance(label, str):
         return ""
     text = "".join(c for c in label if c.isprintable()).strip()
-    return text[:_LABEL_CHARS]
+    return text[:size]
+
+
+def problem(run: dict[str, Any]) -> str:
+    """`run.model_problem` for the card: one line of plain text, or empty."""
+    return _short(run.get("model_problem"), 480)
 
 
 def _stored(task: dict[str, Any]) -> tuple[bool, Any, str]:
@@ -85,10 +91,12 @@ def resolve(task: dict[str, Any]) -> Any:
 
 
 def price_known(profile: Any) -> bool:
+    """For the model and for the one it switches to when it is overloaded."""
     from harness import runner
 
     try:
-        runner._rate(profile.model)
+        for model in filter(None, (profile.model, profile.fallback_model)):
+            runner._rate(model)
     except ValueError:
         return False
     return True
@@ -111,9 +119,11 @@ def usable(
                 + _NOT_BUILT.get(error, "Its address or settings can't be used"),
             )
     if not price_known(profile):
+        alone = replace(profile, fallback_model=None)
+        of = "the fallback model of " if price_known(alone) else ""
         raise ModelUnusableError(
             NO_PRICE,
-            f"The app has no price for “{_short(profile.label)}”, "
+            f"The app has no price for {of}“{_short(profile.label)}”, "
             "so it can't keep the run's cost limit",
         )
     return profile
@@ -150,11 +160,11 @@ def bind(session: Any, task: dict[str, Any]) -> None:
 
 def choose(run: dict[str, Any], profile_id: str | None) -> None:
     """The user resumes a run that stopped for its model: it goes on with the
-    model shown to them. Any other stop, or a model that is none of this
-    server's, keeps the run's own."""
-    if run.get("reason") not in REASONS:
+    model shown to them, also when another stop came on top before it could go
+    on. Any other stop, or a model that is none of this server's, keeps the
+    run's own."""
+    if run.pop("model_problem", None) is None and run.get("reason") not in REASONS:
         return
-    run.pop("model_problem", None)
     if profile_id is None:
         return
     chosen = record(profile_id)
