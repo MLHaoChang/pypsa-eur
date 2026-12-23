@@ -379,14 +379,14 @@ def test_an_extra_run_is_made_only_when_the_crude_lines_decide(goal, runs):
     zeros = np.zeros(E.MAX_LOOP_DRAWS)
     lole = zeros + 5.0 if goal == 1e-9 else zeros
     for _ in range(2):
-        plan(lole)
+        plan([lole])
     assert asked == [E.RARE_RUN_DRAWS] * runs
     assert told == [{"rare_runs": True}] * runs
 
 
 def test_no_extra_run_while_the_draws_alone_leave_the_plan_open():
     plan = E.PlanDraws(_with_store(), 1.0, run=lambda *_: pytest.fail("not needed"))
-    assert plan(np.array([0.0, 1.9] * 250)) is False
+    assert plan([np.array([0.0, 1.9] * 250)]) is False
 
 
 def test_feeders_too_rare_to_draw_bring_their_energy_too():
@@ -500,7 +500,7 @@ def test_two_areas_count_the_grids_units_too():
 
 def test_an_estimate_on_the_goal_itself_says_so():
     plan = E.PlanDraws(_plan(feeders=()), 5.0, limit=500)
-    assert plan(np.array([4.0, 6.0] * 250)) is False
+    assert plan([np.array([4.0, 6.0] * 250)]) is False
     goal = plan.goal({"lole_ci": (4.9, 5.1), "event_h": 0.012})
     assert goal["settle_draws"] is None and goal["held_by"] == []
     mc_block = {"lole_hours": 5.0, "lole_ci": (4.9, 5.1), "n_samples": 500}
@@ -538,9 +538,9 @@ def test_feeders_too_rare_to_draw_show_in_the_range():
 
 
 def test_a_range_too_wide_is_not_blamed_on_a_rare_outage():
-    plan = E.PlanDraws(_with_store(), 1.0)
-    plan.target = 1.0 + 0.9 * plan.line_h
-    assert plan(np.array([0.0, 2.0] * 1000)) is False
+    crude = E.PlanDraws(_with_store(), 1.0).line_h
+    plan = E.PlanDraws(_with_store(), 1.0 + 0.9 * crude)
+    assert plan([np.array([0.0, 2.0] * 1000)]) is False
     goal = plan.goal({"lole_ci": (0.9, 1.1), "event_h": 0.001})
     assert goal["settle_draws"] > 256_000 and "held_by" not in goal
 
@@ -551,7 +551,7 @@ def test_only_the_outages_that_hold_a_plan_back_are_named():
         _plan(units=units, load=25.0, feeders=()), 0.5e-4 * 168, limit=500
     )
     assert [r.name for r in plan.rare] == ["u0", "u1"]
-    assert plan(np.zeros(500)) is False
+    assert plan([np.zeros(500)]) is False
     assert plan._held_by() == ["u0"]
 
 
@@ -595,3 +595,110 @@ def test_an_iterate_keeps_the_missing_upper_end_of_a_miss():
     from services.adequacy.coupling import _mc_block
 
     assert _mc_block({"lole_hours": 3.4, "lole_ci": [2.9, None]})["lole_ci"] == [2.9, None]  # fmt: skip
+
+
+# ── Studies (E4-32) ───────────────────────────────────────────────────────
+
+
+def _hub_only():
+    return _plan(feeders=())
+
+
+def _verdicts(goal, draws, runs=300, **kw):
+    """How often a plan whose draws come from ``draws(rng, n)`` ends "pass" or "miss"."""
+    out = {"pass": 0, "miss": 0, None: 0}
+    for seed in range(runs):
+        plan, rng = E.PlanDraws(_hub_only(), goal, **kw), np.random.default_rng(seed)
+        assert plan.need <= plan.first
+        hours = draws(rng, plan.limit)
+        for n in plan.counts:
+            if plan([hours[:n]]):
+                break
+        out[plan.verdict] += 1
+    return {k: v / runs for k, v in out.items()}
+
+
+def _seldom(chance, long=100.0):
+    """A draw is short with ``chance``, then for about ``long`` hours."""
+
+    def draws(rng, n):
+        out = np.zeros(n)
+        k = rng.binomial(n, chance)
+        out[rng.choice(n, k, replace=False)] = rng.exponential(long, k)
+        return out
+
+    return draws
+
+
+@pytest.mark.parametrize("chance", [0.01, 0.002, 0.0005])
+def test_a_seldom_and_long_shortfall_exactly_at_the_goal(chance):
+    kw = dict(first=2_000, limit=64_000)
+    goal = chance * 100.0
+    without = _verdicts(goal, _seldom(chance), **kw)
+    assert _verdicts(goal, _seldom(chance), short=30, **kw)["pass"] <= 0.05
+    if chance < 0.001:
+        assert without["pass"] > 0.07  # why the 30 are needed
+
+
+@pytest.mark.parametrize("cut_off", [2.0, 50.0])
+def test_a_feeder_in_closed_form_exactly_at_the_goal(cut_off):
+    """The feeder's hours are in every draw, and no draw's error comes from them."""
+    horizon, chance = 168.0, 0.05
+    goal = chance * 20.0 * (1.0 - cut_off / horizon) + cut_off
+    seen = _verdicts(goal, _seldom(chance, 20.0), short=30, cut_off=[cut_off], limit=32_000)  # fmt: skip
+    assert seen["pass"] <= 0.05 and seen["miss"] <= 0.05
+
+
+def test_a_feeder_in_closed_form_is_added_to_every_draw():
+    hub = dataclasses.replace(_hub_only(), periods=(("a", 0, 68), ("b", 68, 168)))
+    plan = E.PlanDraws(hub, 70.0, cut_off=[6.8, 50.0])
+    a, b = np.array([10.0, 0.0] * 250), np.array([0.0, 4.0] * 250)
+    plan([a, b])
+    # 10 h become 10 x 0.9 + 6.8 beside period b's 50 h; 4 h become 4 x 0.5.
+    each = a * 0.9 + 6.8 + b * 0.5 + 50.0
+    low, high = plan._range()
+    n, mean, sem, event = plan._at
+    assert mean + 56.8 == pytest.approx(each.mean())
+    assert sem == pytest.approx(each.std(ddof=1) / math.sqrt(500))
+    assert event == pytest.approx(9.0 / 500)  # the heaviest draw without the feeder
+    assert plan._short_seen == 500
+    assert low == pytest.approx(each.mean() - WIDTH * sem)
+    assert high > each.mean()
+    # The feeders alone are past the goal, whatever is drawn.
+    over = E.PlanDraws(hub, 50.0, cut_off=[6.8, 50.0])
+    assert over([a * 0.0, b * 0.0]) is True and over.verdict == "miss"
+
+
+def test_too_few_draws_with_a_shortfall_decide_only_at_the_last_look():
+    few = np.zeros(1000)
+    few[::50] = 1.0
+    plan = E.PlanDraws(_hub_only(), 5.0, limit=1000, short=30)
+    plan.need = 0
+    assert plan([few[:500]]) is False and plan._short_seen == 10
+    assert plan([few]) is True and plan.verdict == "pass" and plan._short_seen == 20
+    early = E.PlanDraws(_hub_only(), 5.0, limit=1000, short=10)
+    early.need = 0
+    assert early([few[:500]]) is True
+
+
+def test_a_goal_far_below_one_draw_ends_undecided_with_a_number():
+    plan = E.PlanDraws(_hub_only(), 1e-6, limit=1000)
+    for n in plan.counts:
+        assert plan([np.zeros(n)]) is False
+    goal = plan.goal({})
+    assert goal["verdict"] == "not_confident"
+    assert goal["settle_draws"] == pytest.approx(1e6, rel=1e-6)
+
+
+def test_without_a_goal_the_precision_stops_it_at_a_look():
+    hub = _hub_only()
+    plan = E.PlanDraws(hub, None, cov_target=0.05)
+    rng = np.random.default_rng(1)
+    hours = rng.exponential(2.0, 4000) * (rng.random(4000) < 0.4)
+    looks = [n for n in plan.counts if n <= 4000 and not plan([hours[:n]])]
+    n, mean, sem, _event = plan._at
+    assert looks and plan.settled and sem <= 0.05 * mean
+    # The feeder's hours count as known; no shortfall drawn is not precise.
+    assert E.PlanDraws(hub, None, cut_off=[100.0])([hours[:500]]) is True
+    none = E.PlanDraws(hub, None, cut_off=[100.0])
+    assert none([np.zeros(500)]) is False and none.settled is False

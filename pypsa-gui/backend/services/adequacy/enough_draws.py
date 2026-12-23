@@ -2,9 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 """
-Drawing until a plan is decided against the goal (E4-27; GK A2 (14), 23 December 2026).
+Drawing until a plan is decided against the goal (E4-27 and E4-32; GK A2 (14), 23 December 2026).
 
-A sizing loop draws outages for one plan until its expected hours short are clearly below or above the goal:
+A sizing loop, the energy hub study and the Reliability tab draw outages for one plan until its expected hours short are
+clearly below or above the goal:
 
 * It looks at fixed counts only (``lole_verdict.looks``), each time with a range so wide that all looks together are
   wrong at most 5 % of the time (``look_width``). ``lole_verdict.decided`` is the rule.
@@ -14,7 +15,17 @@ A sizing loop draws outages for one plan until its expected hours short are clea
 * What can't be drawn that often within ``MAX_LOOP_DRAWS`` goes on the upper end instead (``rare_outages``).
 * Undecided at the last look is ``not_confident``, with the draws it would still need.
 
-Not covered: other failures that matter only together, such as two transformers of the hub, each drawn often enough.
+A study (``Study``) has two rules more:
+
+* "Reached" also needs ``short`` draws with a shortfall, or the last look. Where hardly any draw is short, the mean and
+  its error are both too small: on sites exactly at the goal, 7 to 25 % read "reached" without this, and at most 5 % with it.
+* Feeders that are counted in closed form are part of every draw: a period of ``H`` hours in which they are out for
+  ``P`` turns a draw's ``x`` hours into ``x (1 - P/H) + P``. They must not be drawn as well. ``P`` is no random
+  number, so what is drawn is judged against the goal less ``P``.
+
+Without a goal it draws until the mean's relative error is ``cov_target``, at the same looks.
+
+Not covered by a loop: other failures that matter only together, such as two transformers of the hub, each drawn often enough.
 """
 
 from __future__ import annotations
@@ -67,11 +78,16 @@ def _pocket_lines(inputs) -> list[ro.RareOutage]:
 
 class PlanDraws:
     """The ``until`` of ``mc.mc_adequacy`` for one plan. ``target_h`` per horizon; ``run(inputs, areas, draws)``
-    simulates (``rare_outages.with_rare_outages``); ``progress(dict)`` hears of each batch."""
+    simulates (``rare_outages.with_rare_outages``); ``progress(dict)`` hears of each batch.
+
+    ``short``: the draws with a shortfall that "reached" needs before the last look. ``cut_off``: per period the
+    hours in which feeders counted in closed form are out. ``target_h`` None: no goal, ``cov_target`` stops it."""
 
     def __init__(self, inputs, target_h, *, areas=(), first=500, run=None, progress=None,
-                 limit=MAX_LOOP_DRAWS, stop_event=None):  # fmt: skip
-        self.inputs, self.areas, self.target = inputs, areas, float(target_h)
+                 limit=MAX_LOOP_DRAWS, stop_event=None, short=0, cut_off=None, cov_target=0.05):  # fmt: skip
+        self.inputs, self.areas = inputs, areas
+        self.target = None if target_h is None else float(target_h)
+        self.short, self.cov_target = int(short), float(cov_target)
         self.counts = lv.looks(first, limit)
         self.first, self.limit = self.counts[0], self.counts[-1]
         self.width = lv.look_width(len(self.counts))
@@ -79,6 +95,13 @@ class PlanDraws:
         most = max((float(w) for w in inputs.weights if w > 0.0), default=0.0)
         self._weights = [most]
         self._horizon_h = float(np.sum(inputs.weights))
+        lengths = [float(np.sum(inputs.weights[s:e])) for _lab, s, e in inputs.periods]
+        cut_off = [0.0] * len(lengths) if cut_off is None else cut_off
+        #: per period: the share left of a draw's own hours beside those in ``cut_off``, which every draw has
+        self._left = [1.0 - p / h if h > 0.0 else 1.0 for p, h in zip(cut_off, lengths, strict=True)]  # fmt: skip
+        self._fixed = float(sum(cut_off))
+        #: what the drawn hours are judged against
+        self._aim = None if self.target is None else self.target - self._fixed
         # Everything that can fail: drawn often enough in every period at ``need`` draws, or never within the limit.
         # Per period, since an outage may matter in one of them only.
         pockets = _pocket_lines(inputs)
@@ -89,6 +112,8 @@ class PlanDraws:
         self.rare = ro.rare_outages(inputs, self.limit, areas=areas, least=ro.DECIDE_DRAWN)  # fmt: skip
         self.rare_pockets = [p for p in pockets if p.draws_needed > self.limit]
         self.verdict: str | None = None
+        self.settled = False
+        self._short_seen = 0
         self._sharp = False
         self._at = (0, 0.0, 0.0, None)
         self._started = self._told = time.monotonic()
@@ -110,15 +135,22 @@ class PlanDraws:
 
     def _decide(self, line_h: float) -> str | None:
         n, mean, sem, event = self._at
-        return lv.decided(
-            mean, sem, event, self.target, self.width, line_h, n >= self.need
-        )
+        seen = n >= self.need and (self._short_seen >= self.short or n >= self.limit)
+        return lv.decided(mean, sem, event, self._aim, self.width, line_h, seen)
 
-    def __call__(self, lole) -> bool:
-        n = len(lole)
-        sem = float(np.std(lole, ddof=1)) / math.sqrt(n)
-        event = lv.event_hours(self._weights, n, lole)
-        self._at = (n, float(np.mean(lole)), sem, event)
+    def __call__(self, hours) -> bool:
+        """At a look: ``hours``, every draw's hours short per period. True when this look is the last."""
+        # What was drawn alone: also for the heaviest draw and the draws with a shortfall.
+        drawn = sum(x * left for x, left in zip(hours, self._left, strict=True))
+        n = len(drawn)
+        self._short_seen = int(np.count_nonzero(drawn))
+        mean = float(np.mean(drawn))
+        sem = float(np.std(drawn, ddof=1)) / math.sqrt(n)
+        self._at = (n, mean, sem, lv.event_hours(self._weights, n, drawn))
+        if self.target is None:
+            # Without any shortfall drawn, nothing is known yet of how precise the figure is.
+            self.settled = mean > 0.0 and sem <= self.cov_target * (mean + self._fixed)
+            return self.settled
         if self._decide(self.line_h) is None and self._decide(0.0) == "pass":
             self._sharpen()
         self.verdict = self._decide(self.line_h)
@@ -150,13 +182,13 @@ class PlanDraws:
     def needed(self) -> int | None:
         """Draws that would decide the plan if its mean and spread stay; None when no number would."""
         n, mean, sem, event = self._at
-        gap = self.target - mean
+        gap = self._aim - mean
         if gap < 0.0:
             return math.ceil(n * (self.width * sem / gap) ** 2)
         if gap == 0.0 or self._decide(0.0) == "pass":
             return None
         gap = gap - self.line_h if gap > self.line_h else gap
-        root = math.sqrt(self.target / mean) if mean > 0.0 else 0.0
+        root = math.sqrt(self._aim / mean) if mean > 0.0 else 0.0
         by_range = n * (self.width * sem * root / gap) ** 2
         by_event = n * float(event or 0.0) / gap
         return max(self.need, math.ceil(max(by_range, by_event)))
@@ -165,7 +197,8 @@ class PlanDraws:
         """No upper end for a miss: it is settled at an early look, before a rare, long outage was drawn often
         enough, and such an outage could add hours (GK A2 (14))."""
         _n, mean, sem, event = self._at
-        low, high = lv.deciding_range(mean, sem, event, self.target, self.width, self.line_h)  # fmt: skip
+        low, high = lv.deciding_range(mean, sem, event, self._aim, self.width, self.line_h)  # fmt: skip
+        low, high, mean = (x + self._fixed for x in (low, high, mean))
         if self.verdict == "miss":
             return [low, None]
         return [low, max(mean, min(high, self._horizon_h))]
@@ -223,6 +256,11 @@ class PlanDraws:
                 "seconds_left_at_most": round(each * (self.limit - n), 1),
             }
         )
+
+
+def study_seed(seed: int) -> np.random.SeedSequence:
+    """The random numbers of a study, a fresh sequence each time as ``loop_seed``."""
+    return np.random.SeedSequence(int(seed))
 
 
 def draw_plan(simulate, inputs, target_h, *, areas=(), first=500, seed=0, stop_event=None,
