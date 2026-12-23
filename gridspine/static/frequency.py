@@ -2656,6 +2656,19 @@ def _batteries_at_a_limit(units):
             if u.e_out <= 0.0 or u.e_in <= 0.0]
 
 
+def no_cut_for(trace, failed):
+    """``([(binding, derivation, note)], done)``: what failed in an event that
+    no cut can mend, a UPS (E3-03) or a battery's energy (E3-02);
+    ``done``: nothing is left to ask a cut for. ``failed``: the event's binding."""
+    ups_fails = ups_findings(trace)[0]
+    out = [(fail, "what the UPS was asked for",
+            "the UPS itself needs a larger rating or more energy, not a cut on the island's total") for fail in ups_fails]
+    if trace.batteries:                                  # a cut counts a battery's rated power, not what it has stored
+        return [*out, (failed, "what the batteries were asked for",
+                       f"{', '.join(_battery_words(trace))}: {ENERGY_NOT_A_CUT}")], True
+    return out, bool(ups_fails) and failed == "; ".join(ups_fails)      # the UPS is all that failed: no limit to invert
+
+
 def _event_cuts(c, r):
     """``propose_cuts``' rows for one failing event row ``r``."""
     campus, hourly, ih, iu, f0, ctx = c["campus"], c["hourly"], c["ih"], c["iu"], c["f0"], c["ctx"]
@@ -2678,15 +2691,10 @@ def _event_cuts(c, r):
     binding_ = r.get("binding")
     failed = str(binding_) if binding_ == binding_ and binding_ is not None else "failing in the study"
     trace = run(units, t_end)
-    ups_fails = ups_findings(trace)[0]
-    out = [not_fixable(fail, "what the UPS was asked for",
-                       "the UPS itself needs a larger rating or more energy, not a cut on the island's total")
-           for fail in ups_fails]
-    if trace.batteries:                                  # a cut counts a battery's rated power, not what it has stored
-        return [*out, not_fixable(failed, "what the batteries were asked for",
-                                  f"{', '.join(_battery_words(trace))}: {ENERGY_NOT_A_CUT}")]
-    if ups_fails and failed == "; ".join(ups_fails):
-        return out                                       # the UPS is all that failed: no limit to invert
+    no_cut, done = no_cut_for(trace, failed)
+    out = [not_fixable(*row) for row in no_cut]
+    if done:
+        return out
     urows = iu[(iu["period"] == period) & (iu["hour"] == hour)] if iu is not None else None
     ih_row = None
     if ih is not None:
