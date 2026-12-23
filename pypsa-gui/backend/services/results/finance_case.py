@@ -2373,6 +2373,32 @@ def _is_extendable(n, comp: str, name: str) -> bool:
     return column in df.columns and bool(df.at[name, column])
 
 
+def network_rules(n) -> dict[str, int]:
+    """The staleness key's `case_rules` that the network brings in: {rule: version}, a rule only for a network
+    whose figures it can move. Raise the version when the rule changes.
+
+    `lcoe_upkeep` 1: the LCOE carries the upkeep and running cost of what the project buys. Never raises (a
+    network it cannot read is version 0); the caller holds the network lock."""
+    try:
+        return {"lcoe_upkeep": 1} if _bought_with_running_cost(n) else {}
+    except Exception:                               # noqa: BLE001 — a key part never raises
+        return {"lcoe_upkeep": 0}
+
+
+def _bought_with_running_cost(n) -> list[str]:
+    """The assets the project may buy (growing, or fixed with a price) that have a yearly or hourly cost."""
+    from services.results.baseline import _FRAMES, charges_no_capex
+
+    out = []
+    for frame, col in _FRAMES.values():
+        df, hourly = getattr(n, frame), getattr(getattr(n, f"{frame}_t"), "marginal_cost", pd.DataFrame())
+        for name, row in df.iterrows():
+            if (bool(row[f"{col}_extendable"]) or not charges_no_capex(row)) and (
+                    any(_fin(row.get(c)) for c in ("fom_cost", "marginal_cost")) or name in hourly):
+                out.append(str(name))
+    return out
+
+
 def degradation_digest(n, commercial) -> str | None:
     """The investment-case key's `degradation` part (DC chain 45, GK A C6):
     the curve's digest (`degradation.GENERIC_LFP` and its source) when some

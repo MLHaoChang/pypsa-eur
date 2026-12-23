@@ -378,7 +378,7 @@ def run_case(case: FinanceCase, pack: JurisdictionPack | None = None, *,
     if energy and all(e is not None for e in energy) and inc_net is not None and \
             cash["equity_post_tax"] is not None and fin.cost_of_equity is not None:
         e_tot = np.sum(energy, axis=0)
-        value = inc_net + _asset_costs(op, case)
+        value = inc_net + _asset_costs(op, case, cf_op)
         r = fin.cost_of_equity
         k = np.arange(n)
         d = powers(1.0 + r, k)
@@ -449,14 +449,18 @@ def _basis_flags(case: FinanceCase) -> list[str]:
     return sorted(set(out))
 
 
-def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
+def _asset_costs(op: Operating, case: FinanceCase, cf_op: Operating | None = None) -> np.ndarray:
     """The investment's own costs per year (> 0): the cost part of every
     actual line with no counterpart in the counterfactual (the shared bill,
     commodity and connection keys stay netted as savings) — WP4.5 review r2.
+    A cost line of one of the case's own assets that the counterfactual books
+    too counts for what the investment adds to it: the comparison site books a
+    new asset's upkeep at a size near 0, so its key is there without its cost.
     The adapter's C5 bill-effect pair (`DEGRADATION_SOURCE`) is avoided-bill
     value, not a cost of the investment: skipped (WP4.6a review B1). Without a
     counterfactual, net + these = the operating revenue exactly."""
     shared = {ln.key for t in case.counterfactual for ln in t.lines}
+    names = {a.name for a in case.assets}
     out = np.zeros(op.tl.n)
     for key, arr in op.lines.items():
         meta = op.line_meta.get(key)
@@ -464,6 +468,9 @@ def _asset_costs(op: Operating, case: FinanceCase) -> np.ndarray:
             continue
         if arr is not None and key not in shared:
             out += np.clip(-arr, 0.0, None)
+        elif arr is not None and cf_op is not None and meta is not None and meta.source == "asset" and \
+                (meta.source_id or "").split(":", 2)[-1] in names:
+            out += np.clip(np.clip(-arr, 0.0, None) - np.clip(-cf_op.lines[key], 0.0, None), 0.0, None)
     return out
 
 

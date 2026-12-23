@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The LCOE of an investment case now carries the upkeep and running cost of the assets the project buys. Where the case has a comparison site, it left them out, so the LCOE read too low, and a higher upkeep even lowered it. The NPV and the IRR do not change. Investment cases with a bought asset that has such a cost read as out of date: run them again.
