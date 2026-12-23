@@ -479,7 +479,11 @@ def test_the_review_says_why_such_feeders_get_no_pass():
         for x in review_report(report)["findings"]
         if x["id"] == "certification_inconclusive"
     ]
-    assert "own units" in str(f) and "can fail together" in str(f)
+    # In the text itself, not only in the evidence beside it.
+    assert (
+        "own units" in f["recommendation"]
+        and "can fail together" in f["recommendation"]
+    )
 
 
 def test_feeders_that_can_fail_together_are_named_whatever_the_verdict():
