@@ -574,6 +574,10 @@ def test_readiness_without_front_is_masters():
     assert "front" not in [r["stage"] for r in out["stages"]]
     # `pack_values` is additive (template-e2e 65); everything else is master's.
     out = {k: v for k, v in out.items() if k != "pack_values"}
+    # E4-15 names what each islanding contingency loses: this network's one connection, in both lists.
+    dtc = dict(out["dtc"])
+    assert dtc.pop("stress_cases") == dtc.pop("planning_cases") != []
+    out["dtc"] = dtc
     assert (
         _digest(json.dumps(out, sort_keys=True, default=str)) == MASTER_READINESS_DIGEST
     )
