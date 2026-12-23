@@ -169,13 +169,26 @@ def test_the_grid_connection_says_what_its_cases_assume(tid, entered):
     for link in ["grid_import"] + (["grid_export"] if hybrid else []):
         r = rows[f"{link}_failure_data"]
         assert n.links.at[link, "outage_range"] == key
-        assert "outage_rate_value" not in n.links or pd.isna(n.links.at[link, "outage_rate_value"])
-        assert r["source"] == "assumed" and r["entity"] == link and r["field"] == "outage_range"
-        assert r["value"] == ("Grid connection without transformer" if hybrid else "Grid connection")
+        assert "outage_rate_value" not in n.links or pd.isna(
+            n.links.at[link, "outage_rate_value"]
+        )
+        assert (
+            r["source"] == "assumed"
+            and r["entity"] == link
+            and r["field"] == "outage_range"
+        )
+        assert r["value"] == (
+            "Grid connection without transformer" if hybrid else "Grid connection"
+        )
         # 1/65 x 1,178.5 h + 1/48 x 15 h and 0.0283 x 3,311 h + 1/24 x 95 h; the breaker is the second part.
         hours = ("0.3", "4.0") if hybrid else ("18.4", "97.7")
-        assert r["note"].startswith("Out {} h/yr in the good case and {} h/yr in the bad case.".format(*hours))
-        assert "line or cable to the grid is not counted" in r["note"] and "93-E-276" in r["note"]
+        assert r["note"].startswith(
+            "Out {} h/yr in the good case and {} h/yr in the bad case.".format(*hours)
+        )
+        assert (
+            "line or cable to the grid is not counted" in r["note"]
+            and "93-E-276" in r["note"]
+        )
         assert ("12 to 24 months" in r["note"]) != hybrid
 
 

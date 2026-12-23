@@ -107,9 +107,7 @@ def notes(verdict: str | None, said: dict, *, shared: bool) -> list[str]:
 
 def _park_notes(units: list[dict]) -> list[str]:
     """What the simulation makes of wind farms and solar parks (GK A2)."""
-    parks = [
-        u for u in units if getattr(CLASSES.get(u["class"]), "machine_mw", None)
-    ]
+    parks = [u for u in units if getattr(CLASSES.get(u["class"]), "machine_mw", None)]
     average = [u["name"] for u in parks if u.get("average")]
     out = []
     if average:
@@ -253,21 +251,30 @@ def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
     gas = [
         g
         for g, *_ in _membership_walk(n, electric)
-        if str(gens.at[g, "bus"]) in side and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
+        if str(gens.at[g, "bus"]) in side
+        and fuel_kind(gens.at[g, "carrier"]) == "gas_supply_line"
     ]
     built = [x for x, row in links.iterrows() if solved_capacity(row) > 0]
     ports = [c for c in links.columns if c.startswith("bus") and c[3:].isdigit()]
     process = process_mask(links)
     makers = []
     for name in built:
-        at = {c: str(links.at[name, c]) for c in ports if str(links.at[name, c]) in n.buses.index}
+        at = {
+            c: str(links.at[name, c])
+            for c in ports
+            if str(links.at[name, c]) in n.buses.index
+        }
         if not side.intersection(at.values()):
             continue
         carriers = {c: n.buses.at[b, "carrier"] for c, b in at.items()}
-        if at.get("bus1") in side and fuel_kind(carriers.get("bus0")) == "gas_supply_line":
+        if (
+            at.get("bus1") in side
+            and fuel_kind(carriers.get("bus0")) == "gas_supply_line"
+        ):
             gas.append(name)
         elif process[name] or (
-            at.get("bus0") in side and _canonical_load_carrier_key(carriers.get("bus1")) == "hydrogen"
+            at.get("bus0") in side
+            and _canonical_load_carrier_key(carriers.get("bus1")) == "hydrogen"
         ):
             makers.append(name)
     gas = [x for x in gas if x not in gas_counted]
@@ -278,8 +285,16 @@ def not_counted(n, *, buses=None, gas_counted=()) -> list[str]:
             f"{' at once' if len(gas) > 1 else ''}, so the real shortfall can be higher."
         )
     if makers:
-        loads = [x for x in electrical_columns(n, list(n.loads.index)) if str(n.loads.at[x, "bus"]) in side]
-        peak = float(n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1).max()) if loads else 0.0
+        loads = [
+            x
+            for x in electrical_columns(n, list(n.loads.index))
+            if str(n.loads.at[x, "bus"]) in side
+        ]
+        peak = (
+            float(n.get_switchable_as_dense("Load", "p_set")[loads].sum(axis=1).max())
+            if loads
+            else 0.0
+        )
         out.append(
             f"The hours without electricity cover only the site's fixed electricity demand, at most {peak:,.4g} MW. "
             f"Lost production of {quoted(makers)} is not counted."

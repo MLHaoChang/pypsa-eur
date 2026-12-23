@@ -119,9 +119,7 @@ class Replaced:
     rest: tuple[End, End]
 
     def range_at(self, hours: float) -> Range:
-        good = End(
-            self.good.failures_per_year, min(hours, self.good.hours_to_repair)
-        )
+        good = End(self.good.failures_per_year, min(hours, self.good.hours_to_repair))
         bad = End(self.failures_per_year_bad, hours)
         return Range(together(good, self.rest[0]), together(bad, self.rest[1]))
 
@@ -294,7 +292,8 @@ CLASSES: dict[str, MachineClass] = {
         "Packaged gas turbines of 750 kW to 7 MW in continuous use, 290 failures (US Army TM 5-698-5, p. B-7)",
         "Out 15.3 % of the time when needed: 241 turbines of 20 to 49 MW, 2010 to 2014 (NERC, Generating Unit Statistical "
         "Brochure 3); longest down time of one turbine (DOE/ORNL reliability database, table 5.7, PDF p. 41)",
-        note="Typical fleets of such turbines were out 10.6 % of the time when needed (NERC, 2021 to 2025). " + _OWN_RECORDS,
+        note="Typical fleets of such turbines were out 10.6 % of the time when needed (NERC, 2021 to 2025). "
+        + _OWN_RECORDS,
     ),
     "combined_cycle": MachineClass(
         "Combined cycle",
@@ -307,20 +306,27 @@ CLASSES: dict[str, MachineClass] = {
     ),
     "grid_connection": MachineClass(
         "Grid connection",
-        Range(together(_TRANSFORMER[0], _SWITCH[0]), together(_TRANSFORMER[1], _SWITCH[1])),
-        "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, the same table). " + _SWITCH_GOOD,
+        Range(
+            together(_TRANSFORMER[0], _SWITCH[0]), together(_TRANSFORMER[1], _SWITCH[1])
+        ),
+        "One transformer without a spare: one failure in 65 years, 1,178.5 h (IEEE survey, the same table). "
+        + _SWITCH_GOOD,
         "One transformer without a spare: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, "
         "pp. 36 to 39), out 1.07 % of the hours (North America, 200 kV and above, 2012, planned work left out; NERC, State of "
         "Reliability 2016, figure 4.23, p. 48). " + _SWITCH_BAD,
-        note=_CONNECTION_NOTE + "A new transformer takes 12 to 24 months to arrive. If you have a spare or an agreed "
+        note=_CONNECTION_NOTE
+        + "A new transformer takes 12 to 24 months to arrive. If you have a spare or an agreed "
         "delivery time, choose “Grid connection with spare transformer” and enter the hours.",
     ),
     "grid_connection_with_spare_transformer": MachineClass(
         "Grid connection with spare transformer",
         _CONNECTION.range_at(192.0),
-        "One transformer: one failure in 65 years (IEEE survey, the same table). " + _SWITCH_GOOD,
-        "One transformer: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39). " + _SWITCH_BAD,
-        note=_CONNECTION_NOTE + "Enter the hours until the spare runs or the new transformer is delivered and installed. "
+        "One transformer: one failure in 65 years (IEEE survey, the same table). "
+        + _SWITCH_GOOD,
+        "One transformer: 0.0283 failures a year (220 kV in Germany, 2004 to 2011, 90 failures; FNN, pp. 36 to 39). "
+        + _SWITCH_BAD,
+        note=_CONNECTION_NOTE
+        + "Enter the hours until the spare runs or the new transformer is delivered and installed. "
         "One survey estimates 192 h for a spare on site; that is an estimate, not a measured time.",
         replaced=_CONNECTION,
     ),

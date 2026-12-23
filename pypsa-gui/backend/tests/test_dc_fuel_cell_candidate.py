@@ -707,7 +707,14 @@ def test_the_rbd_block_carries_its_outage_data_not_the_fail_closed_default(solve
     walk(rbd.template_rbd(solved_sofc, balance_of_plant=True).root)
     assert [
         (d["q"], d["mttr_hours"], d["capacity_mw"], d["source"]) for d in found
-    ] == [(pytest.approx(FC_OUT), pytest.approx(1687.0), pytest.approx(20.0), "assumed_range")]
+    ] == [
+        (
+            pytest.approx(FC_OUT),
+            pytest.approx(1687.0),
+            pytest.approx(20.0),
+            "assumed_range",
+        )
+    ]
 
 
 def test_elcc_offers_it_as_a_generator_at_its_nameplate(solved_sofc):

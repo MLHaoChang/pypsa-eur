@@ -30,7 +30,9 @@ def with_former_outage_data(n, *, links=FORMER):
     for frame in (n.generators, n.links, n.storage_units, n.stores):
         for name, key in frame.get("outage_range", {}).items():
             if key in FORMER_OF_CLASS:
-                frame.loc[name, ["outage_rate_value", "mttr_hours"]] = FORMER_OF_CLASS[key]
+                frame.loc[name, ["outage_rate_value", "mttr_hours"]] = FORMER_OF_CLASS[
+                    key
+                ]
         frame.drop(columns="outage_range", errors="ignore", inplace=True)
     for link, values in links.items():
         if link in n.links.index:

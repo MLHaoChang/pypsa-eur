@@ -1598,7 +1598,13 @@ def test_a_machine_without_failure_data_that_the_loop_builds_is_named(
     _install_stubs(monkeypatch, stubs)
     monkeypatch.setattr("services.adequacy.sweep._solve_once", solve_and_build)
     n = _network()
-    n.add(component, "new", bus=n.buses.index[0], carrier="my source", p_nom_extendable=True)
+    n.add(
+        component,
+        "new",
+        bus=n.buses.index[0],
+        carrier="my source",
+        p_nom_extendable=True,
+    )
     _setup(client, install_network, n)
     r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
     assert r.status_code == 200, r.text

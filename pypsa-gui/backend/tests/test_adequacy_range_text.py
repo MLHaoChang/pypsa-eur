@@ -299,7 +299,13 @@ def test_the_comparison_of_designs_says_which_case_of_which_machine():
 def _site() -> pypsa.Network:
     """A hub with a gas engine, an electrolyser and a mill, and a gas engine on the grid's side."""
     n = pypsa.Network()
-    for bus, carrier in (("grid", "AC"), ("hub", "AC"), ("h2", "H2"), ("ore", "ore"), ("fine", "ore")):
+    for bus, carrier in (
+        ("grid", "AC"),
+        ("hub", "AC"),
+        ("h2", "H2"),
+        ("ore", "ore"),
+        ("fine", "ore"),
+    ):
         n.add("Bus", bus, carrier=carrier)
     n.add("Load", "services", bus="hub", p_set=3.0)
     n.add("Load", "hydrogen", bus="h2", p_set=50.0)
@@ -308,7 +314,9 @@ def _site() -> pypsa.Network:
     n.add("Generator", "far", bus="grid", carrier="gas", p_nom=5.0)
     n.add("Link", "tie", bus0="grid", bus1="hub", p_nom=5.0)
     n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=5.0)
-    n.add("Link", "mill", bus0="ore", bus1="fine", bus2="hub", efficiency2=-0.1, p_nom=5.0)
+    n.add(
+        "Link", "mill", bus0="ore", bus1="fine", bus2="hub", efficiency2=-0.1, p_nom=5.0
+    )
     n.links["eh_process"] = n.links.index == "mill"
     return n
 
@@ -348,5 +356,12 @@ def test_a_site_with_neither_says_nothing():
 
 
 def test_the_review_hands_on_what_the_hours_leave_out():
-    report = {"sections": {"certification": {"status": "ok", "payload": {"verdict": "pass", "not_counted": ["G.", 3]}}}}
+    report = {
+        "sections": {
+            "certification": {
+                "status": "ok",
+                "payload": {"verdict": "pass", "not_counted": ["G.", 3]},
+            }
+        }
+    }
     assert review_report(report)["summary"]["not_counted"] == ["G."]

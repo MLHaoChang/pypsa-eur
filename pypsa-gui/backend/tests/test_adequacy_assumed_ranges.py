@@ -382,7 +382,11 @@ def test_a_connection_with_a_spare_needs_the_users_hours(hours):
 def test_a_connection_without_a_stated_spare_says_what_a_new_one_takes():
     rows = {r["key"]: r for r in A.class_rows()}
     said = rows["grid_connection"]["note"]
-    assert "12 to 24 months" in said and "line or cable" in said and A.CLASSES[SPARE].label in said
+    assert (
+        "12 to 24 months" in said
+        and "line or cable" in said
+        and A.CLASSES[SPARE].label in said
+    )
     # No hours of the app's own: the example is words, not a case.
     assert rows[SPARE]["good"] is None and rows[SPARE]["bad"] is None
     assert rows[SPARE]["asks_replacement_hours"] and "192 h" in rows[SPARE]["note"]

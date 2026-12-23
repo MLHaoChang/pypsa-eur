@@ -189,7 +189,9 @@ def fleet_at(inputs, ends: dict[tuple[str, str], ranges.End | None]):
             for u in inputs.units
         ),
         storage=tuple(
-            replace(s, q=share(e)) if (e := stores.get(str(s.name), _KEEP)) is not _KEEP else s
+            replace(s, q=share(e))
+            if (e := stores.get(str(s.name), _KEEP)) is not _KEEP
+            else s
             for s in inputs.storage
         ),
     )

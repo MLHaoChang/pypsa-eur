@@ -725,7 +725,7 @@ def seeded(request):
 
 @pytest.fixture
 def failure_data(request):
-    """"shipped", or "former": the values before OUTAGE-DATA-1 and ASSUMED-RANGE-1, with which the goal is met."""
+    """ "shipped", or "former": the values before OUTAGE-DATA-1 and ASSUMED-RANGE-1, with which the goal is met."""
     return getattr(request, "param", "shipped")
 
 

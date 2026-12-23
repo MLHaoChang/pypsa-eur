@@ -1111,7 +1111,9 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
             "mc_draws": 200,
         }
     )
-    n = _former_machines(site.build_eh_site(site.site_params({"site_type": "hospital"})))
+    n = _former_machines(
+        site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    )
     report = _run(_sun_never_fails(n), pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
@@ -1157,7 +1159,9 @@ def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
             "mc_draws": 200,
         }
     )
-    n = _former_machines(site.build_eh_site(site.site_params({"site_type": "hospital"})))
+    n = _former_machines(
+        site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    )
     pay = _run(n, pack).sections["certification"].payload
     assert pay["lole_h_per_year"] == 0.0
     [grid] = pay["rare_outages"]

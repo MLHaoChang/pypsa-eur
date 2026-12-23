@@ -19,7 +19,6 @@ _SOURCE_NOW = "assumed 336 h (two weeks), no source: no on-site spare transforme
 _SOURCE_THEN = "assumed 336 h (two weeks): no on-site spare transformer"
 
 
-
 def former_gas_line(monkeypatch) -> None:
     """The library row the recorded payload was made with."""
     from services.adequacy import bop
