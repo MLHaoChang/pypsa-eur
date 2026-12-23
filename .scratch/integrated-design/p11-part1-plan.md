@@ -3,7 +3,7 @@
 
 # Issue 16 (P11), part 1: plan of the product simulation
 
-Plan for GK A2, 23 December 2026. No product code yet. Contract: `issues/16-p11-products.md` on `claude/reliability-network-spec` @2348f21c36. Read against #3111 @cbb9f3c1, #3136 @17b67e41, #3211 @302a561d and #3120 @a6704f8d. **Measured** = run with the prototype beside this file (`repro/product_dispatch.py`, throwaway), on least-cost plans, 4 cores.
+Approved by GK A2, 23 December 2026; the answers and conditions are under Comments, and the text below follows them. Contract: `issues/16-p11-products.md` on `claude/reliability-network-spec` @2348f21c36. Read against #3111 @cbb9f3c1, #3136 @17b67e41, #3211 @302a561d and #3120 @a6704f8d. **Measured** = run with the prototype beside this file (`repro/product_dispatch.py`, throwaway), on least-cost plans, 4 cores.
 
 ## In short
 
@@ -11,7 +11,7 @@ Plan for GK A2, 23 December 2026. No product code yet. Contract: `issues/16-p11-
 2. **The two known faults are gone.** The window length no longer changes the figure (T1), and outages come from `mc.py`'s own chains (T5).
 3. **It agrees with `mc.py`** hour for hour on the same outages, without a store and with one.
 4. **Late delivery decides the hydrogen result:** 99.28 % without make-up, 100.00 % with it.
-5. **Four choices need your word** (last section). One of them, the capacity of the delivery connection, has no field in the app today.
+5. **Four choices are decided** (last section). One of them, the capacity of the delivery connection, has no field in the app today.
 
 ## Measured
 
@@ -92,12 +92,14 @@ The result holds, per product and period: contract, delivered share with its ran
 
 A linear plan over the window, made again every 24 h and at every outage change. It takes the present outages as lasting. Only the hours up to the next plan are used. In order of value:
 
-1. Loads by priority, each hour's loss a little cheaper the later it falls. This is what cures T1.
+1. Loads by priority, each hour's loss a little cheaper the later it falls. This is what cures T1. An hour goes before every later one, whatever the rank (first finding below).
 2. Make-up of the oldest missed amount.
 3. Stores, filled as early as possible.
 
-Findings from the prototype that the engine has to keep:
+Findings that the engine has to keep:
 
+- **Each hour is served before any later one.** With prices alone, a site with a fuel cell held hydrogen back from its contract to turn it into electricity for a later hour, and the loss moved with the window. So an hour with a loss while a store holds something is solved again with that hour first and the earlier losses held.
+- **A higher rank has to outweigh what its supply takes from the lower ones,** not only what it could give them. Otherwise "hydrogen before electricity" has no effect.
 - **The make-up step per hour has to be larger than the reward for a full store.** Otherwise the store is refilled first and the window length matters again: 98.73 to 98.81 % between 24 and 168 h.
 - **Drawing on a product store costs more than a make-up earns,** so late deliveries come from real spare production only.
 - **A unit within its minimum running time may still stop when its feed is gone.** As a hard rule the plan has no solution.
@@ -150,18 +152,19 @@ Each under about 1,500 lines, reviewed by GK A2, then second pass. No screen tex
 
 | PR | Content | Waits for |
 |---|---|---|
-| 1 | Both modules, chains, common causes, make-up account, contract per period; hydrogen, single and staged | #3111, #3136, #3211 |
-| 2 | Range: rare outages, low and high ends, machines without data | PR 1 |
+| 1a | `product_dispatch.py`: the site, the plan, the make-up account | #3111, #3136, #3211 |
+| 1b | `product_reliability.py`: chains, common causes, contract per period, both shares; hydrogen, single and staged | PR 1a |
+| 2 | Range: rare outages, losses not yet seen, low and high ends, machines without data; `failing_helps` tested by brute force | PR 1b |
 | 3 | Process units (minimum load, start-up, ramp) and bought-in product; ammonia | PR 2 |
 | 4 | Several machines in a row, irregular shipments; concentrator | PR 3 |
 | 5 | Export with its fixed reference and one physical connection; hybrid plant | PR 2, #3120 |
 
-PR 1 shows its figure nowhere and marks its result as "range of the draws only" until PR 2.
+PR 1b shows its figure nowhere and marks its result as "range of the draws only" until PR 2.
 
 | Template | After part 1 |
 |---|---|
 | Data centre, microgrid, single and staged | does not apply: no product |
-| Hydrogen, single and staged | PR 1 |
+| Hydrogen, single and staged | PR 1b |
 | Ammonia, staged | PR 3 |
 | Concentrator, staged | PR 4 |
 | Hybrid plant | PR 5 |
@@ -173,20 +176,35 @@ Ammonia, one period: 400 years take about 8 minutes on 4 cores and give about ±
 ## What this plan does not settle
 
 - Load flow of the outage states (T7) is not measured; it belongs to the network slices.
+- **A longer view of the weather can still help a tight site.** On a test site that misses part of its contract with every machine running, the loss is 7,025, 6,917 and 6,572 MWh at 24, 48 and 96 h: the longer plan fills the store before a lull instead of making up first. The connection raised from 35 to 50 MW, enough with every machine running, still leaves 3,346, 3,295 and 3,153; at 60 MW the three agree. The 48 h figure errs on the side of the loss. The result names a product that is short without any outage, and every template is compared at 48 and 96 h.
 - The dispatch ignores prices: it fills stores whenever it can, as `mc.py` does. A plant run for cost holds less in store before an outage, so the real share can be lower.
 - The high-end runs are too few to quote.
 
-## Four choices
+## Four choices, decided by GK A2
 
-1. **Capacity of the delivery connection.** The app has no field for it.
-   - *Recommended:* an input per product. While it is empty, only production limits make-up, and the result says so. Risk: too good if the pipeline is sized for the contract.
-   - Or: while empty, the contract's own peak is the limit. Then a constant contract can never be made up, and hydrogen falls from 100.00 to 99.28 %.
-2. **A store near a deadline.** Issue 16 puts the oldest missed amount before the store, but does not say whether stored product may save an amount about to expire.
-   - *Recommended:* no. Only spare production makes up, as LATE-DELIVERY-1 says.
-   - Or: yes, in the last 24 h, at the price of a lower store for the next outage.
-3. **Restart after a loss of feed.** After its own failure a unit waits its minimum down time from the end of the repair, as in `process_loss.py`.
-   - *Recommended:* after a loss of electricity or feed, PyPSA's rule: down time counts from the stop. `process_loss.py` counts it from the return of supply, so the two differ by at most the down time per event.
-   - Or: from the return of supply in both cases. This is more cautious and needs a rule for "could run again".
-4. **Order when not everything can be served.**
-   - *Recommended:* electrical loads first, then products by their lost-production value; marked assumed until the user sets it.
-   - Or: refuse to run until the user has set an order.
+1. **Capacity of the delivery connection:** an input per product. While it is empty, both shares are given. A goal is reached only if it is reached without make-up; otherwise "not decided: enter the capacity of the delivery connection".
+2. **A store near a deadline:** stored product never saves an expiring amount.
+3. **Restart after a loss of feed:** the down time counts from the return of supply. "Could run again" is the first hour in which the plan, solved without the waiting time, would run the unit at or above its minimum load. If that is too slow: count from the stop, and add the difference (events x down time x contract) to the unfavourable end, by name.
+4. **Order when not everything can be served:** electricity first, products last. The result names the assumed order.
+
+## Comments
+
+**GK A2, 23 December 2026, on @ae2723d5: plan GO**, with the four choices above and these conditions:
+
+1. **100.000 ± 0.000 % is not a range.** If no year, or only a few, shows a loss, the lower end needs its own bound for losses not yet seen, such as two machines out together. Until it has one, such a result doesn't reach a goal. PR 2 at the latest, before any figure is shown.
+2. **`failing_helps`:** test the path rule by brute force on small random sites. Turn each machine from good to bad alone; where the share rises although the rule says "hurts", the rule is wrong or the machine needs `turn_all`.
+3. **Rare outages:** derive the bound for the share, including an outage that begins in the run-in year or whose make-up falls into the run-out.
+4. **Window:** compare 48 and 96 h once for every template you hand over, not only for hydrogen and ammonia.
+5. **Prices ignored:** stores are fuller here than in a plant run for cost, so the real share can be lower. That is the favourable direction, so the result's note must say it.
+6. **Revision:** results carry their own engine revision from PR 1 on.
+
+Streams by name: approved, with a test that a new machine changes no other draw.
+
+**Builder, 23 December 2026: 48 against 96 h with the engine itself, same draws.** Share delivered in time, then with make-up. No failure data stands behind the parks, the connection and the store, so these are method figures.
+
+| Site | Years | 48 h | 96 h |
+|---|---|---|---|
+| Hydrogen | 40 | 99.2985 / 100.0000 % | 99.2985 / 100.0000 % |
+| Hydrogen, staged, 2035 | 30 | 99.6090 / 99.9278 % | 99.6090 / 99.9278 % |
+
+With two unlike batteries the energy agrees with `mc.py`; the short hours are up to 2 fewer in 8 draws of four weeks.

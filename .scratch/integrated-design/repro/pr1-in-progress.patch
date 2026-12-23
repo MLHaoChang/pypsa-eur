@@ -1,0 +1,1970 @@
+SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+SPDX-License-Identifier: MIT
+
+Work in progress on PR 1a and 1b, on top of #3111, #3136 and #3211. Removed when the code itself lands.
+
+diff --git a/pypsa-gui/backend/services/adequacy/product_dispatch.py b/pypsa-gui/backend/services/adequacy/product_dispatch.py
+new file mode 100644
+index 0000000000..1e255b5d46
+--- /dev/null
++++ b/pypsa-gui/backend/services/adequacy/product_dispatch.py
+@@ -0,0 +1,1000 @@
++# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
++# SPDX-License-Identifier: MIT
++"""
++How a site keeps delivering its products and its electricity while machines are out (issue 16, part 1).
++
++``read_site`` copies one investment period of a solved network into plain arrays; ``Dispatch.run`` follows it hour by
++hour through given outages. Neither draws a random number: ``product_reliability`` does.
++
++* **No foresight of outages.** A linear plan over ``WINDOW`` hours is made again every ``STEP`` hours and at every
++  outage change. It takes the present outages as lasting; weather and demand inside the window are taken as known.
++* **Order of value.** Loads by priority; then the oldest missed product; then the stores. An hour goes before
++  every later one, whatever the rank (``_hour_by_hour``), so no loss is placed while a store could still serve. The
++  step per hour of a make-up is larger than the reward for a full store: otherwise the store fills first and the
++  figure depends on the window.
++* **Late delivery.** A missed amount can come in up to ``make_up_hours`` later, from production only: drawing on a
++  product store costs more than a make-up earns. The deadlines inside the window are rows of the plan.
++* **Prices play no part.** Stores fill whenever they can, as in ``mc.py``. A plant run for cost can hold less.
++* **One plan for one state.** Every solve starts cold, so its answer depends on its inputs alone, never on the draws
++  before it. That is what lets a plan be used again.
++
++Lines and transformers join their buses, as ``mc.py``'s single area does. Batteries are ``mc.py``'s own
++(``snapshot_inputs``), reduced by their failure rate.
++"""
++
++from __future__ import annotations
++
++import math
++from collections import deque
++from collections.abc import Mapping, Sequence
++from dataclasses import dataclass, field
++
++import numpy as np
++
++from services.adequacy.metrics import HOURS_PER_YEAR
++
++__all__ = [
++    "STEP",
++    "WINDOW",
++    "Account",
++    "Dispatch",
++    "Machine",
++    "ProductTerms",
++    "Site",
++    "SiteRefusal",
++    "read_site",
++]
++
++#: Hours a plan looks ahead, and hours after which it is made again at the latest.
++WINDOW, STEP = 48, 24
++#: Make-up period of a missed delivery (LATE-DELIVERY-1).
++MAKE_UP_HOURS = 720
++
++# The plan's prices, per unit of value (``_values``): a load of the lowest rank is worth 100.
++_LOSS, _MAKE_UP, _DRAW, _KEEP, _VENT = 100.0, 1.0, 3.0, 0.2, 0.5
++#: How much more the first hour of the window counts than the one after its last.
++_EARLY, _EARLY_MAKE_UP = 0.1, 0.5
++#: A higher rank outweighs whatever its supply could give the ranks below, by this factor.
++_RANK = 3.0
++#: How much an hour outweighs the later ones when it is served first (``_hour_by_hour``), and the slack its result has.
++_NOW, _HELD = 100.0, 1e-7
++#: Decimals of a level or an open amount that one plan hands to the next, in the plan's own units.
++_DECIMALS = 6
++_TOL = 1e-6
++#: Plans kept for use again; past it the store of plans starts afresh.
++MAX_PLANS = 100_000
++
++
++class SiteRefusal(ValueError):
++    """The network holds something this simulation cannot follow; the message names it."""
++
++
++@dataclass(frozen=True)
++class ProductTerms:
++    """The delivery terms of the product at ``bus``. ``delivery_limit``: the most its delivery connection carries in
++    an hour, in the bus's unit; None when nobody has said."""
++
++    bus: str
++    make_up_hours: int = MAKE_UP_HOURS
++    delivery_limit: float | None = None
++
++
++@dataclass(frozen=True)
++class Machine:
++    """What can fail: ``name`` as the simulation draws it. ``q`` None: no failure data, so it never fails here."""
++
++    name: str
++    q: float | None
++    mttr_hours: float
++    source: str
++
++
++@dataclass(frozen=True)
++class _Flow:
++    """A generator or link: MW at ``ports[0]`` between ``low`` and ``high``, and what it gives (+) or takes (-)."""
++
++    machine: str
++    ports: tuple  # ((bus index, factor per hour (H,)), ...)
++    low: np.ndarray
++    high: np.ndarray
++
++
++@dataclass(frozen=True)
++class _Store:
++    machine: str | None  # None: a battery, which mc.py reduces instead of drawing
++    bus: int
++    floor: np.ndarray
++    size: np.ndarray
++    power_in: float
++    power_out: float
++    eff_in: float
++    eff_out: float
++    keeps: float  # share of the content left after an hour
++    battery: bool
++
++
++@dataclass(frozen=True)
++class Site:
++    """One period of a site, per modelled hour. ``year``: the modelled hours that make up the year, in order."""
++
++    buses: tuple
++    flows: tuple
++    stores: tuple
++    demand: dict  # {bus index: (H,)}
++    ranks: tuple  # groups of bus indices, the first group is served first
++    products: dict  # {bus name: (bus index, ProductTerms)}
++    machines: tuple
++    year: np.ndarray
++    notes: tuple = ()
++
++
++@dataclass
++class Account:
++    """What one run delivered, per hour of the run. ``short``: not served in its hour, per load bus. ``made_up``: the
++    part of that hour's shortage that came in later and in time. ``late``: the amount delivered late in the hour."""
++
++    short: dict
++    made_up: dict
++    late: dict
++    levels: np.ndarray = field(repr=False)
++
++
++# ── reading the network ───────────────────────────────────────────────────
++
++
++def _hours(n, start: int, end: int) -> tuple[np.ndarray, np.ndarray]:
++    """``(steps, year)``: the snapshot behind every modelled hour of the period, and the hours that make up a year.
++
++    A step of several hours becomes that many equal hours. A run of steps with one weight is repeated as often as it
++    stands for, one after the other, so stores and outages go on through the repeats."""
++    from services.adequacy.activity import period_blocks
++    from services.adequacy.mc import step_clock
++
++    stores = n.snapshot_weightings["stores"].to_numpy(dtype=float)
++    weight = n.snapshot_weightings["generators"].to_numpy(dtype=float)[start:end]
++    step_h, _clock = step_clock(n.snapshots, stores, period_blocks(n.snapshots))
++    length = np.ones(end - start) if step_h is None else np.asarray(step_h)[start:end]
++    whole = np.round(length).astype(int)
++    if np.any(whole < 1) or not np.allclose(length, whole):
++        raise SiteRefusal(
++            "The product simulation needs time steps of whole hours. This project has steps of "
++            f"{length.min():g} h."
++        )
++    steps = np.repeat(np.arange(start, end), whole)
++    times = np.repeat(weight / whole, whole)
++    if np.any(times <= 0.0):
++        raise SiteRefusal(
++            "The product simulation needs a weight above 0 in every time step."
++        )
++    cut = np.flatnonzero(~np.isclose(times[1:], times[:-1])) + 1
++    year, done = [], 0.0
++    for part in np.split(np.arange(steps.size), cut):
++        # Rounded on the running total, so that many parts still add up to a year.
++        begin = round(done)
++        done += times[part[0]] * part.size
++        year.append(np.resize(part, round(done) - begin))
++    year = np.concatenate(year)
++    if not HOURS_PER_YEAR - 24 <= year.size <= HOURS_PER_YEAR + 48:
++        raise SiteRefusal(
++            f"The modelled hours stand for {year.size:,} h with their weights. The product simulation needs a "
++            f"year of {HOURS_PER_YEAR:,.0f} h."
++        )
++    return steps, year
++
++
++def _joined(n) -> dict:
++    """``{bus: the bus that stands for it}``: buses joined by lines and transformers are one place."""
++    root = {str(b): str(b) for b in n.buses.index}
++
++    def find(b):
++        while root[b] != b:
++            root[b] = root[root[b]]
++            b = root[b]
++        return b
++
++    for frame in (n.lines, n.transformers):
++        for a, b in zip(frame.get("bus0", ()), frame.get("bus1", ())):
++            root[find(str(b))] = find(str(a))
++    return {b: find(b) for b in root}
++
++
++def _failure(params, component: str, name: str, drawn_as: str) -> Machine:
++    from services.adequacy.occurrence import (
++        OutageRateError,
++        basis_refusal,
++        rate_is_usable,
++        refuse_bases,
++    )
++
++    row = params[component].loc[name]
++    source = str(row["source"])
++    if source == "missing":
++        return Machine(drawn_as, None, math.nan, source)
++    if (why := basis_refusal(row)) is not None:
++        refuse_bases([f"{name} ({why})"], component)
++    if not rate_is_usable(row["rate"]):
++        raise OutageRateError(
++            f"The outage rate of “{name}” is {row['rate']}. It has to be from 0 to below 1."
++        )
++    q, mttr = float(row["rate"]), float(row["mttr_hours"])
++    if bool(row["outages_in_availability"]):
++        q = 0.0  # its availability series already holds them
++    if q > 0.0 and not (math.isfinite(mttr) and mttr > 0.0):
++        raise OutageRateError(f"“{name}” has an outage rate but no repair time.")
++    return Machine(drawn_as, q, mttr if q > 0.0 else 1.0, source)
++
++
++def _connections(n, machines: dict) -> dict:
++    """``{link: the machine that stands for it}`` where links are one physical connection."""
++    if "physical_connection" not in n.links.columns:
++        return {}
++    groups: dict = {}
++    for link, text in n.links["physical_connection"].items():
++        name = text.strip() if isinstance(text, str) else ""
++        if name and f"link:{link}" in machines:
++            groups.setdefault(name, []).append(f"link:{link}")
++    stands: dict = {}
++    for name, links in groups.items():
++        first = machines[links[0]]
++        for link in links:
++            other = machines[link]
++            if (first.q, first.q and first.mttr_hours) != (
++                other.q,
++                other.q and other.mttr_hours,
++            ):
++                raise SiteRefusal(
++                    f"“{first.name.removeprefix('link:')}” and “{link.removeprefix('link:')}” are one connection "
++                    f"(“{name}”) but have different outage data. Give both the same."
++                )
++            stands[link] = first.name
++    return stands
++
++
++def read_site(
++    n,
++    *,
++    period=None,
++    terms: Sequence[ProductTerms] = (),
++    priority: Sequence[str] = (),
++    cfg=None,
++) -> Site:
++    """One investment period of the solved network ``n`` (None on a network without periods), copied under the caller's
++    lock. ``terms``: delivery terms that differ from the default. ``priority``: load buses, the first is served first;
++    those left out follow, electricity before products and products by their lost-production value."""
++    from services.adequacy.activity import ActivityContext, period_blocks
++    from services.adequacy.demand import demand_frame_for
++    from services.adequacy.energization import capped_mw
++    from services.adequacy.metrics import electrical_columns
++    from services.adequacy.occurrence import resolve_outage_params
++    from services.adequacy.slack import slack_generator_mask
++    from services.process_products import generator_role
++
++    blocks = period_blocks(n.snapshots)
++    at = {b[0]: (i, *b[1:]) for i, b in enumerate(blocks)}
++    label = "ALL" if period is None else period
++    if label not in at:
++        raise SiteRefusal(
++            f"The project has no period {period}; it has {', '.join(map(str, at))}."
++        )
++    block, start, end = at[label]
++    steps, year = _hours(n, start, end)
++    notes: list[str] = []
++
++    place = _joined(n)
++    buses = tuple(dict.fromkeys(place.values()))
++    index = {b: buses.index(p) for b, p in place.items()}
++    electric = {index[b] for b in electrical_columns(n, list(n.buses.index))}
++    params = {
++        c: resolve_outage_params(n, c)
++        for c in ("generators", "links", "stores", "storage_units")
++    }
++
++    def series(component: str, attr: str, name: str) -> np.ndarray:
++        return dense[component, attr][name].to_numpy(dtype=float)[steps]
++
++    ports = [
++        "",
++        *(
++            c[3:]
++            for c in n.links.columns
++            if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) > 1
++        ),
++    ]
++    dense = {
++        (component, attr): n.get_switchable_as_dense(component, attr)
++        for component, attrs in (
++            ("Generator", ("p_max_pu",)),
++            ("Link", ("p_max_pu", "p_min_pu", *(f"efficiency{p}" for p in ports))),
++            ("Store", ("e_max_pu", "e_min_pu")),
++            ("StorageUnit", ("p_max_pu", "p_min_pu")),
++        )
++        for attr in attrs
++    }
++
++    flows: list[_Flow] = []
++    stores: list[_Store] = []
++    machines: dict[str, Machine] = {}
++
++    # Generators: no slack, and no bought-in or missing product.
++    gens = n.generators
++    slack = slack_generator_mask(gens)
++    active = ActivityContext(n, "generators", blocks)
++    for g in map(str, gens.index):
++        size = active.capacity_by_period(g, gens.loc[g])[block]
++        if size <= 0.0 or bool(slack[g]) or generator_role(n, g)[0]:
++            continue
++        if math.isfinite(float(gens.at[g, "e_sum_max"])):
++            raise SiteRefusal(
++                f"“{g}” has an energy limit for the year, which the product simulation cannot follow yet."
++            )
++        machines[g] = _failure(params, "generators", g, g)
++        high = np.clip(size * series("Generator", "p_max_pu", g), 0.0, None)
++        flows.append(
++            _Flow(
++                g,
++                ((index[str(gens.at[g, "bus"])], np.ones(steps.size)),),
++                np.zeros(steps.size),
++                high,
++            )
++        )
++
++    batteries, their_rows = _batteries(n, cfg, steps, index, notes)
++    stores += batteries
++
++    links = n.links
++    active = ActivityContext(n, "links", blocks)
++    for x in map(str, links.index):
++        size = active.capacity_by_period(x, links.loc[x])[block]
++        if size <= 0.0 or ("links", x) in their_rows:
++            continue
++        high = capped_mw(
++            n, x, size * dense["Link", "p_max_pu"][x].to_numpy(dtype=float)
++        )[steps]
++        low = size * series("Link", "p_min_pu", x)
++        if bool(links.at[x, "committable"]) or np.any(low > 0.0):
++            raise SiteRefusal(
++                f"“{x}” has a minimum load, which the product simulation cannot follow yet."
++            )
++        there = [(index[str(links.at[x, "bus0"])], -np.ones(steps.size))]
++        for p in ports:
++            bus = str(links.at[x, f"bus{p or 1}"] or "")
++            if bus in index:
++                there.append((index[bus], series("Link", f"efficiency{p}", x)))
++        machines[f"link:{x}"] = _failure(params, "links", x, f"link:{x}")
++        flows.append(
++            _Flow(
++                f"link:{x}",
++                tuple(there),
++                np.minimum(low, 0.0),
++                np.clip(high, 0.0, None),
++            )
++        )
++
++    frame = n.stores
++    active = ActivityContext(n, "stores", blocks)
++    for x in map(str, frame.index):
++        if ("stores", x) in their_rows or not active.is_active(x, label):
++            continue
++        row = frame.loc[x]
++        size = float(
++            row["e_nom_opt"] if bool(row["e_nom_extendable"]) else row["e_nom"]
++        )
++        if not size > 0.0:
++            continue
++        bus = index[str(row["bus"])]
++        if bus in electric:
++            notes.append(
++                f"“{x}” stores electricity but has no power rating, so it is left out."
++            )
++            continue
++        name = f"store:{x}"
++        machines[name] = _failure(params, "stores", x, name)
++        stores.append(
++            _Store(
++                name,
++                bus,
++                size * series("Store", "e_min_pu", x),
++                size * series("Store", "e_max_pu", x),
++                math.inf,
++                math.inf,
++                1.0,
++                1.0,
++                1.0 - float(row["standing_loss"]),
++                False,
++            )
++        )
++
++    demand: dict[int, np.ndarray] = {}
++    scaled = demand_frame_for(n, cfg, demand_scaled_in_place=False)
++    for x in n.loads.index:
++        if not bool(n.loads.at[x, "active"]):
++            continue
++        mw = (
++            scaled[x].to_numpy(dtype=float)[steps]
++            if scaled is not None and x in scaled.columns
++            else np.full(steps.size, float(n.loads.at[x, "p_set"]))
++        )
++        if np.any(mw < 0.0) or not np.all(np.isfinite(mw)):
++            raise SiteRefusal(f"The demand of “{x}” has to be 0 or more in every hour.")
++        if mw.any():
++            bus = index[str(n.loads.at[x, "bus"])]
++            demand[bus] = demand.get(bus, 0.0) + mw
++
++    ranks = _ranks(n, buses, index, electric, demand, priority, notes)
++    given = {t.bus: t for t in terms}
++    products = {}
++    for bus in (b for group in ranks for b in group):
++        if bus in electric:
++            continue
++        t = given.pop(buses[bus], ProductTerms(buses[bus]))
++        if t.make_up_hours != int(t.make_up_hours) or not (
++            t.make_up_hours == 0 or t.make_up_hours >= WINDOW
++        ):
++            raise SiteRefusal(
++                f"The make-up period of “{t.bus}” has to be 0 h or a whole number of hours from {WINDOW} on."
++            )
++        if t.delivery_limit is not None and not t.delivery_limit >= demand[bus].max():
++            raise SiteRefusal(
++                f"The delivery connection of “{t.bus}” carries {t.delivery_limit:g} an hour, less than the "
++                f"contract's {demand[bus].max():g}."
++            )
++        products[t.bus] = (bus, t)
++    if given:
++        raise SiteRefusal(
++            f"No product is delivered at {', '.join(f'“{b}”' for b in given)}."
++        )
++
++    stands = _connections(n, machines)
++    flows = [
++        _Flow(stands.get(f.machine, f.machine), f.ports, f.low, f.high) for f in flows
++    ]
++    kept = tuple(m for name, m in machines.items() if stands.get(name, name) == name)
++    return Site(
++        buses,
++        tuple(flows),
++        tuple(stores),
++        demand,
++        ranks,
++        products,
++        kept,
++        year,
++        tuple(notes),
++    )
++
++
++def _batteries(n, cfg, steps, index, notes: list) -> tuple[list, set]:
++    """``mc.py``'s stores at this period's size, and the rows they are made of."""
++    from services.adequacy.activity import block_capacity
++    from services.adequacy.copt import solved_capacity
++    from services.adequacy.mc import snapshot_inputs
++    from services.solver.storage_inventory import SPLIT, list_storages
++
++    if n.storage_units.empty and n.stores.empty:
++        return [], set()
++    entries = {e.name: e for e in list_storages(n)}
++    rows = set()
++    for e in entries.values():
++        if e.layout == SPLIT:
++            rows |= {("stores", e.name), ("links", e.charger), ("links", e.discharger)}
++    inputs = snapshot_inputs(n, cfg=cfg)
++    notes += inputs.storage_notes
++    out = []
++    first, last = int(steps[0]), int(steps[-1]) + 1
++    for s in inputs.storage:
++        power = block_capacity(s.p_nom_mw, s.capacity_series, first, last)
++        if power <= 0.0:
++            continue
++        up = 1.0 - s.q
++        energy = s.e_nom_mwh * power / s.p_nom_mw * up
++        size = np.full(steps.size, energy)
++        out.append(
++            _Store(
++                None,
++                index[entries[s.name].bus],
++                np.zeros(steps.size),
++                size,
++                power * up,
++                power * up,
++                s.eff_store,
++                s.eff_dispatch,
++                1.0,
++                True,
++            )
++        )
++    counted = {s.name for s in inputs.storage}
++    for x in n.storage_units.index:
++        if x not in counted and solved_capacity(n.storage_units.loc[x]) > 0.0:
++            notes.append(f"“{x}” is not counted as a store.")
++    return out, rows
++
++
++def _ranks(n, buses, index, electric, demand, priority, notes: list) -> tuple:
++    from models.process_unit import bus_values
++    from services.process_products import generator_role, lost_production_value
++
++    asked = []
++    for name in priority:
++        if index.get(name) not in demand:
++            raise SiteRefusal(f"“{name}” has no load, so it has no place in the order.")
++        asked.append(index[name])
++    value = {index[b]: v for b, v in bus_values(n).items()}
++    for g in n.generators.index:
++        if (
++            generator_role(n, g)[0] == "shortfall"
++            and (v := lost_production_value(n, g)) is not None
++        ):
++            value.setdefault(index[str(n.generators.at[g, "bus"])], v)
++    rest = [b for b in demand if b not in asked]
++    # Per unit of its peak hour: a tonne and a MWh are not one amount.
++    rest.sort(
++        key=lambda b: (
++            b not in electric,
++            -value.get(b, 0.0) * demand[b].max(),
++            buses[b],
++        )
++    )
++    together = tuple(b for b in rest if b in electric)
++    out = [(b,) for b in dict.fromkeys(asked)] + ([together] if together else [])
++    out += [(b,) for b in rest if b not in electric]
++    if rest and len(out) > 1:
++        said = (" and ".join(f"“{buses[b]}”" for b in group) for group in out)
++        notes.append(
++            f"Served first when not everything can be: {', then '.join(said)}. This order is assumed."
++        )
++    return tuple(out)
++
++
++# ── the plan ──────────────────────────────────────────────────────────────
++
++
++def _best_yield(site: Site, worth: np.ndarray) -> np.ndarray:
++    """What one unit at each bus is worth at most, given ``worth`` where it is delivered: the best way through the
++    links, their other inputs taken as free."""
++    out = worth.copy()
++    for _ in range(len(site.buses)):
++        before = out.copy()
++        for f in site.flows:
++            gives = [(b, float(k.max())) for b, k in f.ports if k.max() > 0.0]
++            for b, k in f.ports:
++                takes = float((-k).max())
++                if takes > 0.0:
++                    got = sum(before[g] * x for g, x in gives if g != b)
++                    out[b] = max(out[b], got / takes)
++        if np.allclose(out, before, rtol=1e-12):
++            break
++    return out
++
++
++def _burden(
++    site: Site, worth: np.ndarray, bus: int, seen: frozenset = frozenset()
++) -> float:
++    """What one unit delivered at ``bus`` takes from the others at most, by any way that supplies it."""
++    most = float(worth[bus])
++    for f in site.flows:
++        gives = max((float(np.max(k)) for b, k in f.ports if b == bus), default=0.0)
++        takes = [
++            (b, float(np.max(-np.asarray(k))))
++            for b, k in f.ports
++            if b != bus and np.min(k) < 0.0
++        ]
++        if gives > 0.0 and not any(b in seen for b, _ in takes):
++            more = seen | {bus}
++            total = sum(x * _burden(site, worth, b, more) for b, x in takes)
++            most = max(most, total / gives)
++    return most
++
++
++def _values(site: Site) -> tuple[np.ndarray, dict]:
++    """``(value, loss)``: the unit every bus is counted in, and what a missed unit costs at each load."""
++    loss: dict[int, float] = {}
++    worth = np.zeros(len(site.buses))
++    value = None
++    for group in reversed(site.ranks):
++        price = 1.0 / max(float(site.demand[b].max()) for b in group)
++        if value is not None:
++            below = _best_yield(site, worth)
++            price = max(price, *(_RANK * _burden(site, below, b) for b in group))
++        for b in group:
++            loss[b] = worth[b] = price
++        value = _best_yield(site, worth) if value is None else value
++    # A bus that cannot reach the lowest rank is counted by what it can reach.
++    reach = _best_yield(site, worth)
++    return np.where(value > 0.0, value, np.where(reach > 0.0, reach, 1.0)), loss
++
++
++class _Model:
++    """The plan over ``hours`` hours: one linear program whose bounds change from use to use."""
++
++    def __init__(self, d: Dispatch, hours: int):
++        import highspy
++        import scipy.sparse as sp
++
++        self.hours, nc = hours, d.columns
++        rows, cols, vals, low, high = [], [], [], [], []
++
++        def row(lo, hi, entries):
++            for t, c, v in entries:
++                rows.append(len(low))
++                cols.append(t * nc + c)
++                vals.append(v)
++            low.append(lo)
++            high.append(hi)
++            return len(low) - 1
++
++        self.balance = np.empty((hours, len(d.site.buses)), dtype=np.int32)
++        self.level = np.empty(len(d.stores), dtype=np.int32)
++        self.open = np.empty(len(d.products), dtype=np.int32)
++        self.due = np.empty((len(d.products), hours), dtype=np.int32)
++        self.limit = np.empty((len(d.products), hours), dtype=np.int32)
++        for t in range(hours):
++            for b in range(len(d.site.buses)):
++                self.balance[t, b] = row(0.0, 0.0, [(t, c, k) for c, k in d.at_bus[b]])
++            for i, s in enumerate(d.stores):
++                gained = [
++                    (t, s.level, 1.0),
++                    (t, s.charge, -s.of.eff_in),
++                    (t, s.draw, 1.0 / s.of.eff_out),
++                ]
++                if t:
++                    row(0.0, 0.0, [*gained, (t - 1, s.level, -s.of.keeps)])
++                else:
++                    self.level[i] = row(0.0, 0.0, gained)
++            for i, p in enumerate(d.products):
++                left = [
++                    (t, p.open, 1.0),
++                    (t, p.short, -1.0),
++                    (t, p.late, 1.0),
++                    (t, p.gone, 1.0),
++                ]
++                if t:
++                    row(0.0, 0.0, [*left, (t - 1, p.open, -1.0)])
++                else:
++                    self.open[i] = row(0.0, 0.0, left)
++                self.due[i, t] = row(
++                    0.0,
++                    math.inf,
++                    [(q, c, 1.0) for q in range(t + 1) for c in (p.late, p.gone)],
++                )
++                self.limit[i, t] = row(
++                    -math.inf, math.inf, [(t, p.late, 1.0), (t, p.short, -1.0)]
++                )
++        shape = (len(low), hours * nc)
++        matrix = sp.csc_matrix((vals, (rows, cols)), shape=shape)
++        lp = highspy.HighsLp()
++        lp.num_col_, lp.num_row_ = shape[1], shape[0]
++        self.costs = d.cost(hours)
++        lp.col_cost_ = self.costs.ravel()
++        lp.col_lower_, lp.col_upper_ = np.zeros(shape[1]), np.zeros(shape[1])
++        lp.row_lower_, lp.row_upper_ = np.array(low), np.array(high)
++        lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
++        lp.a_matrix_.start_, lp.a_matrix_.index_ = matrix.indptr, matrix.indices
++        lp.a_matrix_.value_ = matrix.data
++        self.solver = highspy.Highs()
++        for key, value in (("output_flag", False), ("threads", 1), ("random_seed", 0)):
++            self.solver.setOptionValue(key, value)
++        self.solver.passModel(lp)
++        self.optimal = highspy.HighsModelStatus.kOptimal
++        self.all_columns = np.arange(shape[1], dtype=np.int32)
++        self.all_rows = np.arange(shape[0], dtype=np.int32)
++        self.low, self.high = np.array(low), np.array(high)
++
++    def solve(self) -> np.ndarray:
++        self.solver.run()
++        if (status := self.solver.getModelStatus()) != self.optimal:
++            raise RuntimeError(
++                f"The product simulation found no plan for the next {self.hours} h ({status}). This is a fault in "
++                "the program, not in the project."
++            )
++        return np.asarray(self.solver.getSolution().col_value).reshape(self.hours, -1)
++
++
++@dataclass(frozen=True)
++class _StoreColumns:
++    of: _Store
++    charge: int
++    draw: int
++    level: int
++
++
++@dataclass(frozen=True)
++class _ProductColumns:
++    name: str
++    bus: int
++    terms: ProductTerms
++    short: int
++    late: int
++    open: int
++    gone: int
++
++
++class Dispatch:
++    """``site`` planned over ``window`` hours, again every ``step`` hours and at every outage change."""
++
++    def __init__(
++        self,
++        site: Site,
++        *,
++        window: int = WINDOW,
++        step: int = STEP,
++        early: float = _EARLY,
++    ):
++        if not 0 < step <= window:
++            raise ValueError("a plan has to be made again within its own window")
++        self.site, self.window, self.step, self.early = (
++            site,
++            int(window),
++            int(step),
++            float(early),
++        )
++        self.value, self.loss = _values(site)
++        hours = site.year.max() + 1
++        self.highs: list[np.ndarray] = []
++        self.lows: list[np.ndarray] = []
++        self.unit: list[float] = []  # value of one unit of the column
++        self.at_bus: list[list] = [[] for _ in site.buses]
++        self.cut: dict[str, list[int]] = {}  # columns a machine's outage holds at 0
++
++        def column(bus, high, ports=(), low=0.0, machine=None) -> int:
++            c, unit = len(self.highs), float(self.value[bus])
++            self.highs.append(
++                np.broadcast_to(np.asarray(high, dtype=float), hours) * unit
++            )
++            self.lows.append(
++                np.broadcast_to(np.asarray(low, dtype=float), hours) * unit
++            )
++            self.unit.append(unit)
++            for b, k in ports:
++                k = (
++                    np.broadcast_to(np.asarray(k, dtype=float), hours)
++                    * float(self.value[b])
++                    / unit
++                )
++                if np.ptp(k) > 0.0:
++                    raise SiteRefusal(
++                        f"The efficiency of “{(machine or '').removeprefix('link:')}” changes over time, which the "
++                        "product simulation cannot follow yet."
++                    )
++                self.at_bus[b].append((c, float(k[0])))
++            if machine is not None:
++                self.cut.setdefault(machine, []).append(c)
++            return c
++
++        for f in site.flows:
++            column(f.ports[0][0], f.high, f.ports, f.low, f.machine)
++        self.stores = [
++            _StoreColumns(
++                s,
++                column(s.bus, s.power_in, [(s.bus, -1.0)], machine=s.machine),
++                column(s.bus, s.power_out, [(s.bus, 1.0)], machine=s.machine),
++                column(s.bus, s.size, low=s.floor),
++            )
++            for s in site.stores
++        ]
++        self.short = {
++            b: column(b, site.demand[b], [(b, 1.0)])
++            for group in site.ranks
++            for b in group
++        }
++        self.products = [
++            _ProductColumns(
++                name,
++                b,
++                t,
++                self.short[b],
++                column(b, math.inf if t.make_up_hours else 0.0, [(b, -1.0)]),
++                column(b, math.inf),
++                column(b, math.inf),
++            )
++            for name, (b, t) in site.products.items()
++        ]
++        self.vents = [column(b, math.inf, [(b, -1.0)]) for b in range(len(site.buses))]
++        self.columns = len(self.highs)
++        self.upper, self.lower = np.array(self.highs), np.array(self.lows)
++        self.demand = np.zeros((len(site.buses), hours))
++        for b, mw in site.demand.items():
++            self.demand[b] = mw * self.value[b]
++        self.models: dict[int, _Model] = {}
++        self.plans: dict = {}
++        self.solves = 0
++
++    def cost(self, hours: int) -> np.ndarray:
++        """What each column costs per unit of value, hour by hour of the window."""
++        cost = np.zeros((hours, self.columns))
++        sooner = 1.0 - np.arange(hours) / hours
++        for b, c in self.short.items():
++            cost[:, c] = (
++                _LOSS * self.loss[b] / self.value[b] * (1.0 + self.early * sooner)
++            )
++        for p in self.products:
++            cost[:, p.late] = -_MAKE_UP * (1.0 + _EARLY_MAKE_UP * sooner)
++            cost[:, p.gone] = 2.0 * _MAKE_UP
++        for s in self.stores:
++            cost[:, s.level] = -_KEEP / hours
++            if not s.of.battery:
++                cost[:, s.draw] = _DRAW
++        products = {p.bus for p in self.products}
++        for b, c in enumerate(self.vents):
++            stored = any(s.of.bus == b and not s.of.battery for s in self.stores)
++            cost[:, c] = _VENT if stored or b in products else 0.0
++        return cost
++
++    def _plan(
++        self, idx, down: tuple, levels: tuple, still: tuple, due: tuple
++    ) -> np.ndarray:
++        """The next hours (up to ``step``) from this state, in units of value."""
++        key = (idx.tobytes(), down, levels, still, due)
++        if (known := self.plans.get(key)) is not None:
++            return known
++        if idx.size not in self.models:
++            self.models[idx.size] = _Model(self, idx.size)
++        m = self.models[idx.size]
++        m.solver.clearSolver()
++        high, low = self.upper[:, idx].T.copy(), self.lower[:, idx].T.copy()
++        for name in down:
++            high[:, self.cut[name]] = low[:, self.cut[name]] = 0.0
++        # A failed store keeps its content; one below its floor after a refill rule changed may climb back.
++        for s, level in zip(self.stores, levels):
++            low[:, s.level] = np.minimum(
++                low[:, s.level], level * s.of.keeps ** np.arange(1, idx.size + 1)
++            )
++            high[:, s.level] = np.maximum(high[:, s.level], low[:, s.level])
++        m.solver.changeColsBounds(
++            m.all_columns.size, m.all_columns, low.ravel(), high.ravel()
++        )
++        at, to = m.low.copy(), m.high.copy()
++        at[m.balance] = to[m.balance] = self.demand[:, idx].T
++        for i, s in enumerate(self.stores):
++            at[m.level[i]] = to[m.level[i]] = levels[i] * s.of.keeps
++        for i, p in enumerate(self.products):
++            at[m.open[i]] = to[m.open[i]] = still[i]
++            if due[i]:
++                at[m.due[i]] = due[i]
++            if p.terms.delivery_limit is not None:
++                to[m.limit[i]] = (
++                    p.terms.delivery_limit * self.value[p.bus] - self.demand[p.bus, idx]
++                )
++        m.solver.changeRowsBounds(m.all_rows.size, m.all_rows, at, to)
++        plan = self._hour_by_hour(m, m.solve(), high)[: self.step].copy()
++        self.solves += 1
++        if len(self.plans) >= MAX_PLANS:
++            self.plans.clear()
++        self.plans[key] = plan
++        return plan
++
++    def _hour_by_hour(self, m: _Model, plan: np.ndarray, high: np.ndarray):
++        """``plan``, or the one that serves each hour before any later one.
++
++        One set of prices can hold product back from its contract now, to turn it into electricity for a later hour.
++        How much then depends on the window. So where an hour has a loss while a store still holds something, that hour
++        is served as far as it can be, with the losses of the hours before it held, and so on up to the next plan."""
++        shorts = np.array(list(self.short.values()), dtype=np.int32)
++        levels = [s.level for s in self.stores]
++        if not levels or shorts.size < 2:
++            return plan
++        for t in range(min(self.step, m.hours)):
++            if plan[t, shorts].max() <= _TOL or plan[t, levels].max() <= _TOL:
++                continue
++            before = (np.arange(t)[:, None] * self.columns + shorts).ravel()
++            before = before.astype(np.int32)
++            held = np.maximum(plan[:t, shorts], 0.0) + _HELD
++            held = np.minimum(high[:t, shorts], held).ravel()
++            m.solver.changeColsBounds(
++                t * shorts.size, before, np.zeros(before.size), held
++            )
++            now = (t * self.columns + shorts).astype(np.int32)
++            m.solver.changeColsCost(now.size, now, m.costs[t, shorts] * _NOW)
++            plan = m.solve()
++            m.solver.changeColsCost(now.size, now, m.costs[t, shorts])
++        return plan
++
++    def run(
++        self, down: Mapping[str, np.ndarray], hours: np.ndarray, *, full: float = 1.0
++    ) -> Account:
++        """Follow ``hours`` (indices of modelled hours, in order). ``down``: ``{machine: (len(hours),) bool}``, True
++        while it is out. ``full``: how full the stores start."""
++        hours = np.asarray(hours)
++        n_h, w = hours.size, self.window
++        out = {
++            m: np.asarray(x, dtype=bool)
++            for m, x in down.items()
++            if m in self.cut and np.any(x)
++        }
++        for name, x in out.items():
++            if x.shape != (n_h,):
++                raise ValueError(
++                    f"the outages of {name} have {x.size} hours, expected {n_h}"
++                )
++        # Past the end the last hours are followed by the year's own next ones, so the last plan is a whole one.
++        ahead = np.concatenate([hours, np.resize(self.site.year, w)])
++        changes = {0, n_h, *range(0, n_h, self.step)}
++        for x in out.values():
++            changes |= set((np.flatnonzero(x[1:] != x[:-1]) + 1).tolist())
++        cuts = sorted(changes)
++
++        short = {b: np.zeros(n_h) for b in self.short}
++        late = [np.zeros(n_h) for _ in self.products]
++        made_up = [np.zeros(n_h) for _ in self.products]
++        queues: list[deque] = [
++            deque() for _ in self.products
++        ]  # [hour missed, amount still open]
++        track = np.zeros((n_h, len(self.stores)))
++        levels = tuple(
++            _down(float(self.upper[s.level, hours[0]]) * full) for s in self.stores
++        )
++        for t, z in zip(cuts, cuts[1:]):
++            still = tuple(round(sum(a for _, a in q), _DECIMALS) for q in queues)
++            due = tuple(
++                self._due(p, q, t, s) for p, q, s in zip(self.products, queues, still)
++            )
++            failed = tuple(m for m, x in out.items() if x[t])
++            plan = self._plan(ahead[t : t + w], failed, levels, still, due)[: z - t]
++            for b, c in self.short.items():
++                short[b][t:z] = plan[:, c]
++            for p, q, came, made in zip(self.products, queues, late, made_up):
++                came[t:z] = self._settle(p, q, plan, t, made)
++            track[t:z] = plan[:, [s.level for s in self.stores]]
++            levels = tuple(
++                _down(
++                    min(
++                        max(float(plan[-1, s.level]), 0.0),
++                        float(self.upper[s.level].max()),
++                    )
++                )
++                for s in self.stores
++            )
++        names = {b: self.site.buses[b] for b in self.short}
++        unit = {p.name: self.value[p.bus] for p in self.products}
++        kept = {
++            names[b]: np.where(x > _TOL, x, 0.0) / self.value[b]
++            for b, x in short.items()
++        }
++        return Account(
++            kept,
++            {p.name: x / unit[p.name] for p, x in zip(self.products, made_up)},
++            {p.name: x / unit[p.name] for p, x in zip(self.products, late)},
++            track / np.array([self.unit[s.level] for s in self.stores])
++            if self.stores
++            else track,
++        )
++
++    def _due(self, p, queue: deque, t: int, still: float) -> tuple:
++        """Per hour of the window, how much of the open amount has met its deadline by its end; () when none does."""
++        last = t + self.window
++        if not queue or queue[0][0] + p.terms.make_up_hours >= last:
++            return ()
++        by = np.zeros(self.window)
++        for missed, amount in queue:
++            if (end := missed + p.terms.make_up_hours) >= last:
++                break
++            by[max(0, end - t) :] += amount
++        return tuple(
++            np.minimum(np.floor(by * 10**_DECIMALS) / 10**_DECIMALS, still).tolist()
++        )
++
++    def _settle(
++        self, p, queue: deque, plan: np.ndarray, t: int, made_up: np.ndarray
++    ) -> np.ndarray:
++        """Book the plan's late deliveries on the oldest open amounts, hour by hour; what each hour really took."""
++        came = np.zeros(len(plan))
++        for k, (missed, late) in enumerate(plan[:, [p.short, p.late]]):
++            if missed > _TOL:
++                queue.append([t + k, float(missed)])
++            left = float(late)
++            while left > 0.0 and queue:
++                hour, amount = queue[0]
++                part = min(amount, left)
++                made_up[hour] += part
++                came[k] += part
++                left -= part
++                if amount - part <= _TOL:
++                    queue.popleft()
++                else:
++                    queue[0][1] = amount - part
++            while queue and queue[0][0] + p.terms.make_up_hours <= t + k:
++                queue.popleft()
++        return came
++
++
++def _down(x: float) -> float:
++    """Never up: a level above its store's size leaves the next plan without a solution."""
++    return math.floor(x * 10**_DECIMALS) / 10**_DECIMALS
+diff --git a/pypsa-gui/backend/services/adequacy/product_reliability.py b/pypsa-gui/backend/services/adequacy/product_reliability.py
+new file mode 100644
+index 0000000000..0c1af0ea1e
+--- /dev/null
++++ b/pypsa-gui/backend/services/adequacy/product_reliability.py
+@@ -0,0 +1,251 @@
++# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
++# SPDX-License-Identifier: MIT
++"""
++The share of a contract that a site delivers when its machines fail, per product and period (issue 16, part 1).
++
++* **Outages** are ``mc.py``'s own two-state chains (``mc._unit_chain``), one stream per machine. The streams go by
++  name, not by place in the fleet: a machine added to a design changes no other machine's outages. Common causes are
++  ``common_cause.mc_inputs`` over all machines.
++* **One draw** is a run-in year, the year that counts, and a run-out as long as the longest make-up period. Every
++  period is a year of its own.
++* **Two shares.** ``in_time``: delivered in its hour. ``with_make_up``: with what came in later and in time. While
++  nobody has said what the delivery connection carries, only the first can show that a goal is reached (GK A2).
++* **The range covers the draws only.** Losses that no draw has shown, assumed failure values and machines without data
++  are not in it yet, so no figure is shown to anyone before they are.
++* The site's own electricity shortfall is not returned: ``mc.py`` gives that figure (T8).
++"""
++
++from __future__ import annotations
++
++import zlib
++from collections.abc import Sequence
++
++import numpy as np
++
++from services.adequacy.metrics import HOURS_PER_YEAR
++from services.adequacy.product_dispatch import (
++    STEP,
++    WINDOW,
++    Dispatch,
++    Machine,
++    ProductTerms,
++    Site,
++    read_site,
++)
++
++__all__ = [
++    "PRODUCT_ENGINE_REVISION",
++    "draw_outages",
++    "product_reliability",
++    "simulate_site",
++]
++
++#: Raised with every change that can move a figure; every result carries it.
++PRODUCT_ENGINE_REVISION = 1
++
++#: The spawn key of the machines' streams, past any index ``spawn`` gives (as ``mc._POCKET_STREAM_KEY``).
++_STREAM_KEY = 0x0B0DC7
++#: Draws simulated on one set of streams. A result depends on it, so it is not a setting.
++_CHUNK = 10
++#: The worst years a result lists.
++_WORST = 5
++
++NOTES = (
++    "Weather and demand of the next 48 h are taken as known. Outages are not.",
++    "Prices play no part: stores fill whenever they can. A plant run for cost can hold less in store before an "
++    "outage, so its real share can be lower.",
++)
++
++#: Then a longer view of the weather serves more, so the figure is no longer the machines' alone.
++NOTE_SHORT_ALREADY = (
++    "“{}” misses part of its contract even with every machine running, so its share is not the machines' alone. It "
++    "also depends on how far ahead the weather is known."
++)
++
++
++def _with_groups(machines: Sequence[Machine], groups) -> tuple[list, list]:
++    """``(units, events)``: everything that can fail, the members of ``groups`` with the rest of their rate."""
++    from services.adequacy.common_cause import mc_inputs
++    from services.adequacy.copt import CoptUnit
++    from services.adequacy.mc import MCInputs
++
++    units = tuple(
++        CoptUnit(m.name, 0.0, m.q, "FOR", mttr_hours=m.mttr_hours, source=m.source)
++        for m in machines
++        if m.q is not None
++    )
++    if not groups:
++        return list(units), []
++    inputs = mc_inputs(
++        MCInputs(units, np.zeros(1), np.ones(1), (("ALL", 0, 1),)), groups
++    )
++    return list(inputs.units), list(inputs.common_cause)
++
++
++def draw_outages(
++    machines: Sequence[Machine], hours: int, draws: int, seed, groups=()
++) -> dict:
++    """``{machine: (draws, hours) bool}``, True while it is out. ``seed``: this batch's own ``SeedSequence``."""
++    from services.adequacy.mc import _unit_chain
++
++    base = (
++        seed
++        if isinstance(seed, np.random.SeedSequence)
++        else np.random.SeedSequence(seed)
++    )
++    blocks = (("ALL", 0, hours),)
++    units, events = _with_groups(machines, groups)
++
++    def path(kind: str, chain) -> np.ndarray:
++        key = (
++            *base.spawn_key,
++            _STREAM_KEY,
++            zlib.crc32(f"{kind}:{chain.name}".encode()),
++        )
++        stream = np.random.default_rng(
++            np.random.SeedSequence(base.entropy, spawn_key=key)
++        )
++        up = np.empty((hours, draws), dtype=bool)
++        _unit_chain(stream, chain, hours, draws, blocks, up)
++        return ~up.T
++
++    out = {u.name: path("machine", u) for u in units if u.q > 0.0}
++    for event in (e for e in events if e.q > 0.0):
++        together = path("event", event)
++        for i in event.members:
++            name = units[i].name
++            out[name] = out[name] | together if name in out else together
++    return out
++
++
++def simulate_site(
++    site: Site,
++    *,
++    draws: int,
++    seed,
++    groups=(),
++    window: int = WINDOW,
++    step: int = STEP,
++    stop_event=None,
++) -> dict:
++    """Per product, the year that counts: ``{product: {"contract", "in_time", "made_up", "missed_without_outages"}}``,
++    the middle two as ``(draws,)`` arrays."""
++    from services.adequacy.mc import _check_stop
++
++    dispatch = Dispatch(site, window=window, step=step)
++    year = site.year
++    late = max((t.make_up_hours for _b, t in site.products.values()), default=0)
++    hours = np.concatenate([year, year, np.resize(year, late)])
++    counts = slice(year.size, 2 * year.size)
++    base = (
++        seed
++        if isinstance(seed, np.random.SeedSequence)
++        else np.random.SeedSequence(seed)
++    )
++    contract = {
++        p: float(site.demand[b][year].sum()) for p, (b, _t) in site.products.items()
++    }
++    calm = dispatch.run({}, hours)
++    missed = {p: [] for p in site.products}
++    made_up = {p: [] for p in site.products}
++    for chunk in range(-(-int(draws) // _CHUNK)):
++        # By number, not by ``spawn``: the k-th chunk is the same however many there are, and ``seed`` stays as it was.
++        own = np.random.SeedSequence(base.entropy, spawn_key=(*base.spawn_key, chunk))
++        out = draw_outages(site.machines, hours.size, _CHUNK, own, groups)
++        for d in range(min(_CHUNK, int(draws) - chunk * _CHUNK)):
++            _check_stop(stop_event)
++            account = dispatch.run({m: x[d] for m, x in out.items()}, hours)
++            for p in site.products:
++                missed[p].append(float(account.short[p][counts].sum()))
++                made_up[p].append(float(account.made_up[p][counts].sum()))
++    return {
++        p: {
++            "contract": contract[p],
++            "in_time": contract[p] - np.array(missed[p]),
++            "made_up": np.array(made_up[p]),
++            "missed_without_outages": float(calm.short[p][counts].sum()),
++        }
++        for p in site.products
++    }
++
++
++def _share(values: np.ndarray) -> dict:
++    from services.adequacy.mc import _mean_ci
++
++    # The interval of what is missing: its lower end stops at 0, so the share's upper end stops at 1.
++    lost, (low, high), _sem = _mean_ci(np.clip(1.0 - values, 0.0, None))
++    return {
++        "share": 1.0 - lost,
++        "share_ci": [max(0.0, 1.0 - high), 1.0 - low],
++        "worst_years": sorted(float(x) for x in values)[:_WORST],
++        "years_with_a_loss": int(np.sum(values < 1.0 - 1e-9)),
++    }
++
++
++def product_reliability(
++    n,
++    *,
++    draws: int = 400,
++    seed=0,
++    terms: Sequence[ProductTerms] = (),
++    priority: Sequence[str] = (),
++    groups=(),
++    cfg=None,
++    lock=None,
++    stop_event=None,
++) -> dict:
++    """Every product of the solved network ``n`` in every investment period, over ``draws`` years each. ``lock``: the
++    network's, held while it is read and not longer. Periods use the same draws, so what differs between them is the
++    site. A stop raises ``mc.BatchStopped``."""
++    from contextlib import nullcontext
++
++    from services.adequacy.activity import period_blocks
++
++    if int(draws) < 2:
++        raise ValueError("a range needs two years or more")
++    with lock or nullcontext():
++        labels = [b[0] for b in period_blocks(n.snapshots)]
++        sites = {
++            label: read_site(
++                n,
++                period=None if label == "ALL" else label,
++                terms=terms,
++                priority=priority,
++                cfg=cfg,
++            )
++            for label in labels
++        }
++    periods = {}
++    for label, site in sites.items():
++        found = simulate_site(
++            site, draws=draws, seed=seed, groups=groups, stop_event=stop_event
++        )
++        products, notes = {}, [*NOTES, *site.notes]
++        for name, amounts in found.items():
++            contract, in_time = amounts["contract"], amounts["in_time"]
++            bus_terms = site.products[name][1]
++            products[name] = {
++                "contract": contract,
++                "missed": float(np.mean(contract - in_time)),
++                "made_up": float(np.mean(amounts["made_up"])),
++                "missed_without_outages": amounts["missed_without_outages"],
++                "in_time": _share(in_time / contract),
++                "with_make_up": _share((in_time + amounts["made_up"]) / contract),
++                "make_up_hours": bus_terms.make_up_hours,
++                "delivery_limit": bus_terms.delivery_limit,
++            }
++            if amounts["missed_without_outages"] > 1e-6 * contract:
++                notes.append(NOTE_SHORT_ALREADY.format(name))
++        periods[label] = {
++            "products": products,
++            "without_failure_data": [m.name for m in site.machines if m.q is None],
++            "notes": notes,
++        }
++    return {
++        "study": "product_reliability",
++        "engine": PRODUCT_ENGINE_REVISION,
++        "years_drawn": int(draws),
++        "hours_a_year": HOURS_PER_YEAR,
++        "range_covers": "draws",
++        "periods": periods,
++    }
+diff --git a/pypsa-gui/backend/tests/test_product_dispatch.py b/pypsa-gui/backend/tests/test_product_dispatch.py
+new file mode 100644
+index 0000000000..83bc692055
+--- /dev/null
++++ b/pypsa-gui/backend/tests/test_product_dispatch.py
+@@ -0,0 +1,531 @@
++# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
++# SPDX-License-Identifier: MIT
++"""How a site delivers its products while machines are out (``product_dispatch``), against ``mc.py``, against
++``process_loss.py`` and by hand."""
++
++from __future__ import annotations
++
++import numpy as np
++import pandas as pd
++import pypsa
++import pytest
++
++from services.adequacy import mc
++from services.adequacy import product_dispatch as P
++from services.adequacy.copt import CoptUnit
++
++YEAR = 24 * 365
++CONTRACT, MAKES = (
++    25.0,
++    40.8,
++)  # MWh an hour: the contract, and the electrolyser at full load
++
++
++def _network(hours: int, weight: float | None = None) -> pypsa.Network:
++    n = pypsa.Network()
++    n.set_snapshots(pd.date_range("2030-01-01", periods=hours, freq="h"))
++    n.snapshot_weightings["objective"] = n.snapshot_weightings["generators"] = (
++        weight or YEAR / hours
++    )
++    n.add("Carrier", ["AC", "H2"])
++    return n
++
++
++def _hub(
++    store: float = 200.0, contract=CONTRACT, power: float = 100.0, **link
++) -> pypsa.Network:
++    """One electrolyser and one store in front of one contract; a day that repeats."""
++    n = _network(24)
++    n.add("Bus", "hub", carrier="AC")
++    n.add("Bus", "h2", carrier="H2", unit="MWh", mwh_per_t=33.33)
++    n.add("Generator", "supply", bus="hub", p_nom=power)
++    n.add(
++        "Link",
++        "electrolyser",
++        bus0="hub",
++        bus1="h2",
++        **{"p_nom": 60.0, "efficiency": 0.68, "eh_process": True} | link,
++    )
++    n.add("Load", "offtake", bus="h2", p_set=contract)
++    if store:
++        n.add("Store", "tank", bus="h2", e_nom=store)
++    return n
++
++
++def _out(hours: int, *spans) -> np.ndarray:
++    out = np.zeros(hours, dtype=bool)
++    for a, z in spans:
++        out[a:z] = True
++    return out
++
++
++def _run(n, down: dict, hours: int = 1200, terms=(), **kw):
++    site = P.read_site(n, terms=terms)
++    account = P.Dispatch(site, **kw).run(down, np.resize(site.year, hours))
++    return account
++
++
++# ── against mc.py ─────────────────────────────────────────────────────────
++
++UNITS = (("g1", 50.0, 0.06, 20.0), ("g2", 40.0, 0.05, 30.0), ("g3", 30.0, 0.08, 12.0))
++
++
++def _electric_site(batteries: int, q: float = 0.02):
++    """The same site as a network and as ``mc.py``'s inputs, over four weeks."""
++    hours = 672
++    rng = np.random.default_rng(3)
++    load = np.round(
++        70 + 25 * np.sin(np.arange(hours) / 24 * 2 * np.pi) + rng.normal(0, 5, hours), 3
++    )
++    n = _network(hours)
++    n.add("Bus", "site", carrier="AC")
++    n.add("Load", "load", bus="site", p_set=pd.Series(load, n.snapshots))
++    for name, mw, rate, mttr in UNITS:
++        n.add(
++            "Generator",
++            name,
++            bus="site",
++            p_nom=mw,
++            outage_rate_value=rate,
++            outage_rate_basis="FOR",
++            mttr_hours=mttr,
++        )
++    sizes = [(15.0 + 10 * k, 4.0 - 2 * k) for k in range(batteries)]
++    for k, (mw, h) in enumerate(sizes):
++        n.add(
++            "StorageUnit",
++            f"b{k}",
++            bus="site",
++            p_nom=mw,
++            max_hours=h,
++            efficiency_store=0.95,
++            efficiency_dispatch=0.9,
++            outage_rate_value=q,
++            outage_rate_basis="FOR",
++            mttr_hours=24.0,
++        )
++    inputs = mc.MCInputs(
++        units=tuple(CoptUnit(g, mw, r, "FOR", mttr_hours=m) for g, mw, r, m in UNITS),
++        residual=load,
++        weights=np.ones(hours),
++        periods=(("ALL", 0, hours),),
++        nyears=1.0,
++        storage=tuple(
++            mc.StorageSpec(f"b{k}", mw, mw * h, 0.95, 0.9, q=q)
++            for k, (mw, h) in enumerate(sizes)
++        ),
++    )
++    return n, inputs
++
++
++def _both(batteries: int, draws: int = 8):
++    n, inputs = _electric_site(batteries)
++    hours = inputs.residual.size
++    lole, eue = mc.simulate(inputs, draws=draws, seed=5)
++    up = mc.sample_unit_states(inputs.units, hours, draws, 5)
++    dispatch = P.Dispatch(P.read_site(n))
++    short = np.array(
++        [
++            dispatch.run(
++                {u.name: ~up[i, d] for i, u in enumerate(inputs.units)},
++                np.arange(hours),
++            ).short["site"]
++            for d in range(draws)
++        ]
++    )
++    return lole, eue, short
++
++
++@pytest.mark.parametrize("batteries", [0, 1])
++def test_same_outages_give_the_same_short_hours_as_mc(batteries):
++    lole, eue, short = _both(batteries)
++    assert lole.max() > 10
++    np.testing.assert_array_equal((short > 1e-5).sum(axis=1), lole)
++    np.testing.assert_allclose(short.sum(axis=1), eue, atol=1e-3)
++
++
++def test_with_unlike_batteries_the_energy_is_the_same():
++    """Only the energy: which battery empties first decides how many hours it is spread over (T8)."""
++    _, eue, short = _both(2)
++    np.testing.assert_allclose(short.sum(axis=1), eue, atol=1e-3)
++
++
++# ── by hand, and against process_loss.py ──────────────────────────────────
++
++
++@pytest.mark.parametrize("store, missed", [(200.0, 400.0), (0.0, 600.0), (2000.0, 0.0)])
++def test_one_outage_by_hand_and_as_process_loss(store, missed):
++    from services.adequacy.process_loss import outage_loss
++
++    n = _hub(store)
++    account = _run(n, {"link:electrolyser": _out(1200, (100, 124))})
++    assert account.short["h2"].sum() == pytest.approx(missed, abs=1e-3)
++    assert account.made_up["h2"].sum() == pytest.approx(missed, abs=1e-3)
++    # A store holds the loss back to the end of the outage, and what it delivers never enters the account.
++    assert not account.short["h2"][: 124 - int(missed / CONTRACT)].any()
++
++    flow = pd.DataFrame({"electrolyser": CONTRACT / 0.68}, n.snapshots)
++    n.links_t.p0, n.links_t.p1 = flow, -0.68 * flow
++    n.loads_t.p = pd.DataFrame({"offtake": CONTRACT}, n.snapshots)
++    if store:
++        n.stores_t.e = pd.DataFrame({"tank": store}, n.snapshots)
++    lost = outage_loss(n, None, 0, 24, units=["electrolyser"])["products"][0]
++    assert lost["undelivered_t"] * 33.33 == pytest.approx(missed, abs=1e-3)
++
++
++def test_a_failed_store_keeps_its_content():
++    down = {
++        "store:tank": _out(1200, (100, 110)),
++        "link:electrolyser": _out(1200, (104, 118)),
++    }
++    account = _run(_hub(200.0), down)
++    # Hours 104 to 109: no store and no electrolyser. From 110 the store carries its 200 MWh, 8 hours.
++    short = np.flatnonzero(account.short["h2"])
++    np.testing.assert_array_equal(short, np.arange(104, 110))
++    assert account.levels[109, 0] == pytest.approx(200.0, abs=1e-3)
++
++
++def test_charging_stays_within_the_link():
++    """E4-36: the store fills with what the electrolyser makes beyond the contract, never faster."""
++    account = _run(_hub(2000.0), {"link:electrolyser": _out(1200, (100, 140))})
++    gained = np.diff(account.levels[:, 0])
++    assert gained.max() == pytest.approx(MAKES - CONTRACT, abs=1e-3)
++
++
++# ── late delivery ─────────────────────────────────────────────────────────
++
++
++def _spare_from(hour: int) -> pypsa.Network:
++    """An electrolyser that makes just the contract until ``hour``, in a year without repeats."""
++    n = _network(YEAR)
++    n.add("Bus", ["hub", "h2"], carrier=["AC", "H2"])
++    n.add("Generator", "supply", bus="hub", p_nom=100.0)
++    limit = np.where(np.arange(YEAR) < hour, CONTRACT / MAKES, 1.0)
++    n.add(
++        "Link",
++        "electrolyser",
++        bus0="hub",
++        bus1="h2",
++        p_nom=60.0,
++        efficiency=0.68,
++        p_max_pu=pd.Series(limit, n.snapshots),
++    )
++    n.add("Load", "offtake", bus="h2", p_set=CONTRACT)
++    return n
++
++
++@pytest.mark.parametrize(
++    "wait, in_time", [(29 * 24, True), (720, True), (721, False), (31 * 24, False)]
++)
++def test_a_missed_amount_counts_until_its_deadline(wait, in_time):
++    """15.8 MWh an hour are to spare, so 10 MWh missed in hour 100 fit into one hour."""
++    n = _spare_from(100 + wait)
++    n.links_t.p_max_pu.iloc[100] = (CONTRACT - 10.0) / MAKES
++    account = _run(n, {}, hours=1200)
++    assert account.short["h2"].sum() == pytest.approx(10.0, abs=1e-3)
++    assert account.made_up["h2"].sum() == pytest.approx(
++        10.0 if in_time else 0.0, abs=1e-3
++    )
++    if in_time:
++        assert account.late["h2"][100 + wait] == pytest.approx(10.0, abs=1e-3)
++        assert account.made_up["h2"][100] == pytest.approx(10.0, abs=1e-3)
++
++
++def test_the_oldest_amount_comes_first():
++    account = _run(_hub(0.0), {"link:electrolyser": _out(1200, (100, 102), (103, 105))})
++    paid = [account.made_up["h2"][h] for h in (100, 101, 103, 104)]
++    np.testing.assert_allclose(paid, CONTRACT, atol=1e-3)
++    # The one hour between the outages has 15.8 MWh to spare.
++    assert account.late["h2"][102] == pytest.approx(MAKES - CONTRACT, abs=1e-3)
++
++
++def test_make_up_takes_spare_production_only():
++    """Not more than the electrolyser has left in the hour, and never out of the store."""
++    account = _run(_hub(500.0), {"link:electrolyser": _out(1200, (100, 160))})
++    late = account.late["h2"]
++    assert late.sum() == pytest.approx(60 * CONTRACT - 500.0, abs=1e-2)
++    assert late.max() <= MAKES - CONTRACT + 1e-3
++    fell = np.diff(account.levels[:, 0], prepend=500.0) < -1e-3
++    assert not np.any(fell & (late > 1e-3))
++    # First the missed amount, then the store.
++    owed = np.cumsum(account.short["h2"] - late) > 1e-2
++    rose = np.diff(account.levels[:, 0], prepend=500.0) > 1e-3
++    assert not np.any(owed & rose)
++
++
++def test_the_delivery_connection_limits_make_up():
++    down = {"link:electrolyser": _out(1200, (100, 110))}
++    terms = [P.ProductTerms("h2", delivery_limit=30.0)]
++    account = _run(_hub(0.0), down, terms=terms)
++    assert account.late["h2"].max() == pytest.approx(5.0, abs=1e-3)
++    assert account.made_up["h2"].sum() == pytest.approx(250.0, abs=1e-2)
++    none = _run(_hub(0.0), down, terms=[P.ProductTerms("h2", delivery_limit=CONTRACT)])
++    assert none.late["h2"].sum() == pytest.approx(0.0, abs=1e-3)
++    never = _run(_hub(0.0), down, terms=[P.ProductTerms("h2", make_up_hours=0)])
++    assert never.made_up["h2"].sum() == 0.0
++
++
++# ── the plan's own rules ──────────────────────────────────────────────────
++
++
++def _windy(connection: float = 35.0, hours: int = 240) -> pypsa.Network:
++    """A hub that lives on wind and a connection, with a fuel cell that turns the product back into power."""
++    n = _network(hours)
++    n.add("Bus", ["hub", "h2"], carrier=["AC", "H2"])
++    rng = np.random.default_rng(11)
++    wind = np.clip(
++        0.45 + 0.4 * np.sin(np.arange(hours) / 37) + rng.normal(0, 0.15, hours), 0, 1
++    )
++    n.add(
++        "Generator",
++        "wind",
++        bus="hub",
++        p_nom=120.0,
++        p_max_pu=pd.Series(wind, n.snapshots),
++    )
++    n.add("Generator", "supply", bus="hub", p_nom=connection)
++    n.add("Link", "electrolyser", bus0="hub", bus1="h2", p_nom=60.0, efficiency=0.68)
++    n.add("Link", "fuel cell", bus0="h2", bus1="hub", p_nom=10.0, efficiency=0.5)
++    n.add("Load", "works", bus="hub", p_set=30.0)
++    n.add("Load", "offtake", bus="h2", p_set=CONTRACT)
++    n.add("Store", "tank", bus="h2", e_nom=600.0)
++    n.add(
++        "StorageUnit",
++        "battery",
++        bus="hub",
++        p_nom=10.0,
++        max_hours=4.0,
++        outage_rate_value=0.0,
++        outage_rate_basis="FOR",
++        mttr_hours=1.0,
++    )
++    return n
++
++
++DOWN = {
++    "link:electrolyser": _out(2400, (300, 360), (1500, 1530)),
++    "supply": _out(2400, (340, 400), (900, 960)),
++    "wind": _out(2400, (1510, 1560)),
++}
++
++
++def _by_window(connection: float) -> list:
++    found = []
++    for window in (24, 48, 96):
++        account = _run(_windy(connection), DOWN, 2400, window=window)
++        electricity = account.short["hub"].sum()
++        found.append(
++            (account.short["h2"].sum(), account.made_up["h2"].sum(), electricity)
++        )
++    return found
++
++
++def test_the_window_does_not_move_the_figure():
++    assert not _run(_windy(60.0), {}, 2400).short["h2"].any()
++    found = _by_window(60.0)
++    assert found[0][0] > 500.0 and found[0][2] > 5.0
++    np.testing.assert_allclose(found, [found[1]] * 3, rtol=1e-4)
++
++
++def test_a_longer_view_only_helps_a_site_that_is_short_already():
++    """It fills the store before a lull instead of making up. The figure errs on the side of the loss."""
++    assert _run(_windy(), {}, 2400).short["h2"].sum() > 1000.0
++    lost = [x[0] for x in _by_window(35.0)]
++    assert lost[0] > lost[1] > lost[2] > 0.9 * lost[0]
++
++
++def test_how_much_cheaper_a_later_loss_is_does_not_matter():
++    small, large = (
++        _run(_windy(), DOWN, 2400, early=x).short["h2"] for x in (0.03, 0.3)
++    )
++    np.testing.assert_allclose(small, large, atol=1e-3)
++
++
++def test_no_loss_while_the_store_could_serve():
++    account = _run(_windy(), DOWN, 2400)
++    tank = account.levels[:, 1]
++    assert np.any(account.short["h2"] > 1e-3)
++    assert not np.any((account.short["h2"] > 1e-3) & (tank > 1e-2))
++
++
++def test_electricity_comes_first_and_the_order_can_be_changed():
++    n = _hub(0.0, power=40.0)
++    n.add("Load", "works", bus="hub", p_set=30.0)
++    site = P.read_site(n)
++    assert "“hub”, then “h2”" in site.notes[-1]
++    hours = np.resize(site.year, 96)
++    first = P.Dispatch(site).run({}, hours)
++    assert first.short["hub"].sum() == 0.0
++    assert first.short["h2"].sum() == pytest.approx(
++        96 * (CONTRACT - 10 * 0.68), rel=1e-4
++    )
++    site = P.read_site(n, priority=["h2", "hub"])
++    turned = P.Dispatch(site).run({}, hours)
++    assert not any("assumed" in x for x in site.notes)
++    assert turned.short["h2"].sum() == pytest.approx(0.0, abs=1e-3)
++    assert turned.short["hub"].sum() == pytest.approx(
++        96 * (30 - 40 + CONTRACT / 0.68), rel=1e-4
++    )
++
++
++def test_a_plan_depends_on_its_state_alone():
++    """Runs before it, in any order, change nothing: a kept plan is the plan a fresh solve gives."""
++    site = P.read_site(_windy())
++    hours = np.resize(site.year, 1200)
++    outages = [
++        {m: np.roll(x[:1200], 40 * k) for m, x in DOWN.items()} for k in range(4)
++    ]
++    one, other = P.Dispatch(site), P.Dispatch(site)
++    forward = [one.run(x, hours) for x in outages]
++    backward = [other.run(x, hours) for x in outages[::-1]][::-1]
++    for a, b in zip(forward, backward):
++        np.testing.assert_array_equal(a.short["h2"], b.short["h2"])
++        np.testing.assert_array_equal(a.levels, b.levels)
++    assert one.solves < 4 * 1200 / P.STEP + 4 * 12
++
++
++# ── reading the network ───────────────────────────────────────────────────
++
++
++def test_a_modelled_week_is_repeated_until_it_fills_the_year():
++    site = P.read_site(_electric_site(0)[0])
++    assert site.year.size == YEAR
++    np.testing.assert_array_equal(site.year[:1344], np.tile(np.arange(672), 2))
++
++
++def test_weeks_of_their_own_weight_follow_each_other():
++    n = _hub()
++    n.set_snapshots(pd.date_range("2030-01-01", periods=48, freq="h"))
++    n.snapshot_weightings["generators"] = np.repeat([100.0, 265.0], 24)
++    year = P.read_site(n).year
++    assert (
++        (year < 24).sum() == 2400
++        and np.all(year[:2400] < 24)
++        and np.all(year[2400:] >= 24)
++    )
++
++
++def test_steps_of_three_hours_become_hours():
++    n = _hub()
++    n.set_snapshots(pd.date_range("2030-01-01", periods=8, freq="3h"))
++    n.snapshot_weightings["generators"] = YEAR / 8
++    n.loads_t.p_set = pd.DataFrame({"offtake": np.arange(8.0) + 1}, n.snapshots)
++    site = P.read_site(n)
++    np.testing.assert_array_equal(
++        site.demand[site.products["h2"][0]], np.repeat(np.arange(8.0) + 1, 3)
++    )
++
++
++def test_each_period_has_its_own_contract_and_machines():
++    n = _hub()
++    n.set_snapshots(
++        pd.MultiIndex.from_product(
++            [[2027, 2035], pd.date_range("2030-01-01", periods=24, freq="h")]
++        )
++    )
++    n.investment_periods = [2027, 2035]
++    n.snapshot_weightings["generators"] = 365.0
++    n.loads_t.p_set = pd.DataFrame(
++        {"offtake": np.repeat([10.0, 25.0], 24)}, n.snapshots
++    )
++    n.add(
++        "Link",
++        "second",
++        bus0="hub",
++        bus1="h2",
++        p_nom=20.0,
++        efficiency=0.68,
++        build_year=2035,
++        lifetime=25,
++    )
++    early, late = (P.read_site(n, period=p) for p in (2027, 2035))
++    assert [s.demand[s.products["h2"][0]].max() for s in (early, late)] == [10.0, 25.0]
++    assert [len(s.flows) for s in (early, late)] == [2, 3]
++
++
++def test_bought_in_and_missing_product_are_not_machines():
++    n = _hub()
++    n.add(
++        "Generator",
++        ["__buy_h2", "lost"],
++        bus="h2",
++        p_nom=50.0,
++        marginal_cost=[100.0, 200.0],
++        process_role=["", "shortfall"],
++    )
++    assert {m.name for m in P.read_site(n).machines} == {
++        "supply",
++        "link:electrolyser",
++        "store:tank",
++    }
++
++
++def test_import_and_export_of_one_connection_fail_together():
++    n = _hub()
++    data = {"outage_rate_value": 0.01, "outage_rate_basis": "FOR", "mttr_hours": 10.0}
++    n.add("Bus", "grid", carrier="AC")
++    n.add("Link", "import", bus0="grid", bus1="hub", p_nom=5.0, **data)
++    n.add("Link", "export", bus0="hub", bus1="grid", p_nom=5.0, **data)
++    n.links["physical_connection"] = ["", "cable", "cable"]
++    site = P.read_site(n)
++    assert [m.name for m in site.machines if m.q] == ["link:import"]
++    assert sum(f.machine == "link:import" for f in site.flows) == 2
++    n.links.at["export", "mttr_hours"] = 20.0
++    with pytest.raises(P.SiteRefusal, match="“import” and “export” are one connection"):
++        P.read_site(n)
++
++
++@pytest.mark.parametrize(
++    "change, said",
++    [
++        (
++            lambda n: n.links.isetitem(n.links.columns.get_loc("committable"), True),
++            "“electrolyser” has a minimum load",
++        ),
++        (
++            lambda n: n.links.isetitem(n.links.columns.get_loc("p_min_pu"), 0.2),
++            "“electrolyser” has a minimum load",
++        ),
++        (
++            lambda n: n.generators.isetitem(
++                n.generators.columns.get_loc("e_sum_max"), 1e4
++            ),
++            "“supply” has an energy limit",
++        ),
++        (
++            lambda n: n.loads.isetitem(n.loads.columns.get_loc("p_set"), -1.0),
++            "“offtake” has to be 0 or more",
++        ),
++        (
++            lambda n: n.snapshot_weightings.__setitem__("generators", 1.0),
++            "stand for 24 h",
++        ),
++        (
++            lambda n: n.links_t.__setitem__(
++                "efficiency",
++                pd.DataFrame({"electrolyser": np.linspace(0.6, 0.7, 24)}, n.snapshots),
++            ),
++            "efficiency of “electrolyser” changes",
++        ),
++    ],
++)
++def test_what_it_cannot_follow_is_refused_by_name(change, said):
++    n = _hub()
++    change(n)
++    with pytest.raises(P.SiteRefusal, match=said):
++        P.Dispatch(P.read_site(n))
++
++
++@pytest.mark.parametrize(
++    "kw, said",
++    [
++        ({"terms": [P.ProductTerms("hub")]}, "No product is delivered at “hub”"),
++        ({"terms": [P.ProductTerms("h2", make_up_hours=5)]}, "make-up period of “h2”"),
++        ({"terms": [P.ProductTerms("h2", delivery_limit=20.0)]}, "carries 20 an hour"),
++        ({"priority": ["hub"]}, "“hub” has no load"),
++        ({"period": 2030}, "no period 2030"),
++    ],
++)
++def test_terms_that_do_not_fit_are_refused(kw, said):
++    with pytest.raises(P.SiteRefusal, match=said):
++        P.read_site(_hub(), **kw)
+diff --git a/pypsa-gui/backend/tests/test_product_reliability.py b/pypsa-gui/backend/tests/test_product_reliability.py
+new file mode 100644
+index 0000000000..67ac0d2c72
+--- /dev/null
++++ b/pypsa-gui/backend/tests/test_product_reliability.py
+@@ -0,0 +1,159 @@
++# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
++# SPDX-License-Identifier: MIT
++"""The delivered share of a contract over many years of drawn outages (``product_reliability``)."""
++
++from __future__ import annotations
++
++import threading
++
++import numpy as np
++import pandas as pd
++import pytest
++from tests.test_product_dispatch import CONTRACT, YEAR, _hub
++
++from services.adequacy import product_reliability as R
++from services.adequacy.common_cause import CommonCauseGroup
++from services.adequacy.mc import BatchStopped
++from services.adequacy.product_dispatch import Machine, ProductTerms, SiteRefusal
++
++
++def _failing(q: float = 0.01, mttr: float = 24.0, **kw):
++    """The hub without a store, whose electrolyser is out ``q`` of the time."""
++    return _hub(
++        0.0, outage_rate_value=q, outage_rate_basis="FOR", mttr_hours=mttr, **kw
++    )
++
++
++def _machines(*names, q=0.05, mttr=20.0):
++    return [Machine(name, q, mttr, "test") for name in names]
++
++
++def test_a_rate_goes_in_and_comes_out():
++    """1.00 % out is 1.00 % missed when nothing stands behind the machine."""
++    found = R.product_reliability(_failing(), draws=60, seed=3)["periods"]["ALL"]
++    share = found["products"]["h2"]
++    low, high = share["in_time"]["share_ci"]
++    assert low < 0.99 < high and high - low < 0.004
++    assert share["contract"] == pytest.approx(CONTRACT * YEAR)
++    assert share["missed"] == pytest.approx(
++        (1 - share["in_time"]["share"]) * CONTRACT * YEAR
++    )
++    # A day's outage is 600 MWh, and 15.8 MWh an hour are to spare: back within the 720 h unless outages crowd.
++    assert share["with_make_up"]["share"] > 0.999
++    assert share["made_up"] <= share["missed"]
++
++
++def test_a_machine_out_as_often_as_drawn():
++    out = R.draw_outages(_machines("a", q=0.05, mttr=10.0), 20_000, 50, 1)["a"]
++    assert out.shape == (50, 20_000)
++    assert out.mean() == pytest.approx(0.05, abs=0.002)
++    starts = (out[:, 1:] & ~out[:, :-1]).sum()
++    assert out.sum() / starts == pytest.approx(10.0, rel=0.05)
++
++
++def test_a_new_machine_changes_no_other_draw():
++    few = R.draw_outages(_machines("a", "b"), 2000, 4, 7)
++    more = R.draw_outages(_machines("new", "b", "a"), 2000, 4, 7)
++    assert set(more) == {"a", "b", "new"}
++    for name in few:
++        np.testing.assert_array_equal(few[name], more[name])
++    assert not np.array_equal(more["a"], more["b"])
++    other = R.draw_outages(_machines("a"), 2000, 4, 8)["a"]
++    assert not np.array_equal(few["a"], other)
++
++
++def test_more_years_keep_the_first_ones():
++    from services.adequacy.product_dispatch import read_site
++
++    site = read_site(_failing())
++    few = R.simulate_site(site, draws=3, seed=5)["h2"]["in_time"]
++    more = R.simulate_site(site, draws=12, seed=5)["h2"]["in_time"]
++    np.testing.assert_array_equal(few, more[:3])
++    assert len(set(more.tolist())) > 6
++
++
++def test_a_common_cause_takes_its_members_together():
++    machines = _machines("a", "b", q=0.04)
++    group = CommonCauseGroup("room", "shared_switchgear", ("a", "b"), 0.5)
++    alone = R.draw_outages(machines, 40_000, 20, 2)
++    joined = R.draw_outages(machines, 40_000, 20, 2, [group])
++    for name in ("a", "b"):
++        assert joined[name].mean() == pytest.approx(0.04, abs=0.003)
++    assert (alone["a"] & alone["b"]).mean() == pytest.approx(0.0016, abs=0.0006)
++    assert (joined["a"] & joined["b"]).mean() == pytest.approx(0.02, abs=0.003)
++
++
++def test_a_machine_without_data_is_named_and_does_not_fail():
++    found = R.product_reliability(_hub(0.0), draws=2)["periods"]["ALL"]
++    assert "link:electrolyser" in found["without_failure_data"]
++    assert found["products"]["h2"]["in_time"]["share"] == 1.0
++
++
++def _two_periods():
++    n = _failing(mttr=10.0)
++    years = pd.MultiIndex.from_product([[2030, 2035], n.snapshots])
++    n.set_snapshots(years)
++    n.investment_periods = [2030, 2035]
++    n.snapshot_weightings.loc[:, :] = YEAR / 24
++    contract = np.where(years.get_level_values(0) == 2030, 10.0, CONTRACT)
++    n.loads_t.p_set["offtake"] = pd.Series(contract, n.snapshots)
++    return n
++
++
++def test_every_period_has_its_own_contract():
++    found = R.product_reliability(_two_periods(), draws=5)["periods"]
++    contracts = [x["products"]["h2"]["contract"] for x in found.values()]
++    assert len(found) == 2
++    np.testing.assert_allclose(contracts, [10.0 * YEAR, CONTRACT * YEAR])
++    # The same outages in both, and no store: the same share.
++    shares = [x["products"]["h2"]["in_time"]["share"] for x in found.values()]
++    assert shares[0] == pytest.approx(shares[1], abs=1e-6) and shares[0] < 1.0
++
++
++def test_the_result_says_what_it_covers():
++    result = R.product_reliability(_failing(), draws=2)
++    assert result["engine"] == R.PRODUCT_ENGINE_REVISION >= 1
++    assert result["range_covers"] == "draws"
++    notes = " ".join(result["periods"]["ALL"]["notes"])
++    assert "Prices play no part" in notes and "real share can be lower" in notes
++    assert "even with every machine running" not in notes
++
++
++def test_a_site_short_without_outages_is_named():
++    n = _hub(0.0, power=30.0)
++    found = R.product_reliability(n, draws=2)["periods"]["ALL"]
++    missed = found["products"]["h2"]["missed_without_outages"]
++    assert missed == pytest.approx((CONTRACT - 30 * 0.68) * YEAR, rel=1e-4)
++    assert any("“h2” misses part of its contract even" in x for x in found["notes"])
++
++
++def test_without_a_make_up_period_both_shares_agree():
++    terms = [ProductTerms("h2", make_up_hours=0)]
++    result = R.product_reliability(_failing(), draws=4, terms=terms)
++    share = result["periods"]["ALL"]["products"]["h2"]
++    assert share["made_up"] == 0.0
++    assert share["in_time"] == share["with_make_up"]
++
++
++def test_what_it_cannot_do_is_refused():
++    with pytest.raises(ValueError, match="two years"):
++        R.product_reliability(_hub(), draws=1)
++    with pytest.raises(SiteRefusal, match="electrolyser"):
++        R.product_reliability(_hub(committable=True), draws=2)
++    stop = threading.Event()
++    stop.set()
++    with pytest.raises(BatchStopped):
++        R.product_reliability(_hub(), draws=2, stop_event=stop)
++
++
++def test_the_network_is_only_held_while_it_is_read():
++    lock = threading.Lock()
++    seen = []
++
++    class Stop:
++        def is_set(self):
++            seen.append(lock.locked())
++            return False
++
++    R.product_reliability(_failing(), draws=2, lock=lock, stop_event=Stop())
++    assert seen and not any(seen)
