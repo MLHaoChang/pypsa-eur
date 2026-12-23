@@ -30,7 +30,7 @@
 | beside | 04, number of outages | plan has its GO (`p2a-plan.md`), builder when #3111 is on master | code: #3111, #3136, E4-35 (start of the week, being built) |
 | beside | 30 point 7, bad ends of the other assumed lines | values chosen; code open | P0's PR 2 |
 | beside | 30 point 8, outage data for engines | bad end chosen; code open | - |
-| 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | decided for now (SECOND-ENGINE-1), plan written, in review | 37, 30 point 8 |
+| 2, after 37 | **38, sites that rely on engines:** second kind of engine, records typed in, the reason in the result | decided for now (SECOND-ENGINE-1), plan has all three GOs | 37, 30 point 8 |
 | beside | 30 point 9, bad end for the grid connection | with failure data (5); decides the data centre | - |
 | beside | 03, goal: stored, then page | pages (5), PRs 5a and 5b | #3119 |
 | beside | 02, G3 and G4 | G1 is #3144 | G3: #3059 |

@@ -3,7 +3,7 @@
 
 # Plan for issue 38: engines of a second type as a unit on offer
 
-Status: finance gatekeeper GO with changes, UX GO with changes (23 December, both worked in below); GK A2 still to decide steps 3 and 4. Decision SECOND-ENGINE-1 (23 December, under the night rule, critical reviewer agreed; **the owner can still reverse it**).
+Status: **all three reviews say GO with changes (GK A2, finance gatekeeper, UX; 23 December), worked in below.** Ready for a builder after issue 37. Decision SECOND-ENGINE-1 (23 December, under the night rule, critical reviewer agreed; **the owner can still reverse it**).
 Written by the planning lead, 23 December. Code after issue 37.
 
 The search may add engines of a second type, with their own fuel store, on every site that has engines. Such a design never reads a plain "Reached". Which failures it survives, what it costs and what is missing stand beside it, and so does the best design of one type.
@@ -32,21 +32,28 @@ The search may add engines of a second type, with their own fuel store, on every
 
 **3. The hours.**
 - Each type is one failure group. The shares depend on the group's size, so they are set for each set of units, not once.
-- **The search may not use "more units are never worse" here.** `search._shortcut` and `certain_miss` rest on it. A larger group has more joint events, and an engine more on a board section adds a breaker: 7 engines of one type with 1 beside the grid give 3.5 h/yr, with 3 beside it 4.3. So for engines every set is run (`_Run.worse_seen` already has that path), or a set is ruled out only by a set with the same number per type.
-- Each store fails on its own (0.05 a year, 24 h, library, assumed), the gas line once for all engines on it (0.0014 x 72 h = 0.10 h/yr, library, assumed, no bad end yet).
+- **The search may not use "more units are never worse" on the calculated hours** (GK A2). `search._shortcut` and `certain_miss` rest on it. A larger group has more joint events, and **every unit with its own breaker adds trips to its section, a battery too.** Two rules that do hold:
+    - a set that misses even **without joint failures and without the added breakers** rules out every smaller set for certain;
+    - beside it, a set may be ruled out by one with the same number per type.
+    - All others are run (`_Run.worse_seen` already has that path).
+- Each store fails on its own (0.05 a year, 24 h, library, assumed), the gas line once for all engines on it (0.0014 x 72 h = 0.10 h/yr, library, assumed). **The gas line needs a bad end before a design reads "reached" that loses all its engines with it** (GK A2; asked for): every design of one type on the line, and two types on the same line. A second type with its own store does not wait for it.
 - A store also has a size. With the grid out for weeks, the design needs deliveries: the result names the days it holds without one.
 
-**4. When it counts as reached.** GK A2 left 3 + 2 on the microgrid undecided, because there is too little room for the assumption. One rule for every site instead of a list of designs, **proposed, GK A2 decides, the coordinator agrees:** each such design is judged twice, with nothing shared between the types (A) and with both types as one failure group (B). It counts only if the point half way, (A + B) / 2, is within the goal. In numbers: the share of common causes between the types is set to 0.5, where 0 is none and 1 is as within one type. **0.5 is assumed and the user can change it** (a setting with that name and note); no record across types is known. It gives these verdicts:
+**4. When it counts as reached.** GK A2 left 3 + 2 on the microgrid undecided, because there is too little room for the assumption. One rule for every site instead of a list of designs, **agreed by GK A2 and the coordinator:** each such design is judged twice, with nothing shared between the types (A) and with both types as one failure group (B). It counts only if the point half way, (A + B) / 2, is within the goal. In numbers: the share of common causes between the types is set to 0.5, where 0 is none and 1 is as within one type. **0.5 is assumed and the user can change it** (a setting with that name and note); no record across types is known. It gives these verdicts:
 
 | Design, goal 3 h/yr | A | B | Half way | Verdict |
 |---|---|---|---|---|
 | Microgrid, 3 + 2 | 2.3 to 2.5 | 6.1 | 4.3 | not decided |
 | Microgrid, 3 + 3 | 0.9 | 3.8 | 2.4 | reached, with the condition |
-| Data centre, one transformer, no spare, 4 + 4 | 2.3 to 2.4 | 3.8 to 4.0 | 3.1 to 3.2 | not decided |
+| Data centre, one transformer, no spare, 4 + 4 | 2.37 | 3.95 | 3.16 | not decided |
 | Data centre, spare in 192 h, 4 + 3 | 1.5 to 1.6 | 2.5 to 3.0 | 2.0 to 2.3 | reached, with the condition |
-| Data centre, two transformers, 4 + 2 | 1.2 to 1.3 | 4.1 to 4.3 | 2.7 to 2.8 | reached, with the condition |
-| Data centre staged, 2027, one transformer, 4 + 1 | 1.9 to 2.0 | 4.0 to 4.2 | 3.0 to 3.1 | not decided |
-| The same with two transformers | 1.6 to 1.7 | 3.6 to 3.8 | 2.6 to 2.8 | reached, with the condition |
+| Data centre, two transformers, 4 + 2 | 1.28 | 4.00 | 2.64 | reached, with the condition |
+| Data centre, two transformers, 4 + 3 | 0.76 | 1.87 | 1.32 | reached, with the condition |
+| Data centre staged, 2027, one transformer, no spare, 4 + 1 | 1.93 | 4.18 | 3.06 | not decided |
+| The same with two transformers | 1.65 | 3.84 | 2.75 | reached, with the condition, 0.25 to spare |
+
+- **What is judged is the upper end of (A + B) / 2 from the same draws,** not the middle of two rounded figures (GK A2). If that range crosses the goal: "not decided", and the text says that more runs may settle it. That is a different case from the one where the assumption decides.
+- A share the user sets below 0.5 is named in the condition with its number.
 
 The result shows A and B: "if they shared every cause: ... h/yr".
 
@@ -105,6 +112,9 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 - A made-up network with engines under odd names gets the offer; one without engines gets neither offer nor word. Mutant: the offer hangs on a template's name.
 - Two types, nothing shared, against the exact product; both as one group against the group's own figure. Mutant: one group in both.
 - 3 + 2 on the microgrid is not decided, 3 + 3 is reached with the condition. Mutant: judged on A alone.
+- **Reference for the hours: the exact chain** (`repro/engine_chain.py`), not drawn figures: data centre with two transformers 4 + 2 1.28 and 6 of one type 4.00; staged 2027 4 + 1 1.65 and 5 of one type 3.84.
+- One type on the gas line without a bad end for it never reads "reached"; a second type with its own store does.
+- A battery that makes a set worse through its breaker is not ruled out wrongly. A set that misses without joint failures and added breakers rules out its smaller sets.
 - **No plain "Reached":** the finished result goes through every output (page data, tables, curve, report, export, project list, assistant's tool) and each occurrence of the word is one of exactly two texts, the full sentence or the short form, and the short form never stands where it is not allowed. A filter for "Reached" does not return such a design. Mutant: one output writes the word itself.
 - A record without the condition is refused, also when read from a file.
 - Two types on one gas line: the line's outage takes both. Mutant: the line counted per type, by the product.
@@ -123,31 +133,30 @@ Records typed in (issue 38, conditions 4 to 6) are a plan of their own; they do 
 | Microgrid | works: 3 + 3 offered first, 3 + 2 not decided |
 | Microgrid, staged | works, per stage; not calculated yet |
 | Data centre | works, second type with its own store; 4 + 2 with two transformers, checked by GK A2 |
-| Data centre, staged | works, per stage; calculated below, waits for GK A2 |
+| Data centre, staged | works, per stage; calculated below, confirmed by GK A2 |
 | Hydrogen, both | fuel cell only if counted as backup, else does not apply |
 | Hybrid plant; ammonia; concentrator | does not apply: no engine |
 
-## Staged data centre, calculated 23 December, not checked yet
+## Staged data centre, calculated 23 December, confirmed by GK A2
 
-`repro/staged_data_centre.py`. Every line at its bad end, both boards in two sections, joint engine failures at the 95 % ends, two draws; grid values as in issue 38, 5 km of overhead line. The grid gives **15 MW in 2027** and 55 MW from 2030; load without the solar plant's power up to 18, 35 and 52 MW. Goal 3 h/yr; each cell: one transformer without a spare / with one in 192 h / two transformers.
+`repro/engine_chain.py`, exact, without drawing: the number of engines down follows a small chain (own failures, own repairs, joint events on k of m), the split over the sections is counting. GK A2's own version agrees within 0.02 h/yr. Every line at its bad end, both boards in two sections, grid values as in issue 38, 5 km of line. The grid gives **15 MW in 2027** and 55 MW from 2030; load without the solar plant's power up to 18, 35 and 52 MW. Goal 3 h/yr; each cell A / B / half way.
 
 | Engines | 2027 | 2030 | 2035 |
 |---|---|---|---|
-| 4, as it stands | 10 / 9 / 9 | 34 / 4.3 / 1.5 | 100 / 12 / 3.3 |
-| 5 of one type | 4.1 / 3.8 / 3.7 | 11 / 1.7 / 0.8 | - |
-| 6 of one type | 2.8 / 2.7 / 2.7 | 3.5 / 0.9 / 0.6 | 17 / 2.4 / 1.0 |
-| 7 of one type | - | - | 5.7 / 1.1 / 0.7 |
-| **4 + 1** | 1.9 / 1.7 / **1.6** | 10 / 1.7 / **0.8** | 48 / 5.8 / **1.9** |
-| 4 + 2 | 0.9 / 0.8 / 0.8 | 3.2 / 0.9 / 0.6 | 17 / 2.4 / 1.0 |
-| 4 + 4 | - | - | 2.0 / 0.7 / 0.6 |
+| **4 + 1, two transformers** | 1.65 / 3.84 / **2.75** | 0.84 / 0.85 / 0.84 | 1.87 / 1.87 / 1.87 |
+| **4 + 2, two transformers** | 0.73 / 2.71 / **1.72** | 0.64 / 0.65 / 0.65 | 1.02 / 1.02 / 1.02 |
+| 6 of one type, two transformers | 2.71 | 0.65 | 1.02 |
+| 7 of one type, two transformers | 1.40 | 0.60 | 0.71 |
+| 4 + 1, one transformer, no spare | 1.93 / 4.18 / 3.06 | 10.4 | 47 |
+| 4 + 4, one transformer, no spare | 0.59 / 1.53 / 1.06 | 0.8 / 1.1 / 0.9 | 2.06 / 2.43 / 2.25 |
 
-- **One engine of a second type and a second transformer, both bought in 2027, are enough for all stages.** With one type it takes two engines (2.7, little room), about EUR 6.3 million more (633 EUR/kW). With the transformer only from 2030, 2027 is not decided by step 4.
-- **With a spare in 192 h instead of a second transformer, 6 engines by 2035 are enough,** 2.4 h/yr, one type or two.
-- **2027 is the hard stage for one type:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides.
-- Not in it: feeder cables, the gas line (0.10 h/yr), the battery.
+- **One engine of a second type and a second transformer, both in 2027, count by the rule, with 0.25 h/yr to spare and no feeder cable in it.** So the design on offer is 4 + 1 with those cables counted, or 4 + 2 (GK A2).
+- With one type: 6 engines, 2.71, just as little room, and it waits for the gas line's bad end; about EUR 6.3 million more than 4 + 1 (633 EUR/kW).
+- **2027 is the hard stage:** the grid alone never carries the site, so all engines out at once counts all year. From 2030 the grid connection decides, and the type of engine no longer matters.
+- Not in it: feeder cables, the gas line, the battery.
 
 ## Open
 
-1. GK A2: step 4 (half way), the search rule in step 3, the staged table, and a bad end for the gas line.
+1. Failure data: a bad end for the gas line.
 2. Finance: 633 EUR/kW for a 10 MW engine (ENGINE-PRICE-1), 655 for two fuels.
 3. Failure data and prices to look for: fuel store and its building, diesel or two-fuel engines of 10 MW.
