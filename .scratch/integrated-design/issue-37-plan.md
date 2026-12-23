@@ -35,6 +35,7 @@ The search may split any board of the site in two, with a coupler and second fee
 - **Two transformers in parallel share the power by impedance, not freely.** The templates' transformers are Links, so the solve and the simulation let each carry up to its rating. The pair's limit is therefore set from the impedances: each carries its share of 1/x (on a common base), and the first one at its rating limits both. By hand: 30 and 30 MW with 0.1 and 0.2 on the same base carry 45 MW, not 60. A test has 30 + 20 MW.
   - It holds while the coupler is closed. With one section lost, the transformer left carries up to its own rating.
   - Until this is built, only a second transformer equal to the first (rating and impedance) is offered, and the result says that the two are taken as equal. They stay Links until E1-41 and E1-42 are fixed.
+  - An equal pair needs the load flow too, with both in and with one of them out (coordinator).
   - The load flow itself is condition 13 of issue 07; it needs the built impedances too.
 - For a trip (4 h) the long-run share is used; the difference is 0.001 h/yr here (a note in the code).
 
